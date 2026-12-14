@@ -1,6 +1,7 @@
 import { SubtitleSearch, SubtitleSearchEntry } from './subtitle-search';
 import { clock, msg, number, sleepLeftMs } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
+import { isTvFocus } from '../../tv-focus';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
@@ -192,9 +193,10 @@ export function AudioMenu({ look, view, blocked, send }: Props) {
       </>
     );
   }
+  const initial = Math.max(0, view.audio.findIndex(track => track.id === view.audioId));
   return (
     <>
-      {view.audio.map(track => (
+      {view.audio.map((track, index) => (
         <ChoiceRow
           key={track.id}
           look={look}
@@ -202,6 +204,7 @@ export function AudioMenu({ look, view, blocked, send }: Props) {
           detail={track.detail}
           enabled={!blocked}
           selected={view.audioId === track.id}
+          focus={index === initial}
           pending={view.pendingAudioId === track.id}
           onChoose={() => { if (view.audioId !== track.id && view.pendingAudioId !== track.id) send({ type: 'audio', trackId: track.id }); }}
         />
@@ -226,6 +229,15 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   const groups = versionMenuGroups(plan?.versions, view.qualities);
   const selectedVersionId = plan?.selectedVersionId;
   const hasVersions = groups.versions.length > 1;
+  const focusVersion = hasVersions && canChangeVersion && groups.versions.some(version =>
+    version.id === selectedVersionId && !versionIsUnavailable(version));
+  // A version and its conversion can both be checked. Only one may claim TV focus.
+  const automatic = automaticQualitySelected(view);
+  const focusAuto = !focusVersion && automatic && !blocked;
+  const focusOption = !focusVersion && !focusAuto ? groups.converted.find(option => {
+    const row = qualityRowState(view, option, blocked, pendingQualityId);
+    return row.enabled && row.selected;
+  }) : undefined;
   const originals = groups.converted.filter(option => option.original);
   const converted = groups.converted.filter(option => !option.original);
   const qualityRow = (option: QualityOption) => {
@@ -239,6 +251,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       detail={option.disabledReason || (blocked ? msg('player.qualityUnavailable') : '') ||
         (originalQuality ? msg('player.quality.noConversion') :
           [option.original ? '' : option.traits, option.rate, row.selected ? view.qualityCap : '', hasVersions ? '' : option.needs].filter(Boolean).join(' · '))}
+      focus={focusOption === option}
       selected={row.selected}
       pending={row.pending}
       enabled={row.enabled}
@@ -252,7 +265,8 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       <ChoiceRow key="auto" look={look}
         name={hasVersions ? msg('player.quality.automatic') : msg('player.auto')}
         detail={blocked ? msg('player.qualityUnavailable') : view.lockedQuality ? '' : view.quality}
-        selected={automaticQualitySelected(view)}
+        focus={focusAuto}
+        selected={automatic}
         pending={pendingQualityId === 'auto' || (!!view.qualityAutoId && pendingQualityId === view.qualityAutoId)}
         enabled={!blocked}
         testID="player-quality-auto"
@@ -265,6 +279,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     ) : null,
     ...(hasVersions ? converted : groups.converted).map(qualityRow),
     serverStream ? <ChoiceRow key={serverStream.choice} look={look} name={msg('player.quality.plexStream')}
+      focus={!focusVersion && !focusAuto && !focusOption && serverStream.selected}
       selected={serverStream.selected} pending={pendingQualityId === serverStream.choice}
       enabled={!blocked && !pendingQualityId && !pendingVersionId}
       onChoose={() => { if (!serverStream.selected) send({ type: 'quality', renditionId: serverStream.choice }); }} /> : null,
@@ -309,12 +324,12 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
 export function PreferencesMenu({ look }: { look: PlayerLook }) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
-  const groups = playbackSettingsGroups(settings, vela.playerSettings, look.tv, 'player');
+  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), 'player');
   return <>{groups.map((group, index) => (
     <Fragment key={group.id}>
       {index > 0 ? <MenuRule look={look} /> : null}
       <MenuHeading look={look} text={group.title} />
-      {group.rows.map(row => <SegmentRow key={row.id} look={look} name={row.name} enabled={row.enabled}
+      {group.rows.map((row, position) => <SegmentRow initial={index === 0 && position === 0} key={row.id} look={look} name={row.name} enabled={row.enabled}
         current={row.current} options={row.choices} onPick={row.pick} />)}
       {group.note ? <MenuHeading look={look} text={group.note} /> : null}
     </Fragment>
@@ -352,11 +367,13 @@ export function SleepMenu({ look, sleep, episode }: { look: PlayerLook; sleep: N
 export function SpeedMenu({ look, view, blocked, send }: Props) {
   const live = view.speeds.length > 0;
   const speeds = live ? view.speeds : STANDARD_SPEEDS;
+  const initial = Math.max(0, speeds.indexOf(view.speed));
   return (
     <>
-      {speeds.map(rate => (
+      {speeds.map((rate, index) => (
         <ChoiceRow
           key={rate}
+          focus={index === initial}
           look={look}
           name={`${number(rate, { maximumFractionDigits: 2 })}×`}
           detail={rate === 1 ? msg('player.normal') : ''}

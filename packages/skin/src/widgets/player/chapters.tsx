@@ -3,7 +3,8 @@
 // strip opens on the chapter playing (on TV, with focus on it).
 import { FocusPressable as Pressable } from '../../focus';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { isFocusVisible } from '../../focus-visible';
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { msg } from '@vela/core';
 import type { PlayerLook } from './look';
 import { timecode, type ChapterMark, type PlayerView } from './present';
@@ -80,6 +81,7 @@ interface Card {
 }
 
 function ChapterCard({ inline, look, chapter, width, playing, played, disabled, onPress }: Card) {
+  const largeText = useWindowDimensions().fontScale >= 1.5;
   const claim = useFocusClaim(playing);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -94,7 +96,7 @@ function ChapterCard({ inline, look, chapter, width, playing, played, disabled, 
       onPress={onPress}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
-      onFocus={() => setFocus(true)}
+      onFocus={event => setFocus(isFocusVisible(event.currentTarget))} onPointerDown={() => setFocus(false)}
       onBlur={() => setFocus(false)}
       style={{
         width,
@@ -119,7 +121,7 @@ function ChapterCard({ inline, look, chapter, width, playing, played, disabled, 
       >
         {timecode(chapter.seconds)}
       </Text>
-      <Text numberOfLines={inline ? 1 : 3} style={look.text(14, 550, lit ? look.inkInverse : look.ink)}>
+      <Text numberOfLines={inline ? 1 : largeText ? undefined : 3} style={look.text(14, 550, lit ? look.inkInverse : look.ink)}>
         {chapter.name}
       </Text>
       {playing ? (

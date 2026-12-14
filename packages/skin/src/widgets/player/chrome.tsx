@@ -15,7 +15,7 @@ import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
-import { backMenu, toggleMenu, type MenuStack } from './menu-stack';
+import { backMenu, menuBackGuard, toggleMenu, type MenuStack } from './menu-stack';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
@@ -154,9 +154,29 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [stack, setStack] = useState<MenuStack>({ menu: null });
   const opened = stack.menu;
   const closeMenu = () => setStack({ menu: null });
-  const popMenu = () => setStack(backMenu);
+  const [acceptBack] = useState(menuBackGuard);
+  const popMenu = (source?: 'dialog' | 'route') => {
+    if (!source || acceptBack(source, performance.now())) setStack(backMenu);
+  };
   useLayoutEffect(() => {
-    if (!stack.menu && stack.focus && !focusPlayerButton(stack.focus)) focusPlayerButton('player-more-button');
+    const target = stack.focus;
+    if (stack.menu || !target) return;
+    const restore = () => focusPlayerButton(target) || focusPlayerButton('player-more-button');
+    if (!isTvFocus()) {
+      restore();
+      return;
+    }
+    // Native focus requests can be accepted while the dialog still owns focus.
+    // Wait for dismissal and confirm delivery through the bar's focus events.
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    const retry = () => {
+      if (rowOrigin.current === target || (rowOrigin.current && attempts)) return;
+      restore();
+      if (++attempts < 5) timer = setTimeout(retry, 80);
+    };
+    timer = setTimeout(retry, 32);
+    return () => clearTimeout(timer);
   }, [stack]);
   const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
@@ -560,7 +580,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
     toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
-    closeMenu: card ? dismissUpNext : popMenu,
+    closeMenu: card ? dismissUpNext : () => popMenu('route'),
     backAction,
     closeInfo, infoOpen: info,
     statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
@@ -892,7 +912,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
+        <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}

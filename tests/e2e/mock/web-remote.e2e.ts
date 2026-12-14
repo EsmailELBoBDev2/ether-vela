@@ -357,13 +357,23 @@ for (const installed of [false, true]) {
         await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
         expect(await page.locator('#player-info-entry').count()).toBe(0);
       }
-      await page.getByTestId('player-more-button').click();
+      await tabTo(page, page.getByTestId('player-more-button'));
+      await page.keyboard.press('Enter');
       const menu = page.getByTestId('player-menu');
+      await expect(screen.getByTestId(installed ? 'player-start-over' : 'player-audio-button')).toBeFocused();
       expect(await page.locator('#player-info-entry').count()).toBe(0);
-      await tabTo(page, menu.getByTestId('player-start-over'));
+      if (!installed) await tabTo(page, menu.getByTestId('player-start-over'));
       await page.keyboard.press('ArrowDown');
       expect(await menu.getByTestId(installed ? 'player-audio-button' : 'player-start-over').evaluate(el => document.activeElement === el)).toBe(true);
       await expect(screen.getByTestId('player-menu')).toBeVisible();
+      if (installed) {
+        await page.keyboard.press('Enter');
+        await expect.poll(() => menu.getByRole('radio', { checked: true }).first().evaluate(el => document.activeElement === el)).toBe(true);
+        await page.keyboard.press('ArrowUp');
+        await expect(screen.getByTestId('player-menu-back')).toBeFocused();
+        expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+        await expect(screen.getByTestId('player-audio-button')).toBeFocused();
+      }
       await page.keyboard.press('Escape');
       await play.click();
       const hidden = () => page.locator('[data-player-focus-zone][inert]').count();
@@ -424,6 +434,9 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     await expect(screen.getByTestId(preferences)).toBeFocused();
     await app.screenshot('menus-tv-more');
     await page.keyboard.press('Enter');
+    const network = menu.getByRole('radiogroup', { name: 'On Wi-Fi' });
+    await expect.poll(() => network.getByRole('radio', { checked: true }).evaluate(el => document.activeElement === el)).toBe(true);
+    await page.keyboard.press('ArrowUp');
     await expect(screen.getByTestId('player-menu-back')).toBeFocused();
     await app.screenshot('menus-tv-preferences');
     expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });

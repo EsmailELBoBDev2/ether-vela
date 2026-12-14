@@ -178,6 +178,7 @@ function BarFactRow({ look, facts, openInfo, start, available, fade }: {
 }
 
 interface TopProps {
+  menuOpen: boolean;
   closeButton: React.RefObject<Focusable | null>;
   facts: BarFacts;
   openInfo?(input: InfoInput): void;
@@ -192,7 +193,7 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
+export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
   const showFacts = !!facts.delivery || facts.output.length > 0;
   const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
   const fade = topFade(look);
@@ -221,7 +222,7 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, fadeTr
       />
     }>
       <View
-        pointerEvents="box-none"
+        pointerEvents={menuOpen ? 'box-none' : 'auto'}
         testID="player-top-bar"
         onLayout={event => setBarWidth(event.nativeEvent.layout.width)}
         style={{
@@ -287,7 +288,7 @@ interface BottomProps {
   presentPanel: boolean;
   menuFrom?: string;
   menuFocus?: string;
-  popMenu(): void;
+  popMenu(source?: 'dialog'): void;
   menuHeight: number;
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
@@ -387,7 +388,7 @@ export function BottomBar(props: BottomProps) {
         pointerEvents="none"
       />
     }>
-      <View pointerEvents="box-none"
+      <View pointerEvents={opened ? 'box-none' : 'auto'}
         style={{
           paddingTop: fade,
           paddingHorizontal: look.gutter,
@@ -634,7 +635,7 @@ function Controls(props: BottomProps) {
     <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
         onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
-        focus={props.menuFocus ?? (menu === 'more' && tenFoot && !overflow ? 'player-preferences-button' : undefined)}
+        focus={props.menuFocus} more={menu === 'more'}
         onPanelLayout={props.onMenuLayout}>
         {contents(menu)}
       </MenuPanel>

@@ -18,3 +18,17 @@ export function backMenu({ menu, from }: MenuStack): MenuStack {
   const button = menu === 'subtitles' ? 'cc' : menu;
   return menu ? { menu: null, focus: `player-${button}-button` } : { menu: null };
 }
+
+/** The dialog and the route can both report the same hardware press. Pair only
+ * opposite deliveries, so two presses on the same input always work. */
+export function menuBackGuard() {
+  let previous: { source: 'dialog' | 'route'; at: number } | undefined;
+  return (source: 'dialog' | 'route', at: number) => {
+    if (previous && previous.source !== source && at - previous.at < 100) {
+      previous = undefined;
+      return false;
+    }
+    previous = { source, at };
+    return true;
+  };
+}

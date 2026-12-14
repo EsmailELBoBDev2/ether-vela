@@ -31,7 +31,12 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
       if (!compact) expect(await buttons.count()).toBe(1);
       await app.screenshot(`menus-${width}-more`);
       await preferences.click();
-      await expect(screen.getByTestId('player-menu-back')).toBeFocused();
+      await back.waitFor();
+      expect(await back.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('0px');
+      if (width === 844) {
+        expect(await menu.getByRole('radiogroup').nth(1).evaluate(row =>
+          row.getBoundingClientRect().bottom <= row.closest('[role="menu"]')!.getBoundingClientRect().bottom)).toBe(true);
+      }
       expect(await buttons.first().getAttribute('aria-label')).toBe('Back');
       expect(await menu.getByRole('radiogroup').count()).toBe(11);
       await app.screenshot(`menus-${width}-preferences`);
