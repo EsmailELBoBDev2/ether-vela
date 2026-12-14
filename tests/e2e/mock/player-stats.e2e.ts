@@ -463,7 +463,10 @@ test('on a ten-foot web host the X is a stop only with the controls up, and clos
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null);
   try {
     await pin(page, screen);
-    // Controls up: the X is a button that takes focus, and closing from it lands on the bar's Close.
+    // Controls up: the first press enters the controls, then the X is a button that takes focus, and closing
+    // from it lands on the bar's Close.
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(focused).toBe('player-toggle');
     await page.keyboard.press('ArrowUp');
     await expect.poll(focused).toBe('player-stats-close');
     await app.screenshot('ten-foot-focused');
@@ -575,6 +578,8 @@ test('on a live web TV another Up on the X stays there without dialling', async 
     await pin(page, screen);
     const channel = page.url();
     await page.keyboard.press('ArrowUp');
+    await expect(screen.getByTestId('player-toggle')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
     await expect(screen.getByTestId('player-stats-close')).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await page.clock.runFor(1500);
@@ -582,11 +587,11 @@ test('on a live web TV another Up on the X stays there without dialling', async 
     await expect(screen.getByTestId('player-stats-close')).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(screen.getByTestId('player-toggle')).toBeFocused();
-    // The top bar keeps the channel shortcut. Up there must not jump down to the X.
+    // Up on the top bar must not jump down to the X.
     await tabTo(page, page.getByTestId('player-close'));
     await page.keyboard.press('ArrowUp');
-    await page.locator('[aria-label="Channels"] [role="button"]').waitFor({ timeout: 1000 });
-    await page.keyboard.press('Escape');
+    await page.clock.runFor(300);
+    await expect(screen.getByTestId('player-close')).toBeFocused();
     await expect(screen.getByTestId('player-stats')).toBeVisible();
   } finally {
     await restore();
