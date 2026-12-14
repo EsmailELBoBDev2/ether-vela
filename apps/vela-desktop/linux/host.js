@@ -181,6 +181,7 @@ async function create({ window, emit }) {
       if (expectedEntry != null && openedEntry === expectedEntry && p['time-pos'] != null) await describe(p);
       // The buffer read above predates this seek: it is reported as unknown until the next tick reads the new place.
       const seeked = pendingSeek != null && p['time-pos'] != null;
+      const bufferAheadSeconds = seeked ? null : p['demuxer-cache-duration'] ?? null;
       if (seeked) { await cmd('seek',pendingSeek,'absolute+exact'); pendingSeek=null; }
       const position = (p['time-pos'] || 0) + offset;
       const state = p['eof-reached'] ? 'ended' : p['paused-for-cache'] ? 'buffering' : p.pause ? 'paused' : p['time-pos'] == null ? 'loading' : 'playing';
@@ -213,12 +214,12 @@ async function create({ window, emit }) {
         video = { width: quarterTurn ? params.dh : params.dw, height: quarterTurn ? params.dw : params.dh,
           codec: p['video-format'] ?? '', dynamicRange: null };
       }
-      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,video,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:seeked ? null : p['demuxer-cache-duration'] ?? null,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] ?? null,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:strategy ? facts : null,output:output()});
+      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,video,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] ?? null,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:strategy ? facts : null,output:output()});
       if (liveSeek?.startup) return;
       send('observation', {sessionId:plan.sessionId,observation:{idempotencyKey:`${source}:${++sequence}`,sequence,
         sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,observedAt:new Date().toISOString(),positionSeconds:position,state:state === 'loading' ? 'buffering' : state,
         selectedPathId:plan.selectedPathId,audioTrackId:plan.selectedAudioTrackId,subtitleTrackId:plan.selectedSubtitleTrackId,
-        playableRanges:p['demuxer-cache-duration'] > 0 ? [{startSeconds:position,endSeconds:position+p['demuxer-cache-duration']}] : []}});
+        playableRanges:bufferAheadSeconds > 0 ? [{startSeconds:position,endSeconds:position+bufferAheadSeconds}] : []}});
     }).finally(() => { ticking = false; });
   }, 500);
   /** The live window and position now, on the axis of the reported position. */

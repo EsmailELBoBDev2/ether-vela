@@ -534,7 +534,8 @@ internal sealed class Playback : IDisposable
             }
             ApplyTrack("audio", Str(plan, "selectedAudioTrackId"));
             ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
-            double position=Read("time-pos")+offset, ahead=Read("demuxer-cache-duration");
+            double position = Read("time-pos") + offset;
+            double? ahead = Maybe("demuxer-cache-duration");
             bool eof = mpv.Property("eof-reached") == "yes";
             bool buffering = mpv.Property("paused-for-cache") == "yes";
             bool seeking = mpv.Property("seeking") == "yes";
@@ -571,12 +572,12 @@ internal sealed class Playback : IDisposable
             var video = hasFrame ? load.PresentedVideo(hasFrame, mpv.Node("video-out-params"), mpv.Property("video-format")) : null;
             var (_, facts, output) = load.ConfirmedFacts;
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=Maybe("demuxer-cache-duration"),volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                state,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
                 speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Maybe("frame-drop-count"),mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
                 controls = controls with { Sequence = sequence };
-                emit("observation",new {sessionId=Str(plan,"sessionId"),observation=new {idempotencyKey=$"{seek}:{sequence}",sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),sequence,observedAt=observed.ToString("O"),positionSeconds=position,state,selectedPathId=Str(plan,"selectedPathId"),audioTrackId=Str(plan,"selectedAudioTrackId"),subtitleTrackId=Str(plan,"selectedSubtitleTrackId"),playableRanges=ahead>0 ? new[]{new {startSeconds=position,endSeconds=position+ahead}} : Array.Empty<object>(),throughputBps=Read("cache-speed")*8,droppedFrames=Read("frame-drop-count")}});
+                emit("observation",new {sessionId=Str(plan,"sessionId"),observation=new {idempotencyKey=$"{seek}:{sequence}",sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),sequence,observedAt=observed.ToString("O"),positionSeconds=position,state,selectedPathId=Str(plan,"selectedPathId"),audioTrackId=Str(plan,"selectedAudioTrackId"),subtitleTrackId=Str(plan,"selectedSubtitleTrackId"),playableRanges=ahead is > 0 ? new[]{new {startSeconds=position,endSeconds=position+ahead.Value}} : Array.Empty<object>(),throughputBps=Read("cache-speed")*8,droppedFrames=Read("frame-drop-count")}});
             }
         } catch { Fail(); }
     }

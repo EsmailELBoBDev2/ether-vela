@@ -58,7 +58,9 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     setTimeout,
   });
   const { create } = module.exports as typeof import('../host.js');
+  const ranges: unknown[] = [];
   const host = await create({ window, emit: (event: string, value: Record<string, unknown>) => {
+    if (event === 'observation') ranges.push((value.observation as { playableRanges: unknown }).playableRanges);
     if (event === 'snapshot') snapshots.push(value);
     if (event === 'fallback') fallbacks.push(value);
   } });
@@ -85,10 +87,12 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     expect(snapshots.at(-1)?.video ?? null).toBeNull();
     // That tick seeked to the resume position: its buffer was read before the seek, so it is not reported.
     expect(snapshots.at(-1)?.bufferAheadSeconds).toBeNull();
+    expect(ranges.at(-1)).toEqual([]);
     hasFrame = true;
     tick!();
     await new Promise(setImmediate);
     expect(snapshots.at(-1)?.bufferAheadSeconds).toBe(30);
+    expect(ranges.at(-1)).toEqual([{ startSeconds: 10, endSeconds: 40 }]);
     expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 1, strategy: 'direct',
       video: { width: 3840, height: 2160, codec: 'h264', dynamicRange: null } });
     expect(seekTargets).toEqual([10]);

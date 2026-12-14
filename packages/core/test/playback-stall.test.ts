@@ -17,6 +17,56 @@ function feed(samples: StallSample[], watch = stallWatch(0), from = 0) {
 const loading = (ahead: number, extra: Partial<StallSample> = {}): StallSample =>
   ({ state: 'buffering', position: 2468, bufferAheadSeconds: ahead, playable: [{ start: 2468, end: 2468 + ahead }], ...extra });
 
+for (const change of ['seek', 'source'] as const) {
+  test(`the first confirmed buffer after a missing ${change} sample renews the wait once`, () => {
+    const before = heardEngine(stallWatch(0), {
+      state: 'playing', sourceGeneration: 1, seekGeneration: 1, position: 120,
+      bufferAheadSeconds: 20, playable: [{ start: 120, end: 140 }],
+    }, 0);
+    const sample = (ahead: number | null): StallSample => ({
+      state: 'buffering', position: 40, sourceGeneration: change === 'source' ? 2 : 1,
+      seekGeneration: change === 'seek' ? 2 : 1, bufferAheadSeconds: ahead,
+      playable: ahead !== null && ahead > 0 ? [{ start: 40, end: 40 + ahead }] : [],
+    });
+    const landed = heardEngine(before, sample(null), S);
+    const due = S + QUIET_SECONDS[0] * S;
+    expect(stallDeadline(landed)).toBe(due);
+    const missing = heardEngine(landed, sample(null), 3 * S);
+    expect(stallDeadline(missing)).toBe(due);
+    expect(stallDeadline(heardEngine(missing, sample(0), 5.5 * S))).toBe(due);
+    const loaded = heardEngine(missing, sample(1), 5.5 * S);
+    expect(stallDeadline(loaded)).toBe(due + 4.5 * S);
+    const gap = heardEngine(loaded, sample(null), 7 * S);
+    expect(stallDeadline(heardEngine(gap, sample(1), 9 * S))).toBe(due + 4.5 * S);
+    expect(stallDeadline(heardEngine(missing, { ...sample(1), playable: [{ start: 45, end: 46 }] }, 6 * S))).toBe(due);
+  });
+}
+
+test('the first confirmed startup buffer renews the wait once', () => {
+  const missing = heardEngine(stallWatch(0), loading(0, { bufferAheadSeconds: null, playable: [] }), 0);
+  expect(stallDeadline(missing)).toBe(10 * S);
+  const loaded = heardEngine(missing, loading(0.5), 6 * S);
+  expect(stallDeadline(loaded)).toBe(16 * S);
+  expect(stallDeadline(heardEngine(loaded, loading(0.5), 9 * S))).toBe(16 * S);
+});
+
+test('repeated engine switches cannot renew the wait with a static buffer', () => {
+  const sample = (sourceGeneration: number, ahead: number | null) =>
+    loading(ahead ?? 0, { sourceGeneration, seekGeneration: 0, bufferAheadSeconds: ahead,
+      ...(ahead === null ? { playable: [] } : {}) });
+  let watch = heardEngine(stallWatch(0), sample(1, null), S);
+  const deadlines = [stallDeadline(watch)];
+  for (const sourceGeneration of [2, 3, 4]) {
+    const at = (sourceGeneration - 2) * 6 * S + 2 * S;
+    watch = engineCommandAnswered(engineCommandSent(watch), { sourceGeneration, seekGeneration: 0 });
+    watch = heardEngine(watch, sample(sourceGeneration, null), at);
+    watch = heardEngine(watch, sample(sourceGeneration, 0.2), at + 5 * S);
+    deadlines.push(stallDeadline(watch));
+  }
+  expect(deadlines).toEqual([11 * S, 11 * S, 11 * S, 11 * S]);
+  expect(stallDeadline(heardEngine(watch, sample(4, 1), 20 * S))).toBe(30 * S);
+});
+
 test('a frozen title tail is due for completion before recovery, even if it is still buffering', () => {
   const { watch, now } = feed([
     { state: 'playing', position: 97 },
