@@ -10,6 +10,8 @@ import androidx.media3.common.util.Clock
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
+import androidx.media3.exoplayer.hls.playlist.HlsRedundantGroup
 import androidx.media3.exoplayer.source.chunk.Chunk
 import androidx.media3.exoplayer.source.chunk.MediaChunk
 import androidx.media3.exoplayer.source.chunk.MediaChunkIterator
@@ -23,6 +25,17 @@ internal class AdaptiveVod {
   @Volatile var item: Item? = null
 
   class Item(val id: String, val policy: AdaptiveVodPolicy) {
+    val abandon = AdaptiveVodAbandon(policy)
+    var playlistTracker: HlsPlaylistTracker? = null
+
+    // The primary manifest can stay on the first VOD playlist even after a step-up.
+    fun targetDurationUs(renditionId: String?): Long {
+      val tracker = playlistTracker ?: return 0
+      val rendition = tracker.getRedundantGroups(HlsRedundantGroup.VARIANT)
+        ?.firstOrNull { it.groupKey.format.id == renditionId } ?: return 0
+      return tracker.getPlaylistSnapshot(rendition.currentPlaylistUrl, false)?.targetDurationUs ?: 0
+    }
+
     private data class Transfer(val durationMs: Long, val rateBps: Double)
     private val transfers = ArrayDeque<Transfer>()
     private var downloadMs = 0L
@@ -112,14 +125,17 @@ internal class AdaptiveVod {
     override fun createAdaptiveTrackSelection(
       group: TrackGroup, tracks: IntArray, type: Int, meter: BandwidthMeter,
       checkpoints: ImmutableList<AdaptiveTrackSelection.AdaptationCheckpoint>,
-    ): AdaptiveTrackSelection =
-      if (group.type == C.TRACK_TYPE_VIDEO && item != null) VideoSelection(group, tracks, type, meter, checkpoints)
+    ): AdaptiveTrackSelection {
+      val current = item
+      return if (group.type == C.TRACK_TYPE_VIDEO && current != null) VideoSelection(group, tracks, type, meter, checkpoints, current)
       else super.createAdaptiveTrackSelection(group, tracks, type, meter, checkpoints)
+    }
   }
 
   private inner class VideoSelection(
     group: TrackGroup, tracks: IntArray, type: Int, meter: BandwidthMeter,
     checkpoints: List<AdaptiveTrackSelection.AdaptationCheckpoint>,
+    private val boundItem: Item,
   ) : AdaptiveTrackSelection(
     group, tracks, type, meter, 0L, Int.MAX_VALUE.toLong(), DEFAULT_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS.toLong(),
     DEFAULT_MAX_WIDTH_TO_DISCARD, DEFAULT_MAX_HEIGHT_TO_DISCARD, DEFAULT_BANDWIDTH_FRACTION, 1f, checkpoints, Clock.DEFAULT,
@@ -139,7 +155,7 @@ internal class AdaptiveVod {
       val now = SystemClock.elapsedRealtime()
       bufferedUs = bufferedDurationUs
       previousBitrate = queue.lastOrNull()?.trackFormat?.bitrate ?: 0
-      item?.let { current ->
+      item?.takeIf { it === boundItem }?.let { current ->
         val rebuffer = current.lastRebufferMs
         if (rebuffer != C.TIME_UNSET && rebuffer != seenRebufferMs) {
           seenRebufferMs = rebuffer
@@ -152,7 +168,7 @@ internal class AdaptiveVod {
     }
 
     override fun canSelectFormat(format: Format, trackBitrate: Int, effectiveBitrate: Long): Boolean {
-      val current = item ?: return super.canSelectFormat(format, trackBitrate, effectiveBitrate)
+      val current = item?.takeIf { it === boundItem } ?: return super.canSelectFormat(format, trackBitrate, effectiveBitrate)
       val holding = SystemClock.elapsedRealtime() < holdUntilMs
       val budget = effectiveBitrate * current.policy.bandwidthFraction / DEFAULT_BANDWIDTH_FRACTION
       if (trackBitrate > budget || (holding && trackBitrate > lowerCap)) return false
@@ -164,7 +180,7 @@ internal class AdaptiveVod {
     }
 
     override fun shouldCancelChunkLoad(playbackPositionUs: Long, loadingChunk: Chunk, queue: List<MediaChunk>): Boolean {
-      val current = item ?: return false
+      val current = item?.takeIf { it === boundItem } ?: return false
       if (loadingChunk !is MediaChunk || loadingChunk.startTimeUs == C.TIME_UNSET || loadingChunk.endTimeUs == C.TIME_UNSET) return false
       val now = SystemClock.elapsedRealtime()
       if (pendingChunk !== loadingChunk) {
@@ -172,8 +188,12 @@ internal class AdaptiveVod {
         pendingSinceMs = now
       }
       val durationUs = loadingChunk.endTimeUs - loadingChunk.startTimeUs
-      if (durationUs <= 0 || (now - pendingSinceMs) * 1000 <= durationUs * current.policy.abandonAfterDurationMultiple) return false
-      val bitrate = loadingChunk.trackFormat?.bitrate ?: return false
+      val format = loadingChunk.trackFormat ?: return false
+      // The playback queue can see a completion before its analytics event reaches the app thread.
+      val previous = queue.lastOrNull { it !== loadingChunk && it.trackFormat?.id == format.id && it.isLoadCompleted }
+      previous?.let { current.abandon.loaded(format.id, it.bytesLoaded()) }
+      if (!current.abandon.shouldAbandon(format.id, durationUs, current.targetDurationUs(format.id), now - pendingSinceMs)) return false
+      val bitrate = format.bitrate
       val lower = holdLower(current, bitrate, now)
       if (lower) {
         current.clearTransfers()

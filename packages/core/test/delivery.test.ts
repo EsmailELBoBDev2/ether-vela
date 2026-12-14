@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { adaptiveVodPolicy } from '../src/adaptive-vod';
 import { adaptivePath, deliveryEvidence, deliveryWatch, heardDelivery, measuredThroughput, pathRate, playerAdapts, recoveredPath, SERVER_HANDOFF_GRACE_MS, stepDown, TV_DESKTOP_FLOOR_BPS, type DeliverySample, type DeliveryWatch } from '../src/delivery';
 import type { PlaybackPath, PlaybackPlan } from '../src/wire';
 
@@ -138,6 +139,16 @@ test('a plan whose playing HLS path is an adaptive master is the player\'s to st
   expect(playerAdapts(plan())).toBe(false);
   expect(playerAdapts(plan({ selectedPathId: 'quality-1080p8000k' }))).toBe(false);
   expect(playerAdapts(null)).toBe(false);
+});
+
+test('adaptive video VOD exposes both abandon windows to the player', () => {
+  const adaptive = plan({ paths: [{ ...plan().paths[0]!, adaptive: true }] });
+  const policy = adaptiveVodPolicy(adaptive);
+  expect(policy?.abandonAfterDurationMultiple).toBe(2);
+  expect(policy?.coldStartMinMs).toBe(10_000);
+  expect(policy?.coldStartTargetMultiple).toBe(3);
+  expect(adaptiveVodPolicy({ ...adaptive, media: 'audio' })).toBeUndefined();
+  expect(adaptiveVodPolicy(plan())).toBeUndefined();
 });
 
 test('an offered fixed ladder allows a one-rung change', () => {

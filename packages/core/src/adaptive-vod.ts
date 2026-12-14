@@ -10,6 +10,8 @@ const policy = {
   holdAfterStallMs: 30_000,
   bandwidthFraction: HEADROOM,
   abandonAfterDurationMultiple: 2,
+  coldStartMinMs: 10_000,
+  coldStartTargetMultiple: 3,
 } as const;
 
 export function adaptiveVodPolicy(plan: PlaybackPlan | null | undefined) {

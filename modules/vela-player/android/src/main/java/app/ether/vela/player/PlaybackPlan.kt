@@ -12,6 +12,8 @@ internal data class AdaptiveVodPolicy(
   val holdAfterStallMs: Long,
   val bandwidthFraction: Double,
   val abandonAfterDurationMultiple: Double,
+  val coldStartMinMs: Double,
+  val coldStartTargetMultiple: Double,
 ) {
   companion object {
     fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
@@ -25,6 +27,8 @@ internal data class AdaptiveVodPolicy(
         policy.number("holdAfterStallMs")?.toLong() ?: return null,
         policy.number("bandwidthFraction") ?: return null,
         policy.number("abandonAfterDurationMultiple") ?: return null,
+        policy.number("coldStartMinMs")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+        policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
       )
     }
   }

@@ -17,16 +17,23 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistTracker
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleExtractor
 
 /** One engine per full-screen or preview session. No alternate local decoder engine. */
 internal interface PlaybackEngine {
@@ -137,6 +144,15 @@ internal class Media3Engine(
   private var audioFallbackPending = false
   private var released = false
   @Volatile private var videoEnded = false
+  private val mediaDataSource = ScopedMediaDataSource.Factory(grant, received) { it == originalUri }
+  private val mediaLoadErrors = object : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+      val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
+      // The controller owns bounded retries for HTTP refusals, including Retry-After.
+      return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
+  }
+
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
       // A preview's TextureView is always SDR; a full-screen surface is SDR where the display has no such HDR.
@@ -173,14 +189,7 @@ internal class Media3Engine(
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(startupSelector ?: selector)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received) { it == originalUri }, extractors)
-      .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
-        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-          val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
-          // The controller owns bounded retries for HTTP refusals, including Retry-After.
-          return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
-        }
-      }))
+    .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSource, extractors).setLoadErrorHandlingPolicy(mediaLoadErrors))
     .setLoadControl(adaptiveVod.loadControl(buffering,
       if (preview) 8 * 1024 * 1024 else if (shared) 16 * 1024 * 1024 else 64 * 1024 * 1024))
     .build()
@@ -296,6 +305,7 @@ internal class Media3Engine(
         if (adaptive != null && isVideoLoad(mediaLoadData) && mediaLoadData.mediaStartTimeMs != C.TIME_UNSET &&
             mediaLoadData.mediaEndTimeMs > mediaLoadData.mediaStartTimeMs &&
             !eventTime.timeline.isEmpty && eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId == adaptive.id) {
+          adaptive.abandon.loaded(format?.id, loadEventInfo.bytesLoaded)
           adaptive.loaded(loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded)
         }
         if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
@@ -528,8 +538,36 @@ internal class Media3Engine(
         "estimateBps" to DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate,
         "maxVideoBitrateBps" to selector.parameters.maxVideoBitrate)
     }
-    player.setMediaItem(builder.build(), start?.let { (timeline.mediaTime(it) * 1000).toLong() } ?: C.TIME_UNSET)
+    val mediaItem = builder.build()
+    val startMs = start?.let { (timeline.mediaTime(it) * 1000).toLong() } ?: C.TIME_UNSET
+    val adaptive = adaptiveVod.item
+    if (adaptive != null && plan?.selectedPath?.transport == "hls") {
+      player.setMediaSource(adaptiveHlsSource(mediaItem, adaptive), startMs)
+    } else {
+      player.setMediaItem(mediaItem, startMs)
+    }
     player.prepare()
+  }
+
+  private fun adaptiveHlsSource(mediaItem: MediaItem, adaptive: AdaptiveVod.Item): MediaSource {
+    val video = HlsMediaSource.Factory(mediaDataSource)
+      .setLoadErrorHandlingPolicy(mediaLoadErrors)
+      .setPlaylistTrackerFactory { dataSource, errors, parser, cmcd, executor ->
+        DefaultHlsPlaylistTracker(dataSource, errors, parser, cmcd, executor).also { adaptive.playlistTracker = it }
+      }
+      .createMediaSource(mediaItem)
+    // Creating HLS directly bypasses DefaultMediaSourceFactory's sidecar merge.
+    val parser = DefaultSubtitleParserFactory()
+    val sidecars = mediaItem.localConfiguration?.subtitleConfigurations.orEmpty().mapNotNull { subtitle ->
+      val format = Format.Builder().setId(subtitle.id).setSampleMimeType(subtitle.mimeType)
+        .setLanguage(subtitle.language).setLabel(subtitle.label).setSelectionFlags(subtitle.selectionFlags)
+        .setRoleFlags(subtitle.roleFlags).build()
+      if (!parser.supportsFormat(format)) return@mapNotNull null
+      ProgressiveMediaSource.Factory(mediaDataSource, ExtractorsFactory {
+        arrayOf(SubtitleExtractor(parser.create(format), format))
+      }).setLoadErrorHandlingPolicy(mediaLoadErrors).createMediaSource(MediaItem.fromUri(subtitle.uri))
+    }
+    return if (sidecars.isEmpty()) video else MergingMediaSource(video, *sidecars.toTypedArray())
   }
 
   private fun updateTracks(tracks: Tracks) {
