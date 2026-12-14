@@ -57,7 +57,7 @@ diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
    RCTSurfaceTouchHandler *_touchHandler;
    react::RNSScreenShadowNode::ConcreteState::Shared _state;
    NSMutableArray<UIView *> *_reactSubviews;
-@@ -1179,6 +1199,62 @@
+@@ -1179,6 +1199,57 @@
    [self dispatchSafeAreaDidChangeNotification];
  }
  
@@ -89,16 +89,11 @@ diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
 +  }
 +}
 +
-+// The Menu claim asks whether this screen takes Menu now, and has it send the removal for an owned press the
-+// app can no longer hear.
++// The Menu claim asks whether this screen takes Menu now (it owns presses only there, and reports it at each
++// owned press's end).
 +- (BOOL)velaClaimsMenu
 +{
 +  return _modalMenuRecognizer != nil;
-+}
-+
-+- (void)velaDismissUnclaimed
-+{
-+  [self notifyDismissCancelledWithDismissCount:1];
 +}
 +
 +- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceivePress:(UIPress *)press
@@ -120,7 +115,7 @@ diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
  #pragma mark - UIGestureRecognizerDelegate
  
  - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
-@@ -1353,6 +1429,10 @@
+@@ -1353,6 +1424,10 @@
          setStackPresentation:[RNSConvert RNSScreenStackPresentationFromCppEquivalent:newScreenProps.stackPresentation]];
    }
  

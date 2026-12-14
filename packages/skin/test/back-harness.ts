@@ -12,10 +12,12 @@ import { armClaims } from '../src/widgets/player/claims';
  * - `menuBegan(k)`, `menuEnded(k)`, `menuCancelled(k)`, `menuInterrupted(k)` (Home, sleep): a Menu press on
  *   the watch screen. It is owned when it begins while a generation is live, the stream has its emitter, the
  *   scope is in a window and the screen prevents its removal. Its scope facts go on the stream; an owned press
- *   adds its claim facts. A press not owned gives the screen's removal when its tap completes (at its end, or
- *   when Home interrupts it). A press that ends while nothing prevents the removal is UIKit's: the route closes.
+ *   adds its began and exactly one terminal claim fact (with `reason` and `takesMenu`), and never a removal;
+ *   an arming's `disarmed` answer waits for its open presses' terminals. A press not owned gives the screen's
+ *   removal when its tap completes (at its end, or when Home interrupts it). A press that ends while nothing
+ *   prevents the removal is UIKit's: the route closes.
  * - `arrowBegan(k, dir)`, `arrowEnded(k)`: the scope's facts of an arrow press (origin: where focus is).
- * - `call(kind?)`: native runs the oldest pending main-queue call (arm, disarm, ack, or the stream's `start` /
+ * - `call(kind?)`: native runs the oldest pending main-queue call (arm, disarm, or the stream's `start` /
  *   `stop` when it gains its first or loses its last listener), of one kind when given.
  * - `scopeArrives()`: the scope view reaches its window (`scopeLate`).
  * JavaScript (`deliver()` the next stream item, `removal()` the next removal, `hardware()` a hardware Back,
@@ -69,8 +71,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
    * closing): only then does the screen's Menu recognizer exist (velaClaimsMenu). */
   const prevention = () => routeThere && !covered && (holds.held() || scopedHost.owns());
   const emit = (fact: PlayerPressFact) => { if (emitter) stream.push(fact); };
-  const fact = (press: Press, phase: string): PlayerPressFact =>
-    ({ id: press.id, type: 'claim', phase: phase as PlayerPressFact['phase'], origin: 'none', at: clock, scope: 'front', claim: press.generation });
+  const fact = (press: Press, phase: string, extra: Partial<PlayerPressFact> = {}): PlayerPressFact =>
+    ({ id: press.id, type: 'claim', phase: phase as PlayerPressFact['phase'], origin: 'none', at: clock, scope: 'front', claim: press.generation, ...extra });
   /** The press's end with nothing preventing the removal: UIKit's own Menu handling closes the route (the
    * recognizer that would have taken the press is gone, so the responder chain gets it). */
   const nativeEnd = (press: Press) => {
@@ -78,21 +80,26 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     account(press.k, 'native');
     out.pops += 1; out.log.push('native-pop'); closeRoute();
   };
-  const fallback = (press: Press) => {
-    if (!routeThere || !prevention()) return;
-    removals.push(press.k);
-  };
-  /** Decided once: nothing when a newer generation is live on the screen (a replacement player); else the
-   * fact while the generation is live; else an `ended` press's removal. */
+  /** Its one terminal report, with the owner's state and whether the screen still takes Menu; then the
+   * `disarmed` answers that waited for it. With no emitter nothing is reported (`listener-stopped`). */
   const terminate = (press: Press, phase: string) => {
     if (press.terminal) return;
     press.terminal = phase;
-    if (arms.some(a => a.live && a.generation > press.generation)) return;
     const arm = arms.find(a => a.generation === press.generation);
-    if (arm?.live && emitter) {
+    const reason = arms.some(a => a.live && a.generation > press.generation) ? 'superseded' : arm?.live ? 'listening' : 'released';
+    if (emitter) {
       press.sent = true;
-      emit(fact(press, phase));
-    } else if (phase === 'ended') fallback(press);
+      emit(fact(press, phase, { reason, takesMenu: prevention() }));
+    }
+    answerIdle();
+  };
+  /** `disarmed` answers held until their generation has no owned press left open. */
+  let held: { request: number; generation: number; answer: PlayerPressFact }[] = [];
+  const answerIdle = () => {
+    const open = new Set([...presses.values()].filter(p => p.owned && !p.terminal).map(p => p.generation));
+    const ready = held.filter(h => !open.has(h.generation));
+    held = held.filter(h => open.has(h.generation));
+    for (const h of ready) { if (emitter) emit(h.answer); else unsent.push(h.answer); }
   };
   const attach = (request: number) => {
     if (!routeThere) { emit({ id: request, type: 'claim', phase: 'unarmed', origin: 'none', at: clock, scope: 'front' }); return; }
@@ -133,7 +140,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       else { press.terminal = 'ended'; removals.push(k); }
     },
     /** A press whose screen tap was cancelled (an arrow pressed while Menu is down): the screen sends no removal
-     * for it. */
+     * for it, and nothing sends one in its place (a press not owned does nothing then: a stated limit). */
     menuEndedTapCancelled(k: number) {
       const press = presses.get(k)!;
       press.successor = press.owned && arms.some(a => a.live && a.generation > press.generation);
@@ -142,7 +149,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       emit({ id: 100 + k, type: 'menu', phase: 'ended', origin: 'player-close', at: clock, scope: 'front' });
       if (!prevention()) { if (press.owned) terminate(press, 'ended'); else press.terminal = 'ended'; nativeEnd(press); return; }
       if (press.owned) terminate(press, 'ended');
-      else { press.terminal = 'ended'; if (press.prevented) fallback(press); }
+      else press.terminal = 'ended';
     },
     menuCancelled(k: number) {
       const press = presses.get(k)!;
@@ -178,20 +185,26 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     presses: () => [...presses.values()],
     pendingStream: () => stream.length,
     pendingRemovals: () => removals.length,
+    /** JavaScript's listeners of the fact stream. */
+    listeners: () => listeners.size,
   };
 
   // ---- JavaScript ----
   const listeners = new Set<(fact: PlayerPressFact) => void>();
+  /** `disarmed` answers given while there was no emitter, sent when it comes. */
+  let unsent: PlayerPressFact[] = [];
   const host: PlayerFocusHost = {
     requestFocus: () => 'granted',
     onPressFact(listener) {
-      if (!listeners.size) calls.push({ kind: 'start', run: () => { emitter = true; retry(); } });
+      if (!listeners.size) calls.push({ kind: 'start', run: () => { emitter = true; for (const f of unsent.splice(0)) emit(f); retry(); } });
       listeners.add(listener);
       return () => {
         if (!listeners.delete(listener) || listeners.size) return;
         calls.push({ kind: 'stop', run: () => {
           emitter = false;
           waiting = [];
+          unsent = [];
+          held = [];
           for (const arm of arms) arm.live = false;
         } });
       };
@@ -205,7 +218,9 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
         waiting = waiting.filter(r => r !== request);
         const arm = arms.find(a => a.live && a.request === request);
         if (arm) arm.live = false;
-        emit({ id: request, type: 'claim', phase: 'disarmed', origin: 'none', at: clock, scope, claim: arm?.generation ?? 0 });
+        const answer: PlayerPressFact = { id: request, type: 'claim', phase: 'disarmed', origin: 'none', at: clock, scope, claim: arm?.generation ?? 0 };
+        held.push({ request, generation: arm?.generation ?? 0, answer });
+        answerIdle();
       } }),
     },
   };
@@ -269,12 +284,21 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   };
   const closeRoute = () => { routeThere = false; closeHost(); release?.(); release = null; leave(); steps.reset(); detach(); detach = () => {}; };
   closeHost = scopedHost.open(() => { out.exits += 1; out.log.push('exit'); closeRoute(); });
+  let registered = 0;
+  /** Owned presses whose fact reached their player after a replacement registered (named drop). */
+  const superseded = new Set<number>();
   const arm = () => {
     // keys.ts: register, then arm; the claim facts reach the player by generation (player-focus.ts).
     const mine = scopedHost.player('front');
+    registered += 1;
+    const registration = registered;
     player = mine;
     disarm = remote.claims?.arm(fact => {
       const before = dispositions();
+      if (fact.phase === 'ended' && registered !== registration) {
+        const k = idToPress(fact.claim ?? 0, fact.id);
+        if (k !== undefined) superseded.add(k);
+      }
       const outcome: MenuOutcome = mine.owned(fact);
       const k = idToPress(fact.claim ?? 0, fact.id);
       if (k !== undefined && dispositions() > before) account(k, 'fact');
@@ -337,6 +361,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     /** A page is pushed over the route (its scoped host closes; the player stays mounted). */
     cover() { if (!routeThere) return; covered = true; coveredTick = ++ticks; closeHost(); leave(); },
     /** The route was covered after this press ended (the named drop: its fact finds the host closed). */
+    superseded: (k: number) => superseded.has(k),
     coveredAfter: (k: number) => coveredTick !== undefined && (presses.get(k)?.endTick ?? Infinity) < coveredTick,
     /** Per Menu press key, how it acted (`fact`, `removal`, `native`). */
     acts: (k: number) => acts.get(k) ?? [],

@@ -155,15 +155,42 @@ test('a fact sent before the disarm still acts: the listener stays until the dis
   expect(p.native.pendingRemovals()).toBe(0);
 });
 
-test('a press owned before the disarm that ends after it gets the removal instead, once', () => {
+test('a press that begins owned and ends after the player stops listening: one terminal fact, JS decides, once', () => {
   const p = watchScreen({ menuOpen: true, armed: true });
   p.native.menuBegan(1);
   p.leave();
   p.native.call();
+  // The arming's `disarmed` answer waits for the press's terminal, so its listener is still there.
+  p.deliverAll();
+  expect(p.native.listeners()).toBe(2);
   p.native.menuEnded(1);
-  expect(p.native.pendingRemovals()).toBe(1);
+  expect(p.native.pendingRemovals()).toBe(0);
   p.settle();
   expect(p.dispositions()).toBe(1);
+  expect(p.acts(1)).toEqual(['fact']);
+  expect(p.native.listeners()).toBe(1);
+});
+
+test('the app goes to the background while an owned press is down: it ends interrupted and nothing acts', () => {
+  const p = watchScreen({ menuOpen: true, armed: true });
+  p.native.menuBegan(1);
+  p.native.menuInterrupted(1);
+  p.settle();
+  expect(p.native.presses()[0].terminal).toBe('interrupted');
+  expect(p.dispositions()).toBe(0);
+  back(p, 2);
+  expect(p.dispositions()).toBe(1);
+});
+
+test('controls hidden: Menu stays owned, and the next press exits the route once', () => {
+  const p = watchScreen({ armed: true });
+  back(p, 1);
+  p.grant();
+  expect(p.out.exits).toBe(0);
+  back(p, 2);
+  expect(p.out.exits).toBe(1);
+  expect(p.acts(2)).toEqual(['fact']);
+  expect(p.native.presses().map(m => m.owned)).toEqual([true, true]);
 });
 
 test('a replacement player never takes the facts of the generation before it', () => {

@@ -38,6 +38,10 @@ interface Scenario {
   arrows: { label: string; dir: 1 | -1; key: boolean }[];
   options?: Parameters<typeof watchScreen>[0];
   constraint?: (order: Ev[]) => boolean;
+  /** A stated limit: a press not owned may do nothing here. */
+  unownedMayDrop?: boolean;
+  /** Checked after the run (at both spacings): a cause, or null. */
+  after?: (p: P) => string | null;
   /** Decided by time by design: excluded from the clock invariant (every press is still judged). */
   timed?: 'close';
   /** The family pairs a press's removal with its hardware Back (one of them is that press's own). */
@@ -120,7 +124,9 @@ function menuScenarios(): Scenario[] {
   }
   // A press not owned (before arming) whose screen tap is cancelled, so the screen sends no removal: it still
   // acts once.
-  out.push({ family: 'unowned tap cancelled', arrows: [],
+  // A stated limit: a press not owned whose screen tap was cancelled (Right inside a held Menu before the
+  // player has armed) does nothing; once armed the claim owns it.
+  out.push({ family: 'unowned tap cancelled', arrows: [], unownedMayDrop: true,
     channels: [[ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEndedTapCancelled(1))], S(2), R(1)] });
   return out;
 }
@@ -180,16 +186,26 @@ function claimScenarios(): Scenario[] {
   // The scope reaches its window late.
   out.push({ family: 'late scope E', arrows: [], options: { scopeLate: true },
     channels: [menuEv(1, 'E'), [ev('native', 'W', p => p.native.scopeArrives())], [call('Ca', 'arm')], S(3), R(1)] });
-  // Controls hidden (one Back hid them), then a press during which the player releases and disarms.
+  // Controls hidden (one Back hid them), then a press during which the player releases and disarms. The model
+  // reads the prevention prop at the native instant and lets UIKit close the route when nothing prevents it,
+  // so this family holds by that assumption; the simulator run checks it.
   // Judged per press at both spacings; the clock decides only whether the base path's time rule takes the
   // second press as the first (10 ms apart).
   out.push({ family: 'release mid-press, controls hidden', arrows: [], options: { armed: true }, timed: 'close',
     channels: [
       [ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1)), ev('js', 'S1', p => p.settle()),
-        ev('native', 'B2', p => p.native.menuBegan(2)), ev('native', 'E2', p => p.native.menuEnded(2))],
+        ev('js', 'G', p => p.grant()), ev('native', 'B2', p => p.native.menuBegan(2)), ev('native', 'E2', p => p.native.menuEnded(2))],
       [ev('js', 'L', p => p.leave())], [call('Cd', 'disarm')], S(3), R(1),
     ],
-    constraint: o => pos(o, 'L') > pos(o, 'S1') && pos(o, 'Cd') > pos(o, 'L') });
+    constraint: o => pos(o, 'L') > pos(o, 'G') && pos(o, 'Cd') > pos(o, 'L') });
+  // The player arms and leaves before the stream has its emitter: the disarm is still answered, so the
+  // arming's listener goes; a press after it is not owned and acts by its removal.
+  out.push({ family: 'late emitter, leave', arrows: [], options: { emitter: 'late' },
+    channels: [[call('Ca', 'arm')], [ev('js', 'L', p => p.leave())], [call('Cd', 'disarm')], [call('Cs', 'start')],
+      [ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1))], S(3), R(1)],
+    // One main queue: the disarm runs after the arm it follows.
+    constraint: o => pos(o, 'Cd') > pos(o, 'L') && pos(o, 'Cd') > pos(o, 'Ca') && pos(o, 'B1') > pos(o, 'Cd') && pos(o, 'B1') > pos(o, 'Cs'),
+    after: p => p.native.listeners() > 1 ? 'a disarmed listener kept' : null });
   // A page is pushed over the route while an owned press's fact is on its way.
   out.push({ family: 'covered', arrows: [], options: { armed: true },
     channels: [[ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1))],
@@ -274,12 +290,17 @@ function check(s: Scenario, order: Ev[], count: (kinds: { owned: number; unowned
       else if (press.owned && press.terminal === 'interrupted' && acted) causes.push('an interrupted press acted');
       else if (press.terminal === 'ended' && press.successor && acted) causes.push('a press acted on the next player');
       else if (press.terminal === 'ended' && press.routeAtEnd && !press.successor && !acted) {
-        // Allowed: another press closed the route first, a page was pushed over the route before its fact
-        // arrived (named drop), or the base path's time rule took it as that press.
+        // Allowed: another press closed the route first, a page was pushed over the route or a replacement
+        // player registered before its fact arrived (named drops), a stated limit, or the base path's time
+        // rule took it as that press.
+        // A press that ends after another press already closed the route has nothing left to act on.
         const closedFirst = p.closer() !== undefined && p.closer() !== press.k;
-        if (!closedFirst && !p.coveredAfter(press.k) && p.absorbed(press.k) !== 'base' && !(s.pairs && p.absorbed(press.k))) causes.push('a press did nothing');
+        const named = p.coveredAfter(press.k) || p.superseded(press.k) || (!press.owned && s.unownedMayDrop);
+        if (!closedFirst && !named && p.absorbed(press.k) !== 'base' && !(s.pairs && p.absorbed(press.k))) causes.push('a press did nothing');
       }
     }
+    const cause = s.after?.(p);
+    if (cause) causes.push(cause);
   }
   const closed = a.out.exits + a.out.pops > 0;
   if (s.arrows.length && !closed) {

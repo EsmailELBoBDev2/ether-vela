@@ -272,7 +272,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const player = scopedHost.player(remote.scope);
     const { steps } = remote;
     const disarm = remote.claims?.arm(fact => {
-      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-claim', id: fact.id, phase: fact.phase, claim: fact.claim ?? 0 });
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-claim', id: fact.id, phase: fact.phase, claim: fact.claim ?? 0, reason: fact.reason ?? '', takesMenu: fact.takesMenu ?? null, handOff: latest.current.backAction });
       if (scopedOwnedFact(player, fact) !== 'none') steps.menuActed();
       takeBackStepsRef.current();
     });

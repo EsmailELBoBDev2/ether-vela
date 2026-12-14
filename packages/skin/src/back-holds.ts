@@ -68,17 +68,21 @@ interface Host {
   players: Player[];
   /** The last removal or hardware Back on this host's scoped path, for the same-press pairing. */
   unowned: { kind: 'removal' | 'hardware'; at: number } | null;
+  /** Players registered on this host so far: a player's facts act only while none registered after it. */
+  registered: number;
 }
 
 /** A claim fact of the player's own armed generation (type `claim`, tv-focus.ts PlayerPressClaims). */
-export interface OwnedFact { id: number; phase: string; claim?: number }
+export interface OwnedFact { id: number; phase: string; claim?: number; reason?: string; takesMenu?: boolean }
 
 /** A player's part in the scoped path, from its host (back-holds.ts header). */
 export interface ScopedPlayer {
   /** A fact of a Menu press its armed generation owns: `ended` acts once (the open controls first, the
    * screen exits when none takes it) while the host is open, after `release` too, until the generation's
-   * `disarmed` answer; on a host that is not open (a page pushed over it, or the screen closing) it does
-   * nothing. `began`, `cancelled` and `interrupted` never act. */
+   * `disarmed` answer; on a host that is not open (a page pushed over it, or the screen closing), or once
+   * another player has registered on the host (a replacement, whose holds and route it must not act on), or
+   * when native reports it `superseded` or not taken by its screen (UIKit handled it), it does nothing.
+   * `began`, `cancelled` and `interrupted` never act. */
   owned(fact: OwnedFact): MenuOutcome;
   release(): void;
 }
@@ -206,7 +210,7 @@ export function backHolds(platform: BackPlatform) {
     held: () => held.length > 0 || samePress(),
     /** A new host for a screen (see the header). */
     host(): ScopedHost {
-      const state: Host = { exit: () => {}, open: false, exiting: false, players: [], unowned: null };
+      const state: Host = { exit: () => {}, open: false, exiting: false, players: [], unowned: null, registered: 0 };
       return {
         owns: () => owner()?.host === state,
         isOpen: () => state.open,
@@ -220,9 +224,14 @@ export function backHolds(platform: BackPlatform) {
         player(scope: string): ScopedPlayer {
           const player: Player = { scope };
           const release = enlist(state.players, player);
+          state.registered += 1;
+          const registration = state.registered;
           return {
             owned(fact) {
-              if (fact.phase !== 'ended') return 'none';
+              // Native reports, this decides: a press superseded by a newer generation, or one UIKit handled
+              // (its screen no longer took Menu), is not this player's to act on.
+              if (fact.phase !== 'ended' || state.registered !== registration) return 'none';
+              if (fact.reason === 'superseded' || fact.takesMenu === false) return 'none';
               const key = `${fact.claim ?? 0}:${fact.id}`;
               if (completed.includes(key)) return 'none';
               completed = [...completed.slice(-31), key];

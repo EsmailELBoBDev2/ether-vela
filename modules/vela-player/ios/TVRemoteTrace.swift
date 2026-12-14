@@ -75,10 +75,15 @@ enum TVRemoteTrace {
         // The Menu claim (TVPressClaim.swift): each record as it changes, and its counters on screen (the
         // device console is not always readable where a build is tried).
         TVClaimLedger.shared.trace = { record, event in
+            // Per press: its object, the remote kind when UIKit says (a keyboard-class device sets `key`), the
+            // scope and generation, the recognizers asked, ownership, focus, removals and React Native's Menu
+            // events (the JavaScript side logs its decision as js-claim / js-menu with the same claimId).
             trace(["ev": "claim", "event": event, "serial": record.serial, "owned": record.owned, "claimId": record.id,
-                   "generation": record.generation, "askers": record.askers.sorted(), "terminal": record.terminal ?? "",
-                   "terminals": record.terminals, "removals": record.removals, "fallbacks": record.fallbacks,
-                   "publishes": record.publishes, "pressAt": (record.began * 1_000_000).rounded() / 1_000])
+                   "generation": record.generation, "scope": record.scope, "askers": record.askers.sorted(),
+                   "terminal": record.terminal ?? "", "terminals": record.terminals, "removals": record.removals,
+                   "publishes": record.publishes, "pressAt": (record.began * 1_000_000).rounded() / 1_000,
+                   "pressObject": String(UInt(bitPattern: ObjectIdentifier(record.press).hashValue), radix: 16),
+                   "remote": record.press.key == nil ? "remote" : "keyboard", "focus": focusedItem()])
         }
         TVClaimLedger.shared.counters = { text in
             trace(["ev": "claim-counters", "text": text])

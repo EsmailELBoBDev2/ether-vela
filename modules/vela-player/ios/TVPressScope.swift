@@ -21,10 +21,15 @@ struct TVPressFact {
     var scope = ""
     /// Claim facts only (type `claim`, TVPressClaim.swift): the generation they belong to.
     var claim = 0
+    /// A claim's terminal fact: the owner's state then (`listening`, `released` or `superseded`).
+    var reason = ""
+    /// A claim's terminal fact: whether the press's screen still took Menu then.
+    var takesMenu = true
 
     var body: [String: Any] {
         var body: [String: Any] = ["id": id, "type": type, "phase": phase, "origin": origin, "at": at, "scope": scope]
         if type == "claim" { body["claim"] = claim }
+        if !reason.isEmpty { body["reason"] = reason; body["takesMenu"] = takesMenu }
         return body
     }
 }
@@ -219,6 +224,8 @@ final class TVPressScope: ExpoView {
     @MainActor static var traceResponder: ((Set<UIPress>, String) -> Void)?
     /// The module's JavaScript, while it listens for press facts.
     @MainActor static var emit: ((TVPressFact) -> Void)?
+    /// The module instance that set `emit` (a reload makes a new one; the old one must not clear it).
+    @MainActor static var emitOwner: ObjectIdentifier?
     @MainActor private static let scopes = NSHashTable<TVPressScope>.weakObjects()
 
     /// Two recognizers, both with the same passive settings (TVPressRecognizer), because Menu needs its own:

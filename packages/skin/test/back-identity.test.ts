@@ -255,16 +255,17 @@ test('an owned press and a press not owned are two Backs, in either order', () =
   }
 });
 
-test('owned facts act by their generation after the player released and while another player is newest', () => {
+test('owned facts act after their player released, but not once another player registered on the host', () => {
   const r = watchRoute({ hold: false });
   r.B();
   // The player stops being in front before its press ends: its fact still acts (native sent no removal).
   r.teardown();
   expect(r.E()).toBe('exit');
+  // A replacement registered before the fact arrived: the fact must not act through the replacement's holds.
   const r2 = watchRoute();
   const second = r2.host.player('second');
   r2.B();
-  expect(r2.E()).toBe('taken');
+  expect(r2.E()).toBe('none');
   second.release();
 });
 

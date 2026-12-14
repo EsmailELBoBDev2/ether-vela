@@ -155,14 +155,20 @@ export interface PlayerPressFact {
   scope?: string;
   /** Claim facts (type `claim`, see PlayerPressClaims): the generation they belong to. */
   claim?: number;
+  /** A claim's terminal fact: the owner's state when the press ended (`listening`: its generation still
+   * armed; `released`: disarmed since; `superseded`: a newer generation armed on its screen). */
+  reason?: 'listening' | 'released' | 'superseded';
+  /** A claim's terminal fact: whether the press's screen still took Menu then (false: UIKit handled it). */
+  takesMenu?: boolean;
 }
 
 /** Apple TV: the Menu presses the watch screen's player owns, decided natively when each begins. `arm` asks
  * for a generation for the player's scope, answered on the press facts with type `claim` and id `request`:
  * `armed` (with `claim`, its generation) or `unarmed`. An owned press then reaches the player only as claim
- * facts with that generation and its own id (began, then one of ended, cancelled or interrupted), never as
- * the screen's removal or a hardware Back. `disarm` stops new claims, answered `disarmed`; facts of presses
- * already owned come before that answer, so the player keeps listening until it. */
+ * facts with that generation and its own id (began, then exactly one of ended, cancelled or interrupted, with
+ * `reason` and `takesMenu`), never as the screen's removal or a hardware Back. Native only reports; the
+ * player decides (back-holds.ts). `disarm` stops new claims, answered `disarmed` once every press the
+ * generation owns has had its terminal fact, so the player keeps listening through them. */
 export interface PlayerPressClaims {
   arm(scope: string, request: number): void;
   disarm(scope: string, request: number): void;

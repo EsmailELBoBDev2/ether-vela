@@ -101,6 +101,20 @@ public final class VelaPlayerModule: Module {
     #if os(tvOS)
     private var focusMoveObserver: NSObjectProtocol?
 
+    /// The press fact stream stopped (its last listener went, or this module was destroyed): if this module
+    /// set the emitter, it goes and every claim generation retires.
+    private func emitterGone() {
+        let owner = ObjectIdentifier(self)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard TVPressScope.emitOwner == owner else { return }
+                TVPressScope.emitOwner = nil
+                TVPressScope.emit = nil
+                TVClaimLedger.shared.emitterGone()
+            }
+        }
+    }
+
     private func stopObservingFocusMoves() {
         if let observer = focusMoveObserver { NotificationCenter.default.removeObserver(observer) }
         focusMoveObserver = nil
@@ -188,20 +202,15 @@ public final class VelaPlayerModule: Module {
         OnStartObserving("onPressFact") {
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
+                    guard let self else { return }
+                    TVPressScope.emitOwner = ObjectIdentifier(self)
                     TVPressScope.emit = { [weak self] fact in self?.sendEvent("onPressFact", fact.body) }
                     // Arming requests that came before the emitter are answered now.
                     TVClaimLedger.shared.retryWaiting()
                 }
             }
         }
-        OnStopObserving("onPressFact") {
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    TVPressScope.emit = nil
-                    TVClaimLedger.shared.emitterGone()
-                }
-            }
-        }
+        OnStopObserving("onPressFact") { self.emitterGone() }
         // Menu presses the watch screen's player owns (TVPressClaim.swift): arm a generation for a player's
         // press scope (answered on onPressFact with `armed` or `unarmed`) and disarm it (answered `disarmed`).
         AsyncFunction("armPressClaims") { (scope: String, request: Int) in
@@ -227,6 +236,8 @@ public final class VelaPlayerModule: Module {
         OnDestroy {
             self.stopObservingDisplay()
             #if os(tvOS)
+            // A destroyed module (a reload) cannot leave the claim owning Menu presses with nobody listening.
+            self.emitterGone()
             self.stopObservingFocusMoves()
             #endif
         }
