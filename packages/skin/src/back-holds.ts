@@ -209,6 +209,8 @@ export function backHolds(platform: BackPlatform) {
     },
     /** An open control holds Back, or a press was just handled (the time rule). */
     held: () => held.length > 0 || samePress(),
+    /** An open control holds Back now, whatever the last press did. */
+    holding: () => held.length > 0,
     /** A new host for a screen (see the header). */
     host(): ScopedHost {
       const state: Host = { exit: () => {}, open: false, exiting: false, players: [], unowned: null, registered: 0 };

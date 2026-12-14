@@ -53,6 +53,12 @@ export function useBackHeld(): boolean {
   return useSyncExternalStore(holds.subscribe, holds.held, () => false);
 }
 
+/** Whether something open holds Back now, without the window after a handled press that
+ * `useBackHeld` adds for the native stack. For keys that only an open control should take. */
+export function useBackHolding(): boolean {
+  return useSyncExternalStore(holds.subscribe, holds.holding, () => false);
+}
+
 /** A screen's removal was prevented (while Back was held, or while a scoped player owns Back): `taken` when
  * it was handled (an open control took it, it was a press already handled, or it was the native stack's
  * removal for a scoped Menu press, whose fact acts instead), `dropped` when nothing took it (the screen
