@@ -3,9 +3,20 @@ import { phone } from './resolve/vela-base/look';
 import type { ViewStyle } from 'react-native';
 import type { RNode } from './resolve';
 import type { Css } from './translate';
-import { accessor } from './vocabulary';
+import { accessor, detailPlaybackCard, type Ctx, type Env } from './vocabulary';
 
 type Box = Extract<RNode, { kind: 'box' }>;
+
+export function restartPlaybackArg(arg: string, { heroAct, card }: Ctx, detail: Env['detail']): string | undefined {
+  const [id, source = '', audio = '', start] = arg.split('|');
+  if (!id || start !== undefined) return;
+  const target = detail && detailPlaybackCard(detail);
+  const resumable = (heroAct?.targetId === id && heroAct.progress > 0)
+    || (card?.id === id && card.progressSeconds > 0)
+    || (target?.id === id && (target.progressSeconds > 0
+      || (detail?.title[0]?.id === id && detail.resumeSeconds > 0)));
+  if (resumable) return `${id}|${source}|${audio}|0`;
+}
 
 export function shouldReflowTitleActions(width: number, fontScale: number): boolean {
   return width < 600 && fontScale >= 1.5;

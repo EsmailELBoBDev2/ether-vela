@@ -248,7 +248,7 @@ export function seasonDisplayName(card: Card): string {
 }
 
 /** A series' primary action targets the server's Next Up episode, or the first unwatched episode. */
-function detailPlaybackCard(d: DetailModel): Card | undefined {
+export function detailPlaybackCard(d: DetailModel): Card | undefined {
   if (d.clientLaunchUnavailable || isUnreleased(d.title[0]?.airDate)) return;
   const target = d.canPlay ? d.title[0] : d.nextUp?.[0] ?? d.episodes.find(card => !card.played);
   if (!isUnreleased(target?.airDate)) return target;

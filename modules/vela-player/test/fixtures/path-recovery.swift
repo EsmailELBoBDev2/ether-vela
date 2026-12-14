@@ -9,6 +9,16 @@ func plan(_ session: String = "session", selected: String = "original", fallback
     ])!
 }
 
+func originalPlan(url: String) -> VelaPlan {
+    VelaPlan.decode([
+        "sessionId": "session", "revision": 1, "sourceGeneration": 0, "seekGeneration": 0,
+        "positionSeconds": 0, "durationSeconds": 5_400, "selectedPathId": "original",
+        "paths": [["id": "original", "kind": "direct", "readiness": "ready",
+                   "transport": "file", "url": url, "original": true]],
+        "audioTracks": [], "subtitleTracks": [],
+    ])!
+}
+
 @main struct Probe {
     static func main() {
         var recovery = PathRecovery()
@@ -28,6 +38,15 @@ func plan(_ session: String = "session", selected: String = "original", fallback
         var unavailable = PathRecovery()
         precondition(unavailable.next(plan(fallback: "capacity"), at: 42) == nil)
         precondition(unavailable.next(plan(paths: [("original", "direct", "ready"), ("bad", "transcode", "unavailable")]), at: 42)?["kind"] as? String == "prepare-fallback")
+        // The local file ends at 32 s even though the catalogue lists a 90-minute runtime.
+        let download = originalPlan(url: "file:///offline/title.mp4")
+        precondition(download.selectedPath?.isOriginalFile == true)
+        precondition(!download.streamedOriginalEndedEarly(at: 32))
+        let relativeStream = originalPlan(url: "/vela/v0/sessions/media/original")
+        precondition(relativeStream.streamedOriginalEndedEarly(at: 32))
+        let absoluteStream = originalPlan(url: "https://example.test/videos/original")
+        precondition(absoluteStream.streamedOriginalEndedEarly(at: 32))
+        precondition(!absoluteStream.streamedOriginalEndedEarly(at: 5_398))
         print("path recovery passed")
     }
 }

@@ -580,8 +580,7 @@ final class PlaybackSession {
             resumeAfterDisplaySwitch()
             updateNowPlaying()
         case .endFile(let reason, _):
-            if reason == 0, playsOriginal, let duration = plan?.durationSeconds,
-               duration > 2, state.position < duration - 2 {
+            if reason == 0, plan?.streamedOriginalEndedEarly(at: state.position) == true {
                 askForFreshPlan("original ended before its planned duration", originalLost: true, position: state.position)
                 break
             }
