@@ -13,11 +13,12 @@ import { shellHasLibraryTabs } from './navigation';
 import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
 import { RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
-import { isTvFocus } from '../../tv-focus';
+import { isTvFocus, isTvFormFactor } from '../../tv-focus';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
-import { shouldReflowLibraryToolbar, tabOverflow } from './toolbar-layout';
+import { shouldReflowLibraryToolbar, tabOverflow, toolbarFrame } from './toolbar-layout';
+import { tenFootUnit } from './jump-model';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
@@ -308,7 +309,7 @@ export function LibraryToolbar(props: WidgetProps) {
   // The shell already lists the tabs on a phone; an opened collection still needs its way back.
   const lead = tabsInShell && !page?.facetTitle ? null : <LibraryTabs />;
   if (!lead && !hasFilters) return null;
-  const frame = { paddingVertical: 8, gap: 6, minWidth: 0 } as const;
+  const frame = toolbarFrame(isTvFormFactor() ? tenFootUnit(host.viewport.width, host.viewport.height) : 1);
   // A collections, people or live tab carries only its search (and live's filters): it shares the
   // tabs' row, the tabs scrolling inside their own strip when space runs short. On a phone the
   // tabs take their own row and the search fills the one under it, live's filters wrapping after
