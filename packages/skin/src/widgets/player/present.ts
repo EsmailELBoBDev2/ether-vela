@@ -2,12 +2,13 @@
 // clock, the timeline, the choosable tracks, qualities, speeds and chapters, and the playback
 // facts for the info card. Pure: no React, no clock. A value the engine has not reported stays
 // empty rather than estimated.
-import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, localeContext, msg, number, playingRelease, second } from '@vela/core';
+import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, localeContext, msg, number, playingRelease } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
 import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { selectedVersion, sizeChip } from '../versions';
 import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
 import { formatLines, type FormatLines } from './format';
+import { performanceReadings, rate } from './performance';
 
 export { belongs } from './bar-facts';
 
@@ -151,11 +152,6 @@ export function timecode(total: number): string {
   const two = (n: number) => number(n, { minimumIntegerDigits: 2, useGrouping: false });
   const plain = (n: number) => number(n, { useGrouping: false });
   return hours > 0 ? `${plain(hours)}:${two(minutes)}:${two(seconds)}` : `${plain(minutes)}:${two(seconds)}`;
-}
-
-function rate(bps: number | null | undefined): string {
-  if (bps == null || !Number.isFinite(bps) || bps <= 0) return '';
-  return `${number(bps / 1e6, { maximumFractionDigits: 1 })} Mbps`;
 }
 
 function resolutionOf(video: { width: number; height: number } | null | undefined): string {
@@ -356,26 +352,18 @@ function stats(snapshot: Snapshot | null): PlayerStats {
   const peak = Math.max(0, ...samples);
   const throughput = snapshot?.throughputBps;
   const required = snapshot?.requiredBandwidthBps;
-  const ahead = snapshot?.bufferAheadSeconds;
   const video = snapshot?.video ?? null;
-  const dropped = snapshot?.droppedFrames;
-  const decoded = snapshot?.totalFrames;
+  const readings = performanceReadings(snapshot);
   return {
-    bitrate: rate(snapshot?.currentBitrateBps),
-    throughput: rate(throughput),
+    ...readings,
     required: rate(required),
     headroom: throughput && required ? throughput / required : 0,
     history: peak ? samples.map(v => v / peak) : [],
-    buffer: ahead == null ? '' : second(ahead, 1),
     resolution: resolutionClass(video),
     video: [codecName(video?.codec), rangeName(video?.dynamicRange ?? undefined)].filter(Boolean).join(' · '),
     delivery: snapshot?.strategy
       ? msg(snapshot.strategy === 'direct' ? 'data.statsDirect' : 'data.statsConverted')
       : '',
-    dropped:
-      dropped == null || decoded == null
-        ? ''
-        : msg('data.frameCount', { dropped: number(dropped), decoded: number(decoded) }),
   };
 }
 
