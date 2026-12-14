@@ -6,6 +6,7 @@ import { useVelaState } from '@vela/core/react';
 // the server's media authorization to the player.
 import { useIsFocused, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { launchLiveGuide } from '../../src/open-on-launch';
+import { liveLaunchOutcome } from '../../src/live-launch-outcome';
 import { backToOrigin, router } from '../../src/router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -146,14 +147,12 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     return () => { setTimeout(() => live.controller.leaveWatch(id), 0); };
   }, [live, focused, target.kind, id]);
   const openingTune = useRef(launch === '1');
+  const openingOutcome = liveLaunchOutcome(tile, session.chrome.failure);
   useEffect(() => {
-    if (!openingTune.current || !focused || !tile?.fullscreen) return;
-    if (tile.presented) openingTune.current = false;
-    else if (tile.failure) {
-      openingTune.current = false;
-      router.replace(launchLiveGuide);
-    }
-  }, [focused, tile]);
+    if (!openingTune.current || !focused || openingOutcome === 'waiting') return;
+    openingTune.current = false;
+    if (openingOutcome === 'guide') router.replace(launchLiveGuide);
+  }, [focused, openingOutcome]);
   const [closing, setClosing] = useState(false);
   // A remote Back dismisses the chrome. The player's explicit Close can leave with chrome showing.
   const backHeld = useBackHeld();
