@@ -3191,9 +3191,12 @@ function watchOf(target: PlaybackTarget): string {
     target.kind === 'programme' ? [target.channelId, target.from ?? '', target.range?.startAt, target.range?.durationSeconds] : target.kind === 'library-live' ? [target.libraryId, target.tab ?? ''] : []]);
 }
 
-/** An answer from the server itself (a 4xx refusal, a session that is gone, an error event), as opposed to a lost connection. */
+/** A follow refusal that requires reopening playback instead of reading the existing session again. */
 function serverAnswered(error: unknown): boolean {
-  return error instanceof VelaError && error.status < 500 && error.status !== 408 && error.status !== 429;
+  if (!(error instanceof VelaError) || error.status >= 500 || error.status === 408 || error.status === 429) return false;
+  // The error event arrived over HTTP 200. Use its retry semantics, and
+  // resnapshot if the server says this session's generation has moved on.
+  return error.detail.code !== 'stale_generation' && !(error.detail.class === 'transient' && error.detail.retry?.allowed);
 }
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
