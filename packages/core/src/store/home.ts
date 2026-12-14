@@ -214,6 +214,7 @@ export class Home {
 
   private revoke(): void {
     this.superseded = ++this.publication;
+    if (this.refreshController) this.revoked.add(this.refreshController);
     this.refreshController?.abort();
     this.refreshController = this.ambient = undefined;
   }
@@ -447,6 +448,8 @@ export class Home {
   async refresh(reason: 'ambient' | 'mutation', now = Date.now()): Promise<void> {
     const trust = this.trusted;
     const change = reason === 'mutation' ? this.dirty : 0;
+    // The read a refused removal asked for: titles whose own removal still waits stay off Continue.
+    const refusal = reason === 'mutation' && this.refusedRead;
     if (change) this.dirty = 0;
     if (reason === 'mutation' && this.reading) await this.reading;
     if (change && (this.published > change || change !== this.confirmed && !this.dirty)) return;
@@ -475,7 +478,8 @@ export class Home {
         if (!home.value) return home;
         const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
         this.standIns.clear();
-        const value = this.project(adoptHome(current, fresh), generation, observations(fresh.rows, fresh.hero));
+        let value = this.project(adoptHome(current, fresh), generation, observations(fresh.rows, fresh.hero));
+        if (refusal) for (const id of this.removals.keys()) value = homeWatch(value, id, { continueWatching: false });
         if (value === home.value) return home;
         // Progress moved on another device: library pages' progress rows read again, as after a
         // stop (reconcile). A confirmed mutation already tells them itself.
@@ -502,9 +506,10 @@ export class Home {
         if (this.reading) await this.reading;
         if (ticket.current() && this.confirmed === change && this.published < change && !this.refreshController) void this.refresh('mutation');
       }
-      // A refused removal's read: settled (published, failed or stale) it is done; revoked, it is asked again.
+      // A refused removal's read: settled (published, failed, stale or past its lifetime) it is done;
+      // revoked (a stop, a change), it is asked again.
       if (this.refusedRead && this.refreshController === undefined) {
-        if (!controller.signal.aborted) this.refusedRead = false;
+        if (!this.revoked.has(controller) || !ticket.current()) this.refusedRead = false;
         else {
           if (this.reading) await this.reading;
           if (this.refusedRead && !this.refreshController) void this.refresh('mutation');
@@ -524,6 +529,8 @@ export class Home {
   private readonly removals = new Map<string, Set<object>>();
   /** A refused removal still needs a Home read: set until a Home read settles without being revoked. */
   private refusedRead = false;
+  /** Home reads aborted by revoke() (a stop, a change), as opposed to their lifetime running out. */
+  private readonly revoked = new WeakSet<AbortController>();
 
   /**
    * A removal of `id` from Continue is about to be sent. Until the returned function is called (once

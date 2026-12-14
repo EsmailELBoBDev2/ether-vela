@@ -2875,3 +2875,50 @@ test('the Home read a refused removal needs is asked again when a stop revokes i
     expect({ out, asked: f.askedBeyond('ambient', 3) }).toEqual({ out, asked: false });
   }
 });
+
+test('a Home read after a refused removal that outlives its lifetime is not asked again', async () => {
+  const lifetimes: (() => void)[] = [];
+  const schedule = globalThis.setTimeout;
+  globalThis.setTimeout = ((callback: () => void, delay?: number) => {
+    if (delay === 180_000) lifetimes.push(callback);
+    return schedule(callback, delay);
+  }) as typeof setTimeout;
+  try {
+    const { f, paging, page, catalogue } = await temporaryShelfWithPage();
+    const removal = await catalogue.remove('film');
+    page.resolve(pageWith(['film', 20], ['after', 9]));
+    await paging;
+    removal.answer.reject(new Error('refused'));
+    expect(await removal.done).toBe('rejected');
+    await f.asked('ambient', 1);
+    // The server never answers: each read's lifetime runs out in turn.
+    for (let expiry = 0; expiry < 3; expiry++) {
+      const asked = lifetimes.length;
+      for (const expire of lifetimes.splice(0, asked)) expire();
+      await f.settle();
+    }
+    expect(f.askedBeyond('ambient', 2)).toBe(false);
+    expect(onContinue(f.box.get().home.value!.rows)).toEqual([['after', 9]]);
+  } finally {
+    globalThis.setTimeout = schedule;
+  }
+});
+
+test('the Home read after a refused removal does not bring back a title whose own removal still waits', async () => {
+  const { f, paging, page, catalogue } = await temporaryShelfWithPage();
+  const film = await catalogue.remove('film');
+  const after = await catalogue.remove('after');
+  page.resolve(pageWith(['film', 20], ['after', 9], ['third', 5]));
+  await paging;
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['third', 5]]);
+  after.answer.reject(new Error('refused'));
+  expect(await after.done).toBe('rejected');
+  (await f.asked('ambient', 1)).resolve(continuingHome(['film', 42], ['after', 9], ['third', 5]));
+  await f.settle();
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['after', 9], ['third', 5]]);
+  film.answer.reject(new Error('refused'));
+  expect(await film.done).toBe('rejected');
+  (await f.asked('ambient', 2)).resolve(continuingHome(['film', 42], ['after', 9], ['third', 5]));
+  await f.settle();
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['after', 9], ['third', 5]]);
+});
