@@ -133,6 +133,10 @@ test('pinned stats stay through auto-hide and redraw alone while the chrome rest
     expect(await page.getByTestId('player-stats-bitrate').count()).toBe(0);
     expect(await page.getByTestId('player-stats-throughput').count()).toBe(0);
     const raised = (await page.getByTestId('player-stats').boundingBox())!.y;
+    // Start a fresh clock interval with the bars up. Keep wall time spent on
+    // screenshots and input out of the ten-second resting redraw interval.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await publish(page, reading);
     await page.mouse.move(700, 600);
     await page.clock.runFor(PLAYER_CHROME_IDLE_MS + 1000);
     await expect.poll(() => hiddenZones(page)).toBe(2);
@@ -157,6 +161,7 @@ test('pinned stats stay through auto-hide and redraw alone while the chrome rest
     }
     const seen = await watch.evaluate(read => read());
     await watch.dispose();
+    await page.clock.resume();
     expect(seen.remaining).toBe(1);
     expect(seen.dropped).toBeGreaterThanOrEqual(4);
     await expect.poll(() => rows(page)).toEqual([['buffer', '24.5 sec'], ['dropped', '28']]);
@@ -440,9 +445,37 @@ test('on a landscape phone the paused cast leaves no room: the card steps aside 
     await pause(true, 41);
     await expect(screen.getByTestId('player-paused-cast')).toBeVisible();
     await expect(screen.getByTestId('player-stats')).toBeHidden();
+    const cast = page.getByTestId('player-paused-cast');
+    const bounds = await cast.boundingBox();
+    await expect.poll(() => page.getByTestId('player-stats-close').count()).toBe(0);
+    // Put a button directly behind the hidden heading to check real hit testing.
+    const point = await page.getByTestId('player-stats-buffer').evaluate(cell => {
+      const card = cell.closest<HTMLElement>('[aria-hidden="true"]')!;
+      const button = document.createElement('button');
+      button.style.cssText = card.style.cssText;
+      Object.assign(button.style, { opacity: '1', width: '48px', height: '48px', pointerEvents: 'auto' });
+      button.onclick = () => button.remove();
+      button.id = 'behind-stats';
+      card.before(button);
+      const rect = card.getBoundingClientRect();
+      return { x: rect.left + 32, y: rect.top + 24, opacity: getComputedStyle(card).opacity };
+    });
+    expect(point.opacity).toBe('0');
+    await page.mouse.click(point.x, point.y);
+    expect(await page.locator('#behind-stats').count()).toBe(0);
     await app.screenshot('phone-landscape-paused-cast');
     // Stepped aside, its Back step goes with it: Escape is not spent on unpinning a card nobody can see.
     await page.keyboard.press('Escape');
+    await publish(page, { state: 'paused', position: 41, bufferAheadSeconds: null, droppedFrames: null });
+    await page.clock.runFor(3000);
+    await expect(screen.getByTestId('player-stats')).toBeVisible();
+    await expect.poll(() => rows(page)).toEqual([]);
+    await expect(screen.getByTestId('player-stats-close')).toBeVisible();
+    expect(await cast.boundingBox()).toEqual(bounds);
+    await app.screenshot('phone-landscape-title-only');
+    await publish(page, { state: 'paused', position: 41 });
+    await page.clock.runFor(1000);
+    await expect(screen.getByTestId('player-stats')).toBeHidden();
     // Playing again, the strip goes and the card, still pinned, returns to its place.
     await pause(false, 42);
     await expect(screen.getByTestId('player-paused-cast')).toBeHidden();

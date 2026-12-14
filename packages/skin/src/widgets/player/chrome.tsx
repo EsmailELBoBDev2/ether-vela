@@ -379,8 +379,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // room for them below; never on a disc's menus.
   const topNotice = !!(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed;
   const [statsCrowded, setStatsCrowded] = useState(false);
-  const statsShown = !!state.statsPinned && !state.disc && !info && opened === null && !showUpNext && !failed
-    && state.routeFocused !== false && !statsCrowded;
+  const statsEligible = !!state.statsPinned && !state.disc && !info && opened === null && !showUpNext && !failed
+    && state.routeFocused !== false;
+  // A crowded card must keep sampling and measuring so it can shrink back into the space.
+  const statsShown = statsEligible && !statsCrowded;
   escapeFirst.current = statsShown || opened !== null || showUpNext;
   // The X is gone or display-only now: it no longer holds focus.
   if (!statsShown || !chromeUp) statsCloseFocused.current = false;
@@ -977,7 +979,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         onAutomatic={data => setStartVersions({ ...currentStartVersions, data })} /> : null}
       {/* Below the top bar whether it shows or not: a card that rose as the bar hid would drop away from a
           pointer that woke the bar on its way to the card's close button. */}
-      {statsShown ? <StatsOverlay look={look} plan={state.plan} latest={latestReport} controlsUp={chromeUp}
+      {statsEligible ? <StatsOverlay visible={statsShown} look={look} plan={state.plan} latest={latestReport} controlsUp={chromeUp}
         top={statsTop} onClose={steady.closeStats} onCloseFocus={steady.statsCloseFocus} onLayout={steady.measureStats}
         onFocus={tv ? idle.stir : undefined} /> : null}
       {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} inset={barInset} /> : null}

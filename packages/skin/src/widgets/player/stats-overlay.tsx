@@ -1,5 +1,5 @@
 // Pinned performance stats: a small card over the picture with the readings Playback info shows,
-// read from the engine's latest report once a second while it is shown. It redraws on its own, so
+// read from the engine's latest report once a second while it is mounted. It redraws on its own, so
 // the resting chrome keeps its slow clock (snapshot-pace.ts). Only its close button takes touches;
 // on a ten-foot host that button is a stop only while the controls stand.
 import { BlurView } from 'expo-blur';
@@ -14,7 +14,8 @@ import { performanceRows, pinnedReadings, readingSource, sameReadings, STATS_REA
 
 export const STATS_CLOSE = 'player-stats-close';
 
-export const StatsOverlay = memo(function StatsOverlay({ look, plan, latest, top, controlsUp, onClose, onCloseFocus, onLayout, onFocus }: {
+export const StatsOverlay = memo(function StatsOverlay({ visible, look, plan, latest, top, controlsUp, onClose, onCloseFocus, onLayout, onFocus }: {
+  visible: boolean;
   look: PlayerLook;
   plan: PlaybackPlan | null;
   latest(): Snapshot | null;
@@ -55,17 +56,19 @@ export const StatsOverlay = memo(function StatsOverlay({ look, plan, latest, top
   // Sized to its readings: a narrow card for one or two, never wider than the frame allows. Only
   // the backdrop is clipped to the rounded edge, so a focused close button keeps its whole ring.
   return (
-    <View testID="player-stats" pointerEvents="box-none" onLayout={onLayout} onFocus={onFocus}
-      style={{ position: 'absolute', top, left: inset, minWidth: look.size(tenFoot ? 220 : 180), maxWidth: look.frameWidth - inset * 2 }}>
+    <View testID={visible ? 'player-stats' : undefined} pointerEvents={visible ? 'box-none' : 'none'}
+      aria-hidden={!visible} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+      onLayout={onLayout} onFocus={visible ? onFocus : undefined}
+      style={{ position: 'absolute', opacity: visible ? 1 : 0, top, left: inset, minWidth: look.size(tenFoot ? 220 : 180), maxWidth: look.frameWidth - inset * 2 }}>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, borderWidth: 1, borderColor: look.glassEdge, overflow: 'hidden' }]}>
         <BlurView intensity={60} tint="dark" style={StyleSheet.absoluteFill} />
         <View style={[StyleSheet.absoluteFill, { backgroundColor: look.popover }]} />
       </View>
-      <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(8), paddingStart: look.size(12) }}>
+      <View pointerEvents={visible ? 'box-none' : 'none'} style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(8), paddingStart: look.size(12) }}>
         <Text accessibilityRole="header" style={[look.text(13, 650), { flexGrow: 1, flexShrink: 1 }]}>{msg('player.stats')}</Text>
         {/* On every ten-foot host (a TV focus engine or a web TV's own focus) the X is a stop only while the
             controls stand; at rest the card shows its figures and nothing to land on. */}
-        {!tenFoot || controlsUp
+        {visible && (!tenFoot || controlsUp)
           // Drawn like Playback info's close: a focus fill, no growth, so it never covers a reading or leaves the card.
           ? <Pressable testID={STATS_CLOSE} accessibilityRole="button" accessibilityLabel={msg('player.stats.close')} onPress={onClose}
               onFocus={() => onCloseFocus?.(true)} onBlur={() => onCloseFocus?.(false)}
