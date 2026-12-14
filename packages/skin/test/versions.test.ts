@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
 
 test('a tall version card keeps its content clear of the rounded focus stroke', () => {
   const square = versionControlLayout(4);
@@ -79,6 +79,11 @@ test('a capacity refusal retries only with permission and time for another attem
   expect(preparingRetry('playback_capacity', retry, 3, 8_000)).toBe(5);
   expect(preparingRetry('playback_capacity', { ...retry, maxAttempts: 1 }, 1, 8_000)).toBeNull();
   expect(preparingRetry('playback_capacity', retry, 1, 5_000)).toBeNull();
+});
+
+test('a version switch waiting on the server preparing says Preparing, any other allowed retry says Retrying', () => {
+  for (const code of ['version_preparing', 'preparing', 'preparation_pending']) expect(versionRetryNotice(code)).toBe('Preparing…');
+  for (const code of ['playback_capacity', 'capacity_exhausted', 'network', undefined]) expect(versionRetryNotice(code)).toBe('Retrying…');
 });
 
 test('a version request gets at most twelve seconds within the twenty-second switch', () => {

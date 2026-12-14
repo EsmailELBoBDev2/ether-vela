@@ -303,9 +303,9 @@ let videoPlaybackTrace: {
   stops: { sessionId: string; sourceGeneration: number }[];
 } | undefined;
 /**
- * The playback start faults (Faults in media.ts), for a start that is not queued: a 503
- * `preparation_pending` while `pending` names a count left, else the viewer's last stopped session
- * shown as `ready`. Undefined when no fault applies.
+ * The playback start faults (Faults in media.ts), for a start that is not queued: a one-shot 503
+ * `network` retry for a video start, a 503 `preparation_pending` while `pending` names a count left,
+ * else the viewer's last stopped session shown as `ready`. Undefined when no fault applies.
  */
 function startFault(g: Grant, body: V.PlaybackRequest, pending: 'audioStartPending' | 'videoStartPending'): V.PlaybackPlan | undefined {
   if (body.queued) return undefined;
@@ -314,6 +314,11 @@ function startFault(g: Grant, body: V.PlaybackRequest, pending: 'audioStartPendi
     const message = ahead > 0 ? `Waiting for the download service (queued at TorBox behind ${ahead} active downloads)…` : 'Finding a source…';
     throw Response.json({ error: { class: 'source', code: 'preparing', message, retry: { allowed: true, afterSeconds: 1, maxAttempts: 40 } } } satisfies V.ErrorResponse,
       { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '1', 'X-Ether-Media-Error': 'preparing' } });
+  }
+  if (pending === 'videoStartPending' && faults.videoStartBusyOnce) {
+    faults.videoStartBusyOnce = false;
+    throw Response.json({ error: { class: 'transient', code: 'network', message: 'The server is busy.', retry: { allowed: true, afterSeconds: 3 } } } satisfies V.ErrorResponse,
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '3' } });
   }
   if (faults[pending] > 0) {
     faults[pending]--;
@@ -1776,6 +1781,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
             await Bun.sleep(1800);
           }
           fail('source', 'version_unavailable', 'The requested release is unavailable', {}, 409);
+        }
+        if (faults.versionSwitchCapacityOnce) {
+          faults.versionSwitchCapacityOnce = false;
+          fail('capacity', 'playback_capacity', 'No playback stream is free right now.');
         }
         if (faults.versionSwitchStallMs > 0) {
           await Bun.sleep(faults.versionSwitchStallMs);
