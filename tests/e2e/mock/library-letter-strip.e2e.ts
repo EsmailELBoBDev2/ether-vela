@@ -397,6 +397,16 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await jump.click();
     await page.getByTestId('library-jump-top').click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open # 01/);
+    // A window too short for any letter takes the focused letter away: Back is no longer the strip's,
+    // so Escape opens no letter's window.
+    await strip(page).last().focus();
+    const opened = page.url();
+    await page.setViewportSize({ width: 1440, height: 160 });
+    await expect.poll(() => strip(page).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+    expect(page.url()).toBe(opened);
+    await page.setViewportSize({ width: 1440, height: 420 });
 
     buckets = directory.slice(0, 2);
     await page.goto(origin + library);
