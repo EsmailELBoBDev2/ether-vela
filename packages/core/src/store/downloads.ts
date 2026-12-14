@@ -223,6 +223,7 @@ export interface DownloadRecord {
   lastModified?: string;
   /** Reusing a still-valid Ether grant lets URLSession resume its existing request. */
   grantKey?: string;
+  preparedJobId?: string;
   grantExpiresAt?: V.Timestamp;
   status: DownloadStatus;
   error?: string;
@@ -339,6 +340,7 @@ export interface DownloadsState {
   /** Web: the origin's storage quota in bytes, when known. */
   quotaBytes: number | null;
   hydrated: boolean;
+  preparing: Readonly<Partial<Record<string, { percent: number | null; cancellable: boolean }>>>;
   /** Downloads for the currently selected server and viewer. */
   items: DownloadRecord[];
   /** All downloads stored on this device across servers and viewers. */
@@ -359,6 +361,7 @@ export const initialDownloads: DownloadsState = {
   persisted: null,
   quotaBytes: null,
   hydrated: false,
+  preparing: {},
   items: [],
   allItems: [],
   outbox: [],
@@ -693,6 +696,7 @@ export class Downloads {
   private readonly pendingTransferEvents: DownloadTransferProgress[] = [];
   private replaying: Promise<void> | undefined;
   private lastAuthPhase: AuthPhase | undefined;
+  private readonly preparations = new Map<string, AbortController>();
   private hydrating: Promise<void> | undefined;
   private resuming: Promise<void> | undefined;
   /** Whether this session asked the browser to keep its storage (see refreshStorage). */
@@ -717,6 +721,11 @@ export class Downloads {
     }
     this.box.subscribe(() => this.syncActiveViewer());
     session.onReset((_kind, refused) => {
+      for (const controller of this.preparations.values()) controller.abort();
+      this.preparations.clear();
+      if (Object.keys(this.state.preparing).length) {
+        this.box.update('downloads', state => ({ ...state, preparing: {} }));
+      }
       if (refused && this.activeViewer) {
         // A refused session (a restart with fresh keys, sign out everywhere, a token that expired
         // offline) is not a sign-out: keep the files and the outbox until this viewer is back.
@@ -961,10 +970,33 @@ export class Downloads {
     return detail;
   }
 
-  /** Resolve a title's original file from the server, check space, and enqueue its background transfer. */
-  async enqueue(titleId: string, options?: { versionId?: string }): Promise<DownloadRecord | null> {
-    if (!this.port) return null;
+  async qualityOptions(titleId: string, versionId?: string): Promise<V.DownloadOptions | null> {
+    const { adapter } = await this.session.ready();
+    if (!hasMediaDownloads(adapter) || !adapter.downloadOptions) return null;
+    return adapter.downloadOptions(titleId, versionId, await this.session.declared());
+  }
+
+  cancelPreparation(titleId: string): void {
+    if (this.state.preparing[titleId]?.cancellable) this.preparations.get(titleId)?.abort();
+  }
+
+  /** Resolve the selected file, check space, and hand it to the platform's transfer engine. */
+  async enqueue(titleId: string, options?: { versionId?: string; qualityId?: string }): Promise<DownloadRecord | null> {
+    if (!this.port || this.preparations.has(titleId)) return null;
     let pending: DownloadRecord | undefined;
+    let cancelJob: (() => Promise<unknown>) | undefined;
+    let handedOff = false;
+    const controller = options?.qualityId ? new AbortController() : undefined;
+    const preparationProgress = (percent: number | null, cancellable = true) => {
+      if (!controller || this.preparations.get(titleId) !== controller || controller.signal.aborted) return;
+      this.box.update('downloads', state => ({
+        ...state, preparing: { ...state.preparing, [titleId]: { percent, cancellable } },
+      }));
+    };
+    if (controller) {
+      this.preparations.set(titleId, controller);
+      preparationProgress(null);
+    }
     try {
       const connection = await this.session.ready();
       const adapter = connection.adapter;
@@ -986,14 +1018,22 @@ export class Downloads {
       };
       const client = await this.session.declaredForDownload().catch(() => undefined);
       const grantKey = this.session.key();
+      controller?.signal.throwIfAborted();
       const resolved = await adapter.resolveDownload(titleId, {
         versionId: options?.versionId,
+        ...(controller && options?.qualityId ? {
+          prepare: {
+            qualityId: options.qualityId, signal: controller.signal, onProgress: preparationProgress,
+            onCreated: cancel => { cancelJob = cancel; },
+          },
+        } : {}),
         subtitleFormats: client?.subtitleFormats,
         ...(client ? { client } : {}),
         idempotencyKey: grantKey,
       });
       const freeBytes = await this.port.freeBytes().catch(() => null);
       if (!currentViewer()) return null;
+      controller?.signal.throwIfAborted();
       const space = checkDownloadSpace({
         requestedBytes: resolved.byteLength,
         existingItems: this.state.allItems,
@@ -1043,6 +1083,7 @@ export class Downloads {
         byteLength: resolved.byteLength,
         bytesWritten: 0,
         etag: resolved.etag,
+        preparedJobId: resolved.preparedJobId,
         ...(resolved.expiresAt ? { grantKey, grantExpiresAt: resolved.expiresAt } : {}),
         status: 'queued',
         createdAt: new Date().toISOString(),
@@ -1064,9 +1105,11 @@ export class Downloads {
           : { positionSeconds: 0, played: false },
         ...(previousCompleted ? { previousCompleted } : {}),
       };
+      preparationProgress(100, false);
       pending = record;
       await this.upsertRecord(record, freeBytes, '');
       if (!currentViewer() || this.item(titleId) !== record) return null;
+      handedOff = true;
       await this.port.startTransfer({
         serverId,
         viewerId,
@@ -1083,11 +1126,22 @@ export class Downloads {
       });
       return record;
     } catch (error) {
+      if (controller?.signal.aborted) return null;
       const text = message(error, 'Download could not be started');
       if (pending && this.item(titleId) === pending) {
         await this.upsertRecord({ ...pending, status: 'failed', error: text }, undefined, text).catch(() => {});
       } else this.box.update('downloads', state => ({ ...state, error: text }));
       return null;
+    } finally {
+      if (!handedOff) void cancelJob?.().catch(() => {});
+      if (controller && this.preparations.get(titleId) === controller) {
+        this.preparations.delete(titleId);
+        this.box.update('downloads', state => {
+          const preparing = { ...state.preparing };
+          delete preparing[titleId];
+          return { ...state, preparing };
+        });
+      }
     }
   }
 
@@ -1120,6 +1174,7 @@ export class Downloads {
       const grantKey = record.grantKey && expires > Date.now() + 30_000 ? record.grantKey : this.session.key();
       const resolved = await adapter.resolveDownload(titleId, {
         versionId: record.versionId,
+        preparedJobId: record.preparedJobId,
         subtitleFormats: client?.subtitleFormats,
         ...(client ? { client } : {}),
         idempotencyKey: grantKey,

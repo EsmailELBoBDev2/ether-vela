@@ -9,6 +9,7 @@ import { selectedVersion, sizeChip } from '../versions';
 import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
 import { formatLines, type FormatLines } from './format';
 import { performanceReadings, rate } from './performance';
+export { rate };
 
 export { belongs } from './bar-facts';
 
