@@ -657,6 +657,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     setViewerPrompted(true);
     setViewerPickerOpen(true);
   }, []);
+  const groupPrompt = state.auth.groupPickerRevision;
+  useEffect(() => {
+    if (groupPrompt === state.auth.revision && state.auth.phase === 'signed-in') openViewerPicker();
+  }, [groupPrompt, state.auth.revision, state.auth.phase, openViewerPicker]);
   const [viewerPromptSettings, setViewerPromptSettings] = useViewerPrompt(promptViewer);
   const closeViewerPicker = () => {
     setViewerPickerOpen(false);
@@ -839,7 +843,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
         {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} insets={safeArea} /> : null}
         {viewerPickerOpen && overlayHost ? <HostContext.Provider value={overlayHost}>
-          <ViewerPicker store={store} activeServer={state.auth.serverId} avatar={state.home.value?.viewerAvatar}
+          <ViewerPicker store={store} activeServer={state.auth.serverId} revision={state.auth.revision} avatar={state.home.value?.viewerAvatar}
             canBrowse={state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'}
             addingViewer={state.auth.addingViewer === true}
             prompted={viewerPrompted} settings={viewerPromptSettings} onSettings={setViewerPromptSettings}

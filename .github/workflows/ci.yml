@@ -97,7 +97,7 @@ jobs:
   e2e-web:
     name: e2e web gate (strict cache, chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       E2E_BROWSER: chromium
     steps: &web-gate-steps

@@ -30,6 +30,7 @@ internal class PlaybackPlan(
   val joinsLiveEdge: Boolean = false,
   val audioOnly: Boolean = false,
   val playActionId: String? = null,
+  val adaptiveVod: AdaptiveVodPolicy? = null,
 ) {
   /** Start over: a live (EVENT) playlist that begins at the programme's start; it is joined at the plan position. */
   val startOver: Boolean
@@ -69,6 +70,7 @@ internal class PlaybackPlan(
       return PlaybackPlan(
         audioOnly = value.text("media") == "audio",
         playActionId = PlayStartLog.id(value.text("playActionId")),
+        adaptiveVod = AdaptiveVodPolicy.from(value),
         live = value.text("channelId") != null || live != null,
         liveMode = live?.text("mode"),
         lowLatencySeconds = lowLatencySeconds,

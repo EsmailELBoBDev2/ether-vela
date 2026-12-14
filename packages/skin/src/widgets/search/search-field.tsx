@@ -9,7 +9,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } f
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { SearchKeyboard } from './search-keyboard';
-import { guidedTvFocus, isTvFocus, useOwnTvKeyboard } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, useOwnTvKeyboard } from '../../tv-focus';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
@@ -214,12 +214,14 @@ export function SearchField() {
   return (
     <View style={[styles.page, { paddingTop: pageTop + (compact ? 24 : 40), paddingHorizontal: compact ? 18 : 36 }]}>
       <Text accessibilityRole="header" style={[text, { color: ui.ink, fontSize: compact ? 28 : 38, fontWeight: '700' }]}>{msg('ui.search')}</Text>
-      <View ref={fieldBounds} style={[styles.field, field, ring]}>
+      <View ref={fieldBounds} style={[styles.field, field, ring]}
+        {...(Platform.OS === 'web' ? { dataSet: { velaDirectionRow: '' } } : {})}>
         {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
         {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
         <Frame ref={frame as never} style={styles.entry} {...tvProps}>
           <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-          <PlainPressable focusable={false} accessible={false} onPress={ownSearchKeyboard ? openKeyboard : () => input.current?.focus()} style={styles.edit}>
+          <PlainPressable focusable={false} accessible={false} {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})}
+            onPress={ownSearchKeyboard ? openKeyboard : () => input.current?.focus()} style={styles.edit}>
             <TextField keyboardManaged
               ref={input}
               focusBounds={fieldBounds}
@@ -261,7 +263,10 @@ export function SearchField() {
             onPress={() => {
               clearQuery();
               // On TV the button leaves with the text: focus goes back to the field, not nowhere.
-              if (Platform.isTV) requestAnimationFrame(() => {
+              if (Platform.OS === 'web' && isTvFormFactor()) {
+                if (ownSearchKeyboard) keyboardButton.current?.focus?.();
+                else input.current?.focus();
+              } else if (Platform.isTV) requestAnimationFrame(() => {
                 frame.current?.requestTVFocus?.();
               });
             }}

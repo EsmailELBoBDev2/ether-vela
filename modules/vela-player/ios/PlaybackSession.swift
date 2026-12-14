@@ -568,7 +568,7 @@ final class PlaybackSession {
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
         report.publish(state, seekTarget: reportedSeekTarget,
-                       force: name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
+                       force: name == "ai-upscaling-supported" || name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 
@@ -887,10 +887,15 @@ final class PlaybackSession {
             SubtitleAppearance.current = next
         case "outputPreference":
             var next = PlaybackPreferences.current
-            guard let value = command["value"] as? String, next.apply(value) else {
+            guard let value = command["value"] as? String,
+                  !value.hasPrefix("aiUpscaling=") || state.aiUpscalingSupported,
+                  next.apply(value) else {
                 return "Unknown output preference"
             }
             PlaybackPreferences.current = next
+            if value.hasPrefix("aiUpscaling=") {
+                NotificationCenter.default.post(name: VideoUpscaling.changed, object: nil)
+            }
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {

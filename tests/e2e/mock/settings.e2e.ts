@@ -125,6 +125,8 @@ describe('Settings deterministic release gate', () => {
     await expect(screen.getByRole('switch', 'Hide unwatched episode stills')).toHaveCount(0);
     await screen.getByTestId('profile-settings').tap();
     await expect(screen.getByTestId('settings-screen')).toBeVisible();
+    await expect(screen.getByRole('radiogroup', 'AI video upscaling')).toHaveCount(0);
+    await expect(screen.getByText('May use more battery.')).toHaveCount(0);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     for (const [name, width, height] of [['phone', 390, 844], ['tv', 1920, 1080]] as const) {
       await browser.setViewport({ width, height });
