@@ -414,6 +414,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const markStatsClear = (clear: boolean) => {
     const reveal = statsReveal.current;
     if (!clear) {
+      if (!reveal.clear && !reveal.frame) return;
       cancelAnimationFrame(reveal.frame);
       reveal.frame = 0;
       reveal.clear = false;
@@ -804,21 +805,25 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const subtitleTrack = view.subtitleId ? state.plan?.subtitleTracks.find(track => track.id === view.subtitleId)
     ?? state.snapshot?.subtitleTracks.find(track => track.id === view.subtitleId) : undefined;
   // Test the candidate even while hidden, so the card can return when caption space opens up.
-  const room = statsEligible && statsBounds && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, {
+  const statsRect = statsBounds ? {
     left: frame.left + statsBounds.left, right: frame.left + statsBounds.right,
     top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height,
-  }, controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
+  } : undefined;
+  const room = statsEligible && statsRect && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, statsRect, controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
     state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top,
   !view.subtitleId || captionColumns(subtitleTrack)) : undefined;
   const crowded = (!!statsBounds && statsPlace === null) || room === null;
   useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
   const statsRoom = statsWanted && room ? room : null;
-  const statsRoomRef = useRef(statsRoom);
-  statsRoomRef.current = statsRoom;
-  // The captions do not yet keep out of the card's place: reserve it at once rather than animating.
-  const statsReserve = !!statsRoom && !captionsClear(captionCurrent.current, statsRoom);
-  useLayoutEffect(() => markStatsClear(!!statsRoom && captionsClear(captionCurrent.current, statsRoom)),
-    [statsRoom?.left, statsRoom?.right, statsRoom?.top, statsRoom?.bottom]);
+  // Whether captions placed with these insets stay out of the card's area.
+  const clearOfStats = (given: CaptionInsets | null) => !!statsRoom && !!statsRect && captionsClear(given, picture, statsRect);
+  const clearOfStatsRef = useRef(clearOfStats);
+  clearOfStatsRef.current = clearOfStats;
+  // The captions still reach into the card's place: reserve its room at once rather than animating.
+  const statsReserve = !!statsRoom && !clearOfStats(captionCurrent.current);
+  useLayoutEffect(() => markStatsClear(clearOfStats(captionCurrent.current)), [
+    statsRoom?.left, statsRoom?.right, statsRoom?.top, statsRoom?.bottom, statsRect?.left, statsRect?.right, statsRect?.top,
+    statsRect?.bottom, picture.left, picture.right, picture.top, picture.bottom]);
   const { left, right, top: captionTop, bottom } = statsRoom
     || captionInsets(picture, video, controlsTop, panels, castBounds?.top, controlsBottom);
   useLayoutEffect(() => {
@@ -829,7 +834,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       const geometry = { ...value, textHeight, textMinimum, authoredWidth, authoredHeight };
       captionCurrent.current = geometry;
       onCaptionInsets(geometry);
-      markStatsClear(!!statsRoomRef.current && captionsClear(geometry, statsRoomRef.current));
+      markStatsClear(clearOfStatsRef.current(geometry));
     };
     // Reserve the cast band or the stats card's room before painting either. Animate the cue back after it leaves.
     if (!from || look.still || castVisible || statsReserve) { put(target); return; }

@@ -119,9 +119,12 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [960, 540]] as const) 
   });
 }
 
-test('captions are clear of the card only once every inset reaches its room', () => {
-  const room = { left: 75, right: 75, top: 220, bottom: 80 };
-  expect(captionsClear(null, room)).toBe(false);
-  expect(captionsClear({ left: 75, right: 75, top: 110, bottom: 80 }, room)).toBe(false);
-  expect(captionsClear({ left: 75, right: 75, top: 219.8, bottom: 96 }, room)).toBe(true);
+test('captions are clear of the card only once their area no longer meets it', () => {
+  const phone = { left: 0, top: 0, right: 844, bottom: 390 };
+  const card = { left: 40, top: 108, right: 246, bottom: 210 };
+  expect(captionsClear(null, phone, card)).toBe(false);
+  expect(captionsClear({ left: 75, right: 75, top: 110, bottom: 80 }, phone, card)).toBe(false);
+  expect(captionsClear({ left: 75, right: 75, top: 220, bottom: 80 }, phone, card)).toBe(true);
+  expect(captionsClear({ left: 256, right: 75, top: 0, bottom: 80 }, phone, card)).toBe(true);
+  expect(captionsClear({ left: 75, right: 75, top: 0, bottom: 290 }, phone, card)).toBe(true);
 });
