@@ -2635,3 +2635,96 @@ test('a Home page answering within its lifetime completes the temporary shelf an
   expect({ moreRows: f.box.get().home.moreRows, continuing: onContinue(f.box.get().home.value!.rows), cursor: f.box.get().home.value!.nextCursor })
     .toEqual({ moreRows: 'end', continuing: [['film', 42], ['after', 9]], cursor: '' });
 });
+
+for (const repliesWith of ['page', 'batch'] as const) {
+  test(`a ${repliesWith} adds a title again once every removal of it was refused, not while one is still waiting`, async () => {
+    const f = interleaving(0, { now: 0 }, progressBootstrap());
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const first = f.home.reconcile(stop);
+    const held = await f.asked('ambient');
+    let reconciling = first;
+    let reconcile = held;
+    if (repliesWith === 'batch') {
+      const second = { titleId: 'second', positionSeconds: 55, finished: false };
+      f.home.watched(second);
+      reconciling = f.home.reconcile(second);
+      held.resolve(continuingHome(['film', 42]));
+      reconcile = await f.asked('ambient', 1);
+    }
+    const loading = f.home.load();
+    (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' });
+    await loading;
+    if (repliesWith === 'page') {
+      reconcile.resolve({ ...withOther(42, 'stale'), nextCursor: 'home-2' });
+      await reconciling;
+    }
+    const paging = repliesWith === 'page' ? f.home.moreRows() : undefined;
+    const page = paging && await f.asked('page');
+    const catalogue = catalogueOn(f);
+    // Two removals of one title, from two surfaces: the first is refused at once, the second waits.
+    const title = page ? 'after' : 'film';
+    const refused = await catalogue.remove(title);
+    const waiting = await catalogue.remove(title);
+    refused.answer.reject(new Error('refused'));
+    expect(await refused.done).toBe('rejected');
+    // A third title's removal is refused before the answer lands: nothing holds that one back.
+    const other = await catalogue.remove(page ? 'third' : 'second');
+    other.answer.reject(new Error('refused'));
+    expect(await other.done).toBe('rejected');
+    if (page) {
+      page.resolve({ continuation: 'exhausted', items: [continueShelf([['film', 20], ['after', 9], ['third', 5]])] });
+      await paging;
+      expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['third', 5]]);
+    } else {
+      reconcile.resolve(continuingHome(['second', 55], ['film', 42]));
+      await Promise.all([first, reconciling]);
+      expect(onContinue(f.box.get().home.value!.rows)).toEqual([['second', 55]]);
+    }
+    waiting.answer.reject(new Error('refused'));
+    expect(await waiting.done).toBe('rejected');
+  });
+}
+
+test('a page or batch landing after a removal was refused adds the title', async () => {
+  for (const repliesWith of ['page', 'batch'] as const) {
+    const f = interleaving(0, { now: 0 }, progressBootstrap());
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const first = f.home.reconcile(stop);
+    const held = await f.asked('ambient');
+    let reconciling = first;
+    let reconcile = held;
+    if (repliesWith === 'batch') {
+      const second = { titleId: 'second', positionSeconds: 55, finished: false };
+      f.home.watched(second);
+      reconciling = f.home.reconcile(second);
+      held.resolve(continuingHome(['film', 42]));
+      reconcile = await f.asked('ambient', 1);
+    }
+    const loading = f.home.load();
+    (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' });
+    await loading;
+    if (repliesWith === 'page') {
+      reconcile.resolve({ ...withOther(42, 'stale'), nextCursor: 'home-2' });
+      await reconciling;
+    }
+    const paging = repliesWith === 'page' ? f.home.moreRows() : undefined;
+    const page = paging && await f.asked('page');
+    const catalogue = catalogueOn(f);
+    const removal = await catalogue.remove(page ? 'after' : 'film');
+    removal.answer.reject(new Error('refused'));
+    expect(await removal.done).toBe('rejected');
+    if (page) {
+      page.resolve({ continuation: 'exhausted', items: [continueShelf([['film', 20], ['after', 9]])] });
+      await paging;
+      expect({ repliesWith, continuing: onContinue(f.box.get().home.value!.rows) }).toEqual({ repliesWith, continuing: [['film', 42], ['after', 9]] });
+    } else {
+      reconcile.resolve(continuingHome(['second', 55], ['film', 42]));
+      await Promise.all([first, reconciling]);
+      expect({ repliesWith, continuing: onContinue(f.box.get().home.value!.rows) }).toEqual({ repliesWith, continuing: [['second', 55], ['film', 42]] });
+    }
+  }
+});
