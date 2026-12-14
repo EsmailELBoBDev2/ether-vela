@@ -981,8 +981,8 @@ describe('Film deterministic release gate', () => {
       expect(await browser.evaluate(async () => ((await (await fetch('/__admin/faults')).json()) as { videoStartBusyOnce: boolean }).videoStartBusyOnce)).toBe(false);
       await screen.getByRole('button', 'Close player').tap();
     } finally {
+      expect(await admin(browser, 'faults', { videoStartBusyOnce: false })).toBe(200);
       await app.open('/vela/');
-      await admin(browser, 'faults', { videoStartBusyOnce: false });
       await restore();
     }
   });
