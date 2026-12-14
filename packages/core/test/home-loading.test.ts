@@ -2435,7 +2435,9 @@ function catalogueOn(f: ReturnType<typeof interleaving>) {
     while (sent.length === before) await new Promise(resolve => setTimeout(resolve, 0));
     return { done, answer: sent[before]!.answer };
   };
-  return { remove, sent };
+  /** Marks a title played. */
+  const mark = (id: string) => catalogue.setTitleWatch(id, { played: true }).then(() => 'accepted', () => 'rejected');
+  return { remove, mark, sent };
 }
 
 // A newer load answering after the batch it overlapped is out of scope here: this order fails on main too.
@@ -2511,20 +2513,30 @@ for (const repliesWith of ['page', 'batch'] as const) {
       expect(catalogue.sent.map(({ id }) => id)).toEqual(page ? ['film', 'after'] : ['film']);
       if (outcome === 'pending') return;
 
-      // A Home read asked for before the server answers the removal, answering after it.
-      const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
-      const read = await f.asked('ambient', repliesWith === 'batch' ? 2 : 1);
-      for (const { answer } of removals) {
-        if (outcome === 'accepted') answer.resolve(undefined);
-        else answer.reject(new Error('refused'));
+      const reads = repliesWith === 'batch' ? 2 : 1;
+      if (outcome === 'accepted') {
+        // A Home read asked for before the server answers the removal, answering after it.
+        const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+        const read = await f.asked('ambient', reads);
+        for (const { answer } of removals) answer.resolve(undefined);
+        expect(await Promise.all(removals.map(({ done }) => done))).toEqual(removals.map(() => outcome));
+        expect(onContinue(f.box.get().home.value!.rows)).toEqual(page ? [['third', 5]] : [['second', 55]]);
+        read.resolve(continuingHome(['film', 42], ['after', 9], ['third', 5], ['second', 55]));
+        await refreshing;
+        // The confirmed removal keeps the titles off; accepting asked for no Home read of its own.
+        expect(onContinue(f.box.get().home.value!.rows).map(([id]) => id)).toEqual(page ? ['third'] : ['second']);
+        await f.settle();
+        expect(f.askedBeyond('ambient', reads + 1)).toBe(false);
+        return;
       }
+      for (const { answer } of removals) answer.reject(new Error('refused'));
       expect(await Promise.all(removals.map(({ done }) => done))).toEqual(removals.map(() => outcome));
-      expect(onContinue(f.box.get().home.value!.rows)).toEqual(page ? [['third', 5]] : [['second', 55]]);
+      // Refused: one Home read follows, and the titles come back with it.
+      const read = await f.asked('ambient', reads);
       read.resolve(continuingHome(['film', 42], ['after', 9], ['third', 5], ['second', 55]));
-      await refreshing;
-      // Accepted: the confirmed removal keeps the titles off. Refused: nothing holds them back.
-      expect(onContinue(f.box.get().home.value!.rows).map(([id]) => id))
-        .toEqual(outcome === 'accepted' ? page ? ['third'] : ['second'] : ['film', 'after', 'third', 'second']);
+      await f.settle();
+      expect(onContinue(f.box.get().home.value!.rows).map(([id]) => id)).toEqual(['film', 'after', 'third', 'second']);
+      expect(f.askedBeyond('ambient', reads + 1)).toBe(false);
     });
   }
 }
@@ -2726,5 +2738,117 @@ test('a page or batch landing after a removal was refused adds the title', async
       await Promise.all([first, reconciling]);
       expect({ repliesWith, continuing: onContinue(f.box.get().home.value!.rows) }).toEqual({ repliesWith, continuing: [['second', 55], ['film', 42]] });
     }
+  }
+});
+
+/** Home with a temporary Continue shelf ([film] at 42) and a Home page asked for, plus a Catalogue. */
+async function temporaryShelfWithPage() {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const reconcile = await f.asked('ambient');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' });
+  await loading;
+  reconcile.resolve({ ...withOther(42, 'stale'), nextCursor: 'home-2' });
+  await reconciling;
+  const paging = f.home.moreRows();
+  const page = await f.asked('page');
+  return { f, paging, page, catalogue: catalogueOn(f) };
+}
+
+test('a refused removal of a title on a temporary shelf that a page completed meanwhile is followed by one Home read, which brings it back', async () => {
+  for (const removalAnswered of ['before the page', 'after the page'] as const) {
+    const { f, paging, page, catalogue } = await temporaryShelfWithPage();
+    const removal = await catalogue.remove('film');
+    expect(onContinue(f.box.get().home.value!.rows)).toEqual([]);
+    const land = async () => { page.resolve(pageWith(['film', 20], ['after', 9])); await paging; };
+    if (removalAnswered === 'after the page') await land();
+    removal.answer.reject(new Error('refused'));
+    expect(await removal.done).toBe('rejected');
+    if (removalAnswered === 'before the page') await land();
+    // The rollback cannot put film back on a shelf the page grew: the read that follows does.
+    const read = await f.asked('ambient', 1);
+    read.resolve(continuingHome(['film', 42], ['after', 9]));
+    await f.settle();
+    expect({ removalAnswered, continuing: onContinue(f.box.get().home.value!.rows) }).toEqual({ removalAnswered, continuing: [['film', 42], ['after', 9]] });
+    expect(f.askedBeyond('ambient', 2)).toBe(false);
+  }
+});
+
+test('when the Home read after a refused removal fails, the shelf stays as it is and nothing reads again', async () => {
+  const { f, paging, page, catalogue } = await temporaryShelfWithPage();
+  const removal = await catalogue.remove('film');
+  page.resolve(pageWith(['film', 20], ['after', 9]));
+  await paging;
+  removal.answer.reject(new Error('refused'));
+  expect(await removal.done).toBe('rejected');
+  (await f.asked('ambient', 1)).reject(refused());
+  await f.settle();
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['after', 9]]);
+  expect(f.box.get().home.load).toBe('ready');
+  expect(f.askedBeyond('ambient', 2)).toBe(false);
+});
+
+test('a refused change other than a Continue removal asks for no Home read', async () => {
+  const { f, catalogue } = await temporaryShelfWithPage();
+  const done = (async () => {
+    const before = catalogue.sent.length;
+    const marking = catalogue.mark('film');
+    while (catalogue.sent.length === before) await new Promise(resolve => setTimeout(resolve, 0));
+    catalogue.sent[before]!.answer.reject(new Error('refused'));
+    return marking;
+  })();
+  expect(await done).toBe('rejected');
+  await f.settle();
+  expect(f.askedBeyond('ambient', 1)).toBe(false);
+});
+
+test('while a second removal of a title on show waits, the first one refused does not show it again, nor does a page keep it', async () => {
+  const { f, paging, page, catalogue } = await temporaryShelfWithPage();
+  const first = await catalogue.remove('film');
+  const second = await catalogue.remove('film');
+  first.answer.reject(new Error('refused'));
+  expect(await first.done).toBe('rejected');
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([]);
+  page.resolve(pageWith(['film', 20], ['after', 9]));
+  await paging;
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['after', 9]]);
+  expect(f.askedBeyond('ambient', 1)).toBe(false);
+  second.answer.reject(new Error('refused'));
+  expect(await second.done).toBe('rejected');
+  (await f.asked('ambient', 1)).resolve(continuingHome(['film', 42], ['after', 9]));
+  await f.settle();
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['after', 9]]);
+});
+
+test('a removal hold outlives a reset of Home alone (a first library hidden), not a new session', async () => {
+  for (const reset of ['Home alone', 'new session'] as const) {
+    const f = interleaving(0, { now: 0 }, progressBootstrap());
+    await f.home.ensure();
+    const catalogue = catalogueOn(f);
+    await catalogue.remove('after');
+    // Hiding a first library cancels Home's reads and what they hold (Home's own reset of them).
+    if (reset === 'new session') {
+      f.reset();
+      expect((f.home as unknown as { removals: Map<string, unknown> }).removals.size).toBe(0);
+      continue;
+    }
+    (f.home as unknown as { cancelReads(): void }).cancelReads();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const reconciling = f.home.reconcile(stop);
+    const reconcile = await f.asked('ambient');
+    const loading = f.home.load();
+    (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' });
+    await loading;
+    reconcile.resolve({ ...withOther(42, 'stale'), nextCursor: 'home-2' });
+    await reconciling;
+    const paging = f.home.moreRows();
+    (await f.asked('page')).resolve(pageWith(['film', 20], ['after', 9], ['third', 5]));
+    await paging;
+    expect(onContinue(f.box.get().home.value!.rows).map(([id]) => id)).toEqual(['film', 'third']);
   }
 });

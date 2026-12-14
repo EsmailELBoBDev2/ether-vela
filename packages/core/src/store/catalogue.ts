@@ -173,8 +173,9 @@ export class Catalogue {
     const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange);
     // Held until a confirmed removal has reached Home, or the removal failed and was rolled back.
     const removing = change.continueWatching === false ? this.removingFromHome(id) : undefined;
-    this.box.replace(next);
+    let refused = false;
     try {
+      this.box.replace(next);
       const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
       if (epoch !== this.session.epoch) return;
       if (feedbackChange && result?.watch) {
@@ -203,10 +204,11 @@ export class Catalogue {
         this.box.update('home', home => ({ ...home, progressRevision: home.progressRevision + 1 }));
       }
     } catch (error) {
+      refused = true;
       if (epoch === this.session.epoch) this.box.updateState(rollback);
       throw new Error(msg('cardMenu.actionFailed'), { cause: error });
     } finally {
-      removing?.();
+      removing?.(refused);
     }
   }
 
@@ -377,7 +379,7 @@ export class Catalogue {
     private readonly platformEmbedsTrailers = false,
     private readonly platformLaunchesApps?: boolean,
     /** A removal from Continue is about to be sent: Home holds the title back until the returned function is called. */
-    private readonly removingFromHome: (id: string) => () => void = () => () => {},
+    private readonly removingFromHome: (id: string) => (refused?: boolean) => void = () => () => {},
   ) {
     session.onReset(() => {
       this.launchPreparation.clear();

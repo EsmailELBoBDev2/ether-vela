@@ -150,6 +150,8 @@ export class Home {
       if (this.slowTimer) clearTimeout(this.slowTimer);
       this.artworkReads.clear();
       this.cancelReads();
+      // Removals still out belong to the session, not to Home's reads (hiding a first library resets those).
+      this.removals.clear();
       this.naming?.stop();
       this.naming = undefined;
       this.homePages.clear();
@@ -183,7 +185,6 @@ export class Home {
     this.shownStops.clear();
     this.standIns.clear();
     this.paging = undefined;
-    this.removals.clear();
     this.confirmed = this.dirty = 0;
     this.marks.clear();
     this.removed.clear();
@@ -515,17 +516,29 @@ export class Home {
 
   /**
    * A removal of `id` from Continue is about to be sent. Until the returned function is called (once
-   * the server answered and a confirmed removal was recorded with `changed`, or the removal failed),
-   * neither a Home page completing a temporary Continue shelf nor a reconcile batch adds the title.
+   * the server answered and a confirmed removal was recorded with `changed`, or the removal was
+   * refused and rolled back), neither a Home page completing a temporary Continue shelf nor a
+   * reconcile batch adds the title. When the server refused it (`refused`): while another removal
+   * of the title is still out, the title stays off Continue; when it was the last one, Home is read
+   * again, since a page or batch may have left the title out meanwhile.
    */
-  removing(id: string): () => void {
+  removing(id: string): (refused?: boolean) => void {
     const removal = {};
     const out = this.removals.get(id) ?? new Set<object>();
     this.removals.set(id, out.add(removal));
-    return () => {
+    return (refused = false) => {
       const current = this.removals.get(id);
-      if (!current?.delete(removal) || current.size) return;
+      if (!current?.delete(removal)) return;
+      if (current.size) {
+        if (refused) this.update(home => {
+          const value = home.value && homeWatch(home.value, id, { continueWatching: false });
+          return value && progressShown(value) !== progressShown(home.value!) ? { ...home, value } : home;
+        });
+        return;
+      }
       this.removals.delete(id);
+      // One Home read at a time: one already out answers for this title too.
+      if (refused && !this.refreshController) void this.refresh('mutation');
     };
   }
 

@@ -217,6 +217,19 @@ test('a Continue removal is held back in Home from before it is sent until Home 
   expect(held).toEqual([]);
 });
 
+test('a Continue removal whose optimistic write a subscriber throws on still releases its hold in Home', async () => {
+  const box = new StateBox(stateWithCards());
+  let throwOnce = true;
+  box.subscribe(() => { if (throwOnce) { throwOnce = false; throw new Error('subscriber'); } });
+  let sent = 0;
+  const adapter = { titleActions: async () => null, setTitleWatch: async () => { sent++; } };
+  const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
+  const released: (boolean | undefined)[] = [];
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, undefined, () => refused => { released.push(refused); });
+  await expect(catalogue.setTitleWatch('keep', { continueWatching: false })).rejects.toThrow();
+  expect({ sent, released }).toEqual({ sent: 0, released: [true] });
+});
+
 test('marking a show watched leaves its partly watched episode on Continue until confirmed, and a failure keeps it after a page was appended', async () => {
   const state = stateWithCards();
   const episode = { ...card('target'), kind: 'episode', showId: 'show', seasonNumber: 1 } as Card;
