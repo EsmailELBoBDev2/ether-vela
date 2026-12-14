@@ -41,6 +41,18 @@ export function captionInsets(
   };
 }
 
+/* Keep dialogue centred whenever a full band fits two lines at 1.25 em
+ * plus cue padding. Try a side column only when that band is too short. */
+export function statsCaptionRoom(picture: CaptionRect, video: CaptionRect, controlsTop: number,
+  stats: CaptionRect, controlsBottom: number | undefined, fontSize: number, castTop?: number): CaptionInsets | null {
+  const fits = (room: CaptionInsets) => picture.bottom - picture.top - room.top - room.bottom >= 3 * fontSize;
+  const band = { ...stats, left: picture.left, right: picture.right };
+  const full = captionInsets(picture, video, controlsTop, [band], castTop, controlsBottom);
+  if (fits(full)) return full;
+  const side = captionInsets(picture, video, controlsTop, [stats], castTop, controlsBottom);
+  return fits(side) ? side : null;
+}
+
 export const CAPTION_MOVE_MS = 520;
 
 export function moveCaptionInsets(from: CaptionInsets, to: CaptionInsets, progress: number, minimumBottom = 0): CaptionInsets {

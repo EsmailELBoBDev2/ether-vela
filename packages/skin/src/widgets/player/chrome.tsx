@@ -38,8 +38,8 @@ import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayComma
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
-import { captionAuthoredSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets } from '@vela/player-api';
-import { CAPTION_MOVE_MS, captionInsets, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
+import { captionAuthoredSize, captionFontSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets } from '@vela/player-api';
+import { CAPTION_MOVE_MS, captionInsets, statsCaptionRoom, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
@@ -713,8 +713,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const statsPlace = statsCardPlace(topClearance, statsCard, statsOccupied, look.size(10),
     height - frame.top - frame.bottom - bottomClearance);
   const statsTop = statsPlace ?? topClearance;
-  const crowded = !!statsBounds && statsPlace === null;
-  useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
   const panelRight = width - frame.right - look.gutter;
   const panelBottom = barBottom - rowPadding - rowHeight - look.size(12);
@@ -740,8 +738,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       : undefined,
     look.stackFacts ? Math.max(0, topBarHeight - topBarFade) : undefined,
   ) : undefined;
-  // The stats card is short and at the top: captions keep below its band rather than to a column beside it.
-  if (statsShown && statsBounds) panels.push({ left: 0, right: width, top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height });
   if (info && infoLayout && infoBounds) panels.push({
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
@@ -749,10 +745,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const castVisible = !!castBounds;
   const controlsInset = captionInsets(picture, video, controlsTop).bottom;
   const topBoundary = topCaptionBoundary(topBarHeight, topBarFade);
-  const { left, right, top: captionTop, bottom } = captionInsets(
-    picture, video, controlsTop, panels, castBounds?.top,
-    idle.visible && !card && topBoundary > 0 ? frame.top + topBoundary : undefined,
-  );
   const source = state.snapshot?.video;
   const aspect = source ? source.width / source.height : 0;
   const pictureWidth = picture.right - picture.left;
@@ -760,6 +752,17 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const textHeight = captionTextHeightOverride(pictureWidth, pictureHeight, aspect, state.picture?.fill ?? false);
   const textMinimum = portraitCaptionMinimum(viewport.width, viewport.height, look.touch, viewport.handsetLandscape);
   const { width: authoredWidth, height: authoredHeight } = captionAuthoredSize(pictureWidth, pictureHeight, aspect);
+  const controlsBottom = idle.visible && !card && topBoundary > 0 ? frame.top + topBoundary : undefined;
+  // Test the candidate even while hidden, so the card can return when caption space opens up.
+  const room = statsEligible && statsBounds && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, {
+    left: frame.left + statsBounds.left, right: frame.left + statsBounds.right,
+    top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height,
+  }, controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
+    state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top) : undefined;
+  const crowded = (!!statsBounds && statsPlace === null) || room === null;
+  useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
+  const { left, right, top: captionTop, bottom } = (statsShown && room)
+    || captionInsets(picture, video, controlsTop, panels, castBounds?.top, controlsBottom);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
     const target = { left, right, top: captionTop, bottom };

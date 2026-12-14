@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { captionInsets, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
+import { statsCaptionRoom, captionInsets, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
 
 const stage = { left: 0, top: 0, right: 1440, bottom: 900 };
 const video = { ...stage, top: 45, bottom: 855 };
@@ -77,3 +77,22 @@ test('the measured title band clears the picture independently of the bottom bar
     bottom: 58.125,
   });
 });
+
+test('stats yield when the visible picture offers neither a side column nor two lines of dialogue', () => {
+  const phone = { left: 0, top: 0, right: 844, bottom: 390 };
+  const landscape = { ...phone, left: 75, right: 769 };
+  const stats = { left: 40, top: 108, right: 246, bottom: 210 };
+  const room = (right: number, controls: number) => statsCaptionRoom(phone, landscape, controls, { ...stats, right }, 96, 23);
+  expect(room(246, 258)).toMatchObject({ left: 256, right: 75 });
+  expect(room(510, 258)).toBeNull();
+  expect(room(510, 320)).toMatchObject({ top: 220, bottom: 80 });
+});
+
+for (const [width, height] of [[1440, 900], [1920, 1080], [960, 540]] as const) {
+  test(`stats preserve the full caption band at ${width}x${height}`, () => {
+    const picture = { left: 0, top: 0, right: width, bottom: height };
+    const stats = { left: 40, top: 108, right: 300, bottom: 230 };
+    expect(statsCaptionRoom(picture, picture, Infinity, stats, undefined, height * 0.06))
+      .toEqual({ left: 0, right: 0, top: 240, bottom: 0 });
+  });
+}

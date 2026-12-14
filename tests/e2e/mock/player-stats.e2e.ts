@@ -1,10 +1,11 @@
+import { CAPTION_MOVE_MS } from '../../../packages/skin/src/widgets/player/caption-area';
 import type { Snapshot } from '@vela/player-api';
 import { expect, type App, type Screen } from 'e2e';
 import { test, type Browser } from '@e2e-dev/web';
 import { PLAYER_CHROME_IDLE_MS } from '../../../packages/skin/src/widgets/player/idle-visibility';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
-import { tabTo } from './player-ready';
+import { tabTo, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 type Page = ReturnType<typeof runningBrowserPage>;
@@ -27,7 +28,7 @@ async function installHost(page: Page, initial: Report) {
     const listeners = new Set<(event: { data: object }) => void>();
     const emit = (data: object) => { for (const listener of listeners) listener({ data }); };
     let mounted: { id: string; identity: Identity } | undefined;
-    const state = window as unknown as { captionInsets?: { top?: number }; identities: string[]; holdReports?: boolean };
+    const state = window as unknown as { captionInsets?: { left?: number }; identities: string[]; holdReports?: boolean };
     state.identities = [];
     const publish = (report: Report) => {
       if (mounted) emit({ kind: 'event', event: 'snapshot', id: mounted.id, value: { ...mounted.identity, videoPresented: true, ...value, ...report } });
@@ -38,7 +39,7 @@ async function installHost(page: Page, initial: Report) {
         version: 1,
         addEventListener: (_type: string, listener: (event: { data: object }) => void) => listeners.add(listener),
         removeEventListener: (_type: string, listener: (event: { data: object }) => void) => listeners.delete(listener),
-        postMessage(message: { kind: string; id: string; requestId?: string; insets?: { top?: number }; props?: { plan?: Identity; captionInsets?: { top?: number } } }) {
+        postMessage(message: { kind: string; id: string; requestId?: string; insets?: { left?: number }; props?: { plan?: Identity; captionInsets?: { left?: number } } }) {
           if (message.kind === 'capabilities') queueMicrotask(() => emit({ kind: 'capabilities', requestId: message.requestId, error: true }));
           if (message.kind === 'caption-insets') state.captionInsets = message.insets;
           if (message.props?.captionInsets) state.captionInsets = message.props.captionInsets;
@@ -231,15 +232,16 @@ test('pinned stats fit a 400 px portrait phone and keep captions clear', async (
   }
 });
 
-test('in phone landscape the card sits over the picture and captions start below it', async ({ app, browser, screen }) => {
+test('in phone landscape the card sits over the picture and captions have a column beside it', async ({ app, browser, screen }) => {
   const { page, restore } = await setup(app, browser, screen, 'title-1-1', { width: 844, height: 390 });
   try {
     await pin(page, screen);
+    await publish(page, { subtitleTrackId: 'dialogue' });
     await expect.poll(() => rows(page)).toEqual(expected);
     await expect.poll(async () => {
       const card = (await page.getByTestId('player-stats').boundingBox())!;
-      const insets = await page.evaluate(() => (window as unknown as { captionInsets?: { top?: number } }).captionInsets);
-      return (insets?.top ?? 0) >= card.y + card.height;
+      const insets = await page.evaluate(() => (window as unknown as { captionInsets?: { left?: number } }).captionInsets);
+      return (insets?.left ?? 0) >= card.x + card.width;
     }).toBe(true);
     await app.screenshot('landscape-controls');
   } finally {
@@ -625,3 +627,72 @@ test('stats yield to raised Skip above a bottom ticker', async ({ app, browser, 
     await restore();
   }
 });
+
+for (const { width, height } of [{ width: 844, height: 390 }, { width: 1440, height: 900 }]) {
+  test(`dialogue clears pinned stats and the scrubber at ${width}x${height}`, async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const origin = new URL(await browser.url()).origin;
+    const page = runningBrowserPage(origin);
+    const sidecar = origin + '/__admin/sidecar';
+    const watch = origin + '/__admin/download-watch/title-1-1';
+    const savedSidecar = await (await fetch(sidecar)).json();
+    const savedWatch = await (await fetch(watch)).json();
+    const write = async (url: string, value: unknown, method = 'POST') => {
+      const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+      expect(response.status).toBe(200);
+    };
+    try {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const dialogue = width === 844 ? 'The last light over the mountain will guide us home before the storm.' : 'The last light will guide us home.';
+      await page.route('**/subtitles.vtt*', route => route.fulfill({
+        contentType: 'text/vtt', body: `WEBVTT\n\n00:00:00.000 --> 00:03:00.000\n${dialogue}\n`,
+      }));
+      await write(sidecar, { enabled: true, selected: true, pathId: 'direct', windowed: false });
+      await app.open('/vela/watch/title-1-1?positionSeconds=20');
+      await waitForVideoPlayback(browser, screen);
+      await pin(page, screen);
+      const canvas = page.locator('canvas[data-vela-subtitle]');
+      await canvas.waitFor();
+      await page.mouse.move(400, 220);
+      await page.waitForTimeout(CAPTION_MOVE_MS + 200);
+      await expect.poll(() => hiddenZones(page)).toBe(0);
+      await app.screenshot(`dialogue-${width}`);
+      const card = (await page.getByTestId('player-stats').boundingBox())!;
+      const scrub = (await page.getByTestId('player-scrub').boundingBox())!;
+      // Inspect the actual ink, including outlines, in viewport coordinates.
+      const cue = await canvas.evaluate((surface: HTMLCanvasElement, { card, scrub }) => {
+        const rect = surface.getBoundingClientRect();
+        const { width, height } = surface;
+        const pixels = surface.getContext('2d')!.getImageData(0, 0, width, height).data;
+        let lines = 0, last = -2, covered = 0, firstX = Infinity, lastX = -Infinity;
+        for (let y = 0; y < height; y++) {
+          const top = rect.top + y * rect.height / height;
+          for (let x = 0; x < width; x++) {
+            if (!pixels[(y * width + x) * 4 + 3]) continue;
+            if (last < y - 1) lines++;
+            last = y;
+            const left = rect.left + x * rect.width / width;
+            firstX = Math.min(firstX, left);
+            lastX = Math.max(lastX, left);
+            if (top >= scrub.y || (top >= card.y && top < card.y + card.height &&
+              left >= card.x && left < card.x + card.width)) covered++;
+          }
+        }
+        return { lines, covered, center: (firstX + lastX) / 2 };
+      }, { card, scrub });
+      expect(cue.covered).toBe(0);
+      if (width === 844) expect(cue.lines).toBe(2);
+      else {
+        expect(cue.lines).toBeGreaterThan(0);
+        expect(Math.abs(cue.center - width / 2)).toBeLessThan(6);
+      }
+    } finally {
+      await app.open('/vela/');
+      await page.unroute('**/subtitles.vtt*');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await write(sidecar, savedSidecar);
+      await write(watch, savedWatch, 'PUT');
+    }
+  });
+}
