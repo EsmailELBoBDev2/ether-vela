@@ -1,10 +1,10 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { I18nManager, Platform, StyleSheet, View, useWindowDimensions, type HostInstance } from 'react-native';
+import { I18nManager, PixelRatio, Platform, StyleSheet, View, useWindowDimensions, type HostInstance } from 'react-native';
 import { useHost, type SkinHost } from '../../host';
 import { usePageTop } from '../../page-header';
 import { RouteLayout, web, type GridLane } from '../../render-shared';
 import { isTvFormFactor } from '../../tv-focus';
-import { laneOffset, letterSpace, tenFootUnit, type LetterSpaceValue } from './jump-model';
+import { laneOffset, letterSpace, stripLengths, tenFootLane, tenFootUnit, type LetterSpaceValue } from './jump-model';
 import { toolbarLayout } from './toolbar-model';
 
 export const LetterSpace = createContext<LetterSpaceValue>(null);
@@ -26,7 +26,12 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
   const frame = useRef<HostInstance>(null);
   const [bounds, setBounds] = useState<Frame>();
   const measure = useRef<() => void>(undefined);
-  const bottom = viewport.insets.bottom + 8;
+  const tenFoot = isTvFormFactor();
+  const unit = tenFoot ? tenFootUnit(viewport.width, viewport.height) : 1;
+  const ratio = tenFoot ? PixelRatio.get() : 1;
+  const lengths = stripLengths(unit, ratio);
+  const gapTop = lengths.gapTop;
+  const bottom = viewport.insets.bottom + lengths.gapBottom;
   const current = useSyncExternalStore(layout.gridLane.listen, layout.gridLane.get);
   // While a mounted grid measures again, keep its last lane so a focused letter stays mounted.
   const known = useRef<GridLane>(undefined);
@@ -58,7 +63,7 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
               layout.contentTop = y + covered;
               layout.scrolled();
             }
-            const top = covered + 6;
+            const top = covered + gapTop;
             const space = Math.max(0, height - top - bottom);
             setBounds(old => old?.top === top && old.height === space && old.x === x && old.width === width
               ? old : { x, width, top, height: space });
@@ -70,12 +75,10 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
     const unsubscribe = layout.onScroll(update);
     update();
     return () => { live = false; cancelAnimationFrame(pending); unsubscribe(); layout.contentTop = undefined; };
-  }, [layout, bottom, pageTop, viewport.insets.top]);
-  const tenFoot = isTvFormFactor();
-  const unit = tenFoot ? tenFootUnit(viewport.width, viewport.height) : 1;
+  }, [layout, bottom, gapTop, pageTop, viewport.insets.top]);
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
-  const lane = tenFoot ? Math.round(28 * unit * Math.max(1, (fontScale + 1) / 2)) : env.small ? 18 : 24;
-  const space = letterSpace(known.current, current === null, bounds, lane);
+  const lane = tenFoot ? tenFootLane(unit, fontScale, ratio) : env.small ? 18 : 24;
+  const space = letterSpace(known.current, current === null, bounds, lane, lengths.narrowest);
   return <View ref={frame} collapsable={false} onLayout={() => measure.current?.()}
     pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 19 }]}>
     {space && <View pointerEvents="box-none" style={{ position: 'absolute', top: bounds?.top ?? 0, width: space.width,
