@@ -152,6 +152,7 @@ export class Home {
       this.cancelReads();
       // Removals still out belong to the session, not to Home's reads (hiding a first library resets those).
       this.removals.clear();
+      this.refusedRead = false;
       this.naming?.stop();
       this.naming = undefined;
       this.homePages.clear();
@@ -501,6 +502,14 @@ export class Home {
         if (this.reading) await this.reading;
         if (ticket.current() && this.confirmed === change && this.published < change && !this.refreshController) void this.refresh('mutation');
       }
+      // A refused removal's read: settled (published, failed or stale) it is done; revoked, it is asked again.
+      if (this.refusedRead && this.refreshController === undefined) {
+        if (!controller.signal.aborted) this.refusedRead = false;
+        else {
+          if (this.reading) await this.reading;
+          if (this.refusedRead && !this.refreshController) void this.refresh('mutation');
+        }
+      }
     }
   }
 
@@ -513,6 +522,8 @@ export class Home {
   private paging: { start: number } | undefined;
   /** Titles whose removal from Continue the server has not answered yet, one entry per removal out. */
   private readonly removals = new Map<string, Set<object>>();
+  /** A refused removal still needs a Home read: set until a Home read settles without being revoked. */
+  private refusedRead = false;
 
   /**
    * A removal of `id` from Continue is about to be sent. Until the returned function is called (once
@@ -537,8 +548,10 @@ export class Home {
         return;
       }
       this.removals.delete(id);
-      // One Home read at a time: one already out answers for this title too.
-      if (refused && !this.refreshController) void this.refresh('mutation');
+      if (!refused) return;
+      // One Home read at a time: one already out answers for this title too, unless it is revoked.
+      this.refusedRead = true;
+      if (!this.refreshController) void this.refresh('mutation');
     };
   }
 

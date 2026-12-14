@@ -2852,3 +2852,26 @@ test('a removal hold outlives a reset of Home alone (a first library hidden), no
     expect(onContinue(f.box.get().home.value!.rows).map(([id]) => id)).toEqual(['film', 'third']);
   }
 });
+
+test('the Home read a refused removal needs is asked again when a stop revokes it, or revokes the read already out that it waited for', async () => {
+  for (const out of ['its own read', 'an ambient read already out'] as const) {
+    const { f, paging, page, catalogue } = await temporaryShelfWithPage();
+    const removal = await catalogue.remove('film');
+    page.resolve(pageWith(['film', 20], ['after', 9]));
+    await paging;
+    const refreshing = out === 'an ambient read already out' ? f.home.refresh('ambient', Date.now() + 61_000) : undefined;
+    if (refreshing) await f.asked('ambient', 1);
+    removal.answer.reject(new Error('refused'));
+    expect(await removal.done).toBe('rejected');
+    if (!refreshing) await f.asked('ambient', 1);
+    expect({ out, asked: f.askedBeyond('ambient', 2) }).toEqual({ out, asked: false });
+    // Another title stops: Home's read out is revoked.
+    f.home.watched({ titleId: 'other', positionSeconds: 5, finished: false });
+    await refreshing;
+    const again = await f.asked('ambient', 2);
+    again.resolve(continuingHome(['film', 42], ['after', 9]));
+    await f.settle();
+    expect({ out, continuing: onContinue(f.box.get().home.value!.rows) }).toEqual({ out, continuing: [['film', 42], ['after', 9]] });
+    expect({ out, asked: f.askedBeyond('ambient', 3) }).toEqual({ out, asked: false });
+  }
+});
