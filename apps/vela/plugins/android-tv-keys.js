@@ -267,14 +267,27 @@ ${navigationTrace}
     val more = bounds[3] == "1"
     if (columns <= 0 || total <= 0) return false
     val index = velaIntentIndex(focused, grid) ?: return false
-    val within = when (type) {
+    val within = when (velaGridStep(grid, type)) {
       "up" -> index >= columns
       "down" -> more || index / columns < (total - 1) / columns
-      "left" -> index % columns > 0
-      "right" -> index + 1 < total && (index + 1) % columns != 0
+      "backward" -> index % columns > 0
+      "forward" -> index + 1 < total && (index + 1) % columns != 0
       else -> return false
     }
     return within || velaIntentAnchor?.get() === focused
+  }
+
+  // An intent grid lays its columns out from its start edge (packages/skin/src/render-repeat.tsx), so in
+  // a right-to-left layout column 0 is on the right. Left and Right resolve against the grid's own layout
+  // direction into a step along its rows; the key event reports the same direction (gridRtl) so the
+  // shared grid steps the way this reserved it.
+  private fun velaGridRtl(grid: android.view.View): Boolean =
+    grid.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
+
+  private fun velaGridStep(grid: android.view.View, type: String): String = when (type) {
+    "left" -> if (velaGridRtl(grid)) "forward" else "backward"
+    "right" -> if (velaGridRtl(grid)) "backward" else "forward"
+    else -> type
   }
 
   // The position of the intent grid's card that holds the focused view.
@@ -288,13 +301,13 @@ ${navigationTrace}
     return null
   }
 
-  // Right from a row's last card (or the last card) of an intent grid whose letters can take focus
-  // (a fifth bound of 1, packages/skin/src/render-repeat.tsx). The grid reports a fresh press as its
-  // exit and the letters take focus; a key repeat stays on the card, so holding Right along a row
-  // stops at its end. Without the bound, or in a right-to-left layout (the grid's columns above count
-  // left to right), Android searches on as before.
+  // A step forward (Right, or Left in a right-to-left layout) from a row's last card (or the last card) of
+  // an intent grid whose letters can take focus (a fifth bound of 1, packages/skin/src/render-repeat.tsx).
+  // The grid reports a fresh press as its exit and the letters take focus; a key repeat stays on the
+  // card, so holding the arrow along a row stops at its end, in either direction. Without the bound,
+  // Android searches on as before.
   private fun isVelaIntentEnd(focused: android.view.View, grid: android.view.View, type: String): Boolean {
-    if (type != "right" || grid.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) return false
+    if (velaGridStep(grid, type) != "forward") return false
     val bounds = (grid.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.split(":") ?: return false
     if (bounds.size != 5 || bounds[0] != "vela-grid-intent" || bounds[4] != "1") return false
     val columns = bounds[1].toIntOrNull() ?: return false
@@ -538,6 +551,10 @@ ${navigationTrace}
           if (grid != null && focused != null) putInt("focusTag", focused.id)
           if (gridHeld) putBoolean("gridHeld", true)
           if (gridIntent) putBoolean("gridIntent", true)
+          // Only an intent grid's rows step in its layout direction; a rail reserves and steps by the key.
+          if (gridIntent && grid != null && velaGridRtl(grid) &&
+            (grid.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.startsWith("vela-grid-intent:") == true)
+            putBoolean("gridRtl", true)
           if (gridEnd && event.repeatCount == 0) putBoolean("gridExit", true)
           putString("focus", if (focused == null) "none" else (focused.getTag(com.facebook.react.R.id.react_test_id) as? String) ?: "")
         }

@@ -5,8 +5,10 @@ export const GRID_INTENT = 'vela-grid-intent';
 export const GRID_POSITION = 'vela-grid-position';
 const REPEAT_MOUNT_INTERVAL_MS = 175;
 
-export function stepGridIntent(target: GridTarget, direction: string, shape: GridShape): GridTarget {
-  switch (direction) {
+/** One step from `target`. Left and Right step along the row in the grid's layout direction: with
+ * `rtl` (columns laid out from the right) Left steps forward and Right back. */
+export function stepGridIntent(target: GridTarget, direction: string, shape: GridShape, rtl = false): GridTarget {
+  switch (rtl && direction === 'left' ? 'right' : rtl && direction === 'right' ? 'left' : direction) {
     case 'up': return { ...target, row: Math.max(0, target.row - 1) };
     case 'down': return { ...target, row: shape.more ? target.row + 1 : Math.min(target.row + 1, rowOf(shape.total - 1, shape.columns)) };
     case 'left': return { ...target, column: Math.max(0, target.column - 1) };
@@ -245,7 +247,7 @@ export function gridIntentFocus(options: {
       spendAsk();
       focused ??= from;
       const base = pending ?? { row: rowOf(focused, shape.columns), column: focused % shape.columns };
-      const target = stepGridIntent(base, event.eventType ?? '', shape);
+      const target = stepGridIntent(base, event.eventType ?? '', shape, !!event.gridRtl);
       if (target === base) return false;
       inputEpoch++;
       pending = target;
