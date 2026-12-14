@@ -49,6 +49,8 @@ export interface Source {
   sourceRevision?: string;
   timelineOriginSeconds?: number;
   audioRenditions?: AudioRendition[];
+  adaptive?: boolean;
+  /** A startup preference within the server's ladder. */
   initialRenditionId?: string;
   renditions?: Rendition[];
 }

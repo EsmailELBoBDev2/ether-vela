@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
 import { tvPixelScale } from '../src/tv-pixel-scale';
+import { tvCanvasScale } from '../src/tv-scale';
+
+test('settings geometry occupies the same share of each TV canvas', () => {
+  for (const height of [360, 540, 720, 1080]) {
+    expect(44 * tvCanvasScale(height) / height).toBeCloseTo(44 / 1080);
+  }
+});
 
 test('Android TV fixed lengths occupy the same screen fraction across logical densities', () => {
   for (const [width, height] of [[960, 540], [1280, 720], [1920, 1080], [3840, 2160]]) {

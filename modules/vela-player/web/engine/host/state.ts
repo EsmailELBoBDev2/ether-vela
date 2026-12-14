@@ -51,6 +51,7 @@ export interface HostSessionState {
 }
 export interface HostMediaState {
   source?: Source;
+  masterVariants?: string[];
   pipeline?: SegmentPipeline;
   encodedCaptions?: EncodedCaptions;
   runtime?: OriginalBackend;

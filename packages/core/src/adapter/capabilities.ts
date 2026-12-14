@@ -414,7 +414,7 @@ export function hasGoLive(adapter: ServerAdapter): adapter is ServerAdapter & Go
 
 /** Ranking receipts: what the viewer saw, selected and played. */
 export interface Interactions {
-  sendInteractions(request: V.InteractionsRequest): Promise<V.Ack>;
+  sendInteractions(request: V.InteractionsRequest, options?: { signal?: AbortSignal; unloading?: boolean }): Promise<V.Ack>;
 }
 
 /** A separate audio rendition for a session whose original audio the client cannot decode. */

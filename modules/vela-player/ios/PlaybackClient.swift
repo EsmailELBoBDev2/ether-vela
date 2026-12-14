@@ -1129,6 +1129,14 @@ final class PlaybackClient {
         }
         let landed = seekLanding.flatMap { finishLocalSeek(.presented(request: $0.0, position: $0.1), publish: false) }
         let reportPosition = localSeek == nil || rendering ? position : properties["time-pos"] as? Double ?? start
+        if isLive, rendering, !starved, !seeking, !reconnecting, properties["reconnecting"] as? Bool == true {
+            // A live reload can resume after replacing the item and its retry cursor.
+            // Clear the published flag when the new picture actually advances.
+            clearRemoteHLSRetry()
+            readRetryStarted = nil
+            readRetryAttempt = 0
+            emit("reconnecting", false)
+        }
         let changed = properties["paused-for-cache"] as? Bool != starved
             || properties["seeking"] as? Bool != seeking || properties["rendering"] as? Bool != rendering
             || properties["time-pos"] as? Double != reportPosition

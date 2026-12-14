@@ -213,10 +213,17 @@ export function createVela(options: VelaOptions): Vela {
   );
   const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
   const audio = new Audio(box, session, playback);
+  const receipts = new Receipts(session);
+  const closeDisc = session.beforeEndSession;
+  session.beforeEndSession = async connection => {
+    await closeDisc?.(connection);
+    if (connection.record.id === session.servers.read().selectedId) await receipts.flush();
+  };
   session.beforeViewerChange = async () => {
     if (session.hasServer()) await session.beforeEndSession?.(session.selected());
     await audio.stop();
     await playback.stop();
+    await receipts.flush();
   };
   audio.setContinuation(id => music.continuation(id));
   const screens = new Screens(box, session, options.rendererVersion);
@@ -259,7 +266,7 @@ export function createVela(options: VelaOptions): Vela {
     live: new Live(box, session, playback),
     screens,
     appearance,
-    receipts: new Receipts(session),
+    receipts,
     previews,
     media: new Media(box, session, width, () => void home.refreshProgress()),
     audio,
