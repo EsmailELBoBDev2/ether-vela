@@ -27,6 +27,15 @@ test('a relative grant is resolved without altering the media reference', () => 
   expect(input.paths[0]!.url).toBe(valid);
 });
 
+test('the Auto master keeps its server query and the primed rendition remains a hint', () => {
+  const url = '/sessions/media/s/g/master.m3u8?start=low&maxBitrate=40000000&tag=a%20b&tag=a+b';
+  const auto = { ...path, id: 'adaptive-hls', transport: 'hls', adaptive: true, url,
+    initialRenditionId: '720p-hdr', qualities: [{ id: '720p-hdr', url: '/sessions/media/s/g/720p-hdr/index.m3u8' }] };
+  const resolved = mediaPlan(toPlan({ paths: [auto], selectedPathId: auto.id }), origin);
+  expect(resolved.selectedPathId).toBe(auto.id);
+  expect(resolved.paths[0]).toMatchObject({ url: origin + url, adaptive: true, initialRenditionId: '720p-hdr' });
+});
+
 test('broker rejection names every checked field without exposing the grant', () => {
   const outside = 'https://user-secret:pass-secret@other.example:32550/sessions/media/session-secret/grant-secret?token=query-secret#fragment-secret';
   const cases = [

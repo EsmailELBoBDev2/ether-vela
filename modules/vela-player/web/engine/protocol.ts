@@ -109,6 +109,7 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
         originalVideo: p.originalVideo,
         sourceRevision: p.sourceId,
         timelineOriginSeconds: p.timelineOriginSeconds,
+        adaptive: p.adaptive,
         initialRenditionId: p.initialRenditionId,
         audioRenditions: p.audioRenditions?.map((rendition) => ({ ...rendition, url: absolute(rendition.url) })),
         renditions: p.qualities.map((q) => ({

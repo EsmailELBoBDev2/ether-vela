@@ -121,6 +121,19 @@ export function defaultHlsVariant(text: string, base: string, resolve = resolveR
   return variant.href;
 }
 
+/** Read the variant references in server order. Each reference is scoped before it can be fetched. */
+export function hlsVariants(text: string, base: string): string[] {
+  if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS manifest');
+  const origin = new URL(base).origin;
+  return Array.from(text.matchAll(/^\s*#EXT-X-STREAM-INF:[^\r\n]*(?:\r?\n[ \t]*)+([^\r\n]*)/gm), match => {
+    const uri = match[1].trim();
+    if (!uri || uri.startsWith('#')) throw new Error('HLS variant is missing');
+    const url = new URL(uri, base);
+    if (url.origin !== origin || url.username || url.password) throw new Error('HLS variant outside broker origin');
+    return url.href;
+  });
+}
+
 export function parsePlaylist(text: string, base: string, resolve = resolveReference): Playlist {
   if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS playlist');
   // EXT-X-DISCONTINUITY-SEQUENCE only numbers discontinuities; a METHOD=NONE key is clear media.
