@@ -7,4 +7,4 @@ export { nextTitleLabel, useNextTitle } from './next-title';
 export type { CommandInput, NextEpisode, PlayerChromeState, StartFailure } from './context';
 // While a player menu is open, Back (Menu on tvOS) closes it: the watch route keeps the native
 // stack from popping meanwhile.
-export { backFromNavigation, useBackHeld } from '../../menu-key';
+export { backFromNavigation, hostScopedBack, useBackHeld, useScopedBack } from '../../menu-key';

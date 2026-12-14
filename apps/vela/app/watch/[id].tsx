@@ -17,7 +17,7 @@ import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
-import { backFromNavigation, nextTitleLabel, useBackHeld, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
+import { backFromNavigation, hostScopedBack, nextTitleLabel, useBackHeld, useScopedBack, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
@@ -157,12 +157,17 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const [closing, setClosing] = useState(false);
   // A remote Back dismisses the chrome. The player's explicit Close can leave with chrome showing.
   const backHeld = useBackHeld();
-  // A prevented removal goes to Back's holds; when it was the player's own press and nothing took it (a
-  // second Back), the route closes itself, once, the way its Close does. Any other removal nothing took
-  // (a programmatic one) is dropped, as before.
+  // Pushed over a page, this route hosts the player's scoped Back (Apple TV, back-holds.ts): while the player
+  // in front reports its presses, its completed Menu presses act, the route prevents its removal throughout,
+  // and it closes itself, once, when a press finds nothing to take it. A removal is otherwise handed to Back's
+  // holds while Back is held, as before; one that is no Back and was prevented only for the scoped path
+  // passes.
+  const scopedBack = useScopedBack();
   const closeRef = useRef<() => void>(() => {});
-  const allowClose = usePreventRemove(focused && backHeld && !closing, event => {
-    if (backFromNavigation(event) === 'close') closeRef.current();
+  const canGoBack = navigation.canGoBack();
+  useEffect(() => (focused && !closing && canGoBack ? hostScopedBack(() => closeRef.current()) : undefined), [focused, closing, canGoBack]);
+  const allowClose = usePreventRemove(focused && (backHeld || scopedBack) && !closing, event => {
+    if (backFromNavigation(event) === 'pass') event.repeat();
   });
 
   const local = session.view.plan?.sessionId.startsWith('local-') === true;
