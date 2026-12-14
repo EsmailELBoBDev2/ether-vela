@@ -60,7 +60,7 @@ VELA_PLAY_SERVICE_ACCOUNT=/path/to/service-account.json \
   --tv ~/.scratch/vela-build/play/v0.2.87/Vela-0.2.87-androidtv.aab
 ```
 
-The service account needs app-scoped access to manage testing releases. Run `bun tools/release/play.ts --list-tracks` with the same environment to list the actual track IDs in a temporary edit. The uploader chooses the existing Internal track for each form factor by default and checks both track IDs before uploading. Use `--track alpha` for an existing closed track, and `--tv-track <alias>` when the dedicated TV closed track has another alias. The script applies English release notes from the matching GitHub tag, capped at 500 characters. A dry run uploads to a real edit and deletes it after validation. When authorized to publish the test release, omit `--dry-run` to commit.
+The service account needs app-scoped access to manage testing releases. Run `bun tools/release/play.ts --list-tracks` with the same environment to list the actual track IDs in a temporary edit. The default targets are `internal` and `alpha`. When dedicated Android TV tracks exist, each default-form-factor target is paired with its `tv:` counterpart. Use `--track alpha --tv-track <alias>` when the TV track uses a different alias. Use `--track tv:alpha --tv <path>` to release only the TV bundle. Without dedicated TV tracks, both bundles use the selected shared tracks. The script checks that all target tracks exist before uploading and applies English release notes from the matching GitHub tag, capped at 500 characters. A dry run uploads to a real edit and deletes it after validation. When authorized to publish the test release, omit `--dry-run` to commit.
 
 ## Store listing edit
 

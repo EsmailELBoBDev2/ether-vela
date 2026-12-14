@@ -36,8 +36,8 @@ import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayComma
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
-import { captionAuthoredSize, captionTextHeightOverride, type CaptionInsets } from '@vela/player-api';
-import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
+import { captionAuthoredSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets } from '@vela/player-api';
+import { CAPTION_MOVE_MS, captionInsets, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
@@ -141,6 +141,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [active, setActive] = useState(false);
+  const [previewClearance, setPreviewClearance] = useState(0);
   const [settlingSeek, setSettlingSeek] = useState(false);
   const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(seekTimer.current), []);
@@ -496,7 +497,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const guidedTV = guidedTvFocus();
   const backAction = showUpNext && state.routeFocused !== false ? 'menu'
     : info || (guidedTV && !state.disc)
-      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed)
+      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed && !state.backExits)
       : opened !== null && !state.disc ? 'menu' : 'exit';
 
   useShortcuts({
@@ -639,10 +640,22 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     scale: look.scale,
     small: look.small,
   });
+  const scrubClearance = bottomBarVisible && !opened ? Math.ceil(previewClearance) : 0;
+  // A seek can report buffering even though the viewer is still paused. Keep the cast in
+  // its raised position through those reports while the preview is on screen.
+  const lastTransport = useRef<{ sessionId: typeof sessionId; paused: boolean }>(undefined);
+  useLayoutEffect(() => {
+    if (view.state === 'paused' || view.state === 'playing') {
+      lastTransport.current = { sessionId, paused: view.state === 'paused' };
+    }
+  }, [sessionId, view.state]);
+  const pausedForCast = view.state === 'paused' && !waiting
+    || scrubClearance > 0 && view.state === 'buffering'
+      && lastTransport.current?.sessionId === sessionId && lastTransport.current?.paused;
   const castHeight = look.size(look.short ? 44 : 56);
-  const castBounds = choices.showCastWhenPaused && view.state === 'paused' && !waiting && !active
+  const castBounds = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
     && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
-    ? pausedCastBounds(controlsTop, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
+    ? pausedCastBounds(controlsTop - scrubClearance, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
       skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0)
     : undefined;
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
@@ -676,19 +689,24 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   });
   const castVisible = !!castBounds;
   const controlsInset = captionInsets(picture, video, controlsTop).bottom;
-  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, controlsTop, panels, castBounds?.top);
+  const topBoundary = topCaptionBoundary(topBarHeight, topBarFade);
+  const { left, right, top: captionTop, bottom } = captionInsets(
+    picture, video, controlsTop, panels, castBounds?.top,
+    idle.visible && !card && topBoundary > 0 ? frame.top + topBoundary : undefined,
+  );
   const source = state.snapshot?.video;
   const aspect = source ? source.width / source.height : 0;
   const pictureWidth = picture.right - picture.left;
   const pictureHeight = picture.bottom - picture.top;
   const textHeight = captionTextHeightOverride(pictureWidth, pictureHeight, aspect, state.picture?.fill ?? false);
+  const textMinimum = portraitCaptionMinimum(viewport.width, viewport.height, look.touch, viewport.handsetLandscape);
   const { width: authoredWidth, height: authoredHeight } = captionAuthoredSize(pictureWidth, pictureHeight, aspect);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
     const target = { left, right, top: captionTop, bottom };
     const from = captionCurrent.current;
     const put = (value: CaptionInsets) => {
-      const geometry = { ...value, textHeight, authoredWidth, authoredHeight };
+      const geometry = { ...value, textHeight, textMinimum, authoredWidth, authoredHeight };
       captionCurrent.current = geometry;
       onCaptionInsets(geometry);
     };
@@ -706,7 +724,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, textHeight, authoredWidth, authoredHeight, controlsInset, look.still, castVisible, onCaptionInsets]);
+  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, castVisible, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
@@ -783,12 +801,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} />
+        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
-      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
+      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus,
+        scrubClearance > 0 && styles.previewLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
         <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
@@ -815,16 +834,20 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           toggle={steady.toggle}
           closeMenu={steady.closeMenu}
           onActive={setActive}
+          onPreviewClearance={setPreviewClearance}
           live={live}
           overlay={overlay}
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
-        bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
-        availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
-      {/* Over the bottom bar's fade (which would dim it and take its presses); gone while a menu is open. */}
-      {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom} chromeUp={idle.visible} seek={seek} /> : null}
+      {/* The cast and skip button have clearance above the preview. Keep them above the
+          transport fade as they move, so raising the transport does not dim their contents. */}
+      <View style={[StyleSheet.absoluteFill, scrubClearance > 0 && styles.previewLayer]} pointerEvents="box-none">
+        {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
+          bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
+          availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
+        {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom + scrubClearance} chromeUp={idle.visible} seek={seek} /> : null}
+      </View>
       <View
         style={{
           position: 'absolute',
@@ -911,4 +934,5 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   menuAboveStatus: { zIndex: 1 },
+  previewLayer: { zIndex: 2 },
 });

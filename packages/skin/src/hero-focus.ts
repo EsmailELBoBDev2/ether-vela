@@ -34,6 +34,8 @@ export interface HeroFocusCarry<T> {
   focused(target: T, on: boolean, now?: number): void;
   current(): { target: T; since: number } | undefined;
   targets(): T[];
+  /** Directional focus moved to a control outside this hero. */
+  leave(): void;
   /** A hero button left. True when focus was on it and must be handed on once the redraw is done. */
   remove(target: T): boolean;
   /** Note a viewer-driven hero page turn (`-1` left, `1` right) so focus lost by the outgoing
@@ -73,6 +75,11 @@ export function heroFocusCarry<T>(): HeroFocusCarry<T> {
     },
     targets() {
       return [...buttons.keys()];
+    },
+    leave() {
+      focusedTarget = undefined;
+      lost = undefined;
+      pendingTurn = undefined;
     },
     remove(target) {
       buttons.delete(target);
@@ -162,4 +169,28 @@ export function heroAfterTurn(count: number, edge: HeroDirection, inputs: readon
     focus = move.focus;
   }
   return { focus };
+}
+
+/** A temporary guide destination uses the host's one-shot focus environments. Requesting focus
+ * directly on the rotating control can leave it in the root's preferred focus slot. */
+export function requestHeroThroughGuide(
+  guide: { setDestinations?(tags: number[]): void; requestTVFocus?(): void } | null,
+  tag: number | null | undefined,
+): boolean {
+  if (tag == null || !guide?.setDestinations || !guide.requestTVFocus) return false;
+  guide.setDestinations([tag]);
+  try {
+    guide.requestTVFocus();
+  } finally {
+    guide.setDestinations([]);
+  }
+  return true;
+}
+
+/** A delayed Up fallback belongs to the same uninterrupted focus, even if a view is reused. */
+export function heroFocusUnchanged<T>(
+  previous: { target: T; since: number },
+  current: { target: T; since: number } | undefined,
+): boolean {
+  return current?.target === previous.target && current.since === previous.since;
 }

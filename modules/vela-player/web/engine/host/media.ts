@@ -19,6 +19,7 @@ import { recoverPlayback } from './recovery';
 import { applyNativeAudio } from './platform';
 import { releaseSeekPicture } from './seek-picture';
 import { playMedia, retirePlayIntent } from './transport';
+import { startEncodedCaptions } from './encoded-captions';
 export function releaseOriginal(context: HostContext) {
   releaseOverlay(context);
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);
@@ -43,6 +44,8 @@ export function resetMedia(context: HostContext, keepPicture = false) {
   context.surface.video.pause();
   context.media.pipeline?.dispose();
   context.media.pipeline = undefined;
+  context.media.encodedCaptions?.dispose();
+  context.media.encodedCaptions = undefined;
   context.tracks.nativeTrack?.remove();
   context.tracks.nativeTrack = undefined;
   context.surface.video.removeAttribute('src');
@@ -128,6 +131,7 @@ export async function activateSource(
             emitHostEvent(context, { type: 'session-refresh', sessionId: context.session.current.id });
         },
         context.surface.mediaAccess?.fetch,
+        startEncodedCaptions(context),
       ));
       pipeline.timelineOriginSeconds = source.timelineOriginSeconds ?? 0;
       pipeline.audioRenditions = source.audioRenditions ?? [];

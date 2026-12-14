@@ -7,6 +7,7 @@ import type { PlaybackSession } from '../model';
 import { readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { requestTracks } from './authorizations';
+import { applyNativeCaptions } from './native-captions';
 export function releaseOverlay(context: HostContext) {
   context.tracks.overlayJob?.abort();
   context.tracks.overlayJob = undefined;
@@ -62,6 +63,11 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
       },
       epoch: ++context.tracks.overlayEpoch,
       clock: () => readPosition(context),
+      imageWindow: (trackId, codec) => {
+        const window = codec === 'pgs' ? context.surface.pgsWindow : context.surface.vobSubWindow;
+        if (window?.trackId === trackId && window.sessionId === session.id &&
+            window.sourceGeneration === context.session.controller.source) return window;
+      },
       positioning: () => context.surface.video.seeking ||
         context.media.pipeline?.initialPositionPlaced === false ||
         (!!context.media.runtime && !!context.session.pendingSeek?.authorized),
@@ -92,6 +98,8 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
           y: top,
           width: Math.max(1, rect.width - Math.max(x, insets?.right ?? 0) - left),
           height: Math.max(1, rect.height - Math.max(y, insets?.bottom ?? 0) - top),
+          picture: { x, y, width: rect.width - 2 * x, height: rect.height - 2 * y },
+          textMinimum: insets?.textMinimum,
           pictureHeight: captionTextHeightOverride(rect.width, rect.height, width / height, fill) ?? rect.height - 2 * y,
         };
       },
@@ -162,6 +170,10 @@ export function subtitleFailed(context: HostContext, failure: SubtitleFailure) {
 export function applySubtitle(context: HostContext, position?: number) {
   context.tracks.nativeTrack?.remove();
   context.tracks.nativeTrack = undefined;
+  if (applyNativeCaptions(context)) {
+    void context.tracks.overlay?.select(null).catch(() => {});
+    return;
+  }
   if (context.tracks.overlay) {
     const selected = context.tracks.overlay.tracks.find((track) => track.id === context.tracks.subtitle);
     if (selected?.delivery.kind === 'burn-in') {

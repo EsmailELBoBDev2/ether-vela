@@ -236,6 +236,9 @@ class VelaPlayerModule : Module() {
       Prop("metadata") { view: VelaPlayerView, metadata: Map<String, Any?>? ->
         view.setMetadata(metadata)
       }
+      Prop("pgsWindow") { view: VelaPlayerView, window: Map<String, Any?>? ->
+        view.setPgsWindow(window)
+      }
       Prop("plan") { view: VelaPlayerView, plan: Map<String, Any?>? ->
         view.setPlan(plan)
       }

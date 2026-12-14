@@ -45,6 +45,7 @@ internal interface PlaybackEngine {
   fun seek(seconds: Double)
   fun seekToDefaultPosition()
   fun windowedSubtitle(url: Uri?) {}
+  fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {}
   fun select(type: String, id: Long?)
   /** Subtitle delay in seconds: positive shows cues later (SubtitleDelay). */
   fun subtitleOffset(seconds: Double) {}
@@ -52,7 +53,7 @@ internal interface PlaybackEngine {
   fun speed(value: Double) {}
   val assTrackSelected: Boolean
   /** Draws the selected ASS/SSA track at the playing position: -1 none selected, 0 unchanged, 1 drawn, 2 blank. */
-  fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int
+  fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int
   fun release()
   /** Stops now and releases once the decoder has wound down, without holding the caller meanwhile. */
   fun releaseSoon() = release()
@@ -194,6 +195,16 @@ internal class Media3Engine(
   private var windowedTrack: Uri? = null
   private val windowed = WindowedSubtitles(main, grant,
     { player.currentPosition * 1000 - subtitleDelay.offsetUs }, { onSubtitleCues(it) })
+  private val imageWindow = ImageSubtitleWindow(main,
+    { titleSeconds(player.currentPosition / 1000.0) * 1000 - subtitleDelay.offsetUs / 1000.0 },
+    { onSubtitleCues(it) })
+  private var imageSubtitleSelected = false
+  override fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {
+    // Media3's deselection emits a clear we suppress while the external track owns the layer.
+    if (selected && !imageSubtitleSelected) onSubtitleCues(CueGroup.EMPTY_TIME_ZERO)
+    imageSubtitleSelected = selected
+    imageWindow.set(window)
+  }
   private var timeshiftSeek: Double? = null
   private var reportTimeshiftEviction = false
   private var refused = false
@@ -384,7 +395,7 @@ internal class Media3Engine(
       }
       // libass draws the selected ASS track; Media3's plainer cues for it would be a second copy.
       override fun onCues(cueGroup: CueGroup) {
-        if (windowedTrack == null) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
+        if (windowedTrack == null && !imageSubtitleSelected) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
       }
       override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
@@ -481,7 +492,10 @@ internal class Media3Engine(
         .setTargetOffsetMs(plan.lowLatencySeconds?.times(1000)?.toLong()?.coerceAtLeast(250) ?: 18_000)
         .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
 
-    if (plan?.selectedPath?.transport == "hls") builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+    if (plan?.selectedPath?.transport == "hls") {
+      builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+      if (plan.selectedSubtitleTrackId == null) select("sub", null)
+    }
     if (plan?.selectedPath?.transport == "dash") builder.setMimeType(MimeTypes.APPLICATION_MPD)
     builder.setSubtitleConfigurations(plan?.subtitleTracks.orEmpty().mapNotNull { track ->
       if (!track.canRenderExternal || track.isWindowedSubtitle) return@mapNotNull null
@@ -519,26 +533,41 @@ internal class Media3Engine(
     val offsets = mutableMapOf<String, Int>()
     val embeddedSubtitles = plan?.subtitleTracks.orEmpty().filterNot { it.isExternal }.sortedBy { it.streamIndex ?: Int.MAX_VALUE }
     val originalSubtitleIds = mutableSetOf<String>()
+    val hls = plan?.selectedPath?.transport == "hls"
+    val captionIds = mutableSetOf<String>()
     state.tracks = tracks.groups.flatMap { group ->
       val type = when (group.type) { C.TRACK_TYPE_AUDIO -> "audio"; C.TRACK_TYPE_TEXT -> "sub"; else -> return@flatMap emptyList() }
       (0 until group.length).mapNotNull { index ->
         val format = group.getTrackFormat(index)
+        val codec = if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType
+        val captionStandard = if (hls && type == "sub") when (codec) {
+          MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608 -> 608
+          MimeTypes.APPLICATION_CEA708 -> 708
+          else -> null
+        } else null
+        val captionService = captionStandard?.let { format.accessibilityChannel.takeIf { channel -> channel > 0 } }
+        val captionId = captionStandard?.let { "hls-cc-$it-${captionService ?: 0}" }
+        if (captionId != null && (!group.isTrackSupported(index) || !captionIds.add(captionId))) return@mapNotNull null
         if (type == "sub" && originalUri != null && format.id?.let { !originalSubtitleIds.add(it) } == true) {
           return@mapNotNull null
         }
         val id = (choices.size + 1).toLong()
         choices[id] = group to index
-        val external = plan?.subtitleTracks?.firstOrNull { it.matchesExternalFormat(format.id) }
+        val external = if (captionId == null) plan?.subtitleTracks?.firstOrNull { it.matchesExternalFormat(format.id) } else null
         val ordinal = offsets[type] ?: 0
-        if (external == null) offsets[type] = ordinal + 1
-        val planned = external ?: if (type == "sub") embeddedSubtitles.getOrNull(ordinal)
-          else plan?.audioTracks.orEmpty().sortedBy { it.streamIndex ?: Int.MAX_VALUE }.getOrNull(ordinal)
-        val codec = if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType
+        if (external == null && captionId == null) offsets[type] = ordinal + 1
+        val planned = when {
+          captionId != null -> null
+          external != null -> external
+          type == "sub" -> embeddedSubtitles.getOrNull(ordinal)
+          else -> plan?.audioTracks.orEmpty().sortedBy { it.streamIndex ?: Int.MAX_VALUE }.getOrNull(ordinal)
+        }
         if (group.isTrackSelected(index)) {
           if (type == "audio") state.audioId = id else state.subtitleId = id
         }
         mapOf("id" to id, "type" to type, "ff-index" to planned?.streamIndex?.toLong(), "external" to (external != null),
-          "plan-id" to planned?.id, "title" to format.label, "lang" to format.language, "codec" to codec)
+          "plan-id" to planned?.id, "title" to format.label, "lang" to format.language, "codec" to codec,
+          "caption-id" to captionId, "caption-service" to captionService)
       }
     }
   }
@@ -784,14 +813,14 @@ internal class Media3Engine(
     }
   }
 
-  override fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int {
+  override fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int {
     val track = assTrack ?: return -1
     val width = (state.videoParams["w"] as? Long)?.toInt() ?: 0
     val height = (state.videoParams["h"] as? Long)?.toInt() ?: 0
     // While playing, the picture tracks the last released frame (whose release may be up to a frame ahead).
     val since = (System.nanoTime() - frameRelease) / 1_000_000
     val time = if (player.isPlaying && framePts >= 0 && since in -100..250) framePts / 1000 + since else player.currentPosition
-    return ass?.render(track, time - subtitleDelay.offsetUs / 1000, bitmap, width, height, force) ?: -1
+    return ass?.render(track, time - subtitleDelay.offsetUs / 1000, bitmap, width, height, topEdge, minimumTextPixels, force) ?: -1
   }
   override fun release() {
     released = true
@@ -811,6 +840,7 @@ internal class Media3Engine(
     released = true
     onChange = {}
     onFailure = { _, _, _, _ -> }
+    imageWindow.release()
     onSubtitleCues = {}
     main.removeCallbacks(tick)
     windowedSubtitle(null)

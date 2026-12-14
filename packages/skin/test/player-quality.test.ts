@@ -149,6 +149,32 @@ test('plan subtitles survive an empty engine snapshot; discovered embedded track
   expect(choices[0]?.name).toBe('English SDH');
 });
 
+test('HLS caption services supplement sidecars without changing the Off selection', () => {
+  const source = plan();
+  source.subtitleTracks = [{ id: 'sidecar', kind: 'subtitle', name: 'English', language: 'en', codec: 'webvtt', delivery: { kind: 'external', format: 'webvtt', url: '/english.vtt' } }];
+  const snapshot = {
+    sessionId: 's', sourceGeneration: 1, seekGeneration: 1, subtitleTrackId: null, throughputHistory: [], capabilities: {},
+    subtitleTracks: [
+      { id: 'cc1', label: '', language: 'und', codec: 'application/cea-608', captionService: 1 },
+      { id: 'service2', label: '', language: 'es', codec: 'application/cea-708', captionService: 2 },
+      { id: 'cc2', label: 'English CC', language: 'en', codec: 'application/x-mp4-cea-608', captionService: 2 },
+      { id: 'unknown', label: '', language: 'und', codec: 'application/cea-608' },
+      { id: 'browser', label: 'CC1', language: 'en', codec: 'closed-captions' },
+    ],
+  } as unknown as Snapshot;
+  const view = present(source, snapshot);
+  expect(view.subtitles).toEqual([
+    { id: 'sidecar', name: 'English', detail: 'WebVTT' },
+    { id: 'cc1', name: 'CC1', detail: 'CEA-608' },
+    { id: 'service2', name: 'Spanish', detail: 'CEA-708' },
+    { id: 'cc2', name: 'English CC', detail: 'CEA-608' },
+    { id: 'unknown', name: 'CC', detail: 'CEA-608' },
+    { id: 'browser', name: 'English', detail: 'CC' },
+  ]);
+  expect(view.subtitleId).toBe('');
+  expect(present(source, { ...snapshot, subtitleTrackId: 'cc1' }).subtitleId).toBe('cc1');
+});
+
 test('an early snapshot without an audio choice retains the server-selected track', () => {
   const source = plan();
   source.selectedAudioTrackId = 'en';

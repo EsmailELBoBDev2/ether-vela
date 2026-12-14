@@ -3,7 +3,7 @@ import { mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpe
 
 export interface RouteFocus {
   /** A press button of the route was drawn. */
-  offer(target: Focusable, action: string, titlePrimary?: boolean): void;
+  offer(target: Focusable, action: string, titlePrimary?: boolean, request?: () => void): void;
   /** A static hero's primary button finished its first native layout. */
   primaryLaidOut(target: Focusable): void;
   /** Something in the route took focus. */
@@ -41,6 +41,7 @@ export function firstFocus({
   const deadline = opened + OPENING_MS;
   let settled = false;
   let priority = 0;
+  let requested: Focusable | undefined;
   let layoutTarget: Focusable | undefined;
   let retry: Cancel | undefined;
   let fallback: Cancel | undefined;
@@ -50,42 +51,48 @@ export function firstFocus({
     fallback?.();
     retry?.();
   };
-  const focus = (target: Focusable, rank: number, fromLayout = false) => {
+  const focus = (target: Focusable, rank: number, fromLayout = false, request = () => move(target, opened)) => {
     if (!open() || !takesOpeningFocus(rank, priority, viewerMovedSince(opened))) return;
     priority = rank;
     if (fromLayout) layoutTarget = target;
     retry?.();
-    move(target, opened);
+    requested = target;
+    request();
     // A route that opens with a motion (the title card fades and rises in) cannot take focus while
     // it is still all but transparent: the engine refuses it and falls back to whatever it likes
     // (the card's close button). Asked again once the motion has settled, unless the viewer has
     // pressed something meanwhile.
+    if (settled || requested !== target) return;
     const openingTarget = activeElement();
     retry = schedule(SETTLED_MS, () => {
       const focusChanged = activeElement() !== openingTarget;
-      if (mayRetryOpeningFocus(viewerMovedSince(opened), focusChanged)) move(target, opened);
+      if (mayRetryOpeningFocus(viewerMovedSince(opened), focusChanged)) request();
     });
   };
   // Measured once laid out; a control off the first screen is passed over.
-  const tryFocus = (target: Focusable, rank: number, titlePrimary: boolean) => {
-    whenLaidOut(target, titlePrimary, () => focus(target, rank));
+  const tryFocus = (target: Focusable, rank: number, titlePrimary: boolean, request?: () => void) => {
+    whenLaidOut(target, titlePrimary, () => focus(target, rank, false, request));
   };
   return {
-    offer(target, action, titlePrimary = false) {
+    offer(target, action, titlePrimary = false, request) {
       const rank = openingFocusPriority(action, titlePrimary);
       if (!open() || rank <= priority) return;
       if (action === 'play' || titlePrimary) {
-        tryFocus(target, rank, titlePrimary);
+        tryFocus(target, rank, titlePrimary, request);
         return;
       }
       if (fallback) return;
-      fallback = schedule(PRIMARY_WAIT_MS, () => tryFocus(target, rank, false));
+      fallback = schedule(PRIMARY_WAIT_MS, () => tryFocus(target, rank, false, request));
     },
     primaryLaidOut(target) {
       focus(target, openingFocusPriority('play'), true);
     },
     focused(target) {
       if ((target && target === layoutTarget) || pressedSince(opened)) settle();
+      if (target && target === requested) {
+        requested = undefined;
+        retry?.();
+      }
     },
   };
 }

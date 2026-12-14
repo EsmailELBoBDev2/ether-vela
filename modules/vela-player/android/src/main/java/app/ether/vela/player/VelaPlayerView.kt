@@ -45,6 +45,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private var authoredCaptionWidth = 0
   private var authoredCaptionHeight = 0
   private val captionPicture = Rect()
+  private var captionTextMinimum = 0
+  private var captionSizeFactor = SubtitleLook().sizeFactor
   private var captionTextFraction = SubtitleLook().textFraction
   private val assLayer = AssOverlay(context)
   private val previewVideo = TextureView(context)
@@ -141,7 +143,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     content.addView(subtitleLayer, videoLayout())
     content.addView(bitmapLayer, videoLayout())
     content.addView(assLayer, videoLayout())
-    assLayer.source = { bitmap, force -> controller.renderAss(bitmap, force) }
+    assLayer.source = { bitmap, topEdge, minimum, force -> controller.renderAss(bitmap, topEdge, minimum, force) }
     report.subtitleLook = SubtitleLook.from { lookStore.getString(it, null) }
     subtitleLook(report.subtitleLook, persist = false)
     addView(content, videoLayout())
@@ -207,6 +209,14 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     previewDirty = true
   }
 
+  private var pendingPgsWindow: Map<String, Any?>? = null
+  private var pgsWindowDirty = false
+
+  fun setPgsWindow(value: Map<String, Any?>?) {
+    pendingPgsWindow = value
+    pgsWindowDirty = true
+  }
+
   private var pendingSound: Map<String, Any?>? = null
 
   fun setSound(sound: Map<String, Any?>?) { pendingSound = sound }
@@ -230,6 +240,11 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       if (planDirty) {
         planDirty = false
         controller.setPlan(pendingPlan)
+      }
+      if (pgsWindowDirty) {
+        pgsWindowDirty = false
+        controller.setPgsWindow(PgsPlaybackWindow.from(pendingPgsWindow))
+        pendingPgsWindow = null
       }
     }
     pendingSound = null
@@ -348,13 +363,15 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     }
     val insets = Rect(pixels("left"), pixels("top"), pixels("right"), pixels("bottom"))
     val textHeight = pixels("textHeight")
+    val textMinimum = pixels("textMinimum")
     val authoredWidth = pixels("authoredWidth")
     val authoredHeight = pixels("authoredHeight")
-    if (captionInsets == insets && captionTextHeight == textHeight &&
+    if (captionInsets == insets && captionTextHeight == textHeight && captionTextMinimum == textMinimum &&
       authoredCaptionWidth == authoredWidth && authoredCaptionHeight == authoredHeight) return
     authoredCaptionWidth = authoredWidth
     authoredCaptionHeight = authoredHeight
     captionTextHeight = textHeight
+    captionTextMinimum = textMinimum
     captionInsets = insets
     placeCaptions(content.width, content.height)
   }
@@ -366,17 +383,21 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     val w = maxOf(0, minOf(captionPicture.right, width - insets.right) - x)
     val h = maxOf(0, minOf(captionPicture.bottom, height - insets.bottom) - y)
     val textHeight = if (pipStage == null && captionTextHeight > 0) captionTextHeight else captionPicture.height()
-    val textSize = minOf(textHeight * captionTextFraction, h * 0.42f)
+    val minimum = if (pipStage == null) captionTextMinimum * captionSizeFactor else 0f
+    val textSize = minOf(maxOf(textHeight * captionTextFraction, minimum), h * 0.42f)
     subtitleLayer.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
     layoutCaptions(subtitleLayer, x, y, w, h)
 
-    // Styled and bitmap cue coordinates belong to the full picture. The bottom band
+    // Styled and bitmap cue coordinates belong to the full picture. The chrome
     // is an obstacle for bitmap cues, independent of the dimensions of their canvas.
     val authoredWidth = if (pipStage == null && authoredCaptionWidth > 0) minOf(authoredCaptionWidth, captionPicture.width()) else captionPicture.width()
     val authoredHeight = if (pipStage == null && authoredCaptionHeight > 0) minOf(authoredCaptionHeight, captionPicture.height()) else captionPicture.height()
     val authoredX = captionPicture.centerX() - authoredWidth / 2
     val authoredY = captionPicture.centerY() - authoredHeight / 2
     // A fitted caption canvas can end above the cast. Pass the actual band in player coordinates.
+    bitmapLayer.topEdge = insets.top - authoredY
+    assLayer.topEdge = bitmapLayer.topEdge
+    assLayer.minimumTextPixels = minimum
     bitmapLayer.edge = height - insets.bottom - authoredY
     layoutCaptions(bitmapLayer, authoredX, authoredY, authoredWidth, authoredHeight)
     layoutCaptions(assLayer, authoredX, authoredY, authoredWidth, authoredHeight)
@@ -469,6 +490,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     subtitleLayer.setStyle(androidx.media3.ui.CaptionStyleCompat(text, box, Color.TRANSPARENT, edge, Color.BLACK, null))
     // The viewer's size wins over a track's own font sizes; its colours, italics and placement stay.
     subtitleLayer.setApplyEmbeddedFontSizes(false)
+    captionSizeFactor = look.sizeFactor
     captionTextFraction = look.textFraction
     placeCaptions(content.width, content.height)
     subtitleLayer.setBottomPaddingFraction(look.bottomFraction)

@@ -1,0 +1,19 @@
+import { expect, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+(process.platform === 'darwin' ? test : test.skip)('tvOS requires positive HDR output evidence when display matching is disabled', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'vela-tv-hdr-'));
+  try {
+    const probe = join(scratch, 'probe');
+    const compile = Bun.spawn(['xcrun', 'swiftc', '-module-cache-path', join(scratch, 'modules'),
+      join(import.meta.dir, '../ios/tvOS/TVHDRCapability.swift'),
+      join(import.meta.dir, 'fixtures/tv-hdr-capability.swift'), '-o', probe], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    const run = Bun.spawn([probe], { stderr: 'pipe' });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}, 60_000);

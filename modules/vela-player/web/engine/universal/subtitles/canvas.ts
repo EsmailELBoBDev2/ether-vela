@@ -1,3 +1,5 @@
+import { subtitleSizeFactor } from './preferences';
+import { captionDisplacement } from './caption-placement';
 import type { PGSDisplay, PGSBitmap } from './pgs';
 import type { SubtitlePreferences } from './types';
 import type { SubtitleTextCue, SubtitleTextRun, SubtitleTextStyle } from './text';
@@ -9,7 +11,9 @@ interface CaptionBox {
 }
 export interface SubtitleViewport extends CaptionBox {
   pictureHeight: number;
+  textMinimum?: number;
   authored?: CaptionBox;
+  picture?: CaptionBox;
 }
 const bitmapCanvases = new WeakMap<PGSBitmap, HTMLCanvasElement>();
 export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay, viewport: SubtitleViewport) {
@@ -22,8 +26,10 @@ export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay,
     const crop = bitmap.crop ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
     return { bitmap, crop, top: y + bitmap.y * scale, left: x + bitmap.x * scale };
   });
-  const bottom = frames.reduce((edge, frame) => Math.max(edge, frame.top + frame.crop.height * scale), floor);
-  const lift = frames.reduce((distance, frame) => Math.min(distance, Math.max(0, frame.top - picture.y)), bottom - floor);
+  const isTop = (top: number, height: number) => top + height / 2 < picture.y + picture.height / 2;
+  const bottomFrames = frames.filter(frame => !isTop(frame.top, frame.crop.height * scale));
+  const bottom = bottomFrames.reduce((edge, frame) => Math.max(edge, frame.top + frame.crop.height * scale), floor);
+  const lift = bottomFrames.reduce((distance, frame) => Math.min(distance, Math.max(0, frame.top - picture.y)), bottom - floor);
   context.save();
   context.beginPath();
   context.rect(picture.x, picture.y, picture.width, Math.max(0, floor - picture.y));
@@ -46,7 +52,9 @@ export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay,
       crop.width,
       crop.height,
       left,
-      top - lift,
+      isTop(top, crop.height * scale)
+        ? top + captionDisplacement('top', top, top + crop.height * scale, picture, viewport)
+        : top - lift,
       crop.width * scale,
       crop.height * scale,
     );
@@ -65,8 +73,8 @@ export function paintText(
   viewport: SubtitleViewport,
 ) {
   if (viewport.width < 8 || viewport.height < 8) return;
-  const factor = { small: 0.75, medium: 1, large: 1.25, xl: 1.6 }[preferences.subtitleSize];
-  const preferredSize = Math.max(12, viewport.pictureHeight * 0.058) * factor;
+  const factor = subtitleSizeFactor[preferences.subtitleSize];
+  const preferredSize = Math.max(12, viewport.pictureHeight * 0.058, viewport.textMinimum ?? 0) * factor;
   let size = preferredSize;
   const font = (style: SubtitleTextStyle) =>
     `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${size}px "Noto Sans", sans-serif`;
@@ -106,12 +114,13 @@ export function paintText(
   };
   context.save();
   context.beginPath();
-  context.rect(viewport.x, viewport.y, viewport.width, viewport.height);
+  const picture = viewport.picture ?? viewport;
+  context.rect(viewport.x, picture.y, viewport.width, picture.height);
   context.clip();
   context.textBaseline = 'top';
   context.textAlign = 'left';
   let stack = 0;
-  const margin = viewport.height * (preferences.subtitlePosition === 'raised' ? 0.16 : 0.06);
+  const margin = picture.height * (preferences.subtitlePosition === 'raised' ? 0.16 : 0.06);
   for (const cue of cues) {
     size = preferredSize;
     let lineHeight = size * 1.25;
@@ -120,7 +129,7 @@ export function paintText(
       viewport.width * (cue.size ?? 0.9), viewport.width - padding * 2,
     )));
     let lines = layout();
-    const available = Math.max(1, viewport.height - margin - stack);
+    const available = Math.max(1, picture.height - margin - stack);
     while ((lines.length * lineHeight + 2 * padding > available || padding * 2 + size > viewport.width) && size > 4) {
       size *= 0.85;
       lineHeight = size * 1.25;
@@ -131,9 +140,11 @@ export function paintText(
     const anchor = viewport.x +
       (cue.position ?? (cue.align === 'left' ? 0.05 : cue.align === 'right' ? 0.95 : 0.5)) * viewport.width;
     const desiredY = cue.line === undefined
-      ? viewport.y + viewport.height - margin - height - stack
-      : viewport.y + cue.line * viewport.height;
-    let y = Math.max(viewport.y + padding, Math.min(viewport.y + viewport.height - height - padding, desiredY));
+      ? picture.y + picture.height - margin - height - stack
+      : picture.y + cue.line * picture.height;
+    let y = Math.max(picture.y + padding, Math.min(picture.y + picture.height - height - padding, desiredY));
+    const anchorEdge = cue.line === undefined || cue.line > 0.5 ? 'bottom' : 'top';
+    y += captionDisplacement(anchorEdge, y - padding, y + height + padding, picture, viewport);
     if (cue.line === undefined) stack += height + padding;
     for (const line of lines) {
       const width = line.reduce((sum, token) => sum + token.width, 0);

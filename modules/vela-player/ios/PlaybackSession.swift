@@ -141,6 +141,13 @@ final class PlaybackSession {
     func setSound(_ sound: [String: Any]?) { pendingSound = sound }
 
     private var pendingCommand: [String: Any]?
+    private var pgsWindow: PgsPlaybackWindow?
+    private var pgsWindowChanged = false
+
+    func setPgsWindow(_ fields: [String: Any]?) {
+        pgsWindow = fields.flatMap(PgsPlaybackWindow.init)
+        pgsWindowChanged = true
+    }
 
     // Expo's individual prop setters have no guaranteed ordering. Settle ambient policy
     // before starting a plan, then apply commands to the player that actually owns it.
@@ -155,6 +162,10 @@ final class PlaybackSession {
             hasPendingPlan = false
             let next = pendingPlan; pendingPlan = nil
             applyPlan(next)
+        }
+        if pgsWindowChanged {
+            pgsWindowChanged = false
+            applySidecar()
         }
         if let command = pendingCommand { pendingCommand = nil; applyCommand(command) }
     }
@@ -545,6 +556,9 @@ final class PlaybackSession {
         if name == "track-list" {
             applyTracks()
         }
+        if name == "hls-captions", let id = report.subtitleTrackId, id.hasPrefix("av-hls-cc-") {
+            _ = player?.selectHLSCaption(id)
+        }
         if name == "video-params", !state.videoParams.isEmpty {
             logOutput()
         }
@@ -554,7 +568,7 @@ final class PlaybackSession {
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
         report.publish(state, seekTarget: reportedSeekTarget,
-                       force: name == "hls-variant" || name == "subtitle-error" || hadFrame != state.hasFrame)
+                       force: name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 
@@ -665,6 +679,9 @@ final class PlaybackSession {
         guard let plan, let path = plan.selectedPath else {
             return
         }
+        if report.subtitleTrackId?.hasPrefix("av-hls-cc-") != true {
+            player?.clearHLSCaption()
+        }
         applySidecar()
         guard path.isOriginalFile, !state.tracks.isEmpty else {
             return
@@ -676,7 +693,7 @@ final class PlaybackSession {
             }
         }
         let subtitle = plan.subtitleTrack(report.subtitleTrackId)
-        let subtitleIndex = subtitle?.isExternal == false ? subtitle?.streamIndex : nil
+        let subtitleIndex = subtitle?.isExternal == false || subtitle?.isVobSubWindow == true ? subtitle?.streamIndex : nil
         if let subtitleIndex, let id = state.trackId(type: "sub", streamIndex: subtitleIndex) {
             if state.subtitleId != id {
                 player?.set("sid", String(id))
@@ -691,7 +708,18 @@ final class PlaybackSession {
     /// leaves it on, and a selection that moves away from it turns it off.
     private func applySidecar() {
         let selected = plan?.subtitleTrack(report.subtitleTrackId)
-        switch sidecar.step(selected, url: selected?.externalURL.flatMap(resolve), loaded: state.loaded) {
+        if let plan, let selected, selected.isPgsWindow {
+            player?.clearHLSCaption()
+            let window = pgsWindow.flatMap {
+                $0.sessionId == plan.sessionId && $0.sourceGeneration == plan.sourceGeneration && $0.trackId == selected.id ? $0 : nil
+            }
+            _ = sidecar.step(nil, url: nil, loaded: state.loaded)
+            player?.setPgsWindow(window, origin: timeline.origin)
+            return
+        }
+        player?.clearPgsWindow()
+        let sidecarTrack = selected?.isVobSubWindow == true ? nil : selected
+        switch sidecar.step(sidecarTrack, url: sidecarTrack?.externalURL.flatMap(resolve), loaded: state.loaded) {
         case .add(let url):
             if selected?.delivery?.format == "webvtt-window" {
                 player?.selectWindowedSubtitle(url, origin: timeline.origin)
@@ -940,6 +968,12 @@ final class PlaybackSession {
             guard id != nil, state.subtitleError != nil else { return nil }
             sidecar.forget()
         }
+        if let id, player?.selectHLSCaption(id) == true {
+            report.chooseSubtitle(id)
+            sidecar.forget()
+            report.publish(state, seekTarget: pendingSeek, force: true)
+            return nil
+        }
         if playsOriginal, let id, id.hasPrefix("mpv-sub-"), let trackId = Int64(id.dropFirst(8)),
            state.tracks.contains(where: { $0["type"] as? String == "sub" && $0["id"] as? Int64 == trackId }) {
             report.chooseSubtitle(id)
@@ -951,7 +985,8 @@ final class PlaybackSession {
         guard let id else {
             // Off for a sidecar is the player's own on any path: the server has nothing to change, and its
             // answer on its HLS would be a new source, restarting playback.
-            guard SidecarSubtitle.offIsLocal(playsOriginal: playsOriginal, current: plan?.subtitleTrack(report.subtitleTrackId)) else {
+            let caption = report.subtitleTrackId?.hasPrefix("av-hls-cc-") == true
+            guard caption || SidecarSubtitle.offIsLocal(playsOriginal: playsOriginal, current: plan?.subtitleTrack(report.subtitleTrackId)) else {
                 report.requestSubtitle(nil)
                 report.sessionCommand(["kind": "tracks", "subtitleTrackId": NSNull()])
                 return nil
@@ -965,7 +1000,13 @@ final class PlaybackSession {
         guard let track = plan?.subtitleTrack(id) else {
             return "No such subtitle track"
         }
-        if track.externalURL.flatMap(resolve) != nil {
+        if track.isPgsWindow {
+            report.chooseSubtitle(id)
+            applySidecar()
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
+            return nil
+        }
+        if !track.isVobSubWindow, track.externalURL.flatMap(resolve) != nil {
             // Added now, or once the media has loaded (applyTracks).
             report.chooseSubtitle(id)
             applySidecar()
@@ -977,11 +1018,13 @@ final class PlaybackSession {
             // report takes the server's answer rather than keeping the viewer's earlier sidecar choice, which
             // the new source would otherwise add again on top of the server's subtitle.
             report.requestSubtitle(id)
+            player?.clearHLSCaption()
             applySidecar()
             report.sessionCommand(["kind": "tracks", "subtitleTrackId": id])
             return nil
         }
         report.chooseSubtitle(id)
+        player?.clearPgsWindow()
         sidecar.forget()
         player?.set("sid", String(trackId))
         return nil

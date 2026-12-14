@@ -8,6 +8,7 @@ import { readPosition, readDuration } from './position';
 import { browserFormat } from './browser-format';
 import { muxedAudioTrack } from '../muxed-audio';
 import { unplayablePaths } from './playability';
+import { captionChoices } from './native-captions';
 
 export function snapshotHost(context: HostContext): Snapshot {
   const ranges = context.surface.video.buffered;
@@ -29,7 +30,9 @@ export function snapshotHost(context: HostContext): Snapshot {
       ? muxedAudioTrack(context.session.current.audioTracks, context.session.current.audioTrackId ?? context.tracks.audio)
       : null;
   const audioTrackIds = listedAudio.length ? listedAudio : muxedAudio ? [muxedAudio] : [];
-  const subtitleTracks =
+  const captions = captionChoices(context);
+  const nativeCaption = captions.find(({ showing }) => showing);
+  const subtitleTracks = [...(
     context.tracks.overlay?.tracks.map((track) => ({
       id: track.id,
       label: track.label,
@@ -43,7 +46,7 @@ export function snapshotHost(context: HostContext): Snapshot {
       ...track,
       delivery: delivery?.kind === 'external' ? undefined : delivery,
     })) ??
-    [];
+    []), ...captions.map(({ fact }) => fact)];
   const burned =
     !!context.tracks.subtitle &&
     context.session.current?.subtitleTracks.some(
@@ -54,7 +57,7 @@ export function snapshotHost(context: HostContext): Snapshot {
     );
   const subtitleError = context.tracks.overlay?.error ?? null;
   const subtitleId =
-    context.tracks.overlay && !burned && !subtitleError ? context.tracks.overlay.selected : context.tracks.subtitle;
+    nativeCaption?.fact.id ?? (context.tracks.overlay && !burned && !subtitleError ? context.tracks.overlay.selected : context.tracks.subtitle);
   const selectedSubtitle = context.tracks.overlay?.tracks.find((track) => track.id === subtitleId);
   const audioId =
     context.media.runtime?.readout.audioTrackId ??
@@ -162,13 +165,13 @@ export function snapshotHost(context: HostContext): Snapshot {
       (subtitleId === null && !subtitleError ? context.tracks.subtitle : null),
     chapters: context.session.current?.chapters ?? [],
     subtitleError,
-    subtitleStyle: context.tracks.subtitleStyle,
+    subtitleStyle: nativeCaption ? null : context.tracks.subtitleStyle,
     subtitleStyleAvailable:
       !!context.tracks.overlay &&
-      !burned &&
+      !burned && !nativeCaption &&
       (!selectedSubtitle || ['srt', 'webvtt', 'tx3g'].includes(selectedSubtitle.codec)),
     subtitleReportingId: selectedSubtitle?.serverId ?? subtitleId,
-    subtitleClientOnly: !!selectedSubtitle && !selectedSubtitle.serverId,
+    subtitleClientOnly: !!nativeCaption || (!!selectedSubtitle && !selectedSubtitle.serverId),
     audioClientOnly: !!audioId && !context.session.current?.audioTracks.some((track) => track.id === audioId),
     live: liveSnapshot(context),
     seekTarget: context.session.pendingSeek?.position ?? null,

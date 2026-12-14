@@ -61,6 +61,9 @@ struct SubtitleAppearance: Equatable {
         return true
     }
 
+    /// The viewer’s selected size relative to the standard caption size.
+    var sizeFactor: CGFloat { heightFraction / 0.052 }
+
     /// Text height as a fraction of the picture's height.
     var heightFraction: CGFloat {
         switch size {

@@ -37,6 +37,7 @@ export async function probeOriginalFixture(name: string): Promise<Pick<typeof or
 const originalTypes: Record<string, string> = { mkv: 'video/x-matroska', webm: 'video/webm', mp4: 'video/mp4', mov: 'video/quicktime' };
 export const originalFixtureName = /^[\w.()-]+\.(mkv|webm|mp4|mov)$/;
 export interface Faults {
+  imageSubtitleWindows: boolean;
   subtitleWindowFailures: number;
   audioLanguageVersions: boolean;
   limit4kDelivery: boolean;
@@ -108,6 +109,7 @@ export interface Faults {
   libraryBrowseFailures: number;
   deleteFixtureCollection: boolean;
   bootstrapEmpty: boolean;
+  markHomeTrailerPicture: boolean;
   catchUpFixture: boolean;
   /** Local midnight as an epoch minute for the deterministic two-channel schedule. */
   guideMidnightEpochMinute: number;
@@ -128,11 +130,12 @@ export interface Faults {
   typeAheadSearch: boolean;
   typeAheadUpdateDelayMs: number;
 }
-export const faults: Faults = { subtitleWindowFailures: 0, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discJavaUnavailable: false, discPointerUnsupported: false, discCapacityFailures: 0, discHDMVOnly: false, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, plexHomeProfiles: false, overlappingHomeProgress: false, watchOrderFixture: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
+export const faults: Faults = { imageSubtitleWindows: false, subtitleWindowFailures: 0, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discJavaUnavailable: false, discPointerUnsupported: false, discCapacityFailures: 0, discHDMVOnly: false, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, markHomeTrailerPicture: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, plexHomeProfiles: false, overlappingHomeProgress: false, watchOrderFixture: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
 let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;
 export async function serveMedia(req: Request, resource: string, truncateOriginal = false, etag?: string): Promise<Response> {
+  if (resource.startsWith('cea/')) return serveCaptionFixture(req, resource.slice(4));
   if (faults.rangeFailSeconds !== rangeFailureSetting) {
     rangeFailureSetting = faults.rangeFailSeconds;
     rangeFailureUntil = Date.now() + rangeFailureSetting * 1000;
@@ -151,7 +154,7 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
       return new Response('Invalid subtitle window', { status: 400 });
     const cues = [
       { start: 62_000, end: 65_000, vtt: '00:01:02.000 --> 00:01:05.000\nVela offset HLS subtitle.' },
-      { start: 89_000, end: 96_000, vtt: '00:01:29.000 --> 00:01:36.000\nVela subtitle across a seek.' },
+      { start: 89_000, end: 116_000, vtt: '00:01:29.000 --> 00:01:56.000 line:0%\nVela subtitle across a seek.' },
       { start: 194_000, end: 198_000, vtt: '00:03:14.000 --> 00:03:18.000\nVela subtitle in a later window.' },
     ];
     const complete = from + 120_000 >= 198_000;
@@ -252,4 +255,33 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
     }, cancel() { cancelled = true; },
   });
   return new Response(body, { status, headers });
+}
+
+async function serveCaptionFixture(req: Request, resource: string): Promise<Response> {
+  if (resource === 'master.m3u8') return new Response(
+    '#EXTM3U\n#EXT-X-VERSION:7\n' +
+    '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",LANGUAGE="en",INSTREAM-ID="CC1"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=330000,CODECS="avc1.4d400d,mp4a.40.2",CLOSED-CAPTIONS="cc"\nindex.m3u8\n',
+    { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } },
+  );
+  if (resource === 'index.m3u8') return new Response(
+    '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:9\n#EXT-X-MAP:URI="init.mp4"\n' +
+    '#EXTINF:8.042667,\npart-0.m4s\n#EXT-X-ENDLIST\n',
+    { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } },
+  );
+  if (resource !== 'init.mp4' && resource !== 'part-0.m4s')
+    return new Response('Unknown caption fixture resource', { status: 404 });
+  const file = Bun.file(new URL('../modules/vela-player/test/fixtures/fragmented-cea-avc.mp4', import.meta.url));
+  const view = new DataView(await file.arrayBuffer());
+  let mediaStart = 0;
+  while (mediaStart + 8 <= view.byteLength) {
+    if (view.getUint32(mediaStart + 4) === 0x6d6f6f66) break; // moof
+    const size = view.getUint32(mediaStart);
+    if (size < 8) return new Response('Invalid caption fixture', { status: 500 });
+    mediaStart += size;
+  }
+  const part = resource === 'init.mp4' ? file.slice(0, mediaStart) : file.slice(mediaStart);
+  return new Response(req.method === 'HEAD' ? null : part, {
+    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(part.size) },
+  });
 }

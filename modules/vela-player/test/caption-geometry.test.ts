@@ -29,3 +29,17 @@ import { join } from 'node:path';
     expect(diagnostics).not.toContain('unable to resolve module dependency');
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }, 60_000);
+
+const cc = Bun.which('cc');
+(cc ? test : test.skip)('libass top dialogue excludes positioned, clipped and drawn typesetting', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'vela-caption-ass-'));
+  try {
+    const probe = join(scratch, 'probe');
+    const compile = Bun.spawn([cc!, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I',
+      join(import.meta.dir, '../native/caption-lift'), join(import.meta.dir, 'fixtures/caption-ass.c'),
+      '-o', probe], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    const run = Bun.spawn([probe], { stderr: 'pipe' });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+});

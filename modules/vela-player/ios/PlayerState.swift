@@ -24,6 +24,7 @@ struct PlayerState {
     var loadProgress: Int64?
     var droppedFrames: Int64?
     var tracks: [[String: Any]] = []
+    var hlsCaptions: [[String: Any]] = []
     var audioId: Int64?
     var subtitleId: Int64?
     var subtitleError: String?
@@ -84,6 +85,7 @@ struct PlayerState {
         case "cache-speed": cacheSpeed = value as? Int64
         case "frame-drop-count": droppedFrames = value as? Int64
         case "track-list": tracks = value as? [[String: Any]] ?? []
+        case "hls-captions": hlsCaptions = value as? [[String: Any]] ?? []
         case "aid": audioId = value as? Int64
         case "sid": subtitleId = value as? Int64
         case "subtitle-error": subtitleError = value as? String

@@ -106,14 +106,14 @@ function SectionsContent() {
   }, []);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
-    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} transition={transition.current} />;
+    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} />;
     const style = { flex: 1, overflow: 'hidden' as const };
     return <SurfaceToastLayer active={focused}>
       {isTvFocus()
         ? <FocusBoundary active={focused} guideRef={bindBodyFocus} style={style}>{scenes}</FocusBoundary>
         : <View style={style}>{scenes}</View>}
     </SurfaceToastLayer>;
-  }, [session, focused, key, reducedMotion, transition.current, bindBodyFocus]);
+  }, [session, focused, key, reducedMotion, transition.current, bindBodyFocus, shell]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
@@ -121,7 +121,7 @@ function SectionsContent() {
         <ScreenActive.Provider value={focused}>
           <SkipToContent />
           <SectionBodyFocus.Provider value={bodyFocus}>
-            <SkinRoot host={framedHost} node={shell} />
+            <SkinRoot host={framedHost} node={shell} fullWidthSection />
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>
       </SectionShellHostContext.Provider>
@@ -135,9 +135,10 @@ function SectionsContent() {
 }
 
 /** Keep visited sections mounted; only the active and briefly outgoing scenes are visible. */
-function SectionScenes({ focused, sectionKey, reducedMotion, transition }: {
+function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition }: {
   focused: boolean;
   sectionKey: string;
+  fullWidth: boolean;
   reducedMotion: boolean;
   transition: { direction: SectionDirection; animated: boolean };
 }) {
@@ -170,6 +171,7 @@ function SectionScenes({ focused, sectionKey, reducedMotion, transition }: {
   if (last.current) retained.current.set(sectionKey, last.current);
   if (Platform.OS === 'android' && !Platform.isTV) trimSectionCache(retained.current, sectionKey, outgoing.current?.key);
   const scenes = [...retained.current.values()];
+  const { left, right } = useVela().safeArea;
   return (
     <View style={{ flex: 1 }}>
       {scenes.map(scene => {
@@ -186,7 +188,8 @@ function SectionScenes({ focused, sectionKey, reducedMotion, transition }: {
             transitionKey={sectionKey}
           >
             <SectionFocusContext.Provider value={focused && isCurrent}>
-              {scene.content}
+              {!fullWidth || scene.key === 'home:home' ? scene.content
+                : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
             </SectionFocusContext.Provider>
           </SectionScene>
         );

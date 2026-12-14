@@ -374,9 +374,9 @@ export const shell: Node = {
                 {
                   type: 'box',
                   testId: 'header-search-disc',
-                  style: chromeDisc(44),
+                  // The circle is the avatar's size beside it; phones keep the compact chrome's 36pt.
+                  style: chromeDisc(headerAvatarSize),
                   small: chromeDisc(),
-                  states: [{ when: tvHeader, style: chromeDisc(headerAvatarSize) }],
                   groupHover: { 'background-color': '$ui.controlHover' },
                   groupFocus: { ...navFocus, border: '2px solid $ui.ink' },
                   children: [{ type: 'icon', symbol: 'search', style: { width: '18px', height: '18px' },
@@ -408,7 +408,7 @@ export const shell: Node = {
               focus: navFocus,
               small: { height: `${phone.target}px`, padding: '0px', width: `${phone.target}px`, 'justify-content': 'center' },
               children: [
-                { ...viewerBadge(headerAvatarSize, '14px', { size: 30, fontSize: '13px' }), testId: 'header-profile-avatar' },
+                { ...viewerBadge(headerAvatarSize, '14px', { size: phone.chrome, fontSize: '15px' }), testId: 'header-profile-avatar' },
                 {
                   type: 'text',
                   text: '{env.viewer}',

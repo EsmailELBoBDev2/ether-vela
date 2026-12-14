@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { captionInsets, moveCaptionInsets } from '../src/widgets/player/caption-area';
+import { captionInsets, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
 
 const stage = { left: 0, top: 0, right: 1440, bottom: 900 };
 const video = { ...stage, top: 45, bottom: 855 };
@@ -65,4 +65,15 @@ test('the highest visible bottom obstruction sets the caption floor in Fit and F
   expect(captionInsets(picture, picture, controlsTop).bottom).toBe(90);
   expect(captionInsets(picture, fit, controlsTop).bottom).toBe(100);
   expect(captionInsets(picture, picture, controlsTop, [], 550).bottom).toBe(90);
+});
+
+test('the measured title band clears the picture independently of the bottom bar', () => {
+  expect(captionInsets(stage, video, 760, [], Infinity, topCaptionBoundary(73, 40)).top).toBe(45);
+  const shown = captionInsets(stage, video, 760, [], Infinity, topCaptionBoundary(143, 40));
+  const hidden = captionInsets(stage, video, Infinity);
+  expect(shown).toMatchObject({ top: 113, bottom: 150 });
+  expect(moveCaptionInsets(shown, hidden, 0.5)).toMatchObject({
+    top: 53.5,
+    bottom: 58.125,
+  });
 });

@@ -98,6 +98,7 @@ public func velaCall(_ pointer: UnsafeMutableRawPointer, _ operation: UnsafePoin
             native.session.setMetadata(value["metadata"] as? [String: Any])
             native.session.setActive(value["active"] as? Bool)
             if value.keys.contains("plan") { native.session.setPlan(value["plan"] as? [String: Any]) }
+            native.session.setPgsWindow(value["pgsWindow"] as? [String: Any])
             native.session.setCommand(value["command"] as? [String: Any])
             native.session.setServerError(value["serverError"] as? [String: Any])
             native.session.commitProps()
