@@ -2,8 +2,9 @@
 // radio list. On TV focus starts on the active choice and stays inside until the menu closes.
 import { FocusPressable as Pressable } from '../../focus';
 import { focusStyle } from '../../focus-style';
+import { InsetFocusRing } from '../../focus-ring';
 import { BlurView } from 'expo-blur';
-import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
+import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useRef, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
@@ -11,9 +12,11 @@ import { segmentColors } from './segment-colors';
 import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
-import { useModalClose } from '../common/use-modal-close';
+import { focusElement } from '../../escape';
+import { msg } from '@vela/core';
 import { useFocusClaim } from '../common/focus-claim';
 
+const ReturnScroll = createContext<RefObject<ComponentRef<typeof ScrollView> | null> | null>(null);
 const LARGE_MENU_TEXT_SCALE = 1.5;
 
 /** Keeps focus inside on TV; a plain view elsewhere (react-native-web has no focus guide). */
@@ -35,7 +38,9 @@ export function MenuPanel({
   children,
   anchorRef,
   onClose,
-  onDismissed,
+  onBack,
+  child,
+  focus,
   onPanelLayout,
 }: {
   look: PlayerLook;
@@ -45,10 +50,13 @@ export function MenuPanel({
   children: ReactNode;
   anchorRef: RefObject<ComponentRef<typeof View> | null>;
   onClose(): void;
-  onDismissed?(): void;
+  onBack(): void;
+  child: boolean;
+  focus?: string;
   onPanelLayout?(width: number, height: number): void;
 }) {
   const { viewport } = useHost();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -63,7 +71,11 @@ export function MenuPanel({
   const preferredWidth = look.size(wide ? 420 : 320);
   const panelWidth = Math.min(preferredWidth, Math.max(0, viewport.width - look.size(24)));
   const stickyHeaderIndices: number[] = [];
-  let rowIndex = 0;
+  let rowIndex = child ? 2 : 0;
+  useEffect(() => {
+    const target = child ? 'player-menu-back' : focus;
+    if (target && globalThis.document && !focusElement(target)) focusElement('player-preferences-button');
+  }, [name, child, focus]);
   const rows = native && wide ? Children.toArray(children).flatMap<ReactNode>(row => {
     if (!isValidElement<MenuSectionProps>(row) || row.type !== MenuSection) {
       rowIndex++;
@@ -90,8 +102,8 @@ export function MenuPanel({
         right: native && anchor ? Math.max(0, watchWidth(viewport) - anchor.left - anchor.width) : 0,
         bottom: native && anchor ? Math.max(0, viewport.height - anchor.top) : '100%',
         marginBottom: look.size(12),
-        left: !wide && !native && fullWidth ? 0 : undefined,
-        width: !wide && fullWidth ? (native ? anchor?.width : undefined)
+        left: !native && fullWidth ? 0 : undefined,
+        width: fullWidth ? (native ? anchor?.width : undefined)
           : Math.min(panelWidth, native && anchor ? anchor.width : panelWidth),
         maxHeight: native && anchor ? Math.min(maxHeight, Math.max(44, anchor.top - look.size(24))) : maxHeight,
         borderRadius: Math.min(look.radiusPanel, look.size(18)),
@@ -118,19 +130,19 @@ export function MenuPanel({
         {name}
       </Text>
       <FocusTrap>
-        <ScrollView stickyHeaderIndices={stickyHeaderIndices.length ? stickyHeaderIndices : undefined}
-          contentContainerStyle={{ paddingHorizontal: look.size(8), paddingBottom: look.size(8) }}>
-          {rows}
+        <ScrollView ref={scroll} key={name} stickyHeaderIndices={stickyHeaderIndices.length ? stickyHeaderIndices : undefined}
+          contentContainerStyle={{ paddingTop: look.size(3), paddingHorizontal: look.size(8), paddingBottom: look.size(8) }}>
+          {child ? <MenuAction look={look} icon="back" label={msg('ui.back')} testID="player-menu-back" preferred onPress={onBack} /> : null}
+          {child ? <MenuRule look={look} /> : null}
+          {focus ? <ReturnScroll.Provider value={scroll}>{rows}</ReturnScroll.Provider> : rows}
         </ScrollView>
       </FocusTrap>
     </View>
   );
-  const visible = !onDismissed && (!native || anchor !== null);
-  const finishClose = useModalClose(!onDismissed, visible, onDismissed);
-  if (!native) return visible ? panel : null;
+  if (!native) return panel;
   // A native modal owns Menu/Back at the presented controller/dialog. A JS-only overlay
   // cannot stop tvOS's native stack from receiving that same Menu press and popping the film.
-  return <Modal visible={visible} onDismiss={onDismissed ? finishClose : undefined} transparent animationType="none" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+  return <Modal visible={anchor !== null} transparent animationType="none" onRequestClose={onBack} supportedOrientations={['portrait', 'landscape']}>
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessible={false} focusable={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       {panel}
@@ -138,7 +150,7 @@ export function MenuPanel({
   </Modal>;
 }
 
-export function MenuAction({ look, icon, label, disabled, onPress, testID, stepSeconds }: {
+export function MenuAction({ look, icon, label, disabled, onPress, testID, stepSeconds, preferred }: {
   look: PlayerLook;
   icon: PlayerIconName;
   label: string;
@@ -146,12 +158,32 @@ export function MenuAction({ look, icon, label, disabled, onPress, testID, stepS
   onPress(): void;
   testID?: string;
   stepSeconds?: number;
+  preferred?: boolean;
 }) {
+  const scroll = useContext(ReturnScroll);
+  const claim = useFocusClaim(preferred);
+  // On touch a restored action may be below the fold. Reveal its measured row
+  // even when there is no keyboard focus to bring it into view.
+  const reveal = (event: LayoutChangeEvent) => {
+    const { y } = event.nativeEvent.layout;
+    scroll?.current?.scrollTo({ y: Math.max(0, y - look.size(8)), animated: false });
+  };
+  const [focus, setFocus] = useState(false);
+  const [hover, setHover] = useState(false);
+  const lit = look.tv && focus;
+  const ink = lit ? look.inkInverse : icon === 'back' ? look.accent : look.ink;
   return (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} testID={testID}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, opacity: disabled ? 0.35 : 1 }}>
-      <PlayerIcon name={icon} size={20} color={look.ink} stepSeconds={stepSeconds} />
-      <Text style={[look.text(14), { flex: 1 }]}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} testID={testID}
+      onLayout={preferred && scroll ? reveal : undefined}
+      hasTVPreferredFocus={claim} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+      onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(12), minHeight: look.size(44),
+        paddingHorizontal: look.size(12), paddingVertical: look.size(8), opacity: disabled ? 0.35 : 1,
+        borderRadius: look.size(12), backgroundColor: lit ? look.ink : hover ? look.controlHover : 'transparent',
+        outlineColor: look.accent, outlineStyle: 'solid', outlineWidth: focus && !look.tv ? 2 : 0, outlineOffset: -2,
+        ...tvFocusRing(look, focus) }}>
+      <PlayerIcon name={icon} size={look.size(20)} color={ink} stepSeconds={stepSeconds} />
+      <Text numberOfLines={3} style={[look.text(14, icon === 'back' ? 650 : 500, ink), { flex: 1 }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -173,7 +205,6 @@ interface Choice {
   /** The engine is switching to it. */
   pending?: boolean;
   enabled: boolean;
-  preservePointerFocus?: boolean;
   onChoose(event: GestureResponderEvent): void;
   testID?: string;
   /** Takes TV focus when shown though not selected (the first row of a menu's new page). */
@@ -181,31 +212,12 @@ interface Choice {
 }
 
 /** One choice: a check on the active item (a spinner while the engine switches), its name and one muted detail. */
-export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, preservePointerFocus, focus: preferred }: Choice) {
-  const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
+export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, focus: preferred }: Choice) {
   const claim = useFocusClaim(enabled && (selected || preferred));
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const lit = look.tv && focus;
   const ink = lit ? look.inkInverse : look.ink;
-  const label = (
-    <Text numberOfLines={largeText ? undefined : 1}
-      style={[look.text(14, selected ? 650 : 500, ink), !largeText && { flex: 1, minWidth: 0 }]}>
-      {name}
-    </Text>
-  );
-  const description = detail ? (
-    <Text
-      numberOfLines={enabled && !largeText ? 1 : undefined}
-      style={[
-        look.text(12, 400, lit ? look.inkInverse : look.inkQuiet),
-        { fontVariant: ['tabular-nums'] },
-        !largeText && { flexShrink: 0, maxWidth: '55%' },
-      ]}
-    >
-      {detail}
-    </Text>
-  ) : null;
   return (
     <Pressable
       accessibilityRole="radio"
@@ -215,7 +227,6 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
       disabled={!enabled}
       hasTVPreferredFocus={claim}
       testID={testID}
-      onPointerDown={preservePointerFocus && typeof document !== 'undefined' ? event => event.preventDefault() : undefined}
       onPress={onChoose}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
@@ -233,7 +244,7 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
         opacity: enabled || selected ? 1 : 0.4,
         outlineColor: look.accent,
         outlineStyle: 'solid',
-        outlineWidth: focus && !look.tv ? 2 : 0,
+        outlineWidth: focus && !look.tv ? 2 : 0, outlineOffset: -2,
         ...tvFocusRing(look, focus),
       }}
     >
@@ -244,12 +255,11 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
           <PlayerIcon name="check" size={look.size(14)} color={lit ? look.inkInverse : look.accent} />
         ) : null}
       </View>
-      {largeText ? (
-        <View style={{ flex: 1, minWidth: 0, gap: look.size(4) }}>
-          {label}
-          {description}
-        </View>
-      ) : <>{label}{description}</>}
+      <View style={{ flex: 1, minWidth: 0, gap: look.size(4) }}>
+        <Text numberOfLines={3} style={look.text(14, selected ? 650 : 500, ink)}>{name}</Text>
+        {detail ? <Text style={[look.text(12, 400, lit ? look.inkInverse : look.inkQuiet),
+          { fontVariant: ['tabular-nums'] }]}>{detail}</Text> : null}
+      </View>
     </Pressable>
   );
 }
@@ -301,7 +311,7 @@ export function VersionChoiceRow({ look, name, chips, stereoLabel, status, selec
         paddingHorizontal: look.size(12), paddingVertical: look.size(10), borderRadius: look.size(12),
         backgroundColor: lit ? look.ink : hover ? look.controlHover : selected ? look.control : 'transparent',
         opacity: unavailable ? 0.45 : enabled || selected ? 1 : 0.55,
-        outlineColor: look.accent, outlineStyle: 'solid', outlineWidth: focus && !look.tv ? 2 : 0,
+        outlineColor: look.accent, outlineStyle: 'solid', outlineWidth: focus && !look.tv ? 2 : 0, outlineOffset: -2,
         ...tvFocusRing(look, focus),
       }}
     >
@@ -309,7 +319,7 @@ export function VersionChoiceRow({ look, name, chips, stereoLabel, status, selec
         {pending ? <Spinner look={look} size={look.size(14)} /> : selected ? <PlayerIcon name="check" size={look.size(14)} color={lit ? look.inkInverse : look.accent} /> : null}
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: look.size(6) }}>
-        <Text style={[look.text(14, selected ? 650 : 550, ink), { flexShrink: 1 }]}>{name}</Text>
+        <Text numberOfLines={3} style={[look.text(14, selected ? 650 : 550, ink), { flexShrink: 1 }]}>{name}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: look.size(5) }}>
           {chips.map(chip => <FactChip key={chip} look={look} label={chip} lit={lit} />)}
           {status ? <Text style={[look.text(11, 400, lit ? look.inkInverse : look.inkQuiet), { flexShrink: 1 }]}>{status}</Text> : null}
@@ -432,7 +442,7 @@ function Segment({
       style={{
         ...(largeText
           ? { maxWidth: '100%', minHeight: look.size(30), paddingHorizontal: look.size(8), paddingVertical: look.size(4) }
-          : { flex: 1, height: look.size(30) }),
+          : { flex: 1, minHeight: look.size(30), paddingVertical: look.size(4) }),
         minWidth: 0,
         alignItems: 'center',
         justifyContent: 'center',
@@ -440,13 +450,13 @@ function Segment({
         backgroundColor: colors.background,
         outlineColor: look.accent,
         outlineStyle: 'solid',
-        outlineWidth: focus && !look.tv ? 2 : 0,
-        ...tvFocusRing(look, focus),
+        outlineWidth: focus && !look.tv ? 2 : 0, outlineOffset: -2,
       }}
     >
-      <Text numberOfLines={largeText ? undefined : 1} style={[look.text(12, 600, colors.label), largeText && { textAlign: 'center' }]}>
+      <Text style={[look.text(12, 600, colors.label), { textAlign: 'center', maxWidth: '100%' }]}>
         {label}
       </Text>
+      {look.tv && focus ? <InsetFocusRing corners={{ borderRadius: look.size(8) }} /> : null}
     </Pressable>
   );
 }

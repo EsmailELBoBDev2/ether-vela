@@ -15,6 +15,7 @@ import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
+import { backMenu, toggleMenu, type MenuStack } from './menu-stack';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
@@ -150,7 +151,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
   };
-  const [opened, setOpened] = useState<Opened>(null);
+  const [stack, setStack] = useState<MenuStack>({ menu: null });
+  const opened = stack.menu;
+  const closeMenu = () => setStack({ menu: null });
+  const popMenu = () => setStack(backMenu);
+  useLayoutEffect(() => {
+    if (!stack.menu && stack.focus && !focusPlayerButton(stack.focus)) focusPlayerButton('player-more-button');
+  }, [stack]);
   const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [statsBounds, setStatsBounds] = useState<CaptionRect>();
@@ -294,12 +301,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     ? () => requestStartVersions(state.target!.id)
     : (state.plan?.versions?.length ?? 0) > 1 ? () => {
     state.refreshVersions?.();
-    setOpened('quality');
+    setStack({ menu: 'quality' });
     idle.wake();
   } : !state.plan && state.target && state.startVersion
     ? () => requestStartVersions(state.target!.id) : undefined;
   useEffect(() => {
-    if (failure?.versionUnavailable) setOpened(null);
+    if (failure?.versionUnavailable) closeMenu();
   }, [failure?.versionUnavailable]);
   // A menu opening or closing, the player's own quality offer included, ends a run of picture taps.
   useEffect(interrupt, [opened]);
@@ -450,10 +457,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     blocked, live: live.live, archive: !!live.archive, window: rewind, engineWindow: engineWindow(state.snapshot?.live),
     duration: view.duration, ...stepTarget(delta),
   });
-  const toggle = (menu: Exclude<Opened, null>) => {
+  const toggle = (menu: Exclude<Opened, null>, from?: string) => {
     // One version read per opening of the quality menu, never a poll while it stands open.
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
-    setOpened(current => (current === menu ? null : menu));
+    setStack(current => toggleMenu(current, menu, from));
   };
   useLayoutEffect(() => {
     setPanel(null);
@@ -467,7 +474,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (!next.consumed || showUpNext || failed || state.routeFocused === false) return;
     if (next.state) setInfoPresented(true);
     returnFocus.current = next.state?.returnFocus ?? next.returnFocus;
-    setOpened(null);
+    closeMenu();
     setPanel(next.state);
   };
   const openInfo = (input: InfoInput) => handleInfo({ type: 'activate', input });
@@ -553,7 +560,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
     toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
-    closeMenu: card ? dismissUpNext : () => setOpened(null),
+    closeMenu: card ? dismissUpNext : popMenu,
     backAction,
     closeInfo, infoOpen: info,
     statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
@@ -598,7 +605,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     const finger = fingerPress(gesture.current, event.nativeEvent, { pointers: !!pointerEvents, mouse: androidMouse }, Date.now());
     gesture.current = NO_GESTURE;
     if (opened) {
-      setOpened(null);
+      closeMenu();
       lastTap.current = NO_TAP;
     }
     // A mouse click on the picture plays or pauses (and shows the chrome), as in every desktop
@@ -723,7 +730,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   ));
   const wide = opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1;
   const panelWidth = menuLayout?.menu === opened ? menuLayout.width :
-    portrait && !wide ? panelRight - frame.left - look.gutter : look.size(wide ? 420 : 320);
+    portrait ? panelRight - frame.left - look.gutter : look.size(wide ? 420 : 320);
   const panelHeight = menuLayout?.menu === opened ? Math.min(menuHeight, menuLayout.height) : menuHeight;
   const panels: CaptionRect[] = [];
   if (hasPanel) panels.push({
@@ -822,7 +829,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { left: x, top: y, right: x + width, bottom: y + height });
     },
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
-    stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
+    stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
@@ -905,7 +912,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           blocked={blocked}
           opened={opened}
           presentPanel={!hasPanel || presentedMenu === opened}
-          info={info}
+          menuFrom={stack.from}
+          menuFocus={stack.focus}
+          popMenu={steady.popMenu}
           menuHeight={menuHeight}
           onRowLayout={setRowHeight}
           onControlsLayout={setBarControls}

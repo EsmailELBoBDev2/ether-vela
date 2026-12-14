@@ -415,6 +415,31 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     await play.click();
     await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
     expect(await page.locator('#player-info-entry').count()).toBe(0);
+    await tabTo(page, page.getByTestId(more));
+    await page.keyboard.press('Enter');
+    const menu = page.getByTestId('player-menu');
+    const preferences = 'player-preferences-button';
+    await expect(screen.getByTestId(preferences)).toBeVisible();
+    expect(await menu.getByRole('button').count()).toBe(1);
+    await expect(screen.getByTestId(preferences)).toBeFocused();
+    await app.screenshot('menus-tv-more');
+    await page.keyboard.press('Enter');
+    await expect(screen.getByTestId('player-menu-back')).toBeFocused();
+    await app.screenshot('menus-tv-preferences');
+    expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+    await expect(screen.getByTestId(preferences)).toBeFocused();
+    expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+    await expect(screen.getByTestId(more)).toBeFocused();
+    for (const name of ['audio', 'quality']) {
+      const id = 'player-' + name + '-button';
+      await tabTo(page, page.getByTestId(id));
+      await page.keyboard.press('Enter');
+      await expect(screen.getByTestId('player-menu')).toBeVisible();
+      expect(await menu.getByTestId('player-menu-back').count()).toBe(0);
+      await app.screenshot('menus-tv-' + name);
+      expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+      await expect(screen.getByTestId(id)).toBeFocused();
+    }
     for (const id of ['player-toggle', 'player-mute', more, info]) {
       await tabTo(page, page.getByTestId(id));
       await page.keyboard.press('ArrowDown');

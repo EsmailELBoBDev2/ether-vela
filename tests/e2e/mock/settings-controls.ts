@@ -13,3 +13,9 @@ export const leaveSettings = async (screen: Screen) => {
 
 export const choiceIn = (screen: Screen, group: string, label: string) =>
   screen.getByRole('radiogroup', group).getByRole('radio', label);
+
+export const openPlayerPreferences = async (screen: Screen) => {
+  await screen.getByTestId('player-more-button').tap();
+  await screen.getByTestId('player-preferences-button').tap();
+  await expect(screen.getByTestId('player-menu')).toHaveAttribute('aria-label', 'Player preferences');
+};

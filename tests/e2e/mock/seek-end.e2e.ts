@@ -1,3 +1,4 @@
+import { openPlayerPreferences } from './settings-controls';
 import { expect } from 'e2e';
 import type { JsonValue } from '@e2e-dev/core/engine';
 import { test, type Browser } from '@e2e-dev/web';
@@ -69,7 +70,7 @@ test('seeking to the end of an episode with a language version returns to the sh
   const episode = 'episode-1-3';
   const watch = await admin(browser, watchPath);
   expect(watch.status).toBe(200);
-  const quality = screen.getByTestId('player-quality-button');
+  const more = screen.getByTestId('player-more-button');
   const autoplay = screen.getByRole('radiogroup', 'Autoplay next episode');
   const on = autoplay.getByRole('radio', 'On');
   const off = autoplay.getByRole('radio', 'Off');
@@ -105,12 +106,12 @@ test('seeking to the end of an episode with a language version returns to the sh
     await expect(screen.getByText('S1 · E3 · Pressure Drop', { exact: true })).toBeVisible({ timeout: 30_000 });
     await waitForVideoPlayback(browser, screen);
     await browser.mouse.move(720, 440);
-    await quality.tap();
+    await openPlayerPreferences(screen);
     await expect(autoplay).toBeVisible();
     restoreAutoplay = await on.getAttribute('aria-checked') === 'true';
     if (restoreAutoplay) await off.press('Enter');
     await expect(off).toHaveAttribute('aria-checked', 'true');
-    await quality.tap();
+    await screen.getByTestId('player-more-button').tap();
 
     const scrubber = screen.getByTestId('player-scrub');
     await expect(scrubber).toHaveAttribute('aria-valuemax', '180');
@@ -137,8 +138,8 @@ test('seeking to the end of an episode with a language version returns to the sh
     expect(lead).toBeLessThan(0.5);
   } finally {
     try {
-      if (restoreAutoplay && await quality.isVisible()) {
-        if (!(await autoplay.isVisible())) await quality.press('Enter');
+      if (restoreAutoplay && await more.isVisible()) {
+        if (!(await autoplay.isVisible())) await openPlayerPreferences(screen);
         if (await on.isVisible()) await on.press('Enter');
       }
       const close = screen.getByTestId('player-close');

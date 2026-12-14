@@ -93,3 +93,15 @@ describe('Settings groups', () => {
     expect(readFileSync(join(src, '../blocks/sound/controls.tsx'), 'utf8')).toContain('tvFocusOutline(state.focus && !disabled');
   });
 });
+
+test('the player shares the eleven playback rows and their dependencies with Settings', () => {
+  const { box, settings, groups } = store();
+  const player = () => playbackSettingsGroups(box.get().playerSettings, settings, false, 'player').flatMap(group => group.rows);
+  expect(player().map(row => row.id)).toEqual(['streaming-wifi', 'streaming-mobile', 'autoplay', 'still-watching',
+    'skipIntro', 'skipCredits', 'skipRecap', 'skipPreview', 'seekBack', 'seekForward', 'upNextSeconds']);
+  player().find(row => row.id === 'autoplay')!.pick('off');
+  expect(groups()[1]!.rows[0]!.current).toBe('off');
+  expect(player().filter(row => !row.enabled).map(row => row.id)).toEqual(['still-watching', 'upNextSeconds']);
+  groups()[2]!.rows[0]!.pick('automatic');
+  expect(player().find(row => row.id === 'skipIntro')!.current).toBe('automatic');
+});

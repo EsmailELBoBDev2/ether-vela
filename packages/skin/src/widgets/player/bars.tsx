@@ -15,9 +15,10 @@ import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import type { PlayerLook } from './look';
-import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, compactChromeRow, compactPlayWidth, toolbarFit, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
-import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
+import type { Menu } from './menu-stack';
+import { AudioMenu, PreferencesMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
 import { scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
@@ -43,7 +44,7 @@ function focusLater(target: { current: Focusable | null }): void {
 const LIVE_LABEL_WIDTH = 140;
 const START_OVER_LABEL_WIDTH = 144;
 
-export type Opened = MenuName | 'chapters' | 'more' | 'volume' | null;
+export type Opened = Menu | null;
 /** Where a TV chrome's focus lands as it comes up. */
 export type Reveal = 'toggle' | 'timeline';
 
@@ -220,6 +221,7 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, fadeTr
       />
     }>
       <View
+        pointerEvents="box-none"
         testID="player-top-bar"
         onLayout={event => setBarWidth(event.nativeEvent.layout.width)}
         style={{
@@ -283,7 +285,9 @@ interface BottomProps {
   blocked: boolean;
   opened: Opened;
   presentPanel: boolean;
-  info: boolean;
+  menuFrom?: string;
+  menuFocus?: string;
+  popMenu(): void;
   menuHeight: number;
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
@@ -297,7 +301,7 @@ interface BottomProps {
   toggleFullscreen(): void;
   seek(seconds: number): void;
   seekBy(seconds: number): void;
-  toggle(menu: Exclude<Opened, null>): void;
+  toggle(menu: Exclude<Opened, null>, from?: string): void;
   closeMenu(): void;
   onActive(active: boolean): void;
   onPreviewClearance(clearance: number): void;
@@ -383,7 +387,7 @@ export function BottomBar(props: BottomProps) {
         pointerEvents="none"
       />
     }>
-      <View
+      <View pointerEvents="box-none"
         style={{
           paddingTop: fade,
           paddingHorizontal: look.gutter,
@@ -399,7 +403,7 @@ export function BottomBar(props: BottomProps) {
           </Text>
         ) : null}
         {Platform.OS === 'web' && !look.small && opened === 'chapters' && view.chapters.length ? (
-          <ChapterStrip look={look} view={view} disabled={blocked} onSeek={props.seek} />
+          <ChapterStrip inline look={look} view={view} disabled={blocked} onSeek={props.seek} />
         ) : null}
         {props.live.live ? (
           <View
@@ -522,7 +526,6 @@ function Controls(props: BottomProps) {
     view,
     blocked,
     opened,
-    info,
     menuHeight,
     send,
     seekBy,
@@ -547,7 +550,7 @@ function Controls(props: BottomProps) {
   const showTicker = !timeline && !!overlay?.available;
   // Reserve each touch target and the space for labels that can change during playback.
   const tenFoot = isTvFormFactor();
-  const iconCount = 4 + (tenFoot ? 2 : 0) + [ // Volume, subtitles, audio and quality.
+  const iconCount = 5 + Number(tenFoot) + [ // Volume, subtitles, audio, quality, More and optional Info.
     timeline || rewind, timeline || rewind, // The two seek buttons.
     timeline || (live.archive === 'startOver' && !!live.window),
     timeline && !!state.nextEpisode,
@@ -561,19 +564,17 @@ function Controls(props: BottomProps) {
     ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
   const { phoneRow } = look;
   const controlsWidth = look.size(phoneRow ? PLAYER_BUTTON_WIDTH : 52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
-    + labelWidths.reduce((width, label) => width + look.size(label), 0)
-    + (iconCount + labelWidths.length) * look.size(8);
-  const fit = fitChromeRow(rowWidth ?? (look.small ? 0 : Infinity), controlsWidth, look.tv ? 0 : volumeSliderWidth(look));
-  const overflow = fit === 'overflow';
-  const gap = look.size(overflow ? PHONE_CONTROL_GAP : 8);
-  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot, compactPlayWidth(phoneRow));
+    + labelWidths.reduce((width, label) => width + look.size(label), 0);
   const fitRow = phoneRowFit(phoneRow, bottomBarPadding(look, props.bottomInset ?? 0));
+  const available = (rowWidth ?? (look.small ? 0 : Infinity)) + fitRow.start + fitRow.end;
+  const { fit, gap } = toolbarFit(available, controlsWidth, iconCount + labelWidths.length,
+    look.tv ? 0 : volumeSliderWidth(look), look.size(8), tenFoot);
+  const overflow = fit === 'overflow';
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(available, tenFoot, compactPlayWidth(phoneRow));
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
   };
-  const [menuInput, setMenuInput] = useState<InfoInput>();
-  useLayoutEffect(() => setMenuInput(undefined), [opened, state.target?.kind, state.target?.id, state.plan?.sessionId]);
   const anchorRef = useRef<ComponentRef<typeof View>>(null);
   // Back to live leaves as it takes the picture to the edge (the LIVE mark is not a control): focus
   // goes to the play toggle, not wherever the engine finds next (the top bar's Close on Android TV).
@@ -585,14 +586,22 @@ function Controls(props: BottomProps) {
     speed: msg('player.speed'),
     sleep: msg('player.sleep'),
     chapters: msg('ui.chapters'),
-    more: msg('ui.playbackSettings'),
+    more: msg('ui.moreNav'),
+    preferences: msg('player.preferences'),
     volume: msg('ui.volume'),
   };
   const menu = opened === 'chapters' && Platform.OS === 'web' && !look.small ? null : opened;
   const contents = (name: Exclude<Opened, null>): ReactNode => {
     switch (name) {
       case 'more':
-        return <PhoneActions {...props} timeline={timeline} rewind={rewind} showSteps={compact.showSteps} />;
+        return <>
+          {overflow ? <PhoneActions {...props} timeline={timeline} rewind={rewind} showSteps={compact.showSteps} /> : null}
+          <MenuAction look={look} icon="preferences" label={names.preferences} testID="player-preferences-button"
+            preferred={props.menuFocus === 'player-preferences-button' || !overflow}
+            onPress={() => toggle('preferences', 'player-preferences-button')} />
+        </>;
+      case 'preferences':
+        return <PreferencesMenu look={look} />;
       case 'volume':
         return <View style={{ paddingHorizontal: look.size(12) }}>
           <Volume look={look} view={view} send={send} onActive={onActive} slider />
@@ -608,9 +617,7 @@ function Controls(props: BottomProps) {
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
           useAutomaticVersion: state.useAutomaticVersion,
-          pendingQualityId: state.pendingQualityId, info, onInfo: () => setMenuInput(lastInput()),
-          streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
-          playbackChoices: state.playbackChoices, setPlaybackChoice: state.setPlaybackChoice,
+          pendingQualityId: state.pendingQualityId,
         });
       case 'speed':
         return <SpeedMenu look={look} view={view} blocked={blocked} send={send} />;
@@ -626,7 +633,9 @@ function Controls(props: BottomProps) {
   const panel = menu && props.presentPanel ? (
     <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
-        onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
+        onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
+        focus={props.menuFocus ?? (menu === 'more' && tenFoot && !overflow ? 'player-preferences-button' : undefined)}
+        onPanelLayout={props.onMenuLayout}>
         {contents(menu)}
       </MenuPanel>
     </RowFocus.Provider></OutlineInside.Provider>
@@ -680,7 +689,7 @@ function Controls(props: BottomProps) {
         compact label={names.volume} selected={opened === 'volume'}
         testID="player-volume-button" onPress={() => toggle('volume')} />;
   const channels = <LiveZap look={look} watch={live} disabled={!live.canZap} />;
-  const more = <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
+  const more = <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more' || !!props.menuFrom}
     testID="player-more-button" onPress={() => toggle('more')} />;
   const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} nextFocusForward={props.nextTab} /> : null;
   const row = overflow ? (
@@ -827,7 +836,7 @@ function Controls(props: BottomProps) {
             onPress={props.toggleFullscreen}
           />
         ) : null}
-        {tenFoot ? more : null}
+        {more}
         {infoButton}
       </View>
       {panel}
@@ -836,7 +845,7 @@ function Controls(props: BottomProps) {
   return <OutlineInside.Provider value={phoneRow}><RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout></OutlineInside.Provider>;
 }
 
-function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps }: BottomProps & {
+function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps }: BottomProps & {
   timeline: boolean;
   rewind: boolean;
   showSteps: boolean;
@@ -848,11 +857,15 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
       onPress={() => { closeMenu(); onPress(); }} />
   );
   const submenu = (icon: PlayerIconName, label: string, id: Exclude<Opened, null>, testID: string, disabled = false) => (
-    <MenuAction look={look} icon={icon} label={label} testID={testID} disabled={disabled} onPress={() => toggle(id)} />
+    <MenuAction look={look} icon={icon} label={label} testID={testID} disabled={disabled}
+      preferred={menuFocus === testID} onPress={() => toggle(id, testID)} />
   );
+  const audio = submenu('audio', msg('ui.audio'), 'audio', 'player-audio-button');
+  const tenFoot = isTvFormFactor();
   const atStart = live.archive === 'startOver' && live.window?.start;
   return (
     <>
+      {!tenFoot ? audio : null}
       {!showSteps && (timeline || rewind) ? <>
         {action('skipBack', msg('ui.backSeconds', { seconds: seekBack }), 'player-back-10', () => seekBy(-seekBack), blocked, seekBack)}
         {action('skipForward', msg('ui.forwardSeconds', { seconds: seekForward }), 'player-forward-10', () => seekBy(seekForward),
@@ -876,7 +889,7 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
       {state.disc?.topMenu ? action('chapters', msg('ui.discTopMenu'), 'player-disc-top-menu', state.disc.topMenu) : null}
       {state.disc?.popupMenu ? action('more', msg('ui.discPopupMenu'), 'player-disc-popup-menu', state.disc.popupMenu) : null}
       {state.disc ? action('stop', msg('ui.discStop'), 'player-disc-stop', state.disc.stop) : null}
-      {submenu('audio', msg('ui.audio'), 'audio', 'player-audio-button')}
+      {tenFoot ? audio : null}
       {submenu('quality', msg('ui.quality'), 'quality', 'player-quality-button')}
       {timeline ? <>
         {submenu('speed', msg('player.speed'), 'speed', 'player-speed-button')}

@@ -1,18 +1,14 @@
-// The four player menus: subtitles (with their appearance where the engine draws the text),
-// audio, quality (grouped by resolution, each by its bitrate and what it needs, with the info
-// card's switch) and speed. Items the engine cannot switch to right now stay listed, dimmed.
 import { SubtitleSearch, SubtitleSearchEntry } from './subtitle-search';
-import { clock, msg, number, sleepLeftMs, type StreamingQuality, type StreamingSettings } from '@vela/core';
-import type { GestureResponderEvent } from 'react-native';
-import { useEffect } from 'react';
-import { useState, type ReactNode } from 'react';
+import { clock, msg, number, sleepLeftMs } from '@vela/core';
+import { useVela, useVelaState } from '@vela/core/react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
-import { autoplayChoices, playbackChoiceRows, stillWatchingChoices, stillWatchingCount, streamingChoices, streamingNetworkName, upNextCountdownRow, type SettingRow } from '../playback-settings';
+import { playbackSettingsGroups } from '../playback-settings';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
 
@@ -216,21 +212,15 @@ export function AudioMenu({ look, view, blocked, send }: Props) {
 }
 
 interface QualityProps extends Props {
-  playbackChoices?: PlayerChromeState['playbackChoices'];
-  setPlaybackChoice?: PlayerChromeState['setPlaybackChoice'];
   plan: PlaybackPlan | null;
-  streaming?: PlayerChromeState['streaming'];
-  autoplay?: PlayerChromeState['autoplay'];
   pendingQualityId?: string;
   pendingVersionId?: string;
   versionMessage: string;
   switchVersion(id: string): void;
   useAutomaticVersion?(): void;
-  info: boolean;
-  onInfo(event: GestureResponderEvent): void;
 }
 
-export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, info, onInfo, pendingQualityId, streaming, autoplay, playbackChoices, setPlaybackChoice }: QualityProps): ReactNode[] {
+export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, pendingQualityId }: QualityProps): ReactNode[] {
   // Release changes go through the server and can replace a stuck engine path.
   const canChangeVersion = !!plan && !view.ended && !pendingVersionId;
   const groups = versionMenuGroups(plan?.versions, view.qualities);
@@ -313,75 +303,22 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     !view.qualities.length && !view.qualityAuto && !serverStream ? (
       <ChoiceRow key="current" look={look} name={view.quality || view.path} selected enabled={false} onChoose={() => undefined} />
     ) : null,
-    ...(streaming ? [<MenuRule key="streaming-divider" look={look} />, <StreamingSettingsRows key="streaming" look={look} streaming={streaming} />] : []),
-    ...(autoplay ? [<MenuRule key="autoplay-divider" look={look} />,
-      <AutoplaySettingsRows key="autoplay" look={look} autoplay={autoplay} choices={playbackChoices} setChoice={setPlaybackChoice} />] : []),
-    ...(playbackChoices && setPlaybackChoice ? [
-      <PlaybackChoiceRows key="playback-choices" look={look} choices={playbackChoices} setChoice={setPlaybackChoice} />,
-    ] : []),
-    <MenuRule key="info-divider" look={look} />,
-    <ChoiceRow
-      key="info"
-      look={look}
-      name={msg('player.info')}
-      detail={look.tv ? '' : 'I'}
-      selected={info}
-      enabled
-      preservePointerFocus
-      onChoose={onInfo}
-      testID="player-info-toggle"
-    />,
   ];
 }
 
-/** The streaming cap for each network type, applied from the next start. */
-function StreamingSettingsRows({ look, streaming }: { look: PlayerLook; streaming: NonNullable<PlayerChromeState['streaming']> }) {
-  const options = streamingChoices();
-  const pick = (network: keyof StreamingSettings) => (value: string) => {
-    if (value !== streaming.settings[network]) streaming.set({ [network]: value as StreamingQuality });
-  };
-  return (
-    <>
-      <MenuHeading look={look} text={msg('player.streaming')} />
-      <SegmentRow look={look} name={streamingNetworkName('wifi', look.tv)} enabled
-        current={streaming.settings.wifi} options={options} onPick={pick('wifi')} />
-      <SegmentRow look={look} name={streamingNetworkName('mobile', look.tv)} enabled
-        current={streaming.settings.mobile} options={options} onPick={pick('mobile')} />
-      <MenuHeading look={look} text={msg(streaming.metered ? 'player.streaming.onMobile' : 'player.streaming.nextTitle')} />
-    </>
-  );
-}
-
-type ChoiceProps = {
-  look: PlayerLook;
-  choices: NonNullable<PlayerChromeState['playbackChoices']>;
-  setChoice: NonNullable<PlayerChromeState['setPlaybackChoice']>;
-};
-
-function PlayerSettingRow({ look, row }: { look: PlayerLook; row: SettingRow }) {
-  return <SegmentRow look={look} name={row.name} enabled={row.enabled} current={row.current} options={row.choices} onPick={row.pick} />;
-}
-
-function PlaybackChoiceRows({ look, choices, setChoice }: ChoiceProps) {
-  return (
-    <>
-      <MenuRule look={look} />
-      {playbackChoiceRows(choices, setChoice).map(row => <PlayerSettingRow key={row.id} look={look} row={row} />)}
-    </>
-  );
-}
-
-function AutoplaySettingsRows({ look, autoplay, choices, setChoice }: Pick<ChoiceProps, 'look'> & Partial<Omit<ChoiceProps, 'look'>> & { autoplay: NonNullable<PlayerChromeState['autoplay']> }) {
-  return (
-    <>
-      <SegmentRow look={look} name={msg('player.autoplayNext')} enabled current={autoplay.enabled ? 'on' : 'off'}
-        options={autoplayChoices()}
-        onPick={value => autoplay.setEnabled(value === 'on')} />
-      {choices && setChoice ? <PlayerSettingRow look={look} row={upNextCountdownRow(choices, setChoice, autoplay.enabled)} /> : null}
-      <SegmentRow look={look} name={msg('player.stillWatching')} enabled={autoplay.enabled}
-        current={String(autoplay.promptAfter)} options={stillWatchingChoices()} onPick={value => autoplay.setPromptAfter(stillWatchingCount(value))} />
-    </>
-  );
+export function PreferencesMenu({ look }: { look: PlayerLook }) {
+  const vela = useVela();
+  const settings = useVelaState(state => state.playerSettings);
+  const groups = playbackSettingsGroups(settings, vela.playerSettings, look.tv, 'player');
+  return <>{groups.map((group, index) => (
+    <Fragment key={group.id}>
+      {index > 0 ? <MenuRule look={look} /> : null}
+      <MenuHeading look={look} text={group.title} />
+      {group.rows.map(row => <SegmentRow key={row.id} look={look} name={row.name} enabled={row.enabled}
+        current={row.current} options={row.choices} onPick={row.pick} />)}
+      {group.note ? <MenuHeading look={look} text={group.note} /> : null}
+    </Fragment>
+  ))}</>;
 }
 
 const SLEEP_MINUTES = [15, 30, 60];

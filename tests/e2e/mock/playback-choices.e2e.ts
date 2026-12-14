@@ -3,7 +3,7 @@ import { test } from '@e2e-dev/web';
 import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 import { runningBrowserPage } from '../muted-browser';
-import { choiceIn, leaveSettings, openSettings } from './settings-controls';
+import { choiceIn, leaveSettings, openSettings, openPlayerPreferences } from './settings-controls';
 
 test('the first key wakes hidden controls without activating them', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
@@ -66,7 +66,6 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
   }, watchPath);
   const preferenceKey = 'vela.pref.player-settings.' + JSON.stringify(['ether', 'viewer-demo']);
   const preference = await browser.evaluate(key => localStorage.getItem(key), preferenceKey);
-  const settings = screen.getByTestId('player-quality-button');
   const scrubber = screen.getByTestId('player-scrub');
   const toggle = screen.getByTestId('player-toggle');
   const pick = async (row: string, label: string) => {
@@ -103,11 +102,11 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
     await expect.poll(() => page.getByTestId('player-toggle').evaluate(button => !button.closest('[inert]'))).toBe(true);
     await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
-    await settings.tap();
+    await openPlayerPreferences(screen);
     for (const [row, value] of selections) {
       await expect(choiceIn(screen, row, value)).toHaveAttribute('aria-checked', 'true');
     }
-    await settings.tap();
+    await screen.getByTestId('player-more-button').tap();
 
     const back = screen.getByTestId('player-back-10');
     const forward = screen.getByTestId('player-forward-10');
@@ -124,9 +123,9 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
     await inRange(143, 150);
     await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
 
-    await settings.tap();
+    await openPlayerPreferences(screen);
     await pick('Skip credits', 'Automatic');
-    await settings.tap();
+    await screen.getByTestId('player-more-button').tap();
     await inRange(155, 161);
 
     await seek(10);

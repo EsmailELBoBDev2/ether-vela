@@ -10,6 +10,7 @@ import { timecode, type ChapterMark, type PlayerView } from './present';
 import { useFocusClaim } from '../common/focus-claim';
 
 interface Props {
+  inline?: boolean;
   look: PlayerLook;
   view: PlayerView;
   disabled: boolean;
@@ -25,7 +26,7 @@ export function chapterAt(chapters: ChapterMark[], position: number): number {
   return index;
 }
 
-export function ChapterStrip({ look, view, disabled, onSeek }: Props) {
+export function ChapterStrip({ inline = false, look, view, disabled, onSeek }: Props) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const current = chapterAt(view.chapters, view.position);
   const width = look.size(look.small ? 168 : 208);
@@ -54,6 +55,7 @@ export function ChapterStrip({ look, view, disabled, onSeek }: Props) {
             key={chapter.id}
             look={look}
             chapter={chapter}
+            inline={inline}
             width={width}
             playing={i === current}
             played={Math.max(0, Math.min(1, played))}
@@ -67,6 +69,7 @@ export function ChapterStrip({ look, view, disabled, onSeek }: Props) {
 }
 
 interface Card {
+  inline: boolean;
   look: PlayerLook;
   chapter: ChapterMark;
   width: number;
@@ -76,7 +79,7 @@ interface Card {
   onPress(): void;
 }
 
-function ChapterCard({ look, chapter, width, playing, played, disabled, onPress }: Card) {
+function ChapterCard({ inline, look, chapter, width, playing, played, disabled, onPress }: Card) {
   const claim = useFocusClaim(playing);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -116,7 +119,7 @@ function ChapterCard({ look, chapter, width, playing, played, disabled, onPress 
       >
         {timecode(chapter.seconds)}
       </Text>
-      <Text numberOfLines={1} style={look.text(14, 550, lit ? look.inkInverse : look.ink)}>
+      <Text numberOfLines={inline ? 1 : 3} style={look.text(14, 550, lit ? look.inkInverse : look.ink)}>
         {chapter.name}
       </Text>
       {playing ? (

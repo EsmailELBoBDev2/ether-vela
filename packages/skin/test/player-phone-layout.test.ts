@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bottomBarPadding, bottomBarReach, compactChromeRow, compactPlayWidth, fitChromeRow, focusOutline, insetMargin, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { toolbarFit, bottomBarPadding, bottomBarReach, compactChromeRow, compactPlayWidth, fitChromeRow, focusOutline, insetMargin, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -234,4 +234,14 @@ test('what clears a phone\'s bar is right on the frame its row\'s sink changes',
     // Settled on the new frame: the controls' box less the new sink, and the new padding.
     expect(bottomBarReach(reported, to - sink), `${from} to ${to}`).toBe(content - sink + to);
   }
+});
+
+test('More fits in the former twelve-button budget with and without the slider', () => {
+  const targets = 52 + 12 * 44;
+  const before = 52 + 11 * 52;
+  expect(toolbarFit(before - 1, targets, 12, 116, 8, false).fit).toBe('overflow');
+  expect(toolbarFit(before, targets, 12, 116, 8, false)).toEqual({ fit: 'volume-menu', gap: 3 });
+  expect(toolbarFit(before + 116, targets, 12, 116, 8, false)).toEqual({ fit: 'full', gap: 3 });
+  expect(toolbarFit(1200, targets, 12, 116, 8, false)).toEqual({ fit: 'full', gap: 8 });
+  expect(toolbarFit(before, targets, 12, 0, 8, true).fit).toBe('overflow');
 });

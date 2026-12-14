@@ -121,3 +121,14 @@ export function phoneControlLayout(width: number, height: number, touch: boolean
     short: compact && height < 420,
   };
 }
+
+/** Make room for More by spending spare space between targets first. Keep the
+ * original gaps on a remote row, which already budgeted for More and Info. */
+export function toolbarFit(available: number, targets: number, gaps: number, slider: number, normal: number, remote: boolean) {
+  const added = remote ? 0 : PLAYER_BUTTON_WIDTH + normal;
+  const gapBudget = Math.max(gaps * 2, gaps * normal - added);
+  const fit = fitChromeRow(available, targets + gapBudget, slider);
+  const remaining = available - targets - (fit === 'full' ? slider : 0);
+  const gap = fit === 'overflow' ? Math.round(normal / 2) : Math.min(normal, Math.floor(remaining / gaps));
+  return { fit, gap };
+}
