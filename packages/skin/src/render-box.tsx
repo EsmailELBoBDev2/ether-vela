@@ -57,7 +57,7 @@ import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } fr
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
-import { fitKey, measureCopy, measuredNavOverflow, type NavFitCell } from './nav-fit';
+import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
 import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
@@ -142,25 +142,17 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const host = useHost();
   const measuringHost = useMemo(() => ({ ...host, env: { ...host.env, navMeasuring: true, navOut: NAV_MEASURING_OUT } }), [host]);
   const copy = useMemo(() => measureCopy(node), [node]);
-  const room = useRef(0);
-  const row = useRef(0);
-  const widths = useRef(new Map<string, number>());
-  const expected = useRef<readonly NavFitCell[]>([]);
-  const gap = useRef(0);
-  const hasFit = useRef(false);
+  const [layout] = useState(navFitMeasurements);
   const frame = useRef<number | null>(null);
   const reportFit = useRef(report);
   const update = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const out = measuredNavOverflow(room.current, row.current, gap.current, expected.current, widths.current, hasFit.current);
-      if (out !== undefined) {
-        hasFit.current = true;
-        reportFit.current(out);
-      }
+      const out = layout.overflow();
+      if (out !== undefined) reportFit.current(out);
     });
-  }, []);
+  }, [layout]);
   // A new resolved shell can reuse cells at the same size, which will not fire onLayout again.
   useLayoutEffect(() => {
     reportFit.current = report;
@@ -170,22 +162,17 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
     return () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
-      hasFit.current = false;
-      reportFit.current(undefined);
     };
   }, []);
   const measure = useMemo<FitMeasure>(() => ({
-    row(width) { row.current = width; update(); },
-    expect(cells, columnGap) { expected.current = cells; gap.current = columnGap; update(); },
-    item(id, width) {
-      if (width === null) widths.current.delete(id); else widths.current.set(id, width);
-      update();
-    },
-  }), [update]);
+    row(width) { layout.row(width); update(); },
+    expect(cells, columnGap) { layout.expect(cells, columnGap); update(); },
+    item(id, width) { layout.item(id, width); update(); },
+  }), [layout, update]);
   return (
     <View collapsable={false} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, overflow: 'hidden', opacity: 0 }}
-      onLayout={event => { room.current = event.nativeEvent.layout.width; update(); }}>
+      onLayout={event => { layout.room(event.nativeEvent.layout.width); update(); }}>
       <View style={{ position: 'absolute', left: 0, top: 0, width: 10000, flexDirection: 'row', alignItems: 'flex-start' }}>
         {/* A tracked host: the copy's nodes draw again only for what they read, not for every flag
             and turn of the hero (each change redrew the whole navigation's copy). */}
@@ -213,7 +200,7 @@ function drawnPress(node: RNode, c: Ctx, e: Env): { action: string; arg: string 
 interface FitMeasure {
   row(width: number): void;
   expect(cells: readonly NavFitCell[], gap: number): void;
-  item(id: string, width: number | null): void;
+  item(id: string, width: number): void;
 }
 
 type FitCellProps = { id: string; fit: string | null; measure: FitMeasure; children: ReactNode };
@@ -227,9 +214,8 @@ function FitRow({ style, cells, measure }: { style: ViewStyle; cells: ReactEleme
   return <View style={style} onLayout={event => measure.row(event.nativeEvent.layout.width)}>{cells}</View>;
 }
 
-/** One item of the measuring copy, reporting its extent (and leaving the count when it goes). */
+/** One item of the measuring copy, reporting its extent. FitRow owns cell membership. */
 function FitCell({ id, measure, children }: FitCellProps) {
-  useLayoutEffect(() => () => measure.item(id, null), [id, measure]);
   return (
     <View onLayout={event => measure.item(id, event.nativeEvent.layout.width)}>
       {children}
