@@ -286,7 +286,8 @@ interface BottomProps {
   blocked: boolean;
   opened: Opened;
   presentPanel: boolean;
-  onDialogShown(shown: boolean): void;
+  dialogKey: number;
+  onDialogEvent(event: 'show' | 'dismiss' | 'unmount'): void;
   menuFrom?: string;
   menuFocus?: string;
   popMenu(source?: 'dialog'): void;
@@ -635,7 +636,7 @@ function Controls(props: BottomProps) {
   const panel = menu && props.presentPanel ? (
     <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
-        onDialogShown={props.onDialogShown} onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
+        dialogKey={props.dialogKey} onDialogEvent={props.onDialogEvent} onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
         focus={props.menuFocus} more={menu === 'more'}
         onPanelLayout={props.onMenuLayout}>
         {contents(menu)}

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backMenu, toggleMenu } from '../src/widgets/player/menu-stack';
+import { backMenu, initialMenus, reduceMenus, toggleMenu } from '../src/widgets/player/menu-stack';
 
 test('Back restores the opening action, then More on the bar', () => {
   const root = toggleMenu({ menu: null }, 'more');
@@ -38,4 +38,53 @@ test('two consecutive deliberate Back presses pop both pages without a delay', (
   expect(backMenu(more, 'dialog', true)).toEqual({ menu: null, focus: 'player-more-button' });
   const positioning = backMenu(child, 'route', false);
   expect(backMenu(positioning, 'dialog', true)).toEqual({ menu: null, focus: 'player-more-button' });
+});
+
+test('only dismissal replaces a dialog with a remaining page', () => {
+  const open = { toggle: 'more' } as const;
+  const more = reduceMenus(reduceMenus(initialMenus, open), 'show');
+  const child = reduceMenus(more, { toggle: 'audio', from: 'player-audio-button' });
+  const parent = reduceMenus(child, 'dialog');
+  expect(parent.stack).toEqual({ menu: 'more', focus: 'player-audio-button' });
+  expect(parent.dialogKey).toBe(more.dialogKey);
+  expect(reduceMenus(parent, 'route')).toEqual(parent);
+  const dismissed = reduceMenus(parent, 'dismiss');
+  expect(dismissed.dialogShown).toBe(false);
+  expect(dismissed.dialogKey).not.toBe(parent.dialogKey);
+  expect(reduceMenus(dismissed, 'show').dialogShown).toBe(true);
+  const closed = reduceMenus(dismissed, 'route');
+  expect(closed.stack).toEqual({ menu: null, focus: 'player-more-button' });
+  expect(reduceMenus(closed, open).stack).toEqual({ menu: 'more' });
+});
+
+test('Back moves at most one level per press across dialog lifetimes', () => {
+  function visit(state: typeof initialMenus, presented: boolean, remaining: number) {
+    expect(state.dialogShown).toBe(presented);
+    if (!remaining) return;
+    const next = (result: typeof initialMenus, shown: boolean) => visit(result, shown, remaining - 1);
+    if (!state.stack.menu) {
+      next(reduceMenus(state, { toggle: 'more' }), false);
+      return;
+    }
+    if (!presented) next(reduceMenus(state, 'show'), true);
+    if (state.stack.menu === 'more') {
+      next(reduceMenus(state, { toggle: 'audio', from: 'player-audio-button' }), presented);
+    }
+    const expected = state.stack.from ? 'more' : null;
+    if (presented) {
+      next(reduceMenus(state, 'dismiss'), false);
+      next(reduceMenus(state, 'unmount'), false);
+      for (const press of [['dialog'], ['dialog', 'route'], ['route', 'dialog']] as const) {
+        let result = state;
+        for (const event of press) result = reduceMenus(result, event);
+        expect(result.stack.menu).toBe(expected);
+        next(result, expected !== null);
+      }
+    } else {
+      const result = reduceMenus(state, 'route');
+      expect(result.stack.menu).toBe(expected);
+      next(result, false);
+    }
+  }
+  visit(initialMenus, false, 8);
 });

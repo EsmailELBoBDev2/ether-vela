@@ -4,7 +4,7 @@
 // controls with their menus, and the info card sits at the top right. It hides itself while
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type LayoutChangeEvent, type PointerEvent } from 'react-native';
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
@@ -15,7 +15,7 @@ import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
-import { backMenu, toggleMenu, type MenuStack } from './menu-stack';
+import { initialMenus, reduceMenus } from './menu-stack';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
@@ -151,13 +151,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
   };
-  const [stack, setStack] = useState<MenuStack>({ menu: null });
+  const [{ stack, dialogShown, dialogKey }, dispatchMenu] = useReducer(reduceMenus, initialMenus);
   const opened = stack.menu;
-  const closeMenu = () => setStack({ menu: null });
-  const [dialogShown, setDialogShown] = useState(false);
-  const popMenu = (source?: 'dialog' | 'route') => {
-    setStack(current => backMenu(current, source, dialogShown));
-  };
+  const closeMenu = () => dispatchMenu({ open: null });
+  const popMenu = (source: 'dialog' | 'route' | 'button' = 'button') => dispatchMenu(source);
   useLayoutEffect(() => {
     const target = stack.focus;
     if (stack.menu || !target) return;
@@ -323,7 +320,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     ? () => requestStartVersions(state.target!.id)
     : (state.plan?.versions?.length ?? 0) > 1 ? () => {
     state.refreshVersions?.();
-    setStack({ menu: 'quality' });
+    dispatchMenu({ open: 'quality' });
     idle.wake();
   } : !state.plan && state.target && state.startVersion
     ? () => requestStartVersions(state.target!.id) : undefined;
@@ -482,7 +479,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const toggle = (menu: Exclude<Opened, null>, from?: string) => {
     // One version read per opening of the quality menu, never a poll while it stands open.
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
-    setStack(current => toggleMenu(current, menu, from));
+    dispatchMenu({ toggle: menu, from });
   };
   useLayoutEffect(() => {
     setPanel(null);
@@ -820,10 +817,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
   useEffect(() => {
-    if (!hasPanel || look.still) { setPresentedMenu(opened); return; }
+    if (!hasPanel || look.still || dialogShown) { setPresentedMenu(opened); return; }
     const timer = setTimeout(() => setPresentedMenu(opened), CAPTION_MOVE_MS + 34);
     return () => clearTimeout(timer);
-  }, [opened, hasPanel, look.still]);
+  }, [opened, hasPanel, look.still, dialogShown]);
   // Fade across the whole picture, including the area under the safe-area insets or a book's other pane.
   const bleeds = useMemo(
     () => barBleeds({ top: frame.top, right: frame.right, bottom: frame.bottom, left: frame.left }, viewport.insets.top, look.small, barInset),
@@ -934,7 +931,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           blocked={blocked}
           opened={opened}
           presentPanel={dialogShown || !hasPanel || presentedMenu === opened}
-          onDialogShown={setDialogShown}
+          dialogKey={dialogKey} onDialogEvent={dispatchMenu}
           menuFrom={stack.from}
           menuFocus={stack.focus}
           popMenu={steady.popMenu}

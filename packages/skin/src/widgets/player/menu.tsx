@@ -41,7 +41,8 @@ export function MenuPanel({
   anchorRef,
   onClose,
   onBack,
-  onDialogShown,
+  dialogKey,
+  onDialogEvent,
   child,
   more,
   focus,
@@ -55,7 +56,8 @@ export function MenuPanel({
   anchorRef: RefObject<ComponentRef<typeof View> | null>;
   onClose(): void;
   onBack(source?: 'dialog'): void;
-  onDialogShown(shown: boolean): void;
+  dialogKey: number;
+  onDialogEvent(event: 'show' | 'dismiss' | 'unmount'): void;
   child: boolean;
   more: boolean;
   focus?: string;
@@ -74,8 +76,8 @@ export function MenuPanel({
   }, [anchorRef, viewport.width, viewport.height]);
   const native = Platform.OS !== 'web';
   useLayoutEffect(() => {
-    if (native) return () => onDialogShown(false);
-  }, [native, onDialogShown]);
+    if (native) return () => onDialogEvent('unmount');
+  }, [native, onDialogEvent]);
   const fullWidth = look.small && viewport.height > watchWidth(viewport);
   const preferredWidth = look.size(wide ? 420 : 320);
   const panelWidth = Math.min(preferredWidth, Math.max(0, viewport.width - look.size(24)));
@@ -165,8 +167,9 @@ export function MenuPanel({
   if (!native) return panel;
   // A native modal owns Menu/Back at the presented controller/dialog. A JS-only overlay
   // cannot stop tvOS's native stack from receiving that same Menu press and popping the film.
-  return <Modal visible={anchor !== null} transparent animationType="none"
-    onShow={() => onDialogShown(true)} onRequestClose={() => onBack('dialog')} supportedOrientations={['portrait', 'landscape']}>
+  return <Modal key={dialogKey} visible={anchor !== null} transparent animationType="none"
+    onShow={() => onDialogEvent('show')} onDismiss={() => onDialogEvent('dismiss')}
+    onRequestClose={() => onBack('dialog')} supportedOrientations={['portrait', 'landscape']}>
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessible={false} focusable={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       {panel}
