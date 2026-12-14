@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { statsCaptionRoom, captionInsets, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
+import { statsCaptionRoom, captionInsets, captionColumns, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
 
 const stage = { left: 0, top: 0, right: 1440, bottom: 900 };
 const video = { ...stage, top: 45, bottom: 855 };
@@ -86,6 +86,28 @@ test('stats yield when the visible picture offers neither a side column nor two 
   expect(room(246, 258)).toMatchObject({ left: 256, right: 75 });
   expect(room(510, 258)).toBeNull();
   expect(room(510, 320)).toMatchObject({ top: 220, bottom: 80 });
+});
+
+test('authored bitmap and styled captions get the band below the stats or the stats yield, never a column', () => {
+  const phone = { left: 0, top: 0, right: 844, bottom: 390 };
+  const landscape = { ...phone, left: 75, right: 769 };
+  const stats = { left: 40, top: 108, right: 246, bottom: 210 };
+  const room = (controls: number) => statsCaptionRoom(phone, landscape, controls, stats, 96, 23, undefined, false);
+  expect(room(258)).toBeNull();
+  expect(room(320)).toEqual({ left: 75, right: 75, top: 220, bottom: 80 });
+});
+
+test('only plain text tracks reflow into a column', () => {
+  expect(captionColumns({ codec: 'webvtt', delivery: { kind: 'external', format: 'webvtt' } })).toBe(true);
+  expect(captionColumns({ codec: 'subrip', delivery: { kind: 'embedded' } })).toBe(true);
+  expect(captionColumns({ codec: 'mov_text' })).toBe(true);
+  expect(captionColumns({ codec: 'pgs', delivery: { kind: 'external', format: 'pgs' } })).toBe(false);
+  expect(captionColumns({ codec: 'hdmv_pgs_subtitle', delivery: { kind: 'embedded' } })).toBe(false);
+  expect(captionColumns({ codec: 'dvd_subtitle' })).toBe(false);
+  expect(captionColumns({ codec: 'ass', delivery: { kind: 'external', format: 'ass' } })).toBe(false);
+  expect(captionColumns({ codec: 'ssa' })).toBe(false);
+  expect(captionColumns({ codec: '' })).toBe(false);
+  expect(captionColumns(undefined)).toBe(false);
 });
 
 for (const [width, height] of [[1440, 900], [1920, 1080], [960, 540]] as const) {

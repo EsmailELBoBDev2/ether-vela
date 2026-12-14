@@ -135,7 +135,9 @@ export class LiveController {
     this.watchZap = new Zap(
       WATCH_ZAP_WAIT,
       () => this.channels(),
-      id => { this.tile.enterWatch(id); this.watchNow(id, true); },
+      // The focused watch route enters the new channel after navigation commits.
+      // Keep its current session alive if the navigation is delayed or dropped.
+      id => this.watchNow(id, true),
       () => { this.scheduleFetch(); this.emit(); },
     );
     this.current = this.compose();

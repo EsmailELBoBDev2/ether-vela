@@ -248,7 +248,7 @@ export function seasonDisplayName(card: Card): string {
 }
 
 /** A series' primary action targets the server's Next Up episode, or the first unwatched episode. */
-function detailPlaybackCard(d: DetailModel): Card | undefined {
+export function detailPlaybackCard(d: DetailModel): Card | undefined {
   if (d.clientLaunchUnavailable || isUnreleased(d.title[0]?.airDate)) return;
   const target = d.canPlay ? d.title[0] : d.nextUp?.[0] ?? d.episodes.find(card => !card.played);
   if (!isUnreleased(target?.airDate)) return target;
@@ -477,9 +477,11 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.query': (_, e) => e.query,
   'env.small': (_, e) => yes(e.small),
   'env.shortLandscape': (_, e) => yes(e.shortLandscape === true),
-  'env.compactTitle': (_, e) => yes(e.shortLandscape === true || (e.height !== undefined && e.height <= 720)),
+  // A ten-foot host can report a 540dp canvas for the same screen as a 1080pt host.
+  'env.compactTitle': (_, e) => yes(!e.isTV && (e.shortLandscape === true || (e.height !== undefined && e.height <= 720))),
   'env.tv': (_, e) => yes(e.tv),
   'env.isTV': (_, e) => yes(e.isTV === true),
+  'env.lite': (_, e) => yes(e.lite === true),
   'env.still': (_, e) => yes(e.still),
   'env.searching': (_, e) => yes(e.query.trim() !== ''),
   'env.searchFocused': (_, e) => yes(selectEnv(e, 'flags', 'flag:search-focused', flags => flags.includes('search-focused'))),

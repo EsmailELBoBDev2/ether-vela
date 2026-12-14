@@ -824,3 +824,19 @@ test('audio presentation replenishes the restart budget without a video frame', 
   expect(watch.attempt).toBe(0);
   expect(watch.presented).toBe(true);
 });
+
+test('presented live playback keeps the events watchdog fed through buffering and a clock jump', () => {
+  const sample = (position: number, videoPresented = true): StallSample => ({
+    state: 'buffering', position, videoPresented, sourceGeneration: 1, seekGeneration: 0,
+  });
+  let watch = heardEngine(stallWatch(0), sample(10, false), 0);
+  watch = heardEngine(watch, sample(11), 1_000);
+  expect(watch.starting).toBe(false);
+  watch = eventsLost(watch, 2_000);
+  watch = heardEngine(watch, sample(30), 5_000);
+  expect(watch.played).toBe(5_000);
+  watch = heardEngine(watch, sample(31), 12_000);
+  expect(stallDeadline(watch, true)).toBe(22_000);
+  watch = heardEngine(watch, sample(31), 15_000);
+  expect(stallDeadline(watch, true)).toBe(22_000);
+});

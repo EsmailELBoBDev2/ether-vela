@@ -414,7 +414,7 @@ export function hasGoLive(adapter: ServerAdapter): adapter is ServerAdapter & Go
 
 /** Ranking receipts: what the viewer saw, selected and played. */
 export interface Interactions {
-  sendInteractions(request: V.InteractionsRequest): Promise<V.Ack>;
+  sendInteractions(request: V.InteractionsRequest, options?: { signal?: AbortSignal; unloading?: boolean }): Promise<V.Ack>;
 }
 
 /** A separate audio rendition for a session whose original audio the client cannot decode. */
@@ -616,6 +616,7 @@ export interface DownloadSidecar {
  * PlaybackPlan without contacting the server again. Credentials stay in `headers`, never in `url`.
  */
 export interface DownloadResolution {
+  preparedJobId?: string;
   title: V.Title;
   versionId?: string;
   versionLabel?: string;
@@ -639,6 +640,9 @@ export interface DownloadResolution {
 }
 
 export interface ResolveDownloadOptions {
+  /** Renew the grant for this exact prepared artifact. */
+  preparedJobId?: string;
+  prepare?: { qualityId: string; signal: AbortSignal; onProgress(percent: number | null): void; onCreated(cancel: () => Promise<unknown>): void };
   versionId?: string;
   subtitleFormats?: readonly string[];
   /** The device's declared playback capabilities (Ether grants an original this device can play). */
@@ -650,6 +654,7 @@ export interface ResolveDownloadOptions {
 export interface MediaDownloads {
   /** Whether the server offers original-file downloads to the viewer (e.g. Plex root `allowSync`). */
   downloadsAvailable?(): Promise<boolean>;
+  downloadOptions?(id: string, versionId: string | undefined, client: V.ClientCapabilities): Promise<V.DownloadOptions | null>;
   /** `none`: the resolved URL is a capability link (an Ether grant); `headers` (default): the
    * request needs the resolution's credential headers (Plex, Jellyfin, Emby). */
   readonly downloadCredentials?: 'none' | 'headers';

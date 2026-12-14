@@ -7,6 +7,7 @@ import { runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
 import { tabTo, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
+import { imageSubtitleWindow } from '../../../mock-server/image-subtitles';
 
 type Page = ReturnType<typeof runningBrowserPage>;
 type Report = Partial<Snapshot>;
@@ -109,8 +110,11 @@ const rows = (page: Page) => page.getByTestId('player-stats').locator('[data-tes
   .evaluateAll(cells => cells.map(cell => [cell.getAttribute('data-testid')!.slice('player-stats-'.length), cell.lastElementChild?.textContent]));
 const hiddenZones = (page: Page) => page.locator('[data-player-focus-zone][inert]').count();
 const chromeUp = async (page: Page) => {
-  await page.mouse.move(700, 450);
-  await page.mouse.move(710, 460);
+  // Two points inside the stage as it is now (700, 450 at 1440x900), so a narrow viewport still wakes the chrome.
+  const stage = (await page.getByTestId('watch-stage').boundingBox())!;
+  const x = stage.x + stage.width * 700 / 1440, y = stage.y + stage.height * 450 / 900;
+  await page.mouse.move(x, y);
+  await page.mouse.move(x + 10, y + 10);
   await expect.poll(() => hiddenZones(page)).toBe(0);
 };
 
@@ -236,7 +240,8 @@ test('in phone landscape the card sits over the picture and captions have a colu
   const { page, restore } = await setup(app, browser, screen, 'title-1-1', { width: 844, height: 390 });
   try {
     await pin(page, screen);
-    await publish(page, { subtitleTrackId: 'dialogue' });
+    // Plain text: its renderer reflows into a column. Authored bitmap or styled cues do not.
+    await publish(page, { subtitleTrackId: 'dialogue', subtitleTracks: [{ id: 'dialogue', label: 'English', codec: 'subrip' }] });
     await expect.poll(() => rows(page)).toEqual(expected);
     await expect.poll(async () => {
       const card = (await page.getByTestId('player-stats').boundingBox())!;
@@ -696,3 +701,75 @@ for (const { width, height } of [{ width: 844, height: 390 }, { width: 1440, hei
     }
   });
 }
+
+test('an upper-left bitmap caption stays visible and clears pinned stats at 844x390', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const faults = origin + '/__admin/faults';
+  const watch = origin + '/__admin/download-watch/title-1-1';
+  const { imageSubtitleWindows } = await (await fetch(faults)).json();
+  const savedWatch = await (await fetch(watch)).json();
+  const write = async (url: string, value: unknown, method = 'POST') => {
+    const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+    expect(response.status).toBe(200);
+  };
+  const cue = (url: URL) => url.pathname.endsWith('/subtitles/7.pgs') && url.searchParams.get('window') === '0';
+  // Authored in the upper left of the 1920x1080 canvas, where the stats card sits at this size.
+  const body = Buffer.from(imageSubtitleWindow(true, { x: 24, y: 360 }));
+  // Every painted pixel of the real cue in viewport coordinates, and how many fall inside the card.
+  const ink = async () => {
+    const card = await page.getByTestId('player-stats').isVisible() ? await page.getByTestId('player-stats').boundingBox() : null;
+    return page.locator('canvas[data-vela-subtitle]').evaluate((surface: HTMLCanvasElement, card) => {
+      const rect = surface.getBoundingClientRect();
+      const { width, height } = surface;
+      const pixels = surface.getContext('2d')!.getImageData(0, 0, width, height).data;
+      let painted = 0, covered = 0;
+      for (let y = 0; y < height; y++) {
+        const top = rect.top + y * rect.height / height;
+        for (let x = 0; x < width; x++) {
+          if (!pixels[(y * width + x) * 4 + 3]) continue;
+          painted++;
+          const left = rect.left + x * rect.width / width;
+          if (card && top >= card.y && top < card.y + card.height && left >= card.x && left < card.x + card.width) covered++;
+        }
+      }
+      return { painted, covered, card: !!card };
+    }, card);
+  };
+  try {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.route(cue, route => route.fulfill({ contentType: 'application/octet-stream', body }));
+    await write(faults, { imageSubtitleWindows: true });
+    await app.open('/vela/watch/title-1-1?positionSeconds=29');
+    await waitForVideoPlayback(browser, screen);
+    await page.locator('canvas[data-vela-subtitle]').waitFor();
+    await expect.poll(async () => (await ink()).painted).toBeGreaterThan(0);
+    const before = (await ink()).painted;
+    await pin(page, screen);
+    await chromeUp(page);
+    await page.waitForTimeout(CAPTION_MOVE_MS + 200);
+    await expect.poll(async () => (await ink()).painted).toBeGreaterThan(0);
+    await app.screenshot('bitmap-caption-chrome-up');
+    const shown = await ink();
+    // With the controls up a band below the card is too short for the cue, so the card yields.
+    expect(shown.card).toBe(false);
+    expect(shown.covered, JSON.stringify(shown)).toBe(0);
+    expect(Math.abs(shown.painted - before), JSON.stringify({ before, shown })).toBeLessThanOrEqual(before * 0.2);
+    // Once the controls rest, the card returns and the cue moves down into the band below it.
+    await expect.poll(() => hiddenZones(page), { timeout: PLAYER_CHROME_IDLE_MS + 5000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(CAPTION_MOVE_MS + 200);
+    await app.screenshot('bitmap-caption-chrome-rested');
+    const rested = await ink();
+    expect(rested.card).toBe(true);
+    expect(rested.covered, JSON.stringify(rested)).toBe(0);
+    expect(Math.abs(rested.painted - before), JSON.stringify({ before, rested })).toBeLessThanOrEqual(before * 0.2);
+  } finally {
+    await app.open('/vela/');
+    await page.unroute(cue);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await write(faults, { imageSubtitleWindows });
+    await write(watch, savedWatch, 'PUT');
+  }
+});

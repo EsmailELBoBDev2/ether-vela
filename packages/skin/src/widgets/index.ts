@@ -12,6 +12,7 @@ import { TextInput } from './auth/text-input';
 import { HeroArtwork } from './common/hero-artwork';
 import { CardPreview, HeroPreview } from './common/preview';
 import { Select } from './common/select';
+import { Observe } from './common/observe';
 import { Sentinel } from './common/sentinel';
 import { LibraryTabs, LibraryFacets, LibraryToolbar } from './library/presentation';
 import { LibrarySmartView } from './library/smart-view';
@@ -34,6 +35,7 @@ export const WIDGETS: Record<string, ComponentType<WidgetProps>> = {
   serverSwitcher: ServerSwitcher,
   select: Select,
   sentinel: Sentinel,
+  observe: Observe,
   cardPreview: CardPreview,
   heroPreview: HeroPreview,
   heroArtwork: HeroArtwork,

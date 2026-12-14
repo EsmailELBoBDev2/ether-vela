@@ -1,41 +1,63 @@
-// Ranking receipts: which cards the viewer saw, selected and played. Visible receipts are
-// coalesced and sent in batches; a selection or play flushes at once. A server without the
-// Interactions capability accepts none, and nothing is queued for it.
+// Ranking receipts supplied by the UI. Ether derives play rewards from watch events.
 import { hasInteractions } from '../adapter/capabilities';
 import { InteractionQueue } from '../telemetry';
 import type { Session } from './session';
 
-export type ReceiptKind = 'visible' | 'selected' | 'played';
+export type ReceiptKind = 'visible' | 'selected';
 
 const BATCH = 16;
 
 export class Receipts {
   private queue: InteractionQueue | undefined;
+  private lifetime = new AbortController();
+  private seen = new Map<string, Set<ReceiptKind>>();
+  reportVisible = this.impressionReporter();
 
   constructor(private readonly session: Session) {
     session.onReset(() => {
+      this.lifetime.abort();
+      this.lifetime = new AbortController();
       this.queue = undefined;
+      this.seen.clear();
+      this.reportVisible = this.impressionReporter();
     });
   }
 
-  /** Record one receipt; resolves false when the server takes none (or stopped taking them). */
-  async record(receipt: string, kind: ReceiptKind): Promise<boolean> {
-    if (!receipt) return false;
-    const api = (await this.session.ready()).adapter;
-    if (!hasInteractions(api)) return false;
-    this.queue ??= new InteractionQueue(api);
-    const at = Date.now();
-    if (!this.queue.add({ receiptToken: receipt, kind, occurredAt: new Date(at).toISOString() })) return false;
-    if (kind !== 'visible' || this.queue.size >= BATCH) await this.queue.flush(this.session.key(), at);
-    return !this.queue.disabled;
+  /** The host captures this function alongside the viewer's rendered cards. */
+  private impressionReporter() {
+    const { signal } = this.lifetime;
+    return (receipt: string, visibleMilliseconds: number) => {
+      if (!signal.aborted) void this.record(receipt, 'visible', visibleMilliseconds);
+    };
   }
 
-  /** Send everything queued: when the app is hidden, and before signing out. */
-  async flush(): Promise<boolean> {
-    const queue = this.queue;
-    while (queue?.size) {
-      if (!(await queue.flush(this.session.key(), Date.now()))) return false;
+  async record(receipt: string, kind: ReceiptKind, visibleMilliseconds?: number): Promise<boolean> {
+    if (!receipt || (kind !== 'visible' && kind !== 'selected')) return false;
+    const { signal } = this.lifetime;
+    try {
+      if (!this.queue) {
+        const { adapter } = await this.session.ready();
+        if (signal.aborted || !hasInteractions(adapter)) return false;
+        this.queue ??= new InteractionQueue(adapter, () => this.session.key(), signal);
+      }
+      const kinds = this.seen.get(receipt) ?? new Set<ReceiptKind>();
+      if (kinds.has(kind)) return false;
+      const queue = this.queue;
+      if (!queue.add({ receiptToken: receipt, kind, occurredAt: new Date().toISOString(), visibleMilliseconds })) return false;
+      kinds.add(kind);
+      this.seen.set(receipt, kinds);
+      return kind !== 'visible' || queue.size >= BATCH ? await queue.flush(Date.now()) : true;
+    } catch {
+      return false;
     }
-    return true;
+  }
+
+  /** Drain the current viewer's queue. A reset cancels any outstanding drain. */
+  flush(): Promise<boolean> {
+    return this.queue?.flush(Date.now()) ?? Promise.resolve(true);
+  }
+
+  flushOnUnload(): void {
+    this.queue?.flushOnUnload();
   }
 }

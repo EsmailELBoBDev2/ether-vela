@@ -134,8 +134,11 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         for ((id, image, frame, _), lift) in zip(frames, lifts) {
             let layer = images[id] ?? CALayer()
             if images[id] == nil { layer.zPosition = 1; surface.layer?.addSublayer(layer); images[id] = layer }
+            let placed = down(frame.offsetBy(dx: 0, dy: lift), surface.bounds)
+            guard Self.isFinite(placed) else { layer.isHidden = true; continue }
+            layer.isHidden = false
             layer.contents = image
-            layer.frame = down(frame.offsetBy(dx: 0, dy: lift), surface.bounds)
+            layer.frame = placed
         }
         captions.stringValue = cues.compactMap { cue -> String? in
             switch cue.body {
@@ -154,7 +157,14 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         if let point = placement?.position, (0...1).contains(point.x), (0...1).contains(point.y) {
             x = min(max(available.minX, top.minX + point.x * top.width - width / 2), available.maxX - width)
         }
-        captions.frame = down(CGRect(x: x, y: y, width: width, height: height), surface.bounds)
+        let frame = down(CGRect(x: x, y: y, width: width, height: height), surface.bounds)
+        // Before the first decoded frame the picture can measure as empty, and its geometry as NaN.
+        // AppKit traps on a non-finite view frame, so keep the caption hidden until the picture is known.
+        guard Self.isFinite(frame) else { captions.isHidden = true; return }
+        captions.frame = frame
+    }
+    private static func isFinite(_ rect: CGRect) -> Bool {
+        rect.origin.x.isFinite && rect.origin.y.isFinite && rect.width.isFinite && rect.height.isFinite
     }
     /// Draws the active ASS/SSA track through libass; false when it is not one or libass is not built in.
     /// `picture` and `edge` count from the picture's top; `down` converts to the surface's layer.
