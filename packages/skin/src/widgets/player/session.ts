@@ -81,6 +81,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const chromeQuiet = useCallback((value: boolean) => { quiet.current = value; }, []);
   const latest = useRef<Snapshot | null>(null);
   const latestSnapshot = useCallback(() => latest.current, []);
+  /** Pinned performance stats: for this watch only, kept through sources and the next episode (one mounted route). */
+  const [statsPinned, pinStats] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
   const startupSound = () => initialPlaybackSound(owner?.initialSound, owner?.defaultMuted, quietPlayback(), forcedMute());
@@ -817,6 +819,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       useAutomatic: recoveryVersion?.selected ? () => restartVersion() : undefined,
       chromeQuiet,
       latestSnapshot,
+      statsPinned,
+      pinStats,
       send,
       switchVersion,
       refreshVersions,

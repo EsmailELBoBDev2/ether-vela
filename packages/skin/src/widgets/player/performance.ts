@@ -13,6 +13,9 @@ export interface PerformanceReadings {
   dropped: string;
 }
 
+/** How often the pinned stats read the engine's latest report. */
+export const STATS_READ_MS = 1000;
+
 const NONE: PerformanceReadings = { bitrate: '', throughput: '', buffer: '', dropped: '' };
 
 /** A rate in megabits a second ("8.4 Mbps"), or empty when unknown. */

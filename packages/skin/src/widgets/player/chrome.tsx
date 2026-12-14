@@ -5,7 +5,7 @@
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
+import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type LayoutChangeEvent, type PointerEvent } from 'react-native';
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
@@ -22,6 +22,7 @@ import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromM
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
+import { StatsOverlay } from './stats-overlay';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
@@ -51,6 +52,8 @@ import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, type FocusMove } from '../../tv-focus';
+
+const noReport = () => null;
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -112,6 +115,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
   // engine's latest clock at once (the facts, unchanged, are the drawn report's).
   const latest = state.latestSnapshot?.();
+  const latestReport = state.latestSnapshot ?? noReport;
   const snapshot = latest && state.snapshot && latest !== state.snapshot && belongs(latest, state.plan)
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
   const [panel, setPanel] = useState<InfoState>(null);
@@ -140,6 +144,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [opened, setOpened] = useState<Opened>(null);
   const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
+  const [statsBounds, setStatsBounds] = useState<CaptionRect>();
   const [active, setActive] = useState(false);
   const [previewClearance, setPreviewClearance] = useState(0);
   const [settlingSeek, setSettlingSeek] = useState(false);
@@ -351,6 +356,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const card = upNext.card;
   const showUpNext = !!card;
+  // Pinned stats stand aside (still pinned) for Info, a menu, Up Next or a failure; never on a disc's menus.
+  const statsShown = !!state.statsPinned && !state.disc && !info && opened === null && !showUpNext && !failed
+    && state.routeFocused !== false;
   const cursorHidden = hidesPlayerCursor({
     playing: view.playing, chromeUp, menuOpen: opened !== null,
     sheetOpen: info || showUpNext, failed: !!failed || !!state.actionError,
@@ -683,6 +691,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       : undefined,
     look.stackFacts ? Math.max(0, topBarHeight - topBarFade) : undefined,
   ) : undefined;
+  // The stats card is short and at the top: captions keep below its band rather than to a column beside it.
+  if (statsShown && statsBounds) panels.push({ left: 0, right: width, top: frame.top + statsBounds.top, bottom: frame.top + statsBounds.bottom });
   if (info && infoLayout && infoBounds) panels.push({
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
@@ -738,6 +748,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     () => barBleeds({ top: frame.top, right: frame.right, bottom: frame.bottom, left: frame.left }, viewport.insets.top, look.small, barInset),
     [frame.top, frame.right, frame.bottom, frame.left, viewport.insets.top, look.small, barInset]);
   const steady = useSteady({
+    // Pinning closes Info the way its Close does, so the stats show at once and focus goes back to its opener.
+    pinStats: (pinned: boolean) => { state.pinStats?.(pinned); if (pinned) closeInfo(); },
+    unpinStats: () => state.pinStats?.(false),
+    measureStats: (event: LayoutChangeEvent) => {
+      const { x, y, width, height } = event.nativeEvent.layout;
+      setStatsBounds(previous => previous?.left === x && previous.top === y && previous.right === x + width && previous.bottom === y + height
+        ? previous : { left: x, top: y, right: x + width, bottom: y + height });
+    },
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
@@ -746,6 +764,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   });
   // Keep the measured card available while the sheet animates out.
   const infoCard = infoLayout && <InfoCard closeRef={closeRef} look={look} view={view} {...infoLayout} compact={centerStatus.compact}
+    statsPinned={!!state.statsPinned} onPinStats={state.pinStats && !state.disc ? steady.pinStats : undefined}
     onSourceLayout={event => setInfoSourceHeight(event.nativeEvent.layout.height)}
     onClose={closeInfo} onLayout={event => {
       const { x, y, width, height } = event.nativeEvent.layout;
@@ -894,6 +913,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           if (failed?.versionUnavailable || state.startVersion?.selected !== version.id) state.startVersion?.choose(version.id);
         }}
         onAutomatic={data => setStartVersions({ ...currentStartVersions, data })} /> : null}
+      {/* Below the top bar whether it shows or not: a card that rose as the bar hid would drop away from a
+          pointer that woke the bar on its way to the card's close button. */}
+      {statsShown ? <StatsOverlay look={look} plan={state.plan} latest={latestReport} controlsUp={chromeUp}
+        top={topClearance} onClose={steady.unpinStats} onLayout={steady.measureStats} /> : null}
       {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} inset={barInset} /> : null}
       {(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed ? (
         <View pointerEvents="none" accessibilityLiveRegion="polite"

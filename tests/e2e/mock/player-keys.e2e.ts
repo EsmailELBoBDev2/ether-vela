@@ -255,14 +255,15 @@ infoCase('A click during the Info exit keeps its focus', async (page, screen) =>
   await expect(screen.getByTestId('player-toggle')).toBeFocused();
 });
 
-infoCase('Tab stays on the visible dialog control', async (page, screen) => {
+infoCase('Tab stays on the visible dialog controls', async (page, screen) => {
   const x = screen.getByTestId('player-info-close');
+  const pin = screen.getByTestId('player-info-pin');
   await tabTo(page, page.getByTestId('player-info-button'));
   await page.keyboard.press('Enter');
   await expect(x).toBeFocused();
-  for (const key of ['Tab', 'Shift+Tab', 'Shift+Tab']) {
+  for (const [key, target] of [['Tab', pin], ['Tab', x], ['Shift+Tab', pin], ['Shift+Tab', x]] as const) {
     await page.keyboard.press(key);
-    await expect(x).toBeFocused();
+    await expect(target).toBeFocused();
   }
 });
 

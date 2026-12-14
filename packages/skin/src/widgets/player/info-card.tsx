@@ -16,8 +16,11 @@ import { msg } from '@vela/core';
 import type { PlayerLook } from './look';
 import type { PlayerView } from './present';
 
-export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClose, onLayout, onSourceLayout }: {
+export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClose, onLayout, onSourceLayout, statsPinned, onPinStats }: {
   look: PlayerLook;
+  /** Pins or unpins the performance stats; absent where they are not offered. */
+  statsPinned?: boolean;
+  onPinStats?(pinned: boolean): void;
   view: PlayerView;
   top: number;
   maxHeight: number;
@@ -89,6 +92,16 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
         style={{ flexGrow: short ? 1 : 0, flexShrink: 1 }}
         contentContainerStyle={{ paddingHorizontal: look.size(18), paddingVertical: look.size(compact ? 12 : 18), gap: look.size(14) }}
       >
+        {onPinStats ? (
+          <Pressable testID="player-info-pin" accessibilityRole="button" focusable={factEntry.focusable}
+            onPress={() => onPinStats(!statsPinned)}
+            style={({ focused }) => ({ minHeight: 44, justifyContent: 'center', paddingHorizontal: look.size(12), marginHorizontal: -look.size(12),
+              borderRadius: look.radiusControl, backgroundColor: focused ? look.ink : look.controlHover })}>
+            {({ focused }) => <Text style={look.text(13, 600, focused ? look.inkInverse : look.ink)}>
+              {msg(statsPinned ? 'player.stats.unpin' : 'player.stats.pin')}
+            </Text>}
+          </Pressable>
+        ) : null}
         {view.source ? (
           <View testID="player-info-source" onLayout={onSourceLayout} focusable={tv || undefined} style={{ gap: look.size(4) }}>
             <Text accessibilityRole="header" style={[look.text(11, 650, look.inkQuiet), { letterSpacing: look.size(0.9), textTransform: 'uppercase' }]}>
