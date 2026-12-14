@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { AccessibilityInfo, findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { ScreenActive, SkinRoot, SkipToContent, type SkinHost } from '@vela/skin';
-import { useVela } from '../../src/vela';
+import { useSideInsets, useVela } from '../../src/vela';
 import { retainedHost } from '../../src/retained-host';
 import Home from './index';
 import Calendar from './calendar';
@@ -38,6 +38,7 @@ function SectionsContent() {
   const section = useRef<Section>({ route: 'home', entry: 'home' });
   section.current = sectionRoute(activeRoute?.name, (activeRoute?.params as { id?: unknown } | undefined)?.id) ?? section.current;
   const vela = useVela();
+  const { backgroundColor: backingColor } = useSideInsets();
   const routeHost = vela.host(section.current.route, section.current.entry);
   const [pageHost, setPageHost] = useState<SkinHost | null>(null);
   const publishShellHost = useCallback((page: SkinHost, active: boolean) => {
@@ -121,7 +122,7 @@ function SectionsContent() {
         <ScreenActive.Provider value={focused}>
           <SkipToContent />
           <SectionBodyFocus.Provider value={bodyFocus}>
-            <SkinRoot host={framedHost} node={shell} fullWidthSection />
+            <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>
       </SectionShellHostContext.Provider>

@@ -35,7 +35,7 @@ import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './re
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, plainBoxes, screenPress, scrollListeners, type RouteLayoutValue, uiOf } from './render-shared';
-import { CompactHeroCopy, FullWidthSection, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions } from './render-shared';
+import { CompactHeroCopy, FullWidthSection, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions, ShellBacking } from './render-shared';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -50,7 +50,11 @@ const HOME_SLOW_NODE: Extract<RNode, { kind: 'widget' }> = {
   kind: 'widget', widget: 'homeSlow', params: {}, when: [], base: { style: {} }, states: [], group: false, order: 0,
 };
 
-export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = false }: { host: SkinHost; node: RNode; fullWidthSection?: boolean; /** The root binding context (a screen's). */ ctx?: Ctx }) {
+export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = false, backingColor }: {
+  host: SkinHost; node: RNode; fullWidthSection?: boolean; ctx?: Ctx;
+  /** Solid color the host's navigator draws behind this shell. */
+  backingColor?: string;
+}) {
   useFocusStyles();
   useEffect(() => {
     if (host.doc.unsupported.length) console.warn(`${host.doc.name}: rows outside the React Native style matrix: ${host.doc.unsupported.join(', ')}`);
@@ -102,7 +106,9 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
                 <HomeHeaderDestination.Provider value={homeHeader}>
                   <HomeEntryControl.Provider value={registerHomeEntry}>
                     <HomeEntryDestination.Provider value={homeEntry}>
-                      <SkinNode node={node} ctx={ctx} />
+                      <ShellBacking.Provider value={backingColor}>
+                        <SkinNode node={node} ctx={ctx} />
+                      </ShellBacking.Provider>
                     </HomeEntryDestination.Provider>
                   </HomeEntryControl.Provider>
                 </HomeHeaderDestination.Provider>

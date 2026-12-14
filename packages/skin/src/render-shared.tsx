@@ -31,6 +31,7 @@ export const Host = HostContext;
 export const Inherited = InheritedContext;
 
 export const Group = GroupContext;
+export const ShellBacking = createContext<string | undefined>(undefined);
 
 type ReportGroupInteraction = (kind: 'hover' | 'focus', on: boolean) => void;
 

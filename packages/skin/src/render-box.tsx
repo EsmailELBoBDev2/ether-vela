@@ -25,7 +25,8 @@ import { pageViewport, usePageTopForRows } from './page-header';
 import { clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
-import { HERO_RAIL_FOCUSED } from './hero-rotation';
+import { HERO_OFFSCREEN, HERO_RAIL_FOCUSED } from './hero-rotation';
+import { sameOpaqueFill } from './fill-policy';
 import type { ComponentRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
@@ -66,7 +67,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
@@ -328,6 +329,10 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
     : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  const backing = node === host.doc.shell && liteRender() && host.env.route === 'home' ? use(ShellBacking) : undefined;
+  if (backing && !fx.backdropBlur && !fx.mask && !fx.radialMask && sameOpaqueFill(style.backgroundColor, backing)) {
+    style = { ...style, backgroundColor: undefined };
+  }
   if (headerTop !== undefined) {
     const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
     const clearance = headerTopClearance(headerTop, style.top, padding);
@@ -392,6 +397,9 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const { text, fx, style } = useBoxLayout(node, rows, host);
   const pointer = useBoxPointer(node, style);
   if (fx.hidden) return null;
+  // An absolute decoration with no content or hit target can wait until its paint becomes visible.
+  if (liteRender() && !focusPaint && style.opacity === 0 && style.position === 'absolute'
+    && pointer.style.pointerEvents === 'none' && !node.children.length && !node.testId && !node.id && !node.a11y && !node.role) return null;
   const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, disabled, focusPaint) : null;
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
@@ -902,8 +910,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const masked = !filled && !Platform.isTV && !!(fx.mask || fx.radialMask);
   // Expand the decorative stage together with its mask and veils. The surrounding
   // scrolling content, including the hero copy, still lays out in the safe width.
-  if (homeSides && hero && drawn.position === 'absolute' && drawn.left === 0 && drawn.right === 0
-    && node.children.some(child => child.kind === 'widget' && child.widget === 'heroArtwork')) {
+  const heroStage = hero && drawn.position === 'absolute'
+    && node.children.some(child => child.kind === 'widget' && child.widget === 'heroArtwork');
+  if (homeSides && heroStage && drawn.left === 0 && drawn.right === 0) {
     drawn.left = -homeSides.left;
     drawn.right = -homeSides.right;
   }
@@ -1283,8 +1292,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // each time: Android dropped focus as it moved, the row's focus guide gave it back, and focus
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
+    // Cache the still artwork and scrims together. Let an offscreen stage release the texture.
+    const cacheHero = liteRender() && heroStage && !env.preview?.heroId && !env.flags.includes(HERO_OFFSCREEN);
     element = (
       <Frame ref={guide ? (guideRef as never) : trapHero ? (heroGuide as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
+        {...(heroStage && liteRender() ? { renderToHardwareTextureAndroid: cacheHero, shouldRasterizeIOS: cacheHero } : {})}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
           if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
