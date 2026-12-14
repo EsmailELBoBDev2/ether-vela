@@ -32,9 +32,17 @@ describe('windowsSnapshot', () => {
   });
 
   test('publishes only the host’s explicit first-frame signal', () => {
-    expect(windowsSnapshot({ state: 'playing' }, { plan }).videoPresented).toBe(false);
     expect(windowsSnapshot({ state: 'paused', videoPresented: false }, { plan }).videoPresented).toBe(false);
     expect(windowsSnapshot({ state: 'paused', videoPresented: true }, { plan }).videoPresented).toBe(true);
+  });
+
+  test('keeps presentation unknown for a desktop host that only reports playback state', () => {
+    for (const state of ['playing', 'paused'] as const) {
+      const snapshot = windowsSnapshot({ state }, { plan });
+      expect(snapshot.state).toBe(state);
+      expect(snapshot.waiting).toBe(false);
+      expect(snapshot.videoPresented).toBeUndefined();
+    }
   });
 
   test('identity, tracks and chapters come from the plan, not native telemetry', () => {
