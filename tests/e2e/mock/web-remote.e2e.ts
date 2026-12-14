@@ -60,6 +60,40 @@ async function signInRemote(page: Page) {
   await page.getByRole('navigation').waitFor();
 }
 
+for (const skin of ['Cinematic', 'Late Night']) {
+  test(`Down from Movies clears ${skin} header focus without moving Home`, async ({ app, browser }) => {
+    await app.open('/vela/');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await signInRemote(page);
+    if (skin === 'Late Night') {
+      await page.getByTestId('profile-menu').press('Enter');
+      await page.getByTestId('skin-picker').press('Enter');
+      await page.getByRole('button', { name: skin, exact: true }).press('Enter');
+      await page.getByTestId('channel-home').waitFor();
+    }
+    const nav = page.getByRole('navigation').first();
+    const home = nav.getByRole('link', { name: 'Home', exact: true });
+    const movies = nav.getByRole('link', { name: 'Movies', exact: true });
+    const hero = page.getByTestId('hero-primary');
+    await hero.waitFor();
+    await waitForPaint(hero);
+    const movieFill = () => movies.locator('..').evaluate(el => getComputedStyle(el).backgroundColor);
+    const idleFill = await movieFill();
+    await movies.focus();
+    await expect.poll(movieFill).not.toBe(idleFill);
+    const heroPosition = await hero.evaluate(el => el.getBoundingClientRect().top);
+    await app.screenshot(`${skin}-movies-focused`);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => hero.evaluate(el => el === document.activeElement)).toBe(true);
+    await expect.poll(movieFill).toBe(idleFill);
+    expect(await home.getAttribute('aria-current')).toBe('page');
+    expect(await movies.getAttribute('aria-current')).toBeNull();
+    expect(await hero.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(heroPosition, 0);
+    await app.screenshot(`${skin}-body-focused`);
+  });
+}
+
 test('The TV keyboard is interactive above a playlist sheet', async ({ app, browser }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -507,6 +541,34 @@ test('the remote reaches Playback info through More on wide and compact rows', a
       await page.setViewportSize({ width: 640, height: 900 });
       await expect(screen.getByTestId('player-phone-controls')).toBeVisible();
       await expect(screen.getByTestId(more)).toBeFocused();
+    }
+  } finally {
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path, saved })).toBe(200);
+  }
+});
+
+test('Forward button stays focused through repeated Center presses', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInRemote(page);
+  const path = '/__admin/download-watch/title-1-1';
+  const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), path);
+  try {
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    await waitForVideoPlayback(browser, screen);
+    const forward = page.getByTestId('player-forward-10');
+    await page.mouse.move(720, 700);
+    await tabTo(page, forward);
+    for (let press = 1; press <= 4; press++) {
+      const before = (await videoState(browser)).position;
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => (await videoState(browser)).position, { timeout: 5_000 }).toBeGreaterThan(before + 8);
+      await expect(screen.getByTestId('player-forward-10')).toBeFocused();
+      expect((await videoState(browser)).paused).toBe(false);
     }
   } finally {
     await app.open('/vela/');

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Card, DetailModel } from '@vela/core';
 import { captionInsets } from '../src/widgets/player/caption-area';
-import { pausedCastBounds, pausedCastSource, pausedCastStripLayout } from '../src/widgets/player/paused-cast-model';
+import { pausedCastBounds, pausedCastSource, pausedCastStripLayout, pausedCastTransport } from '../src/widgets/player/paused-cast-model';
 
 const defaults = { hideEpisodeStills: false, hideEpisodeSummaries: false, hideEpisodeNames: false };
 const credit = { name: 'Nora Pike', portrait: '', role: 'Visitor' };
@@ -82,4 +82,16 @@ test('cast credit width clamps to min, max, and narrow viewports', () => {
 
   expect(pausedCastStripLayout(0, 1360, 184, 140, 208, 4, 3).stripWidth).toBe(0);
   expect(pausedCastStripLayout(2, 0, 184, 140, 208, 4, 3).stripWidth).toBe(0);
+});
+
+test('paused cast stays visible through transient seek states during a preview', () => {
+  for (const state of ['buffering', 'loading', 'recovering', 'paused'] as const) {
+    expect(pausedCastTransport(state, true, true, true)).toBe(true);
+    expect(pausedCastTransport(state, true, false, true)).toBe(false);
+    expect(pausedCastTransport(state, true, true, false)).toBe(false);
+  }
+  expect(pausedCastTransport('paused', false, false, false)).toBe(true);
+  for (const state of ['playing', 'ended', 'failed', 'idle'] as const) {
+    expect(pausedCastTransport(state, true, true, true)).toBe(false);
+  }
 });

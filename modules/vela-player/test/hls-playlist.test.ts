@@ -1,8 +1,45 @@
 import { expect, test } from 'bun:test';
 import { defaultHlsVariant, parsePlaylist } from '../web/engine/hls';
 import { nativeMediaPlaylist } from '../web/engine/native-hls';
+import { masterRenditions, readAdaptiveMaster } from '../web/engine/adaptive-master';
 
 const base = 'http://192.168.68.65:32550/sessions/media/S/G/live/index.m3u8';
+
+const auto = new URL('../master.m3u8?start=opening&maxBitrate=40000000&tag=a%20b&tag=a+b', base).href;
+const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,VIDEO-RANGE=PQ\n720/index.m3u8?tag=a%2Bb\n' +
+  '#EXT-X-STREAM-INF:BANDWIDTH=29000000,VIDEO-RANGE=PQ\n2160/index.m3u8\n';
+
+test('native adaptive HLS keeps the exact master URL and lets native ABR select its media playlist', async () => {
+  const fetched: string[] = [];
+  const attached = await nativeMediaPlaylist(auto, new AbortController().signal, 0, async input => {
+    fetched.push(String(input));
+    return new Response(master);
+  }, true);
+  expect(fetched).toEqual([auto]);
+  expect(attached).toEqual({ url: auto, duration: null });
+});
+
+test('a single HDR master remains attached so native HLS sees its declared range', async () => {
+  const hdr = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=29000000,CODECS="hvc1.2.4.L153.90",VIDEO-RANGE=PQ\n2160/index.m3u8\n';
+  expect(await nativeMediaPlaylist(auto, new AbortController().signal, 0, async () => new Response(hdr)))
+    .toEqual({ url: auto, duration: null });
+});
+
+test('browser-managed ABR honours the master query, order and eligibility without pinning the first rung', async () => {
+  const fetched: string[] = [];
+  const variants = await readAdaptiveMaster(auto, new AbortController().signal, async input => {
+    fetched.push(String(input));
+    return new Response(master);
+  });
+  const offers = ['2160', '1080-sdr', '720'].map(id => ({
+    id, url: new URL(id + '/index.m3u8', auto).href, bandwidth: 10_000_000, mime: 'video/mp4',
+  }));
+  expect(fetched).toEqual([auto]);
+  expect(masterRenditions(variants, offers).map(({ id, url }) => [id, url])).toEqual([
+    ['720', new URL('720/index.m3u8?tag=a%2Bb', auto).href],
+    ['2160', new URL('2160/index.m3u8', auto).href],
+  ]);
+});
 
 test('native HLS preserves a single-variant caption master without enabling ABR', async () => {
   const variant = new URL('v/index.m3u8', base).href;

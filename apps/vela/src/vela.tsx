@@ -206,13 +206,17 @@ export function VelaProvider({ children }: { children: ReactNode }) {
   }, [store]);
   useEffect(() => {
     let revision = 0;
-    const unsubscribe = VelaPlayer.onCapabilitiesChanged?.(() => {
+    if (!VelaPlayer.onCapabilitiesChanged) return;
+    const refresh = () => {
       const current = ++revision;
       void VelaPlayer.capabilities().then(media => {
         if (current === revision) store.setMedia(media);
       }).catch(() => {});
-    });
-    return () => { revision++; unsubscribe?.(); };
+    };
+    const unsubscribe = VelaPlayer.onCapabilitiesChanged(refresh);
+    // The key window may have appeared between the bootstrap probe and this subscription.
+    refresh();
+    return () => { revision++; unsubscribe(); };
   }, [store]);
   usePreviewReload(store);
   const hostPreviewUrl = previewHostUrl();

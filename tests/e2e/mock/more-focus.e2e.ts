@@ -84,18 +84,24 @@ describe('More destinations', () => {
     await page.getByTestId('skin-picker').press('Enter');
     await page.getByRole('button', { name: 'Jelly Twin', exact: true }).click();
     await page.getByTestId('jt-search-button').waitFor({ state: 'visible' });
-    await browser.setViewport({ width: 900, height: 800 });
+    await browser.setViewport({ width: 840, height: 800 });
     await app.open('/vela/library/audiobooks');
     const trigger = page.getByTestId('nav-more');
     await trigger.waitFor({ state: 'visible' });
     await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
+    // Wait for the fitted header before opening More. At 840px Calendar fits and Live TV overflows.
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await expect(screen.getByRole('tab', 'Calendar')).toBeVisible();
+    await expect(screen.getByRole('tab', 'Live TV')).toBeHidden();
     await trigger.press('Enter');
     const first = page.locator('#jt-more-menu [data-testid^="nav-more-"]').first();
     await first.waitFor({ state: 'visible' });
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
     const firstDestination = await first.getAttribute('data-testid');
+    const href = await first.getAttribute('href');
 
     await browser.setViewport({ width: 1150, height: 800 });
+    await page.getByRole('tab').and(page.locator(`a[href=${JSON.stringify(href)}]`)).waitFor({ state: 'visible' });
     await expect.poll(() => first.evaluate((row, previous) =>
       row === document.activeElement && row.getAttribute('data-testid') !== previous, firstDestination)).toBe(true);
     await page.keyboard.press('Escape');
