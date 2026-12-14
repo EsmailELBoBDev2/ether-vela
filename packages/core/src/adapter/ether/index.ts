@@ -276,6 +276,31 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.GrantPoll>('POST', '/auth/quick-connect/poll', request, PUBLIC);
   }
 
+  async groupProfiles(): Promise<V.ProfileChoices | undefined> {
+    if ((await this.viewerCapabilities()).features.profileSwitching?.available !== true) return;
+    return this.http.request('GET', '/profiles', undefined, FRESH);
+  }
+
+  switchGroupProfile(profileId: string, pin: string | undefined, key: string,
+    current: () => boolean, save: (tokens: V.Tokens) => void): Promise<void> {
+    return this.http.replaceSession(async () => {
+      const boundTokens = await this.credentials.get();
+      if (!boundTokens || !current()) throw new Error('The active viewer changed.');
+      const request = () => this.http.request<V.Tokens>('POST', '/profiles/switch', { profileId, pin },
+        { boundTokens, retryAuth: false, headers: { 'Idempotency-Key': key } });
+      let tokens: V.Tokens;
+      try {
+        tokens = await request();
+      } catch (error) {
+        // A lost response can be replayed with the original bearer, body and key.
+        if (error instanceof VelaError && error.status < 500) throw error;
+        tokens = await request();
+      }
+      if (tokens.viewer.id !== profileId) throw new Error('The server returned a different viewer.');
+      save(tokens);
+    });
+  }
+
   private plexEnrollment?: { selectionToken: string; tokens: V.Tokens };
 
   async startPlexProfileSwitch(request: V.PlexHomeChallengeRequest): Promise<V.PlexHomeSelection> {

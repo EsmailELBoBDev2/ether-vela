@@ -115,3 +115,5 @@ export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } fr
 export { clientLaunchOrigin, clientLaunchRetryRequest } from './client-launch';
 export type { ClientLaunch, ClientLaunchAction } from './wire';
 export { ImageSubtitleFallback, ImageSubtitleSource, PgsSubtitlePlayback, VobSubSubtitlePlayback } from './protocol/image-subtitles';
+
+export type { SwitchableProfile } from './wire';

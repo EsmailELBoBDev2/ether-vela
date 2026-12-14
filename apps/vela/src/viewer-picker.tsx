@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Image, ScrollView, View, useWindowDimensions } from 'react-native';
-import type { SavedProfile, Vela, ViewerSelection } from '@vela/core';
+import type { SavedProfile, SwitchableProfile, Vela, ViewerSelection } from '@vela/core';
 import { Alert, Field, Label, Pill, Words } from '@vela/skin/src/widgets/common/controls';
 import { Dialog } from '@vela/skin/src/widgets/common/dialog';
 import { useLook } from '@vela/skin/src/widgets/common/look';
@@ -12,10 +12,12 @@ import { VIEWER_AWAY_HOURS, type ViewerPromptSettings } from './viewer-prompt-se
 
 type Server = ReturnType<Vela['auth']['savedViewers']>[number];
 type Choice = { serverId: string; selection: ViewerSelection; profile: SavedProfile };
+type PickerChoice = Choice | { profile: SwitchableProfile };
 
-export function ViewerPicker({ store, activeServer, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
+export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
   store: Vela;
   activeServer: string;
+  revision: number;
   avatar?: string;
   canBrowse: boolean;
   addingViewer: boolean;
@@ -29,12 +31,14 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, addingVie
 }) {
   const [servers, setServers] = useState<Server[]>([]);
   const [opened, setOpened] = useState<{ serverId: string; accountId: string }>();
-  const [challenge, setChallenge] = useState<Choice>();
+  const [challenge, setChallenge] = useState<PickerChoice>();
   const [removing, setRemoving] = useState<Choice>();
   const [editingSettings, setEditingSettings] = useState(false);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [groups, setGroups] = useState<{ revision: number; choices: Awaited<ReturnType<Vela['auth']['groupProfiles']>> }>();
+  const groupChoices = groups?.revision === revision ? groups.choices : undefined;
   const look = useLook();
   const { height } = useWindowDimensions();
   const labelSize = Math.round(isTvFocus() ? 18 * tvControlScale(height) : 15);
@@ -43,7 +47,14 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, addingVie
   useEffect(() => {
     try { setServers(store.auth.savedViewers()); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not load accounts.'); }
-  }, [store]);
+    let live = true;
+    void store.auth.groupProfiles().then(choices => {
+      if (live) setGroups({ revision, choices });
+    }, e => {
+      if (live) setError(e instanceof Error ? e.message : 'Could not load profiles.');
+    });
+    return () => { live = false; };
+  }, [store, revision]);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -54,10 +65,12 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, addingVie
     finally { setBusy(false); }
   }
 
-  function activate(choice: Choice, enteredPin?: string) {
+  function activate(choice: PickerChoice, enteredPin?: string) {
     void run(async () => {
       setPin('');
-      const result = await store.auth.activateSavedViewer(choice.serverId, choice.selection, enteredPin);
+      const result = 'selection' in choice
+        ? await store.auth.activateSavedViewer(choice.serverId, choice.selection, enteredPin)
+        : await store.auth.activateGroupProfile(choice.profile, enteredPin);
       if (result === 'pin') setChallenge(choice);
       else onClose();
     });
@@ -123,8 +136,20 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, addingVie
       </> : <>
         {servers.map(row => <View key={row.id} style={{ gap: 8 }}>
           <Label>{row.name}</Label>
+          {row.id === activeServer && groupChoices?.switchable.length ? <>
+            <Pill label={`${groupChoices.active.name} ✓`} preferFocus disabled={busy}
+              onPress={onClose}>
+              {icon(groupChoices.active.name, avatar)}
+            </Pill>
+            {groupChoices.switchable.map(profile =>
+              <Pill key={profile.id} label={profile.name} disabled={busy}
+                onPress={() => activate({ profile })}>
+                {icon(profile.name)}
+              </Pill>)}
+          </> : null}
           {row.accounts.map(item => {
             const active = activeServer === row.id && row.active?.accountId === item.id;
+            if (active && groupChoices?.switchable.length && item.profiles.length === 1 && !canBrowse) return null;
             const profile = item.profiles[0];
             const drillIn = item.profiles.length !== 1 || (active && canBrowse);
             return <View key={item.id} style={{ flexDirection: 'row', gap: 8 }}>
