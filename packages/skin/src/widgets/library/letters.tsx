@@ -322,7 +322,7 @@ function Letters({ space, layout, buckets }: {
       }}
       style={{ height, width: space.width }}>
       {state => <View pointerEvents="none" style={{
-        position: 'absolute', end: space.inset, top: (height - paintHeight) / 2,
+        position: 'absolute', end: space.inset, top: tenFoot ? lengths.insetTop : (height - paintHeight) / 2,
         width: space.lane, height: paintHeight, borderRadius: lengths.radius,
         alignItems: 'center', justifyContent: 'center',
         borderWidth: lengths.border, borderColor: lit ? look.ui.accent : 'transparent',
