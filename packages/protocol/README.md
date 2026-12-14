@@ -9,8 +9,10 @@ IDs, continuation cursors, receipt tokens and source identities are opaque.
 All endpoints require `Authorization: Bearer <accessToken>` except capabilities, appearance,
 negotiation, sign-in, refresh, grant initiation/polling, quick-connect initiation/polling and
 web-code redemption. Authenticated calls also require `X-Vela-Device-Id: <device.id>`.
-Device identity binds credentials and sessions. All POSTs
-require a nonempty body `idempotencyKey`; no tokens in URL query parameters.
+Device identity binds credentials and sessions. POST requests with replay protection require a nonempty body `idempotencyKey`.
+Ether exempts the read-only POST `/search` and POST `/live/guide/window` from
+that requirement and processes each request anew. Keep tokens out of URL query
+parameters.
 
 | Method | Path | Request | Response |
 |---|---|---|---|
@@ -378,7 +380,7 @@ these same services. Use NoTotal where supported; do not resolve releases, wait
 for providers, walk the library for exact counts, or invent ranked receipts for
 plain LibraryItems pages. Real live views may use the authorized live pager.
 
-Idempotency is scoped to authenticated grant (or pre-auth device), method and path,
+For replay-protected requests, idempotency is scoped to authenticated grant (or pre-auth device), method and path,
 retained at least 24 hours. Same key/body replays the original status and response;
 a different body is 409 `idempotency_conflict`. Failed precondition responses are
 also replayed. Refresh rotation may therefore safely retry with the same key.
@@ -579,7 +581,9 @@ unit or semantic change needs a new URL major version. New enum values require
 capability gating until old clients can safely ignore them.
 
 `compatibleClientBuilds`, when present, is a semver interval [minInclusive,maxExclusive).
-Ether initially supports >=0.1.0 <0.2.0. Optional initialTrackSelection,
+Ether advertises >=0.1.0 <0.4.0 and accepts 0.3.x builds, including 0.3.4.
+The exclusive boundary admits 0.4.0 prereleases and excludes stable 0.4.0.
+Optional initialTrackSelection,
 sessionTrackChanges and extraPlayback features describe these separate operations.
 Absent feature means unsupported; clients handle feature_unavailable without retry.
 Source/timeline IDs are omitted when unknown; absence never proves compatibility.

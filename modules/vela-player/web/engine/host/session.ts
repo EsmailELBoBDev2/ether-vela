@@ -4,6 +4,7 @@ import type { PlaybackSession } from '../model';
 import type { HostContext } from './state';
 import { bindMedia, detachMedia } from './native-events';
 import { resetMedia, activateSource, releaseOriginal } from './media';
+import { masterRenditions } from '../adaptive-master';
 import { checkWaiting, resetProgress } from './watchdog';
 import { adaptLive } from './live';
 import { adaptCoreQuality, candidateSources, startupFallbackSource, supportsSource } from './quality';
@@ -282,8 +283,10 @@ export function updateSession(context: HostContext, session: PlaybackSession) {
     context.tracks.pendingTracks = undefined;
   const source = session.sources.find((s) => s.id === context.media.source?.id);
   if (source) {
-    context.media.source = source;
-    context.media.pipeline?.updateRenditions(source.renditions ?? []);
+    const variants = context.media.masterVariants;
+    const renditions = variants ? masterRenditions(variants, source.renditions ?? []) : source.renditions;
+    context.media.source = { ...source, renditions };
+    context.media.pipeline?.updateRenditions(renditions ?? []);
   }
   applyServerState(context, session.serverState, previousState);
   if (context.playback.status === 'ended') return;
