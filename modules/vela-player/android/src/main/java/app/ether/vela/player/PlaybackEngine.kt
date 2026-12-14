@@ -296,6 +296,7 @@ internal class Media3Engine(
         if (adaptive != null && isVideoLoad(mediaLoadData) && mediaLoadData.mediaStartTimeMs != C.TIME_UNSET &&
             mediaLoadData.mediaEndTimeMs > mediaLoadData.mediaStartTimeMs &&
             !eventTime.timeline.isEmpty && eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId == adaptive.id) {
+          adaptive.abandon.loaded(format?.id, loadEventInfo.bytesLoaded)
           adaptive.loaded(loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded)
         }
         if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
@@ -386,6 +387,11 @@ internal class Media3Engine(
         }
       }
       override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        val adaptive = adaptiveVod.item
+        if (adaptive != null && player.currentMediaItem?.mediaId == adaptive.id) {
+          // Ether's renditions share a target duration. Publish it to the playback thread.
+          adaptive.targetDurationUs = (player.currentManifest as? HlsManifest)?.mediaPlaylist?.targetDurationUs ?: 0
+        }
         if (plan?.live != true || loggedLiveWindow || timeline.isEmpty) return
         val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
         if (window.durationMs <= 0) return

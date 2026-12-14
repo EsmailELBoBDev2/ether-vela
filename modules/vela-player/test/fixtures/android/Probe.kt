@@ -28,6 +28,7 @@ fun main(args: Array<String>) {
     return
   }
   mediaButtonStarts()
+  adaptiveVodAbandon()
   check(originalDemuxContainers.containsAll(listOf("mkv", "mp4")))
   check(originalDemuxContainers.none { it in setOf("mpegts", "m2ts") })
 
@@ -727,4 +728,38 @@ private fun mediaButtonStarts() {
 
   press(foreground = true, queued = false)
   check(events == listOf("dispatch"))
+}
+
+private fun adaptiveVodAbandon() {
+  val legacy = mapOf(
+    "resumeMs" to listOf(1000.0), "smoothPlaybackMs" to 60000.0,
+    "upgradeDownloadMs" to 12000.0, "upgradeBufferMs" to 15000.0,
+    "holdAfterStallMs" to 30000.0, "bandwidthFraction" to 0.75, "abandonAfterDurationMultiple" to 2.0,
+  )
+  val policy = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to
+    legacy + mapOf("coldStartMinMs" to 10000.0, "coldStartTargetMultiple" to 3.0)))!!
+  val current = AdaptiveVodAbandon(policy)
+  fun expired(atMs: Long, id: String = "high", targetUs: Long = 10_000_000, durationUs: Long = 1_000_000) =
+    current.shouldAbandon(id, durationUs, targetUs, atMs)
+
+  current.loaded("low", 1024)
+  current.loaded("high", 0)
+  check(!expired(2_201))
+  check(!expired(30_000))
+  check(expired(30_001))
+  check(!expired(10_000, targetUs = 2_000_000))
+  check(expired(10_001, targetUs = 2_000_000))
+  check(!expired(10_000, targetUs = -1))
+  check(!expired(32_000, durationUs = 16_000_000))
+  check(expired(32_001, durationUs = 16_000_000))
+  check(!expired(60_000, durationUs = 0))
+
+  current.loaded("high", 1024)
+  check(!expired(2_000))
+  check(expired(2_001))
+  check(!expired(2_001, id = "other"))
+  check(!AdaptiveVodAbandon(policy).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
+
+  val older = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to legacy))!!
+  check(AdaptiveVodAbandon(older).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 }
