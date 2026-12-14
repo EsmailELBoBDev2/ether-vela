@@ -15,7 +15,7 @@ export function SkipToContent({ target }: { target?: string }) {
   const [focused, setFocused] = useState(false);
   if (Platform.OS !== 'web') return null;
   return (
-    <Pressable accessibilityRole="link" {...{ href: `#${target ?? 'main'}` }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    <Pressable accessibilityRole="link" {...{ dataSet: { velaTabOnly: '' } }} {...{ href: `#${target ?? 'main'}` }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onPress={event => {
         const main = mainOnShow(target);
         if (!main) return;

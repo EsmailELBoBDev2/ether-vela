@@ -73,6 +73,12 @@ export const AROUND_OFFSET = 6;
  * focus-visible, so the fallback drew a hard white rectangle over the field's own look.
  * !important deliberately wins over controls that suppress the platform outline inline. */
 export const FOCUS_CSS = `
+:root[data-vela-directional-input] :is(a[href], button, [tabindex], input, select, textarea):focus:not(:focus-visible),
+:root[data-vela-directional-input] :is(input, textarea):focus {
+  outline: 3px solid #fff !important;
+  outline-offset: -3px !important;
+  box-shadow: inset 0 0 0 5px #101216 !important;
+}
 :where(button, select, [tabindex]):not(input, textarea, [data-vela-focus="frame"], [data-vela-focus="timeline"]):focus-visible {
   outline: 3px solid #fff !important;
   outline-offset: -3px !important;

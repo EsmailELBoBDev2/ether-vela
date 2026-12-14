@@ -389,7 +389,8 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
-  const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env) };
+  const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env),
+    ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
     {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
@@ -889,6 +890,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': detailLabel(env) || 'Details' }
     : {};
   const a11y = a11yProps(node, ctx, env);
+  const directionScope = web && (node.profileMenu || overflowNavMenu) ? { velaDirectionScope: '' } : {};
   const hitEdge = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => {
     const value = boxStyleFinal[`border${side}Width`] ?? boxStyleFinal.borderWidth;
     return typeof value === 'number' ? -value : 0;
@@ -990,7 +992,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
-        {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})} {...a11y} {...dialog}>
+        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}>
         {content}
       </AScroll>
     );
@@ -1097,6 +1099,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       return release;
     };
     const pressArg = press ? fill(press.arg, ctx, env) : '';
+    const navDestination = web && inHeader && press
+      ? (press.action === 'only' && pressArg === 'more' ? 'more' : fitKey(node, { action: press.action, arg: pressArg }, ctx.dest?.id))
+      : null;
     // The hero pager: a segment per featured title (one tab stop on the web), and its controls,
     // which hold the rotation while keyboard focus is on them.
     const heroSegment = web && isHeroSegment(press?.action, pressArg, ctx.index, !!ctx.hero);
@@ -1139,7 +1144,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
         nextFocusDown={nextFocusDown} nextFocusUp={nextFocusUp}
-        {...(web ? { dataSet: { velaFocus: 'frame', ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
+        {...(web ? { dataSet: { velaFocus: 'frame', ...(node.brand ? { velaPointerOnly: '' } : {}), ...(navDestination ? { velaNavDestination: navDestination } : {}), ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           if (heroAction && (key === 'ArrowLeft' || key === 'ArrowRight')) {
             event.preventDefault(); event.stopPropagation();
@@ -1267,6 +1272,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         } } : {})} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
         {...(press ? { nativeID: a11y.nativeID } : a11y)} {...dialog} {...stopProps}
+        {...(web && (node.profileMenu || overflowNavMenu) ? { dataSet: directionScope } : {})}
         {...(focusFrame ? { collapsable: false } : {})}>
         {paintBackground(boxStyleFinal.backgroundImage, boxStyleFinal as ViewStyle)}
         {layers}

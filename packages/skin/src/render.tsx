@@ -29,7 +29,7 @@ import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
 import { plainBox } from './plain-box';
 import { liteRender } from './device-tier';
-import { hasNavFit, initialNavOverflow, sameOverflow } from './nav-fit';
+import { hasNavFit, initialNavOverflow, listenForOverflowFocus, sameOverflow } from './nav-fit';
 import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
@@ -66,6 +66,9 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
     if (!out) return old?.shell === node ? undefined : old;
     return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
   }), [node]);
+  useEffect(() => {
+    if (Platform.OS === 'web' && host.env.isTV && hasFit) return listenForOverflowFocus(document);
+  }, [hasFit, host.env.isTV]);
   const shell = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env, systemTvFocus()) : null,
     [host.doc.shell, node, ctx, host.env]);
   const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0, overlayBottom: 0 });
