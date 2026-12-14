@@ -551,7 +551,10 @@ ${navigationTrace}
           if (grid != null && focused != null) putInt("focusTag", focused.id)
           if (gridHeld) putBoolean("gridHeld", true)
           if (gridIntent) putBoolean("gridIntent", true)
-          if (gridIntent && grid != null && velaGridRtl(grid)) putBoolean("gridRtl", true)
+          // Only an intent grid's rows step in its layout direction; a rail reserves and steps by the key.
+          if (gridIntent && grid != null && velaGridRtl(grid) &&
+            (grid.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.startsWith("vela-grid-intent:") == true)
+            putBoolean("gridRtl", true)
           if (gridEnd && event.repeatCount == 0) putBoolean("gridExit", true)
           putString("focus", if (focused == null) "none" else (focused.getTag(com.facebook.react.R.id.react_test_id) as? String) ?: "")
         }

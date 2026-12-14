@@ -38,7 +38,11 @@ test('an intent grid resolves Left and Right against its own layout direction fo
   expect(exit).toContain('if (velaGridStep(grid, type) != "forward") return false');
   expect(exit).not.toContain('LAYOUT_DIRECTION_RTL');
   // The press reports the direction it was reserved in, and only a fresh press is the exit.
-  expect(source).toContain('if (gridIntent && grid != null && velaGridRtl(grid)) putBoolean("gridRtl", true)');
+  const reported = source.slice(source.indexOf('if (gridIntent && grid != null && velaGridRtl(grid)'), source.indexOf('putBoolean("gridRtl", true)') + 30);
+  expect(reported).toContain('?.startsWith("vela-grid-intent:") == true');
+  // A rail still reserves Left and Right by the key, so it never reports the grid's direction.
+  const rail = body(source, 'isVelaIntentKey');
+  expect(rail.slice(rail.indexOf('vela-rail-position'), rail.indexOf('vela-grid-intent'))).toContain('"left" -> index > 0');
   expect(source).toContain('if (gridEnd && event.repeatCount == 0) putBoolean("gridExit", true)');
   expect(source).toContain('if (gridHeld || gridIntent || gridEnd) return true');
 });

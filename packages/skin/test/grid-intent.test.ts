@@ -480,3 +480,15 @@ test('a right-to-left step resolves Left forward and Right back; up and down are
   expect(stepGridIntent(at, 'up', shape, true)).toEqual({ row: 0, column: 2 });
   expect(stepGridIntent(at, 'down', shape, true)).toEqual({ row: 2, column: 2 });
 });
+
+test('a rail steps by the key in either layout direction: its host reserves it so and reports no grid direction', () => {
+  const rail = gridIntentFocus({
+    axis: 'horizontal', later: task => task(), afterMount: task => task(), window: () => {}, whenQuiet: () => {},
+    now: () => 0, afterDelay: () => {},
+  });
+  rail.shape({ columns: 8, shown: 8, total: 8 });
+  for (let index = 0; index < 8; index++) rail.register(index, { requestTVFocus: () => {} }, index + 1);
+  rail.focused(3);
+  expect(rail.key({ eventType: 'left', eventKeyAction: 0, gridIntent: true, focusTag: 4 })).toBe(true);
+  expect(rail.pending).toEqual({ row: 0, column: 2 });
+});
