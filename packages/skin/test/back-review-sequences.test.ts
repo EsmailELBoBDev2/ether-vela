@@ -1,29 +1,31 @@
 import { expect, test } from 'bun:test';
 import { HOLD_MS } from '../src/widgets/player/back-steps';
-import { watchPlayer } from './back-harness';
+import { watchScreen } from './back-harness';
 
-// Sequences from the review of the scoped Back and the step window that the current reducers get wrong.
-// Each is marked `failing`: it passes while the reducers still fail it, and turns red once they are right
-// (then drop the mark).
+// The sequences from the review of the scoped Back and the step window, replayed against the native claim
+// (back-harness.ts). The Menu ones hold now; the arrow ones wait for the arrow part and are marked `failing`
+// (each passes while the step window still fails it, and turns red once it is right: then drop the mark).
 
-test.failing('one Menu press whose removal reaches JavaScript before its facts (N, began, ended) is one Back', () => {
-  const p = watchPlayer();
-  p.N();
-  p.fact(1, 'menu', 'began');
-  p.fact(1, 'menu', 'ended');
-  expect(p.dispositions()).toBe(1);
-  expect(p.out.exits).toBe(0);
+/** One Menu press, owned (armed) or not (a host without the claim), with everything delivered. */
+const back = (p: ReturnType<typeof watchScreen>, k: number) => { p.native.menuBegan(k); p.native.menuEnded(k); p.settle(); };
+
+test('one Menu press is one Back, owned (facts only) or not (its removal only)', () => {
+  for (const options of [{ armed: true }, { claims: false }]) {
+    const p = watchScreen(options);
+    back(p, 1);
+    expect(p.dispositions()).toBe(1);
+    expect(p.out.exits).toBe(0);
+  }
 });
 
 test.failing('the outcome of a later Right does not depend on the clock (a window Right that stepped with no key event, then a Right on the timeline)', () => {
   const run = (gap: number) => {
-    const p = watchPlayer();
-    p.fact(1, 'menu', 'began');
-    p.fact(1, 'menu', 'ended');
-    p.N();
+    const p = watchScreen({ armed: true });
+    back(p, 1);
     // A window Right on Close that moved focus: its facts, no key event.
-    p.fact(2, 'right', 'began', 'player-close');
-    p.fact(2, 'right', 'ended', 'player-close');
+    p.native.arrowBegan(2, 1);
+    p.native.arrowEnded(2, 1);
+    p.settle();
     p.grant();
     p.advance(gap);
     // The controls came back and a genuine Right on the timeline sends its key event.
@@ -33,108 +35,153 @@ test.failing('the outcome of a later Right does not depend on the clock (a windo
   expect(run(HOLD_MS - 1)).toEqual(run(HOLD_MS));
 });
 
-test.failing('an arrow recognizer reset (no press id) while Menu is down, then the Menu press cancelled: no Back', () => {
-  const p = watchPlayer();
-  p.fact(1, 'menu', 'began');
-  p.N();
-  p.fact(0, 'none', 'reset', 'none');
-  p.fact(1, 'menu', 'cancelled');
-  expect(p.dispositions()).toBe(0);
-});
-
-test.failing('a cancelled Menu press never acts, even when its removal comes after the cancel', () => {
-  const p = watchPlayer();
-  p.fact(1, 'menu', 'began');
-  p.fact(1, 'menu', 'cancelled');
-  p.N();
-  expect(p.dispositions()).toBe(0);
-});
-
-test.failing('four scoped presses whose removals never came do not swallow four later presses outside the scope', () => {
-  // An open menu takes every Back, so none exits.
-  const p = watchPlayer({ menuOpen: true });
-  for (let id = 1; id <= 4; id += 1) {
-    p.fact(id, 'menu', 'began');
-    p.fact(id, 'menu', 'ended');
-    p.advance(1000);
+test('a Menu press that is cancelled or interrupted never acts, owned or not, whatever else is lost', () => {
+  for (const options of [{ armed: true }, { claims: false }]) {
+    for (const end of ['cancelled', 'interrupted'] as const) {
+      const p = watchScreen(options);
+      p.native.menuBegan(1);
+      p.settle();
+      if (end === 'cancelled') p.native.menuCancelled(1); else p.native.menuInterrupted(1);
+      p.settle();
+      // A press not owned that Home interrupts still gives the screen's removal (today's path): it acts.
+      expect(p.dispositions()).toBe(end === 'interrupted' && 'claims' in options ? 1 : 0);
+    }
   }
+});
+
+test('four owned presses, then four presses not owned: eight Backs', () => {
+  // An open menu takes every Back, so none exits.
+  const p = watchScreen({ menuOpen: true, armed: true });
+  for (let k = 1; k <= 4; k += 1) { back(p, k); p.advance(1000); }
   expect(p.dispositions()).toBe(4);
-  for (let k = 0; k < 4; k += 1) { p.N(); p.advance(1000); }
+  // The player leaves (disarmed): the next presses are not owned and act by their removals.
+  p.leave();
+  p.settle();
+  for (let k = 5; k <= 8; k += 1) { back(p, k); p.advance(1000); }
   expect(p.dispositions()).toBe(8);
 });
 
-test.failing('two presses outside the scope 250 ms apart are two Backs', () => {
-  const p = watchPlayer();
-  p.N();
-  p.advance(250);
-  p.N();
-  expect(p.dispositions()).toBe(2);
-});
+for (const gap of [220, 250, 400, 550]) {
+  test(`two presses not owned ${gap} ms apart are two Backs`, () => {
+    const p = watchScreen({ menuOpen: true, claims: false });
+    back(p, 1);
+    p.advance(gap);
+    back(p, 2);
+    expect(p.dispositions()).toBe(2);
+  });
+}
 
 test.failing('a Right begun while Menu was down with no key event does not take the key event of a window Right on the same control', () => {
-  const p = watchPlayer();
-  p.fact(1, 'menu', 'began');
-  p.fact(2, 'right', 'began', 'player-close');
-  p.fact(2, 'right', 'ended', 'player-close');
-  p.fact(1, 'menu', 'ended');
-  p.N();
-  p.fact(3, 'right', 'began', 'player-close');
+  const p = watchScreen({ armed: true });
+  p.native.menuBegan(1);
+  p.native.arrowBegan(2, 1);
+  p.native.arrowEnded(2, 1);
+  p.native.menuEnded(1);
+  p.settle();
+  p.native.arrowBegan(3, 1);
+  p.deliverAll();
   p.key('right', 'player-close');
-  p.fact(3, 'right', 'ended', 'player-close');
+  p.native.arrowEnded(3, 1);
+  p.settle();
   p.grant();
   // The window press steps once and its key event goes nowhere else.
   expect(p.out.seeks).toEqual([1]);
   expect(p.out.navigation).toEqual([]);
 });
 
-for (const gap of [220, 400, 550]) {
-  test.failing(`two presses outside the scope ${gap} ms apart are two Backs`, () => {
-    const p = watchPlayer({ menuOpen: true });
-    p.N();
-    p.advance(gap);
-    p.N();
+test('an owned press, an owned press cancelled, then a press not owned: two Backs, in any delivery order', () => {
+  for (const removalFirst of [false, true]) {
+    const p = watchScreen({ menuOpen: true, armed: true });
+    back(p, 1);
+    p.native.menuBegan(2);
+    // The player leaves while press 2 is down; press 3 begins after the disarm and is not owned.
+    p.leave();
+    p.native.call();
+    p.native.menuCancelled(2);
+    // With the player gone the screen is on the base path, where a press this soon after a handled one is
+    // that press (the time rule): press 3 comes a second later.
+    p.advance(1000);
+    p.native.menuBegan(3);
+    p.native.menuEnded(3);
+    if (removalFirst) { p.removal(); p.settle(); } else p.settle();
     expect(p.dispositions()).toBe(2);
-  });
-}
-
-test('a removal claims the oldest scoped press without one: B1 E1 B2 N1 C2, then a removal outside the scope acts', () => {
-  // Oldest first: N1 is press 1's; press 2 is cancelled and its record goes; the next removal acts.
-  // Newest first would give N1 to press 2, leave press 1 claimable, and swallow the next removal.
-  const p = watchPlayer({ menuOpen: true });
-  p.fact(1, 'menu', 'began');
-  p.fact(1, 'menu', 'ended');
-  p.fact(2, 'menu', 'began');
-  p.N();
-  p.fact(2, 'menu', 'cancelled');
-  expect(p.dispositions()).toBe(1);
-  p.advance(1000);
-  p.N();
-  expect(p.dispositions()).toBe(2);
+  }
 });
 
 test.failing('a key event released by the bound before its facts arrive is not also a step (fact and key channels 1.6 s apart)', () => {
-  const p = watchPlayer();
-  p.fact(1, 'menu', 'began');
-  p.fact(1, 'menu', 'ended');
-  p.N();
+  const p = watchScreen({ armed: true });
+  back(p, 1);
   p.key('right', 'player-close');
   p.advance(HOLD_MS + 100);
-  p.fact(2, 'right', 'began', 'player-close');
-  p.fact(2, 'right', 'ended', 'player-close');
+  p.native.arrowBegan(2, 1);
+  p.native.arrowEnded(2, 1);
+  p.settle();
   p.grant();
   expect(p.out.seeks.length + p.out.navigation.length).toBe(1);
 });
 
 test.failing('a window press whose key event comes 1.6 s late is not routed as a second press', () => {
-  const p = watchPlayer();
-  p.fact(1, 'menu', 'began');
-  p.fact(1, 'menu', 'ended');
-  p.N();
-  p.fact(2, 'right', 'began', 'player-close');
-  p.fact(2, 'right', 'ended', 'player-close');
+  const p = watchScreen({ armed: true });
+  back(p, 1);
+  p.native.arrowBegan(2, 1);
+  p.native.arrowEnded(2, 1);
+  p.settle();
   p.grant();
   p.advance(HOLD_MS + 100);
   p.key('right', 'player-close');
   expect(p.out.seeks).toEqual([1]);
   expect(p.out.navigation).toEqual([]);
+});
+
+// The claim's own races (plan checks): the disarm crossing a fact, the stream's listener, a replacement.
+test('a fact sent before the disarm still acts: the listener stays until the disarm is answered', () => {
+  const p = watchScreen({ armed: true });
+  p.native.menuBegan(1);
+  p.native.menuEnded(1);
+  // The player leaves before the fact arrives; native runs the disarm after it sent the fact.
+  p.leave();
+  p.native.call();
+  p.deliverAll();
+  expect(p.dispositions()).toBe(1);
+  expect(p.native.pendingRemovals()).toBe(0);
+});
+
+test('a press owned before the disarm that ends after it gets the removal instead, once', () => {
+  const p = watchScreen({ menuOpen: true, armed: true });
+  p.native.menuBegan(1);
+  p.leave();
+  p.native.call();
+  p.native.menuEnded(1);
+  expect(p.native.pendingRemovals()).toBe(1);
+  p.settle();
+  expect(p.dispositions()).toBe(1);
+});
+
+test('a replacement player never takes the facts of the generation before it', () => {
+  const p = watchScreen({ menuOpen: true, armed: true });
+  p.native.menuBegan(1);
+  p.leave();
+  p.rearm();
+  p.native.call();
+  p.native.call();
+  p.native.menuEnded(1);
+  p.settle();
+  // Press 1 belonged to the first generation, disarmed before it ended: its removal acts, once.
+  expect(p.dispositions()).toBe(1);
+  back(p, 2);
+  expect(p.dispositions()).toBe(2);
+  expect(p.native.presses().map(m => m.owned)).toEqual([true, true]);
+});
+
+test('an owned press ending after its screen went is dropped, never sent to the page beneath', () => {
+  const p = watchScreen({ armed: true, menuOpen: false });
+  back(p, 1);
+  p.native.menuBegan(2);
+  p.native.menuBegan(3);
+  p.native.menuEnded(2);
+  p.settle();
+  expect(p.out.exits).toBe(1);
+  // The route is gone (exit), so the screen is no longer there: press 3 gets no removal.
+  p.native.menuEnded(3);
+  expect(p.native.pendingRemovals()).toBe(0);
 });

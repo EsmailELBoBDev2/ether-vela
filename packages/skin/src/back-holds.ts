@@ -5,23 +5,17 @@
 // The scoped path (Apple TV watch playback). A screen that can close itself (the watch route, pushed over
 // another page) opens a host while it can; the player it hosts registers with that host (an explicit
 // association, never the newest of two separate lists) while it is in front on a host that reports its
-// presses. While an open host has such a player, that player's completed Menu presses (its press scope's
-// facts, told by scope and press id) are Back's authority: each is offered once to the open controls
-// (`held`), and when none takes it the screen exits, once. A cancelled press does nothing. The screen
-// prevents its removal throughout, and tvOS's menu key stays disabled, so React Native's Menu recognizer is
-// off the view and a Menu press that ends during playback produces no hardware event.
+// presses. The screen prevents its removal throughout, and tvOS's menu key stays disabled.
 //
-// It fails open. The native stack's removal (and a hardware Back) is consumed only for a Menu press the
-// scope saw begin, once each, the oldest first: the scope hears a Menu press begin before the stack's
-// removal of it reaches JavaScript (in every simulator capture), so a removal with no unclaimed scoped
-// press is a press outside the scope
-// (focus elsewhere, the scope gone, or forgotten when the app left the foreground) and acts at once: the
-// open controls first, and the screen exits when none takes it. A second delivery of that same press (its
-// hardware event and its removal, while the menu key goes off) within SAME_PRESS_MS acts once. A press the
-// scope lost (a `reset` of it, or of its recognizer) acts at once, and its removal is consumed; a cancelled
-// one does nothing, and a removal after it acts as a press of its own. One gap is left: a scoped press whose
-// removal never comes stays claimable, so the next press outside the scope is consumed once (a time limit
-// on the claim would turn a slow removal into a second Back instead).
+// Which channel a Menu press takes is decided natively when it begins (the claim, tv-focus.ts
+// PlayerPressClaims), never here. A press the player's armed generation owns reaches JavaScript only as
+// that generation's claim facts: its `ended` acts once (offered to the open controls, `held`, and the screen
+// exits, once, when none takes it); `cancelled` and `interrupted` never act. Those facts are taken by their
+// generation whatever the host's state now, since native sent no removal for that press. Any other press
+// reaches the scoped path as the screen's removal or a hardware Back, and acts at once the same way. The
+// one case left to time: a press that is not owned can reach JavaScript both ways (its removal and its
+// hardware event, either order), so a removal and a hardware Back within SAME_PRESS_MS of each other act
+// once. Two removals, or two hardware events, are two presses.
 //
 // Everywhere else (hosts without press facts, a player not in front, a watch route at the root of its stack)
 // Back keeps the time rule below: a removal or hardware event this soon after a handled press is that press.
@@ -66,24 +60,18 @@ type Handler = (delivery: BackDelivery) => boolean;
 const IDENTIFIED: BackDelivery = { identified: true };
 const UNIDENTIFIED: BackDelivery = { identified: false };
 
-/** A Menu press the scope saw begin, and what has been heard of it. */
-interface MenuPress { id: number; removal: boolean; hardware: boolean; acted: boolean }
-/** `presses`: the latest Menu presses the scope saw begin, oldest first (a few). */
-interface Player { scope: string; presses: MenuPress[] }
+interface Player { scope: string }
 interface Host { exit: () => void; open: boolean; exiting: boolean; players: Player[] }
+
+/** A claim fact of the player's own armed generation (type `claim`, tv-focus.ts PlayerPressClaims). */
+export interface OwnedFact { id: number; phase: string; claim?: number }
 
 /** A player's part in the scoped path, from its host (back-holds.ts header). */
 export interface ScopedPlayer {
-  /** Its Menu press `id` began. */
-  began(id: number): void;
-  /** Its Menu press `id` completed: offered once to the open controls; the screen exits when none takes it.
-   * Only a press whose begin it heard as the owner. */
-  completed(id: number): MenuOutcome;
-  /** Its Menu press `id` (0: whichever is down) was cancelled (nothing acts), or reset (lost by the scope:
-   * it acts now, once, as a completed press would). */
-  lost(id: number, phase: 'cancelled' | 'reset'): MenuOutcome;
-  /** The scope forgot its presses (the app left the foreground). */
-  forget(): void;
+  /** A fact of a Menu press its armed generation owns: `ended` acts once (the open controls first, the
+   * screen exits when none takes it); `began`, `cancelled` and `interrupted` never act. Taken whatever the
+   * host's state now, and after `release` too, until the generation's `disarmed` answer. */
+  owned(fact: OwnedFact): MenuOutcome;
   release(): void;
 }
 
@@ -107,7 +95,7 @@ export function backHolds(platform: BackPlatform) {
   let releaseTimer: unknown;
   /** Open hosts, in the order they opened; the newest with a player is the scoped owner, with its newest player. */
   const hosts: Host[] = [];
-  /** Completed scoped presses already acted on (scope and id), the latest few: a fact heard twice acts once. */
+  /** Owned presses already acted on (generation and id), the latest few: a fact heard twice acts once. */
   let completed: string[] = [];
   let keyOn = false;
   const owner = () => {
@@ -149,16 +137,12 @@ export function backHolds(platform: BackPlatform) {
     scoped.host.exit();
     return 'exit';
   };
-  /** A removal or hardware Back on the scoped path: the scope's last Menu press if it has not had one yet
-   * (consumed: its fact acts), otherwise a press outside the scope, which acts now (fail open). */
-  let unscopedAt = -Infinity;
-  const delivered = (scoped: { host: Host; player: Player }, kind: 'removal' | 'hardware') => {
-    // The oldest press without one: a removal may reach JavaScript after the next press began.
-    const press = scoped.player.presses.find(p => !p[kind]);
-    if (press) { press[kind] = true; return; }
-    // The same press outside the scope, delivered twice (hardware and removal): once.
-    if (platform.now() - unscopedAt < SAME_PRESS_MS) return;
-    unscopedAt = platform.now();
+  /** A removal or hardware Back on the scoped path: a press the claim did not own, which acts now, except
+   * the other delivery of the same press (a removal and a hardware Back within SAME_PRESS_MS). */
+  let unowned: { kind: 'removal' | 'hardware'; at: number } | null = null;
+  const delivered = (scoped: { host: Host }, kind: 'removal' | 'hardware') => {
+    if (unowned && unowned.kind !== kind && platform.now() - unowned.at < SAME_PRESS_MS) { unowned = null; return; }
+    unowned = { kind, at: platform.now() };
     act(scoped, UNIDENTIFIED);
   };
   const onHardwareBack = () => {
@@ -222,48 +206,26 @@ export function backHolds(platform: BackPlatform) {
           return () => { state.open = false; release(); };
         },
         player(scope: string): ScopedPlayer {
-          const player: Player = { scope, presses: [] };
+          const player: Player = { scope };
           const release = enlist(state.players, player);
-          const mine = () => { const scoped = owner(); return scoped && scoped.player === player ? scoped : null; };
           return {
-            began(id) {
-              if (!mine()) return;
-              unscopedAt = -Infinity;
-              player.presses = [...player.presses.slice(-3), { id, removal: false, hardware: false, acted: false }];
-            },
-            completed(id) {
-              const scoped = mine();
-              if (!scoped) return 'none';
-              const key = `${scope}:${id}`;
+            owned(fact) {
+              if (fact.phase !== 'ended') return 'none';
+              const key = `${fact.claim ?? 0}:${fact.id}`;
               if (completed.includes(key)) return 'none';
               completed = [...completed.slice(-31), key];
-              // Only a press whose begin this player heard as the owner: one it did not hear had its removal
-              // act already, as a press outside the scope.
-              const press = player.presses.find(p => p.id === id);
-              if (!press || press.acted) return 'none';
-              press.acted = true;
-              return act(scoped, IDENTIFIED);
+              return act({ host: state }, IDENTIFIED);
             },
-            lost(id, phase) {
-              const scoped = mine();
-              // A recognizer reset (id 0) counts for the newest press, which may still be down.
-              const press = id === 0 ? player.presses[player.presses.length - 1] : player.presses.find(p => p.id === id);
-              if (!scoped || !press || press.acted) return 'none';
-              if (phase === 'cancelled') { player.presses = player.presses.filter(p => p !== press); return 'none'; }
-              press.acted = true;
-              return act(scoped, IDENTIFIED);
-            },
-            forget() { player.presses = []; },
             release,
           };
         },
       };
     },
     /** A pushed screen's removal, prevented while Back was held or while a scoped player owns Back. `pop`: the
-     * native stack's removal (Menu's). On the scoped path a pop is the scope's last Menu press if it has not
-     * had one (consumed), otherwise a press outside the scope, acted on now; any other removal goes to the
-     * open controls, or passes when none holds Back. Otherwise: right after a handled press it is that press
-     * (`taken`); else the innermost open control may take it, and `dropped` when none does. */
+     * native stack's removal (Menu's). On the scoped path a pop is a press the claim did not own, acted on
+     * now (header); any other removal goes to the open controls, or passes when none holds Back. Otherwise:
+     * right after a handled press it is that press (`taken`); else the innermost open control may take it,
+     * and `dropped` when none does. */
     fromNavigation(pop = true): NavigationOutcome {
       const scoped = owner();
       if (scoped) {

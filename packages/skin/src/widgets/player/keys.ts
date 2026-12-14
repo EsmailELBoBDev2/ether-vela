@@ -8,8 +8,7 @@ import { Platform } from 'react-native';
 import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
 import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
 import type { PlayerRemote } from './player-focus';
-import { holdBack, scopedMenuFact, useScopedBackParent } from '../../menu-key';
-import type { ScopedPlayer } from '../../back-holds';
+import { holdBack, scopedOwnedFact, useScopedBackParent } from '../../menu-key';
 import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
 import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
@@ -256,18 +255,27 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back-step', direction, owner: result.owner ?? null });
     }
   };
+  // The claim's listener outlives the render that armed it (below).
+  const takeBackStepsRef = useRef(takeBackSteps);
+  takeBackStepsRef.current = takeBackSteps;
   const { remote } = shortcuts;
   // In front on a host that reports its presses, this player registers with the scoped-Back host of the
-  // screen it is in (menu-key.ts, back-holds.ts), by its own scope: its Menu facts then decide Back there,
-  // and another player's mounting, blur or teardown leaves them alone.
+  // screen it is in (menu-key.ts, back-holds.ts), by its own scope, and arms the Menu claim for that scope:
+  // the presses the claim owns act from their facts (by generation, whatever this player's state by then),
+  // and another player's mounting, blur or teardown leaves them alone. The facts keep coming after this
+  // effect ends, until the disarm is answered.
   const scopedHost = useScopedBackParent();
-  const scoped = useRef<ScopedPlayer | null>(null);
   useEffect(() => {
     if (!scopedHost || !remote?.waits || active === false) return;
     const player = scopedHost.player(remote.scope);
-    scoped.current = player;
+    const { steps } = remote;
+    const disarm = remote.claims?.arm(fact => {
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-claim', id: fact.id, phase: fact.phase, claim: fact.claim ?? 0 });
+      if (scopedOwnedFact(player, fact) !== 'none') steps.menuActed();
+      takeBackStepsRef.current();
+    });
     return () => {
-      if (scoped.current === player) scoped.current = null;
+      disarm?.();
       player.release();
     };
   }, [active, remote, scopedHost]);
@@ -279,15 +287,13 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const facts = remote.onPressFact(fact => {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-fact', id: fact.id, type: fact.type, phase: fact.phase, origin: fact.origin, pressAt: fact.at, owner: owns() });
       if (!owns()) return;
-      // One reducer per player, in fact order: the window opens at a Menu end first, then the scoped Back
-      // acts on that same Menu end (back-holds.ts), so a hand-off it starts is the window's at once.
+      // The window opens at the scope's Menu end; the claim's fact for that press may come before or after
+      // it (back-steps.ts takes a hand-off begun first as early).
       steps.fact(fact, latest.current.backAction === 'controls');
-      const player = scoped.current;
-      if (player && scopedMenuFact(player, fact) !== 'none') steps.menuActed();
       takeBackSteps();
     });
-    // The scope forgets its presses when the app leaves the foreground; so does the scoped Back.
-    const background = remote.onBackground(() => { steps.reset(); scoped.current?.forget(); });
+    // The scope forgets its presses when the app leaves the foreground.
+    const background = remote.onBackground(() => { steps.reset(); });
     return () => { facts(); background(); steps.reset(); };
   }, [remote]);
   useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);

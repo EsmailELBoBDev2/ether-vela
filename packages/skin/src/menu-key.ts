@@ -7,16 +7,16 @@
 // A pushed screen (the watch route) is also popped by the native stack on tvOS's Menu, whatever
 // JavaScript does with the press. Such a screen asks `useBackHeld()` and prevents its removal
 // while Back is held, handing the removal to `backFromNavigation()`. While it hosts a player that
-// reports its presses (Apple TV), it prevents its removal throughout playback instead, and the
-// player's completed Menu presses act (`useScopedBackHost`, back-holds.ts); a removal no press of
-// the player's accounts for acts as a Back of its own.
+// reports its presses (Apple TV), it prevents its removal throughout playback instead: the Menu
+// presses its player owns act from their claim facts, and any other removal acts as a Back of its own
+// (`useScopedBackHost`, back-holds.ts).
 //
 // A fallback hold (a section's root on tvOS, which goes to Vela's Home as guided TV Back does)
 // takes the press only when nothing else open holds it, whatever order the holds were made in, and
 // is not "held" for the pushed screens above it.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, TVEventControl } from 'react-native';
-import { backHolds, type BackDelivery, type BackHoldOptions, type MenuOutcome, type NavigationOutcome, type ScopedHost, type ScopedPlayer } from './back-holds';
+import { backHolds, type BackDelivery, type BackHoldOptions, type MenuOutcome, type NavigationOutcome, type OwnedFact, type ScopedHost, type ScopedPlayer } from './back-holds';
 import { systemTvFocus } from './tv-focus';
 import { REMOTE_TRACE, traceRemoteEntry } from './widgets/player/remote-trace';
 
@@ -91,13 +91,9 @@ export function useScopedBackParent(): ScopedHost | null {
   return useContext(ScopedBackContext);
 }
 
-/** A Menu fact of a player registered with its screen's host (back-holds.ts): a began is noted, a completed
- * or lost press may act, a cancelled one does nothing. */
-export function scopedMenuFact(player: ScopedPlayer, fact: { id: number; type: string; phase: string }): MenuOutcome {
-  let outcome: MenuOutcome = 'none';
-  if (fact.type === 'menu' && fact.phase === 'began') player.began(fact.id);
-  else if (fact.type === 'menu' && fact.phase === 'ended') outcome = player.completed(fact.id);
-  else if ((fact.type === 'menu' || fact.id === 0) && (fact.phase === 'cancelled' || fact.phase === 'reset')) outcome = player.lost(fact.id, fact.phase);
-  if (REMOTE_TRACE && outcome !== 'none') traceRemoteEntry({ src: 'js-menu', id: fact.id, phase: fact.phase, outcome });
+/** A claim fact of a Menu press the player's generation owns (back-holds.ts): an ended one acts once. */
+export function scopedOwnedFact(player: ScopedPlayer, fact: OwnedFact): MenuOutcome {
+  const outcome = player.owned(fact);
+  if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-menu', id: fact.id, claim: fact.claim ?? 0, phase: fact.phase, outcome });
   return outcome;
 }

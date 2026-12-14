@@ -4,16 +4,15 @@ import { handOff } from '../src/widgets/player/hand-off';
 
 /**
  * Apple TV, the watch route pushed over a page, hosting its player's scoped Back (back-holds.ts). A Menu
- * press that begins in the player's scope reaches JavaScript as its facts (B began, E ended, C cancelled, R
- * reset), which keys.ts hands to the player's ScopedPlayer, and may also reach it as:
+ * press the native claim owns reaches JavaScript only as its claim facts (B began, E ended, C cancelled, I
+ * interrupted), of the player's armed generation, which keys.ts hands to the player's ScopedPlayer. Any other
+ * Menu press reaches it as:
  * - the native stack's removal of the route (N, a POP), prevented while the route prevents removal and
  *   handed to fromNavigation; once the route is gone, a late removal names a route that is no longer in the
  *   stack and the router ignores it;
  * - the hardware Back event (H), which exists only for a press that ended while the menu key was enabled,
  *   and reaches the Back listeners; one no listener takes falls through to the router's goBack: a removal
  *   of the route while it is there, otherwise a pop of the page under it.
- * The scope hears a press begin before its removal reaches JavaScript (measured), so B comes before N. A
- * press outside the scope (focus elsewhere, the scope gone) has no facts at all.
  * The route closes itself through the host's `exit` (one pop, its player torn down now or on `teardown()`).
  * The player's controls hold Back while they are up (unless `hold: false`, as on a failure screen); Back
  * starts the hand-off to the picture, which hides them on the grant. The page under the route registers its
@@ -98,15 +97,18 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
     if (routeThere) N(); else popsUnder += 1;
   };
   let id = 0;
-  const B = () => { id += 1; player?.began(id); return id; };
-  const E = (pressId = id) => player?.completed(pressId) ?? 'none';
-  /** A whole Menu press in the scope, the menu key off: began, ended, its removal. */
-  const press = () => { const pressId = B(); E(pressId); N(); return pressId; };
+  const generation = 1;
+  // The facts keep reaching the player after its release, until its disarm is answered (keys.ts).
+  const owned = facts ? player : null;
+  const fact = (pressId: number, phase: string) => owned?.owned({ id: pressId, phase, claim: generation }) ?? 'none';
+  const B = () => { id += 1; fact(id, 'began'); return id; };
+  const E = (pressId = id) => fact(pressId, 'ended');
+  /** A whole owned Menu press: began, ended (no removal and no hardware event exist for it). */
+  const press = () => { const pressId = B(); E(pressId); return pressId; };
   return {
     holds, host, N, H, B, E, press, granted, wait, teardown, pageUnder,
-    C: (pressId = id) => player?.lost(pressId, 'cancelled'),
-    R: (pressId = id) => player?.lost(pressId, 'reset'),
-    forget: () => player?.forget(),
+    C: (pressId = id) => fact(pressId, 'cancelled'),
+    I: (pressId = id) => fact(pressId, 'interrupted'),
     player: () => player,
     closeHost: () => closeHost(),
     pops: () => pops, popsUnder: () => popsUnder, closes: () => closes, passes: () => passes,
@@ -115,7 +117,7 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
   };
 }
 
-test('the scoped path keeps the menu key off, and one press hands off once', () => {
+test('the scoped path keeps the menu key off, and one owned press hands off once', () => {
   const r = watchRoute();
   expect(r.host.owns()).toBe(true);
   expect(r.menuKey()).toBe(false);
@@ -124,36 +126,24 @@ test('the scoped path keeps the menu key off, and one press hands off once', () 
   expect(r.pops()).toBe(0);
 });
 
-test('missing removal: Menu 1 with no removal, Menu 2 at +250 ms with its removal, exits once', () => {
+// Two owned presses at any spacing, before or after the grant: one hand-off, one exit, one pop.
+for (const gap of [10, 200, 300, 400, 2000]) {
   for (const grant of [false, true]) {
-    const r = watchRoute();
-    r.B(); r.E();
-    if (grant) r.granted();
-    r.wait(250);
-    r.press();
-    expect(r.actions).toEqual(['hand-off', ...(grant ? [] : ['exit'])]);
-    expect(r.closes()).toBe(1);
-    expect(r.pops()).toBe(1);
-    expect(r.popsUnder()).toBe(0);
+    test(`Back, Back ${gap} ms apart, ${grant ? 'after' : 'before'} the grant: one exit, one pop`, () => {
+      const r = watchRoute({ teardown: 'later' });
+      r.press();
+      if (grant) r.granted();
+      r.wait(gap);
+      r.press();
+      expect(r.actions).toEqual(grant ? ['hand-off'] : ['hand-off', 'exit']);
+      expect(r.closes()).toBe(1);
+      expect(r.pops()).toBe(1);
+      expect(r.popsUnder()).toBe(0);
+    });
   }
-});
+}
 
-test('the review probe: Menu 1 delivered by a hardware event, no removal, then Menu 2 at +250 ms with its removal: closes once', () => {
-  // A hardware event already on its way when the key went off counts for the press it came with.
-  const r = watchRoute();
-  r.B(); r.E(); r.H();
-  expect(r.actions).toEqual(['hand-off']);
-  r.wait(250);
-  r.press();
-  expect(r.actions).toEqual(['hand-off', 'exit']);
-  expect(r.closes()).toBe(1);
-  expect(r.pops()).toBe(1);
-  expect(r.popsUnder()).toBe(0);
-});
-
-test('the exiting press ends with the menu key off, so it has no hardware event; its late removal is ignored', () => {
-  // What this shows is narrow: with the key off when the press ended, React Native's Menu recognizer was off
-  // the view, so no hardware event of that press exists. A next press on the page is its own.
+test('after the exit, a press on the page under the route is the page\'s own', () => {
   for (const teardown of ['now', 'later'] as const) {
     const r = watchRoute({ teardown });
     r.press();
@@ -163,43 +153,13 @@ test('the exiting press ends with the menu key off, so it has no hardware event;
     if (teardown === 'later') r.teardown();
     r.pageUnder();
     expect(r.menuKey()).toBe(true);
-    r.N();
-    expect(r.pops()).toBe(1);
-    expect(r.popsUnder()).toBe(0);
     r.H();
+    expect(r.pops()).toBe(1);
     expect(r.popsUnder()).toBe(1);
   }
 });
 
-// Both arrival orders of each press's end and removal, with duplicates, across a second press, before or
-// after the grant: one hand-off, one exit, one pop.
-for (const gap of [200, 300, 400]) {
-  for (const first of ['EN', 'NE'] as const) {
-    for (const second of ['EN', 'NE', 'NEN', 'ENE'] as const) {
-      for (const grant of [false, true]) {
-        test(`Back, Back ${gap} ms apart, first B${first}, second B${second}, ${grant ? 'after' : 'before'} the grant: one exit, one pop`, () => {
-          const r = watchRoute({ teardown: 'later' });
-          const deliver = (order: string) => {
-            const pressId = r.B();
-            for (const c of order) {
-              if (c === 'N') r.N(); else r.E(pressId);
-            }
-          };
-          deliver(first);
-          if (grant) r.granted();
-          r.wait(gap);
-          deliver(second);
-          expect(r.actions).toEqual(grant ? ['hand-off'] : ['hand-off', 'exit']);
-          expect(r.closes()).toBe(1);
-          expect(r.pops()).toBe(1);
-          expect(r.popsUnder()).toBe(0);
-        });
-      }
-    }
-  }
-}
-
-test('a completed press heard twice acts once, and a press after the exit does nothing', () => {
+test('an owned press heard twice acts once, and a press after the exit does nothing', () => {
   const r = watchRoute({ teardown: 'later' });
   const one = r.B();
   expect(r.E(one)).toBe('taken');
@@ -212,27 +172,23 @@ test('a completed press heard twice acts once, and a press after the exit does n
   expect(r.closes()).toBe(1);
 });
 
-test('a cancelled Menu whose removal came first does nothing; the next press is the first Back', () => {
-  const r = watchRoute();
-  r.B(); r.N(); r.C();
-  expect(r.actions).toEqual([]);
-  expect(r.pops()).toBe(0);
-  r.press();
-  expect(r.actions).toEqual(['hand-off']);
+test('a cancelled or interrupted owned press does nothing; the next press is the first Back', () => {
+  for (const end of ['C', 'I'] as const) {
+    const r = watchRoute();
+    r.B();
+    expect(r[end]()).toBe('none');
+    expect(r.actions).toEqual([]);
+    r.press();
+    expect(r.actions).toEqual(['hand-off']);
+  }
 });
 
-test('a removal after a cancelled Menu acts as a Back of its own (fails open)', () => {
+test('a single held Back is one hide, however long it is held', () => {
   const r = watchRoute();
-  r.B(); r.C(); r.N();
-  expect(r.actions).toEqual(['hand-off']);
-});
-
-test('a single held Back far from any other is one hide, however late its removal comes', () => {
-  const r = watchRoute();
-  r.B(); r.E();
-  r.granted();
+  r.B();
   r.wait(SAME_PRESS_MS * 3);
-  r.N();
+  r.E();
+  r.granted();
   expect(r.actions).toEqual(['hand-off']);
   expect(r.pops()).toBe(0);
 });
@@ -247,22 +203,24 @@ test('a removal that is no Back passes on the scoped path when nothing holds Bac
   expect(r.pops()).toBe(1);
 });
 
-// Back always does something: a press the scope did not see is acted on once by its removal.
-test('focus outside the scope (no facts): each removal acts, and the screen exits when nothing holds Back', () => {
-  const r = watchRoute();
-  r.N();
-  expect(r.actions).toEqual(['hand-off']);
-  r.wait(SAME_PRESS_MS + 10);
-  r.N();
-  // The second unidentified press during the hand-off hides the old way.
-  expect(r.actions).toEqual(['hand-off', 'hide']);
-  r.wait(SAME_PRESS_MS + 10);
-  r.N();
-  expect(r.closes()).toBe(1);
-  expect(r.pops()).toBe(1);
+// Back always does something: a press the claim did not own is acted on by its removal, at once.
+test('presses the claim did not own: each removal acts, however close together', () => {
+  for (const gap of [10, 250, SAME_PRESS_MS + 10]) {
+    const r = watchRoute();
+    r.N();
+    expect(r.actions).toEqual(['hand-off']);
+    r.wait(gap);
+    r.N();
+    // The second unidentified press during the hand-off hides the old way.
+    expect(r.actions).toEqual(['hand-off', 'hide']);
+    r.wait(gap);
+    r.N();
+    expect(r.closes()).toBe(1);
+    expect(r.pops()).toBe(1);
+  }
 });
 
-test('a failure or loading screen (nothing holds Back, focus outside the scope): one removal exits', () => {
+test('a failure or loading screen (nothing holds Back), a press not owned: one removal exits', () => {
   const r = watchRoute({ hold: false });
   r.N();
   expect(r.closes()).toBe(1);
@@ -270,56 +228,44 @@ test('a failure or loading screen (nothing holds Back, focus outside the scope):
   expect(r.popsUnder()).toBe(0);
 });
 
-test('a press outside the scope delivered twice (its removal and its hardware event) acts once', () => {
+test('a press not owned delivered twice (its removal and its hardware event, either order) acts once', () => {
   const r = watchRoute();
   r.N(); r.H();
   expect(r.actions).toEqual(['hand-off']);
   const r2 = watchRoute();
   r2.H(); r2.N();
   expect(r2.actions).toEqual(['hand-off']);
+  // A third delivery is a press of its own.
+  const r3 = watchRoute({ hold: false });
+  let taken = 0;
+  const release = r3.holds.hold(() => { taken += 1; return true; });
+  r3.N(); r3.H(); r3.N();
+  expect(taken).toBe(2);
+  release();
 });
 
-test('a scoped press, then a press outside the scope: the second acts by its removal', () => {
-  const r = watchRoute({ hold: false });
-  // The first one's removal is its own; the second has no began, so its removal is a press of its own.
-  r.B(); r.N();
-  expect(r.closes()).toBe(0);
-  r.wait(SAME_PRESS_MS + 10);
-  r.N();
-  expect(r.closes()).toBe(1);
-});
-
-test('the scope loses a Menu press that is down (a reset): it acts at once, and its end or removal not again', () => {
-  for (const order of ['BNR', 'BRN', 'BNRE'] as const) {
+test('an owned press and a press not owned are two Backs, in either order', () => {
+  for (const order of ['owned first', 'removal first'] as const) {
     const r = watchRoute({ hold: false });
-    for (const c of order) {
-      if (c === 'B') r.B(); else if (c === 'N') r.N(); else if (c === 'R') r.R(); else r.E();
-    }
-    expect(r.closes()).toBe(1);
+    let taken = 0;
+    const release = r.holds.hold(() => { taken += 1; return true; });
+    if (order === 'owned first') { r.press(); r.N(); } else { r.N(); r.press(); }
+    expect(taken).toBe(2);
+    release();
   }
-  // A reset of the whole recognizer (no press id) counts for the Menu press down.
-  const r = watchRoute();
-  r.B(); r.N(); r.R(0);
-  expect(r.actions).toEqual(['hand-off']);
 });
 
-test('backgrounding forgets the press down: after returning, a removal acts', () => {
-  const r = watchRoute();
-  r.B();
-  r.forget();
-  r.N();
-  expect(r.actions).toEqual(['hand-off']);
-});
-
-test('a press whose begin the player did not hear as the owner acts by its removal, and its end not again', () => {
+test('owned facts act by their generation after the player released and while another player is newest', () => {
   const r = watchRoute({ hold: false });
-  // Its began came before the player registered (a render's gap): no record, so the removal acts.
-  r.player()?.release();
   r.B();
-  const late = r.host.player('front');
-  r.N();
-  expect(r.closes()).toBe(1);
-  expect(late.completed(1)).toBe('none');
+  // The player stops being in front before its press ends: its fact still acts (native sent no removal).
+  r.teardown();
+  expect(r.E()).toBe('exit');
+  const r2 = watchRoute();
+  const second = r2.host.player('second');
+  r2.B();
+  expect(r2.E()).toBe('taken');
+  second.release();
 });
 
 test('a page pushed over the player (the route not focused): its host closes and Back is the page\'s again', () => {
@@ -330,23 +276,6 @@ test('a page pushed over the player (the route not focused): its host closes and
   expect(r.menuKey()).toBe(true);
   r.H();
   expect(r.actions).toEqual(['hand-off']);
-});
-
-test('the scoped path belongs to the newest player of the open host: a rear player\'s facts do nothing', () => {
-  const r = watchRoute();
-  const rear = r.host.player('rear');
-  rear.release();
-  const front = r.player();
-  // The rear player registered last but has gone; the front one's facts act.
-  r.B();
-  expect(r.E()).toBe('taken');
-  const second = r.host.player('second');
-  // Now the newest is `second`: the front player's facts do nothing.
-  second.began(9);
-  r.B();
-  expect(front?.completed(2)).toBe('none');
-  expect(second.completed(9)).toBe('exit');
-  second.release();
 });
 
 test('a player belongs to its own screen\'s host: another screen\'s open host does not take it', () => {
@@ -380,34 +309,4 @@ test('unscoped (a host without press facts): the removal goes to the holds by th
   r.N();
   expect(r.actions).toEqual(['hand-off', 'hide']);
   expect(r.closes()).toBe(0);
-});
-
-test('a removal that reaches JavaScript after the next press began is still its own press\'s: B1 E1 B2 N1 E2 N2', () => {
-  // Both presses taken by an open control (a menu that takes every Back): two takes, never a third.
-  const r = watchRoute({ hold: false });
-  let taken = 0;
-  const release = r.holds.hold(() => { taken += 1; return true; });
-  const one = r.B(); r.E(one);
-  const two = r.B();
-  r.N(); r.E(two); r.N();
-  expect(taken).toBe(2);
-  expect(r.closes()).toBe(0);
-  release();
-});
-
-test('the one gap left: a scoped press whose removal never came lets the next press outside the scope be consumed once', () => {
-  const r = watchRoute({ hold: false });
-  // Taken by nothing would exit, so give the press something to do: a hold that takes one Back.
-  let taken = 0;
-  const release = r.holds.hold(() => { taken += 1; return true; });
-  r.B(); r.E();
-  expect(taken).toBe(1);
-  // A press outside the scope: its removal claims the earlier press's place, and is consumed.
-  r.N();
-  expect(taken).toBe(1);
-  // The next one acts.
-  r.wait(SAME_PRESS_MS + 10);
-  r.N();
-  expect(taken).toBe(2);
-  release();
 });

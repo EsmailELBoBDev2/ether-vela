@@ -9,6 +9,7 @@
 // decides how the host focuses it and does it (focusWay). The widgets hold no host or way decision.
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { isTvFocus, playerFocusHost, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../../tv-focus';
+import { armClaims } from './claims';
 import { useFocusClaim } from '../common/focus-claim';
 import { timelineAskBy, timelineByRequest } from './hand-off';
 import { backSteps, type BackSteps } from './back-steps';
@@ -28,6 +29,11 @@ export interface PlayerRemote {
   onPressFact(listener: (fact: PlayerPressFact) => void): () => void;
   /** The app leaving the foreground (while attached), until the returned function is called. */
   onBackground(listener: () => void): () => void;
+  /** Apple TV: arms the Menu claim for this player's scope (tv-focus.ts PlayerPressClaims). The facts of the
+   * generation it is answered with go to `listener`, each terminal one acknowledged after it, until that
+   * generation's `disarmed` answer, which the returned function asks for: the listener stays until then, so
+   * a press owned before the disarm still acts. Hosts without claims have none. */
+  claims?: { arm(listener: (fact: PlayerPressFact) => void): () => void };
   /** Hears the host for this player until the returned function is called; again after that, as often as
    * the chrome's effect runs. Listeners above stay through it. */
   attach(): () => void;
@@ -56,6 +62,7 @@ export function playerRemote(scope: string, report: PlayerFocusReport, host: Pla
     steps: backSteps(),
     onPressFact,
     onBackground,
+    claims: host.claims && host.onPressFact ? { arm: listener => armClaims(scope, host, listener) } : undefined,
     attach() {
       const facts = host.onPressFact?.(fact => {
         // Only facts stamped with this player's token: an untagged fact (a scope whose token is not set yet)
@@ -124,3 +131,4 @@ export function useTimelineFocus(ref: RefObject<FocusTargetRef | null>, wanted: 
 export function picturePreferredFocus(wanted: boolean): boolean {
   return isTvFocus() && wanted;
 }
+

@@ -1,52 +1,73 @@
 import { expect, test } from 'bun:test';
-import { watchPlayer } from './back-harness';
+import { watchScreen } from './back-harness';
 
 /**
- * A generated sweep over the scoped Back and the step window (back-holds.ts, back-steps.ts, wired as in
- * back-harness.ts): every ordering of the events of one to three presses, each run at two clock spacings.
+ * A generated sweep over the scoped Back with the native claim (back-holds.ts, player-focus.ts, the model in
+ * back-harness.ts) and the step window (back-steps.ts): every ordering of the events of one to three Menu
+ * presses, each run at two clock spacings.
  *
- * Channels. The scope's facts reach JavaScript in native order on one channel; the native stack's removals
- * on another; React Native's key events and hardware Back on others; the picture's focus answer comes from
- * JavaScript's own request. Order is kept within a channel and free across channels, so every merge of the
- * channels is generated. Excluded as causally impossible:
- * - facts out of native order: a press's end before its began, or the presses' facts reordered (native
- *   order is the scope's recognizer order, delivered in order on one emitter);
- * - a removal for a press outside the scope together with facts for it (the scope saw no press);
- * - a grant while an arrow that began on a control is down (requestFocus declines while a scope press is
- *   down), and a grant before the first Menu end (the hand-off starts at the Back);
- * - a key event for a press on the picture missing (the picture always sends one); a key event before its
- *   own press's began fact is allowed (another channel), but not one before the grant for a press that began
- *   on the picture after it;
- * - a hardware Back after the grant: one exists only for a press that ended while the menu key was on, which
- *   is before the player took Back (in flight as it did), so it comes while the controls still hold Back.
+ * Channels. Native events happen in native order on one channel (press phases, and the calls JavaScript made
+ * as native runs them); the stream reaches JavaScript in order (`S`: everything sent so far arrives); the
+ * screen's removals reach it in order (`R`: the next one); hardware Back, key events, the picture's focus
+ * answer (`G`) and the player leaving (`L`) are JavaScript's. Order is kept within a channel and free across
+ * channels. Excluded as causally impossible:
+ * - native runs a disarm before JavaScript asked for it (`L`);
+ * - a grant before the first Menu end reached JavaScript (the hand-off starts at the Back);
+ * - for arrows, as before: a grant while an arrow that began on a control is down, a key event before the
+ *   grant for a press that began on the picture after it, and a picture press without its key event.
+ * The stream losing its listener is not swept: that happens only when JavaScript reloads, which ends this
+ * JavaScript too.
  *
  * Invariants (per ordering):
- * - menu: dispositions (controls take, route exit, route removed) equal the Menu presses that completed or
- *   reached JavaScript only as a removal, counted up to the one that closed the route; never more;
- * - cancelled: a cancelled press never acts (all presses cancelled: no disposition);
- * - trap: a press with no facts (outside the scope) always gets a disposition;
- * - arrow: each arrow is handled exactly once as what it was: a window step (began on a control after the
- *   Menu end, before the grant), navigation (began on a control while Menu was down, if it has a key
- *   event), or a seek from the picture;
- * - clock: the outcome is the same at both spacings.
+ * - menu: dispositions (controls take, route exit, route removed) equal the presses that act (an owned press
+ *   that ended; a press not owned that ended or was interrupted, since its removal comes), up to the one that
+ *   closed the route; never more;
+ * - cancelled: an owned press that was cancelled or interrupted, or a press not owned that was cancelled,
+ *   never acts;
+ * - arrow: each arrow is handled exactly once as what it was (as before);
+ * - clock: the outcome is the same at both spacings, except the family that pairs a press's removal with its
+ *   hardware event, which is decided by time by design (SAME_PRESS_MS).
  */
 
-type Ev = { ch: string; label: string; run: (p: ReturnType<typeof watchPlayer>, st: Map<string, string>) => void };
-interface Scenario { family: string; channels: Ev[][]; menus: { cancelled: boolean; scoped: boolean }[]; arrows: Arrow[]; constraint?: (order: Ev[]) => boolean }
-interface Arrow { label: string; dir: 1 | -1; key: boolean }
+type P = ReturnType<typeof watchScreen>;
+type Ev = { ch: string; label: string; run: (p: P, st: Map<string, string>) => void };
+type End = 'E' | 'C' | 'I';
+interface Scenario {
+  family: string;
+  channels: Ev[][];
+  /** Each Menu press: how it ends, and whether it acts when all is delivered. */
+  menus: { end: End; acts: boolean }[];
+  arrows: { label: string; dir: 1 | -1; key: boolean }[];
+  options?: Parameters<typeof watchScreen>[0];
+  constraint?: (order: Ev[]) => boolean;
+  /** Decided by time by design (excluded from the clock invariant), judged on the run where the two
+   * deliveries of one press come close together (`close`) or where distinct presses are far apart (`far`). */
+  timed?: 'close' | 'far';
+  /** Arrow families wait for the arrow part (their counts are pinned below). */
+  arrowsPending?: boolean;
+}
 
 function merges(channels: Ev[][]): Ev[][] {
   const out: Ev[][] = [];
+  const seen = new Set<string>();
   const walk = (idx: number[], acc: Ev[]) => {
     let done = true;
+    const tried = new Set<string>();
     for (let c = 0; c < channels.length; c += 1) {
       if (idx[c] >= channels[c].length) continue;
       done = false;
-      const next = idx.slice();
-      next[c] += 1;
-      walk(next, [...acc, channels[c][idx[c]]]);
+      const next = channels[c][idx[c]];
+      // Identical tokens on different channels give the same ordering: walk one of them.
+      if (tried.has(next.label)) continue;
+      tried.add(next.label);
+      const nextIdx = idx.slice();
+      nextIdx[c] += 1;
+      walk(nextIdx, [...acc, next]);
     }
-    if (done) out.push(acc);
+    if (done) {
+      const key = acc.map(e => e.label).join(' ');
+      if (!seen.has(key)) { seen.add(key); out.push(acc); }
+    }
   };
   walk(channels.map(() => 0), []);
   return out;
@@ -54,54 +75,94 @@ function merges(channels: Ev[][]): Ev[][] {
 
 const ev = (ch: string, label: string, run: Ev['run']): Ev => ({ ch, label, run });
 const pos = (order: Ev[], label: string) => order.findIndex(e => e.label === label);
+const S = (n: number) => Array.from({ length: n }, () => ev('stream', 'S', p => p.deliverAll()));
+const R = (n: number) => Array.from({ length: n }, () => ev('removals', 'R', p => p.removal()));
+const menuEv = (k: number, end: End) => [
+  ev('native', `B${k}`, p => p.native.menuBegan(k)),
+  end === 'E' ? ev('native', `E${k}`, p => p.native.menuEnded(k))
+  : end === 'C' ? ev('native', `C${k}`, p => p.native.menuCancelled(k))
+  : ev('native', `I${k}`, p => p.native.menuInterrupted(k)),
+];
+const combos = (n: number): End[][] => {
+  if (n === 1) return [['E'], ['C'], ['I']];
+  if (n === 2) return (['E', 'C', 'I'] as End[]).flatMap(a => (['E', 'C', 'I'] as End[]).map(b => [a, b]));
+  return [['E', 'E', 'E'], ['E', 'C', 'E'], ['E', 'I', 'E']];
+};
+/** The grant comes after the first Menu end reached JavaScript: after a delivery that follows it. */
+const grantAfterEnd = (o: Ev[]) => {
+  const g = pos(o, 'G');
+  if (g < 0) return true;
+  const end = o.findIndex(e => e.label === 'E1');
+  return end >= 0 && o.slice(end + 1, g).some(e => e.label === 'S');
+};
 
 function menuScenarios(): Scenario[] {
   const out: Scenario[] = [];
-  const ends = ['E', 'C', 'R', 'R0'] as const;
-  const endEv = (id: number, end: typeof ends[number]) =>
-    end === 'E' ? ev('facts', `E${id}`, p => p.fact(id, 'menu', 'ended'))
-    : end === 'C' ? ev('facts', `C${id}`, p => p.fact(id, 'menu', 'cancelled'))
-    : end === 'R' ? ev('facts', `R${id}`, p => p.fact(id, 'menu', 'reset'))
-    : ev('facts', `R0.${id}`, p => p.fact(0, 'none', 'reset', 'none'));
-  // One press: every end, with or without its removal, with or without a hardware event, with a grant.
-  for (const end of ends) for (const removal of [true, false]) for (const hw of [false, true]) {
-    const channels: Ev[][] = [[ev('facts', 'B1', p => p.fact(1, 'menu', 'began')), endEv(1, end)]];
-    if (removal) channels.push([ev('nav', 'N1', p => p.N())]);
-    if (hw) channels.push([ev('hw', 'H1', p => p.H())]);
-    channels.push([ev('focus', 'G', p => p.grant())]);
-    out.push({ family: `menu1 ${end}${removal ? '+N' : ''}${hw ? '+H' : ''}`, channels, menus: [{ cancelled: end === 'C', scoped: true }], arrows: [],
-      constraint: o => (pos(o, 'G') > pos(o, endEv(1, end).label) || end !== 'E') && (!hw || pos(o, 'H1') < pos(o, 'G')) });
+  // Owned presses (armed from the start): facts only.
+  for (const n of [1, 2, 3]) for (const ends of combos(n)) {
+    const native = ends.flatMap((end, i) => menuEv(i + 1, end));
+    const channels: Ev[][] = [native, S(native.length)];
+    if (n < 3 && ends[0] === 'E') channels.push([ev('focus', 'G', p => p.grant())]);
+    out.push({ family: `owned${n} ${ends.join('')}`, channels, menus: ends.map(end => ({ end, acts: end === 'E' })), arrows: [],
+      options: { armed: true }, constraint: grantAfterEnd });
   }
-  // Two and three completed or cancelled presses, each with its removal, and the grant.
-  for (const count of [2, 3]) {
-    const combos: ('E' | 'C')[][] = count === 2 ? [['E', 'E'], ['E', 'C'], ['C', 'E']] : [['E', 'E', 'E']];
-    for (const kinds of combos) {
-      const facts: Ev[] = [];
-      const nav: Ev[] = [];
-      kinds.forEach((end, i) => {
-        const id = i + 1;
-        facts.push(ev('facts', `B${id}`, p => p.fact(id, 'menu', 'began')), endEv(id, end));
-        nav.push(ev('nav', `N${id}`, p => p.N()));
-      });
-      const channels = [facts, nav, ...(count === 2 ? [[ev('focus', 'G', p => p.grant())]] : [])];
-      out.push({ family: `menu${count} ${kinds.join('')}+N`, channels, menus: kinds.map(k => ({ cancelled: k === 'C', scoped: true })), arrows: [],
-        constraint: o => !o.some(e => e.label === 'G') || pos(o, 'G') > pos(o, `E1`) || kinds[0] !== 'E' });
-    }
+  // Presses not owned (a host without the claim): each ended or interrupted press gives a removal.
+  for (const n of [1, 2, 3]) for (const ends of combos(n)) {
+    const native = ends.flatMap((end, i) => menuEv(i + 1, end));
+    const removals = ends.filter(e => e !== 'C').length;
+    out.push({ family: `unowned${n} ${ends.join('')}`, channels: [native, R(removals)], menus: ends.map(end => ({ end, acts: end !== 'C' })),
+      arrows: [], options: { claims: false } });
   }
-  // Presses outside the scope: removals only (one to three), sometimes with a hardware event.
-  for (const count of [1, 2, 3]) for (const hw of [false, true]) {
-    const nav = Array.from({ length: count }, (_, i) => ev('nav', `N${i + 1}`, p => p.N()));
-    const channels: Ev[][] = [nav];
-    if (hw) channels.push([ev('hw', 'H1', p => p.H())]);
-    out.push({ family: `outside${count}${hw ? '+H' : ''}`, channels, menus: Array.from({ length: count }, () => ({ cancelled: false, scoped: false })), arrows: [] });
+  // A press not owned whose hardware event also reaches JavaScript (any order), and late after the route went.
+  for (const end of ['E', 'I'] as const) {
+    const native = menuEv(1, end);
+    out.push({ family: `unowned1 ${end}+H`, channels: [native, R(1), [ev('hw', 'H', p => p.hardware())]],
+      menus: [{ end, acts: true }], arrows: [], options: { claims: false }, timed: 'close',
+      constraint: o => pos(o, 'H') > pos(o, `${end}1`) });
+  }
+  // A press not owned whose removal never comes (a stray): it cannot act, and nothing else acts for it.
+  const missing = [...menuEv(1, 'E'), ev('native', 'B2', p => p.native.menuBegan(2)), ev('native', 'E2', p => p.native.menuEndedWithoutRemoval(2))];
+  out.push({ family: 'unowned2 EE, second removal missing', channels: [missing, R(1)],
+    menus: [{ end: 'E', acts: true }, { end: 'C', acts: false }], arrows: [], options: { claims: false } });
+  return out;
+}
+
+function raceScenarios(): Scenario[] {
+  const out: Scenario[] = [];
+  // Arming and presses race, the player staying: no outcome may depend on the clock here.
+  for (const ends of [['E'], ['C'], ['I'], ['E', 'E'], ['E', 'C']] as End[][]) {
+    const presses = ends.flatMap((end, i) => menuEv(i + 1, end));
+    const removals = ends.filter(e => e !== 'C').length;
+    out.push({ family: `race arm/press ${ends.join('')}`, channels: [presses, [ev('native', 'Ca', p => p.native.call())], S(ends.length + 1), R(removals)],
+      menus: ends.map(end => ({ end, acts: end !== 'C' })), arrows: [] });
+  }
+  // Arming, presses and the player leaving race: a press begun before native armed is not owned (its removal
+  // acts); one begun after is owned; one that ends after native ran the disarm gets its removal instead.
+  for (const ends of [['E'], ['C'], ['I'], ['E', 'E']] as End[][]) {
+    const presses = ends.flatMap((end, i) => menuEv(i + 1, end));
+    const calls = [ev('native', 'Ca', p => p.native.call()), ev('native', 'Cd', p => p.native.call())];
+    const removals = ends.filter(e => e !== 'C').length;
+    const channels: Ev[][] = [presses, calls, [ev('js', 'L', p => p.leave())], S(ends.length + 1), R(removals)];
+    // After the player left, the screen is on the base path (the time rule): judged with presses far apart.
+    out.push({ family: `race arm/press/leave ${ends.join('')}`, channels, menus: ends.map(end => ({ end, acts: end !== 'C' })), arrows: [],
+      timed: 'far', constraint: o => pos(o, 'Cd') > pos(o, 'L') });
+  }
+  // A replacement player: the first leaves and a second arms while a press of the first is down.
+  {
+    const channels: Ev[][] = [
+      [ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1))],
+      [ev('native', 'Cd', p => p.native.call()), ev('native', 'Ca2', p => p.native.call())],
+      [ev('js', 'L', p => p.leave()), ev('js', 'A2', p => p.rearm())],
+      S(3), R(1),
+    ];
+    out.push({ family: 'race replacement player', channels, menus: [{ end: 'E', acts: true }], arrows: [], options: { armed: true },
+      constraint: o => pos(o, 'Cd') > pos(o, 'L') && pos(o, 'Ca2') > pos(o, 'A2') });
   }
   return out;
 }
 
 function arrowScenarios(): Scenario[] {
   const out: Scenario[] = [];
-  // Back, then one or two arrows. Each arrow's began may come before or after the Menu end in the facts
-  // channel; its key event may be missing (it moved focus) unless it began on the picture (after the grant).
   const variants: { name: string; arrows: { dir: 1 | -1; key: boolean }[] }[] = [
     { name: 'R', arrows: [{ dir: 1, key: true }] },
     { name: 'R-nokey', arrows: [{ dir: 1, key: false }] },
@@ -111,32 +172,26 @@ function arrowScenarios(): Scenario[] {
   for (const v of variants) for (const beforeEnd of [false, true]) {
     if (beforeEnd && v.arrows.length > 1) continue;
     const t = (dir: number) => (dir === 1 ? 'right' : 'left');
-    const facts: Ev[] = [ev('facts', 'B1', p => p.fact(1, 'menu', 'began'))];
-    const arrowFacts = v.arrows.flatMap((a, i) => {
-      const id = 10 + i;
-      // Its origin is where focus was when it began: a control while the controls are up, else the picture.
-      // React Native's key event names the same control (focus cannot move while it is down).
-      return [ev('facts', `a${id}B`, (p, st) => { st.set(`o${id}`, p.visible() ? 'player-close' : 'player-stage-input'); p.fact(id, t(a.dir), 'began', st.get(`o${id}`)); }),
-        ev('facts', `a${id}E`, (p, st) => p.fact(id, t(a.dir), 'ended', st.get(`o${id}`)))];
-    });
-    if (beforeEnd) facts.push(arrowFacts[0], ev('facts', 'E1', p => p.fact(1, 'menu', 'ended')), arrowFacts[1]);
-    else facts.push(ev('facts', 'E1', p => p.fact(1, 'menu', 'ended')), ...arrowFacts);
-    // A key event that arrives before its press's began (another channel) names where focus was then.
-    const keys = v.arrows.flatMap((a, i) => (a.key ? [ev('keys', `k${10 + i}`, (p, st) => p.key(t(a.dir), st.get(`o${10 + i}`) ?? (p.visible() ? 'player-close' : 'player-stage-input')))] : []));
-    const channels: Ev[][] = [facts, [ev('nav', 'N1', p => p.N())], [ev('focus', 'G', p => p.grant())]];
+    const arrowEvs = v.arrows.flatMap((a, i) => [
+      ev('native', `a${10 + i}B`, p => p.native.arrowBegan(10 + i, a.dir)),
+      ev('native', `a${10 + i}E`, p => p.native.arrowEnded(10 + i, a.dir)),
+    ]);
+    const native = [ev('native', 'B1', p => p.native.menuBegan(1))];
+    if (beforeEnd) native.push(arrowEvs[0], ev('native', 'E1', p => p.native.menuEnded(1)), arrowEvs[1]);
+    else native.push(ev('native', 'E1', p => p.native.menuEnded(1)), ...arrowEvs);
+    // A key event names where focus was when its press began.
+    const keys = v.arrows.flatMap((a, i) => (a.key ? [ev('keys', `k${10 + i}`, p => p.key(t(a.dir), p.native.origin(10 + i) ?? (p.visible() ? 'player-close' : 'player-stage-input')))] : []));
+    const channels: Ev[][] = [native, S(3), [ev('focus', 'G', p => p.grant())]];
     if (keys.length) channels.push(keys);
     out.push({
-      family: `back+${v.name}${beforeEnd ? ' began with Menu down' : ''}`,
-      channels, menus: [{ cancelled: false, scoped: true }],
-      arrows: v.arrows.map((a, i) => ({ label: `a${10 + i}`, dir: a.dir, key: a.key })),
+      family: `back+${v.name}${beforeEnd ? ' began with Menu down' : ''}`, channels, menus: [{ end: 'E', acts: true }],
+      arrows: v.arrows.map((a, i) => ({ label: `a${10 + i}`, dir: a.dir, key: a.key })), options: { armed: true }, arrowsPending: true,
       constraint: o => {
+        if (!grantAfterEnd(o) || pos(o, 'G') < 0) return false;
         const g = pos(o, 'G');
-        if (g < pos(o, 'E1')) return false;
         for (let i = 0; i < v.arrows.length; i += 1) {
           const b = pos(o, `a${10 + i}B`), e = pos(o, `a${10 + i}E`), k = pos(o, `k${10 + i}`);
           if (b < g && g < e) return false;
-          // A key event follows its own press's began natively; across channels it may arrive earlier, but
-          // an arrow begun on the picture (after the grant) cannot send its key event before the grant.
           if (b > g && k >= 0 && k < g) return false;
           if (b > g && !v.arrows[i].key) return false;
         }
@@ -148,72 +203,103 @@ function arrowScenarios(): Scenario[] {
 }
 
 function run(s: Scenario, order: Ev[], spacing: number) {
-  const p = watchPlayer();
+  const p = watchScreen(s.options);
   const st = new Map<string, string>();
   for (const e of order) { e.run(p, st); p.advance(spacing); }
+  p.settle(spacing);
   p.advance(5000);
   return p;
 }
 
-function check(s: Scenario, order: Ev[]): string[] {
+function check(s: Scenario, order: Ev[], count: (kinds: { owned: number; unowned: number }) => void = () => {}): string[] {
   const a = run(s, order, 10);
   const b = run(s, order, 2000);
+  count({ owned: a.native.presses().filter(m => m.owned).length, unowned: a.native.presses().filter(m => !m.owned).length });
   const causes: string[] = [];
-  const outcome = (p: ReturnType<typeof watchPlayer>) => JSON.stringify({ d: p.dispositions(), e: p.out.exits, s: p.out.seeks, n: p.out.navigation });
-  if (outcome(a) !== outcome(b)) causes.push('clock changes the outcome');
-  for (const p of [a]) {
-    const live = s.menus.filter(m => !m.cancelled).length;
-    const closed = p.out.exits + p.out.pops > 0;
-    if (s.menus.every(m => m.cancelled) && p.dispositions() > 0) causes.push('a cancelled press acted');
-    else if (p.dispositions() > live) causes.push('a press acted twice');
-    else if (!closed && p.dispositions() < live) causes.push(s.menus.some(m => !m.scoped) ? 'trap: a press outside the scope did nothing' : 'a press did nothing');
-    // An arrow is judged only while the route stayed (a press that acted twice and exited is its own cause).
-    if (s.arrows.length && !closed) {
-      const labels = order.map(e => e.label);
-      const g = labels.indexOf('G');
-      const e1 = labels.indexOf('E1');
-      let seeks = 0;
-      let navigation = 0;
-      for (const arrow of s.arrows) {
-        const began = labels.indexOf(`${arrow.label}B`);
-        const facts = order.filter(e => e.ch === 'facts').map(e => e.label);
-        const beforeEnd = facts.indexOf(`${arrow.label}B`) < facts.indexOf('E1');
-        if (began > g) seeks += 1;
-        else if (beforeEnd) navigation += arrow.key ? 1 : 0;
-        else seeks += 1;
-        void e1;
-      }
-      if (p.out.seeks.length > seeks || p.out.navigation.length > navigation) causes.push('an arrow handled twice');
-      else if (p.out.seeks.length < seeks || p.out.navigation.length < navigation) causes.push('an arrow lost');
+  const outcome = (p: P) => JSON.stringify({ d: p.dispositions(), e: p.out.exits, s: p.out.seeks, n: p.out.navigation });
+  if (!s.timed && outcome(a) !== outcome(b)) causes.push('clock changes the outcome');
+  // Judged on the run whose presses are far apart where time decides by design (distinct presses are never
+  // 10 ms apart); otherwise on the close one.
+  const p = s.timed === 'far' ? b : a;
+  // A press acts when it is owned and ended, or when it is not owned and its removal came (back-harness.ts).
+  const acts = p.native.presses().filter(m => (m.owned ? m.terminal === 'ended' : m.removals > 0)).length;
+  const closed = p.out.exits + p.out.pops > 0;
+  if (acts === 0 && p.dispositions() > 0) causes.push('a cancelled press acted');
+  else if (p.dispositions() > acts) causes.push('a press acted twice');
+  else if (!closed && p.dispositions() < acts) causes.push('a press did nothing');
+  if (s.arrows.length && !closed) {
+    const labels = order.map(e => e.label);
+    const g = labels.indexOf('G');
+    const natives = order.filter(e => e.ch === 'native').map(e => e.label);
+    let seeks = 0;
+    let navigation = 0;
+    for (const arrow of s.arrows) {
+      const began = labels.indexOf(`${arrow.label}B`);
+      const beforeEnd = natives.indexOf(`${arrow.label}B`) < natives.indexOf('E1');
+      if (began > g) seeks += 1;
+      else if (beforeEnd) navigation += arrow.key ? 1 : 0;
+      else seeks += 1;
     }
+    if (a.out.seeks.length > seeks || a.out.navigation.length > navigation) causes.push('an arrow handled twice');
+    else if (a.out.seeks.length < seeks || a.out.navigation.length < navigation) causes.push('an arrow lost');
   }
   return causes;
 }
 
-test.failing('the generated sweep finds no violation (marked failing: it reports what fails today)', () => {
+function sweep(scenarios: Scenario[]) {
   const groups = new Map<string, { count: number; example: string }>();
   let total = 0;
   let failing = 0;
-  for (const s of [...menuScenarios(), ...arrowScenarios()]) {
+  let owned = 0;
+  let unowned = 0;
+  for (const s of scenarios) {
     for (const order of merges(s.channels)) {
       if (s.constraint && !s.constraint(order)) continue;
       total += 1;
-      const causes = check(s, order);
+      const causes = check(s, order, kinds => { owned += kinds.owned; unowned += kinds.unowned; });
       if (!causes.length) continue;
       failing += 1;
       for (const cause of causes) {
         const key = `${cause} | ${s.family}`;
         const g = groups.get(key);
         if (g) g.count += 1;
-        else {
-          const p = run(s, order, 10);
-          groups.set(key, { count: 1, example: `${order.map(e => e.label).join(' ')}  ->  ${p.out.log.join(', ')}` });
-        }
+        else groups.set(key, { count: 1, example: `${order.map(e => e.label).join(' ')}  ->  ${run(s, order, 10).out.log.join(', ')}` });
       }
     }
   }
-  const lines = [`sweep: ${total} orderings, ${failing} failing`];
+  const lines = [`sweep: ${total} orderings, ${failing} failing; Menu presses owned ${owned}, not owned ${unowned}`];
   for (const [key, g] of [...groups.entries()].sort((x, y) => y[1].count - x[1].count)) lines.push(`  ${g.count}  ${key}\n       e.g. ${g.example}`);
-  console.log(lines.join('\n'));
-  expect(failing).toBe(0);
+  return { total, failing, owned, unowned, groups, text: lines.join('\n') };
+}
+
+test('the Menu sweep: owned presses, presses not owned and strays all hold', () => {
+  const result = sweep(menuScenarios());
+  if (result.failing) console.log(result.text.split('\n').slice(0, 40).join('\n'));
+  expect(result.owned).toBeGreaterThan(1000);
+  expect(result.unowned).toBeGreaterThan(1000);
+  expect(result.failing).toBe(0);
 });
+
+test('the Menu sweep: arming, leaving and replacement races all hold', () => {
+  const result = sweep(raceScenarios());
+  if (result.failing) console.log(result.text.split('\n').slice(0, 40).join('\n'));
+  expect(result.owned).toBeGreaterThan(1000);
+  expect(result.unowned).toBeGreaterThan(1000);
+  expect(result.failing).toBe(0);
+}, 120_000);
+
+// The arrow part comes next: until then its failures are pinned by cause, so they cannot grow unnoticed.
+test('the arrow sweep fails only as pinned (the step window is still the old one)', () => {
+  const result = sweep(arrowScenarios());
+  const byCause: Record<string, number> = {};
+  for (const [key, g] of result.groups) { const cause = key.split(' | ')[0]; byCause[cause] = (byCause[cause] ?? 0) + g.count; }
+  if (JSON.stringify({ total: result.total, failing: result.failing, byCause }) !== JSON.stringify(ARROWS_PINNED)) console.log(result.text);
+  expect({ total: result.total, failing: result.failing, byCause }).toEqual(ARROWS_PINNED);
+});
+
+// Pinned on the Menu commit; the arrow part turns these to zero.
+const ARROWS_PINNED = {
+  total: 23290,
+  failing: 19982,
+  byCause: { 'an arrow handled twice': 14714, 'an arrow lost': 10, 'clock changes the outcome': 9323 } as Record<string, number>,
+};

@@ -59,10 +59,10 @@ function player(options: { scoped?: boolean } = {}) {
   const fact = (id: number, type: string, phase: PlayerPressFact['phase'], origin = 'player-close') => {
     const f: PlayerPressFact = { id, type, phase, origin, at: clock };
     steps.fact(f, visible);
-    if (scoped && type === 'menu') {
-      const outcome = phase === 'began' ? (scoped.began(id), 'none')
-        : phase === 'ended' ? scoped.completed(id) : scoped.lost(id, phase as 'cancelled' | 'reset');
-      if (outcome !== 'none') steps.menuActed();
+    // The claim owns every Menu press here: its own fact follows the scope's (generation 1, the same id).
+    if (scoped && type === 'menu' && phase !== 'began') {
+      const owned = phase === 'ended' ? 'ended' : phase === 'cancelled' ? 'cancelled' : 'interrupted';
+      if (scoped.owned({ id, phase: owned, claim: 1 }) !== 'none') steps.menuActed();
     }
     take();
   };
@@ -74,8 +74,8 @@ function player(options: { scoped?: boolean } = {}) {
   };
   return {
     fact, wait,
-    /** The native stack's removal for a Menu press reaches JavaScript. */
-    removal: () => holds.fromNavigation(true),
+    /** An owned Menu press has no removal (the claim skipped it): kept so each sequence reads as captured. */
+    removal: () => 'taken' as const,
     key: (eventType: string, eventKeyAction = 1, focus = 'player-close') => {
       const event = { eventType, eventKeyAction, focus };
       if (!steps.swallows(event)) route(event);
