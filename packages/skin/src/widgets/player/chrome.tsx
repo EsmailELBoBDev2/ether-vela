@@ -23,6 +23,7 @@ import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
 import { StatsOverlay } from './stats-overlay';
+import { statsCardPlace } from './performance';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
@@ -53,6 +54,8 @@ import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, type FocusMove } from '../../tv-focus';
 
+const sameRect = (a: CaptionRect | null | undefined, b: CaptionRect | null) =>
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom);
 const noReport = () => null;
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
@@ -151,6 +154,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [statsBounds, setStatsBounds] = useState<CaptionRect>();
+  const [toastBounds, setToastBounds] = useState<CaptionRect | null>(null);
+  const [skipSize, setSkipSize] = useState<{ width: number; height: number }>();
+  const [noticeBounds, setNoticeBounds] = useState<CaptionRect | null>(null);
+  const [overlayCorners, setOverlayCorners] = useState<{ topLeft?: CaptionRect | null; topRight?: CaptionRect | null }>({});
   const [active, setActive] = useState(false);
   const [previewClearance, setPreviewClearance] = useState(0);
   const [settlingSeek, setSettlingSeek] = useState(false);
@@ -368,9 +375,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const card = upNext.card;
   const showUpNext = !!card;
-  // Pinned stats stand aside (still pinned) for Info, a menu, Up Next or a failure; never on a disc's menus.
+  // Pinned stats stand aside (still pinned) for Info, a menu, Up Next or a failure, and while toasts leave no
+  // room for them below; never on a disc's menus.
+  const topNotice = !!(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed;
+  const [statsCrowded, setStatsCrowded] = useState(false);
   const statsShown = !!state.statsPinned && !state.disc && !info && opened === null && !showUpNext && !failed
-    && state.routeFocused !== false;
+    && state.routeFocused !== false && !statsCrowded;
   escapeFirst.current = statsShown || opened !== null || showUpNext;
   // The X is gone or display-only now: it no longer holds focus.
   if (!statsShown || !chromeUp) statsCloseFocused.current = false;
@@ -682,6 +692,31 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     ? pausedCastBounds(controlsTop - scrubClearance, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
       skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0)
     : undefined;
+  // Every actionable surface that can share the pinned card's columns, in the frame's coordinates: the card
+  // goes below them, or steps aside while they leave it no room above the controls.
+  const toFrame = (rect: CaptionRect | null | undefined) => rect
+    && { left: rect.left - frame.left, top: rect.top - frame.top, right: rect.right - frame.left, bottom: rect.bottom - frame.top };
+  // Moving Skip above the preview changes its position without resizing it. Use the same
+  // offset as the button, even when layout only reports size changes.
+  const skipOffset = skipBottom + scrubClearance;
+  const skipFoot = height - frame.top - frame.bottom - skipOffset;
+  const skipRight = width - frame.left - frame.right - look.gutter;
+  const statsOccupied = [
+    toastBounds,
+    skip && !opened && skipSize ? { left: skipRight - skipSize.width, right: skipRight,
+      top: skipFoot - skipSize.height, bottom: skipFoot } : null,
+    topNotice ? noticeBounds : null,
+    toFrame(overlayCorners.topLeft),
+    toFrame(overlayCorners.topRight),
+    castBounds && toFrame({ left: frame.left, top: castBounds.top, right: width - frame.right, bottom: castBounds.bottom }),
+  ];
+  const statsCard = { left: statsBounds?.left ?? look.gutter, right: statsBounds?.right ?? look.gutter + look.size(200),
+    height: statsBounds ? statsBounds.bottom - statsBounds.top : 0 };
+  const statsPlace = statsCardPlace(topClearance, statsCard, statsOccupied, look.size(10),
+    height - frame.top - frame.bottom - bottomClearance);
+  const statsTop = statsPlace ?? topClearance;
+  const crowded = !!statsBounds && statsPlace === null;
+  useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
   const panelRight = width - frame.right - look.gutter;
   const panelBottom = barBottom - rowPadding - rowHeight - look.size(12);
@@ -708,7 +743,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     look.stackFacts ? Math.max(0, topBarHeight - topBarFade) : undefined,
   ) : undefined;
   // The stats card is short and at the top: captions keep below its band rather than to a column beside it.
-  if (statsShown && statsBounds) panels.push({ left: 0, right: width, top: frame.top + statsBounds.top, bottom: frame.top + statsBounds.bottom });
+  if (statsShown && statsBounds) panels.push({ left: 0, right: width, top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height });
   if (info && infoLayout && infoBounds) panels.push({
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
@@ -768,6 +803,18 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     pinStats: (pinned: boolean) => { state.pinStats?.(pinned); if (pinned) closeInfo(); },
     closeStats: () => leaveStats.current(),
     statsCloseFocus: (focused: boolean) => { statsCloseFocused.current = focused; },
+    measureCorner: (anchor: 'topLeft' | 'topRight', bounds: CaptionRect | null) => setOverlayCorners(previous =>
+      sameRect(previous[anchor], bounds) ? previous : { ...previous, [anchor]: bounds }),
+    measureToasts: (bounds: CaptionRect | null) => setToastBounds(previous => sameRect(previous, bounds) ? previous : bounds),
+    measureSkip: (event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout;
+      setSkipSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+    },
+    measureNotice: (event: LayoutChangeEvent) => {
+      const { x, y, width, height } = event.nativeEvent.layout;
+      const bounds = { left: x, top: y, right: x + width, bottom: y + height };
+      setNoticeBounds(previous => sameRect(previous, bounds) ? previous : bounds);
+    },
     measureStats: (event: LayoutChangeEvent) => {
       const { x, y, width, height } = event.nativeEvent.layout;
       setStatsBounds(previous => previous?.left === x && previous.top === y && previous.right === x + width && previous.bottom === y + height
@@ -811,7 +858,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
-        <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={headerAnchor}
+        <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={headerAnchor} onCorner={steady.measureCorner}
           video={belongs(state.snapshot, state.plan) ? state.snapshot.video : null} fill={state.picture?.fill ?? false} />
       </View>
       {tapped && !showUpNext ? (
@@ -841,7 +888,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
-        right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
+        right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined}
+        onBounds={steady.measureToasts} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus,
         scrubClearance > 0 && styles.previewLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
@@ -882,7 +930,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
           bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
           availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
-        {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom + scrubClearance} chromeUp={idle.visible} seek={seek} /> : null}
+        {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipOffset} chromeUp={idle.visible} seek={seek} /> : null}
       </View>
       <View
         style={{
@@ -933,11 +981,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {/* Below the top bar whether it shows or not: a card that rose as the bar hid would drop away from a
           pointer that woke the bar on its way to the card's close button. */}
       {statsShown ? <StatsOverlay look={look} plan={state.plan} latest={latestReport} controlsUp={chromeUp}
-        top={topClearance} onClose={steady.closeStats} onCloseFocus={steady.statsCloseFocus} onLayout={steady.measureStats}
+        top={statsTop} onClose={steady.closeStats} onCloseFocus={steady.statsCloseFocus} onLayout={steady.measureStats}
         onFocus={tv ? idle.stir : undefined} /> : null}
       {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} inset={barInset} /> : null}
-      {(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed ? (
-        <View pointerEvents="none" accessibilityLiveRegion="polite"
+      {topNotice ? (
+        <View pointerEvents="none" accessibilityLiveRegion="polite" onLayout={steady.measureNotice}
           testID={state.liveRecoveryNotice ? 'player-live-recovery-notice' : state.versionMessage ? 'player-version-notice' : 'player-quality-notice'}
           style={{ position: 'absolute', top: Math.max(headerAnchor, top + look.size(64)), alignSelf: 'center', maxWidth: '80%',
             paddingVertical: look.size(8), paddingHorizontal: look.size(14), borderRadius: look.radiusControl, backgroundColor: look.scrim }}>

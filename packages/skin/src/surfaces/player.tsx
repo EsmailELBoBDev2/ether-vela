@@ -6,7 +6,7 @@
 // while it stands, the overlay's controls are reachable after the top bar's. Each overlay has a
 // switch in the player (a chrome button for `toggle` ones, a row in the subtitles menu for all),
 // remembered per viewer by Ether.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { SurfaceContext, SurfaceContribution } from '@vela/protocol/screen';
@@ -70,12 +70,14 @@ interface Props {
   top: number;
   video?: { width: number; height: number } | null;
   fill: boolean;
+  /** Where each top corner's overlays stand on screen, or null while none does, for what must stay clear of them. */
+  onCorner?(anchor: 'topLeft' | 'topRight', bounds: { left: number; top: number; right: number; bottom: number } | null): void;
 }
 
 /** Room around a corner's box for its shadow: the box clips content, not the shade beside it. */
 const SHADE = 24;
 
-export function PlayerOverlays({ look, surfaces, chrome, top, video, fill }: Props) {
+export function PlayerOverlays({ look, surfaces, chrome, top, video, fill, onCorner }: Props) {
   const host = useHost();
   const { viewport } = host;
   const [holdHeaderSpace, setHoldHeaderSpace] = useState(chrome);
@@ -89,6 +91,34 @@ export function PlayerOverlays({ look, surfaces, chrome, top, video, fill }: Pro
     const timer = setTimeout(() => setHoldHeaderSpace(false), PLAYER_CHROME_TRANSITION_MS);
     return () => clearTimeout(timer);
   }, [chrome, animate]);
+  const report = useRef(onCorner);
+  report.current = onCorner;
+  const standing = useRef(new Set<'topLeft' | 'topRight'>());
+  // Each corner's laid-out box (less its shade) and its glide: the glide is a transform, which layout does not see.
+  const laid = useRef<Partial<Record<'topLeft' | 'topRight', { left: number; top: number; right: number; bottom: number }>>>({});
+  const glides = useRef<Partial<Record<'topLeft' | 'topRight', number>>>({});
+  const tell = (anchor: 'topLeft' | 'topRight') => {
+    const box = laid.current[anchor];
+    if (!box) return;
+    const shift = glides.current[anchor] ?? 0;
+    standing.current.add(anchor);
+    report.current?.(anchor, { ...box, top: box.top + shift, bottom: box.bottom + shift });
+  };
+  useLayoutEffect(() => {
+    for (const anchor of standing.current) tell(anchor);
+  });
+  const corners = surfaces.shown.filter(surface => overlayVisible(surface, chrome)).map(surface => surface.anchor ?? 'topLeft');
+  const cornerKey = (['topLeft', 'topRight'] as const).filter(anchor => corners.includes(anchor)).join();
+  useLayoutEffect(() => {
+    for (const anchor of ['topLeft', 'topRight'] as const) {
+      if (cornerKey.includes(anchor)) continue;
+      delete laid.current[anchor];
+      if (standing.current.delete(anchor)) report.current?.(anchor, null);
+    }
+  }, [cornerKey]);
+  useEffect(() => () => {
+    for (const anchor of standing.current) report.current?.(anchor, null);
+  }, []);
   if (!surfaces.shown.length) return null;
   const frames = watchFrames(viewport);
   const safe = frames.chrome;
@@ -128,6 +158,7 @@ export function PlayerOverlays({ look, surfaces, chrome, top, video, fill }: Pro
             </View>
           );
         }
+        glides.current[anchor] = box.shift;
         const glide = {
           transform: [{ translateY: box.shift }],
           ...(animate && !chrome ? {
@@ -138,6 +169,11 @@ export function PlayerOverlays({ look, surfaces, chrome, top, video, fill }: Pro
           : { right: bounds.right + box.right! - SHADE, alignItems: 'flex-end' as const };
         return (
           <Animated.View key={anchor} testID={`player-overlay-${anchor}`} pointerEvents="box-none"
+            onLayout={onCorner ? (event: LayoutChangeEvent) => {
+              const { x, y, width: w, height: h } = event.nativeEvent.layout;
+              laid.current[anchor] = { left: x + SHADE, top: y + SHADE, right: x + w - SHADE, bottom: y + h - SHADE };
+              tell(anchor);
+            } : undefined}
             style={[{ position: 'absolute', top: bounds.top + box.top! - SHADE, ...side, maxWidth: box.maxWidth + SHADE * 2, maxHeight: box.maxHeight + SHADE * 2,
               padding: SHADE, overflow: 'hidden', gap: look.size(8) }, glide]}>
             {views}

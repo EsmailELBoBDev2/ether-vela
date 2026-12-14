@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { performanceReadings, performanceRows, pinnedReadings, readingSource, sameReadings } from '../src/widgets/player/performance';
+import { performanceReadings, performanceRows, pinnedReadings, readingSource, sameReadings, statsCardPlace } from '../src/widgets/player/performance';
 import { present } from '../src/widgets/player/present';
 
 const plan = { sessionId: 's', sourceGeneration: 2, seekGeneration: 3, paths: [], audioTracks: [], subtitleTracks: [] } as unknown as PlaybackPlan;
@@ -68,6 +68,35 @@ test('readings compare by what they draw', () => {
   const a = performanceReadings(report({ bufferAheadSeconds: 10.04 }));
   expect(sameReadings(a, performanceReadings(report({ bufferAheadSeconds: 10.01 })))).toBe(true);
   expect(sameReadings(a, performanceReadings(report({ bufferAheadSeconds: 10.2 })))).toBe(false);
+});
+
+test('the card goes below every occupied rectangle in its columns, and ignores the rest', () => {
+  const card = { left: 12, right: 200, height: 87 };
+  const place = (occupied: Parameters<typeof statsCardPlace>[2]) => statsCardPlace(80, card, occupied, 10, 700);
+  // A phone's full-width alert at the top: below it.
+  expect(place([{ left: 12, top: 18, right: 388, bottom: 140 }])).toBe(150);
+  // An alert in the other corner, something above the card's place, or nothing: it stays.
+  expect(place([{ left: 600, top: 18, right: 900, bottom: 140 }])).toBe(80);
+  expect(place([{ left: 0, top: 0, right: 400, bottom: 60 }])).toBe(80);
+  expect(place([null, undefined])).toBe(80);
+  // A top-left overlay surface (the score bug) and then a notice under it: below both, whatever their order.
+  expect(place([{ left: 60, top: 150, right: 340, bottom: 190 }, { left: 30, top: 70, right: 300, bottom: 140 }])).toBe(200);
+});
+
+test('with no room above the controls the card steps aside: alerts down its columns, or the paused cast', () => {
+  // A short frame: 280 pt above the controls, an 87 pt card below the top bar at 40, alerts stacked over its columns.
+  const card = { left: 16, right: 200, height: 87 };
+  const alert = (index: number) => ({ left: 16, top: 18 + index * 113, right: 384, bottom: 121 + index * 113 });
+  const alerts = (count: number) => Array.from({ length: count }, (_, index) => alert(index));
+  expect(statsCardPlace(40, card, alerts(0), 10, 280)).toBe(40);
+  expect(statsCardPlace(40, card, alerts(1), 10, 280)).toBe(131);
+  expect(statsCardPlace(40, card, alerts(2), 10, 280)).toBeNull();
+  // A landscape phone, paused: the cast strip (82 to 138 here) stands where the card's foot would be, and
+  // there is no room under it above the controls (at 220).
+  const cast = { left: 40, top: 82, right: 418, bottom: 138 };
+  expect(statsCardPlace(40, card, [cast], 10, 220)).toBeNull();
+  // A strip further down leaves the card its place.
+  expect(statsCardPlace(40, card, [{ ...cast, top: 200, bottom: 256 }], 10, 280)).toBe(40);
 });
 
 test('Windows waiting reports keep the last rows across repeated seeks until landing', () => {

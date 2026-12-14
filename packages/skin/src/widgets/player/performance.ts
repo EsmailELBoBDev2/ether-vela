@@ -89,3 +89,28 @@ export function performanceRows(readings: PerformanceReadings): { key: keyof Per
 export function sameReadings(a: PerformanceReadings, b: PerformanceReadings): boolean {
   return a.bitrate === b.bitrate && a.throughput === b.throughput && a.buffer === b.buffer && a.dropped === b.dropped;
 }
+
+export interface Occupied { left: number; top: number; right: number; bottom: number }
+
+/**
+ * Where the pinned card goes: from `top` (below the top bar's place) down past every occupied rectangle it
+ * would cover in its columns (alert toasts, the player's notice, a corner overlay, the paused cast), or null
+ * when that leaves it no room above `limit` (the controls' reach): it then steps aside until there is room.
+ * Each actionable surface that can share the card's columns is one entry in `occupied`.
+ */
+export function statsCardPlace(top: number, card: { left: number; right: number; height: number },
+  occupied: readonly (Occupied | null | undefined)[], gap: number, limit: number): number | null {
+  const columns = occupied.filter((other): other is Occupied => !!other && other.right > card.left && other.left < card.right)
+    .sort((a, b) => a.top - b.top);
+  let at = top;
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const other of columns) {
+      if (other.bottom > at && other.top < at + card.height) {
+        at = other.bottom + gap;
+        moved = true;
+      }
+    }
+  }
+  return at + card.height <= limit ? at : null;
+}
