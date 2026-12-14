@@ -328,8 +328,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const { send } = state;
   // A multipart source can end before the plan's full episode timeline does.
   const duration = state.plan?.durationSeconds || view.duration;
-  const start = upNextStart(state.plan?.markers, duration,
-    upNextEnd({ sessionId: state.plan?.sessionId ?? '', duration, engineDuration: view.duration }));
   // Stepped on every report, Up Next deferred or not, so the end reads the same whichever end arrives first.
   const server = state.plan?.state === 'ended';
   const endWatch = useRef(END_WATCH_INITIAL);
@@ -338,6 +336,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
   const ended = upNextEnded(watch, state.sessionCompleted === true);
   const choices = state.playbackChoices ?? defaultPlaybackChoices;
+  const start = upNextStart(state.plan?.markers, duration, choices.upNextSeconds,
+    upNextEnd({ sessionId: state.plan?.sessionId ?? '', duration, engineDuration: view.duration }));
+  const upNextSource = upNextDue(start, state.plan?.markers, view.position);
   const autoplayEligible = !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
     && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
     && !live.live && !live.archive;
@@ -347,7 +348,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     next: state.nextEpisode ?? null,
     eligible: autoplayEligible,
     busy: playbackBusy,
-    startSource: upNextDue(start, state.plan?.markers, view.position),
+    startSource: upNextSource,
+    // A fallback countdown is the time left, read from the position once the card is due.
+    endInMs: upNextSource === 'fallback' ? (duration - view.position) * 1000 : null,
+    rate: view.speed,
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
     playing: view.playing && !view.waiting && !server,
     ended,

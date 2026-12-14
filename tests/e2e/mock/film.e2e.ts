@@ -883,9 +883,8 @@ describe('Film deterministic release gate', () => {
     const starts = recordPlaybackStarts(page);
     try {
       expect(await admin(browser, 'faults', { creditsBeforeScene: true })).toBe(200);
-      // Credits run from 130 to 165 s and a scene follows to the end at 180 s. The card is due 25 s before the
-      // end but waits for the credits, so it shows at 165 s. Opening at 150 s leaves 15 s of playback before the
-      // card and 15 s more to the end; each wait allows several times that for a slow runner.
+      // Credits run from 130 to 165 s and a scene follows to the end at 180 s. The card starts the 10 s
+      // countdown before the end, so it reaches zero as the scene ends.
       await recordUpNext(page, browser);
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=150');
       await waitForVideoPlayback(browser, screen);
@@ -901,12 +900,13 @@ describe('Film deterministic release gate', () => {
       // The next episode started only after that end.
       expect(starts.at(A_DISTANT_LIGHT)).toBeGreaterThanOrEqual(endedAt);
       const before = samples.filter(sample => sample.t < endedAt && sample.pos >= 0);
-      // Skip credits through the credits, and no card while they run.
+      // Skip credits through the credits, and no card until the countdown's start in the scene.
       expect(before.some(sample => sample.skip && sample.pos >= 150 && sample.pos < 165)).toBe(true);
-      expect(before.filter(sample => sample.card).every(sample => sample.pos >= 164.5)).toBe(true);
-      expect(before.some(sample => sample.card && sample.secs)).toBe(true);
-      // The count ran out before the end: the card waited without a count, then the end advanced.
-      expect(before.some(sample => sample.card && !sample.secs && sample.pos >= 174)).toBe(true);
+      expect(before.filter(sample => sample.card).every(sample => sample.pos >= 169.5)).toBe(true);
+      // The countdown runs to the end of the scene, its seconds only going down.
+      const counted = before.filter(sample => sample.card && sample.secs).map(sample => ({ pos: sample.pos, secs: Number(/\d+/.exec(sample.secs!)![0]) }));
+      expect(counted.some(entry => entry.pos >= 175 && entry.secs <= 5)).toBe(true);
+      for (let i = 1; i < counted.length; i++) expect(counted[i]!.secs).toBeLessThanOrEqual(counted[i - 1]!.secs);
     } finally {
       starts.stop();
       // Leaving the page closes the player; each step runs even if an earlier one fails.
