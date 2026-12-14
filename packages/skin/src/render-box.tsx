@@ -29,12 +29,12 @@ import type { ComponentRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
-import Animated, { makeMutable, type SharedValue } from 'react-native-reanimated';
+import Animated, { makeMutable } from 'react-native-reanimated';
 import type { Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type GroupState, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
-import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type PaintStyle } from './focus-pressable';
+import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
@@ -227,15 +227,15 @@ function FitCell({ id, measure, children }: FitCellProps) {
 }
 
 function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontSize: number,
-  ui: Interaction, group: GroupState | null, disabled: boolean, focus: SharedValue<boolean | null>): FocusPaint {
+  ui: Interaction, disabled: boolean, paint: GroupPaintState): FocusPaint {
   const variant = (on: boolean): PaintStyle => {
-    const { own } = split(rowsFor(node, ctx, env, ui, { hover: group?.hover ?? false, focus: on }, disabled));
+    const { own } = split(rowsFor(node, ctx, env, ui, { hover: paint.hover, focus: on }, disabled));
     const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
     return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1,
       outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth ?? 0,
       transform: style.transform ?? [] };
   };
-  return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, childFocused: group?.childFocused, hideFocus: group?.hideFocus };
+  return { focus: paint.focus, idle: variant(false), selected: variant(true), childFocused: paint.childFocused, hideFocus: paint.hideFocus };
 }
 
 function detailLabel(env: Env): string {
@@ -370,8 +370,10 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
-  const parentGroup = useGroupLook(node);
   const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
+  // The native worklet owns visual focus. Subscribe to React focus only when it changes layout or text.
+  const group = useGroupLook(focusPaint ? undefined : node);
+  const parentGroup = focusPaint ? { hover: focusPaint.hover, focus: false } : group;
   const band = useContext(Band);
   const labelContent = useContext(PressLabelContent);
   const reflowTitle = useContext(ReflowTitleActions);
@@ -388,7 +390,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const { text, fx, style } = useBoxLayout(node, rows, host);
   const pointer = useBoxPointer(node, style);
   if (fx.hidden) return null;
-  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
+  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, disabled, focusPaint) : null;
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env) };
@@ -675,6 +677,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const childFocused = groupUi.focus && !ui.focus;
   const groupValue = tvMenuOpen ? MENU_GROUP : childFocused && ownFocusPaint
     ? { ...groupUi, childFocused: true } : groupUi;
+  const groupPaint = useMemo(() => ownFocusPaint ? {
+    focus: ownFocusPaint, hover: groupUi.hover && !tvMenuOpen, childFocused, hideFocus: tvMenuOpen,
+  } : null, [ownFocusPaint, groupUi.hover, childFocused, tvMenuOpen]);
   const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
     setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
@@ -1179,6 +1184,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
             tvHero.pending = undefined;
             tvHero.focus.leave();
           } : undefined);
+          if (ownFocusPaint) ownFocusPaint.value = visible;
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
@@ -1187,11 +1193,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
             header.paint.setRowFocused(shelfFocused);
             if (host.nativeFocusPaint) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
-          if (guidedTV) {
-            if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
-              parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
-            } else leaveHomeCard();
-          }
+          const { card, row } = ctx;
+          const homeCard = guidedTV && parentHomeFocus && card && row && target;
+          if (homeCard) parentHomeFocus.focus(drawnAs(row), card.id, homeCard, reveal ?? undefined);
+          else if (guidedTV) leaveHomeCard();
           if (heroButton && buttonRef.current) {
             buttonCarry?.focused(buttonRef.current, true);
             openingHero?.revealHomeSecondary();
@@ -1201,7 +1206,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
           libraryCard?.focus(buttonRef.current);
-          if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
+          if (!homeCard && reveal && target) reveal(target, false, !gridCell?.immediate);
         }}
         onBlur={() => {
           if (buttonRef.current && homeOwner) homeOwner.blur(buttonRef.current);
@@ -1329,7 +1334,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
   if (node.group) provided = (
     <GroupReporter.Provider value={report}>
-      <Group.Provider value={groupValue}><GroupFocusPaint.Provider value={ownFocusPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
+      <Group.Provider value={groupValue}><GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
     </GroupReporter.Provider>
   );
   const drawnBox = (

@@ -6,7 +6,14 @@ type PressProps = ComponentProps<typeof Pressable>;
 type PressRef = ComponentRef<typeof Pressable>;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export const GroupFocusPaint = createContext<SharedValue<boolean | null> | null>(null);
+export interface GroupPaintState {
+  focus: SharedValue<boolean | null>;
+  hover: boolean;
+  childFocused?: boolean;
+  hideFocus?: boolean;
+}
+
+export const GroupFocusPaint = createContext<GroupPaintState | null>(null);
 
 const WorkletPressable = forwardRef<PressRef, PressProps & { paint: SharedValue<boolean | null> }>(
   function WorkletPressable({ paint, onFocus, onBlur, ...props }, ref) {
@@ -31,7 +38,7 @@ export interface FocusPaint {
   focus: SharedValue<boolean | null>;
   idle: PaintStyle;
   selected: PaintStyle;
-  reactFocused: boolean;
+  reactFocused?: boolean;
   childFocused?: boolean;
   hideFocus?: boolean;
 }

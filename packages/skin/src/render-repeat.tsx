@@ -72,9 +72,9 @@ const LAZY_STILL_PIECE_MS = 48;
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false }: {
+export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, visibleOnly = false }: {
   axis: 'x' | 'y'; first: number; batch: number; items?: T[]; draw?: (item: T) => ReactElement;
-  children?: ReactElement[]; wanted?: number; laterShelf?: boolean;
+  children?: ReactElement[]; wanted?: number; laterShelf?: boolean; visibleOnly?: boolean;
 }) {
   const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
   const length = items?.length ?? children?.length ?? 0;
@@ -114,8 +114,11 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
       if ((!w && !h) || counted.current !== at || at >= total.current) return;
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
-      if (!lazyNear(axis, rect, screen, lazyReach(axis, moving, Platform.isTV, liteRender())) && !(waiting && lazyNear(axis, rect, screen, 1))) return;
       const lite = liteRender();
+      // On lite Home, offscreen shelves used to start repeated artwork mounts between D-pad steps.
+      // A focus move blocked by the spacer still requests the next batch explicitly.
+      const reach = visibleOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite);
+      if (!lazyNear(axis, rect, screen, reach) && !(waiting && lazyNear(axis, rect, screen, 1))) return;
       const grow = () => {
         if (view !== spacer.current || counted.current !== at) return;
         // Across the page, space out idle mounts so the native renderer can upload artwork
@@ -142,7 +145,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
         grow();
       }
     });
-  }, [axis, batch, wanted]);
+  }, [axis, batch, wanted, visibleOnly]);
   const aheadRef = useRef(ahead);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.

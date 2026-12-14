@@ -141,10 +141,10 @@ const posterCard = (season: boolean): BoxNode => ({
         'border-radius': cardRadius(2),
         'overflow-x': 'hidden',
         'overflow-y': 'hidden',
-        outline: '0px solid $ui.ink',
+        outline: '1px solid $ui.glassEdge',
         scale: '1',
         translate: '0px 0px',
-        'box-shadow': '0px 10px 24px -12px $ui.shadow, 0px 0px 0px 1px $ui.glassEdge',
+        'box-shadow': '0px 10px 24px -12px $ui.shadow',
         transition: [
           'scale 360ms cubic-bezier(0.16, 1, 0.3, 1)',
           'translate 360ms cubic-bezier(0.16, 1, 0.3, 1)',
@@ -155,7 +155,8 @@ const posterCard = (season: boolean): BoxNode => ({
       groupHover: {
         scale: '1.045',
         translate: '0px -6px',
-        'box-shadow': '0px 28px 50px -14px $ui.shadow, 0px 0px 0px 1px $ui.glassEdgeStrong',
+        outline: '1px solid $ui.glassEdgeStrong',
+        'box-shadow': '0px 28px 50px -14px $ui.shadow',
       },
       groupFocus: {
         scale: '1.045',
