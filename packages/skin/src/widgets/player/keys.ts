@@ -153,7 +153,12 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       }
       // On a TV the D-pad moves between controls. Left/Right on the timeline still seek.
       if (isTvFormFactor() && isDirection(event.key) && !event.shiftKey) {
-        const scrub = document.activeElement?.getAttribute('data-testid') === 'player-scrub';
+        const active = document.activeElement?.getAttribute('data-testid');
+        if (event.key === 'ArrowUp' && active === 'player-toggle' && s.visible && !s.menuOpen) {
+          event.preventDefault();
+          return;
+        }
+        const scrub = active === 'player-scrub';
         if (!scrub || event.key === 'ArrowUp' || event.key === 'ArrowDown') return;
       }
       if (!s.menuOpen && s.liveKey?.(event.key)) {
