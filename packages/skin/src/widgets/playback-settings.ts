@@ -41,12 +41,13 @@ export interface PlaybackSettingsActions {
   setEpisodeSpoiler(key: keyof EpisodeSpoilerSettings, value: boolean): void;
 }
 
-export interface SettingRow { id: string; name: string; choices: SettingChoice[]; current: string; enabled: boolean; pick(value: string): void }
+export interface SettingRow { id: string; name: string; note?: string; choices: SettingChoice[]; current: string; enabled: boolean; pick(value: string): void }
 
 export function videoUpscalingRow(enabled: boolean | null | undefined, pick: (enabled: boolean) => void, available = true): SettingRow | undefined {
   if (enabled == null) return undefined;
   return {
     id: 'aiUpscaling', name: msg('player.aiUpscaling'), current: enabled ? 'on' : 'off', enabled: available,
+    note: msg('player.aiUpscalingBattery'),
     choices: [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }],
     pick: value => {
       if (available && (value === 'on' || value === 'off') && (value === 'on') !== enabled) pick(value === 'on');

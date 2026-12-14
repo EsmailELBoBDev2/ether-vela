@@ -124,6 +124,7 @@ function Choices({ row, scale, preferFocus }: { row: SettingRow; scale: number; 
           ))}
         </FocusGroup>
       </View>
+      {row.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{row.note}</Words> : null}
     </View>
   );
 }

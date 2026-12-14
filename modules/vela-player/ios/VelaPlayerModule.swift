@@ -335,7 +335,7 @@ public final class VelaPlayerModule: Module {
 
         AsyncFunction("videoUpscalingPreference") { (enabled: Bool?) -> Bool? in
             MainActor.assumeIsolated {
-                guard VideoUpscaling.supported else { return nil }
+                guard VideoUpscaling.availableOnDevice else { return nil }
                 if let enabled {
                     var preferences = PlaybackPreferences.current
                     preferences.aiUpscaling = enabled

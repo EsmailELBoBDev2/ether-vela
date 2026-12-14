@@ -94,7 +94,21 @@ describe('Settings groups', () => {
   });
 });
 
-test('AI video upscaling follows the current input capability and writes only a changed choice', () => {
+test('Settings shows the battery note and opt-in choice only after the host reports support', () => {
+  const { box, settings } = store();
+  const playbackRows = (preference: boolean | null | undefined) =>
+    playbackSettingsGroups(box.get().playerSettings, settings, false, undefined, videoUpscalingRow(preference, () => {}))
+      .find(group => group.id === 'playback')!.rows;
+  for (const unavailable of [null, undefined]) {
+    expect(playbackRows(unavailable).some(row => row.id === 'aiUpscaling')).toBe(false);
+  }
+  expect(playbackRows(false).find(row => row.id === 'aiUpscaling')).toMatchObject({
+    name: 'AI video upscaling', note: 'May use more battery.', current: 'off',
+  });
+  expect(playbackRows(true).find(row => row.id === 'aiUpscaling')?.current).toBe('on');
+});
+
+test('AI video upscaling writes only a changed choice', () => {
   const picked: boolean[] = [];
   const pick = (enabled: boolean) => picked.push(enabled);
   expect(videoUpscalingRow(null, pick)).toBeUndefined();

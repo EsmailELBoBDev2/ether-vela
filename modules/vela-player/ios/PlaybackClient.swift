@@ -748,7 +748,7 @@ final class PlaybackClient {
         guard force || Date().timeIntervalSince(lastFormatDiagnostic) >= 1 else { return }
         lastFormatDiagnostic = Date()
         #if os(iOS) || os(tvOS)
-        let activeUpscaling: Bool? = fullScreen ? upscaling.active : nil
+        let activeUpscaling: Bool? = fullScreen && VideoUpscaling.availableOnDevice ? upscaling.active : nil
         let upscalingDiagnostics = Self.showUpscalingDiagnostics && fullScreen ? self.upscalingDiagnostics : nil
         #else
         let activeUpscaling: Bool? = nil

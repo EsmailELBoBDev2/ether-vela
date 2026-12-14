@@ -48,8 +48,6 @@ import VideoToolbox
 @MainActor
 final class VideoUpscaling: NSObject {
     nonisolated static let changed = Notification.Name("vela.videoUpscalingChanged")
-    private static weak var current: VideoUpscaling?
-    static var supported: Bool { current?.eligible == true }
     static let availableOnDevice: Bool = {
         #if !targetEnvironment(simulator)
         if #available(iOS 26, tvOS 26, *) {
@@ -59,14 +57,7 @@ final class VideoUpscaling: NSObject {
         return false
     }()
 
-    private(set) var eligible = false {
-        didSet {
-            guard oldValue != eligible else { return }
-            if eligible { Self.current = self }
-            else if Self.current === self { Self.current = nil }
-            NotificationCenter.default.post(name: Self.changed, object: nil)
-        }
-    }
+    private(set) var eligible = false
     private(set) var active = false
     private(set) var processedFrames = 0
     private(set) var missedFrames = 0
