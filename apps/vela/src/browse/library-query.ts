@@ -2,7 +2,7 @@
 // link and Back keep the view. A parameter that is absent, or not a value the protocol knows,
 // leaves that part to the server's default. The document's sort and filter actions are applied
 // here to give the next view.
-import { watchStateFacet, libraryFilters, libraryTabs, viewerLibraryView, type Destination, type LibraryFilters, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela, type VelaState } from '@vela/core';
+import { watchStateFacet, libraryFilters, libraryKey, libraryTabs, viewerLibraryView, type Destination, type LibraryFilters, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela, type VelaState } from '@vela/core';
 
 /** The route's search parameters, as expo-router hands them over. */
 export type LibraryParams = {
@@ -310,6 +310,15 @@ export function queryForLibraryTab(query: LibraryQuery, tab: NonNullable<Library
     query: tab.kind === 'view' ? (tab.search && tabQuery || undefined) : query.query,
     start: undefined,
   };
+}
+
+/** What a library view asks for, as core keys it, without a letter jump's window, with the search as
+ * the adapters send it (spaces around it dropped) and no empty facet lists (nothing is sent for them).
+ * Sort and direction count as asked for: choosing the one already in force names it, which is a new
+ * request, and an answer's echo of them never enters. Another value is another answer. */
+export function libraryAnswerQuery(id: string, query: LibraryQuery): string {
+  const facets = Object.entries(query.facets ?? {}).filter(([, values]) => values?.length);
+  return libraryKey(id, { ...query, query: query.query?.trim() || undefined, facets: facets.length ? Object.fromEntries(facets) : undefined, start: undefined });
 }
 
 /** A model read for another view, shown while this one is read, with this view's sort and
