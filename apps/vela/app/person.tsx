@@ -1,12 +1,12 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { backToOrigin } from '../src/router';
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { useVela, useVelaState } from '@vela/core/react';
 import { libraryCard, msg, personSectionLabels, type Card, type Load } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import { DetailSystemBars, DocumentScreen } from '../src/screen';
-import { closeModal } from '../src/modal-motion';
+import { useModalRoute } from '../src/modal-route';
 
 /** A person's server-provided filmography, drawn by the active skin. */
 export default function PersonPage() {
@@ -65,14 +65,10 @@ function PersonContent() {
     void store.catalogue.personDetails(personId).then(value => { if (active) setProfile(value); }).catch(() => {});
     return () => { active = false; };
   }, [store, personId, canOpen, profile]);
+  useModalRoute(backToOrigin);
   useFocusEffect(useCallback(() => {
-    const back = () => closeModal(backToOrigin);
-    if (Platform.OS !== 'web') {
-      const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
-      return () => subscription.remove();
-    }
+    if (Platform.OS !== 'web') return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); back(); }
       if (event.key === 'ArrowDown' && !event.defaultPrevented) {
         const current = document.activeElement as HTMLElement | null;
         const id = current?.getAttribute('data-testid');
