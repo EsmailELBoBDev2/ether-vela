@@ -475,10 +475,13 @@ export const searchControls: Node = {
 };
 /** The one list's next page, whichever lane it comes from. */
 export const searchPaging: Node = {
-  type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '10px', ...gutter },
+  type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '10px', 'padding-bottom': '24px', ...gutter },
   children: [{ type: 'box', when: [{ test: 'search.moreFast' }],
-    press: { action: 'searchMore', arg: 'fast' }, label: 'Show more', style: { ...glassSelect, padding: '12px', ...controlMotion }, focus: { ...searchControlFocus, 'border-color': '$ui.accent' },
-    children: [{ type: 'text', text: 'More results' }] }],
+    press: { action: 'searchMore', arg: 'fast' }, label: 'Show more', testId: 'search-more',
+    // The control keeps the shared 44px height: centre its label instead of padding it off the bottom.
+    style: { ...glassSelect, display: 'flex', 'align-items': 'center', 'justify-content': 'center', padding: '0px 18px', ...controlMotion },
+    focus: { ...searchControlFocus, 'border-color': '$ui.accent' },
+    children: [{ type: 'text', text: '{t:search.serverMore}' }] }],
 };
 
 /** Shared scope controls and grouped title results, including for installed skins. */

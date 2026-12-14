@@ -135,7 +135,9 @@ export class LiveController {
     this.watchZap = new Zap(
       WATCH_ZAP_WAIT,
       () => this.channels(),
-      id => { this.tile.enterWatch(id); this.watchNow(id, true); },
+      // The focused watch route enters the new channel after navigation commits.
+      // Keep its current session alive if the navigation is delayed or dropped.
+      id => this.watchNow(id, true),
       () => { this.scheduleFetch(); this.emit(); },
     );
     this.current = this.compose();
@@ -479,7 +481,12 @@ export class LiveController {
       const retained = shift === 0 && advanced.size === this.blocks.size ? this.guide : null;
       this.blocks.clear(); for (const [day, block] of advanced) this.blocks.set(day, block);
       this.day = Math.max(this.firstArchiveDay, this.day - shift);
-      this.firstDay = Math.min(...advanced.keys()); this.lastDay = Math.max(...advanced.keys());
+      // The viewport can request a neighbouring day before the coalesced read
+      // starts. Reopening or ticking within the same day must keep that request.
+      if (shift !== 0) {
+        this.firstDay = Math.min(...advanced.keys());
+        this.lastDay = Math.max(...advanced.keys());
+      }
       const selected = this.blocks.get(this.day);
       this.guide = retained && selected
         ? timelineClock(retained, selected, this.blocks.get(0), this.now)
