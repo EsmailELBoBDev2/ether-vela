@@ -15,11 +15,12 @@ import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, launch }: {
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch }: {
   active?: boolean;
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
   displayMatching?: DisplayMatchingSettings;
+  upscaling?: SettingRow;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
 }) {
   const vela = useVela();
@@ -28,7 +29,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
   const { viewport } = useHost();
   const scale = isTvFormFactor() ? tvCanvasScale(viewport.height) : 1;
   const size = (points: number) => points * scale;
-  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching);
+  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching, upscaling);
   groups.unshift({
     id: 'startup',
     title: msg('ui.startup'),
