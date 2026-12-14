@@ -277,17 +277,21 @@ test('reports failed preparation and cancels a retry without fetching media', as
     await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
     await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
     await visible(page.getByRole('link', { name: 'Home', exact: true }), 30_000);
-    await admin(page, '/__admin/faults', 'POST', { transcodedDownloads: true, downloadPrepareFailure: true });
+    await admin(page, '/__admin/faults', 'POST', {
+      transcodedDownloads: true, downloadPrepareFailure: true, downloadPrepareHold: true,
+    });
     await admin(page, downloadReadsPath, 'DELETE');
     await page.addInitScript(stubStorage, true);
     await page.goto(origin + titleRoute);
     const action = page.getByTestId('detail-download');
+    const sheet = page.getByTestId('download-quality-sheet');
     const choose = async () => {
-      await action.press('Enter');
-      await page.getByRole('button', { name: '360p · 1.5 Mbps', exact: true }).press('Enter');
-      await visible(page.getByText('Preparing · 40%', { exact: true }));
+      await action.click();
+      await sheet.getByRole('button', { name: '360p · 1.5 Mbps', exact: true }).click();
+      await visible(sheet.getByText('Preparing · 40%', { exact: true }));
     };
     await choose();
+    await admin(page, '/__admin/faults', 'POST', { downloadPrepareHold: false });
     await visible(page.getByText('The server could not prepare this download.', { exact: true }));
     await expect.poll(() => action.getAttribute('aria-label')).toBe('Retry download');
     await admin(page, '/__admin/faults', 'POST', { downloadPrepareFailure: false, downloadPrepareHold: true });

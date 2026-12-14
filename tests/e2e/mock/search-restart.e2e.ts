@@ -27,6 +27,7 @@ test('Late Night restarts the same episode from Search and Continue Watching', a
     await screen.getByTestId('profile-menu').press('Enter');
     await screen.getByTestId('skin-picker').press('Enter');
     await screen.getByRole('button', 'Late Night', { exact: true }).press('Enter');
+    await app.open('/vela/');
     const continuing = page.getByRole('heading', { name: 'Continue Watching', exact: true })
       .locator('xpath=ancestor::*[.//a[contains(@href, "/vela/title/")]][1]').getByTestId(`title-${episode}`);
     await continuing.click();
