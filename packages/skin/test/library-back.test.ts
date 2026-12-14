@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { backHolds } from '../src/back-holds';
 import { LIBRARY_BACK_HOLD, libraryBackStep } from '../src/widgets/library/back-step';
+import { letterBackOwner } from '../src/widgets/library/jump-model';
 
 function frames() {
   const queue = new Set<() => void>();
@@ -309,4 +310,47 @@ test('right after Back steps from a card to its tab, nothing holds the keys, tho
   now += 200;
   expect(holds.held()).toBe(true);
   expect(holds.holding()).toBe(false);
+});
+
+test('a control beside the cards that takes focus lets go of the card at once, without the frame', () => {
+  const { step, press, held, focusAttempts } = library();
+  step.enable(true);
+  step.tab('library');
+  step.focus(1);
+  step.blur(1);
+  // Focus is now on the letter strip: its Back is its own, before the card's blur settles.
+  step.elsewhere();
+  expect(held()).toBe(false);
+  expect(press()).toBe(false);
+  expect(focusAttempts).toEqual([]);
+  expect(step.returning()).toBeUndefined();
+});
+
+test('the letter strip takes Back from the moment a letter has focus, ahead of the card and the page pop', () => {
+  let back: (() => boolean) | undefined;
+  const holds = backHolds({
+    listen(handler) { back = handler; return () => { back = undefined; }; },
+    now: () => 0,
+    later: () => undefined,
+    cancel: () => undefined,
+  });
+  const taken: string[] = [];
+  holds.hold(() => { taken.push('pop'); return true; }, { route: true });
+  const step = libraryBackStep<string, number>(onBack => holds.hold(onBack, LIBRARY_BACK_HOLD), tab => { taken.push(tab); return true; }, frames().defer);
+  step.enable(true);
+  step.tab('library');
+  step.focus(1);
+  // A card loses focus to a letter: no frame passes before Back.
+  step.blur(1);
+  const strip = letterBackOwner(onBack => holds.hold(onBack), () => { taken.push('strip'); return true; });
+  strip.own(true);
+  strip.own(true);
+  step.elsewhere();
+  expect(back?.()).toBe(true);
+  expect(taken).toEqual(['strip']);
+  // Letting go once releases the one hold; the page pop is next.
+  strip.own(false);
+  strip.own(false);
+  expect(back?.()).toBe(true);
+  expect(taken).toEqual(['strip', 'pop']);
 });

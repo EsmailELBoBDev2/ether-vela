@@ -197,6 +197,18 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
       window.dispatchEvent(back);
     });
     await expect.poll(() => focusLabel(page)).toMatch(/^Open A 01/);
+    // The strip takes Back even when it comes in the same task as the move into it, before the
+    // card's blur has settled and before the strip has drawn its focus.
+    const startBefore = new URL(page.url()).searchParams.get('start');
+    await firstRow(page).locator('a, button').last().focus();
+    await page.evaluate(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      const back = new KeyboardEvent('keydown', { cancelable: true });
+      Object.defineProperty(back, 'keyCode', { value: 461 });
+      window.dispatchEvent(back);
+    });
+    await expect.poll(() => focusLabel(page)).toMatch(/^Open A 01/);
+    expect(new URL(page.url()).searchParams.get('start')).toBe(startBefore);
 
     await letter(page, 'M').focus();
     await page.keyboard.press('Enter');

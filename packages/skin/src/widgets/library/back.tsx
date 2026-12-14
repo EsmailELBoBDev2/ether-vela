@@ -25,6 +25,8 @@ export const LibraryBackContext = createContext<{
   focus(card: LibraryCard): void;
   blur(card: LibraryCard): void;
   remove(card: LibraryCard): void;
+  /** Focus went to a control beside the cards that takes Back itself: let go of the card now. */
+  elsewhere(): void;
   /** The card Back left for the tab: Down from the tab returns to it. */
   returning(): LibraryCard | undefined;
   subscribe(listener: () => void): () => void;
