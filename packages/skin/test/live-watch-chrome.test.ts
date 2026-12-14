@@ -58,3 +58,14 @@ test('an intentional jump to live suppresses the reconnect notice during the jum
   expect(liveNotices(buffering, true)).toEqual([]);
   expect(liveNotices(buffering)).toEqual(['Reconnecting to the live stream…']);
 });
+
+test('a resumed decoded picture clears the reconnect notice without hiding delivery notices', () => {
+  const retrying = { ...healthy, reconnecting: true, delivery: 'segment-delayed' } as const;
+  const reconnecting = 'Reconnecting to the live stream…';
+  const picture = { state: 'playing', videoPresented: true, waiting: false, seekTarget: null } as const;
+  expect(liveNotices(retrying, false, picture)).toEqual(liveNotices({ ...retrying, reconnecting: false }));
+  expect(liveNotices(retrying, false, { ...picture, waiting: true })).toContain(reconnecting);
+  expect(liveNotices(retrying, false, { ...picture, videoPresented: false })).toContain(reconnecting);
+  expect(liveNotices(retrying, false, { ...picture, seekTarget: 90 })).toContain(reconnecting);
+  expect(liveNotices(retrying, false, { ...picture, state: 'recovering' })).toContain(reconnecting);
+});

@@ -60,6 +60,44 @@ async function signInRemote(page: Page) {
   await page.getByRole('navigation').waitFor();
 }
 
+for (const skin of ['Cinematic', 'Late Night']) {
+  test(`Down from Movies clears ${skin} header focus without moving Home`, async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await signInRemote(page);
+    await waitForLaunchDismissal(screen);
+    if (skin === 'Late Night') {
+      await page.getByTestId('profile-menu').press('Enter');
+      await page.getByTestId('skin-picker').press('Enter');
+      await page.getByRole('button', { name: skin, exact: true }).press('Enter');
+      await page.getByTestId('channel-home').waitFor();
+    }
+    const nav = page.getByRole('navigation').first();
+    const home = nav.getByRole('link', { name: 'Home', exact: true });
+    const movies = nav.getByRole('link', { name: 'Movies', exact: true });
+    const hero = page.getByTestId('hero-primary');
+    await hero.waitFor();
+    // Home can mount the hero underneath its outgoing loading cover.
+    await expect(screen.getByTestId('vela-content-loader')).toHaveCount(0);
+    await waitForPaint(hero);
+    const movieFill = () => movies.locator('..').evaluate(el => getComputedStyle(el).backgroundColor);
+    const idleFill = await movieFill();
+    await movies.focus();
+    await expect.poll(movieFill).not.toBe(idleFill);
+    const heroPosition = await hero.evaluate(el => el.getBoundingClientRect().top);
+    await app.screenshot(`${skin}-movies-focused`);
+    expect(await movies.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => hero.evaluate(el => el === document.activeElement)).toBe(true);
+    await expect.poll(movieFill).toBe(idleFill);
+    expect(await home.getAttribute('aria-current')).toBe('page');
+    expect(await movies.getAttribute('aria-current')).toBeNull();
+    expect(await hero.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(heroPosition, 0);
+    await app.screenshot(`${skin}-body-focused`);
+  });
+}
+
 test('The TV keyboard is interactive above a playlist sheet', async ({ app, browser }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);

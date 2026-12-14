@@ -72,14 +72,16 @@ export function RoundIcon({ name, label, onPress, size = 36, iconSize = 16, tv: 
 
 /** One choice of several (a radio). `height` is its least height (a phone's comfortable touch target);
  * `preferFocus` gives it a TV's focus once. */
-export function Chip({ label, on, onPress, disabled = false, height = 32, preferFocus }: { label: string; on: boolean; onPress(): void; disabled?: boolean; height?: number; preferFocus?: boolean }) {
+export function Chip({ label, on, onPress, disabled = false, height = 32, scale = 1, preferFocus }: {
+  label: string; on: boolean; onPress(): void; disabled?: boolean; height?: number; scale?: number; preferFocus?: boolean;
+}) {
   const m = useSoundLook();
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus && !disabled);
   const nativeFocusPaint = useHost().nativeFocusPaint && !disabled;
   const paint = useMemo(() => nativeFocusPaint ? makeMutable<boolean | null>(null) : null, [nativeFocusPaint]);
-  const base = { ...controlHeight(height), paddingHorizontal: 14, borderRadius: height / 2, justifyContent: 'center' as const,
-    borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 };
+  const base = { ...controlHeight(height * scale, 5 * scale), paddingHorizontal: 14 * scale, borderRadius: height * scale / 2, justifyContent: 'center' as const,
+    borderWidth: scale, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 };
   const text = <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>;
   if (paint) {
     return (

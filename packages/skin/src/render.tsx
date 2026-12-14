@@ -1,5 +1,5 @@
 // Select the renderer for each node and compose document routes and their host providers.
-import { homeFocusOwner, homeHeaderFocus } from './home-focus-owner';
+import { homeFocusOwner, preferredFocusDestination } from './home-focus-owner';
 import type { Focusable } from './escape';
 import { SearchField } from './widgets/search/search-field';
 import { ScreenActive } from './screen-active';
@@ -35,7 +35,7 @@ import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './re
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
-import { CompactHeroCopy, FullWidthSection, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions } from './render-shared';
+import { CompactHeroCopy, FullWidthSection, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions } from './render-shared';
 import { LetterOverlay, letterStripHost } from './widgets/library/letter-overlay';
 import { shouldReflowTitleActions } from './restart-action';
 
@@ -83,7 +83,9 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   const [paint] = useState(createHeaderPaint);
   const [homeFocus] = useState(homeFocusOwner<object, object>);
   const [homeHeader, setHomeHeader] = useState<Focusable>();
-  const [registerHomeHeader] = useState(() => homeHeaderFocus(setHomeHeader));
+  const [registerHomeHeader] = useState(() => preferredFocusDestination(setHomeHeader));
+  const [homeEntry, setHomeEntry] = useState<number>();
+  const [registerHomeEntry] = useState(() => preferredFocusDestination(setHomeEntry));
   const header = useMemo(() => shell?.headers.length
     ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,
   [shell, layout, reportHeader, hero, paint]);
@@ -96,7 +98,11 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
             <HomeFocusOwner.Provider value={host.env.route === 'home' ? homeFocus : null}>
               <HomeHeaderControl.Provider value={registerHomeHeader}>
                 <HomeHeaderDestination.Provider value={homeHeader}>
-                  <SkinNode node={node} ctx={ctx} />
+                  <HomeEntryControl.Provider value={registerHomeEntry}>
+                    <HomeEntryDestination.Provider value={homeEntry}>
+                      <SkinNode node={node} ctx={ctx} />
+                    </HomeEntryDestination.Provider>
+                  </HomeEntryControl.Provider>
                 </HomeHeaderDestination.Provider>
               </HomeHeaderControl.Provider>
             </HomeFocusOwner.Provider>

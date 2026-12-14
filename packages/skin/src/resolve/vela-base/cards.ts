@@ -323,10 +323,15 @@ function rowNumerals(template: string): Node[] {
     landscape: phoneShapes.velaCardWide.aspect,
     square: phoneShapes.velaCardTile.aspect,
   });
-  const states = shapes.map(([shape, [across, down]]) => ({
-    when: [small, { test: 'row.card', is: 'eq' as const, value: shape }],
-    style: compactNumeral(width * down / across),
-  }));
+  // Lite drops text shadows. Give the same numeral visible ink when its outline is unavailable.
+  const lite = { test: 'env.lite' };
+  const ink = { color: 'color-mix(in srgb, $ui.ink 40%, $ui.page)' };
+  const states = shapes.flatMap(([shape, [across, down]]) => {
+    const when = [small, { test: 'row.card', is: 'eq' as const, value: shape }];
+    const style = compactNumeral(width * down / across);
+    return [{ when: [...when, lite], style: { ...style, ...ink } }, { when, style }];
+  });
+  states.push({ when: [lite], style: ink });
   return [false, true].map(ten => ({ ...numeral(ten, width * aspect[1] / aspect[0]), states }));
 }
 
