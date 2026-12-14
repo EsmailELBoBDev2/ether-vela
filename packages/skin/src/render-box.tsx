@@ -708,7 +708,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // shorter than the screen, but natively the page keeps a full screen's height, so when a grid
   // scrolled far down shrinks its offset is pulled back only to that end: the pinned area's height
   // down, with the heading above the view and a single remaining card under the toolbar (431 pt on
-  // the Apple TV simulator). Focus moves, Back to the tab, further pages, a letter jump and a refresh
+  // the Apple TV simulator). A sort chosen again, which leaves the query as it was, starts them at the
+  // top too. Focus moves, Back to the tab, further pages, a letter jump and a refresh
   // of the same query keep the offset (opening-scroll.ts libraryTop).
   const librarySettledNow = routeScroll && env.route === 'library' ? librarySettled(env) : NO_LIBRARY;
   const libraryWas = useRef(librarySettledNow);
@@ -718,8 +719,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     if (!top) return;
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
-    // A fresh object each render: its two fields are what can change.
-  }, [librarySettledNow.key, librarySettledNow.status]);
+    // A fresh object each render: its fields are what can change.
+  }, [librarySettledNow.key, librarySettledNow.status, librarySettledNow.ask]);
 
   useEffect(() => {
     if (!node.pager || !fx.scrollX || !rowId) return;

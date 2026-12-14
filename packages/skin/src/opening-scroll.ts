@@ -50,21 +50,25 @@ export function libraryAnswerKey(env: Pick<Env, 'route' | 'load' | 'library'>): 
   return JSON.stringify([asked, page.view ?? 'library', page.tabId ?? '', page.tabQuery?.trim() ?? '', page.liveFilter ?? '']);
 }
 
-/** What a library route last settled on: its query, and whether its status was shown. */
-export interface LibraryTopState { key?: string; status: boolean }
+/** What a library route last settled on: its query, whether its status was shown, and how many
+ * times the viewer had chosen the request on show again (`topRequest`). */
+export interface LibraryTopState { key?: string; status: boolean; ask?: number }
 
 export function librarySettled(env: Pick<Env, 'route' | 'load' | 'library'>): LibraryTopState {
-  return { key: libraryAnswerKey(env), status: libraryStatusShown(env) };
+  return { key: libraryAnswerKey(env), status: libraryStatusShown(env), ask: env.library?.topRequest ?? 0 };
 }
 
 /** Whether a library route starts its results at the top now: once when the answer to a changed query
  * settles (a filter, sort, search, view or link changed in place), so the heading and the first titles
  * show together rather than an offset kept from a longer answer; and on the change into its empty or
- * failed state, which a refresh of the same query can bring too. Focus moves, Back to the tab, further
- * pages, a letter jump and a refresh of the same query keep the offset; so does the first answer. */
+ * failed state, which a refresh of the same query can bring too; and when the viewer chooses the request
+ * on show again (a sort already in force), once its answer has settled. Focus moves, Back to the tab,
+ * further pages, a letter jump and a refresh of the same query keep the offset; so does the first answer. */
 export function libraryTop(was: LibraryTopState, now: LibraryTopState): { next: LibraryTopState; top: boolean } {
-  const changed = now.key !== undefined && was.key !== undefined && now.key !== was.key;
-  return { next: { key: now.key ?? was.key, status: now.status }, top: changed || (now.status && !was.status) };
+  const settled = now.key !== undefined;
+  const changed = settled && was.key !== undefined && now.key !== was.key;
+  const asked = settled && (now.ask ?? 0) !== (was.ask ?? 0);
+  return { next: { key: now.key ?? was.key, status: now.status, ask: settled ? now.ask : was.ask }, top: changed || asked || (now.status && !was.status) };
 }
 
 /** Keys that scroll a page or move keyboard focus in a browser. */

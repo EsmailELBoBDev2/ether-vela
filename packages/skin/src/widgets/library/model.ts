@@ -31,6 +31,9 @@ export interface LibraryPage {
    * its search left out): sort and direction as requested, filters, search, tab and collection. A
    * library starts its results at the top when the answer to another of these settles. */
   queryKey?: string;
+  /** Counts the viewer choosing the request already on show again (a sort picked once more): each
+   * starts the results at the top, though the query, and so `queryKey`, stay the same. */
+  topRequest?: number;
   /** False while Live shows an earlier answer under a new search or filter, before its own has come. */
   liveAnswered?: boolean;
   /** The view on show: the current sort and filters' answer, or while it is read, the last one. */

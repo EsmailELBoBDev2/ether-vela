@@ -10,6 +10,8 @@ import { StateBox } from '../../../packages/core/src/store/state';
 import { actionHref } from '../src/action-href';
 
 const routed: object[] = [];
+/** Each time a page asked to start its results at the top again (a sort picked that changes nothing). */
+let toTops = 0;
 const navigated: unknown[] = [];
 mock.module('../src/router', () => ({ router: {
   setParams: (params: object) => routed.push(params),
@@ -132,11 +134,12 @@ function page(tabId: string, query: LibraryQuery = {}, extra: { model?: object; 
   const views = new LibraryViews(box, { onForget: () => {} } as never);
   const store = { getState: box.get, catalogue: { libraryRecommendationsAvailable: true }, libraryViews: views } as unknown as Vela;
   views.remember('movies', extra.saved ?? { view: 'library', sort: 'year', direction: 'desc' }, libraryOpening(store, destinationShown).defaults);
-  const library = { page: { model: model(extra.model), tabId, view: extra.view ?? (tabId === 'recent' ? 'view' : tabId), facetTitle: extra.facetTitle } } as never;
+  const library = { page: { model: model(extra.model), tabId, view: extra.view ?? (tabId === 'recent' ? 'view' : tabId), facetTitle: extra.facetTitle }, toTop: () => { toTops++; } } as never;
   const host = { env: {}, dispatch: () => {}, loadMore: () => {} } as unknown as SkinHost;
   const dispatch = libraryHost(host, 'movies', query, library, libraryRemember(store, 'movies', destinationShown)).dispatch;
   routed.length = 0;
-  return { dispatch, saved: () => viewerLibraryView(box.get(), 'movies') };
+  toTops = 0;
+  return { dispatch, saved: () => viewerLibraryView(box.get(), 'movies'), toTops: () => toTops };
 }
 const kept = { view: 'library', sort: 'year', direction: 'desc' } as const;
 
@@ -209,6 +212,25 @@ test('after a link to Library shows the default sort, picking that sort is kept 
   const again = page('library', { sort: 'year', direction: 'desc' }, { model: { sort: 'year', direction: 'desc' } });
   again.dispatch('librarySort', 'year');
   expect(again.saved()).toEqual(kept);
+});
+
+test('a sort or direction picked again that asks for what is on show starts the results at the top; a changed one waits for its answer', () => {
+  // Title, ascending, named in the link: Title picked again leaves the request, and the address, as they are.
+  const title = page('library', { sort: 'title', direction: 'asc' }, { model: { sort: 'title', direction: 'asc' } });
+  title.dispatch('librarySort', 'title');
+  expect(routed).toEqual([expect.objectContaining({ sort: 'title', dir: 'asc' })]);
+  expect(title.toTops()).toBe(1);
+  title.dispatch('librarySortFlip', 'asc');
+  expect(title.toTops()).toBe(2);
+  // Another sort, the other direction, or a flip asks for a new answer, which starts at the top when it settles.
+  title.dispatch('librarySort', 'year');
+  title.dispatch('librarySortFlip', 'desc');
+  title.dispatch('librarySortFlip', '');
+  expect(title.toTops()).toBe(2);
+  // The sort on show only by default (none named) is a new request: its answer settles under another key.
+  const implicit = page('library', {}, { model: { sort: 'title', direction: 'asc' } });
+  implicit.dispatch('librarySort', 'title');
+  expect(implicit.toTops()).toBe(0);
 });
 
 test('a collection\'s page keeps nothing: neither its sort nor its heading\'s Back', () => {

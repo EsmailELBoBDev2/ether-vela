@@ -160,6 +160,15 @@ test('the same request answered with another sort or direction keeps the offset'
   expect(tops(asked('["movies"]'), asked('["movies"]', { viewLoad: 'loading' }), asked('["movies"]', {}, { sort: 'title', direction: 'desc' }))).toEqual([false, false]);
 });
 
+test('the request on show chosen again starts at the top once, after its answer has settled', () => {
+  // Title, ascending, picked again: the same key, asked once more.
+  expect(tops(asked('["movies"]'), asked('["movies"]', { topRequest: 1 }), asked('["movies"]', { topRequest: 1 }))).toEqual([true, false]);
+  // Asked while an answer is read: it starts at the top when that answer settles, once.
+  expect(tops(asked('["movies"]'), asked('["movies"]', { viewLoad: 'loading', topRequest: 1 }), asked('["movies"]', { topRequest: 1 }), asked('["movies"]', { topRequest: 1 }))).toEqual([false, true, false]);
+  // A route drawn first with an earlier count keeps its offset.
+  expect(tops(asked('["movies"]', { topRequest: 3 }), asked('["movies"]', { topRequest: 3 }))).toEqual([false]);
+});
+
 test('a search typed with spaces around it is the same search', () => {
   expect(tops(asked('["movies"]', { tabQuery: 'night' }), asked('["movies"]', { tabQuery: 'night ' }))).toEqual([false]);
   expect(tops(grid(12, {}, { query: 'night' }), grid(12, {}, { query: ' night ' }))).toEqual([false]);

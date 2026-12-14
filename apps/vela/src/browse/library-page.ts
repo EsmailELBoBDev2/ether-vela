@@ -25,6 +25,9 @@ export interface LibraryState {
   moreRow(id: string): void;
   /** Read the view again after a failure. */
   retry(): void;
+  /** Start the results on show at the top again: the viewer chose the request already on show (a
+   * sort picked again), which reads nothing and leaves the route as it was. */
+  toTop(): void;
 }
 
 export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: string, facetTitle?: string, remembered = false): LibraryState {
@@ -50,6 +53,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   // A Smart View, or a library tab listing one level (Albums, Tracks; docs/media-kinds.md), is read by its tab.
   const viewTab = selectedTab?.kind === 'view' || (selectedTab?.kind === 'library' && selectedTab.level) ? selectedTab : undefined;
   const [searchState, setSearchState] = useState({ tab: '', value: '' });
+  const [topRequest, setTopRequest] = useState(0);
+  const toTop = useCallback(() => setTopRequest(value => value + 1), []);
   const searchKey = `${id}:${collectionTab ?? liveTab ?? viewTab?.id ?? ''}`;
   const tabQuery = searchState.tab === searchKey ? searchState.value : '';
   const setSearch = useCallback((value: string) => setSearchState({ tab: searchKey, value: value.trim().slice(0, liveTab ? 256 : 100) }), [searchKey, liveTab]);
@@ -324,13 +329,14 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       jumpBuckets,
       jumpStart: jumpEligible ? browseQuery.start : undefined,
       queryKey: libraryAnswerQuery(id, browseQuery),
+      topRequest,
       // Only the reset reads this: viewLoad keeps reporting the earlier Live answer as before.
       liveAnswered: usableView !== 'live' || (liveState.key === liveKey && !liveState.loading),
       // Only the part the view shows: Recommended never waits on, or fails with, collections.
       extrasLoading: extrasView && (!part || part.load === 'idle' || part.load === 'loading'),
       extrasFailed: extrasView && (part?.load === 'failed' || !!part?.moreFailed),
     };
-  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, jump, jumpKey, id]);
+  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, jump, jumpKey, id, topRequest]);
 
   const failed = current?.load === 'failed';
   const load: Env['load'] = failed ? 'failed' : page.model ? 'ready' : 'loading';
@@ -391,5 +397,5 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       .finally(() => setRowLoading(ids => ids.filter(value => value !== rowId)));
   }, [store, id, rowsKey, rowsPart, rowLoading]);
 
-  return useMemo(() => ({ page, query: effectiveQuery, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter }), [page, effectiveQuery, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter]);
+  return useMemo(() => ({ page, query: effectiveQuery, load, more, rowLoading, moreRow, retry, toTop, setSearch, setLiveFilter }), [page, effectiveQuery, load, more, rowLoading, moreRow, retry, toTop, setSearch, setLiveFilter]);
 }
