@@ -23,6 +23,17 @@ export interface PayloadCapabilities {
 }
 
 const EMBEDDED_SUBTITLES = ['srt', 'webvtt', 'ass', 'ssa', 'pgs', 'tx3g'];
+
+export function browserSubtitleFormats(payload: PayloadCapabilities | null, original: boolean, nativeVtt: boolean):
+  Pick<PlayerCapabilities, 'subtitleFormats' | 'imageSubtitleWindowFormats'> {
+  const embedded = original && payload
+    ? payload.embeddedSubtitleFormats.filter(format => EMBEDDED_SUBTITLES.includes(format))
+    : [];
+  return {
+    subtitleFormats: [...new Set([...(nativeVtt ? ['webvtt'] : []), ...(payload ? ['webvtt', 'ether-vtt-window', 'pgs', 'vobsub'] : []), ...embedded])],
+    imageSubtitleWindowFormats: payload ? ['pgs', 'vobsub'] : [],
+  };
+}
 const codecName = /^[a-z0-9_-]{1,40}$/;
 
 const videoFormats: [string, string][] = [
@@ -150,11 +161,6 @@ async function probe(signal: AbortSignal): Promise<PlayerCapabilities> {
   const managed = (globalThis as typeof globalThis & { ManagedMediaSource?: typeof MediaSource })
     .ManagedMediaSource;
   const mediaSource = managed ?? globalThis.MediaSource;
-  // VobSub is decoded by the app's own code (subtitles/vobsub.ts), not a payload library.
-  const embedded = original
-    ? [...payload!.embeddedSubtitleFormats.filter((format) => EMBEDDED_SUBTITLES.includes(format)), 'vobsub']
-    : [];
-  const overlays = payload ? ['webvtt', 'ether-vtt-window', ...embedded] : [];
   return {
     ...(original ? { originalPlayback: original, audioOutput: audioOutputCapabilities(channels) } : {}),
     containers: [
@@ -163,7 +169,7 @@ async function probe(signal: AbortSignal): Promise<PlayerCapabilities> {
     ],
     videoCodecs: nativeNegotiationVideoCodecs(videoFormats, supports),
     audioCodecs: audioFormats.filter(([, mime]) => supports(mime)).map(([name]) => name),
-    subtitleFormats: [...new Set([...(typeof VTTCue === 'function' ? ['webvtt'] : []), ...overlays])],
+    ...browserSubtitleFormats(payload, !!original, typeof VTTCue === 'function'),
     // The web engine does not probe or negotiate Dolby Vision output.
     dolbyVisionProfiles: [],
     hls: supports('application/vnd.apple.mpegurl'),

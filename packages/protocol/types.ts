@@ -32,6 +32,8 @@ export interface ClientCapabilities {
   originalPlayback?: OriginalPlaybackCapabilities;
   device: Device; protocolVersions: number[]; containers: string[]; videoCodecs: string[];
   audioCodecs: string[]; subtitleFormats: string[]; /** Native HLS acceptance, independent of MSE. */ hls: boolean; mse: boolean;
+  /** Bitmap formats the client can consume from the broker's listing and window URLs. */
+  imageSubtitleWindowFormats?: ImageSubtitleFormat[];
   maxWidth?: number; maxHeight?: number; maxBitrate?: number;
   /** What the player does beyond playing a path: `adaptiveHLS`, it adapts across a multi-variant HLS master itself
    * (sent only to a server that offers features.adaptiveHLS). `recapPreviewMarkers` opts into recap and preview ranges. */
@@ -78,6 +80,8 @@ export interface ServerCapabilities {
   /** Ether can enroll another Plex Home viewer without revoking the initiating grant. */
   plexHomeProfileEnroll?: boolean;
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
+    /** Opt in on title detail to read the curated playback successor. */
+    watchOrderNextUp?: Feature;
     /** Opt-in larger pages for the full viewer channel lineup. */
     liveLineupBatch?: Feature & { maxLimit: number };
     descriptiveSearch: Feature; aiSearch: Feature;
@@ -299,7 +303,7 @@ export interface CalendarEvent {
 export interface CalendarResponse { events: CalendarEvent[] }
 
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
-  /** Server-selected next episode; null means none. Omitted by older servers. */ nextUp?: Title | null;
+  /** Series progress on container details. On an opted-in playable title, a curated successor, null to stop, or omitted to use series order. */ nextUp?: Title | null;
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }
 /** A plugin-defined action displayed in the shared player controls. */
 export interface ClientLaunchAction {
@@ -425,8 +429,16 @@ export interface Interaction { receiptToken: string; kind: 'visible' | 'selected
 export interface InteractionsRequest extends Mutation { interactions: Interaction[] }
 /** External `ass`: the authored ASS/SSA file itself (styles, positions, effects), offered only to a
  * client whose `subtitleFormats` names the track's codec; otherwise the same track is WebVTT. */
+export type ImageSubtitleFormat = 'pgs' | 'vobsub' | 'dvdsub';
 export type SubtitleDelivery = { kind: 'external'; format: 'webvtt' | 'webvtt-window' | 'ass'; url: string } |
-  { kind: 'embedded' } | { kind: 'burn-in' };
+  { kind: 'external'; format: ImageSubtitleFormat; url: string; canBurnIn?: boolean } |
+  { kind: 'embedded' } | { kind: 'burn-in'; canRenderExternally?: boolean };
+export interface ImageSubtitleListing {
+  format: ImageSubtitleFormat; trackId: ID; language: string; forced: boolean; default: boolean;
+  width: number; height: number; canvasSource: string;
+  windowDurationMs: number; durationMs: number; windowCount: number;
+  windowUrlTemplate: string; extension: 'sup' | 'mks'; contentType: string; timestampOffsetMs: number;
+}
 export interface Track { streamIndex?: number; id: ID; kind: 'audio' | 'subtitle'; language: string; name: string; codec: string;
   channels?: number; forced?: boolean; hearingImpaired?: boolean; default?: boolean; url?: string;
   /** Subtitle delivery only; streamIndex remains the full source stream index. */
@@ -598,7 +610,7 @@ export type SessionCommand = Mutation & Generations & (
   { kind: 'seek'; positionSeconds: number } | { kind: 'pause' | 'resume' | 'stop' } |
   /** A live session jumps to the live edge; a start-over session switches to the channel's live session. */
   { kind: 'goLive' } |
-  { kind: 'tracks'; audioTrackId?: ID; subtitleTrackId?: ID | null } |
+  { kind: 'tracks'; audioTrackId?: ID; subtitleTrackId?: ID | null; burnImageSubtitles?: boolean } |
   { kind: 'switch'; pathId: ID; atSeconds: number } |
   /** Ether 0.3.25: the highest offered rung whose peak bitrate is at most maxBitrate (422 quality_unavailable when
    * none fits); atSeconds defaults to the session's position. */

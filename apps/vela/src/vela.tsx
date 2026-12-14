@@ -11,7 +11,7 @@ import { useNavigationContainerRef, usePathname, useRootNavigationState } from '
 import { routeOwner } from './return-to';
 import { homeReset, focusedRouteKey, shouldResetRoute } from './route-session';
 import { router } from './router';
-import { createContext, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform } from 'react-native';
 import { createVela, homeHiddenLibraries, sendKeepalive, stopSessionsOnPageHide, type UnloadRequest, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
@@ -56,7 +56,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, primaryInput, rootBackLeavesApp, screenArtWidth, subscribePrimaryInput } from './data/platform';
 import { documentPixelScale } from './document-viewport';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
@@ -85,6 +85,7 @@ import { useLiveController } from './live';
 import { useMultiviewController } from './multiview';
 import { MultiviewProvider, useMultiview } from '@vela/skin/src/widgets/multiview';
 import { LaunchGate } from './launch';
+import { OpenOnLaunch, useLaunchSettings } from './open-on-launch';
 import { launchReady, fontLoadRevision } from './launch-state';
 import { Previews } from './previews';
 import { createHostStateSelector } from './host-state';
@@ -108,6 +109,8 @@ export interface Vela {
   docError: string | null;
   safeArea: typeof NO_INSETS;
   setWatchReady(ready: boolean): void;
+  viewerReady: boolean;
+  launchSettings: ReturnType<typeof useLaunchSettings>;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
   openTitle(id: string): () => void;
@@ -203,13 +206,17 @@ export function VelaProvider({ children }: { children: ReactNode }) {
   }, [store]);
   useEffect(() => {
     let revision = 0;
-    const unsubscribe = VelaPlayer.onCapabilitiesChanged?.(() => {
+    if (!VelaPlayer.onCapabilitiesChanged) return;
+    const refresh = () => {
       const current = ++revision;
       void VelaPlayer.capabilities().then(media => {
         if (current === revision) store.setMedia(media);
       }).catch(() => {});
-    });
-    return () => { revision++; unsubscribe?.(); };
+    };
+    const unsubscribe = VelaPlayer.onCapabilitiesChanged(refresh);
+    // The key window may have appeared between the bootstrap probe and this subscription.
+    refresh();
+    return () => { revision++; unsubscribe(); };
   }, [store]);
   usePreviewReload(store);
   const hostPreviewUrl = previewHostUrl();
@@ -400,6 +407,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);
   const [fontRevision, updateFontLoad] = useReducer(fontLoadRevision, 0);
   const [watchReady, setWatchReady] = useState(false);
+  const launchSettings = useLaunchSettings();
   const fontsReady = fontRevision > 0;
   const nativeFontRevision = Platform.OS === 'web' ? undefined : fontRevision;
   const origin = state.servers.list.find(s => s.selected)?.origin ?? '';
@@ -675,6 +683,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // env.canVisualize: the shipped visualizer's own check for this device (it turns false if the
   // renderer fails here), which the visualizer block reads.
   const visualizes = useCanVisualize(true);
+  // The host's primary input, followed as it changes (SkinHost.primaryInput).
+  const input = useSyncExternalStore(subscribePrimaryInput, primaryInput, primaryInput);
   const seasonWarm = useRef<{ timer: ReturnType<typeof setTimeout>; abort: AbortController } | undefined>(undefined);
   useEffect(() => () => {
     clearTimeout(seasonWarm.current?.timer);
@@ -724,7 +734,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     });
     const documentViewport = modalViewport ?? routeViewport;
     const playerPointer = hasPlayerPointer();
-    const inputs = [resolved.doc, env, documentViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
+    const inputs = [resolved.doc, env, documentViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer, input];
     const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
     const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
     if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
@@ -734,6 +744,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       env,
       viewport: documentViewport,
       playerPointer,
+      primaryInput: input,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
       // React Native dispatches no pointer events on iOS or Android unless the host turns them on.
@@ -767,18 +778,20 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     hosts.set(key, { inputs, host: result, links });
     if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
-  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, viewport, contentViewport, sectionViewport, authViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);
+  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, viewport, contentViewport, sectionViewport, authViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit, input]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(
     () => authArt(state.appearance.value, state.home.value?.defaultSkinId ?? '', choice ? raw.id : '', resolveUi(raw.ui).page),
     [state.appearance.value, state.home.value?.defaultSkinId, choice, raw.id],
   );
-  const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady }),
-    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady],
-  );
   const profiles = state.auth.localProfiles;
+  const viewerReady = state.auth.phase === 'signed-in' && !!state.auth.viewerId
+    && !viewerPickerOpen && !profiles && !state.auth.plexSwitching;
+  const value = useMemo<Vela>(
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings }),
+    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings],
+  );
   const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
   return (
     <VelaContext.Provider value={value}>
@@ -787,6 +800,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         pathname === '/search',
         pathname.startsWith('/watch/') && watchReady)}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
+        <OpenOnLaunch settings={launchSettings.value} live={live} viewerReady={viewerReady} />
         <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>

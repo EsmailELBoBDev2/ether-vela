@@ -16,6 +16,7 @@ final class PlaybackClient {
         case fileLoaded
         case endFile(reason: Int32, error: Int32)
         case localSeekDone(request: UUID, position: Double)
+        case presentation(position: Double, waiting: Bool, seeking: Bool, rendering: Bool, landed: UUID?)
         case refused(status: Int)
         case originalLost(position: Double)
         case readRetriesExhausted
@@ -45,6 +46,12 @@ final class PlaybackClient {
     private var readRetryStarted: TimeInterval?
     private var lastRemoteHLSItem: AVPlayerItem?
     private var remoteHLSReadErrors: AnyCancellable?
+    private var captionDiscovery: Task<Void, Never>?
+    private var captionSelectionObservation: AnyCancellable?
+    private var captionItem: AVPlayerItem?
+    private var captionGroup: AVMediaSelectionGroup?
+    private var captionOptions: [String: AVMediaSelectionOption] = [:]
+    private var captionChoice: String?
     private var remoteHLSRetryDeadline: Task<Void, Never>?
     private var remoteHLSRetryPosition: Double?
     private var readRetryAttempt = 0
@@ -66,7 +73,6 @@ final class PlaybackClient {
     private var seekCommand: UUID?
     private var localSeek: LocalSeekLanding?
     private var presentationTimer: Timer?
-    private var engineBuffering = false
     /// Aether's reader is reconnecting to the source (`playbackPhase` stalled): logged, not a stall by
     /// itself while what it buffered still plays.
     private var readerStalled = false
@@ -104,6 +110,9 @@ final class PlaybackClient {
     private var audio: Int?
     private var audioReload: AudioReloadCursor?
     private var windowedSubtitles: WindowedSubtitles?
+    private var activePgsWindow: PgsPlaybackWindow?
+    private var pgsSidecar: (track: Int, url: URL)?
+    private var pgsSelected = false
     private var subtitle: Int?
     /// The viewer's subtitle delay for this title, in seconds (positive shows cues later).
     private var subtitleOffset = 0.0
@@ -154,6 +163,111 @@ final class PlaybackClient {
     }
 
     func value(_ name: String) -> Any? { properties[name] }
+
+    func selectHLSCaption(_ id: String) -> Bool {
+        guard captionOptions[id] != nil else { return false }
+        set("sid", "no")
+        captionChoice = id
+        applyHLSCaption()
+        return true
+    }
+
+    func clearHLSCaption() {
+        captionChoice = nil
+        applyHLSCaption()
+    }
+
+    private func applyHLSCaption(pinOff: Bool = false) {
+        guard let item = captionItem, let group = captionGroup else { return }
+        let option = captionChoice.flatMap { captionOptions[$0] }
+        let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+        if pinOff || (selected != option && (option != nil || captionOptions.values.contains { $0 == selected })) {
+            item.select(option, in: group)
+        }
+    }
+
+    private static func nativeCaptionCodec(_ option: AVMediaSelectionOption) -> String? {
+        let subtypes = option.mediaSubTypes.map(\.uint32Value)
+        if subtypes.contains(kCMClosedCaptionFormatType_CEA608) { return "cea-608" }
+        if subtypes.contains(kCMClosedCaptionFormatType_CEA708) { return "cea-708" }
+        return option.mediaType == .closedCaption ? "closed-captions" : nil
+    }
+
+    private func observeHLSCaptions(_ item: AVPlayerItem?) {
+        captionDiscovery?.cancel()
+        captionSelectionObservation = nil
+        captionItem = item
+        captionGroup = nil
+        captionOptions = [:]
+        emit("hls-captions", nil)
+        guard let item, fullScreen else { return }
+        captionDiscovery = Task { @MainActor [weak self, item] in
+            guard let self, !Task.isCancelled, self.captionItem === item else { return }
+            self.engine?.currentAVPlayer?.appliesMediaSelectionCriteriaAutomatically = false
+            var discovered = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+            if discovered?.options.isEmpty != false, item.status == .unknown {
+                for await status in item.publisher(for: \.status).values where status != .unknown { break }
+                guard !Task.isCancelled else { return }
+                discovered = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+            }
+            guard let group = discovered, !group.options.isEmpty,
+                  !Task.isCancelled, self.captionItem === item, !self.dead else { return }
+            // AVPlayer may have selected a caption before the app discovered its group. Turn it
+            // off before fetching metadata, which can take longer than the first caption cue.
+            if self.captionChoice == nil, let selected = item.currentMediaSelection.selectedMediaOption(in: group),
+               Self.nativeCaptionCodec(selected) != nil {
+                item.select(nil, in: group)
+            }
+            let manifest = await self.readHLSCaptionDeclarations()
+            guard !Task.isCancelled, self.captionItem === item else { return }
+            var options: [String: AVMediaSelectionOption] = [:]
+            var facts: [[String: Any]] = []
+            for (index, option) in group.options.enumerated() where option.isPlayable {
+                let title = option.commonMetadata.first { $0.commonKey == .commonKeyTitle }
+                let declaredName = try? await title?.load(.stringValue)
+                let declaration = manifest[declaredName ?? option.displayName]
+                guard let codec = declaration?.codec ?? Self.nativeCaptionCodec(option) else { continue }
+                let language = declaration?.language ?? option.extendedLanguageTag ?? "und"
+                let id = declaration.map { "av-hls-cc-\($0.codec)-\($0.service)" } ?? "av-hls-cc-\(index)"
+                options[id] = option
+                var fact: [String: Any] = ["id": id, "label": language == "und" ? declaredName ?? option.displayName : option.displayName,
+                                          "language": language, "codec": codec]
+                if let declaration { fact["captionService"] = declaration.service }
+                facts.append(fact)
+            }
+            guard !Task.isCancelled, self.captionItem === item, !options.isEmpty else { return }
+            self.captionGroup = group
+            self.captionOptions = options
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+            self.applyHLSCaption(pinOff: selected == nil || options.values.contains { $0 == selected })
+            self.captionSelectionObservation = NotificationCenter.default
+                .publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
+                .sink { [weak self, weak item] _ in
+                    Task { @MainActor in
+                        guard let self, let item, self.captionItem === item else { return }
+                        self.applyHLSCaption()
+                    }
+                }
+            self.emit("hls-captions", facts)
+        }
+    }
+
+    private func readHLSCaptionDeclarations() async -> [String: HLSCaptionDeclaration] {
+        guard let url else { return [:] }
+        let request = ScopedMediaRequest(url: url, access: nil, offset: nil, count: 512 * 1024,
+                                         followsCrossOriginRedirects: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    let body = (try? request.run()).flatMap { String(data: $0.data, encoding: .utf8) } ?? ""
+                    continuation.resume(returning: HLSCaptionDeclaration.parse(body))
+                }
+            }
+        } onCancel: {
+            request.cancel()
+        }
+    }
+
     private func emit(_ name: String, _ value: Any?) {
         properties[name] = value
         onProperty?(name, value)
@@ -170,6 +284,8 @@ final class PlaybackClient {
                 emit("aid", Int64(audio))
             }
         case "sid":
+            clearHLSCaption()
+            clearPgsWindow()
             clearWindowedSubtitles()
             subtitle = Int(value)
             if let subtitle { engine?.selectSubtitleTrack(index: subtitle); emit("sid", Int64(subtitle)) }
@@ -261,6 +377,7 @@ final class PlaybackClient {
             Task { @MainActor in await engine.seekToLiveEdge(offsetSeconds: offset) }
         case "sub-add":
             guard args.count > 1, let url = URL(string: args[1]), let engine else { return }
+            clearHLSCaption()
             clearWindowedSubtitles()
             // The plan's format, for a URL that does not name it (an ASS sidecar draws through libass).
             let hint = args.count > 3 && !args[3].isEmpty ? args[3] : nil
@@ -288,6 +405,7 @@ final class PlaybackClient {
     }
 
     private func load(_ url: URL, adoptingQueuedSeek: Bool = false) {
+        clearPgsWindow()
         loadPhase = .loading
         resetSubtitleWindow(reload: true)
         if let opening = LocalSeekLanding.openingPosition(localSeek, at: start,
@@ -303,6 +421,7 @@ final class PlaybackClient {
             self.liveItemObservation = nil
             self.remoteHLSReadErrors = nil
             self.lastRemoteHLSItem = nil
+            self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
             self.rendering.removeSurface()
             self.formatDescription = nil
@@ -313,7 +432,6 @@ final class PlaybackClient {
             self.emit("video-pts", nil)
             self.emit("hls-variant", nil)
             self.frames.clear()
-            self.engineBuffering = false
             self.readerStalled = false
             do {
                 // Upstream messages may contain media URLs. Keep grant URLs out of logs.
@@ -343,8 +461,10 @@ final class PlaybackClient {
                 // Published values initially belong to the previous load on this reused
                 // engine. Only subsequent transitions can fail this client's source.
                 if self.remoteHLS {
-                    engine.$currentAVPlayerItem.dropFirst().compactMap { $0 }.sink { [weak self] item in
-                        self?.observeRemoteHLSItem(item)
+                    engine.$currentAVPlayerItem.dropFirst().sink { [weak self] item in
+                        guard let self else { return }
+                        if let item { self.observeRemoteHLSItem(item) }
+                        self.observeHLSCaptions(item)
                     }.store(in: &self.subscriptions)
                 }
                 engine.$state.dropFirst().sink { [weak self] state in
@@ -421,10 +541,8 @@ final class PlaybackClient {
                     Task { @MainActor [weak self] in self?.publishFormat(force: true) }
                 }.store(in: &self.subscriptions)
                 engine.$duration.sink { [weak self] in self?.emit("duration", $0) }.store(in: &self.subscriptions)
-                engine.$isBuffering.sink { [weak self] in self?.engineBuffering = $0; self?.reportPresentation() }.store(in: &self.subscriptions)
                 engine.$playbackPhase.sink { [weak self] phase in
                     if case .stalled = phase { self?.readerStalled = true } else { self?.readerStalled = false }
-                    self?.reportPresentation()
                 }.store(in: &self.subscriptions)
                 if self.isLive, !preview {
                     // Aether publishes its live window on every clock tick, and once a second while paused;
@@ -436,7 +554,6 @@ final class PlaybackClient {
                 }.store(in: &self.subscriptions)
                 engine.$isSeeking.sink { [weak self] seeking in
                     if seeking { self?.frames.clear() }
-                    self?.emit("seeking", seeking)
                 }.store(in: &self.subscriptions)
                 engine.clock.$bufferedPosition.sink { [weak self, weak engine] buffered in
                     // Aether never lets the buffered end trail its clock, so over a starved picture it
@@ -517,6 +634,9 @@ final class PlaybackClient {
                     guard !Task.isCancelled, !self.dead, !self.failed else { return }
                 }
                 self.loadPhase = .loaded
+                if self.remoteHLS, let item = engine.currentAVPlayer?.currentItem, self.captionItem !== item {
+                    self.observeHLSCaptions(item)
+                }
                 self.readHLSVariant()
                 self.startPresentationTimer()
                 self.reportPresentation()
@@ -683,9 +803,36 @@ final class PlaybackClient {
          "lang": track.language ?? "und", "codec": track.codec, "external": track.isExternal]
     }
     func selectWindowedSubtitle(_ url: URL, origin: Double) {
+        clearHLSCaption()
         set("sid", "no")
         windowedSubtitles = WindowedSubtitles(url: url, origin: origin, access: VelaMediaAccessStore.snapshot)
         drawCaptions()
+    }
+
+    func setPgsWindow(_ window: PgsPlaybackWindow?, origin: Double) {
+        guard engineLoaded, let engine, !pgsSelected || activePgsWindow != window else { return }
+        set("sid", "no")
+        pgsSelected = true
+        activePgsWindow = window
+        guard let data = window?.sup(origin: origin), !data.isEmpty else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sup")
+        do {
+            try data.write(to: url, options: .atomic)
+            let track = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: url))
+            pgsSidecar = (track.id, url)
+            engine.selectSubtitleTrack(index: track.id)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func clearPgsWindow() {
+        pgsSelected = false
+        activePgsWindow = nil
+        guard let pgsSidecar else { return }
+        self.pgsSidecar = nil
+        engine?.removeExternalSubtitleTrack(id: pgsSidecar.track)
+        try? FileManager.default.removeItem(at: pgsSidecar.url)
     }
 
     private func clearWindowedSubtitles() {
@@ -767,6 +914,7 @@ final class PlaybackClient {
 
     private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
         guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
+        defer { if failed { presentationTimer?.invalidate() } }
         if received.originalLost {
             start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
             finishLocalSeek(.reloaded(position: start))
@@ -895,15 +1043,17 @@ final class PlaybackClient {
         }
     }
 
-    private func finishLocalSeek(_ ending: LocalSeekLanding.Ending) {
-        guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return }
+    @discardableResult
+    private func finishLocalSeek(_ ending: LocalSeekLanding.Ending, publish: Bool = true) -> UUID? {
+        guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return nil }
         seekCommand = nil
         if case .presented = ending {
             resetSubtitleWindow()
             drawCaptions()
         }
         properties["time-pos"] = result.position
-        onEvent?(.localSeekDone(request: result.request, position: result.position))
+        if publish { onEvent?(.localSeekDone(request: result.request, position: result.position)) }
+        return result.request
     }
 
     /// Reports what is on screen (PresentationProgress): `paused-for-cache` while the engine waits, a
@@ -914,6 +1064,8 @@ final class PlaybackClient {
         let starved: Bool
         let position: Double
         var seekLanding: (UUID, Double)?
+        var seeking = false
+        var rendering = false
         if let reload = audioReload, let engine, engineLoaded, audioReloadLanded(reload, engine: engine) {
             audioReload = nil
         }
@@ -938,6 +1090,10 @@ final class PlaybackClient {
                 remoteAudio: remoteTracks.contains(.audio),
                 remoteVideo: remoteTracks.contains(.video) || (size.width > 0 && size.height > 0))
             if properties["audio-only-output"] as? Bool != audioOnlyOutput { emit("audio-only-output", audioOnlyOutput) }
+            let renderedSourceClock: Double? = !isLive && engine.videoRoute == .loopback
+                && engine.clock.sourceTimeFollowsPicture
+                && engine.hasFirstFrameReadyForDisplay
+                && engine.nativePlayerLayer?.isReadyForDisplay != false ? engine.clock.sourceTime : nil
             let reading = PresentationProgress.Reading(
                 clock: engine.clock.currentTime,
                 sourceClock: engine.clock.sourceTimeFollowsPicture ? engine.clock.sourceTime : engine.clock.currentTime,
@@ -945,13 +1101,17 @@ final class PlaybackClient {
                 playing: engine.state == .playing,
                 seeking: engine.isSeeking,
                 // Aether's reader reconnecting is not a stall while frames it buffered still play.
-                waiting: engineBuffering,
+                waiting: engine.isBuffering,
                 framesExpected: !audioOnlyOutput && engine.clock.sourceTimeFollowsPicture && engine.sourceVideoWidth > 0
                     && (engine.videoRoute == .software || engine.videoRoute == .loopback),
-                newestFrame: frames.newest)
-            (starved, position) = presentation.observe(reading)
+                newestFrame: frames.newest, renderedSourceClock: renderedSourceClock,
+                rendererPlaying: engine.currentAVPlayer?.timeControlStatus == .playing)
+            (starved, position, rendering) = presentation.observe(reading)
+            seeking = reading.seeking
             var picture: Double?
-            if reading.playing, reading.framesExpected {
+            if rendering {
+                picture = renderedSourceClock
+            } else if renderedSourceClock == nil, reading.playing, reading.framesExpected {
                 if engine.videoRoute == .loopback {
                     // AVPlayer can present cached segments without the muxer emitting new frames.
                     picture = reading.sourceClock
@@ -961,17 +1121,25 @@ final class PlaybackClient {
                 }
             }
             if let request = localSeek?.request,
-               let landed = localSeek?.observe(seeking: reading.seeking, picture: picture, position: position) {
+               let landed = localSeek?.observe(seeking: reading.seeking, picture: picture, position: position, rendering: rendering) {
                 seekLanding = (request, landed)
             }
         } else {
             return
         }
-        if properties["paused-for-cache"] as? Bool != starved { emit("paused-for-cache", starved) }
-        if let (request, landed) = seekLanding {
-            finishLocalSeek(.presented(request: request, position: landed))
+        let landed = seekLanding.flatMap { finishLocalSeek(.presented(request: $0.0, position: $0.1), publish: false) }
+        let reportPosition = localSeek == nil || rendering ? position : properties["time-pos"] as? Double ?? start
+        let changed = properties["paused-for-cache"] as? Bool != starved
+            || properties["seeking"] as? Bool != seeking || properties["rendering"] as? Bool != rendering
+            || properties["time-pos"] as? Double != reportPosition
+        if changed || landed != nil {
+            if preview && properties["paused-for-cache"] as? Bool != starved { emit("paused-for-cache", starved) }
+            properties["paused-for-cache"] = starved
+            properties["seeking"] = seeking
+            properties["rendering"] = rendering
+            properties["time-pos"] = reportPosition
+            onEvent?(.presentation(position: reportPosition, waiting: starved, seeking: seeking, rendering: rendering, landed: landed))
         }
-        if localSeek == nil, properties["time-pos"] as? Double != position { emit("time-pos", position) }
         if let retryPosition = remoteHLSRetryPosition, !reconnecting {
             if !starved, abs(position - retryPosition) > 0.25 {
                 clearRemoteHLSRetry()
@@ -986,7 +1154,7 @@ final class PlaybackClient {
             // Without URLs: whether the picture moves, for a slow or dead start in the device log.
             print("[vela-player] presentation \(starved ? "starved" : "moving") at \(String(format: "%.2f", position))"
                   + " clock=\(String(format: "%.2f", engine?.clock.currentTime ?? .nan)) frame=\(String(format: "%.2f", frames.newest ?? .nan))"
-                  + " buffering=\(engineBuffering) reader=\(readerStalled) reloading=\(!engineLoaded) route=\(engine?.videoRoute.rawValue ?? "none")")
+                  + " seeking=\(seeking) rendered=\(rendering) buffering=\(engine?.isBuffering ?? false) reader=\(readerStalled) reloading=\(!engineLoaded) route=\(engine?.videoRoute.rawValue ?? "none")")
         }
         reportedStarved = starved
     }
@@ -997,18 +1165,24 @@ final class PlaybackClient {
                       seeking: engine.isSeeking)
     }
 
-    /// Remote HLS is adaptive inside AVPlayer. Aether's source metadata can retain the
-    /// dimensions of the first variant, so sample the current item on the presentation timer.
+    /// Sample the active renderer. Demux probe dimensions describe only the source.
     private func readHLSVariant() {
-        guard engineLoaded, !dead, !failed, remoteHLS, !preview else { return }
-        let item = engine?.videoRoute == .remoteBypass ? engine?.currentAVPlayer?.currentItem : nil
-        let size = item?.presentationSize ?? .zero
-        let indicated = item?.accessLog()?.events.last?.indicatedBitrate ?? 0
-        let presented = size.width.isFinite && size.height.isFinite && size.width >= 1 && size.height >= 1
-        let variant = item.map { _ in
-            HLSVariant(width: presented ? Int64(size.width.rounded()) : nil,
-                       height: presented ? Int64(size.height.rounded()) : nil,
-                       bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+        guard engineLoaded, !dead, !failed, remoteHLS, !preview, let engine else { return }
+        let item = engine.currentAVPlayer?.currentItem
+        let variant: HLSVariant?
+        switch engine.videoRoute {
+        case .remoteBypass:
+            variant = item.map {
+                let indicated = $0.accessLog()?.events.last?.indicatedBitrate ?? 0
+                return HLSVariant(picture: HLSVideoSize($0.presentationSize),
+                                  bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+            }
+        case .software, .loopback:
+            let probe = CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
+            variant = .demuxed(route: engine.videoRoute == .software ? .software : .loopback,
+                               display: engine.softwareDisplaySize, presentation: item?.presentationSize, probe: probe)
+        case .none, .audio:
+            variant = nil
         }
         if variant != (properties["hls-variant"] as? HLSVariant) {
             emit("hls-variant", variant)
@@ -1065,11 +1239,18 @@ final class PlaybackClient {
     }
 
     func destroy() {
+        captionDiscovery?.cancel()
+        captionDiscovery = nil
+        captionSelectionObservation = nil
+        captionItem = nil
+        captionGroup = nil
+        captionOptions = [:]
         presentationTimer?.invalidate(); presentationTimer = nil
         displayCriteriaObservation?.invalidate(); displayCriteriaObservation = nil
         displayObservers.forEach(NotificationCenter.default.removeObserver)
         displayObservers.removeAll()
         dead = true
+        clearPgsWindow()
         clearWindowedSubtitles()
         rendering.clearFrozenPicture()
         if let output = frameOutput { outputItem?.remove(output) }

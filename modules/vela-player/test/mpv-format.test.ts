@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { VelaPlayerProps } from '@vela/player-api';
 import { dolbyVisionProfile, mpvCapabilities, mpvPlaybackFormat, pixelBitDepth, type MpvFacts } from '../src/windows/mpv-format';
 import { windowsSnapshot } from '../src/windows/snapshot';
+import { barFacts } from '../../../packages/skin/src/widgets/player/bar-facts';
 
 type Plan = NonNullable<VelaPlayerProps['plan']>;
 const plan = (originalVideo?: Record<string, unknown>): Plan => ({
@@ -130,6 +131,12 @@ describe('format helpers', () => {
 });
 
 describe('mpvCapabilities', () => {
+  test('Windows keeps embedded PGS and VobSub and explicitly declines broker bitmap windows', () => {
+    const caps = mpvCapabilities({ hdrDisplay: false, passthrough: [] });
+    expect(caps.originalPlayback?.demuxContainers).toContain('mkv');
+    expect(caps.subtitleFormats).toEqual(expect.arrayContaining(['pgs', 'vobsub']));
+    expect(caps.imageSubtitleWindowFormats).toEqual([]);
+  });
   test('a host can suppress unreliable original-file containers and retain HLS and lossless audio', () => {
     const caps = mpvCapabilities({ hdrDisplay: false, passthrough: [],
       containers: ['mpegts', 'ts'], excludedFileContainers: ['mpegts', 'm2ts', 'ts'] });
@@ -168,4 +175,27 @@ describe('windowsSnapshot with mpv facts', () => {
     expect(legacy.format).toBeNull();
     expect(legacy.subtitleStyleAvailable).toBe(false);
   });
+});
+
+test('both desktop hosts use the presented raster for the chip and keep source dimensions separate', () => {
+  const source = plan();
+  const mpv: MpvFacts = { videoTrack: hevc, 'video-target-params': { gamma: 'pq' },
+    audioTrack: truehd, 'audio-out-params': { format: 'spdif-truehd' } };
+  const before = windowsSnapshot({ mpv }, { plan: source });
+  expect(before.video).toBeNull();
+  expect(before.format?.video).toMatchObject({ width: 3840, height: 2160 });
+
+  for (const [width, height, label] of [[3840, 2160, '4K'], [852, 362, '480p']] as const) {
+    const video = { width, height, codec: 'hevc', dynamicRange: null };
+    const view = windowsSnapshot({ video, mpv }, { plan: source });
+    expect(barFacts(source, view).output).toEqual([
+      { kind: 'resolution', label }, { kind: 'range', label: 'HDR10' }, { kind: 'audio', label: 'Dolby Atmos' },
+    ]);
+  }
+
+  const linux = windowsSnapshot({ video: { width: 3840, height: 2160, codec: 'hevc', dynamicRange: null },
+    mpv: { ...mpv, 'video-target-params': null }, output: { range: 'sdr' } }, { plan: source });
+  expect(barFacts(source, linux).output).toEqual([
+    { kind: 'resolution', label: '4K' }, { kind: 'audio', label: 'Dolby Atmos' },
+  ]);
 });

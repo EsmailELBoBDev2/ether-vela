@@ -7,6 +7,9 @@ import { baseLayerFilter } from './base-layer';
 import { packageRoute } from './codec-config';
 import { NativeVideoDecoder, type NativeVideoFrame } from './native-video';
 import { PackageVideoDecoder, type PackageVideoFrame } from './package-video';
+import { captionNalFormat, captionPairs, type CaptionNalFormat } from '../demux/cea-sei';
+import type { TimedCaptionPairs } from '../../init-codecs';
+import type { OriginalRuntimeOptions } from '../../universal/loader';
 
 export type CoreVideoFrame = NativeVideoFrame | PackageVideoFrame;
 export type VideoRoute = { kind: 'native' } | { kind: 'gpu'; format: GPUDecoderOutputFormat };
@@ -38,6 +41,9 @@ export class VideoDecoderRouter implements VideoBackend {
   private native?: NativeVideoDecoder;
   private gpu?: PackageVideoDecoder;
   private closed = false;
+  private captionFormat?: CaptionNalFormat;
+  private queuedCaptions: TimedCaptionPairs[] = [];
+  private captionStart = true;
   /** The decoder that took the stream, for the info card. */
   route: { decoder: 'hardware' | 'software'; decoderName: string; deinterlaces?: boolean } | null = null;
   constructor(
@@ -47,6 +53,7 @@ export class VideoDecoderRouter implements VideoBackend {
     private readonly forcePackage = false,
     /** Decode only a dual-layer Dolby Vision stream's base layer. */
     private readonly baseLayerOnly = false,
+    private readonly captions?: OriginalRuntimeOptions['captions'],
   ) {}
   private filter: ((data: Uint8Array) => Uint8Array | null) | null = null;
   get metrics() {
@@ -58,6 +65,8 @@ export class VideoDecoderRouter implements VideoBackend {
   async configure(track: VideoTrack, epoch: number, signal: AbortSignal): Promise<void> {
     if (this.closed) throw new Error('Video route is disposed');
     this.filter = this.baseLayerOnly ? baseLayerFilter(track) : null;
+    this.captionFormat = this.captions
+      ? captionNalFormat(track.config?.codec ?? '', track.config?.description) ?? undefined : undefined;
     if (!this.forcePackage) {
       const phase = new AbortController(),
         operation = AbortSignal.any([signal, phase.signal]);
@@ -134,6 +143,22 @@ export class VideoDecoderRouter implements VideoBackend {
   }
   decode(packet: EncodedPacket, signal: AbortSignal) {
     if (!this.backend) return Promise.reject(new Error('Video route is not configured'));
+    if (this.captions && this.captionFormat && !signal.aborted) {
+      const time = packet.timestampUs / 1e6;
+      if (this.captionStart) {
+        this.captionStart = false;
+        this.captions.discontinuity(time);
+      }
+      const pairs = captionPairs(packet.data, this.captionFormat);
+      this.queuedCaptions.push({ time, pairs });
+      // Packets are delivered in decode order. Keep a decoded-picture buffer's worth
+      // in hand before forwarding them in presentation order.
+      if (this.queuedCaptions.length > 16) {
+        this.queuedCaptions.sort((a, b) => a.time - b.time);
+        const sample = this.queuedCaptions.shift()!;
+        if (sample.pairs.length) this.captions.samples([sample]);
+      }
+    }
     if (this.filter) {
       const data = this.filter(packet.data);
       if (!data) return Promise.resolve();
@@ -142,12 +167,15 @@ export class VideoDecoderRouter implements VideoBackend {
     return this.backend.decode(packet, signal);
   }
   drain(signal: AbortSignal) {
+    if (this.captions && !signal.aborted)
+      this.captions.samples(this.queuedCaptions.splice(0).filter(sample => sample.pairs.length).sort((a, b) => a.time - b.time));
     return this.backend?.drain(signal) ?? Promise.resolve();
   }
   dispose() {
     if (this.closed) return;
     this.closed = true;
     this.native?.dispose();
+    this.queuedCaptions.length = 0;
     this.gpu?.dispose();
     this.backend = undefined;
     this.route = null;

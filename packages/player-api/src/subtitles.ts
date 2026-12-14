@@ -1,7 +1,7 @@
-export type SubtitleDelivery =
-  | { kind: 'embedded' }
-  | { kind: 'external'; format: 'webvtt' | 'webvtt-window' | 'srt' | 'ass' | 'ssa' | 'sup'; url: string }
-  | { kind: 'burn-in' };
+import type { SubtitleDelivery as WireSubtitleDelivery } from '@vela/protocol/types';
+
+export type SubtitleDelivery = WireSubtitleDelivery |
+  { kind: 'external'; format: 'srt' | 'ssa' | 'sup'; url: string };
 export interface SubtitlePreferences {
   subtitleSize: 'small' | 'medium' | 'large' | 'xl';
   subtitleBackground: 'none' | 'shadow' | 'box';

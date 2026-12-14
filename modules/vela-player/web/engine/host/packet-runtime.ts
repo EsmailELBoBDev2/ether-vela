@@ -11,6 +11,8 @@ import { recoverPlayback } from './recovery';
 import { awaitingReplacement } from './authorizations';
 import { endPlayback } from './session';
 import { isOriginalLostError, originalEndedEarly } from '../original-lost';
+import { startEncodedCaptions } from './encoded-captions';
+import { hlsCaptions } from '../hls';
 export async function activatePacketRuntime(
   context: HostContext,
   source: Source,
@@ -23,6 +25,7 @@ export async function activatePacketRuntime(
   const parent = context.surface.video.parentElement;
   if (!(parent instanceof HTMLDivElement)) throw new Error('Original renderer surface is missing');
   const job = (context.media.runtimeJob = new AbortController());
+  const captions = source.delivery === 'hls' ? startEncodedCaptions(context) : undefined;
   context.media.runtimeGeneration = token;
   const current = () =>
     context.media.runtimeJob === job &&
@@ -32,6 +35,7 @@ export async function activatePacketRuntime(
   const original = await context.runtimes.create({
     surface: { container: parent, video: context.surface.video },
     signal: job.signal,
+    captions,
     retry,
     mediaRequests: context.session.current?.id.startsWith('local-') ? localMediaPolicy() : context.surface.mediaAccess,
     onFailure: (reason, _position, transport) => {
@@ -96,6 +100,16 @@ export async function activatePacketRuntime(
     source.delivery === 'hls'
       ? context.quality.automatic.choose(source.renditions ?? [], source.initialRenditionId)
       : undefined;
+  if (captions) {
+    const fetchSource = context.surface.mediaAccess?.fetch ?? fetch;
+    const base = new URL(source.url, parent.ownerDocument.baseURI).href;
+    void fetchSource(base, { signal: job.signal }).then(response => {
+      if (!response.ok) return '';
+      return response.text();
+    }).then(text => {
+      if (current()) captions.declare(hlsCaptions(text, base, level?.url));
+    }).catch(() => {});
+  }
   await original.open({
     url: level?.url ?? source.url,
     authority: {

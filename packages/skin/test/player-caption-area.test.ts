@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { captionInsets, moveCaptionInsets } from '../src/widgets/player/caption-area';
+import { captionInsets, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
 
 const stage = { left: 0, top: 0, right: 1440, bottom: 900 };
 const video = { ...stage, top: 45, bottom: 855 };
@@ -41,4 +41,39 @@ test('a transition can reverse from its current position without moving past eit
   expect(midway.bottom).toBeLessThan(shown.bottom);
   expect(moveCaptionInsets(midway, hidden, 0)).toEqual(midway);
   expect(moveCaptionInsets(midway, hidden, 1)).toEqual(hidden);
+});
+
+test('reserves the scrubber band from the first frame while a side inset can still animate', () => {
+  const hidden = captionInsets(stage, video, Infinity);
+  const controls = captionInsets(stage, video, 760);
+  const panel = { left: 1080, top: 315, right: 1400, bottom: 805 };
+  const shown = captionInsets(stage, video, 760, [panel]);
+  expect(moveCaptionInsets(hidden, shown, 0, controls.bottom)).toEqual({ ...hidden, bottom: controls.bottom });
+  expect(moveCaptionInsets(hidden, shown, 1, controls.bottom)).toEqual(shown);
+  expect(moveCaptionInsets(shown, hidden, 0, hidden.bottom)).toEqual(shown);
+  expect(moveCaptionInsets(shown, hidden, 1, hidden.bottom)).toEqual(hidden);
+});
+
+test('the highest visible bottom obstruction sets the caption floor in Fit and Fill', () => {
+  const picture = { left: 0, top: 0, right: 960, bottom: 600 };
+  const fit = { ...picture, top: 100, bottom: 500 };
+  const controlsTop = 520;
+  const castTop = 460;
+  for (const video of [picture, fit]) {
+    expect(captionInsets(picture, video, controlsTop, [], castTop).bottom).toBe(150);
+  }
+  expect(captionInsets(picture, picture, controlsTop).bottom).toBe(90);
+  expect(captionInsets(picture, fit, controlsTop).bottom).toBe(100);
+  expect(captionInsets(picture, picture, controlsTop, [], 550).bottom).toBe(90);
+});
+
+test('the measured title band clears the picture independently of the bottom bar', () => {
+  expect(captionInsets(stage, video, 760, [], Infinity, topCaptionBoundary(73, 40)).top).toBe(45);
+  const shown = captionInsets(stage, video, 760, [], Infinity, topCaptionBoundary(143, 40));
+  const hidden = captionInsets(stage, video, Infinity);
+  expect(shown).toMatchObject({ top: 113, bottom: 150 });
+  expect(moveCaptionInsets(shown, hidden, 0.5)).toMatchObject({
+    top: 53.5,
+    bottom: 58.125,
+  });
 });

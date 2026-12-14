@@ -209,6 +209,15 @@ struct VelaPlanTrack: Decodable {
         isExternal ? (delivery?.url ?? url) : nil
     }
 
+    var isPgsWindow: Bool {
+        isExternal && delivery?.format == "pgs"
+    }
+
+    // Older brokers mark the original file's DVD bitmap track as a window.
+    var isVobSubWindow: Bool {
+        isExternal && ["vobsub", "dvdsub"].contains(delivery?.format ?? "")
+    }
+
     /// The engine's format hint for an external file whose URL may not name it ("ass"); nil lets it sniff.
     var externalFormatHint: String? {
         isExternal && delivery?.format == "ass" ? "ass" : nil
