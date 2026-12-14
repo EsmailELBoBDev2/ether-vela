@@ -63,8 +63,13 @@ export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number
   if (!count || height <= 0) return { row: rows.preferred, letters: [], scroll: false };
   if (count * rows.preferred <= height) return { row: rows.preferred, letters, scroll: false };
   // A fitted row is cut to the device pixel (`ratio` pixels to the unit), not to a whole unit, which
-  // on a 540-dp canvas would cost a whole two pixels a row.
-  if (count * rows.minimum <= height) return { row: Math.max(rows.minimum, Math.floor(height / count * ratio) / ratio), letters, scroll: false };
+  // on a 540-dp canvas would cost a whole two pixels a row. The height is counted in whole device
+  // pixels first (with a little float slack: 358.4 units at 1.875 is 672 pixels, not 671.99), and only
+  // then shared out, so a fractional density never loses a pixel a row.
+  if (count * rows.minimum <= height) {
+    const pixels = Math.floor(height * ratio + 1e-6);
+    return { row: Math.max(rows.minimum, Math.floor(pixels / count) / ratio), letters, scroll: false };
+  }
   if (scroll) return { row: rows.minimum, letters, scroll: true };
   return { row: rows.minimum, letters: spreadLetters(letters, Math.floor(height / rows.minimum)), scroll: false };
 }
@@ -98,14 +103,16 @@ export function snapToPixel(value: number, ratio: number): number {
  * floor and side allowance. A ten-foot host scales them all by its `unit`, so the strip keeps one
  * proportion on every TV canvas; other hosts draw them at unit 1, as authored. */
 export interface StripLengths {
-  gapTop: number; gapBottom: number; inset: number; border: number; radius: number;
+  /** `inset` is the paint's height less than its row; `insetTop` the part above it, on a device pixel. */
+  gapTop: number; gapBottom: number; inset: number; insetTop: number; border: number; radius: number;
   glyphFloor: number; glyphAllowance: number; narrowest: number;
 }
 
 export function stripLengths(unit: number, ratio = 1): StripLengths {
   const snap = (value: number) => snapToPixel(value * unit, ratio);
+  const inset = snap(2);
   return {
-    gapTop: snap(6), gapBottom: snap(8), inset: snap(2),
+    gapTop: snap(6), gapBottom: snap(8), inset, insetTop: Math.floor(inset * ratio / 2 + 1e-6) / ratio,
     // Never thinner than one device pixel.
     border: Math.max(1 / ratio, snap(1)),
     radius: 6 * unit, glyphFloor: 8 * unit, glyphAllowance: 4 * unit, narrowest: NARROWEST_LANE * unit,
