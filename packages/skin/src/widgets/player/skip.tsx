@@ -25,17 +25,18 @@ interface Props {
   next: NextEpisode | null | undefined;
   /** Distance from the stage's bottom edge. */
   bottom: number;
+  zIndex?: number;
   /** The chrome stands: TV focus stays where the viewer has it. */
   chromeUp: boolean;
   seek(seconds: number): void;
 }
 
-export function SkipButton({ look, action, next, bottom, chromeUp, seek }: Props) {
+export function SkipButton({ look, action, next, bottom, zIndex, chromeUp, seek }: Props) {
   const text = msg(action.kind === 'next' && next?.episode.kind === 'movie' ? 'player.nextFilm' : skipLabels[action.kind]);
   const label = action.kind === 'next' && next ? nextButtonLabel(next) : text;
   return (
     <View pointerEvents="box-none" testID="player-skip"
-      style={{ position: 'absolute', right: look.gutter, bottom, borderRadius: look.radiusControl, backgroundColor: look.scrim,
+      style={{ position: 'absolute', right: look.gutter, bottom, zIndex, borderRadius: look.radiusControl, backgroundColor: look.scrim,
         borderWidth: 1, borderColor: look.glassEdge }}>
       <ChromeButton
         // A new range is a new button: it claims TV focus again as it appears.
