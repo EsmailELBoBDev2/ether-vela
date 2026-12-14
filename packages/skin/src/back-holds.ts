@@ -187,7 +187,12 @@ export function backHolds(platform: BackPlatform) {
       // Use a distinct registration even if two owners share the same callback.
       const handler: Handler = delivery => onBack(delivery);
       list.push(handler);
-      if (count() === 1) removeBackListener = platform.listen(onHardwareBack);
+      if (count() === 1 || list === held) {
+        // BackHandler calls its newest listener first. Navigation can subscribe while a
+        // route or fallback still holds Back, so bring the dispatcher forward for overlays.
+        removeBackListener?.();
+        removeBackListener = platform.listen(onHardwareBack);
+      }
       syncMenuKey();
       changed();
       let released = false;
