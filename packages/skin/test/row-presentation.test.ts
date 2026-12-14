@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { isRowCardFrame, rowCardAspect } from '../src/resolve/row-presentation';
 import { fill, holds, resolveDocument, type RNode } from '../src/resolve';
+import { luminance } from '../src/screen/colour';
 import type { Ctx, Env } from '../src/vocabulary';
 import type { Card, Row } from '@vela/core';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
@@ -9,6 +10,33 @@ import type { BoxNode } from '@vela/protocol/skin';
 test('only supported row shapes override the skin aspect', () => {
   expect(['poster', 'landscape', 'square'].map(rowCardAspect)).toEqual(['2 / 3', '16 / 9', '1 / 1']);
   expect([undefined, '', 'round', 'unknown'].map(rowCardAspect)).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+test('lite ranked numerals retain their shape and have ink without a text shadow', () => {
+  const card = { kind: 'movie' } as Card;
+  const ctx = { index: 0, card, row: { items: [card], presentation: 'ranked', card: 'landscape' } as Row } satisfies Ctx;
+  for (const width of [600, 960, 1920]) {
+    const document = resolveDocument({
+      ...cinematicDoc,
+      routes: { ...cinematicDoc.routes, home: { type: 'use', template: 'velaRow' } },
+    }, width);
+    const env = { small: width < 640 } as Env;
+    function rank(node: RNode): Extract<RNode, { kind: 'text' }> | undefined {
+      if (!holds(node.when, ctx, env)) return undefined;
+      if (node.kind === 'repeat') return rank(node.item);
+      if (node.kind === 'box') return node.children.map(rank).find(Boolean);
+      return node.kind === 'text' && fill(node.text, ctx, env) === '1' ? node : undefined;
+    }
+    const numeral = rank(document.routes.home!)!;
+    const style = (lite: boolean) => numeral.states.find(s => holds(s.when, ctx, { ...env, lite }))?.layer.style ?? numeral.base.style;
+    const full = style(false);
+    const lite = style(true);
+    expect(fill(lite['font-size'], ctx, env)).toBe(fill(full['font-size'], ctx, env));
+    expect(fill(lite['margin-right'], ctx, env)).toBe(fill(full['margin-right'], ctx, env));
+    const background = luminance(fill(full.color, ctx, env));
+    const ink = luminance(fill(lite.color, ctx, env));
+    expect((ink + 0.05) / (background + 0.05)).toBeGreaterThan(3);
+  }
 });
 
 test('the frame can wrap an animated artwork layer, but decorative boxes keep their own ratio', () => {
