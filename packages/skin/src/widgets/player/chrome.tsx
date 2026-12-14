@@ -127,7 +127,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const rowRecoveryFrame = useRef<number>(undefined);
   const [infoPresented, setInfoPresented] = useState(false);
   const returnFocus = useRef<string>(undefined);
-  const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info);
+  // An open menu, Up Next or shown pinned stats take Escape before full screen does (keys.ts), in that order.
+  const escapeFirst = useRef(false);
+  // Closing the card with its X focused (its own press, Back or Escape) hands focus to the bar's Close while
+  // the bar stands; with the controls at rest nothing visible could take it, so focus is left alone.
+  const statsCloseFocused = useRef(false);
+  const leaveStats = useRef(() => {});
+  const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info, escapeFirst);
   const view = useMemo(() => {
     const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
     return {
@@ -291,6 +297,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // A menu opening or closing, the player's own quality offer included, ends a run of picture taps.
   useEffect(interrupt, [opened]);
   const chromeUp = idle.visible || !!failed;
+  leaveStats.current = () => {
+    const handOn = statsCloseFocused.current && chromeUp;
+    statsCloseFocused.current = false;
+    state.pinStats?.(false);
+    if (handOn) focusPlayerButton('player-close');
+  };
   // Out of sight, the chrome draws nothing from the clock but a skip button or the end (session.ts).
   const quiet = !chromeUp && !info && opened === null;
   const { chromeQuiet } = state;
@@ -359,6 +371,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // Pinned stats stand aside (still pinned) for Info, a menu, Up Next or a failure; never on a disc's menus.
   const statsShown = !!state.statsPinned && !state.disc && !info && opened === null && !showUpNext && !failed
     && state.routeFocused !== false;
+  escapeFirst.current = statsShown || opened !== null || showUpNext;
+  // The X is gone or display-only now: it no longer holds focus.
+  if (!statsShown || !chromeUp) statsCloseFocused.current = false;
   const cursorHidden = hidesPlayerCursor({
     playing: view.playing, chromeUp, menuOpen: opened !== null,
     sheetOpen: info || showUpNext, failed: !!failed || !!state.actionError,
@@ -504,8 +519,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const guidedTV = guidedTvFocus();
   const backAction = showUpNext && state.routeFocused !== false ? 'menu'
-    : info || (guidedTV && !state.disc)
-      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed && !state.backExits)
+    : info || statsShown || (guidedTV && !state.disc)
+      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed && !state.backExits, statsShown)
       : opened !== null && !state.disc ? 'menu' : 'exit';
 
   useShortcuts({
@@ -529,6 +544,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
     closeInfo, infoOpen: info,
+    statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
     hideControls: idle.hide,
     liveKey: live.live || live.archive ? live.key : undefined,
     liveSteps: !!rewind,
@@ -750,7 +766,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const steady = useSteady({
     // Pinning closes Info the way its Close does, so the stats show at once and focus goes back to its opener.
     pinStats: (pinned: boolean) => { state.pinStats?.(pinned); if (pinned) closeInfo(); },
-    unpinStats: () => state.pinStats?.(false),
+    closeStats: () => leaveStats.current(),
+    statsCloseFocus: (focused: boolean) => { statsCloseFocused.current = focused; },
     measureStats: (event: LayoutChangeEvent) => {
       const { x, y, width, height } = event.nativeEvent.layout;
       setStatsBounds(previous => previous?.left === x && previous.top === y && previous.right === x + width && previous.bottom === y + height
@@ -916,7 +933,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {/* Below the top bar whether it shows or not: a card that rose as the bar hid would drop away from a
           pointer that woke the bar on its way to the card's close button. */}
       {statsShown ? <StatsOverlay look={look} plan={state.plan} latest={latestReport} controlsUp={chromeUp}
-        top={topClearance} onClose={steady.unpinStats} onLayout={steady.measureStats} /> : null}
+        top={topClearance} onClose={steady.closeStats} onCloseFocus={steady.statsCloseFocus} onLayout={steady.measureStats}
+        onFocus={tv ? idle.stir : undefined} /> : null}
       {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} inset={barInset} /> : null}
       {(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed ? (
         <View pointerEvents="none" accessibilityLiveRegion="polite"

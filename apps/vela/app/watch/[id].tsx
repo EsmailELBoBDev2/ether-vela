@@ -17,6 +17,7 @@ import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
+import { removalIsBack } from '@vela/skin/src/back-holds';
 import { backFromNavigation, nextTitleLabel, useBackHeld, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
@@ -157,7 +158,14 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const [closing, setClosing] = useState(false);
   // A remote Back dismisses the chrome. The player's explicit Close can leave with chrome showing.
   const backHeld = useBackHeld();
-  const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
+  // Only a Back is held off: the player's own way out (multiview's replace, a deep link) still leaves.
+  const allowClose = usePreventRemove(focused && backHeld && !closing, ({ data, repeat }) => {
+    if (removalIsBack(data.action)) backFromNavigation();
+    else {
+      setClosing(true);
+      repeat();
+    }
+  });
 
   const local = session.view.plan?.sessionId.startsWith('local-') === true;
   const offline = useVelaState(state => state.auth.phase === 'offline');
