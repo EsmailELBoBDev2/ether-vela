@@ -2,7 +2,7 @@ import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
-import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
+import { applyOfflineWatch, downloadFeature, downloadOptions, downloadReads, issueDownload, prepareDownload, preparedDownload, preparedDownloadStates, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
 import { pluginLibraryEntries, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
 import { renderArtwork } from './artwork';
@@ -1329,7 +1329,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json({ ...next, cleared: true });
     }
   }
-  const titleMatch = /^\/titles\/([^/]+)(?:\/(children|extras|watch|download))?$/.exec(path);
+  const preparedMatch = /^\/downloads\/([^/]+)(\/grant)?$/.exec(path);
+  if (preparedMatch) return preparedDownload(req, preparedMatch[1]!, g.id, g.viewer.id, !!preparedMatch[2]);
+  const titleMatch = /^\/titles\/([^/]+)(?:\/(children|extras|watch|download(?:\/(?:options|prepare))?))?$/.exec(path);
   const previewMatch = /^\/titles\/([^/]+)\/trailer-preview$/.exec(path);
   if (method === 'POST' && previewMatch) {
     const title = allTitles.find(t => t.id === previewMatch[1]);
@@ -1444,6 +1446,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (title.id === 'episode-1-2') d.nextUp = null;
     }
     if (faults.overlappingHomeProgress && title.id === overlapNextEpisode.showId) d.nextUp = present(g, overlapNextEpisode);
+    if (method === 'GET' && titleMatch[2] === 'download/options') {
+      return json(downloadOptions(d, url.searchParams.get('versionId')));
+    }
+    if (method === 'POST' && titleMatch[2] === 'download/prepare') return prepareDownload(req, g.id, d, body);
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));
     }
@@ -1964,6 +1970,7 @@ async function dispatch(req: Request): Promise<Response> {
       for (const disconnect of listeners) disconnect();
       return json({ dropped: listeners.length, expired });
     }
+    if (url.pathname === '/__admin/prepared-downloads' && req.method === 'GET') return json(preparedDownloadStates());
     if (url.pathname === '/__admin/download-reads' && process.env.VELA_MOCK_DOWNLOADS === '1') {
       if (req.method === 'DELETE') downloadReads.length = 0;
       if (req.method === 'GET' || req.method === 'DELETE') return json(downloadReads);
@@ -2186,6 +2193,10 @@ async function dispatch(req: Request): Promise<Response> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);
   }
+  // Prepared downloads own the prepare key and mint a fresh artifact ticket on each grant.
+  if ((req.method === 'POST' && (/^\/vela\/v0\/titles\/[^/]+\/download\/prepare$/.test(url.pathname)
+    || /^\/vela\/v0\/downloads\/[^/]+\/grant$/.test(url.pathname)))
+    || (req.method === 'DELETE' && /^\/vela\/v0\/downloads\/[^/]+$/.test(url.pathname))) return api(req, url, body);
   // Plugin-screen mutations may carry the key as Ether's Idempotency-Key header (the header wins).
   const headerKey = req.headers.get('idempotency-key');
   if (headerKey && body && typeof body === 'object' && /^\/vela\/v0\/(screens|surfaces)\//.test(url.pathname)) body.idempotencyKey = headerKey;

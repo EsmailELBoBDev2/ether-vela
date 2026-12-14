@@ -216,16 +216,19 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   // moment off the old position: neither is a position the viewer asked for, nor progress.
   if (marks.generations !== last.generations && marks.generations === watch.engineGenerations) return { ...next, playedFrom: null };
   const newIntent = marks.generations !== last.generations || newSeek;
-  // Playing forward: real progress. Any other move (a seek honoured, a new generation) is a new
-  // position the viewer asked for, and its own wait starts now.
+  // The engine can report buffering while a presented picture advances. A seek
+  // or a generation change may move the clock without playing any media.
+  const presented = mediaPresented(sample);
+  const playingState = state === 'playing' || (state === 'buffering' && presented === true);
   const advanced = !newIntent && marks.seekTarget === null && last.seekTarget === null
-    && state === 'playing' && positionChanged && marks.position! > last.position!;
+    && playingState && positionChanged && marks.position! > last.position!;
   if (advanced && next.starting) {
     next.starting = false;
     next.played = now;
     if (!watch.eventsDown) next.eventsLost = null;
   }
-  const playing = advanced && last.state === 'playing' && mediaPresented(sample) !== false;
+  const playing = advanced && presented !== false
+    && (last.state === 'playing' || (last.state === 'buffering' && presented === true));
   if (playing) {
     const elapsed = (now - watch.moved) / 1000;
     // A clock jump can be reported without a new generation. Allow playback-rate and sampling

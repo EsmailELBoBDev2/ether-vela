@@ -3,9 +3,10 @@ import { ensureMediaOutput } from './media-output';
 import { mediaRoot, fixtureDurationSeconds } from '../media';
 import { mseDescriptor, mseLadder, mseAudioGroup } from '../mse';
 const mseOnly = process.argv.includes('--mse-only');
+const plutoOnly = process.argv.includes('--pluto-only');
 const tsOnly = process.argv.includes('--ts-only');
 const downloadOnly = process.argv.includes('--download-only');
-if (Number(mseOnly) + Number(tsOnly) + Number(downloadOnly) > 1) throw new Error('Choose one fixture mode');
+if (Number(plutoOnly) + Number(mseOnly) + Number(tsOnly) + Number(downloadOnly) > 1) throw new Error('Choose one fixture mode');
 // Each mode can resume without replacing fixtures that a player might be using.
 const ensure = (name: string, generate: (output: string) => Promise<unknown>) =>
   ensureMediaOutput(`${mediaRoot}/${name}`, generate);
@@ -33,10 +34,22 @@ async function makeDownload() {
     '-b:v', '1500k', '-g', '96', '-sc_threshold', '0', '-c:a', 'aac', '-ac', '2', '-b:a', '128k',
     '-movflags', '+faststart', output]));
 }
+async function makePluto() {
+  await ensure('pluto360/index.m3u8', output => ff([
+    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-t', '15', '-an',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level:v', '3.1',
+    '-pix_fmt', 'yuv420p', '-bf', '0', '-g', '120', '-keyint_min', '120', '-sc_threshold', '0',
+    '-f', 'hls', '-hls_time', '5', '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4',
+    '-hls_flags', 'independent_segments', '-hls_fmp4_init_filename', 'init.mp4',
+    '-hls_segment_filename', `${dirname(output)}/seg-%03d.m4s`, output,
+  ]));
+}
+if (plutoOnly) { await makePluto(); process.exit(0); }
 if (downloadOnly) { await makeDownload(); process.exit(0); }
 if (tsOnly) { await makeTs(); console.log(`TS media ready: ${mediaRoot}`); process.exit(0); }
 if (!mseOnly) {
   await makeDownload();
+  await makePluto();
   await ensure('direct.mp4', output => ff(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-f', 'lavfi', '-i', tone(440), '-f', 'lavfi', '-i', tone(660), '-t', String(fixtureDurationSeconds), '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level:v', '3.1', '-pix_fmt', 'yuv420p', '-b:v', '2200k', '-g', '96', '-keyint_min', '96', '-sc_threshold', '0', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=spa', '-movflags', '+faststart', output]));
   await ensure('direct.mkv', output => ff(['-i', `${mediaRoot}/direct.mp4`, '-map', '0:v:0', '-map', '0:a:0', '-c', 'copy', output]));
   // Matroska live muxing omits Cues. cues_to_front=0 only leaves the index at the end.
