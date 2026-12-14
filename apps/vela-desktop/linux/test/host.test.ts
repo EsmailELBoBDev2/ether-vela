@@ -41,6 +41,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
         if (command === 'get_property' && property === 'video-out-params') return videoParams;
         if (command === 'get_property' && property === 'video-frame-info/interlaced') return hasFrame ? false : null;
         if (command === 'get_property' && property === 'video-format') return 'h264';
+        if (command === 'get_property' && property === 'demuxer-cache-duration') return position == null ? null : 30;
         return null;
       },
       close() {},
@@ -82,9 +83,12 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     tick!();
     await new Promise(setImmediate);
     expect(snapshots.at(-1)?.video ?? null).toBeNull();
+    // That tick seeked to the resume position: its buffer was read before the seek, so it is not reported.
+    expect(snapshots.at(-1)?.bufferAheadSeconds).toBeNull();
     hasFrame = true;
     tick!();
     await new Promise(setImmediate);
+    expect(snapshots.at(-1)?.bufferAheadSeconds).toBe(30);
     expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 1, strategy: 'direct',
       video: { width: 3840, height: 2160, codec: 'h264', dynamicRange: null } });
     expect(seekTargets).toEqual([10]);
