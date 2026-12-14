@@ -926,6 +926,7 @@ export class Home {
     const epoch = this.session.epoch;
     const cursor = model.nextCursor;
     const trusted = this.trusted;
+    const start = this.publication;
     this.box.update('home', home => ({ ...home, moreRows: 'loading' }));
     let connection: Connection | undefined;
     try {
@@ -942,6 +943,7 @@ export class Home {
         // The server's own Continue shelf (the same id or key) completes a stand-in in place: the
         // stand-in's cards and places stay, the page's other cards follow with its cursor, and a
         // title the stand-in was brought back with but no longer holds (removed, marked) stays off.
+        // The page's cards are drawn with the stops, marks and removals made since it was asked for.
         const completes = (row: Row) => row.purpose === 'continue' ? [...this.standIns].find(([id, { key }]) => id === row.id || (!!key && key === row.key)) : undefined;
         let shown = home.value.rows;
         const rows: Row[] = [];
@@ -953,9 +955,10 @@ export class Home {
           const held = new Set(current?.items.map(card => card.id));
           const items = [...current?.items ?? [], ...row.items.filter(card => !held.has(card.id) && !standIn.titles.has(card.id))];
           const drawn = current && drawnAs(current);
-          const next: Row = { ...row, items, ...(drawn && drawn !== (row.key ?? row.id) ? { drawnAs: drawn } : {}) };
+          const completed: Row = { ...row, items, ...(drawn && drawn !== (row.key ?? row.id) ? { drawnAs: drawn } : {}) };
+          const next = this.project({ ...home.value, hero: [], heroActions: [], rows: [completed] }, start, new Map()).rows[0]!;
           if (current) shown = shown.map(other => other === current ? next : other);
-          else if (items.length) rows.push(next);
+          else if (next.items.length) rows.push(next);
         }
         const value = { ...home.value, rows: [...shown, ...rows], nextCursor: data.nextCursor ?? '' };
         return this.withLate({ ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' });
