@@ -515,3 +515,31 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     })).status, { path, saved })).toBe(200);
   }
 });
+
+test('Forward button stays focused through repeated Center presses', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInRemote(page);
+  const path = '/__admin/download-watch/title-1-1';
+  const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), path);
+  try {
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    await waitForVideoPlayback(browser, screen);
+    const forward = page.getByTestId('player-forward-10');
+    await page.mouse.move(720, 700);
+    await tabTo(page, forward);
+    for (let press = 1; press <= 4; press++) {
+      const before = (await videoState(browser)).position;
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => (await videoState(browser)).position, { timeout: 5_000 }).toBeGreaterThan(before + 8);
+      await expect(screen.getByTestId('player-forward-10')).toBeFocused();
+      expect((await videoState(browser)).paused).toBe(false);
+    }
+  } finally {
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path, saved })).toBe(200);
+  }
+});
