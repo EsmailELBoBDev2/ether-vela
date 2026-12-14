@@ -579,3 +579,49 @@ test('a wide card steps aside for Skip in a short frame and returns after the ra
     await restore();
   }
 });
+
+test('stats yield to raised Skip above a bottom ticker', async ({ app, browser, screen }) => {
+  const { page, restore } = await setup(app, browser, screen, 'episode-1-3', { width: 320, height: 416 });
+  const bootstrap = '**/vela/v0/bootstrap*';
+  try {
+    // Offer the bottom ticker on an episode with a recap marker.
+    await page.route(bootstrap, async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const ticker = json.surfaces.find((item: { id: string }) => item.id === 'sports.ticker');
+      ticker.when = { kind: 'title' };
+      ticker.setting.enabled = true;
+      await route.fulfill({ response, json });
+    });
+    await page.reload();
+    await waitForLaunchDismissal(screen);
+    await pin(page, screen);
+    await publish(page, { position: 41, throughputBps: 987_600_000, droppedFrames: 1_234, totalFrames: 172_800 });
+    await page.clock.runFor(1000);
+    const band = page.getByTestId('player-overlay-bottom');
+    await expect.poll(async () => (await band.boundingBox())?.height ?? 0).toBeGreaterThan(0);
+    const skip = page.getByTestId('player-skip');
+    await skip.waitFor();
+    const rest = (await skip.boundingBox())!;
+    const card = (await page.getByTestId('player-stats').boundingBox())!;
+    expect(card.x + card.width).toBeGreaterThan(rest.x);
+    expect(card.y + card.height).toBeLessThan(rest.y);
+    const track = page.getByTestId('player-scrub');
+    await track.hover();
+    await page.mouse.down();
+    try {
+      await page.getByTestId('player-scrub-bubble').waitFor();
+      await expect.poll(async () => (await skip.boundingBox())!.y).toBeLessThan(rest.y);
+      const raised = (await skip.boundingBox())!;
+      expect(raised.y).toBeLessThan(card.y + card.height);
+      expect(raised.x).toBeLessThan(card.x + card.width);
+      await expect(screen.getByTestId('player-stats')).toBeHidden();
+      await app.screenshot('raised-skip-over-ticker');
+    } finally {
+      await page.mouse.up();
+    }
+  } finally {
+    await page.unroute(bootstrap);
+    await restore();
+  }
+});

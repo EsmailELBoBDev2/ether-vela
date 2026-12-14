@@ -51,6 +51,15 @@ export function bottomBarReach(controls: number, padding: number): number {
   return controls > 0 ? controls + padding : 0;
 }
 
+/** Skip and the rectangle it reserves share the same bottom offset in the chrome frame. */
+export function skipPlacement(frame: { width: number; height: number }, gutter: number, lift: number,
+  clearance: number, preview: number, size?: { width: number; height: number } | null) {
+  const offset = lift + clearance + preview;
+  const bottom = frame.height - offset;
+  const right = frame.width - gutter;
+  return { offset, bounds: size ? { left: right - size.width, top: bottom - size.height, right, bottom } : null };
+}
+
 function rowWidth(controls: number, play: number): number {
   return play + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
 }

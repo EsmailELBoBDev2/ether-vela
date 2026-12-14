@@ -29,7 +29,7 @@ import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
-import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH, skipPlacement } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
 import { belongs, present, raiseTransportLayer, type PlayerView } from './present';
@@ -588,7 +588,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // the sink follow the look and the inset at once, so when they change (a rotation, the navigation
   // mode) what clears the bar moves in the same frame rather than after the bar's next layout.
   const barReach = bottomBarReach(barControls, rowPadding);
-  const skipBottom = surfaces.lift + (chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
+  const skipClearance = chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44);
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
   // a second tap on the same half steps by the chosen interval (picture-tap.ts).
@@ -698,13 +698,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     && { left: rect.left - frame.left, top: rect.top - frame.top, right: rect.right - frame.left, bottom: rect.bottom - frame.top };
   // Moving Skip above the preview changes its position without resizing it. Use the same
   // offset as the button, even when layout only reports size changes.
-  const skipOffset = skipBottom + scrubClearance;
-  const skipFoot = height - frame.top - frame.bottom - skipOffset;
-  const skipRight = width - frame.left - frame.right - look.gutter;
+  const skipLayout = skipPlacement({ width: width - frame.left - frame.right, height: height - frame.top - frame.bottom },
+    look.gutter, surfaces.lift, skipClearance, scrubClearance, skipSize);
   const statsOccupied = [
     toastBounds,
-    skip && !opened && skipSize ? { left: skipRight - skipSize.width, right: skipRight,
-      top: skipFoot - skipSize.height, bottom: skipFoot } : null,
+    skip && !opened ? skipLayout.bounds : null,
     topNotice ? noticeBounds : null,
     toFrame(overlayCorners.topLeft),
     toFrame(overlayCorners.topRight),
@@ -929,7 +927,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
         bottom={height - frame.bottom - castBounds.bottom} height={castHeight} zIndex={transportLayer?.zIndex}
         availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
-      {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipOffset}
+      {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipLayout.offset}
         zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seek} /> : null}
       <View
         style={{
