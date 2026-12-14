@@ -61,6 +61,13 @@ export function useShortcuts(shortcuts: Shortcuts): void {
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const wakingKeys = new Set<string>();
+    let pointerButton: Element | null = null;
+    const onPointerDown = (event: PointerEvent) => {
+      pointerButton = (event.target as Element | null)?.closest?.('button, [role="button"]') ?? null;
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.target === pointerButton) pointerButton = null;
+    };
     // Capture before focused controls can handle or stop propagation of Enter and Space.
     const onKeyCapture = (event: KeyboardEvent) => {
       const s = latest.current;
@@ -76,17 +83,31 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       const key = event.code || event.key;
       const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
-      if (action !== 'wake-and-consume' && !(event.repeat && wakingKeys.has(key))) return;
-      wakingKeys.add(key);
+      if (action === 'wake-and-consume' || (event.repeat && wakingKeys.has(key))) {
+        wakingKeys.add(key);
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (event.key === 'Tab') pointerButton = null;
+      if (event.key !== ' ' || s.menuOpen) return;
+      // A pointer-focused button can become :focus-visible on the Space keydown.
+      // Claim page Space before Pressable can intercept it on the focused button.
+      if (keyboardControl(event.target, pointerButton)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      s.activity?.();
+      s.togglePlay();
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (!wakingKeys.delete(event.code || event.key)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
-    const onBlur = () => wakingKeys.clear();
+    const onBlur = () => {
+      wakingKeys.clear();
+      pointerButton = null;
+    };
     const onKey = (event: KeyboardEvent) => {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
@@ -121,10 +142,6 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       if (event.key === 'Escape') return;
       const arrows = event.key.startsWith('Arrow');
       if (arrows && s.menuOpen) return;
-      // A button reached with the keyboard takes Space and Enter as its own press. One that only
-      // holds focus because it was clicked (full screen, say) does not: Space then plays and pauses,
-      // as in every web player, instead of pressing that button again.
-      const onControl = keyboardControl(event.target);
       const act = (run: () => void) => {
         event.preventDefault();
         run();
@@ -157,7 +174,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
           act(() => { if (!s.alertKey?.()) s.togglePlay(); });
           return;
         case ' ':
-          if (!onControl) act(s.togglePlay);
+          if (!keyboardControl(event.target)) act(s.togglePlay);
           return;
         case 'k':
         case 'K':
@@ -195,11 +212,15 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     };
     window.addEventListener('keydown', onKeyCapture, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('focusout', onFocusOut, true);
     window.addEventListener('blur', onBlur);
     document.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKeyCapture, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('focusout', onFocusOut, true);
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('keydown', onKey);
     };
