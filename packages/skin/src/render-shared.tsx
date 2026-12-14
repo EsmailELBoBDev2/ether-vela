@@ -3,12 +3,12 @@ import type { homeFocusOwner, preferredFocusDestination } from './home-focus-own
 import type { Focusable } from './escape';
 import { createHeaderPaint } from './shell-header';
 import type { ComponentType } from 'react';
-import { createContext, use, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { Viewport } from './css';
-import { GroupContext, HostContext, InheritedContext, measure, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
-import { hasGroupLook } from './focus-style';
+import { GroupContext, HostContext, InheritedContext, measure, useGroupState, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
+import { groupLookMask } from './focus-style';
 import { type HomeFocus } from './tv-reveal';
 import { memoizeViewportStyle } from './viewport-style';
 import { animation } from './motion';
@@ -31,13 +31,14 @@ export const Host = HostContext;
 export const Inherited = InheritedContext;
 
 export const Group = GroupContext;
+export const ShellBacking = createContext<string | undefined>(undefined);
 
 type ReportGroupInteraction = (kind: 'hover' | 'focus', on: boolean) => void;
 
 export const GroupReporter = createContext<ReportGroupInteraction | null>(null);
 
 export function useGroupLook(node?: RNode): GroupState | null {
-  return node && hasGroupLook(node) ? use(Group) : null;
+  return useGroupState(node ? groupLookMask(node) : 0);
 }
 
 /** The direction of the parent's flex layout (native shrinking follows it; see shrinkFor). */

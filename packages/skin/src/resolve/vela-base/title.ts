@@ -89,12 +89,15 @@ export const episodeContext: Node = {
   children: [contextLinks('detail.contextParts')],
 };
 
-// A phone card shows one compact line of context. The card itself opens the title.
+// The TV card is one D-pad stop. Its context is a label, like the compact phone caption.
+const cardContextHasLinks = [{ ...small, not: true }, { test: 'env.isTV', not: true }];
 export const cardContext: Node = {
-  type: 'box', style: { position: 'relative', 'z-index': '1', 'font-size': '12px', color: '$ui.inkSecondary' },
+  type: 'box', when: [{ test: 'card.hasContext' }],
+  style: { position: 'relative', 'z-index': '1', 'font-size': '12px', color: '$ui.inkSecondary' },
   children: [
-    { ...contextLinks('card.contextParts'), when: [{ ...small, not: true }] },
-    { type: 'text', when: [small, { test: 'card.hasContext' }], text: '{card.contextLine}', style: { 'line-clamp': '1' } },
+    { ...contextLinks('card.contextParts'), when: cardContextHasLinks },
+    { type: 'text', when: [{ test: 'env.isTV' }, { ...small, not: true }], text: '{card.contextLine}', style: { 'line-clamp': '2' } },
+    { type: 'text', when: [small], text: '{card.contextLine}', style: { 'line-clamp': '1' } },
   ],
 };
 

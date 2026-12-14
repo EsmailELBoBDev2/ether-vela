@@ -1,16 +1,28 @@
 import type { Layer, RNode } from './resolve';
 import type { ViewStyle } from 'react-native';
+import { GROUP_FOCUS, GROUP_HOVER } from './group-look';
 
-function groupLook(layer: Layer): boolean {
-  return layer.groupFocus !== undefined || layer.groupHover !== undefined;
+function groupLook(layer: Layer): number {
+  return (layer.groupFocus ? GROUP_FOCUS : 0) | (layer.groupHover ? GROUP_HOVER : 0);
 }
 
 /** Only a node with an authored group overlay needs the group's live interaction state. */
-export function hasGroupLook({ base, states }: Pick<RNode, 'base' | 'states'>): boolean {
-  return groupLook(base) || states.some(({ layer }) => groupLook(layer));
+const groupLooks = new WeakMap<Pick<RNode, 'base' | 'states'>, number>();
+
+export function groupLookMask(node: Pick<RNode, 'base' | 'states'>): number {
+  const known = groupLooks.get(node);
+  if (known !== undefined) return known;
+  let mask = groupLook(node.base);
+  for (const { layer } of node.states) mask |= groupLook(layer);
+  groupLooks.set(node, mask);
+  return mask;
 }
 
-const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'scale', 'translate', 'rotate']);
+export function hasGroupLook(node: Pick<RNode, 'base' | 'states'>): boolean {
+  return groupLookMask(node) !== 0;
+}
+
+const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'outline', 'scale', 'translate', 'rotate']);
 const groupPaintSupport = new WeakMap<Pick<RNode, 'base' | 'states'>, boolean>();
 
 /** Only visual rows can take effect independently of React layout and text inheritance. */
