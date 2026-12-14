@@ -935,6 +935,11 @@ export function scrubPreviewClearance(offset: number, labelHeight: number, frame
   return offset + labelHeight + (frameHeight > 0 ? frameHeight + gap : 0);
 }
 
+/** Keep the transport and cast/Skip siblings in stable stacking order while TV focus can enter the bar. */
+export function raiseTransportLayer(tenFoot: boolean, bottomBarVisible: boolean, scrubClearance: number): boolean {
+  return bottomBarVisible && (tenFoot || scrubClearance > 0);
+}
+
 /** Where the bubble's left edge sits: centred on the target, clamped to the timeline. */
 export function bubbleLeft(fraction: number, trackWidth: number, bubbleWidth: number): number {
   const centred = fraction * trackWidth - bubbleWidth / 2;

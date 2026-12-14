@@ -21,10 +21,13 @@ const DELIVERY: Partial<Record<LiveSnapshot['delivery'], string>> = {
 
 /** What the viewer should be told about the channel's delivery, most pressing first; empty while
  * it plays normally at its usual distance from the edge. */
-export function liveNotices(live: LiveSnapshot | null, jumpingToLive = false): string[] {
+export function liveNotices(live: LiveSnapshot | null, jumpingToLive = false,
+  picture?: Pick<Snapshot, 'state' | 'waiting' | 'seekTarget' | 'videoPresented'>): string[] {
   if (!live) return [];
   const notices: string[] = [];
-  if (live.reconnecting && !jumpingToLive) notices.push(msg('live.reconnecting'));
+  const playingPicture = picture?.state === 'playing' && picture.videoPresented === true &&
+    !picture.waiting && picture.seekTarget == null;
+  if (live.reconnecting && !jumpingToLive && !playingPicture) notices.push(msg('live.reconnecting'));
   const delivery = DELIVERY[live.delivery];
   if (delivery) notices.push(msg(delivery));
   const behind = liveBehind(live);

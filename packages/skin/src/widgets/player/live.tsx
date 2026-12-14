@@ -113,7 +113,9 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   const behindSeconds = plan?.catchUp ? Math.max(0, (now - pictureAt) / 1000) : window?.behind ?? 0;
   // A deliberate rewind is no delivery trouble: the window tells the delay, not "N seconds behind".
   // Behind live on purpose, the edge's publication waits are not the picture's business either.
-  const notices = rewindable && live ? liveNotices({ ...live, canCatchUp: false, ...(window!.delayed || seeking ? { delivery: 'available' as const, reconnecting: false } : {}) }, jumpingToLive) : liveNotices(live, jumpingToLive);
+  const liveForNotices = rewindable && live ? { ...live, canCatchUp: false,
+    ...(window!.delayed || seeking ? { delivery: 'available' as const, reconnecting: false } : {}) } : live;
+  const notices = liveNotices(liveForNotices, jumpingToLive, snapshot ?? undefined);
   if (rewindable && window!.delayed) notices.push(msg('catchUp.behindLive', { delay: clock(behindSeconds) }));
   // Start over plays its programme from the beginning: an engine joins a growing stream at its edge,
   // so the session is placed at its start once, when the engine itself reports the window (a seek
