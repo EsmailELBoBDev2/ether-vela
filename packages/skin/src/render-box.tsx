@@ -41,6 +41,7 @@ import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isReveal
 import { guidedTvFocus, isTvFocus, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
+import { entersSectionBody } from './section-navigation';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
 import { animation } from './motion';
@@ -1084,10 +1085,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const toggledFlag = press?.action === 'toggle' && press.arg ? fill(press.arg, ctx, env) : '';
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
-    // A floating header can sit outside the body engine's directional search. The body guide
-    // remembers the control that sent Up, and gives Home and More a matching way back down.
-    const entersBody = homeNav || (press?.action === 'only' && pressArg === 'more');
-    const nextFocusDown = inHeader && entersBody ? use(SectionBodyFocus) : undefined;
+    // A floating header can overlap the body, so geometry alone cannot find a way in.
+    const nextFocusDown = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg)
+      ? use(SectionBodyFocus) : undefined;
     const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
     const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (
@@ -1280,6 +1280,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const ownBand = Platform.isTV && (vertical || node.id === 'vela-library-alternative');
   if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
   let provided: ReactNode = routeReveal ? <RevealContext.Provider value={routeReveal}>{element}</RevealContext.Provider> : element;
+  if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}>{provided}</SectionBodyFocus.Provider>;
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
