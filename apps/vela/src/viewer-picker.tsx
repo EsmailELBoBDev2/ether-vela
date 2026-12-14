@@ -14,6 +14,8 @@ type Server = ReturnType<Vela['auth']['savedViewers']>[number];
 type Choice = { serverId: string; selection: ViewerSelection; profile: SavedProfile };
 type PickerChoice = Choice | { profile: SwitchableProfile };
 
+const sectionGap = 10;
+
 export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
   store: Vela;
   activeServer: string;
@@ -108,14 +110,14 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
         setRemoving(undefined);
         setOpened(undefined);
       })} testID="viewer-remove-confirm" />
-    </> : editingSettings ? <ScrollView contentContainerStyle={{ gap: 10 }}>
+    </> : editingSettings ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
       <Pill label={`Ask who's watching when Vela opens · ${settings.onOpen ? 'On' : 'Off'}`}
         onPress={() => void run(async () => onSettings({ ...settings, onOpen: !settings.onOpen }))} testID="viewer-ask-on-open" />
       <Label>Ask after time away</Label>
       {VIEWER_AWAY_HOURS.map(hours => <Pill key={hours}
         label={`${hours ? `After ${hours} ${hours === 1 ? 'hour' : 'hours'} away` : 'Off'}${hours === settings.awayHours ? ' ✓' : ''}`}
         onPress={() => void run(async () => onSettings({ ...settings, awayHours: hours }))} testID={`viewer-away-${hours}`} />)}
-    </ScrollView> : <ScrollView contentContainerStyle={{ gap: 10 }}>
+    </ScrollView> : <ScrollView contentContainerStyle={{ gap: sectionGap }}>
       {server && account ? <>
         <Label>{account.name}</Label>
         {account.profiles.map(profile => {
@@ -134,7 +136,7 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
         {canBrowse && activeServer === server.id && server.active?.accountId === account.id &&
           <Pill label="More profiles" disabled={busy} onPress={onBrowse} testID="viewer-more-profiles" />}
       </> : <>
-        {servers.map(row => <View key={row.id} style={{ gap: 8 }}>
+        {servers.map(row => <View key={row.id} style={{ gap: sectionGap }}>
           <Label>{row.name}</Label>
           {row.id === activeServer && groupChoices?.switchable.length ? <>
             <Pill label={`${groupChoices.active.name} ✓`} preferFocus disabled={busy}
