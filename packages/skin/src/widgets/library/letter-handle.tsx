@@ -2,7 +2,7 @@
 // with a bubble naming the letter at the top. Dragging it scrubs by letter; release jumps once.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Dimensions, Text, View, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { LibraryJumpBucket } from '@vela/core';
 import { useHost } from '../../host';
 import { web, type RouteLayoutValue } from '../../render-shared';
@@ -70,20 +70,30 @@ export function LetterHandle({ space, layout, buckets }: {
   }), [layout, showing]);
 
   const opacity = useSharedValue(0);
-  useEffect(() => {
-    opacity.value = still ? (shown ? 1 : 0) : withTiming(shown ? 1 : 0, { duration: FADE_MS });
-  }, [opacity, shown, still]);
   const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
   // The route's scroll indicator gives way only while the grip is visible or takes input: from a
-  // scroll until its fade-out ends. A handle at rest, faded to nothing, leaves the indicator.
+  // scroll until its fade-out has finished on the UI thread. A handle at rest, faded to nothing,
+  // leaves the indicator.
   const height = space.height ?? 0;
   const usable = height > 0;
-  const presence = useMemo(() => handlePresence(present => layout.handleMounted.set(present), FADE_MS), [layout]);
-  // A track that lost its height (a rotation mid-fade) draws nothing at once: no fade to wait for.
+  const presence = useMemo(() => handlePresence(present => layout.handleMounted.set(present)), [layout]);
+  const faded = presence.faded;
+  // One effect starts the fade and takes its token, so the completion that gives the indicator back
+  // belongs to this fade. A fade cut short (a new scroll) reports finished false, and a late one is
+  // stale. A track that lost its height (a rotation mid-fade) draws nothing at once, and Reduce
+  // Motion draws no fade: both give the indicator back at once.
   useLayoutEffect(() => {
-    if (usable) presence.shown(shown, still);
-    else presence.cancel();
-  }, [presence, usable, shown, still]);
+    if (!usable) presence.cancel();
+    const token = usable ? presence.shown(shown, still) : undefined;
+    if (still) {
+      opacity.value = shown ? 1 : 0;
+      return;
+    }
+    opacity.value = withTiming(shown ? 1 : 0, { duration: FADE_MS }, token === undefined ? undefined : finished => {
+      'worklet';
+      if (finished) runOnJS(faded)(token);
+    });
+  }, [presence, faded, opacity, usable, shown, still]);
   useLayoutEffect(() => presence.cancel, [presence]);
 
   if (!usable) return null;

@@ -393,28 +393,37 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
 }
 
 /** Whether the phone handle's grip is on screen for the route's scroll indicator: from the moment it
- * shows until its fade-out has ended (at once under Reduce Motion, which draws no fade). `report`
- * hears only changes. */
-export function handlePresence(report: (present: boolean) => void, fadeMs: number, later = setTimeout, cancelTimer = clearTimeout) {
+ * shows until its fade-out has really ended. `report` hears only changes. Hiding with a fade returns
+ * that fade's token, and only `faded` with that token (the animation's own completion) gives the
+ * indicator back. Anything after it (showing again, hiding again, Reduce Motion, which draws no fade
+ * and hides at once, or `cancel` for a lost track or an unmount) makes the token stale, so a late
+ * completion of an interrupted fade changes nothing. No timer guesses when the fade ends. */
+export function handlePresence(report: (present: boolean) => void) {
   let present = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
   const set = (next: boolean) => {
     if (next === present) return;
     present = next;
     report(next);
   };
-  const cancel = () => {
-    if (timer !== undefined) cancelTimer(timer);
-    timer = undefined;
-  };
   return {
-    shown(shown: boolean, still: boolean) {
-      cancel();
-      if (shown || still) set(shown);
-      else if (present) timer = later(() => { timer = undefined; set(false); }, fadeMs);
+    /** The grip is drawn (`shown`), or hides; `still`: Reduce Motion. A token while a fade must end first. */
+    shown(shown: boolean, still: boolean): number | undefined {
+      generation++;
+      if (shown || still || !present) {
+        set(shown);
+        return undefined;
+      }
+      return generation;
+    },
+    /** The fade-out that `shown` returned `token` for has finished. */
+    faded(token: number) {
+      if (token !== generation) return;
+      generation++;
+      set(false);
     },
     cancel() {
-      cancel();
+      generation++;
       set(false);
     },
   };

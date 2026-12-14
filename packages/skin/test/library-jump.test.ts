@@ -940,7 +940,30 @@ describe('ten-foot letters that do not fit at the floor', () => {
 });
 
 describe('the phone handle and the scroll indicator', () => {
-  test('the handle counts as present from its fade-in, through a drag, until its fade-out ends', () => {
+  // The handle component as its one layout effect drives the model: a fade-out it starts carries the
+  // token `shown` returned, and the animation's own completion hands it back (finished false when a
+  // new animation cut it short).
+  const fades = () => {
+    const reported: boolean[] = [];
+    const presence = handlePresence(present => reported.push(present));
+    const running: { token: number; done: boolean }[] = [];
+    const draw = (shown: boolean, still = false) => {
+      // A new animation on the same value cuts the running one short: it completes unfinished.
+      running.forEach(fade => { fade.done = true; });
+      const token = presence.shown(shown, still);
+      if (token !== undefined && !still) running.push({ token, done: false });
+    };
+    const finish = (index = running.length - 1) => {
+      const fade = running[index]!;
+      if (!fade.done) {
+        fade.done = true;
+        presence.faded(fade.token);
+      }
+    };
+    return { reported, presence, running, draw, finish };
+  };
+
+  test('the handle counts as present from its fade-in, through a drag, until its fade-out finishes', () => {
     let now = 0;
     const timers = new Map<number, { at: number; run: () => void }>();
     let id = 0;
@@ -950,44 +973,73 @@ describe('the phone handle and the scroll indicator', () => {
       now += ms;
       for (const [key, timer] of [...timers].sort((a, b) => a[1].at - b[1].at)) if (timer.at <= now) { timers.delete(key); timer.run(); }
     };
-    const reported: boolean[] = [];
-    const presence = handlePresence(present => reported.push(present), 150, later, cancel);
-    // The handle component draws `shown` and hands it on, as its layout effect does.
-    const showing = handleShowing(shown => presence.shown(shown, false), later, cancel);
+    const h = fades();
+    const showing = handleShowing(shown => h.draw(shown), later, cancel);
 
-    expect(reported).toEqual([]);
+    expect(h.reported).toEqual([]);
     showing.scrolled(); // fade-in starts: the indicator gives way at once
-    expect(reported).toEqual([true]);
+    expect(h.reported).toEqual([true]);
     tick(1000);
     showing.hold(true); // a drag holds the grip
     tick(5000);
-    expect(reported).toEqual([true]);
     showing.hold(false);
-    tick(HANDLE_HIDE_MS - 1);
-    expect(reported).toEqual([true]);
-    tick(1); // the grip starts to fade and stops taking input; it is still drawn
-    expect(reported).toEqual([true]);
-    tick(149);
-    expect(reported).toEqual([true]);
-    tick(1); // faded to nothing: the indicator comes back
-    expect(reported).toEqual([true, false]);
-    // A scroll during the fade keeps it present without a gap.
-    showing.scrolled();
-    tick(HANDLE_HIDE_MS + 50);
-    showing.scrolled();
-    tick(200);
-    expect(reported).toEqual([true, false, true]);
-    // Reduce Motion draws no fade: gone at once.
-    presence.shown(false, true);
-    expect(reported).toEqual([true, false, true, false]);
-    // The track lost its height while shown (a rotation): not present at once, no fade awaited.
-    presence.shown(true, false);
-    presence.cancel();
-    tick(0);
-    expect(reported).toEqual([true, false, true, false, true, false]);
+    tick(HANDLE_HIDE_MS); // the grip starts to fade and stops taking input; it is still drawn
+    expect(h.running).toHaveLength(1);
+    // However long the fade takes on the UI thread, the indicator waits for its completion.
+    tick(10_000);
+    expect(h.reported).toEqual([true]);
+    h.finish();
+    expect(h.reported).toEqual([true, false]);
+  });
+
+  test('a scroll that interrupts the fade-out keeps the handle present, and the stale completion changes nothing', () => {
+    const h = fades();
+    h.draw(true);
+    h.draw(false);
+    const outgoing = h.running[0]!;
+    h.draw(true); // a scroll during the fade: the grip shows again
+    expect(h.reported).toEqual([true]);
+    // The interrupted fade's completion, even reported as finished and late, belongs to an old fade.
+    h.presence.faded(outgoing.token);
+    expect(h.reported).toEqual([true]);
+    // The next fade-out is its own: only its completion gives the indicator back.
+    h.draw(false);
+    h.presence.faded(outgoing.token);
+    expect(h.reported).toEqual([true]);
+    h.finish();
+    expect(h.reported).toEqual([true, false]);
+    // A second completion for a fade already done does nothing.
+    h.presence.faded(h.running.at(-1)!.token);
+    expect(h.reported).toEqual([true, false]);
+  });
+
+  test('Reduce Motion, a lost track and an unmount give the indicator back at once', () => {
+    const h = fades();
+    // Reduce Motion draws no fade: gone at once, with no token to wait on.
+    h.draw(true, true);
+    expect(h.presence.shown(false, true)).toBeUndefined();
+    expect(h.reported).toEqual([true, false]);
+    // Reduce Motion turned on mid-fade: the fade's completion is stale.
+    h.draw(true);
+    h.draw(false);
+    const fading = h.running.at(-1)!;
+    h.draw(false, true);
+    expect(h.reported).toEqual([true, false, true, false]);
+    h.draw(true);
+    h.presence.faded(fading.token);
+    expect(h.reported).toEqual([true, false, true, false, true]);
+    // The track lost its height mid-fade (a rotation): not present at once, and its fade is stale.
+    h.draw(false);
+    const rotated = h.running.at(-1)!;
+    h.presence.cancel();
+    expect(h.reported).toEqual([true, false, true, false, true, false]);
+    h.draw(true);
+    h.presence.faded(rotated.token);
+    expect(h.reported).toEqual([true, false, true, false, true, false, true]);
     // Unmounted while shown: not present.
-    presence.shown(true, false);
-    presence.cancel();
-    expect(reported).toEqual([true, false, true, false, true, false, true, false]);
+    h.presence.cancel();
+    expect(h.reported).toEqual([true, false, true, false, true, false, true, false]);
+    // A hidden handle hiding again starts no fade to wait for.
+    expect(h.presence.shown(false, false)).toBeUndefined();
   });
 });
