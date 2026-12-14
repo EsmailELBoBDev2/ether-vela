@@ -893,9 +893,11 @@ final class PlaybackSession {
                 return "Unknown output preference"
             }
             PlaybackPreferences.current = next
+            #if os(iOS) || os(tvOS)
             if value.hasPrefix("aiUpscaling=") {
                 NotificationCenter.default.post(name: VideoUpscaling.changed, object: nil)
             }
+            #endif
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {
