@@ -17,10 +17,11 @@ interface Props {
   openPerson?(person: Person): void;
   bottom: number;
   height: number;
+  zIndex?: number;
   availableWidth: number;
 }
 
-export function PausedCast({ look, people, openPerson, bottom, height, availableWidth }: Props) {
+export function PausedCast({ look, people, openPerson, bottom, height, zIndex, availableWidth }: Props) {
   const size = look.small ? 'small' : 'regular';
   const gap = look.size(4);
   const padding = look.size(3);
@@ -37,7 +38,7 @@ export function PausedCast({ look, people, openPerson, bottom, height, available
   return (
     <View testID="player-paused-cast" pointerEvents="box-none"
       style={{
-        position: 'absolute', left: look.gutter, bottom, height, width: layout.stripWidth, maxWidth: availableWidth,
+        position: 'absolute', left: look.gutter, bottom, height, zIndex, width: layout.stripWidth, maxWidth: availableWidth,
         // Keep the backing with the strip and mask picture detail behind the text.
         borderRadius: look.radiusControl, backgroundColor: look.page, overflow: 'hidden',
       }}>
