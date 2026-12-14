@@ -521,7 +521,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         const detail = error instanceof VelaError ? error.detail : undefined;
         const seconds = preparingRetry(detail?.code, detail?.retry, number, deadline - Date.now());
         if (seconds !== null) {
-          setVersionMessage(msg('player.version.retrying', { seconds }));
+          setVersionMessage(msg('player.version.preparing'));
           versionTimer.current = setTimeout(() => void attempt(number + 1), seconds * 1000);
           return;
         }

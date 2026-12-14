@@ -924,7 +924,7 @@ describe('Film deterministic release gate', () => {
       await admin(browser, 'sidecar', { enabled: false });
     }
   });
-  test('a retryable preparation_pending start shows the preparation countdown', async ({ app, browser, screen }) => {
+  test('a retryable preparation_pending start shows a plain Preparing heading with no countdown', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
@@ -932,7 +932,7 @@ describe('Film deterministic release gate', () => {
       expect(await admin(browser, 'faults', { videoStartPending: 2 })).toBe(200);
       await app.open(`/vela/watch/${title}?positionSeconds=0`);
       await expect(screen.getByTestId('vela-launch')).toBeHidden();
-      await expect(screen.getByTestId('player-preparing')).toHaveText(/Preparing… retrying in \d+s/);
+      await expect(screen.getByTestId('player-status-heading')).toHaveText(/^Preparing…$/);
       await expect(screen.getByTestId('player-retrying')).toBeHidden();
       await app.screenshot('film-preparation-pending');
       await waitForVideoReady(browser, screen);
@@ -962,6 +962,36 @@ describe('Film deterministic release gate', () => {
       await screen.getByRole('button', 'Close player').tap();
     } finally {
       await admin(browser, 'faults', { videoStartPreparing: 0 });
+    }
+  });
+
+  test('a retryable start that is not the server preparing still says Retrying, then plays', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const playback = '**/vela/v0/playback';
+    let refused = 0;
+    await browser.route(playback, route => {
+      if (route.request.method !== 'POST' || refused > 0) return route.fallback();
+      refused += 1;
+      return route.fulfill({ status: 503, headers: { 'Retry-After': '3' }, json: {
+        error: { class: 'transient', code: 'network', message: 'The server is busy.', retry: { allowed: true, afterSeconds: 3 } },
+      } });
+    });
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=0`);
+      await expect(screen.getByTestId('player-retrying')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('player-status-heading')).toHaveText(/^Retrying…$/);
+      await expect(screen.getByText('The server is busy.', { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('player-preparing')).toBeHidden();
+      await app.screenshot('film-start-retrying');
+      await waitForVideoReady(browser, screen);
+      expect(refused).toBe(1);
+      await screen.getByRole('button', 'Close player').tap();
+    } finally {
+      await browser.unroute(playback);
+      await app.open('/vela/');
+      await restore();
     }
   });
 

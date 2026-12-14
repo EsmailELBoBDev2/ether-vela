@@ -777,7 +777,6 @@
   "player.version.preparing": "Preparing…",
   "player.version.playing": "Playing now",
   "player.version.playingRelease": "Playing {release}",
-  "player.version.retrying": "Preparing… retrying in {seconds}s",
   "player.version.unavailable": "This version is no longer available.",
   "player.version.cannotPlay": "This version couldn’t play. Use Auto to let the server choose a version.",
   "player.version.useAutomatic": "Use Auto",
