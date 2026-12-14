@@ -35,15 +35,19 @@ interface RouteScroll {
 
 /** The route scroll's reveal: `scroll` is the route's scroll view, `offset` its vertical offset. */
 export function revealer(scroll: { current: unknown }, offset: { current: number }, height: number): Reveal {
+  let latest = 0;
   return (target, full, animated = !full) => {
+    const request = ++latest;
     const view = scroll.current as RouteScroll | null;
     const content = view?.getInnerViewRef?.();
     const measurable = target as MeasurableView;
     if (!topBar || !view || !content || !measurable.measureLayout) return;
     measurable.measureLayout(content, (_x, y, _width, targetHeight) => {
+      if (request !== latest || scroll.current !== view || view.getInnerViewRef?.() !== content) return;
       // A programmatically restored result can already be focused without being scrolled into view.
-      const next = revealOffset(y, targetHeight, offset.current, height, topBar, !!full);
-      if (next !== undefined) view.scrollTo({ y: next, animated });
+      const current = offset.current;
+      const next = revealOffset(y, targetHeight, current, height, topBar, !!full);
+      if (next !== undefined && next !== current) view.scrollTo({ y: next, animated });
     });
   };
 }
