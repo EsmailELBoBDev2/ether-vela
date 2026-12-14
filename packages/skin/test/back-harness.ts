@@ -8,27 +8,28 @@ import { armClaims } from '../src/widgets/player/claims';
  * Apple TV watch playback, wired as watch/[id].tsx, keys.ts and chrome.tsx do, against a model of the native
  * side (TVPressClaim.swift, TVPressScope.swift, the react-native-screens patch), on one injected clock.
  *
- * Native, in native order (`native.*`):
+ * Native, in native order (`native.*`), mirroring TVPressClaim.swift and the dependency patches:
  * - `menuBegan(k)`, `menuEnded(k)`, `menuCancelled(k)`, `menuInterrupted(k)` (Home, sleep): a Menu press on
- *   the watch screen. It is owned when it begins while a generation is armed, the stream has a listener and
- *   the screen is there. Its scope facts go on the stream (to the steps, as keys.ts sends them); an owned
- *   press adds its claim facts. A press not owned gives the screen's removal when its tap completes (at its
- *   end, or when Home interrupts it); an owned press never does, unless it ends where nobody can hear it
- *   (disarmed, or the stream lost its listener first): then the removal, on its own screen only.
+ *   the watch screen. It is owned when it begins while a generation is live, the stream has its emitter, the
+ *   scope is in a window and the screen prevents its removal. Its scope facts go on the stream; an owned press
+ *   adds its claim facts. A press not owned gives the screen's removal when its tap completes (at its end, or
+ *   when Home interrupts it). A press that ends while nothing prevents the removal is UIKit's: the route closes.
  * - `arrowBegan(k, dir)`, `arrowEnded(k)`: the scope's facts of an arrow press (origin: where focus is).
- * - `call()`: native runs the oldest call JavaScript made (arm, disarm, ack).
- * - `listenerGone()`: the stream's last listener left (a reload): every generation retires.
+ * - `call(kind?)`: native runs the oldest pending main-queue call (arm, disarm, ack, or the stream's `start` /
+ *   `stop` when it gains its first or loses its last listener), of one kind when given.
+ * - `scopeArrives()`: the scope view reaches its window (`scopeLate`).
  * JavaScript (`deliver()` the next stream item, `removal()` the next removal, `hardware()` a hardware Back,
  * `key()` a React Native key event, `grant()` / `decline()` the picture's focus answer, `leave()` the player
- * going away, `advance()` the clock).
+ * going away, `unmount()` the player and its listeners going, `rearm()` a new player, `advance()` the clock).
  *
  * `menuOpen`: an open player menu that takes every Back (it stays open), so no Back exits. `claims: false`:
  * a host without the claim (every press keeps the removal path). `armed: true` arms at once.
  *
- * Outputs: `takes` (Backs the controls took), `exits` (the route closing itself), `pops` (the route removed by
- * a removal nothing prevented), `seeks`, `navigation`, `other`, and per Menu press what JavaScript did.
+ * `emitter: 'late'`: the stream's emitter is set by its `start` call, not before. Outputs: `takes` (Backs the
+ * controls took), `exits` (the route closing itself), `pops` (the route removed), `seeks`, `navigation`,
+ * `other`, and per Menu press how it acted (`acts(k)`).
  */
-export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; armed?: boolean } = {}) {
+export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; armed?: boolean; emitter?: 'ready' | 'late'; scopeLate?: boolean } = {}) {
   let clock = 0;
   let timers: { at: number; fire: () => void }[] = [];
   const later = (fire: () => void, ms: number) => { const timer = { at: clock + ms, fire }; timers.push(timer); return timer; };
@@ -45,64 +46,115 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     clock = until;
   };
 
-  // ---- Native model ----
-  type Press = { k: number; owned: boolean; id: number; generation: number; terminal?: string; sent: boolean; acked: boolean; removals: number };
+  // ---- Native model (TVPressClaim.swift, TVPressScope.swift, VelaPlayerModule.swift, the screens patch) ----
+  // `calls`: the main queue. JavaScript's calls (arm, disarm) and the module's observing hooks (the stream
+  // gaining its first listener, `start`, or losing its last, `stop`) each run there later, in any order with
+  // each other's channels (`call()` runs the oldest of one channel; `callAny(i)` a given one).
+  type Press = { k: number; owned: boolean; id: number; generation: number; terminal?: string; sent: boolean; prevented: boolean;
+    /** At its end: a newer generation was live (a successor player), and the route was there. */
+    successor?: boolean; routeAtEnd?: boolean; endTick?: number };
   type Arm = { generation: number; request: number; live: boolean };
+  type Call = { kind: 'arm' | 'disarm' | 'start' | 'stop'; run: () => void };
   const arms: Arm[] = [];
   const presses = new Map<number, Press>();
   let stream: PlayerPressFact[] = [];
   let removals: number[] = [];
-  let calls: (() => void)[] = [];
+  let calls: Call[] = [];
+  let waiting: number[] = [];
   let generations = 0;
   let ids = 0;
-  let listening = false;
-  let screenThere = true;
-  const emit = (fact: PlayerPressFact) => { if (listening) stream.push(fact); };
+  let emitter = options.emitter !== 'late';
+  let scopeInWindow = !options.scopeLate;
+  /** The route's screen prevents its removal (usePreventRemove: focused, Back held or a scoped player, not
+   * closing): only then does the screen's Menu recognizer exist (velaClaimsMenu). */
+  const prevention = () => routeThere && !covered && (holds.held() || scopedHost.owns());
+  const emit = (fact: PlayerPressFact) => { if (emitter) stream.push(fact); };
+  const fact = (press: Press, phase: string): PlayerPressFact =>
+    ({ id: press.id, type: 'claim', phase: phase as PlayerPressFact['phase'], origin: 'none', at: clock, scope: 'front', claim: press.generation });
+  /** The press's end with nothing preventing the removal: UIKit's own Menu handling closes the route (the
+   * recognizer that would have taken the press is gone, so the responder chain gets it). */
+  const nativeEnd = (press: Press) => {
+    if (!routeThere) return;
+    account(press.k, 'native');
+    out.pops += 1; out.log.push('native-pop'); closeRoute();
+  };
   const fallback = (press: Press) => {
-    if (!screenThere) return;
-    press.removals += 1;
+    if (!routeThere || !prevention()) return;
     removals.push(press.k);
   };
+  /** Decided once: nothing when a newer generation is live on the screen (a replacement player); else the
+   * fact while the generation is live; else an `ended` press's removal. */
   const terminate = (press: Press, phase: string) => {
-    if (!press.owned || press.terminal) return;
+    if (press.terminal) return;
     press.terminal = phase;
+    if (arms.some(a => a.live && a.generation > press.generation)) return;
     const arm = arms.find(a => a.generation === press.generation);
-    if (arm?.live && listening) {
+    if (arm?.live && emitter) {
       press.sent = true;
-      emit({ id: press.id, type: 'claim', phase: phase as PlayerPressFact['phase'], origin: 'none', at: clock, scope: 'front', claim: press.generation });
+      emit(fact(press, phase));
     } else if (phase === 'ended') fallback(press);
+  };
+  const attach = (request: number) => {
+    if (!routeThere) { emit({ id: request, type: 'claim', phase: 'unarmed', origin: 'none', at: clock, scope: 'front' }); return; }
+    generations += 1;
+    arms.push({ generation: generations, request, live: true });
+    emit({ id: request, type: 'claim', phase: 'armed', origin: 'none', at: clock, scope: 'front', claim: generations });
+  };
+  const retry = () => {
+    if (!scopeInWindow || !emitter) return;
+    const ready = waiting;
+    waiting = [];
+    for (const request of ready) attach(request);
   };
   const origins = new Map<number, string>();
   const native = {
     menuBegan(k: number) {
       const arm = [...arms].reverse().find(a => a.live);
-      const owned = !!arm && listening && screenThere;
-      const press: Press = { k, owned, id: owned ? ++ids : 0, generation: owned ? arm.generation : 0, sent: false, acked: false, removals: 0 };
+      const owned = !!arm && emitter && scopeInWindow && prevention();
+      const press: Press = { k, owned, id: owned ? ++ids : 0, generation: owned ? arm!.generation : 0, sent: false, prevented: prevention() };
       presses.set(k, press);
       emit({ id: 100 + k, type: 'menu', phase: 'began', origin: 'player-close', at: clock, scope: 'front' });
-      if (owned) emit({ id: press.id, type: 'claim', phase: 'began', origin: 'none', at: clock, scope: 'front', claim: press.generation });
+      if (owned) emit(fact(press, 'began'));
     },
     menuEnded(k: number) {
       const press = presses.get(k)!;
+      press.successor = press.owned && arms.some(a => a.live && a.generation > press.generation);
+      press.routeAtEnd = routeThere;
+      press.endTick = ++ticks;
       emit({ id: 100 + k, type: 'menu', phase: 'ended', origin: 'player-close', at: clock, scope: 'front' });
+      // Nothing prevents the removal now: the screen's recognizer is gone and UIKit takes the press (the
+      // claim still reports an owned press as it does).
+      if (!prevention()) {
+        if (press.owned) terminate(press, 'ended'); else press.terminal = 'ended';
+        nativeEnd(press);
+        return;
+      }
       if (press.owned) terminate(press, 'ended');
-      else if (screenThere) { press.removals += 1; removals.push(k); }
+      else { press.terminal = 'ended'; removals.push(k); }
     },
-    /** A press not owned whose removal never comes (a stray: the screen sends none). */
-    menuEndedWithoutRemoval(k: number) {
+    /** A press whose screen tap was cancelled (an arrow pressed while Menu is down): the screen sends no removal
+     * for it. */
+    menuEndedTapCancelled(k: number) {
+      const press = presses.get(k)!;
+      press.successor = press.owned && arms.some(a => a.live && a.generation > press.generation);
+      press.routeAtEnd = routeThere;
+      press.endTick = ++ticks;
       emit({ id: 100 + k, type: 'menu', phase: 'ended', origin: 'player-close', at: clock, scope: 'front' });
+      if (!prevention()) { if (press.owned) terminate(press, 'ended'); else press.terminal = 'ended'; nativeEnd(press); return; }
+      if (press.owned) terminate(press, 'ended');
+      else { press.terminal = 'ended'; if (press.prevented) fallback(press); }
     },
     menuCancelled(k: number) {
       const press = presses.get(k)!;
       emit({ id: 100 + k, type: 'menu', phase: 'cancelled', origin: 'player-close', at: clock, scope: 'front' });
-      if (press.owned) terminate(press, 'cancelled');
+      if (press.owned) terminate(press, 'cancelled'); else press.terminal = 'cancelled';
     },
     /** Home or sleep during the press: the screen's tap still completes (seen on the simulator). */
     menuInterrupted(k: number) {
       const press = presses.get(k)!;
       emit({ id: 100 + k, type: 'menu', phase: 'cancelled', origin: 'player-close', at: clock, scope: 'front' });
       if (press.owned) terminate(press, 'interrupted');
-      else if (screenThere) { press.removals += 1; removals.push(k); }
+      else { press.terminal = 'interrupted'; if (prevention()) removals.push(k); }
     },
     arrowBegan(k: number, dir: 1 | -1) {
       const origin = visible ? 'player-close' : 'player-stage-input';
@@ -113,15 +165,16 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       emit({ id: k, type: dir === 1 ? 'right' : 'left', phase: 'ended', origin: origins.get(k) ?? 'player-close', at: clock, scope: 'front' });
     },
     origin: (k: number) => origins.get(k),
-    call() { const next = calls.shift(); next?.(); },
-    pendingCalls: () => calls.length,
-    listenerGone() {
-      listening = false;
-      for (const arm of arms) arm.live = false;
-      for (const press of presses.values()) {
-        if (press.owned && press.terminal === 'ended' && press.sent && !press.acked) { press.acked = true; fallback(press); }
-      }
+    /** Native runs the oldest pending call (of `kind`, when given). */
+    call(kind?: Call['kind']) {
+      const i = kind ? calls.findIndex(c => c.kind === kind) : 0;
+      if (i < 0 || !calls.length) return;
+      const [next] = calls.splice(i, 1);
+      next.run();
     },
+    pendingCalls: (kind?: Call['kind']) => calls.filter(c => !kind || c.kind === kind).length,
+    /** The player's scope view reached its window. */
+    scopeArrives() { scopeInWindow = true; retry(); },
     presses: () => [...presses.values()],
     pendingStream: () => stream.length,
     pendingRemovals: () => removals.length,
@@ -132,34 +185,47 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   const host: PlayerFocusHost = {
     requestFocus: () => 'granted',
     onPressFact(listener) {
+      if (!listeners.size) calls.push({ kind: 'start', run: () => { emitter = true; retry(); } });
       listeners.add(listener);
-      listening = true;
-      return () => { listeners.delete(listener); listening = listeners.size > 0; };
+      return () => {
+        if (!listeners.delete(listener) || listeners.size) return;
+        calls.push({ kind: 'stop', run: () => {
+          emitter = false;
+          waiting = [];
+          for (const arm of arms) arm.live = false;
+        } });
+      };
     },
     claims: options.claims === false ? undefined : {
-      arm: (scope, request) => calls.push(() => {
-        if (!screenThere) { emit({ id: request, type: 'claim', phase: 'unarmed', origin: 'none', at: clock, scope }); return; }
-        generations += 1;
-        arms.push({ generation: generations, request, live: true });
-        emit({ id: request, type: 'claim', phase: 'armed', origin: 'none', at: clock, scope, claim: generations });
-      }),
-      disarm: (scope, request) => calls.push(() => {
+      arm: (_scope, request) => calls.push({ kind: 'arm', run: () => {
+        if (!scopeInWindow || !emitter) { waiting.push(request); return; }
+        attach(request);
+      } }),
+      disarm: (scope, request) => calls.push({ kind: 'disarm', run: () => {
+        waiting = waiting.filter(r => r !== request);
         const arm = arms.find(a => a.live && a.request === request);
         if (arm) arm.live = false;
         emit({ id: request, type: 'claim', phase: 'disarmed', origin: 'none', at: clock, scope, claim: arm?.generation ?? 0 });
-      }),
-      // Acknowledgements only matter when the stream loses its listener (a reload, not modelled here).
-      ack: (generation, id) => {
-        for (const press of presses.values()) if (press.generation === generation && press.id === id) press.acked = true;
-      },
+      } }),
     },
   };
+  // Per Menu press, how it acted: by its fact, its removal, a hardware Back, or UIKit closing the route.
+  const acts = new Map<number, string[]>();
+  /** The press whose act closed the route, and removals that did not act (with the path they met). */
+  let closer: number | undefined;
+  const absorbed = new Map<number, 'base' | 'scoped'>();
+  const account = (k: number, how: string) => {
+    acts.set(k, [...(acts.get(k) ?? []), covered ? `${how} while covered` : how]);
+    if (!routeThere && closer === undefined) closer = k;
+  };
+  const idToPress = (generation: number, id: number) => [...presses.values()].find(p => p.owned && p.generation === generation && p.id === id)?.k;
   // player-focus.ts: the scope facts reach the player while attached; the claim facts go to the arming only.
   const scopeListeners = new Set<(fact: PlayerPressFact) => void>();
-  const detach = host.onPressFact!(fact => {
+  let detach = host.onPressFact!(fact => {
     if (fact.scope !== 'front' || fact.type === 'claim') return;
     for (const listener of [...scopeListeners]) listener(fact);
   });
+  if (options.emitter !== 'late') calls = calls.filter(c => c.kind !== 'start');
   const remote = {
     onPressFact: (listener: (fact: PlayerPressFact) => void) => { scopeListeners.add(listener); },
     claims: host.claims ? { arm: (listener: (fact: PlayerPressFact) => void) => armClaims('front', host, listener) } : undefined,
@@ -173,6 +239,10 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   const out = { takes: 0, exits: 0, pops: 0, seeks: [] as number[], navigation: [] as string[], other: [] as string[], log: [] as string[], acted: [] as string[] };
   let visible = true;
   let routeThere = true;
+  /** A page pushed over the watch route: its host is closed (not focused), nothing prevents its removal. */
+  let covered = false;
+  let coveredTick: number | undefined;
+  let ticks = 0;
   let state = { hiding: false };
   let release: (() => void) | null = holds.hold(delivery => {
     const step = handOff(state, { type: 'back', laidOut: true, waits: true, identified: delivery.identified });
@@ -189,6 +259,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   let closeHost = () => {};
   let player: ReturnType<typeof scopedHost.player> | null = null;
   let disarm: (() => void) | undefined;
+  function dispositions() { return out.takes + out.exits + out.pops; }
   const take = () => { if (routeThere) for (const d of steps.takeSteps(true, !visible)) { out.seeks.push(d); out.log.push(`step:${d}`); } };
   const leave = () => {
     disarm?.();
@@ -196,21 +267,24 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     player?.release();
     player = null;
   };
-  const closeRoute = () => { routeThere = false; screenThere = false; closeHost(); release?.(); release = null; leave(); steps.reset(); detach(); };
+  const closeRoute = () => { routeThere = false; closeHost(); release?.(); release = null; leave(); steps.reset(); detach(); detach = () => {}; };
   closeHost = scopedHost.open(() => { out.exits += 1; out.log.push('exit'); closeRoute(); });
   const arm = () => {
     // keys.ts: register, then arm; the claim facts reach the player by generation (player-focus.ts).
     const mine = scopedHost.player('front');
     player = mine;
     disarm = remote.claims?.arm(fact => {
+      const before = dispositions();
       const outcome: MenuOutcome = mine.owned(fact);
+      const k = idToPress(fact.claim ?? 0, fact.id);
+      if (k !== undefined && dispositions() > before) account(k, 'fact');
       if (fact.phase === 'ended' || fact.phase === 'cancelled' || fact.phase === 'interrupted') out.acted.push(`${fact.id}:${fact.phase}:${outcome}`);
       if (outcome !== 'none') steps.menuActed();
       take();
     });
   };
   arm();
-  if (options.armed) { native.call(); deliverAll(); }
+  if (options.armed) { native.call('arm'); deliverAll(); }
   const route = (event: { eventType: string; eventKeyAction?: number; focus?: string }) => {
     if (!routeThere) return;
     if (event.eventType !== 'left' && event.eventType !== 'right') { out.other.push(event.eventType); return; }
@@ -234,10 +308,13 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   /** The next removal of the route reaches JavaScript (a POP). */
   const removal = () => {
     if (!removals.length) return;
-    removals.shift();
+    const k = removals.shift()!;
     if (!routeThere) return;
-    if (!holds.held() && !scopedHost.owns()) { out.pops += 1; out.log.push('pop'); closeRoute(); return; }
-    if (holds.fromNavigation(true) === 'pass') { out.pops += 1; out.log.push('pop'); closeRoute(); }
+    const before = dispositions();
+    const path = scopedHost.owns() ? 'scoped' : 'base';
+    if (!holds.held() && !scopedHost.owns()) { out.pops += 1; out.log.push('pop'); closeRoute(); }
+    else if (holds.fromNavigation(true) === 'pass') { out.pops += 1; out.log.push('pop'); closeRoute(); }
+    if (dispositions() > before) account(k, 'removal'); else absorbed.set(k, path);
   };
   /** A hardware Back no listener took: React Native's default goes back, a removal that is no POP. */
   const hardware = () => {
@@ -255,6 +332,16 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   };
   return {
     native, deliver, deliverAll, removal, hardware, advance, leave, rearm: arm,
+    /** The player unmounts: it leaves, and its listeners on the stream go (the last one stops the stream). */
+    unmount() { leave(); detach(); detach = () => {}; },
+    /** A page is pushed over the route (its scoped host closes; the player stays mounted). */
+    cover() { if (!routeThere) return; covered = true; coveredTick = ++ticks; closeHost(); leave(); },
+    /** The route was covered after this press ended (the named drop: its fact finds the host closed). */
+    coveredAfter: (k: number) => coveredTick !== undefined && (presses.get(k)?.endTick ?? Infinity) < coveredTick,
+    /** Per Menu press key, how it acted (`fact`, `removal`, `native`). */
+    acts: (k: number) => acts.get(k) ?? [],
+    closer: () => closer,
+    absorbed: (k: number) => absorbed.get(k),
     /** Native and JavaScript catch up, one step at a time (`spacing` ms apart): every call runs and
      * everything sent arrives. */
     settle(spacing = 0) {
@@ -274,6 +361,6 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     decline: () => answer('declined'),
     out, visible: () => visible, routeThere: () => routeThere,
     /** Every Back disposition: taken by the controls, the route exiting, or the route removed. */
-    dispositions: () => out.takes + out.exits + out.pops,
+    dispositions,
   };
 }

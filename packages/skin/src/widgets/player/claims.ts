@@ -1,6 +1,6 @@
 // A player's arming of the Menu claim (tv-focus.ts PlayerPressClaims), free of React Native so it can be
-// tested: one request number per arming, the facts of the generation it is answered with, each terminal fact
-// acknowledged, and the listener kept until that arming's `disarmed` answer.
+// tested: one request number per arming, the facts of the generation it is answered with, and the listener
+// kept until that arming's `disarmed` answer (facts sent before it come before it).
 import type { PlayerFocusHost, PlayerPressFact } from '../../tv-focus';
 
 let claimRequests = 0;
@@ -25,7 +25,6 @@ export function armClaims(scope: string, host: PlayerFocusHost, listener: (fact:
     }
     if (!generation || fact.claim !== generation) return;
     listener(fact);
-    if (fact.phase === 'ended' || fact.phase === 'cancelled' || fact.phase === 'interrupted') claims.ack(generation, fact.id);
   });
   claims.arm(scope, request);
   return () => {

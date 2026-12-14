@@ -189,6 +189,8 @@ public final class VelaPlayerModule: Module {
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     TVPressScope.emit = { [weak self] fact in self?.sendEvent("onPressFact", fact.body) }
+                    // Arming requests that came before the emitter are answered now.
+                    TVClaimLedger.shared.retryWaiting()
                 }
             }
         }
@@ -201,16 +203,12 @@ public final class VelaPlayerModule: Module {
             }
         }
         // Menu presses the watch screen's player owns (TVPressClaim.swift): arm a generation for a player's
-        // press scope (answered on onPressFact with `armed` or `unarmed`), disarm it (answered `disarmed`),
-        // and acknowledge an owned press's terminal fact.
+        // press scope (answered on onPressFact with `armed` or `unarmed`) and disarm it (answered `disarmed`).
         AsyncFunction("armPressClaims") { (scope: String, request: Int) in
             MainActor.assumeIsolated { TVClaimLedger.shared.arm(scope, request: request) }
         }.runOnQueue(.main)
         AsyncFunction("disarmPressClaims") { (scope: String, request: Int) in
             MainActor.assumeIsolated { TVClaimLedger.shared.disarm(scope, request: request) }
-        }.runOnQueue(.main)
-        AsyncFunction("ackPressClaim") { (generation: Int, id: Int) in
-            MainActor.assumeIsolated { TVClaimLedger.shared.ack(generation, id) }
         }.runOnQueue(.main)
         // A player control's focus, looked up inside the press scope with that token and declined while a
         // press that began inside that scope is down (TVPressScope.requestFocus): "granted" or "declined";
@@ -444,7 +442,7 @@ public final class VelaPlayerModule: Module {
             Prop("scope") { (view: TVPressScope, scope: String) in
                 MainActor.assumeIsolated {
                     view.scope = scope
-                    TVClaimLedger.shared.scopeMoved()
+                    TVClaimLedger.shared.retryWaiting()
                 }
             }
         }

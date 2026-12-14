@@ -35,14 +35,13 @@ type End = 'E' | 'C' | 'I';
 interface Scenario {
   family: string;
   channels: Ev[][];
-  /** Each Menu press: how it ends, and whether it acts when all is delivered. */
-  menus: { end: End; acts: boolean }[];
   arrows: { label: string; dir: 1 | -1; key: boolean }[];
   options?: Parameters<typeof watchScreen>[0];
   constraint?: (order: Ev[]) => boolean;
-  /** Decided by time by design (excluded from the clock invariant), judged on the run where the two
-   * deliveries of one press come close together (`close`) or where distinct presses are far apart (`far`). */
-  timed?: 'close' | 'far';
+  /** Decided by time by design: excluded from the clock invariant (every press is still judged). */
+  timed?: 'close';
+  /** The family pairs a press's removal with its hardware Back (one of them is that press's own). */
+  pairs?: boolean;
   /** Arrow families wait for the arrow part (their counts are pinned below). */
   arrowsPending?: boolean;
 }
@@ -103,27 +102,26 @@ function menuScenarios(): Scenario[] {
     const native = ends.flatMap((end, i) => menuEv(i + 1, end));
     const channels: Ev[][] = [native, S(native.length)];
     if (n < 3 && ends[0] === 'E') channels.push([ev('focus', 'G', p => p.grant())]);
-    out.push({ family: `owned${n} ${ends.join('')}`, channels, menus: ends.map(end => ({ end, acts: end === 'E' })), arrows: [],
+    out.push({ family: `owned${n} ${ends.join('')}`, channels, arrows: [],
       options: { armed: true }, constraint: grantAfterEnd });
   }
   // Presses not owned (a host without the claim): each ended or interrupted press gives a removal.
   for (const n of [1, 2, 3]) for (const ends of combos(n)) {
     const native = ends.flatMap((end, i) => menuEv(i + 1, end));
     const removals = ends.filter(e => e !== 'C').length;
-    out.push({ family: `unowned${n} ${ends.join('')}`, channels: [native, R(removals)], menus: ends.map(end => ({ end, acts: end !== 'C' })),
+    out.push({ family: `unowned${n} ${ends.join('')}`, channels: [native, R(removals)],
       arrows: [], options: { claims: false } });
   }
   // A press not owned whose hardware event also reaches JavaScript (any order), and late after the route went.
   for (const end of ['E', 'I'] as const) {
     const native = menuEv(1, end);
-    out.push({ family: `unowned1 ${end}+H`, channels: [native, R(1), [ev('hw', 'H', p => p.hardware())]],
-      menus: [{ end, acts: true }], arrows: [], options: { claims: false }, timed: 'close',
+    out.push({ family: `unowned1 ${end}+H`, channels: [native, R(1), [ev('hw', 'H', p => p.hardware())]], arrows: [], options: { claims: false }, timed: 'close', pairs: true,
       constraint: o => pos(o, 'H') > pos(o, `${end}1`) });
   }
-  // A press not owned whose removal never comes (a stray): it cannot act, and nothing else acts for it.
-  const missing = [...menuEv(1, 'E'), ev('native', 'B2', p => p.native.menuBegan(2)), ev('native', 'E2', p => p.native.menuEndedWithoutRemoval(2))];
-  out.push({ family: 'unowned2 EE, second removal missing', channels: [missing, R(1)],
-    menus: [{ end: 'E', acts: true }, { end: 'C', acts: false }], arrows: [], options: { claims: false } });
+  // A press not owned (before arming) whose screen tap is cancelled, so the screen sends no removal: it still
+  // acts once.
+  out.push({ family: 'unowned tap cancelled', arrows: [],
+    channels: [[ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEndedTapCancelled(1))], S(2), R(1)] });
   return out;
 }
 
@@ -133,8 +131,7 @@ function raceScenarios(): Scenario[] {
   for (const ends of [['E'], ['C'], ['I'], ['E', 'E'], ['E', 'C']] as End[][]) {
     const presses = ends.flatMap((end, i) => menuEv(i + 1, end));
     const removals = ends.filter(e => e !== 'C').length;
-    out.push({ family: `race arm/press ${ends.join('')}`, channels: [presses, [ev('native', 'Ca', p => p.native.call())], S(ends.length + 1), R(removals)],
-      menus: ends.map(end => ({ end, acts: end !== 'C' })), arrows: [] });
+    out.push({ family: `race arm/press ${ends.join('')}`, channels: [presses, [ev('native', 'Ca', p => p.native.call())], S(ends.length + 1), R(removals)], arrows: [] });
   }
   // Arming, presses and the player leaving race: a press begun before native armed is not owned (its removal
   // acts); one begun after is owned; one that ends after native ran the disarm gets its removal instead.
@@ -144,8 +141,8 @@ function raceScenarios(): Scenario[] {
     const removals = ends.filter(e => e !== 'C').length;
     const channels: Ev[][] = [presses, calls, [ev('js', 'L', p => p.leave())], S(ends.length + 1), R(removals)];
     // After the player left, the screen is on the base path (the time rule): judged with presses far apart.
-    out.push({ family: `race arm/press/leave ${ends.join('')}`, channels, menus: ends.map(end => ({ end, acts: end !== 'C' })), arrows: [],
-      timed: 'far', constraint: o => pos(o, 'Cd') > pos(o, 'L') });
+    out.push({ family: `race arm/press/leave ${ends.join('')}`, channels, arrows: [],
+      timed: 'close', constraint: o => pos(o, 'Cd') > pos(o, 'L') });
   }
   // A replacement player: the first leaves and a second arms while a press of the first is down.
   {
@@ -155,9 +152,57 @@ function raceScenarios(): Scenario[] {
       [ev('js', 'L', p => p.leave()), ev('js', 'A2', p => p.rearm())],
       S(3), R(1),
     ];
-    out.push({ family: 'race replacement player', channels, menus: [{ end: 'E', acts: true }], arrows: [], options: { armed: true },
+    out.push({ family: 'race replacement player', channels, arrows: [], options: { armed: true },
       constraint: o => pos(o, 'Cd') > pos(o, 'L') && pos(o, 'Ca2') > pos(o, 'A2') });
   }
+  return out;
+}
+
+/** The claim's own events (fix round 1): a successor player, a late emitter or scope, a release mid-press with
+ * the controls hidden, the player unmounting before an acknowledgment. Small families, each on its own. */
+function claimScenarios(): Scenario[] {
+  const out: Scenario[] = [];
+  const call = (label: string, kind: 'arm' | 'disarm' | 'start' | 'stop') => ev(`c-${kind}`, label, p => p.native.call(kind));
+  // A press of generation 1 that ends after generation 2 armed on the same screen.
+  out.push({ family: 'successor', arrows: [], options: { armed: true, menuOpen: true },
+    channels: [
+      [ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1))],
+      [ev('js', 'L', p => p.leave()), ev('js', 'A2', p => p.rearm())],
+      [call('Cd', 'disarm')], [call('Ca2', 'arm')], S(4), R(1),
+    ],
+    constraint: o => pos(o, 'Cd') > pos(o, 'L') && pos(o, 'Ca2') > pos(o, 'A2') });
+  // The emitter is set late (the module's start hook runs on a later turn): arming may run before it.
+  for (const ends of [['E'], ['E', 'E']] as End[][]) {
+    const presses = ends.flatMap((end, i) => menuEv(i + 1, end));
+    out.push({ family: `late emitter ${ends.join('')}`, arrows: [], options: { emitter: 'late' },
+      channels: [presses, [call('Cs', 'start')], [call('Ca', 'arm')], S(ends.length * 2 + 1), R(ends.length)] });
+  }
+  // The scope reaches its window late.
+  out.push({ family: 'late scope E', arrows: [], options: { scopeLate: true },
+    channels: [menuEv(1, 'E'), [ev('native', 'W', p => p.native.scopeArrives())], [call('Ca', 'arm')], S(3), R(1)] });
+  // Controls hidden (one Back hid them), then a press during which the player releases and disarms.
+  // Judged per press at both spacings; the clock decides only whether the base path's time rule takes the
+  // second press as the first (10 ms apart).
+  out.push({ family: 'release mid-press, controls hidden', arrows: [], options: { armed: true }, timed: 'close',
+    channels: [
+      [ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1)), ev('js', 'S1', p => p.settle()),
+        ev('native', 'B2', p => p.native.menuBegan(2)), ev('native', 'E2', p => p.native.menuEnded(2))],
+      [ev('js', 'L', p => p.leave())], [call('Cd', 'disarm')], S(3), R(1),
+    ],
+    constraint: o => pos(o, 'L') > pos(o, 'S1') && pos(o, 'Cd') > pos(o, 'L') });
+  // A page is pushed over the route while an owned press's fact is on its way.
+  out.push({ family: 'covered', arrows: [], options: { armed: true },
+    channels: [[ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1))],
+      [ev('js', 'P', p => p.cover())], S(3), R(1)],
+    constraint: o => pos(o, 'P') > pos(o, 'E1') });
+  // The player unmounts (its listeners go, so the stream stops) right after a press acted from its fact.
+  out.push({ family: 'unmount after a fact', arrows: [], options: { armed: true, menuOpen: true },
+    channels: [
+      [ev('native', 'B1', p => p.native.menuBegan(1)), ev('native', 'E1', p => p.native.menuEnded(1)), ev('js', 'S1', p => p.deliverAll()),
+        ev('js', 'U', p => p.unmount())],
+      [call('Cd', 'disarm'), ev('js', 'Sd', p => p.deliverAll()), call('Cx', 'stop')], R(1),
+    ],
+    constraint: o => pos(o, 'Cd') > pos(o, 'U') });
   return out;
 }
 
@@ -184,7 +229,7 @@ function arrowScenarios(): Scenario[] {
     const channels: Ev[][] = [native, S(3), [ev('focus', 'G', p => p.grant())]];
     if (keys.length) channels.push(keys);
     out.push({
-      family: `back+${v.name}${beforeEnd ? ' began with Menu down' : ''}`, channels, menus: [{ end: 'E', acts: true }],
+      family: `back+${v.name}${beforeEnd ? ' began with Menu down' : ''}`, channels,
       arrows: v.arrows.map((a, i) => ({ label: `a${10 + i}`, dir: a.dir, key: a.key })), options: { armed: true }, arrowsPending: true,
       constraint: o => {
         if (!grantAfterEnd(o) || pos(o, 'G') < 0) return false;
@@ -218,15 +263,25 @@ function check(s: Scenario, order: Ev[], count: (kinds: { owned: number; unowned
   const causes: string[] = [];
   const outcome = (p: P) => JSON.stringify({ d: p.dispositions(), e: p.out.exits, s: p.out.seeks, n: p.out.navigation });
   if (!s.timed && outcome(a) !== outcome(b)) causes.push('clock changes the outcome');
-  // Judged on the run whose presses are far apart where time decides by design (distinct presses are never
-  // 10 ms apart); otherwise on the close one.
-  const p = s.timed === 'far' ? b : a;
-  // A press acts when it is owned and ended, or when it is not owned and its removal came (back-harness.ts).
-  const acts = p.native.presses().filter(m => (m.owned ? m.terminal === 'ended' : m.removals > 0)).length;
-  const closed = p.out.exits + p.out.pops > 0;
-  if (acts === 0 && p.dispositions() > 0) causes.push('a cancelled press acted');
-  else if (p.dispositions() > acts) causes.push('a press acted twice');
-  else if (!closed && p.dispositions() < acts) causes.push('a press did nothing');
+  // Per press (the disposition table in the notes), at both spacings; a family that pairs a press's removal
+  // with its hardware Back is judged where the two deliveries of one press come close together.
+  for (const p of s.pairs ? [a] : [a, b]) {
+    for (const press of p.native.presses()) {
+      const acted = p.acts(press.k).length;
+      if (p.acts(press.k).some(how => how.endsWith('while covered'))) causes.push('a press acted on a covered route');
+      else if (acted > 1) causes.push('a press acted twice');
+      else if (press.terminal === 'cancelled' && acted) causes.push('a cancelled press acted');
+      else if (press.owned && press.terminal === 'interrupted' && acted) causes.push('an interrupted press acted');
+      else if (press.terminal === 'ended' && press.successor && acted) causes.push('a press acted on the next player');
+      else if (press.terminal === 'ended' && press.routeAtEnd && !press.successor && !acted) {
+        // Allowed: another press closed the route first, a page was pushed over the route before its fact
+        // arrived (named drop), or the base path's time rule took it as that press.
+        const closedFirst = p.closer() !== undefined && p.closer() !== press.k;
+        if (!closedFirst && !p.coveredAfter(press.k) && p.absorbed(press.k) !== 'base' && !(s.pairs && p.absorbed(press.k))) causes.push('a press did nothing');
+      }
+    }
+  }
+  const closed = a.out.exits + a.out.pops > 0;
   if (s.arrows.length && !closed) {
     const labels = order.map(e => e.label);
     const g = labels.indexOf('G');
@@ -285,6 +340,13 @@ test('the Menu sweep: arming, leaving and replacement races all hold', () => {
   if (result.failing) console.log(result.text.split('\n').slice(0, 40).join('\n'));
   expect(result.owned).toBeGreaterThan(1000);
   expect(result.unowned).toBeGreaterThan(1000);
+  expect(result.failing).toBe(0);
+}, 120_000);
+
+test('the claim sweep: successor, late emitter or scope, release mid-press, covered, unmount after a fact', () => {
+  const result = sweep(claimScenarios());
+  if (result.failing) console.log(result.text.split('\n').slice(0, 40).join('\n'));
+  expect(result.owned).toBeGreaterThan(10);
   expect(result.failing).toBe(0);
 }, 120_000);
 

@@ -74,8 +74,6 @@ function player(options: { scoped?: boolean } = {}) {
   };
   return {
     fact, wait,
-    /** An owned Menu press has no removal (the claim skipped it): kept so each sequence reads as captured. */
-    removal: () => 'taken' as const,
     key: (eventType: string, eventKeyAction = 1, focus = 'player-close') => {
       const event = { eventType, eventKeyAction, focus };
       if (!steps.swallows(event)) route(event);
@@ -91,16 +89,16 @@ function player(options: { scoped?: boolean } = {}) {
   };
 }
 
-const back = (p: ReturnType<typeof player>, id = 4) => { p.fact(id, 'menu', 'began'); p.fact(id, 'menu', 'ended'); p.removal(); };
+const back = (p: ReturnType<typeof player>, id = 4) => { p.fact(id, 'menu', 'began'); p.fact(id, 'menu', 'ended'); };
 
 for (const [arrow, sign] of [['right', 1], ['left', -1]] as const) {
-  test(`the 04:36:33 trace: Back, ${arrow}, ${arrow} with the Menu fact reaching JavaScript late takes exactly two steps`, () => {
+  test(`the 04:36:33 trace: Back, ${arrow}, ${arrow} with the Menu's ended fact reaching JavaScript after the first arrow's key events takes exactly two steps`, () => {
     // Native order: Menu end (press 4), the first arrow begins on Close, the picture request is declined while
     // it is down, it ends, the request is granted, the second arrow on the picture. JavaScript hears the
-    // Menu's began and its removal, then the first arrow's key events, and only then the remaining facts.
+    // Menu's began, then the first arrow's key events, and only then the remaining facts (the capture had the
+    // removal where the began is; the claim owns the press now, so its ended fact is the Back).
     const p = player();
     p.fact(4, 'menu', 'began');
-    p.removal();
     p.key(arrow, 0);
     p.key(arrow);
     p.fact(4, 'menu', 'ended');
@@ -134,13 +132,11 @@ for (const [arrow, sign] of [['right', 1], ['left', -1]] as const) {
   });
 
   test(`a ${arrow} that began while Menu was still down stays navigation`, () => {
-    for (const removalFirst of [false, true]) {
+    {
       const p = player();
       p.fact(4, 'menu', 'began');
       p.fact(5, arrow, 'began');
-      if (removalFirst) p.removal();
       p.fact(4, 'menu', 'ended');
-      if (!removalFirst) p.removal();
       p.declined();
       p.fact(5, arrow, 'ended');
       p.key(arrow);
@@ -165,7 +161,6 @@ for (const [arrow, sign] of [['right', 1], ['left', -1]] as const) {
 test('a key event of a press outside the scope, while Menu is down, goes to ordinary routing once the window is resolved', () => {
   const p = player();
   p.fact(4, 'menu', 'began');
-  p.removal();
   // No fact ever comes for this press: held while the answer is open, then let go once, at the grant, before
   // the controls hide (chrome.tsx tells the window first), so it is routed as the navigation it was.
   p.key('right');
@@ -205,11 +200,10 @@ test('Back, open Info, Right twice in the card, close it, the controls idle out,
   expect(p.seeks.length).toBe(before);
 });
 
-test('a Menu end, its removal, the grant, then an unmatched Right: it is not held, and a later picture Right is its own', () => {
+test('a Menu end, the grant, then an unmatched Right: it is not held, and a later picture Right is its own', () => {
   const p = player();
   p.fact(4, 'menu', 'began');
   p.fact(4, 'menu', 'ended');
-  p.removal();
   p.granted();
   p.key('right', 1, 'player-close');
   expect(p.navigation).toEqual([]);

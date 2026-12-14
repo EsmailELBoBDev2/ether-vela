@@ -42,7 +42,6 @@ interface NativeModule {
   requestFocus?(target: string, scope?: string): Promise<'granted' | 'declined'>;
   armPressClaims?(scope: string, request: number): Promise<void>;
   disarmPressClaims?(scope: string, request: number): Promise<void>;
-  ackPressClaim?(generation: number, id: number): Promise<void>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
@@ -119,13 +118,11 @@ export const requestPlayerFocus = (target: string, scope?: string): Promise<'gra
 
 /** Apple TV: Menu presses the watch screen's player owns (TVPressClaim.swift). `arm` asks for a generation
  * for the press scope with token `scope`, answered on the press facts (type `claim`, id `request`: `armed`
- * with its generation, or `unarmed`); `disarm` ends it (answered `disarmed`); `ack` confirms an owned press's
- * terminal fact. Hosts without it have none. */
-export const playerPressClaims = nativeModule.armPressClaims && nativeModule.disarmPressClaims && nativeModule.ackPressClaim
+ * with its generation, or `unarmed`); `disarm` ends it (answered `disarmed`). Hosts without it have none. */
+export const playerPressClaims = nativeModule.armPressClaims && nativeModule.disarmPressClaims
   ? {
     arm: (scope: string, request: number) => { void nativeModule.armPressClaims?.(scope, request); },
     disarm: (scope: string, request: number) => { void nativeModule.disarmPressClaims?.(scope, request); },
-    ack: (generation: number, id: number) => { void nativeModule.ackPressClaim?.(generation, id); },
   }
   : undefined;
 

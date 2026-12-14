@@ -61,7 +61,14 @@ const IDENTIFIED: BackDelivery = { identified: true };
 const UNIDENTIFIED: BackDelivery = { identified: false };
 
 interface Player { scope: string }
-interface Host { exit: () => void; open: boolean; exiting: boolean; players: Player[] }
+interface Host {
+  exit: () => void;
+  open: boolean;
+  exiting: boolean;
+  players: Player[];
+  /** The last removal or hardware Back on this host's scoped path, for the same-press pairing. */
+  unowned: { kind: 'removal' | 'hardware'; at: number } | null;
+}
 
 /** A claim fact of the player's own armed generation (type `claim`, tv-focus.ts PlayerPressClaims). */
 export interface OwnedFact { id: number; phase: string; claim?: number }
@@ -69,8 +76,9 @@ export interface OwnedFact { id: number; phase: string; claim?: number }
 /** A player's part in the scoped path, from its host (back-holds.ts header). */
 export interface ScopedPlayer {
   /** A fact of a Menu press its armed generation owns: `ended` acts once (the open controls first, the
-   * screen exits when none takes it); `began`, `cancelled` and `interrupted` never act. Taken whatever the
-   * host's state now, and after `release` too, until the generation's `disarmed` answer. */
+   * screen exits when none takes it) while the host is open, after `release` too, until the generation's
+   * `disarmed` answer; on a host that is not open (a page pushed over it, or the screen closing) it does
+   * nothing. `began`, `cancelled` and `interrupted` never act. */
   owned(fact: OwnedFact): MenuOutcome;
   release(): void;
 }
@@ -80,6 +88,8 @@ export interface ScopedHost {
   open(exit: () => void): () => void;
   /** Whether this host is the scoped owner now (open, with a player in front that reports its presses). */
   owns(): boolean;
+  /** Whether this host is open (its screen focused and not closing). */
+  isOpen(): boolean;
   player(scope: string): ScopedPlayer;
 }
 
@@ -131,18 +141,19 @@ export function backHolds(platform: BackPlatform) {
   };
   /** The owner acts on a press: the open controls first; the screen exits, once, when none takes it. */
   const act = (scoped: { host: Host }, delivery: BackDelivery): MenuOutcome => {
-    if (scoped.host.exiting) return 'none';
+    if (scoped.host.exiting || !scoped.host.open) return 'none';
     if (dispatch(held, delivery)) return 'taken';
     scoped.host.exiting = true;
     scoped.host.exit();
     return 'exit';
   };
   /** A removal or hardware Back on the scoped path: a press the claim did not own, which acts now, except
-   * the other delivery of the same press (a removal and a hardware Back within SAME_PRESS_MS). */
-  let unowned: { kind: 'removal' | 'hardware'; at: number } | null = null;
+   * the other delivery of the same press on the same host (a removal and a hardware Back within
+   * SAME_PRESS_MS). */
   const delivered = (scoped: { host: Host }, kind: 'removal' | 'hardware') => {
-    if (unowned && unowned.kind !== kind && platform.now() - unowned.at < SAME_PRESS_MS) { unowned = null; return; }
-    unowned = { kind, at: platform.now() };
+    const last = scoped.host.unowned;
+    if (last && last.kind !== kind && platform.now() - last.at < SAME_PRESS_MS) { scoped.host.unowned = null; return; }
+    scoped.host.unowned = { kind, at: platform.now() };
     act(scoped, UNIDENTIFIED);
   };
   const onHardwareBack = () => {
@@ -195,9 +206,10 @@ export function backHolds(platform: BackPlatform) {
     held: () => held.length > 0 || samePress(),
     /** A new host for a screen (see the header). */
     host(): ScopedHost {
-      const state: Host = { exit: () => {}, open: false, exiting: false, players: [] };
+      const state: Host = { exit: () => {}, open: false, exiting: false, players: [], unowned: null };
       return {
         owns: () => owner()?.host === state,
+        isOpen: () => state.open,
         open(exit: () => void) {
           state.exit = exit;
           state.exiting = false;

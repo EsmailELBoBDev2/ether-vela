@@ -5,17 +5,20 @@
 //
 // JavaScript arms a generation for a player's press scope (`arm`); native confirms it on the press fact stream
 // (`armed`, or `unarmed` when the scope has no protected screen around it) and binds it to the screen that
-// encloses that scope. A press is owned when it begins on that screen while the generation is armed, the fact
+// encloses that scope. Arming waits until the scope is in a window and the fact stream has its emitter, so
+// JavaScript always hears the generation native owns presses for. A press is owned when it begins on that screen while the generation is armed, the fact
 // stream has a listener, the scope is in a window and the app is active. Whichever recognizer is asked about
 // the press first decides (the screen's Menu recognizer, React Native's, the scope's or the claim's own
 // observer); the others read the same answer. UIKit reuses one UIPress object for later presses of the same
 // key, so a press is the object together with the timestamp it began with.
 //
-// Every owned press is reported. Its terminal fact is sent while its generation is armed and acknowledged by
-// JavaScript (`ack`). An `ended` press whose fact cannot be heard (it ended after `disarm`, or the stream lost
-// its listener before acknowledging it) gets the screen's removal instead, on the screen it began on only and
-// only while that screen is still in a window and takes Menu: a fact or a removal, never both and never
-// neither, and never a removal for a screen that replaced it or for the page beneath.
+// Each press is decided once, at its terminal, and nothing later revisits it. An owned press whose generation
+// is still armed gets its terminal fact (JavaScript keeps listening until its `disarmed` answer, which comes
+// after any fact sent before it, so the fact is heard). An owned `ended` press whose generation was disarmed
+// gets the screen's removal instead, on the screen it began on, while that screen is in a window and still
+// takes Menu, unless a newer generation is armed there: a press begun for a player that is gone never acts on
+// its replacement. A press not owned whose screen took it but sent no removal (its tap was cancelled, as when
+// an arrow is pressed while Menu is down) gets that removal from here, so it acts once like any other.
 //
 // The dependency patches reach this class by its Objective-C name (VelaPressClaim); without it every press is
 // not owned. Nothing here is armed until JavaScript asks.
@@ -73,7 +76,6 @@ final class TVClaimRecord {
     var terminal: String?
     var terminals = 0
     var sent = false
-    var acked = false
     /// The removal this press caused: by the screen's own recognizer (not owned), or performed for an owned
     /// press nobody heard (`fallbacks`).
     var removals = 0
@@ -96,6 +98,8 @@ final class TVClaimRecord {
 /// and takes part in none (TVPressRecognizer's settings). Owned presses get their facts from it.
 final class TVClaimObserver: UIGestureRecognizer, UIGestureRecognizerDelegate {
     private var listed: [ObjectIdentifier: UIPress] = [:]
+    /// The generation this observer was added for: its resets interrupt only that generation's presses.
+    var generation = 0
 
     init() {
         super.init(target: nil, action: nil)
@@ -134,7 +138,7 @@ final class TVClaimObserver: UIGestureRecognizer, UIGestureRecognizerDelegate {
         let lost = Array(listed.values)
         listed.removeAll()
         super.reset()
-        MainActor.assumeIsolated { TVClaimLedger.shared.lost(lost) }
+        MainActor.assumeIsolated { TVClaimLedger.shared.lost(lost, generation: generation) }
     }
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -165,6 +169,7 @@ final class TVClaimLedger {
 
         init(generation: Int, request: Int, scope: String, scopeView: UIView, screen: UIView) {
             self.generation = generation
+            observer.generation = generation
             self.request = request
             self.scope = scope
             self.scopeView = scopeView
@@ -173,15 +178,14 @@ final class TVClaimLedger {
     }
 
     private var arms: [Arm] = []
-    /// Arming requests whose scope is not in a window yet.
+    /// Arming requests whose scope is not in a window yet, or that came before the stream's emitter.
     private var waiting: [(token: String, request: Int)] = []
     private var generations = 0
     private var serials = 0
     private var ids = 0
     /// The current record of each UIPress object (UIKit reuses the object: a new began replaces it).
     private var records: [ObjectIdentifier: TVClaimRecord] = [:]
-    /// Owned presses not yet acknowledged, and the latest records (lab counters).
-    private var retained: [TVClaimRecord] = []
+    /// The latest records (lab counters).
     private var recent: [TVClaimRecord] = []
     /// The record the screen's Menu recognizer was last asked about, per screen: its tap handler has no press.
     private var screenLast: [ObjectIdentifier: TVClaimRecord] = [:]
@@ -206,17 +210,21 @@ final class TVClaimLedger {
     /// Arms a new generation for the scope with this token, on the screen around it. Answered on the fact
     /// stream, with JavaScript's `request` number as the fact's id: `armed` (with its generation) or `unarmed`
     /// (no protected screen around the scope). JavaScript mounts the player before its scope view reaches a
-    /// window, so a request whose scope is not in a window yet waits for it (`scopeMoved`).
+    /// window, and may arm before the module has set the stream's emitter, so a request waits for both
+    /// (`retryWaiting`): an answer nobody could hear would leave native owning presses for a generation
+    /// JavaScript does not know.
     func arm(_ token: String, request: Int) {
-        guard TVPressScope.live(token) != nil else {
+        guard TVPressScope.live(token) != nil, TVPressScope.emit != nil else {
             waiting.append((token, request))
             return
         }
         attach(token, request)
     }
 
-    /// A scope view entered a window or got its token: waiting requests whose scope is now there are answered.
-    func scopeMoved() {
+    /// A scope view entered a window or got its token, or the stream got its emitter: waiting requests that
+    /// can be answered now are.
+    func retryWaiting() {
+        guard TVPressScope.emit != nil else { return }
         let ready = waiting.filter { TVPressScope.live($0.token) != nil }
         waiting.removeAll { entry in ready.contains { $0.request == entry.request } }
         for entry in ready { attach(entry.token, entry.request) }
@@ -236,8 +244,7 @@ final class TVClaimLedger {
     }
 
     /// Stops new claims for the generation armed with `request`, answered `disarmed` (with that generation, or
-    /// 0 when it was never armed). Presses it already owns keep their facts until they end, since JavaScript
-    /// keeps listening until this answer; one that ends after it gets its removal instead.
+    /// 0 when it was never armed). A press it owns that ends after this is decided by `terminate`.
     func disarm(_ token: String, request: Int) {
         waiting.removeAll { $0.request == request }
         let arm = arms.first { $0.live && $0.scope == token && $0.request == request }
@@ -247,21 +254,10 @@ final class TVClaimLedger {
         report()
     }
 
-    /// JavaScript heard this owned press's terminal fact.
-    func ack(_ generation: Int, _ id: Int) {
-        guard let record = retained.first(where: { $0.generation == generation && $0.id == id }) else { return }
-        record.acked = true
-        retained.removeAll { $0 === record }
-        traceRecord(record, "acked")
-    }
-
-    /// The fact stream lost its listener: every generation retires, and an `ended` press not acknowledged gets
-    /// its removal.
+    /// The fact stream lost its last listener: every generation retires. Facts already sent are not revisited.
     func emitterGone() {
         waiting.removeAll()
         for arm in arms { arm.live = false }
-        for record in retained where record.terminal == "ended" && record.sent && !record.acked { fallback(record) }
-        retained.removeAll { $0.terminal != nil }
         retireIdle()
         report()
     }
@@ -295,6 +291,7 @@ final class TVClaimLedger {
             owned = true
         }
         if owned { ids += 1 }
+        prune()
         let record = TVClaimRecord(serial: serials, press: press, owned: owned, id: owned ? ids : 0,
                                    generation: owned ? arm?.generation ?? 0 : 0, scope: arm?.scope ?? "", screen: screen)
         record.askers.insert(asker)
@@ -302,7 +299,6 @@ final class TVClaimLedger {
         lastMenu = record
         if asker == "screen", let screen { screenLast[ObjectIdentifier(screen)] = record }
         recent = Array((recent + [record]).suffix(64))
-        if owned { retained.append(record) }
         traceRecord(record, "decided")
         report()
         return record
@@ -316,16 +312,42 @@ final class TVClaimLedger {
         }
     }
 
+    /// A Menu press ended or was cancelled, as the claim's observer or the player's scope saw it (either may
+    /// see it first; the second changes nothing).
+    /// A press's end, from the observer or the scope (either may come first; a press's timestamp is its
+    /// latest phase's, so the record is found by the object, which a new press replaces at its began).
     func finished(_ press: UIPress, phase: String) {
-        guard let record = records[ObjectIdentifier(press)], record.owned, record.terminal == nil else { return }
-        terminate(record, phase)
+        guard let record = records[ObjectIdentifier(press)] else { return }
+        if record.owned {
+            if record.terminal == nil { terminate(record, phase) }
+            return
+        }
+        // Not owned: the screen sends this press's removal when its tap completes, which is after the press's
+        // end. One main-queue turn later, a press the screen took that got neither a removal nor React Native's
+        // Menu event had its tap cancelled: it gets the removal from here.
+        guard phase == "ended", record.terminal == nil, record.askers.contains("screen") else { return }
+        record.terminal = "ended"
+        let serial = record.serial
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { TVClaimLedger.shared.deliverUnowned(serial) }
+        }
     }
 
-    func lost(_ presses: [UIPress]) {
+    private func deliverUnowned(_ serial: Int) {
+        guard let record = records.values.first(where: { $0.serial == serial }),
+              record.removals == 0, record.publishes == 0 else { return }
+        fallback(record)
+        report()
+    }
+
+    /// The observer of `generation` was reset with these presses listed: that generation's presses among them
+    /// cannot end any more.
+    func lost(_ presses: [UIPress], generation: Int) {
         guard !presses.isEmpty else { return }
         resetsListingMenu += 1
         for press in presses {
-            guard let record = records[ObjectIdentifier(press)], record.owned, record.terminal == nil else { continue }
+            guard let record = records[ObjectIdentifier(press)], record.owned, record.generation == generation,
+                  record.terminal == nil else { continue }
             terminate(record, "interrupted")
         }
         report()
@@ -349,22 +371,27 @@ final class TVClaimLedger {
 
     private func arm(_ generation: Int) -> Arm? { arms.first { $0.generation == generation } }
 
+    /// An owned press's terminal, decided once: nothing when a newer generation is armed on its screen (a
+    /// player that replaced the one it began for); else its fact while its generation is armed; else, for an
+    /// `ended` press, the removal on its screen.
     private func terminate(_ record: TVClaimRecord, _ phase: String) {
         record.terminal = phase
         record.terminals += 1
-        if let arm = arm(record.generation), arm.live, TVPressScope.emit != nil {
+        if arms.contains(where: { $0.live && $0.generation > record.generation && $0.screen === record.screen }) {
+            record.screen = nil
+            traceRecord(record, "dropped-successor")
+        } else if let arm = arm(record.generation), arm.live, TVPressScope.emit != nil {
             record.sent = true
             emit(fact(record, phase))
-        } else {
-            retained.removeAll { $0 === record }
-            if phase == "ended" { fallback(record) }
+        } else if phase == "ended" {
+            fallback(record)
         }
         traceRecord(record, phase)
         retireIdle()
         report()
     }
 
-    /// The removal for an owned press nobody heard: on its own screen only, once, while that screen is in a
+    /// The removal for a press nothing else delivers: on its own screen only, once, while that screen is in a
     /// window and takes Menu.
     private func fallback(_ record: TVClaimRecord) {
         guard let screen = record.screen else { return }
@@ -393,6 +420,14 @@ final class TVClaimLedger {
         arms.removeAll { !$0.live && !open.contains($0.generation) }
     }
 
+    /// Keeps the records bounded: a finished record is kept a while for the screen's tap, which comes after the
+    /// press's end, then dropped (UIKit reuses UIPress objects, so this rarely holds more than a few).
+    private func prune() {
+        let now = ProcessInfo.processInfo.systemUptime
+        records = records.filter { $0.value.terminal == nil || now - $0.value.began < 30 }
+        screenLast = screenLast.filter { $0.value.screen != nil && now - $0.value.began < 30 }
+    }
+
     private func fact(_ record: TVClaimRecord, _ phase: String) -> TVPressFact {
         TVPressFact(id: record.id, type: "claim", phase: phase, origin: "none",
                     at: (record.press.timestamp * 1_000_000).rounded() / 1_000, scope: record.scope, claim: record.generation)
@@ -411,7 +446,7 @@ final class TVClaimLedger {
         let done = owned.filter { $0.terminal != nil }
         let clean = done.filter { $0.terminals == 1 && $0.removals == 0 && $0.publishes == 0 && $0.fallbacks <= 1 }
         let open = recent.filter { !$0.owned && $0.askers.contains("screen") }
-        let single = open.filter { $0.removals + $0.publishes == 1 }
+        let single = open.filter { $0.removals + $0.publishes + $0.fallbacks == 1 }
         let shared = recent.filter { $0.askers.count > 1 }
         counters("Menu owned \(done.count) clean \(clean.count) | not owned \(open.count) one removal \(single.count)"
             + " | shared \(shared.count)/\(recent.count) | resets \(resetsListingMenu) | armed \(arms.filter(\.live).count)")

@@ -146,6 +146,9 @@ final class TVPressRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate 
     }
 
     private func report(_ known: Down, phase: String, _ press: UIPress) {
+        if press.type == .menu, phase == "ended" || phase == "cancelled" {
+            MainActor.assumeIsolated { TVClaimLedger.shared.finished(press, phase: phase) }
+        }
         let at = (press.timestamp * 1_000_000).rounded() / 1_000
         onFact?(TVPressFact(id: known.id, type: known.type, phase: phase, origin: known.origin, at: at), press)
     }
@@ -293,7 +296,7 @@ final class TVPressScope: ExpoView {
             forget()
             TVClaimLedger.shared.scopeLeft()
         } else {
-            TVClaimLedger.shared.scopeMoved()
+            TVClaimLedger.shared.retryWaiting()
         }
     }
 

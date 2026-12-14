@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
 import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
 import type { PlayerRemote } from './player-focus';
-import { holdBack, scopedOwnedFact, useScopedBackParent } from '../../menu-key';
+import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } from '../../menu-key';
 import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
 import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
@@ -265,8 +265,10 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   // and another player's mounting, blur or teardown leaves them alone. The facts keep coming after this
   // effect ends, until the disarm is answered.
   const scopedHost = useScopedBackParent();
+  const hostOpen = useScopedHostOpen(scopedHost);
   useEffect(() => {
-    if (!scopedHost || !remote?.waits || active === false) return;
+    // Only while the host is open: a host behind a pushed page or closing takes no Back.
+    if (!scopedHost || !hostOpen || !remote?.waits || active === false) return;
     const player = scopedHost.player(remote.scope);
     const { steps } = remote;
     const disarm = remote.claims?.arm(fact => {
@@ -278,7 +280,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       disarm?.();
       player.release();
     };
-  }, [active, remote, scopedHost]);
+  }, [active, remote, scopedHost, hostOpen]);
   useEffect(() => {
     if (!remote) return;
     const { steps } = remote;

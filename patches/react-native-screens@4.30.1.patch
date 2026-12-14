@@ -103,7 +103,7 @@ diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
 +
 +- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceivePress:(UIPress *)press
 +{
-+  if (gestureRecognizer == _modalMenuRecognizer) {
++  if (gestureRecognizer == _modalMenuRecognizer && press.type == UIPressTypeMenu) {
 +    _modalMenuPressClaimed = [RNSVelaClaims() velaClaimsPress:press asker:@"screen"];
 +  }
 +  return YES;

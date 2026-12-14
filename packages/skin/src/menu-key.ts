@@ -86,6 +86,11 @@ export function useScopedBackHost(canHost: boolean, exit: () => void): ScopedHos
   return host;
 }
 
+/** Whether a scoped-Back host is open (its screen focused and not closing). */
+export function useScopedHostOpen(host: ScopedHost | null): boolean {
+  return useSyncExternalStore(holds.subscribe, () => host?.isOpen() ?? false, () => false);
+}
+
 /** The scoped-Back host of the screen this player is in, if any. */
 export function useScopedBackParent(): ScopedHost | null {
   return useContext(ScopedBackContext);

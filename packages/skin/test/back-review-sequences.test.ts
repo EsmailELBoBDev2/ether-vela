@@ -98,14 +98,23 @@ test('an owned press, an owned press cancelled, then a press not owned: two Back
     p.leave();
     p.native.call();
     p.native.menuCancelled(2);
-    // With the player gone the screen is on the base path, where a press this soon after a handled one is
-    // that press (the time rule): press 3 comes a second later.
+    // With the player gone the screen is on the base path, where a removal this soon after a handled press is
+    // that press (the time rule, unchanged from before the claim): a second later press 3 is its own Back; at
+    // 100 ms it is taken as press 1's.
     p.advance(1000);
     p.native.menuBegan(3);
     p.native.menuEnded(3);
     if (removalFirst) { p.removal(); p.settle(); } else p.settle();
     expect(p.dispositions()).toBe(2);
   }
+  const p = watchScreen({ menuOpen: true, armed: true });
+  back(p, 1);
+  p.leave();
+  p.settle();
+  p.advance(100);
+  back(p, 3);
+  expect(p.dispositions()).toBe(1);
+  expect(p.absorbed(3)).toBe('base');
 });
 
 test.failing('a key event released by the bound before its facts arrive is not also a step (fact and key channels 1.6 s apart)', () => {
@@ -166,10 +175,13 @@ test('a replacement player never takes the facts of the generation before it', (
   p.native.call();
   p.native.menuEnded(1);
   p.settle();
-  // Press 1 belonged to the first generation, disarmed before it ended: its removal acts, once.
-  expect(p.dispositions()).toBe(1);
+  // Press 1 belonged to the first generation, disarmed before it ended while the second is armed on the same
+  // screen: it acts on neither (no fact, no removal).
+  expect(p.dispositions()).toBe(0);
+  expect(p.native.pendingRemovals()).toBe(0);
   back(p, 2);
-  expect(p.dispositions()).toBe(2);
+  expect(p.dispositions()).toBe(1);
+  expect(p.acts(2)).toEqual(['fact']);
   expect(p.native.presses().map(m => m.owned)).toEqual([true, true]);
 });
 

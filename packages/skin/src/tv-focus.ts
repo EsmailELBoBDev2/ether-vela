@@ -161,12 +161,11 @@ export interface PlayerPressFact {
  * for a generation for the player's scope, answered on the press facts with type `claim` and id `request`:
  * `armed` (with `claim`, its generation) or `unarmed`. An owned press then reaches the player only as claim
  * facts with that generation and its own id (began, then one of ended, cancelled or interrupted), never as
- * the screen's removal or a hardware Back; `ack` confirms its terminal fact. `disarm` stops new claims,
- * answered `disarmed`; facts of presses already owned come before that answer. */
+ * the screen's removal or a hardware Back. `disarm` stops new claims, answered `disarmed`; facts of presses
+ * already owned come before that answer, so the player keeps listening until it. */
 export interface PlayerPressClaims {
   arm(scope: string, request: number): void;
   disarm(scope: string, request: number): void;
-  ack(generation: number, id: number): void;
 }
 
 /** A control's view, as the host focuses it: React Native TV's requestTVFocus, otherwise focus. */
