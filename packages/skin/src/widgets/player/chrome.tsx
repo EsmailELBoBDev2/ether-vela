@@ -333,7 +333,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const server = state.plan?.state === 'ended';
   const endWatch = useRef(END_WATCH_INITIAL);
   const watch = watchEnd(endWatch.current, { sessionId: state.plan?.sessionId ?? '', server, state: view.state,
-    position: view.position, duration });
+    position: view.position, duration, engineDuration: view.duration });
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
   const ended = upNextEnded(watch, state.sessionCompleted === true);
   const choices = state.playbackChoices ?? defaultPlaybackChoices;

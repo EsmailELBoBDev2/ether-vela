@@ -48,6 +48,15 @@ struct VelaPlan: Decodable {
         paths.first { $0.id == selectedPathId }
     }
 
+    /// Only a streamed original can need a new server plan after premature EOF. A download has
+    /// already passed file verification, and the engine's EOF is authoritative for its runtime.
+    func streamedOriginalEndedEarly(at position: Double) -> Bool {
+        guard let path = selectedPath, path.isOriginalFile, let url = path.url,
+              let source = URL(string: url), !source.isFileURL,
+              let duration = durationSeconds, duration > 2 else { return false }
+        return position < duration - 2
+    }
+
     func audioTrack(_ id: String?) -> VelaPlanTrack? {
         audioTracks.first { $0.id == id }
     }
