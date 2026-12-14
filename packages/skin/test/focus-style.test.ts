@@ -44,7 +44,7 @@ test('only authored group overlays need group interaction updates', () => {
 });
 
 test('native group paint admits a complete visual look and leaves layout or text looks to the renderer', () => {
-  const base = { style: {}, groupFocus: { scale: '1.045', translate: '0px -6px', 'box-shadow': '0px 0px 0px 3px #fff' } };
+  const base = { style: {}, groupFocus: { scale: '1.045', translate: '0px -6px', outline: '3px solid #fff' } };
   expect(supportsGroupFocusPaint({ base, states: [] })).toBe(true);
   expect(supportsGroupFocusPaint({ base: { style: {} }, states: [] })).toBe(false);
   for (const [property, value] of [['width', '24px'], ['color', '#fff']]) {

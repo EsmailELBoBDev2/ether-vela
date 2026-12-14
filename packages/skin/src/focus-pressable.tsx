@@ -25,7 +25,7 @@ export const FocusPressable = forwardRef<PressRef, PressProps & { paint?: Shared
   },
 );
 
-export type PaintStyle = Pick<ViewStyle, 'boxShadow' | 'opacity' | 'transform'>;
+export type PaintStyle = Pick<ViewStyle, 'boxShadow' | 'opacity' | 'outlineColor' | 'outlineStyle' | 'outlineWidth' | 'transform'>;
 
 export interface FocusPaint {
   focus: SharedValue<boolean | null>;

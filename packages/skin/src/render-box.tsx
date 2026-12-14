@@ -231,7 +231,9 @@ function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontS
   const variant = (on: boolean): PaintStyle => {
     const { own } = split(rowsFor(node, ctx, env, ui, { hover: group?.hover ?? false, focus: on }, disabled));
     const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
-    return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
+    return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1,
+      outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth ?? 0,
+      transform: style.transform ?? [] };
   };
   return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, childFocused: group?.childFocused, hideFocus: group?.hideFocus };
 }

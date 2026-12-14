@@ -123,6 +123,7 @@ const posterCard = (season: boolean): BoxNode => ({
     width: posterWidth,
     'flex-shrink': '0',
     gap: '12px',
+    outline: 'none',
   },
   // A phone's row card is a grid column's size (titleGrid), so a library reads the same in
   // its rows and its grid.
@@ -140,6 +141,7 @@ const posterCard = (season: boolean): BoxNode => ({
         'border-radius': cardRadius(2),
         'overflow-x': 'hidden',
         'overflow-y': 'hidden',
+        outline: '0px solid $ui.ink',
         scale: '1',
         translate: '0px 0px',
         'box-shadow': '0px 10px 24px -12px $ui.shadow, 0px 0px 0px 1px $ui.glassEdge',
@@ -158,7 +160,8 @@ const posterCard = (season: boolean): BoxNode => ({
       groupFocus: {
         scale: '1.045',
         translate: '0px -6px',
-        'box-shadow': '0px 0px 0px 3px $ui.ink, 0px 28px 50px -14px $ui.shadow',
+        outline: '3px solid $ui.ink',
+        'box-shadow': '0px 28px 50px -14px $ui.shadow',
       },
       children: [
         // The portrait art: the poster (an episode's is its series poster), else the landscape

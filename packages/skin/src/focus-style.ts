@@ -10,7 +10,7 @@ export function hasGroupLook({ base, states }: Pick<RNode, 'base' | 'states'>): 
   return groupLook(base) || states.some(({ layer }) => groupLook(layer));
 }
 
-const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'scale', 'translate', 'rotate']);
+const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'outline', 'scale', 'translate', 'rotate']);
 const groupPaintSupport = new WeakMap<Pick<RNode, 'base' | 'states'>, boolean>();
 
 /** Only visual rows can take effect independently of React layout and text inheritance. */
