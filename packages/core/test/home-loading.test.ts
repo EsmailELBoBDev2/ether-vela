@@ -1201,6 +1201,139 @@ test('a stop read on its shelf, which a newer load dropped, joins that load\'s C
   expect(f.box.get().home.progressRevision).toBe(loaded.progressRevision + 1);
 });
 
+test('PR 168: a newer load overtakes reconcile for two confirmed first stops', async () => {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const first = { titleId: 'film', positionSeconds: 42, finished: false };
+  const second = { titleId: 'second', positionSeconds: 55, finished: false };
+  f.home.watched(first);
+  const firstReconcile = f.home.reconcile(first);
+  const firstRead = await f.asked('ambient');
+  f.home.watched(second);
+  const latestReconcile = f.home.reconcile(second);
+  const lastRead = await f.asked('ambient', 1);
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(newerHome());
+  await loading;
+  const loaded = f.box.get().home.value!;
+  firstRead.resolve(newerHome(['film', 42]));
+  lastRead.resolve(newerHome(['second', 55], ['film', 42]));
+  await Promise.all([firstReconcile, latestReconcile]);
+  const rows = f.box.get().home.value!.rows;
+  expect(rows.find(row => row.id === 'latest')).toBe(loaded.rows[0]!);
+  expect(rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.map(card => [card.id, card.progressSeconds]))).toEqual([['second', 55], ['film', 42]]);
+});
+
+test('PR 168: first stop placeholder yields to Continue Watching in the newer Home pagination', async () => {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const reconcile = await f.asked('ambient');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'new-home-page-2' });
+  await loading;
+  const paging = f.home.moreRows();
+  const page = await f.asked('page');
+  reconcile.resolve(withOther(42, 'stale'));
+  await reconciling;
+  expect(shelves(f.box.get().home.value!.rows)).toEqual([['continue', ['film']], ['latest', ['latest']]]);
+  page.resolve({ continuation: 'exhausted', items: [newerHome(['film', 42], ['elsewhere', 5]).rows[0]!] });
+  await paging;
+  expect(shelves(f.box.get().home.value!.rows.filter(row => row.purpose === 'continue'))).toEqual([['continue', ['film', 'elsewhere']]]);
+});
+
+/** A Continue shelf holding `titles` ([title, place]) in that order; `more`: its paging fields. */
+const continueShelf = (titles: [string, number][], more: object = {}) => ({
+  id: 'continue', name: 'Continue Watching', purpose: 'continue', receiptToken: '', continuation: 'exhausted',
+  items: titles.map(([id, at]) => ({ id: `entry:${id}`, kind: 'title', title: progressTitle(id, at), receiptToken: '' })), ...more,
+});
+/** A Home answer with a Continue shelf holding `titles` and a stale row the newer load no longer shows. */
+const continuingHome = (...titles: [string, number][]) => {
+  const stale = withOther(0, 'stale') as unknown as { rows: unknown[] };
+  return { ...stale, rows: [continueShelf(titles), stale.rows[1]] } as unknown as Bootstrap;
+};
+/** Every card on Continue shelves: [title, place]. */
+const onContinue = (rows: readonly { purpose?: string; items: { id: string; progressSeconds: number }[] }[]) =>
+  rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.map(card => [card.id, card.progressSeconds]));
+
+test('two first stops whose reconciles overlap, the first held and superseded by the second, both join a newer load once at their confirmed places', async () => {
+  const film = { titleId: 'film', positionSeconds: 42, finished: false };
+  const second = { titleId: 'second', positionSeconds: 30, finished: false };
+  // The newer load with a Continue shelf of its own (`elsewhere`) or with none; the first stop's
+  // superseded read answering before or after the second's.
+  for (const [newer, expected] of [
+    [newerHome(['elsewhere', 5]), [['film', 42], ['second', 30], ['elsewhere', 5]]],
+    [newerHome(), [['film', 42], ['second', 30]]],
+  ] as const) {
+    for (const heldAnswers of ['before', 'after'] as const) {
+      const at = { newer: newer.rows.length, heldAnswers };
+      const f = interleaving(0, { now: 0 }, progressBootstrap());
+      await f.home.ensure();
+      f.home.watched(film);
+      const first = f.home.reconcile(film);
+      const held = await f.asked('ambient', 0);
+      f.home.watched(second);
+      const superseding = f.home.reconcile(second);
+      const fresh = await f.asked('ambient', 1);
+      const loading = f.home.load();
+      (await f.asked('load')).resolve(newer);
+      await loading;
+      const loaded = f.box.get().home;
+      if (heldAnswers === 'before') held.resolve(continuingHome(['film', 42]));
+      // The server confirms both stops.
+      fresh.resolve(continuingHome(['film', 42], ['second', 30]));
+      if (heldAnswers === 'after') held.resolve(continuingHome(['film', 42]));
+      await Promise.all([first, superseding]);
+      await f.settle();
+      const rows = f.box.get().home.value!.rows;
+      // Each confirmed title once, at its place; the newer load's unrelated row kept; the stale row not back.
+      expect({ at, continuing: onContinue(rows) }).toEqual({ at, continuing: expected as unknown as (string | number)[][] });
+      expect({ at, ids: rows.map(row => row.id) }).toEqual({ at, ids: ['continue', 'latest'] });
+      expect(rows[1]).toBe(loaded.value!.rows.find(row => row.id === 'latest')!);
+      expect({ at, revision: f.box.get().home.progressRevision }).toEqual({ at, revision: loaded.progressRevision + 1 });
+    }
+  }
+});
+
+test('a Home page in flight when an overtaken reconcile brings Continue back with its title alone keeps that page\'s whole shelf and its cursor', async () => {
+  // The page brings the Continue shelf, with the confirmed title among others, and more to page.
+  const page = { items: [continueShelf([['before', 7], ['film', 42], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' })], continuation: 'exhausted' };
+  for (const order of ['reconcile, then page', 'page, then reconcile'] as const) {
+    const f = interleaving(0, { now: 0 }, progressBootstrap());
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const reconciling = f.home.reconcile(stop);
+    const fresh = await f.asked('ambient');
+    const loading = f.home.load();
+    (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' } as unknown as Bootstrap);
+    await loading;
+    const loaded = f.box.get().home;
+    const paging = f.home.moreRows();
+    const pageAnswer = await f.asked('page');
+    if (order === 'page, then reconcile') { pageAnswer.resolve(page); await paging; }
+    fresh.resolve(withOther(42, 'stale'));
+    await reconciling;
+    if (order === 'reconcile, then page') { pageAnswer.resolve(page); await paging; }
+    await f.settle();
+    const home = f.box.get().home;
+    const rows = home.value!.rows;
+    const shelf = rows.find(row => row.id === 'continue');
+    // One Continue shelf with the page's cards and cursor, the title once at its confirmed place; a
+    // shelf already on show keeps its cards where they are and takes the page's others after them;
+    // the newer load's row kept; Home's own paging at its end.
+    const continuing = order === 'reconcile, then page' ? [['film', 42], ['before', 7], ['after', 9]] : [['before', 7], ['film', 42], ['after', 9]];
+    expect({ order, ids: rows.map(row => row.id).sort() }).toEqual({ order, ids: ['continue', 'latest'] });
+    expect({ order, continuing: onContinue(rows) }).toEqual({ order, continuing });
+    expect({ order, nextCursor: shelf?.nextCursor, continuation: shelf?.continuation }).toEqual({ order, nextCursor: 'continue-2', continuation: 'more' });
+    expect(rows.find(row => row.id === 'latest')).toBe(loaded.value!.rows.find(row => row.id === 'latest'));
+    expect({ order, moreRows: home.moreRows, cursor: home.value!.nextCursor }).toEqual({ order, moreRows: 'end', cursor: '' });
+    expect({ order, revision: home.progressRevision }).toEqual({ order, revision: loaded.progressRevision + 1 });
+  }
+});
+
 test('a load keeps a newer place from another device over an acknowledged stop, and later stale reads do not bring the stop back', async () => {
   const f = interleaving();
   await f.home.ensure();
