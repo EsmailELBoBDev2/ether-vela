@@ -241,7 +241,7 @@ function arrowScenarios(): Scenario[] {
     if (beforeEnd) native.push(arrowEvs[0], ev('native', 'E1', p => p.native.menuEnded(1)), arrowEvs[1]);
     else native.push(ev('native', 'E1', p => p.native.menuEnded(1)), ...arrowEvs);
     // A key event names where focus was when its press began.
-    const keys = v.arrows.flatMap((a, i) => (a.key ? [ev('keys', `k${10 + i}`, p => p.key(t(a.dir), p.native.origin(10 + i) ?? (p.visible() ? 'player-close' : 'player-stage-input')))] : []));
+    const keys = v.arrows.flatMap((a, i) => (a.key ? [ev('keys', `k${10 + i}`, p => p.key(t(a.dir), p.native.origin(10 + i) ?? (p.visible() ? 'player-close' : 'player-stage-input'), 1, 10 + i))] : []));
     const channels: Ev[][] = [native, S(3), [ev('focus', 'G', p => p.grant())]];
     if (keys.length) channels.push(keys);
     out.push({
@@ -255,6 +255,8 @@ function arrowScenarios(): Scenario[] {
           if (b < g && g < e) return false;
           if (b > g && k >= 0 && k < g) return false;
           if (b > g && !v.arrows[i].key) return false;
+          // React Native publishes a key event after its press ends; JavaScript hears it after that.
+          if (k >= 0 && k < e) return false;
         }
         return true;
       },
@@ -371,18 +373,11 @@ test('the claim sweep: successor, late emitter or scope, release mid-press, cove
   expect(result.failing).toBe(0);
 }, 120_000);
 
-// The arrow part comes next: until then its failures are pinned by cause, so they cannot grow unnoticed.
-test('the arrow sweep fails only as pinned (the step window is still the old one)', () => {
+// Left and Right in the hand-off: the claim takes an arrow that begins in the window (native order) and React
+// Native's key event for it comes as an identified fact, so nothing is paired by order or by time.
+test('the arrow sweep: every arrow in the hand-off steps once or navigates once, in every order', () => {
   const result = sweep(arrowScenarios());
-  const byCause: Record<string, number> = {};
-  for (const [key, g] of result.groups) { const cause = key.split(' | ')[0]; byCause[cause] = (byCause[cause] ?? 0) + g.count; }
-  if (JSON.stringify({ total: result.total, failing: result.failing, byCause }) !== JSON.stringify(ARROWS_PINNED)) console.log(result.text);
-  expect({ total: result.total, failing: result.failing, byCause }).toEqual(ARROWS_PINNED);
+  if (result.failing) console.log(result.text.split('\n').slice(0, 40).join('\n'));
+  expect(result.total).toBeGreaterThan(1000);
+  expect(result.failing).toBe(0);
 });
-
-// Pinned on the Menu commit; the arrow part turns these to zero.
-const ARROWS_PINNED = {
-  total: 23290,
-  failing: 19982,
-  byCause: { 'an arrow handled twice': 14714, 'an arrow lost': 10, 'clock changes the outcome': 9323 } as Record<string, number>,
-};

@@ -37,7 +37,7 @@ import { PICTURE_TEST_ID } from './remote-actions';
 type Direction = -1 | 1;
 export interface KeyEvent { eventType: string; eventKeyAction?: number; focus?: string }
 /** A Left or Right press that began while the answer was open; `window`: it counts for the window. */
-interface Press { id: number; direction: Direction; origin: string; window: boolean; long: boolean; keyed: boolean; done: boolean }
+interface Press { id: number; direction: Direction; origin: string; window: boolean; long: boolean; keyed: boolean; done: boolean; claimed: boolean }
 interface Held { event: KeyEvent; swallow: boolean | null }
 
 const UNKNOWN_ORIGINS = new Set(['', 'none', 'player-chrome', PICTURE_TEST_ID]);
@@ -66,6 +66,10 @@ export interface BackSteps {
   swallows(event: KeyEvent): boolean;
   /** Hears each held key event that turned out not to be a window press, once, when it goes back. */
   onRelease(listener: (event: KeyEvent) => void): () => void;
+  /** React Native's key event for a press the native claim took (an arrow begun in the hand-off window),
+   * identified by that press's id: a window press's is consumed here (its `ended` fact steps), any other's
+   * goes back as an ordinary key event. */
+  redirected(event: KeyEvent, id: number): void;
   /**
    * The steps to route now, in press order, each once. `eligible`: the player may step (active, nothing
    * else open); not eligible drops them. `ready`: the controls have hidden, or the picture is kept. Before
@@ -94,6 +98,8 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
   /** This scope's Menu presses down, by their facts. */
   let menusDown: number[] = [];
   let presses: Press[] = [];
+  /** Ids of the latest window presses (their redirected key events are consumed, however late). */
+  let windowIds: number[] = [];
   let steps: { id: number; direction: Direction }[] = [];
   /** Every key event not yet gone back or swallowed for good, in arrival order. */
   let held: Held[] = [];
@@ -125,7 +131,8 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
     // No control or an unknown one (none, the chrome) counts as no focus.
     const named = focus && (focus === PICTURE_TEST_ID || !UNKNOWN_ORIGINS.has(focus)) ? focus : undefined;
     const control = !!named && named !== PICTURE_TEST_ID;
-    const fits = (p: Press) => p.direction === dir && !p.keyed
+    // A press the claim took gets its key event identified (`redirected`), never by pairing.
+    const fits = (p: Press) => p.direction === dir && !p.keyed && !p.claimed
       && (!named ? p.window || answerOpen() : control ? p.window || p.origin === named : !p.window && p.origin === named);
     if (long) {
       // React Native turned the press into a long press: its window press steps no more, its key events go.
@@ -188,9 +195,12 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
       const dir = fact.type === 'left' || fact.type === 'right' ? direction(fact.type) : null;
       if (dir === null) return;
       if (fact.phase === 'began') {
-        const window = open && !UNKNOWN_ORIGINS.has(fact.origin);
+        // Native order decides: a press the claim took began in the window even when its fact comes after
+        // the grant.
+        const window = (open || (!!fact.claimed && isGranted)) && !UNKNOWN_ORIGINS.has(fact.origin);
         if (window || answerOpen() || held.length) {
-          presses = [...presses.slice(-15), { id: fact.id, direction: dir, origin: fact.origin, window, long: false, keyed: false, done: false }];
+          presses = [...presses.slice(-15), { id: fact.id, direction: dir, origin: fact.origin, window, long: false, keyed: false, done: false, claimed: !!fact.claimed }];
+          if (window) windowIds = [...windowIds.slice(-15), fact.id];
         }
         settle();
         return;
@@ -224,6 +234,7 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
       clear();
       menusDown = [];
       presses = [];
+      windowIds = [];
       expire();
     },
     swallows(event) {
@@ -242,6 +253,18 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
       if (holdTimer === undefined) holdTimer = timer.later(expire, HOLD_MS);
       settle();
       return true;
+    },
+    redirected(event, id) {
+      const press = presses.find(p => p.id === id);
+      const completed = event.eventKeyAction === 1;
+      if (press?.window || (!press && windowIds.includes(id))) {
+        if (!press) return;
+        if (event.eventType === 'longLeft' || event.eventType === 'longRight') press.long = true;
+        if (completed) { press.keyed = true; if (press.done) presses = presses.filter(p => p !== press); }
+        return;
+      }
+      if (press && completed) presses = presses.filter(p => p !== press);
+      for (const listener of [...releaseListeners]) listener(event);
     },
     onRelease(listener) {
       releaseListeners.add(listener);

@@ -25,11 +25,17 @@ struct TVPressFact {
     var reason = ""
     /// A claim's terminal fact: whether the press's screen still took Menu then.
     var takesMenu = true
+    /// A Left or Right `began`: the arrow claim took it (TVArrowClaim).
+    var claimed = false
+    /// A `key` fact (a claimed arrow's React Native event): its key action.
+    var keyAction = -1
 
     var body: [String: Any] {
         var body: [String: Any] = ["id": id, "type": type, "phase": phase, "origin": origin, "at": at, "scope": scope]
         if type == "claim" { body["claim"] = claim }
         if !reason.isEmpty { body["reason"] = reason; body["takesMenu"] = takesMenu }
+        if claimed { body["claimed"] = true }
+        if phase == "key" { body["keyAction"] = keyAction }
         return body
     }
 }
@@ -250,6 +256,10 @@ final class TVPressScope: ExpoView {
                 MainActor.assumeIsolated {
                     var fact = fact
                     fact.scope = self?.scope ?? ""
+                    if fact.phase == "began", press.type == .leftArrow || press.type == .rightArrow {
+                        TVArrowClaim.shared.note(press, id: fact.id, scope: fact.scope)
+                        fact.claimed = TVArrowClaim.shared.decide(press)
+                    }
                     TVPressScope.emit?(fact)
                     guard let recognizer else { return }
                     TVPressScope.trace?(fact, press, recognizer)

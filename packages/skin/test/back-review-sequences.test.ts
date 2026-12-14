@@ -18,7 +18,7 @@ test('one Menu press is one Back, owned (facts only) or not (its removal only)',
   }
 });
 
-test.failing('the outcome of a later Right does not depend on the clock (a window Right that stepped with no key event, then a Right on the timeline)', () => {
+test('the outcome of a later Right does not depend on the clock (a window Right that stepped with no key event, then a Right on the timeline)', () => {
   const run = (gap: number) => {
     const p = watchScreen({ armed: true });
     back(p, 1);
@@ -71,7 +71,7 @@ for (const gap of [220, 250, 400, 550]) {
   });
 }
 
-test.failing('a Right begun while Menu was down with no key event does not take the key event of a window Right on the same control', () => {
+test('a Right begun while Menu was down with no key event does not take the key event of a window Right on the same control', () => {
   const p = watchScreen({ armed: true });
   p.native.menuBegan(1);
   p.native.arrowBegan(2, 1);
@@ -80,7 +80,7 @@ test.failing('a Right begun while Menu was down with no key event does not take 
   p.settle();
   p.native.arrowBegan(3, 1);
   p.deliverAll();
-  p.key('right', 'player-close');
+  p.key('right', 'player-close', 1, 3);
   p.native.arrowEnded(3, 1);
   p.settle();
   p.grant();
@@ -117,19 +117,21 @@ test('an owned press, an owned press cancelled, then a press not owned: two Back
   expect(p.absorbed(3)).toBe('base');
 });
 
-test.failing('a key event released by the bound before its facts arrive is not also a step (fact and key channels 1.6 s apart)', () => {
+test('a key event released by the bound before its facts arrive is not also a step (fact and key channels 1.6 s apart)', () => {
   const p = watchScreen({ armed: true });
   back(p, 1);
-  p.key('right', 'player-close');
-  p.advance(HOLD_MS + 100);
+  // The press the claim took: React Native's key event for it is published after its end and now comes on
+  // the facts' own channel, identified; nothing reaches JavaScript for 1.6 s.
   p.native.arrowBegan(2, 1);
   p.native.arrowEnded(2, 1);
+  p.key('right', 'player-close', 1, 2);
+  p.advance(HOLD_MS + 100);
   p.settle();
   p.grant();
   expect(p.out.seeks.length + p.out.navigation.length).toBe(1);
 });
 
-test.failing('a window press whose key event comes 1.6 s late is not routed as a second press', () => {
+test('a window press whose key event comes 1.6 s late is not routed as a second press', () => {
   const p = watchScreen({ armed: true });
   back(p, 1);
   p.native.arrowBegan(2, 1);
@@ -137,7 +139,8 @@ test.failing('a window press whose key event comes 1.6 s late is not routed as a
   p.settle();
   p.grant();
   p.advance(HOLD_MS + 100);
-  p.key('right', 'player-close');
+  p.key('right', 'player-close', 1, 2);
+  p.settle();
   expect(p.out.seeks).toEqual([1]);
   expect(p.out.navigation).toEqual([]);
 });

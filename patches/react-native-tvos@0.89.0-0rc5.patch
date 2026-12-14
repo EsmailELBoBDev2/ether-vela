@@ -111,7 +111,7 @@ index 40f9093faf3b8568be45c496b9f026c991bc5185..4571bf421ed6cb931b84950d15ececa3
 diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
 --- a/React/Base/RCTTVRemoteHandler.m
 +++ b/React/Base/RCTTVRemoteHandler.m
-@@ -22,6 +22,19 @@
+@@ -22,6 +22,45 @@
  #import "RCTView.h"
  #import "UIView+React.h"
  
@@ -120,6 +120,9 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
 +@protocol RCTVelaPressClaims
 ++ (BOOL)velaClaimsPress:(UIPress *)press asker:(NSString *)asker;
 ++ (void)velaPublishedMenu;
++@optional
+++ (BOOL)velaClaimsArrow:(UIPress *)press;
+++ (BOOL)velaRedirectArrow:(UIPress *)press type:(NSString *)type keyAction:(NSNumber *)keyAction;
 +@end
 +
 +static Class<RCTVelaPressClaims> RCTVelaClaims(void)
@@ -128,10 +131,33 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
 +  return [claims respondsToSelector:@selector(velaClaimsPress:asker:)] ? (Class<RCTVelaPressClaims>)claims : nil;
 +}
 +
++// Vela patch: Left and Right in the player's Back hand-off. The claim takes an arrow that begins while its
++// window is open; this handler still recognizes it, and hands each event it would publish for it to the claim
++// (identified by its press) instead of posting it. Other arrows, swipes and presses are untouched.
++static NSMapTable<UIGestureRecognizer *, UIPress *> *RCTVelaArrowPresses(void)
++{
++  static NSMapTable *presses;
++  if (!presses) presses = [NSMapTable weakToWeakObjectsMapTable];
++  return presses;
++}
++
++static BOOL RCTVelaRedirectArrow(UIGestureRecognizer *r, NSString *type)
++{
++  UIPress *press = [RCTVelaArrowPresses() objectForKey:r];
++  Class<RCTVelaPressClaims> claims = RCTVelaClaims();
++  if (!press || ![claims respondsToSelector:@selector(velaRedirectArrow:type:keyAction:)]) return NO;
++  return [claims velaRedirectArrow:press type:type keyAction:r.eventKeyAction];
++}
++
++static BOOL RCTVelaIsLeftOrRight(UIPressType type)
++{
++  return type == UIPressTypeLeftArrow || type == UIPressTypeRightArrow;
++}
++
  NSString *const RCTTVEnableMenuKeyNotification = @"RCTTVEnableMenuKeyNotification";
  NSString *const RCTTVDisableMenuKeyNotification = @"RCTTVDisableMenuKeyNotification";
  
-@@ -33,7 +46,7 @@
+@@ -33,7 +72,7 @@
  NSString *const RCTTVDisableGestureHandlersCancelTouchesNotification =
      @"RCTTVDisableGestureHandlersCancelTouchesNotification";
  
@@ -140,7 +166,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  
  @property (nonatomic, copy, readonly) NSDictionary<NSString *, UIGestureRecognizer *> *tvRemoteGestureRecognizers;
  @property (nonatomic, strong) UITapGestureRecognizer *tvMenuKeyRecognizer;
-@@ -112,6 +125,7 @@
+@@ -112,6 +151,7 @@
    // Menu recognizer
    self.tvMenuKeyRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(menuPressed:)];
    self.tvMenuKeyRecognizer.allowedPressTypes = @[ @(UIPressTypeMenu) ];
@@ -148,7 +174,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  
    // Pan gesture recognizer
    self.tvPanGestureRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panned:)];
-@@ -332,15 +346,26 @@
+@@ -332,15 +372,32 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPlayPause
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -161,6 +187,12 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
 +{
 +  if (gestureRecognizer == self.tvMenuKeyRecognizer) {
 +    return ![RCTVelaClaims() velaClaimsPress:press asker:@"rn-menu"];
++  }
++  // Left and Right recognizers (delegate set below): remember the press and let the claim decide at its began.
++  if (RCTVelaIsLeftOrRight(press.type)) {
++    [RCTVelaArrowPresses() setObject:press forKey:gestureRecognizer];
++    Class<RCTVelaPressClaims> claims = RCTVelaClaims();
++    if ([claims respondsToSelector:@selector(velaClaimsArrow:)]) [claims velaClaimsArrow:press];
 +  }
 +  return YES;
  }
@@ -177,7 +209,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)longPlayPausePressed:(UIGestureRecognizer *)r
-@@ -348,7 +373,8 @@
+@@ -348,7 +405,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongPlayPause
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -187,7 +219,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  
  #if RCT_DEV
    // If shake to show is enabled on device, use long play/pause event to show dev menu
-@@ -361,7 +387,8 @@
+@@ -361,7 +419,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongUp
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -197,7 +229,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)longDownPressed:(UIGestureRecognizer *)r
-@@ -369,7 +396,8 @@
+@@ -369,23 +428,28 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongDown
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -207,7 +239,8 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)longLeftPressed:(UIGestureRecognizer *)r
-@@ -377,7 +405,8 @@
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventLongLeft)) return; // Vela patch: a claimed arrow
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongLeft
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -217,7 +250,8 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)longRightPressed:(UIGestureRecognizer *)r
-@@ -385,7 +414,8 @@
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventLongRight)) return; // Vela patch: a claimed arrow
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongRight
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -227,7 +261,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)swipedUp:(UIGestureRecognizer *)r
-@@ -413,7 +443,8 @@
+@@ -413,7 +477,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventUp
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -237,7 +271,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)tappedDown:(UIGestureRecognizer *)r
-@@ -421,7 +452,8 @@
+@@ -421,7 +486,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventDown
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -247,7 +281,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)tappedPageUp:(UIGestureRecognizer *)r
-@@ -429,7 +461,8 @@
+@@ -429,7 +495,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageUp
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -257,7 +291,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)tappedPageDown:(UIGestureRecognizer *)r
-@@ -437,7 +470,8 @@
+@@ -437,23 +504,28 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageDown
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -267,7 +301,8 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)tappedLeft:(UIGestureRecognizer *)r
-@@ -445,7 +479,8 @@
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventLeft)) return; // Vela patch: a claimed arrow
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLeft
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -277,7 +312,8 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)tappedRight:(UIGestureRecognizer *)r
-@@ -453,7 +488,8 @@
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventRight)) return; // Vela patch: a claimed arrow
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventRight
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -287,6 +323,22 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
  }
  
  - (void)panned:(UIPanGestureRecognizer *)gesture
+@@ -482,6 +554,7 @@
+ {
+   UILongPressGestureRecognizer *recognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:selector];
+   recognizer.allowedPressTypes = @[ @(pressType) ];
++  if (RCTVelaIsLeftOrRight(pressType)) recognizer.delegate = self; // Vela patch: the arrow claim
+   recognizer.cancelsTouchesInView = __gestureHandlersCancelTouches;
+ 
+   _tvRemoteGestureRecognizers[name] = recognizer;
+@@ -491,6 +564,7 @@
+ {
+   UITapGestureRecognizer *recognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:selector];
+   recognizer.allowedPressTypes = @[ @(pressType) ];
++  if (RCTVelaIsLeftOrRight(pressType)) recognizer.delegate = self; // Vela patch: the arrow claim
+   recognizer.cancelsTouchesInView = __gestureHandlersCancelTouches;
+ 
+   _tvRemoteGestureRecognizers[name] = recognizer;
 diff --git a/React/Base/RCTTVRemoteSelectHandler.m b/React/Base/RCTTVRemoteSelectHandler.m
 index c5480d7a3ef5095531f8366045fcaaba8527d227..bbb6fc70d6ebc90c4c2fe1eebdc48ddcae71ab26 100644
 --- a/React/Base/RCTTVRemoteSelectHandler.m

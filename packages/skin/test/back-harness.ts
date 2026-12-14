@@ -90,6 +90,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     if (emitter) {
       press.sent = true;
       emit(fact(press, phase, { reason, takesMenu: prevention() }));
+      // The arrow window: opens at an owned Menu end the player can hand off (its controls are up).
+      if (phase === 'ended' && reason === 'listening' && prevention() && visible && !options.menuOpen) arrowWindow = true;
     }
     answerIdle();
   };
@@ -114,6 +116,12 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     for (const request of ready) attach(request);
   };
   const origins = new Map<number, string>();
+  /** Arrows begun while the window was open: React Native's key events for them come as identified facts. */
+  let arrowWindow = false;
+  const claimedArrows = new Set<number>();
+  /** Claimed arrows' key facts that wait for their press's end (React Native publishes after the end). */
+  const ended = new Set<number>();
+  const pendingKeys = new Map<number, PlayerPressFact[]>();
   const native = {
     menuBegan(k: number) {
       const arm = [...arms].reverse().find(a => a.live);
@@ -164,12 +172,16 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       else { press.terminal = 'interrupted'; if (prevention()) removals.push(k); }
     },
     arrowBegan(k: number, dir: 1 | -1) {
+      if (arrowWindow) claimedArrows.add(k);
       const origin = visible ? 'player-close' : 'player-stage-input';
       origins.set(k, origin);
-      emit({ id: k, type: dir === 1 ? 'right' : 'left', phase: 'began', origin, at: clock, scope: 'front' });
+      emit({ id: k, type: dir === 1 ? 'right' : 'left', phase: 'began', origin, at: clock, scope: 'front', ...(arrowWindow ? { claimed: true } : {}) });
     },
     arrowEnded(k: number, dir: 1 | -1) {
       emit({ id: k, type: dir === 1 ? 'right' : 'left', phase: 'ended', origin: origins.get(k) ?? 'player-close', at: clock, scope: 'front' });
+      ended.add(k);
+      for (const f of pendingKeys.get(k) ?? []) emit(f);
+      pendingKeys.delete(k);
     },
     origin: (k: number) => origins.get(k),
     /** Native runs the oldest pending call (of `kind`, when given). */
@@ -319,7 +331,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   steps.onRelease(route);
   remote.onPressFact(fact => {
     if (!routeThere) return;
-    steps.fact(fact, visible);
+    if (fact.phase === 'key') steps.redirected({ eventType: fact.type, eventKeyAction: fact.keyAction }, fact.id);
+    else steps.fact(fact, visible);
     take();
   });
   /** The next stream item reaches JavaScript (the module sends it to every listener). */
@@ -351,6 +364,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     if (!routeThere) return;
     const step = handOff(state, { type: 'outcome', target: 'player-stage-input', outcome });
     state = { hiding: step.hiding };
+    // The picture took focus: the arrow window closes (native sees the focus land).
+    if (outcome === 'granted') arrowWindow = false;
     if (step.hide) { steps.granted(); visible = false; release?.(); release = null; out.log.push('granted'); }
     take();
   };
@@ -377,8 +392,15 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
         advance(spacing);
       }
     },
-    key: (eventType: string, focus = 'player-close', eventKeyAction = 1) => {
+    /** React Native's key event for arrow press `press` (when given): redirected into the stream as an
+     * identified fact when the press was claimed. */
+    key: (eventType: string, focus = 'player-close', eventKeyAction = 1, press?: number) => {
       if (!routeThere) return;
+      if (press !== undefined && claimedArrows.has(press)) {
+        const f: PlayerPressFact = { id: press, type: eventType, phase: 'key', origin: focus, keyAction: eventKeyAction, at: clock, scope: 'front' };
+        if (ended.has(press)) emit(f); else pendingKeys.set(press, [...(pendingKeys.get(press) ?? []), f]);
+        return;
+      }
       const event = { eventType, eventKeyAction, focus };
       if (!steps.swallows(event)) route(event);
     },

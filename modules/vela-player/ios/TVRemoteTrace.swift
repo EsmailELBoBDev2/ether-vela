@@ -74,6 +74,7 @@ enum TVRemoteTrace {
         }
         // The Menu claim (TVPressClaim.swift): each record as it changes, and its counters on screen (the
         // device console is not always readable where a build is tried).
+        TVArrowClaim.shared.trace = { fields in trace(fields) }
         TVClaimLedger.shared.trace = { record, event in
             // Per press: its object, the remote kind when UIKit says (a keyboard-class device sets `key`), the
             // scope and generation, the recognizers asked, ownership, focus, removals and React Native's Menu

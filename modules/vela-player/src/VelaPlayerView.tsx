@@ -42,6 +42,7 @@ interface NativeModule {
   requestFocus?(target: string, scope?: string): Promise<'granted' | 'declined'>;
   armPressClaims?(scope: string, request: number): Promise<void>;
   disarmPressClaims?(scope: string, request: number): Promise<void>;
+  arrowHandOff?(scope: string, picture: string): Promise<void>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
@@ -123,6 +124,7 @@ export const playerPressClaims = nativeModule.armPressClaims && nativeModule.dis
   ? {
     arm: (scope: string, request: number) => { void nativeModule.armPressClaims?.(scope, request); },
     disarm: (scope: string, request: number) => { void nativeModule.disarmPressClaims?.(scope, request); },
+    handOff: (scope: string, picture: string | null) => { void nativeModule.arrowHandOff?.(scope, picture ?? ''); },
   }
   : undefined;
 

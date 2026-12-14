@@ -11,7 +11,7 @@ import type { PlayerRemote } from './player-focus';
 import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } from '../../menu-key';
 import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
-import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
+import { PICTURE_TEST_ID, playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
@@ -289,6 +289,12 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const facts = remote.onPressFact(fact => {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-fact', id: fact.id, type: fact.type, phase: fact.phase, origin: fact.origin, pressAt: fact.at, owner: owns() });
       if (!owns()) return;
+      // React Native's event for an arrow the claim took, identified by its press.
+      if (fact.phase === 'key') {
+        steps.redirected({ eventType: fact.type, eventKeyAction: fact.keyAction }, fact.id);
+        takeBackSteps();
+        return;
+      }
       // The window opens at the scope's Menu end; the claim's fact for that press may come before or after
       // it (back-steps.ts takes a hand-off begun first as early).
       steps.fact(fact, latest.current.backAction === 'controls');
@@ -298,6 +304,15 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const background = remote.onBackground(() => { steps.reset(); });
     return () => { facts(); background(); steps.reset(); };
   }, [remote]);
+  // Native claims Left and Right only while a Back here hands focus to the picture (the controls are up and
+  // this player is in front); it releases them when the picture has focus.
+  const handsOff = shortcuts.backAction === 'controls' && active !== false;
+  useEffect(() => {
+    const claims = remote?.claims;
+    if (!claims || !handsOff) return;
+    claims.handOff(PICTURE_TEST_ID);
+    return () => claims.handOff(null);
+  }, [remote, handsOff]);
   useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
   useEffect(() => {
     if (remote) playerActiveChanged(remote.steps, active !== false);

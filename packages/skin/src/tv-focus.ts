@@ -149,7 +149,9 @@ export type FocusRequestResult = 'granted' | 'declined';
 export interface PlayerPressFact {
   id: number;
   type: string;
-  phase: 'began' | 'ended' | 'cancelled' | 'reset' | 'interrupted' | 'armed' | 'unarmed' | 'disarmed';
+  /** `key`: React Native's key event for a claimed arrow (type: its event type, e.g. `right`, `longLeft`;
+   * `keyAction`), redirected here instead of published. */
+  phase: 'began' | 'ended' | 'cancelled' | 'reset' | 'interrupted' | 'armed' | 'unarmed' | 'disarmed' | 'key';
   origin: string;
   at: number;
   scope?: string;
@@ -160,6 +162,10 @@ export interface PlayerPressFact {
   reason?: 'listening' | 'released' | 'superseded';
   /** A claim's terminal fact: whether the press's screen still took Menu then (false: UIKit handled it). */
   takesMenu?: boolean;
+  /** A `key` fact: React Native's key action (0 down, 1 up). */
+  keyAction?: number;
+  /** An arrow's `began`: the native claim took it (it began in the hand-off window, by native order). */
+  claimed?: boolean;
 }
 
 /** Apple TV: the Menu presses the watch screen's player owns, decided natively when each begins. `arm` asks
@@ -172,6 +178,10 @@ export interface PlayerPressFact {
 export interface PlayerPressClaims {
   arm(scope: string, request: number): void;
   disarm(scope: string, request: number): void;
+  /** Left and Right in the Back hand-off: whether a Back now hands focus to the picture with this test id
+   * (null: it does not). Arrows that begin in the hand-off are then claimed: their scope facts say `claimed`
+   * and React Native's events for them come as `key` facts instead of key events. */
+  handOff?(scope: string, picture: string | null): void;
 }
 
 /** A control's view, as the host focuses it: React Native TV's requestTVFocus, otherwise focus. */

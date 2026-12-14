@@ -216,6 +216,11 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("armPressClaims") { (scope: String, request: Int) in
             MainActor.assumeIsolated { TVClaimLedger.shared.arm(scope, request: request) }
         }.runOnQueue(.main)
+        // Left and Right in the Back hand-off (TVArrowClaim): whether a Back on this scope's player hands focus
+        // to the picture with this identifier (empty: it does not).
+        AsyncFunction("arrowHandOff") { (scope: String, picture: String) in
+            MainActor.assumeIsolated { TVArrowClaim.shared.eligible(scope, picture: picture.isEmpty ? nil : picture) }
+        }.runOnQueue(.main)
         AsyncFunction("disarmPressClaims") { (scope: String, request: Int) in
             MainActor.assumeIsolated { TVClaimLedger.shared.disarm(scope, request: request) }
         }.runOnQueue(.main)
