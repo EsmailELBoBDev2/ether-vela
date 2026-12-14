@@ -330,6 +330,32 @@ test('a failure from an obsolete viewport still gates the next viewport request'
   } finally { controller.dispose(); }
 });
 
+test.each([30, 92])('reopening at %i minutes past midnight keeps the queued previous day', async minute => {
+  const midnight = new Date(2026, 11, 4).getTime();
+  const time = clock(midnight + minute * MINUTE);
+  const controller = new LiveController({
+    timing: time.timing, scope: `midnight-preview-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {}, openCatchUp: () => {}, catchUp: { archive: true, maxDays: 3, timeshift: false },
+    source: {
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+      guide: async q => ({ ...q, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(200);
+    expect(controller.view().guide?.dayStarts).toEqual({ 0: 0 });
+    controller.setGuideRange(-120, 300);
+    // Launch finishes before the coalesced range request starts.
+    close();
+    controller.open('guide', true);
+    await time.settle();
+    expect(controller.view().guide?.dayStarts).toEqual({ [-1]: 0, 0: 1440 });
+    expect(controller.view().guide?.nowMinute).toBe(1440 + (time.timing.now() - midnight) / MINUTE);
+  } finally { controller.dispose(); }
+});
+
 test('an initial request spanning midnight loads today before publishing programme focus', async () => {
   const time = clock(Date.parse('2026-11-18T23:59:30Z'));
   let release!: () => void, reads = 0;
