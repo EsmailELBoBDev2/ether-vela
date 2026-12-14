@@ -47,7 +47,7 @@ export { playingRelease, withPlaying } from './store/playing-release';
 export { commandOrigin, type CommandOrigin } from './store/command-failure';
 export { isUnreleased, releaseLabel, unreleasedMessage } from './release-date';
 export { startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
-export type { WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
+export type { DownloadOptions, WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
 export type { LiveState, LiveTvAccess } from './store/live';
 export { backoffMs } from './live/events';
 export { liveEventRef } from './protocol/events';
