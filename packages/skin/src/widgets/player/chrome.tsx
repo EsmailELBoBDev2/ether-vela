@@ -31,8 +31,8 @@ import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { PausedCast } from './paused-cast';
-import { pausedCastBounds } from './paused-cast-model';
-import { belongs, present, type PlayerView } from './present';
+import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
+import { belongs, present, raiseTransportLayer, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
@@ -675,17 +675,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     small: look.small,
   });
   const scrubClearance = bottomBarVisible && !opened ? Math.ceil(previewClearance) : 0;
-  // A seek can report buffering even though the viewer is still paused. Keep the cast in
-  // its raised position through those reports while the preview is on screen.
+  const transportLayer = raiseTransportLayer(isTvFormFactor(), bottomBarVisible, scrubClearance) ? styles.transportLayer : undefined;
   const lastTransport = useRef<{ sessionId: typeof sessionId; paused: boolean }>(undefined);
   useLayoutEffect(() => {
     if (view.state === 'paused' || view.state === 'playing') {
       lastTransport.current = { sessionId, paused: view.state === 'paused' };
     }
   }, [sessionId, view.state]);
-  const pausedForCast = view.state === 'paused' && !waiting
-    || scrubClearance > 0 && view.state === 'buffering'
-      && lastTransport.current?.sessionId === sessionId && lastTransport.current?.paused;
+  const pausedForCast = pausedCastTransport(view.state, waiting, scrubClearance > 0,
+    lastTransport.current?.sessionId === sessionId && lastTransport.current.paused);
   const castHeight = look.size(look.short ? 44 : 56);
   const castBounds = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
     && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
@@ -891,7 +889,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined}
         onBounds={steady.measureToasts} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus,
-        scrubClearance > 0 && styles.previewLayer]}
+        transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
         <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
@@ -924,14 +922,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {/* The cast and skip button have clearance above the preview. Keep them above the
-          transport fade as they move, so raising the transport does not dim their contents. */}
-      <View style={[StyleSheet.absoluteFill, scrubClearance > 0 && styles.previewLayer]} pointerEvents="box-none">
-        {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
-          bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
-          availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
-        {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipOffset} chromeUp={idle.visible} seek={seek} /> : null}
-      </View>
+      {/* Keep each accessory above the transport fade. An elevated full-frame wrapper
+          covers the timeline in the TV focus engine even with box-none pointer events. */}
+      {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
+        bottom={height - frame.bottom - castBounds.bottom} height={castHeight} zIndex={transportLayer?.zIndex}
+        availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
+      {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipOffset}
+        zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seek} /> : null}
       <View
         style={{
           position: 'absolute',
@@ -1023,5 +1020,5 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   menuAboveStatus: { zIndex: 1 },
-  previewLayer: { zIndex: 2 },
+  transportLayer: { zIndex: 2 },
 });
