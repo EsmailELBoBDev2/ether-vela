@@ -189,6 +189,34 @@ test('a confirmed Continue removal names its change to Home', async () => {
   expect(told).toEqual([['keep', { continueWatching: false }]]);
 });
 
+test('a Continue removal is held back in Home from before it is sent until Home has the confirmed removal, or until it was rolled back', async () => {
+  for (const outcome of ['accepted', 'refused'] as const) {
+    const box = new StateBox(stateWithCards());
+    const events: string[] = [];
+    const adapter = { titleActions: async () => null, setTitleWatch: async () => {
+      events.push(`sent, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`);
+      if (outcome === 'refused') throw new Error('refused');
+    } };
+    const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
+    const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, (id, change) => { events.push(`confirmed ${id} ${JSON.stringify(change)}`); },
+      false, undefined, id => {
+        events.push(`held ${id}, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`);
+        return () => events.push(`released ${id}, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`);
+      });
+    await catalogue.setTitleWatch('keep', { continueWatching: false }).catch(() => {});
+    expect({ outcome, events }).toEqual({ outcome, events: outcome === 'accepted'
+      ? ['held keep, Continue target,keep', 'sent, Continue target', 'confirmed keep {"continueWatching":false}', 'released keep, Continue target']
+      : ['held keep, Continue target,keep', 'sent, Continue target', 'released keep, Continue target,keep'] });
+  }
+  // Other watch changes hold nothing back.
+  const held: string[] = [];
+  const adapter = { titleActions: async () => null, setTitleWatch: async () => undefined };
+  const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
+  const catalogue = new Catalogue(new StateBox(stateWithCards()), session as unknown as Session, () => 640, {}, () => {}, false, undefined, id => { held.push(id); return () => {}; });
+  await catalogue.setTitleWatch('keep', { played: true });
+  expect(held).toEqual([]);
+});
+
 test('marking a show watched leaves its partly watched episode on Continue until confirmed, and a failure keeps it after a page was appended', async () => {
   const state = stateWithCards();
   const episode = { ...card('target'), kind: 'episode', showId: 'show', seasonNumber: 1 } as Card;

@@ -183,6 +183,7 @@ export class Home {
     this.shownStops.clear();
     this.standIns.clear();
     this.paging = undefined;
+    this.removals.clear();
     this.confirmed = this.dirty = 0;
     this.marks.clear();
     this.removed.clear();
@@ -506,8 +507,27 @@ export class Home {
    * and every title they were brought back with. A Home page bringing the server's shelf (the same
    * id or key) completes one in place. Cleared whenever a read's layout is adopted. */
   private readonly standIns = new Map<string, { key?: string; titles: Set<string> }>();
-  /** When the Home page in flight was asked for: it keeps the stops, marks and removals made since, as a read does. */
-  private paging: number | undefined;
+  /** The Home page in flight, and when it was asked for: it keeps the stops, marks and removals made
+   * since, as a read does. Past its lifetime it is dropped here and may no longer publish. */
+  private paging: { start: number } | undefined;
+  /** Titles whose removal from Continue the server has not answered yet, one entry per removal out. */
+  private readonly removals = new Map<string, Set<object>>();
+
+  /**
+   * A removal of `id` from Continue is about to be sent. Until the returned function is called (once
+   * the server answered and a confirmed removal was recorded with `changed`, or the removal failed),
+   * neither a Home page completing a temporary Continue shelf nor a reconcile batch adds the title.
+   */
+  removing(id: string): () => void {
+    const removal = {};
+    const out = this.removals.get(id) ?? new Set<object>();
+    this.removals.set(id, out.add(removal));
+    return () => {
+      const current = this.removals.get(id);
+      if (!current?.delete(removal) || current.size) return;
+      this.removals.delete(id);
+    };
+  }
 
   private readonly artworkReads = new Map<string, Promise<Card>>();
 
@@ -574,7 +594,7 @@ export class Home {
   }
 
   private retire(): void {
-    const oldest = Math.min(...this.reads.keys(), this.paging ?? Infinity);
+    const oldest = Math.min(...this.reads.keys(), this.paging?.start ?? Infinity);
     const now = this.clock();
     let dependent = oldest;
     for (const [id, stop] of this.ledger) {
@@ -753,7 +773,7 @@ export class Home {
           const own = !!kept && kept.winner === kept.origin && !(card && later(card.lastViewedAt, kept.winner.viewedAt));
           return !stop.finished && kept === held && !!drawn && !drawn.finished && (own || drawn.positionSeconds > 0);
         };
-        const confirmed = whole ? [] : batch.filter(stop => incoming.has(stop.origin.titleId)
+        const confirmed = whole ? [] : batch.filter(stop => incoming.has(stop.origin.titleId) && !this.removals.has(stop.origin.titleId)
           && joins(stop.origin, stop, incoming.get(stop.origin.titleId))).map(stop => stop.origin.titleId);
         if (!whole) incoming = new Map([...(value ? [value] : []), ...confirmed.map(id => incoming.get(id)!)].map(card => [card.id, card]));
         const join = !whole && watched !== ANY_PROGRESS && joins(watched, entry, value);
@@ -930,9 +950,15 @@ export class Home {
     const epoch = this.session.epoch;
     const cursor = model.nextCursor;
     const trusted = this.trusted;
-    const start = this.paging = this.publication;
-    // A page that never answers stops keeping them after a read's lifetime.
-    const unpin = setTimeout(() => { if (this.paging === start) this.paging = undefined; }, READ_LIFETIME_MS);
+    const request = this.paging = { start: this.publication };
+    const { start } = request;
+    // A page that has not answered within a read's lifetime no longer keeps them, and no longer
+    // publishes: its cursor can be asked for again.
+    const unpin = setTimeout(() => {
+      if (this.paging !== request) return;
+      this.paging = undefined;
+      this.box.update('home', home => home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home);
+    }, READ_LIFETIME_MS);
     this.box.update('home', home => ({ ...home, moreRows: 'loading' }));
     let connection: Connection | undefined;
     try {
@@ -943,6 +969,7 @@ export class Home {
       }
       const images = await connection.images();
       this.session.check(epoch, 'home rows');
+      if (this.paging !== request) return;
       this.box.update('home', home => {
         // Home was read afresh meanwhile: its own cursor pages on (paged).
         if (!home.value || home.value.nextCursor !== cursor || trusted !== this.trusted) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
@@ -959,7 +986,8 @@ export class Home {
           this.standIns.delete(id);
           const current = shown.find(other => other.id === id);
           const held = new Set(current?.items.map(card => card.id));
-          const items = [...current?.items ?? [], ...row.items.filter(card => !held.has(card.id) && !standIn.titles.has(card.id) && !!held.add(card.id))];
+          const items = [...current?.items ?? [], ...row.items.filter(card => !held.has(card.id) && !standIn.titles.has(card.id)
+            && !this.removals.has(card.id) && !!held.add(card.id))];
           const drawn = current && drawnAs(current);
           const completed: Row = { ...row, items, ...(drawn && drawn !== (row.key ?? row.id) ? { drawnAs: drawn } : {}) };
           const next = this.project({ ...home.value, hero: [], heroActions: [], rows: [completed] }, start, new Map()).rows[0]!;
@@ -973,11 +1001,12 @@ export class Home {
       this.readOnHidden();
     } catch (error) {
       if (epoch !== this.session.epoch) return;
+      if (this.paging !== request) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error)) return;
-      if (epoch === this.session.epoch) this.box.update('home', home => ({ ...home, moreRows: 'failed' }));
+      if (epoch === this.session.epoch && this.paging === request) this.box.update('home', home => ({ ...home, moreRows: 'failed' }));
     } finally {
       clearTimeout(unpin);
-      if (this.paging === start) this.paging = undefined;
+      if (this.paging === request) this.paging = undefined;
     }
   }
 

@@ -171,6 +171,8 @@ export class Catalogue {
     }
     const optimisticChange = title?.kind === 'season' && change.played === false ? { ...change, season: title } : change;
     const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange);
+    // Held until a confirmed removal has reached Home, or the removal failed and was rolled back.
+    const removing = change.continueWatching === false ? this.removingFromHome(id) : undefined;
     this.box.replace(next);
     try {
       const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
@@ -203,6 +205,8 @@ export class Catalogue {
     } catch (error) {
       if (epoch === this.session.epoch) this.box.updateState(rollback);
       throw new Error(msg('cardMenu.actionFailed'), { cause: error });
+    } finally {
+      removing?.();
     }
   }
 
@@ -372,6 +376,8 @@ export class Catalogue {
     /** This device plays YouTube trailers in the privacy-enhanced embed (VelaPlatform.trailerEmbed). */
     private readonly platformEmbedsTrailers = false,
     private readonly platformLaunchesApps?: boolean,
+    /** A removal from Continue is about to be sent: Home holds the title back until the returned function is called. */
+    private readonly removingFromHome: (id: string) => () => void = () => () => {},
   ) {
     session.onReset(() => {
       this.launchPreparation.clear();
