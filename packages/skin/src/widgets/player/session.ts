@@ -17,7 +17,7 @@ import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './ba
 import { useImageSubtitles } from './image-subtitles';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
-import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
+import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { seekBurst } from './seek-burst';
@@ -521,7 +521,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         const detail = error instanceof VelaError ? error.detail : undefined;
         const seconds = preparingRetry(detail?.code, detail?.retry, number, deadline - Date.now());
         if (seconds !== null) {
-          setVersionMessage(msg('player.version.retrying', { seconds }));
+          setVersionMessage(versionRetryNotice(detail?.code));
           versionTimer.current = setTimeout(() => void attempt(number + 1), seconds * 1000);
           return;
         }

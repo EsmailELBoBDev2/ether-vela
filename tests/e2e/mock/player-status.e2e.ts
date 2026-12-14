@@ -95,7 +95,7 @@ test('exhausted preparation_pending start shows Vela copy and clears the top bar
     await browser.setViewport({ width: 844, height: 390 });
     await app.open(`/vela/watch/${FILM}?positionSeconds=0`);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
-    await expect(screen.getByTestId('player-preparing')).toHaveText(/Preparing… retrying in \d+s/);
+    await expect(screen.getByTestId('player-status-heading')).toHaveText(/^Preparing…$/);
 
     await expect(screen.getByRole('heading', "Playback couldn't be started.")).toBeVisible({ timeout: 20_000 });
     await expect(screen.getByText('Your server is still preparing playback. Try again in a moment.', { exact: true })).toBeVisible();
