@@ -1,5 +1,5 @@
 import { defaultSubtitlePreferences, type SubtitlePreferences } from './types';
-export const subtitleSizeFactor = { small: 0.75, medium: 1, large: 1.25, xl: 1.6 };
+export { subtitleSizeFactor } from '@vela/player-api';
 
 const choices = {
   subtitleSize: ['small', 'medium', 'large', 'xl'],

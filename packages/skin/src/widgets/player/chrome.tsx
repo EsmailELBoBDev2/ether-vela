@@ -4,8 +4,8 @@
 // controls with their menus, and the info card sits at the top right. It hides itself while
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type LayoutChangeEvent, type PointerEvent } from 'react-native';
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
@@ -15,6 +15,7 @@ import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
+import { initialMenus, reduceMenus } from './menu-stack';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
@@ -22,12 +23,14 @@ import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromM
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
+import { STATS_CLOSE, StatsOverlay } from './stats-overlay';
+import { statsCardPlace } from './performance';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
-import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH, skipPlacement } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
 import { belongs, present, raiseTransportLayer, type PlayerView } from './present';
@@ -36,8 +39,8 @@ import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayComma
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
-import { captionAuthoredSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets, type Snapshot } from '@vela/player-api';
-import { CAPTION_MOVE_MS, captionInsets, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
+import { captionAuthoredSize, captionFontSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets, type Snapshot } from '@vela/player-api';
+import { CAPTION_MOVE_MS, captionInsets, captionColumns, captionsClear, statsCaptionRoom, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
 import { pictureProgress, PICTURE_PROGRESS_MS } from './picture-progress';
@@ -52,6 +55,10 @@ import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, type FocusMove } from '../../tv-focus';
+
+const sameRect = (a: CaptionRect | null | undefined, b: CaptionRect | null) =>
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom);
+const noReport = () => null;
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -113,18 +120,26 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
   // engine's latest clock at once (the facts, unchanged, are the drawn report's).
   const latest = state.latestSnapshot?.();
+  const latestReport = state.latestSnapshot ?? noReport;
   const snapshot = latest && state.snapshot && latest !== state.snapshot && belongs(latest, state.plan)
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
   const [panel, setPanel] = useState<InfoState>(null);
   const info = !!panel;
   const closeRef = useRef<Focusable>(null);
-  const rowOrigin = useRef<string>(undefined);
+  const rowOrigin = useRef<{ id: string }>(undefined);
   const rowControls = useRef(new Set<string>());
   const closeButton = useRef<Focusable>(null);
   const rowRecoveryFrame = useRef<number>(undefined);
   const [infoPresented, setInfoPresented] = useState(false);
   const returnFocus = useRef<string>(undefined);
-  const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info);
+  // An open menu, Up Next or shown pinned stats take Escape before full screen does (keys.ts), in that order.
+  const escapeFirst = useRef(false);
+  // Closing the card with its X focused (its own press, Back or Escape) hands focus to the bar's Close while
+  // the bar stands; with the controls at rest nothing visible could take it, so focus is left alone.
+  const statsCloseFocused = useRef(false);
+  const statsCloseReturn = useRef(false);
+  const leaveStats = useRef(() => {});
+  const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info, escapeFirst);
   const view = useMemo(() => {
     const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
     return {
@@ -138,9 +153,39 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
   };
-  const [opened, setOpened] = useState<Opened>(null);
+  const [{ stack, dialogShown, dialogKey }, dispatchMenu] = useReducer(reduceMenus, initialMenus);
+  const opened = stack.menu;
+  const closeMenu = () => dispatchMenu({ open: null });
+  const popMenu = (source: 'dialog' | 'route' | 'button' = 'button') => dispatchMenu(source);
+  useLayoutEffect(() => {
+    const target = stack.focus;
+    if (stack.menu || !target) return;
+    const restore = () => focusPlayerButton(target) || focusPlayerButton('player-more-button');
+    if (!isTvFocus()) {
+      restore();
+      return;
+    }
+    // A separate window may leave the opener focused. Its old focus event
+    // cannot confirm delivery of a request made while the dialog dismisses.
+    const previousFocus = rowOrigin.current;
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    const retry = () => {
+      // Stop on a fresh focus event, including a move to another control.
+      if (attempts && rowOrigin.current && rowOrigin.current !== previousFocus) return;
+      restore();
+      if (++attempts < 5) timer = setTimeout(retry, 80);
+    };
+    timer = setTimeout(retry, 32);
+    return () => clearTimeout(timer);
+  }, [stack]);
   const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
+  const [statsBounds, setStatsBounds] = useState<CaptionRect>();
+  const [toastBounds, setToastBounds] = useState<CaptionRect | null>(null);
+  const [skipSize, setSkipSize] = useState<{ width: number; height: number }>();
+  const [noticeBounds, setNoticeBounds] = useState<CaptionRect | null>(null);
+  const [overlayCorners, setOverlayCorners] = useState<{ topLeft?: CaptionRect | null; topRight?: CaptionRect | null }>({});
   const [active, setActive] = useState(false);
   const [previewClearance, setPreviewClearance] = useState(0);
   const [settlingSeek, setSettlingSeek] = useState(false);
@@ -299,16 +344,22 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     ? () => requestStartVersions(state.target!.id)
     : (state.plan?.versions?.length ?? 0) > 1 ? () => {
     state.refreshVersions?.();
-    setOpened('quality');
+    dispatchMenu({ open: 'quality' });
     idle.wake();
   } : !state.plan && state.target && state.startVersion
     ? () => requestStartVersions(state.target!.id) : undefined;
   useEffect(() => {
-    if (failure?.versionUnavailable) setOpened(null);
+    if (failure?.versionUnavailable) closeMenu();
   }, [failure?.versionUnavailable]);
   // A menu opening or closing, the player's own quality offer included, ends a run of picture taps.
   useEffect(interrupt, [opened]);
   const chromeUp = idle.visible || !!failed;
+  leaveStats.current = () => {
+    const handOn = statsCloseFocused.current && chromeUp;
+    statsCloseFocused.current = false;
+    state.pinStats?.(false);
+    if (handOn) focusPlayerButton('player-close');
+  };
   // Out of sight, the chrome draws nothing from the clock but a skip button or the end (session.ts).
   const quiet = !chromeUp && !info && opened === null;
   const { chromeQuiet } = state;
@@ -374,6 +425,59 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const card = upNext.card;
   const showUpNext = !!card;
+  // Pinned stats stand aside (still pinned) for Info, a menu, Up Next or a failure, and while toasts leave no
+  // room for them below; never on a disc's menus.
+  const topNotice = !!(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed;
+  const [statsCrowded, setStatsCrowded] = useState(false);
+  const statsEligible = !!state.statsPinned && !state.disc && !info && opened === null && !showUpNext && !failed
+    && state.routeFocused !== false;
+  // A crowded card must keep sampling and measuring so it can shrink back into the space. It shows only once
+  // the captions have been given the room it needs, so a cue is never under it.
+  const statsWanted = statsEligible && !statsCrowded;
+  const [statsClear, setStatsClear] = useState(false);
+  const statsReveal = useRef({ clear: false, frame: 0 });
+  // Hide at once when the captions lose the card's room. When they have it, the renderer draws them on its own
+  // next frame, so the card appears on the frame after that.
+  const markStatsClear = (clear: boolean) => {
+    const reveal = statsReveal.current;
+    if (!clear) {
+      if (!reveal.clear && !reveal.frame) return;
+      cancelAnimationFrame(reveal.frame);
+      reveal.frame = 0;
+      reveal.clear = false;
+      setStatsClear(false);
+      return;
+    }
+    if (reveal.clear || reveal.frame) return;
+    reveal.frame = requestAnimationFrame(() => {
+      reveal.frame = requestAnimationFrame(() => {
+        reveal.frame = 0;
+        reveal.clear = true;
+        setStatsClear(true);
+      });
+    });
+  };
+  useEffect(() => () => {
+    cancelAnimationFrame(statsReveal.current.frame);
+    statsReveal.current.frame = 0;
+  }, []);
+  // With no captions there is nothing to wait for.
+  const statsShown = statsWanted && (statsClear || !onCaptionInsets || !view.subtitleId);
+  escapeFirst.current = statsShown || opened !== null || showUpNext;
+  // The X is gone or display-only now: it no longer holds focus. If the card is only waiting for captions to
+  // move, the X takes focus back when it returns.
+  if (!statsShown || !chromeUp) {
+    if (statsCloseFocused.current && chromeUp && statsWanted) statsCloseReturn.current = true;
+    statsCloseFocused.current = false;
+  }
+  if (!statsWanted || !chromeUp) statsCloseReturn.current = false;
+  useEffect(() => {
+    if (!statsShown || !chromeUp || !statsCloseReturn.current) return;
+    statsCloseReturn.current = false;
+    const active = globalThis.document?.activeElement;
+    // Leave focus that has since moved to another control where it is.
+    if (!active || active === globalThis.document.body) focusPlayerButton(STATS_CLOSE);
+  }, [statsShown, chromeUp]);
   const cursorHidden = hidesPlayerCursor({
     playing: view.playing, chromeUp, menuOpen: opened !== null,
     sheetOpen: info || showUpNext, failed: !!failed || !!state.actionError,
@@ -438,10 +542,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     blocked, live: live.live, archive: !!live.archive, window: rewind, engineWindow: engineWindow(state.snapshot?.live),
     duration: view.duration, ...stepTarget(delta),
   });
-  const toggle = (menu: Exclude<Opened, null>) => {
+  const toggle = (menu: Exclude<Opened, null>, from?: string) => {
     // One version read per opening of the quality menu, never a poll while it stands open.
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
-    setOpened(current => (current === menu ? null : menu));
+    dispatchMenu({ toggle: menu, from });
   };
   useLayoutEffect(() => {
     setPanel(null);
@@ -455,7 +559,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (!next.consumed || showUpNext || failed || state.routeFocused === false) return;
     if (next.state) setInfoPresented(true);
     returnFocus.current = next.state?.returnFocus ?? next.returnFocus;
-    setOpened(null);
+    closeMenu();
     setPanel(next.state);
   };
   const openInfo = (input: InfoInput) => handleInfo({ type: 'activate', input });
@@ -464,7 +568,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const enterRowInfo = (move: FocusMove) => {
     const opener = rowInfoFromMove(move, {
       supported: isTvFormFactor() && (!isTvFocus() || reportsFocusMoves()),
-      available: rowInfoAvailable, origin: rowOrigin.current, controls: rowControls.current,
+      available: rowInfoAvailable, origin: rowOrigin.current?.id, controls: rowControls.current,
     });
     if (!opener) return false;
     openRowInfo(opener);
@@ -519,8 +623,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const guidedTV = guidedTvFocus();
   const backAction = showUpNext && state.routeFocused !== false ? 'menu'
-    : info || (guidedTV && !state.disc)
-      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed && !state.backExits)
+    : info || statsShown || (guidedTV && !state.disc)
+      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed && !state.backExits, statsShown)
       : opened !== null && !state.disc ? 'menu' : 'exit';
 
   useShortcuts({
@@ -541,10 +645,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
     toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
-    closeMenu: card ? dismissUpNext : () => setOpened(null),
+    closeMenu: card ? dismissUpNext : () => popMenu('route'),
     close: state.close,
     backAction,
     closeInfo, infoOpen: info,
+    statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
     hideControls: idle.hide,
     liveKey: live.live || live.archive ? live.key : undefined,
     liveSteps: !!rewind,
@@ -576,7 +681,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // the sink follow the look and the inset at once, so when they change (a rotation, the navigation
   // mode) what clears the bar moves in the same frame rather than after the bar's next layout.
   const barReach = bottomBarReach(barControls, rowPadding);
-  const skipBottom = surfaces.lift + (chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
+  const skipClearance = chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44);
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
   // a second tap on the same half steps by the chosen interval (picture-tap.ts).
@@ -586,7 +691,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     const finger = fingerPress(gesture.current, event.nativeEvent, { pointers: !!pointerEvents, mouse: androidMouse }, Date.now());
     gesture.current = NO_GESTURE;
     if (opened) {
-      setOpened(null);
+      closeMenu();
       lastTap.current = NO_TAP;
     }
     // A mouse click on the picture plays or pauses (and shows the chrome), as in every desktop
@@ -680,6 +785,27 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     ? pausedCastBounds(controlsTop - scrubClearance, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
       skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0)
     : undefined;
+  // Every actionable surface that can share the pinned card's columns, in the frame's coordinates: the card
+  // goes below them, or steps aside while they leave it no room above the controls.
+  const toFrame = (rect: CaptionRect | null | undefined) => rect
+    && { left: rect.left - frame.left, top: rect.top - frame.top, right: rect.right - frame.left, bottom: rect.bottom - frame.top };
+  // Moving Skip above the preview changes its position without resizing it. Use the same
+  // offset as the button, even when layout only reports size changes.
+  const skipLayout = skipPlacement({ width: width - frame.left - frame.right, height: height - frame.top - frame.bottom },
+    look.gutter, surfaces.lift, skipClearance, scrubClearance, skipSize);
+  const statsOccupied = [
+    toastBounds,
+    skip && !opened ? skipLayout.bounds : null,
+    topNotice ? noticeBounds : null,
+    toFrame(overlayCorners.topLeft),
+    toFrame(overlayCorners.topRight),
+    castBounds && toFrame({ left: frame.left, top: castBounds.top, right: width - frame.right, bottom: castBounds.bottom }),
+  ];
+  const statsCard = { left: statsBounds?.left ?? look.gutter, right: statsBounds?.right ?? look.gutter + look.size(200),
+    height: statsBounds ? statsBounds.bottom - statsBounds.top : 0 };
+  const statsPlace = statsCardPlace(topClearance, statsCard, statsOccupied, look.size(10),
+    height - frame.top - frame.bottom - bottomClearance);
+  const statsTop = statsPlace ?? topClearance;
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
   const panelRight = width - frame.right - look.gutter;
   const panelBottom = barBottom - rowPadding - rowHeight - look.size(12);
@@ -690,7 +816,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   ));
   const wide = opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1;
   const panelWidth = menuLayout?.menu === opened ? menuLayout.width :
-    portrait && !wide ? panelRight - frame.left - look.gutter : look.size(wide ? 420 : 320);
+    portrait ? panelRight - frame.left - look.gutter : look.size(wide ? 420 : 320);
   const panelHeight = menuLayout?.menu === opened ? Math.min(menuHeight, menuLayout.height) : menuHeight;
   const panels: CaptionRect[] = [];
   if (hasPanel) panels.push({
@@ -712,10 +838,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const castVisible = !!castBounds;
   const controlsInset = captionInsets(picture, video, controlsTop).bottom;
   const topBoundary = topCaptionBoundary(topBarHeight, topBarFade);
-  const { left, right, top: captionTop, bottom } = captionInsets(
-    picture, video, controlsTop, panels, castBounds?.top,
-    idle.visible && !card && topBoundary > 0 ? frame.top + topBoundary : undefined,
-  );
   const source = state.snapshot?.video;
   const aspect = source ? source.width / source.height : 0;
   const pictureWidth = picture.right - picture.left;
@@ -723,6 +845,34 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const textHeight = captionTextHeightOverride(pictureWidth, pictureHeight, aspect, state.picture?.fill ?? false);
   const textMinimum = portraitCaptionMinimum(viewport.width, viewport.height, look.touch, viewport.handsetLandscape);
   const { width: authoredWidth, height: authoredHeight } = captionAuthoredSize(pictureWidth, pictureHeight, aspect);
+  const controlsBottom = idle.visible && !card && topBoundary > 0 ? frame.top + topBoundary : undefined;
+  const subtitleTrack = view.subtitleId ? state.plan?.subtitleTracks.find(track => track.id === view.subtitleId)
+    ?? state.snapshot?.subtitleTracks.find(track => track.id === view.subtitleId) : undefined;
+  // Test the candidate even while hidden, so the card can return when caption space opens up.
+  const statsRect = statsBounds ? {
+    left: frame.left + statsBounds.left, right: frame.left + statsBounds.right,
+    top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height,
+  } : undefined;
+  const columns = !view.subtitleId || captionColumns(subtitleTrack);
+  const room = statsEligible && statsRect && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, statsRect,
+    controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
+      state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top, columns) : undefined;
+  const crowded = (!!statsBounds && statsPlace === null) || room === null;
+  useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
+  const statsRoom = statsWanted && room ? room : null;
+  // Whether captions placed with these insets stay out of the card's area. Authored cues keep their x, so only
+  // clearance above or below counts for them. With no captions selected there is nothing to clear.
+  const clearOfStats = (given: CaptionInsets | null) => !!statsRoom && (!view.subtitleId
+    || (!!statsRect && captionsClear(given, picture, statsRect, columns)));
+  const clearOfStatsRef = useRef(clearOfStats);
+  clearOfStatsRef.current = clearOfStats;
+  // The captions still reach into the card's place: reserve its room at once rather than animating.
+  const statsReserve = !!statsRoom && !clearOfStats(captionCurrent.current);
+  useLayoutEffect(() => markStatsClear(clearOfStats(captionCurrent.current)), [
+    statsRoom?.left, statsRoom?.right, statsRoom?.top, statsRoom?.bottom, statsRect?.left, statsRect?.right, statsRect?.top,
+    statsRect?.bottom, picture.left, picture.right, picture.top, picture.bottom, columns, !view.subtitleId]);
+  const { left, right, top: captionTop, bottom } = statsRoom
+    || captionInsets(picture, video, controlsTop, panels, castBounds?.top, controlsBottom);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
     const target = { left, right, top: captionTop, bottom };
@@ -731,9 +881,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       const geometry = { ...value, textHeight, textMinimum, authoredWidth, authoredHeight };
       captionCurrent.current = geometry;
       onCaptionInsets(geometry);
+      markStatsClear(clearOfStatsRef.current(geometry));
     };
-    // Reserve the cast band before painting the strip. Animate the cue back after it leaves.
-    if (!from || look.still || castVisible) { put(target); return; }
+    // Reserve the cast band or the stats card's room before painting either. Animate the cue back after it leaves.
+    if (!from || look.still || castVisible || statsReserve) { put(target); return; }
     // The scrubber can appear in the same frame. Reserve its band before animating any other inset.
     if (from.bottom < controlsInset) put(moveCaptionInsets(from, target, 0, controlsInset));
     let tick = 0;
@@ -746,28 +897,51 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, castVisible, onCaptionInsets]);
+  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, castVisible,
+    statsReserve, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
   useEffect(() => {
-    if (!hasPanel || look.still) { setPresentedMenu(opened); return; }
+    if (!hasPanel || look.still || dialogShown) { setPresentedMenu(opened); return; }
     const timer = setTimeout(() => setPresentedMenu(opened), CAPTION_MOVE_MS + 34);
     return () => clearTimeout(timer);
-  }, [opened, hasPanel, look.still]);
+  }, [opened, hasPanel, look.still, dialogShown]);
   // Fade across the whole picture, including the area under the safe-area insets or a book's other pane.
   const bleeds = useMemo(
     () => barBleeds({ top: frame.top, right: frame.right, bottom: frame.bottom, left: frame.left }, viewport.insets.top, look.small, barInset),
     [frame.top, frame.right, frame.bottom, frame.left, viewport.insets.top, look.small, barInset]);
   const steady = useSteady({
+    // Pinning closes Info the way its Close does, so the stats show at once and focus goes back to its opener.
+    pinStats: (pinned: boolean) => { state.pinStats?.(pinned); if (pinned) closeInfo(); },
+    closeStats: () => leaveStats.current(),
+    statsCloseFocus: (focused: boolean) => { statsCloseFocused.current = focused; },
+    measureCorner: (anchor: 'topLeft' | 'topRight', bounds: CaptionRect | null) => setOverlayCorners(previous =>
+      sameRect(previous[anchor], bounds) ? previous : { ...previous, [anchor]: bounds }),
+    measureToasts: (bounds: CaptionRect | null) => setToastBounds(previous => sameRect(previous, bounds) ? previous : bounds),
+    measureSkip: (event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout;
+      setSkipSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+    },
+    measureNotice: (event: LayoutChangeEvent) => {
+      const { x, y, width, height } = event.nativeEvent.layout;
+      const bounds = { left: x, top: y, right: x + width, bottom: y + height };
+      setNoticeBounds(previous => sameRect(previous, bounds) ? previous : bounds);
+    },
+    measureStats: (event: LayoutChangeEvent) => {
+      const { x, y, width, height } = event.nativeEvent.layout;
+      setStatsBounds(previous => previous?.left === x && previous.top === y && previous.right === x + width && previous.bottom === y + height
+        ? previous : { left: x, top: y, right: x + width, bottom: y + height });
+    },
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
-    stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
+    stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
   });
   // Keep the measured card available while the sheet animates out.
   const infoCard = infoLayout && <InfoCard closeRef={closeRef} look={look} view={view} {...infoLayout} compact={centerStatus.compact}
+    statsPinned={!!state.statsPinned} onPinStats={state.pinStats && !state.disc ? steady.pinStats : undefined}
     onSourceLayout={event => setInfoSourceHeight(event.nativeEvent.layout.height)}
     onClose={closeInfo} onLayout={event => {
       const { x, y, width, height } = event.nativeEvent.layout;
@@ -797,7 +971,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
-        <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={headerAnchor}
+        <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={headerAnchor} onCorner={steady.measureCorner}
           video={belongs(state.snapshot, state.plan) ? state.snapshot.video : null} fill={state.picture?.fill ?? false} />
       </View>
       {tapped && !showUpNext ? (
@@ -823,11 +997,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
+        <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
-        right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
+        right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined}
+        onBounds={steady.measureToasts} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
@@ -841,8 +1016,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           stepFrom={steady.stepFrom}
           blocked={blocked}
           opened={opened}
-          presentPanel={!hasPanel || presentedMenu === opened}
-          info={info}
+          presentPanel={dialogShown || !hasPanel || presentedMenu === opened}
+          dialogKey={dialogKey} onDialogEvent={dispatchMenu}
+          menuFrom={stack.from}
+          menuFocus={stack.focus}
+          popMenu={steady.popMenu}
           menuHeight={menuHeight}
           onRowLayout={setRowHeight}
           onControlsLayout={setBarControls}
@@ -867,7 +1045,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
         bottom={height - frame.bottom - castBounds.bottom} height={castHeight} zIndex={transportLayer?.zIndex}
         availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
-      {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom + scrubClearance}
+      {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipLayout.offset}
         zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seek} /> : null}
       <View
         style={{
@@ -915,9 +1093,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           if (failed?.versionUnavailable || state.startVersion?.selected !== version.id) state.startVersion?.choose(version.id);
         }}
         onAutomatic={data => setStartVersions({ ...currentStartVersions, data })} /> : null}
+      {/* Below the top bar whether it shows or not: a card that rose as the bar hid would drop away from a
+          pointer that woke the bar on its way to the card's close button. */}
+      {statsEligible ? <StatsOverlay visible={statsShown} look={look} plan={state.plan} latest={latestReport} controlsUp={chromeUp}
+        top={statsTop} onClose={steady.closeStats} onCloseFocus={steady.statsCloseFocus} onLayout={steady.measureStats}
+        onFocus={tv ? idle.stir : undefined} /> : null}
       {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} inset={barInset} /> : null}
-      {(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed ? (
-        <View pointerEvents="none" accessibilityLiveRegion="polite"
+      {topNotice ? (
+        <View pointerEvents="none" accessibilityLiveRegion="polite" onLayout={steady.measureNotice}
           testID={state.liveRecoveryNotice ? 'player-live-recovery-notice' : state.versionMessage ? 'player-version-notice' : 'player-quality-notice'}
           style={{ position: 'absolute', top: Math.max(headerAnchor, top + look.size(64)), alignSelf: 'center', maxWidth: '80%',
             paddingVertical: look.size(8), paddingHorizontal: look.size(14), borderRadius: look.radiusControl, backgroundColor: look.scrim }}>

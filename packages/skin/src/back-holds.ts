@@ -91,3 +91,12 @@ export function backHolds(platform: BackPlatform) {
     },
   };
 }
+
+/**
+ * Whether a blocked screen removal is a Back (a press reaching the router, a swipe, tvOS's Menu popping the
+ * native stack) rather than the app's own navigation away (a replace, a navigate or a pop to the root, such
+ * as opening multiview). A held Back closes what is open first; the app's own navigation should go through.
+ */
+export function removalIsBack(action: { type: string }): boolean {
+  return action.type === 'GO_BACK' || action.type === 'POP';
+}

@@ -2,7 +2,7 @@ import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
-import { choiceIn, leaveSettings, openSettings } from './settings-controls';
+import { choiceIn, leaveSettings, openSettings, openPlayerPreferences } from './settings-controls';
 
 test('recap and preview use their own skip choices and leave Up Next at final credits', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
@@ -16,7 +16,6 @@ test('recap and preview use their own skip choices and leave Up Next at final cr
   }, { watchPath, preferenceKey });
   const recap = screen.getByTestId('player-skip-recap');
   const preview = screen.getByTestId('player-skip-preview');
-  const settings = screen.getByTestId('player-quality-button');
   const scrubber = screen.getByTestId('player-scrub');
   const toggle = screen.getByTestId('player-toggle');
   const pick = async (label: string, mode: string) => {
@@ -48,10 +47,10 @@ test('recap and preview use their own skip choices and leave Up Next at final cr
     await inRange(50, 57);
 
     await browser.mouse.move(720, 440);
-    await settings.tap();
+    await openPlayerPreferences(screen);
     await expect(choiceIn(screen, 'Skip preview', 'Off')).toHaveAttribute('aria-checked', 'true');
     await pick('Skip recap', 'Automatic');
-    await settings.tap();
+    await screen.getByTestId('player-more-button').tap();
     await seek(36);
     await inRange(50, 57);
     await seek(36);
@@ -69,9 +68,9 @@ test('recap and preview use their own skip choices and leave Up Next at final cr
     await seek(174);
     await inRange(173, 177);
     await expect(preview).toBeHidden();
-    await settings.tap();
+    await openPlayerPreferences(screen);
     await pick('Skip preview', 'Button');
-    await settings.tap();
+    await screen.getByTestId('player-more-button').tap();
     await expect(preview).toHaveAttribute('aria-label', 'Skip preview');
     await preview.tap();
     await inRange(178, 180);

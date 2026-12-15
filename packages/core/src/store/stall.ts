@@ -186,10 +186,17 @@ export function mediaPresented(sample: StallSample): boolean | undefined {
 export function heardEngine(watch: StallWatch, sample: StallSample, now: number): StallWatch {
   const state = sample.state ?? watch.marks?.state ?? 'loading';
   const last = watch.marks;
-  const buffered = measure(last?.buffered ?? Number.NEGATIVE_INFINITY, bufferedEnd(sample));
-  const ahead = measure(last?.ahead ?? Number.NEGATIVE_INFINITY, sample.bufferAheadSeconds ?? Number.NEGATIVE_INFINITY);
-  const load = measure(last?.load ?? Number.NEGATIVE_INFINITY, sample.loadProgress ?? Number.NEGATIVE_INFINITY);
   const generations = `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`;
+  // Both buffer marks belong to one source and seek. Keep them across missing samples
+  // within that generation. After an unknown start, the first positive buffer buys
+  // one waiting interval. Engine recovery must show growth beyond its first reading.
+  const baseline = generations === last?.generations ? last : undefined;
+  const buffered = measure(baseline?.buffered ?? -Infinity, bufferedEnd(sample));
+  const ahead = measure(baseline?.ahead ?? -Infinity, sample.bufferAheadSeconds ?? -Infinity);
+  const firstBuffer = baseline && generations !== watch.engineGenerations
+    && !Number.isFinite(baseline.ahead) && !Number.isFinite(baseline.buffered)
+    && ahead.mark > 0;
+  const load = measure(last?.load ?? Number.NEGATIVE_INFINITY, sample.loadProgress ?? Number.NEGATIVE_INFINITY);
   const rate = sample.currentBitrateBps;
   const marks: Marks = {
     state,
@@ -277,7 +284,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   // arriving during that seek count even when those ranges appear to be beyond a hole.
   const waiting = WAITING.has(state) || marks.seekTarget !== null;
   const loading = !parkedBeforeGap(sample) && (startupRead || (waiting && (
-    buffered.grew || ahead.grew || load.grew ||
+    firstBuffer || buffered.grew || ahead.grew || load.grew ||
     (marks.throughput !== null && marks.throughput > 0 && marks.throughput !== last.throughput) ||
     marks.preparation !== last.preparation)));
   const seekRead = marks.seekTarget !== null && load.grew;

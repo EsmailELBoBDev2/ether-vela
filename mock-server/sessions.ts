@@ -192,6 +192,7 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
   const id = crypto.randomUUID(), token = crypto.randomUUID(), base = `/sessions/media/${id}/${token}`;
   const available = await Bun.file(`${mediaRoot}/master.m3u8`).exists();
   const tracks = ['en', 'es'].map((language, n) => ({ id: `audio-${language}`, kind: 'audio' as const, language, name: n ? 'Spanish · test tone' : 'English · test tone', codec: 'aac', channels: 2, default: n === 0 }));
+  if (request.titleId === 'title-1-1') tracks[1]!.name = 'Spanish commentary with the director, cinematographer and original cast';
   const plan: PlaybackPlan = { sessionId: id, revision: 1, sourceGeneration: 1, seekGeneration: 1,
     titleId: request.titleId, channelId: request.channelId, extraId: request.extraId, state: 'ready', positionSeconds: request.positionSeconds ?? 0, durationSeconds: fixtureDurationSeconds,
     paths: available ? [

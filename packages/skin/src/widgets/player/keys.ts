@@ -12,8 +12,9 @@ import { fromViewer, useRemote } from './remote';
 import { INFO_ROW_DESTINATION } from './info-access';
 import { playerRemotePress, remotePress } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
-import { chromeKeyAction, keyboardControl } from './key-target';
 import { focusPlayerButton } from './button';
+import { STATS_CLOSE } from './stats-overlay';
+import { chromeKeyAction, keyboardControl } from './key-target';
 
 export interface Shortcuts {
   active?: boolean;
@@ -43,6 +44,10 @@ export interface Shortcuts {
   backAction: PlayerBackAction;
   closeInfo(): void;
   infoOpen?: boolean;
+  /** Pinned performance stats are on screen: Escape and Back unpin them before leaving. */
+  statsShown?: boolean;
+  rowControls?: ReadonlySet<string>;
+  unpinStats?(): void;
   hideControls(): void;
   /** Live watch takes its own keys first (up and down dial channels); answers whether it took one. */
   liveKey?(key: string): boolean;
@@ -95,6 +100,12 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         }
         return;
       }
+      if (event.key === 'Escape' && s.statsShown && s.unpinStats) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat && !s.liveKey?.('Escape')) s.unpinStats();
+        return;
+      }
       const key = event.code || event.key;
       const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
@@ -142,6 +153,18 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         event.preventDefault();
         s.close();
         return;
+      }
+      // A web TV links the picture and transport row to the X. Stop at the top so a
+      // repeated Up cannot change volume or tune another channel. Other controls keep their keys.
+      if (s.visible && s.statsShown && !event.shiftKey && isTvFormFactor()) {
+        const active = document.activeElement;
+        const id = active?.getAttribute('data-testid');
+        const fromBelow = active === document.body || (id && s.rowControls?.has(id));
+        if ((event.key === 'ArrowUp' && (id === STATS_CLOSE || (fromBelow && focusPlayerButton(STATS_CLOSE))))
+          || (event.key === 'ArrowDown' && id === STATS_CLOSE && focusPlayerButton('player-toggle'))) {
+          event.preventDefault();
+          return;
+        }
       }
       if (event.key === 'ArrowDown' && !event.shiftKey && s.visible && !s.menuOpen && isTvFormFactor()) {
         const button = document.activeElement;
@@ -267,6 +290,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         case 'menu': s.closeMenu(); return true;
         case 'info': s.closeInfo(); return true;
         case 'controls': s.hideControls(); return true;
+        case 'stats': s.unpinStats?.(); return true;
         case 'exit': return false;
       }
     });

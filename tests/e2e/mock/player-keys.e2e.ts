@@ -16,6 +16,11 @@ test('Tab wakes the sleeping chrome and a focused button renews its idle deadlin
     await app.open('/vela/watch/title-1-1?positionSeconds=0');
     await waitForVideoPlayback(browser, screen);
     await expect.poll(hiddenZones).toBe(2);
+    await expect.poll(() => page.locator('[data-player-focus-zone]').evaluateAll(zones =>
+      zones.map(zone => {
+        const style = getComputedStyle(zone);
+        return [style.opacity, style.transform];
+      }))).toEqual([['0', 'none'], ['0', 'none']]);
     const active = await page.evaluateHandle(() => document.activeElement);
     await page.keyboard.press('Tab');
     expect(await active.evaluate(element => element === document.activeElement)).toBe(true);
@@ -124,15 +129,13 @@ test('Info owns idle and Escape', async ({ app, browser, screen }) => {
     await page.keyboard.press('i');
     await expect(dialog).toBeHidden();
     await page.getByTestId('player-quality-button').click();
-    const beforeQualityInfo = await page.evaluateHandle(() => document.activeElement);
-    await page.getByTestId('player-info-toggle').click();
+    await expect(screen.getByTestId('player-menu')).toBeVisible();
+    await page.keyboard.press('i');
     await expect(dialog).toBeVisible();
     await expect(screen.getByTestId('player-menu')).toBeHidden();
-    expect(await beforeQualityInfo.evaluate(el => document.activeElement === el)).toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    expect(await beforeQualityInfo.evaluate(el => document.activeElement === el)).toBe(true);
-    await beforeQualityInfo.dispose();
+    await expect(screen.getByTestId('player-quality-button')).toBeFocused();
   } finally {
     await app.open('/vela/');
     expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
@@ -168,31 +171,13 @@ function infoCase(name: string, run: (page: ReturnType<typeof runningBrowserPage
   });
 }
 
-infoCase('interrupting Quality before Info opens leaves Quality available', async (page, screen) => {
-  await page.clock.install();
-  const quality = page.getByTestId('player-quality-button');
-  await quality.click();
-  const handoff = await page.getByTestId('player-info-toggle').evaluateHandle(button => {
-    let interrupted = false;
-    let opened = false;
-    const close = '[data-testid="player-info-close"]';
-    const observer = new MutationObserver(records => {
-      opened ||= records.some(record => Array.from(record.addedNodes).some(node =>
-        node instanceof Element && (node.matches(close) || node.querySelector(close))));
-      if (!button.isConnected && !interrupted) {
-        interrupted = true;
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-      }
-    });
-    observer.observe(document.body, { subtree: true, childList: true });
-    (button as HTMLElement).click();
-    return () => { observer.disconnect(); return { interrupted, opened }; };
-  });
-  await page.clock.runFor(250);
-  await quality.click();
+infoCase('Quality opens directly without a Back row or Info switch', async (page, screen) => {
+  await page.getByTestId('player-quality-button').click();
   await expect(screen.getByTestId('player-menu')).toBeVisible();
-  expect(await handoff.evaluate(read => read())).toEqual({ interrupted: true, opened: false });
-  await handoff.dispose();
+  await expect(screen.getByTestId('player-info-toggle')).toHaveCount(0);
+  await expect(screen.getByTestId('player-menu-back')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(screen.getByTestId('player-quality-button')).toBeFocused();
 });
 
 test('playback shortcuts work after clicking a player button', async ({ app, browser, screen }) => {
@@ -301,14 +286,15 @@ infoCase('A click during the Info exit keeps its focus', async (page, screen) =>
   await expect(screen.getByTestId('player-toggle')).toBeFocused();
 });
 
-infoCase('Tab stays on the visible dialog control', async (page, screen) => {
+infoCase('Tab stays on the visible dialog controls', async (page, screen) => {
   const x = screen.getByTestId('player-info-close');
+  const pin = screen.getByTestId('player-info-pin');
   await tabTo(page, page.getByTestId('player-info-button'));
   await page.keyboard.press('Enter');
   await expect(x).toBeFocused();
-  for (const key of ['Tab', 'Shift+Tab', 'Shift+Tab']) {
+  for (const [key, target] of [['Tab', pin], ['Tab', x], ['Shift+Tab', pin], ['Shift+Tab', x]] as const) {
     await page.keyboard.press(key);
-    await expect(x).toBeFocused();
+    await expect(target).toBeFocused();
   }
 });
 

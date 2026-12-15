@@ -111,14 +111,15 @@ export function upNextCountdownRow(choices: PlaybackChoices, setChoice: SetPlayb
 const spoilerKeys = ['hideEpisodeStills', 'hideEpisodeSummaries', 'hideEpisodeNames'] as const;
 
 /** The Settings screen's groups, in order. A later group (Languages) is appended here. */
-export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean, displayMatching?: DisplayMatchingSettings, upscaling?: SettingRow): SettingsGroup[] {
+export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean, surface?: DisplayMatchingSettings | 'player', upscaling?: SettingRow): SettingsGroup[] {
+  const displayMatching = surface === 'player' ? undefined : surface;
   const streaming = (network: keyof StreamingSettings): SettingRow => ({
     id: `streaming-${network}`, name: streamingNetworkName(network, tv), choices: streamingChoices(), current: settings.streaming[network], enabled: true,
     pick: value => { if (value !== settings.streaming[network]) actions.setStreaming({ [network]: value as StreamingQuality }); },
   });
   const setChoice: SetPlaybackChoice = (key, value) => actions.setPlaybackChoice(key, value);
   const toggleChoices = [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }];
-  return [
+  const groups: SettingsGroup[] = [
     { id: 'streaming', title: msg('player.streaming'), note: msg(settings.metered ? 'player.streaming.onMobile' : 'player.streaming.nextTitle'),
       rows: [streaming('wifi'), streaming('mobile')] },
     { id: 'episodes', title: msg('ui.episodes'), rows: [
@@ -151,4 +152,8 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
       pick: value => actions.setEpisodeSpoiler(id, value === 'on'),
     })) },
   ];
+  if (surface !== 'player') return groups;
+  return groups.filter(group => group.id !== 'spoilers').map(group => ({
+    ...group, rows: group.rows.filter(row => row.id !== 'showCastWhenPaused'),
+  }));
 }
