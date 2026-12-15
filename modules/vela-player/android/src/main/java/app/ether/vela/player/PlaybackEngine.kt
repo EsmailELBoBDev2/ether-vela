@@ -174,7 +174,10 @@ internal class Media3Engine(
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(startupSelector ?: selector)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received) { it == originalUri }, extractors)
+    .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received,
+      bodyTransfer = { adaptiveVod.item?.throughput?.open(it) },
+      isOriginal = { it == originalUri },
+    ), extractors)
       .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
           val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
@@ -298,7 +301,7 @@ internal class Media3Engine(
             mediaLoadData.mediaEndTimeMs > mediaLoadData.mediaStartTimeMs &&
             !eventTime.timeline.isEmpty && eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId == adaptive.id) {
           adaptive.abandon.loaded(format?.id, loadEventInfo.bytesLoaded)
-          adaptive.loaded(loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded)
+          adaptive.loaded(loadEventInfo.dataSpec, loadEventInfo.elapsedRealtimeMs)
         }
         if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
           trace("startup_video_loaded", "formatId" to format?.id, "loadMs" to loadEventInfo.loadDurationMs,

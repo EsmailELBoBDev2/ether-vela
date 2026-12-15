@@ -7,6 +7,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.util.Clock
+import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
@@ -26,28 +27,14 @@ internal class AdaptiveVod {
     val abandon = AdaptiveVodAbandon(policy)
     @Volatile var targetDurationUs = 0L
 
-    private data class Transfer(val durationMs: Long, val rateBps: Double)
-    private val transfers = ArrayDeque<Transfer>()
-    private var downloadMs = 0L
-    @Volatile var upgradeBudgetBps = 0.0
-      private set
+    val throughput = AdaptiveVodThroughput(policy)
     @Volatile var resumeLevel = 0
       private set
     @Volatile var lastRebufferMs = C.TIME_UNSET
       private set
     private var smoothFromMs: Long? = null
 
-    @Synchronized fun loaded(durationMs: Long, bytes: Long) {
-      if (durationMs <= 0 || bytes <= 0) return
-      transfers.addLast(Transfer(durationMs, bytes * 8000.0 / durationMs))
-      downloadMs += durationMs
-      while (downloadMs - transfers.first().durationMs >= policy.upgradeDownloadMs) {
-        downloadMs -= transfers.removeFirst().durationMs
-      }
-      upgradeBudgetBps = if (downloadMs >= policy.upgradeDownloadMs) {
-        transfers.minOf { it.rateBps } * policy.bandwidthFraction
-      } else 0.0
-    }
+    fun loaded(spec: DataSpec, completedMs: Long) = throughput.loaded(spec, completedMs)
 
     @Synchronized fun rebuffer(atMs: Long) {
       if (atMs == C.TIME_UNSET || atMs == lastRebufferMs) return
@@ -67,11 +54,7 @@ internal class AdaptiveVod {
       }
     }
 
-    @Synchronized fun clearTransfers() {
-      transfers.clear()
-      downloadMs = 0
-      upgradeBudgetBps = 0.0
-    }
+    fun clearTransfers() = throughput.clear()
   }
 
   fun loadControl(buffering: PlaybackBuffering, targetBytes: Int): LoadControl = object : DefaultLoadControl(
@@ -160,13 +143,16 @@ internal class AdaptiveVod {
     override fun canSelectFormat(format: Format, trackBitrate: Int, effectiveBitrate: Long): Boolean {
       val current = item?.takeIf { it === boundItem } ?: return super.canSelectFormat(format, trackBitrate, effectiveBitrate)
       val holding = SystemClock.elapsedRealtime() < holdUntilMs
-      val budget = effectiveBitrate * current.policy.bandwidthFraction / DEFAULT_BANDWIDTH_FRACTION
-      if (trackBitrate > budget || (holding && trackBitrate > lowerCap)) return false
+      // Media3’s effective bitrate includes request waits, even with a proven body rate.
+      val bodyBudget = current.throughput.upgradeBudgetBps
+      if (holding && trackBitrate > lowerCap) return false
       // With no media queued yet, prove the connection before opening above the bottom rung.
       if (previousBitrate <= 0 || trackBitrate > previousBitrate) {
-        return !holding && bufferedUs >= current.policy.upgradeBufferMs * 1000L && trackBitrate <= current.upgradeBudgetBps
+        return !holding && bufferedUs >= current.policy.upgradeBufferMs * 1000L && trackBitrate <= bodyBudget
       }
-      return true
+      val budget = bodyBudget.takeIf { it > 0 }
+        ?: (effectiveBitrate * current.policy.bandwidthFraction / DEFAULT_BANDWIDTH_FRACTION)
+      return trackBitrate <= budget
     }
 
     override fun shouldCancelChunkLoad(playbackPositionUs: Long, loadingChunk: Chunk, queue: List<MediaChunk>): Boolean {

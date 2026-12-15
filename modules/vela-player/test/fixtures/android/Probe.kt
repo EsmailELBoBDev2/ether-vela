@@ -29,6 +29,7 @@ fun main(args: Array<String>) {
   }
   mediaButtonStarts()
   adaptiveVodAbandon()
+  adaptiveVodThroughput()
   check(originalDemuxContainers.containsAll(listOf("mkv", "mp4")))
   check(originalDemuxContainers.none { it in setOf("mpegts", "m2ts") })
 
@@ -330,6 +331,22 @@ fun main(args: Array<String>) {
     check(seen.takeLast(3).map { it.second } == listOf("fixture", null, null))
     check(read("/media/file", 3, 4) == "3456")
     check(read("/media/range", 3, 4) == "3456")
+    val observed = mutableListOf<Pair<DataSpec, Long>>()
+    val measured = ScopedMediaDataSource(grant, bodyTransfer = { spec ->
+      MediaBodyTransfer { bytes, _ -> observed.add(spec to bytes) }
+    })
+    val segment = DataSpec(Uri.parse("$origin/media/file"))
+    val buffer = ByteArray(5)
+    try {
+      measured.open(segment)
+      check(measured.read(buffer, 0, buffer.size) > 0)
+    } finally { measured.close() }
+    check(observed.isEmpty())
+    try {
+      measured.open(segment)
+      while (measured.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {}
+    } finally { measured.close() }
+    check(observed.single() == (segment to 10L))
     for (path in listOf("/media/attachment", "/media/file")) {
       val source = ScopedMediaDataSource(grant, isOriginal = { true })
       try {
@@ -767,4 +784,41 @@ private fun adaptiveVodAbandon() {
 
   val older = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to legacy))!!
   check(AdaptiveVodAbandon(older).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
+}
+
+private fun adaptiveVodThroughput() {
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 10_000.0, 3.0)
+  val throughput = AdaptiveVodThroughput(policy)
+  val uri = Uri.parse("https://example.test/segment")
+  fun transfer(bodyMs: Long, chunkBytes: Int = 32_000): DataSpec {
+    val spec = DataSpec(uri)
+    throughput.open(spec).apply {
+      read(0, 0)
+      read(chunkBytes, 8_000_000_000)
+      if (bodyMs > 0) read(chunkBytes, 8_000_000_000 + bodyMs * 1_000_000)
+      complete()
+    }
+    return spec
+  }
+  fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 32_000) =
+    throughput.loaded(transfer(bodyMs, chunkBytes), completedMs)
+
+  segment(1_000, 80)
+  transfer(500) // An init load has no matching video segment completion.
+  segment(7_000, 20)
+  segment(8_000, 5, 500)
+  segment(9_000, 0)
+  check(throughput.upgradeBudgetBps == 0.0)
+  segment(13_000, 40)
+  check(throughput.upgradeBudgetBps == 4_160_000.0)
+  segment(14_000, 20)
+  check(throughput.upgradeBudgetBps == 8_320_000.0)
+
+  val stale = DataSpec(uri)
+  val oldTransfer = throughput.open(stale)
+  throughput.clear()
+  oldTransfer.apply { read(32_000, 1); read(32_000, 20_000_001); complete() }
+  throughput.loaded(stale, 15_000)
+  segment(27_000, 40)
+  check(throughput.upgradeBudgetBps == 0.0)
 }
