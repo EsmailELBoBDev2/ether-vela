@@ -342,6 +342,7 @@ test('the failure action distinguishes an exhausted stop from an unavailable cha
     value.followSelection('offline');
     await Promise.resolve();
     for (const wait of [1000, 3000, 8000]) {
+      expect(value.view().state).toBe('connecting');
       jest.advanceTimersByTime(wait);
       await Promise.resolve();
     }

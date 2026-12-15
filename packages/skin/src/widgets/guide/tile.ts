@@ -139,7 +139,7 @@ export class Tile {
   private state(): TileState {
     if (this.target === '' || !this.inputs.canPreview || (!this.inputs.open && !this.fullscreen) || (this.mode === 'off' && !this.fullscreen)) return 'off';
     if (!this.allowed) return 'tune-in';
-    if (!this.held && [...this.stopping.values()].some(s => s.failed && s.tries >= STOP_RETRIES.length)) return 'stuck';
+    if (!this.held && [...this.stopping.values()].some(s => s.failed && s.timer === undefined)) return 'stuck';
     if (this.givenUp) return 'unavailable';
     return this.held && this.playing ? 'playing' : 'connecting';
   }
@@ -366,7 +366,7 @@ export class Tile {
   /** The tile says its stop did not take; the viewer asks again. */
   retryStop(): void {
     for (const entry of this.stopping.values()) {
-      if (!entry.failed) continue;
+      if (!entry.failed || entry.timer !== undefined) continue;
       entry.failed = false;
       this.send(entry);
     }
@@ -442,6 +442,7 @@ export class Tile {
     if (wait !== undefined) {
       entry.tries += 1;
       entry.timer = setTimeout(() => {
+        entry.timer = undefined;
         entry.failed = false;
         this.send(entry);
         this.changed();
