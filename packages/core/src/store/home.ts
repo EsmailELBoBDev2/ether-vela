@@ -10,7 +10,7 @@ import { artworkURL } from '../discovery/artwork';
 import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/models';
 import { adoptHome, homeWatched, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
 import { Membership } from './home-membership';
-import { decide, later, observations, place, project, type Mark, type Stop } from './home-progress';
+import { later, observations, place } from './home-progress';
 import { homeWatch, watchUndo, type Change } from './watch-state';
 import type { Card, Destination, HomeModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
@@ -116,13 +116,11 @@ export class Home {
   private stopped = 0;
   private readonly reads = new Map<number, AbortController>();
   private ambient?: AbortController;
-  private readonly ledger = new Map<string, Stop>();
   // The stops shown per title while it has an entry, by value: callers need not pass one object.
   private readonly shownStops = new Map<string, Set<string>>();
   private confirmed = 0;
   private dirty = 0;
-  private readonly marks = new Map<string, Mark>();
-  private readonly membership = new Membership(this.ledger, this.marks);
+  private readonly membership = new Membership();
   private readonly held = ({ id }: Pick<Card, 'id'>) => {
     for (const removal of this.removals) if (removal.id === id) return true;
     for (const feedback of this.rollbacks) if (feedback.id === id) return true;
@@ -258,12 +256,10 @@ export class Home {
     this.reconcileController?.abort();
     this.reconcileSpacing?.abort();
     this.reconcileController = this.reconcileSpacing = undefined;
-    this.ledger.clear();
     this.shownStops.clear();
     this.pages.clear();
     this.paging = undefined;
     this.confirmed = this.dirty = 0;
-    this.marks.clear();
     this.membership.clear();
     this.readOns.clear();
   }
@@ -403,7 +399,7 @@ export class Home {
       if ((generation < this.stopped || generation < this.published) && this.box.get().home.value) {
         this.cover(model.rows, generation);
         if (generation >= this.published && generation > this.confirmed) {
-          const ids = new Set([...this.ledger].filter(([, stop]) => stop.at > generation).map(([id]) => id));
+          const ids = new Set(this.membership.stopEntries().filter(([, stop]) => stop.at > generation).map(([id]) => id));
           this.membership.observe(model.rows, generation, 'batch', this.held, model.rows, ids);
         }
         this.settle();
@@ -710,13 +706,13 @@ export class Home {
     this.stopped = this.publication;
     this.retire();
     if (kept) {
-      this.ledger.set(watched.titleId, { origin: watched, winner: watched, at: this.publication, expires: this.clock() + LEDGER_MS });
+      this.membership.recordStop(watched.titleId, { origin: watched, winner: watched, at: this.publication, expires: this.clock() + LEDGER_MS });
       const shown = this.shownStops.get(watched.titleId) ?? new Set<string>();
       this.shownStops.set(watched.titleId, shown.add(stopKey(watched)));
     }
     this.commit(home => {
       if (!home.value) return home;
-      const value = kept ? project(home.value, this.publication, this.ledger, new Map([[watched.titleId, watched]]), this.marks, this.membership.removed)
+      const value = kept ? this.membership.project(home.value, this.publication, new Map([[watched.titleId, watched]]))
         : homeWatched(home.value, watched);
       return value === home.value ? home : { ...home, value };
     });
@@ -734,43 +730,21 @@ export class Home {
     this.commit(home => {
       if (!home.value) return home;
       const base = Object.keys(metadata).length ? homeWatch(home.value, id, metadata) : home.value;
-      const value = played === undefined ? base : project(base, at - 1, this.ledger, new Map(), this.marks, this.membership.removed);
+      const value = played === undefined ? base : this.membership.project(base, at - 1);
       return { ...home, value };
     });
   }
 
   private retire(): void {
     const oldest = Math.min(...this.reads.keys(), this.paging?.start ?? Infinity);
-    const now = this.clock();
-    let dependent = oldest;
-    for (const [id, stop] of this.ledger) {
-      if (stop.expires <= now && (stop.settled ? oldest > stop.settled : !stop.requestedBatch && !this.paging && !this.pages.size && oldest > stop.at)) this.ledger.delete(id);
-      else dependent = Math.min(dependent, stop.at);
-    }
-    for (const id of this.shownStops.keys()) if (!this.ledger.has(id)) this.shownStops.delete(id);
-    for (const [id, mark] of this.marks) if (mark.at < dependent) this.marks.delete(id);
-    this.membership.retire(oldest);
+    this.membership.retire(oldest, this.clock(), !!this.paging || !!this.pages.size);
+    for (const id of this.shownStops.keys()) if (!this.membership.stop(id)) this.shownStops.delete(id);
   }
 
   // Select from the raw response, then project onto the assembled layout exactly once.
   private project(model: HomeModel, start: number, incoming: Map<string, Card>, own?: Watched): HomeModel {
     this.retire();
-    const places = new Map<string, Watched>();
-    for (const [id, stop] of this.ledger) {
-      const card = incoming.get(id);
-      if (!card) {
-        if (!stop.settled || start < stop.settled) places.set(id, stop.winner);
-        continue;
-      }
-      const next = decide(stop, card, start, own);
-      if (!next) continue;
-      if (next !== stop.winner) {
-        stop.winner = next;
-        stop.accepted = start;
-      }
-      places.set(id, next);
-    }
-    return project(model, start, this.ledger, places, this.marks, this.membership.removed);
+    return this.membership.observeProgress(model, start, incoming, own);
   }
 
   /**
@@ -788,16 +762,16 @@ export class Home {
    */
   reconcile(watched: Watched): Promise<void> {
     this.ambient?.abort();
-    const stop = this.ledger.get(watched.titleId);
+    const stop = this.membership.stop(watched.titleId);
     if (stop && !stop.settled) {
       const key = stopKey(watched);
       // The shown stop's own reconcile joins its batch. An earlier shown stop's is obsolete; one
       // never shown (playback could not confirm it) replaces the entry and reads.
       if (stopKey(stop.origin) === key) {
         watched = stop.origin;
-        stop.requestedBatch = this.reconcileGeneration + 1;
+        this.membership.requestStop(stop, this.reconcileGeneration + 1);
       } else if (this.shownStops.get(watched.titleId)?.has(key)) return Promise.resolve();
-      else this.ledger.delete(watched.titleId);
+      else this.membership.dropStop(watched.titleId);
     }
     this.reconcilePending = watched;
     this.reconcileGeneration++;
@@ -839,9 +813,7 @@ export class Home {
       await this.reconcileOne(watched, generation, controller.signal);
       if (generation === this.reconcileGeneration) {
         const at = ++this.publication;
-        for (const stop of this.ledger.values()) {
-          if (stop.requestedBatch && stop.requestedBatch <= generation) stop.settled ??= at;
-        }
+        this.membership.settleStops(generation, at);
       }
       if (this.reconcileController === controller) this.reconcileController = undefined;
     }
@@ -849,10 +821,10 @@ export class Home {
 
   private async reconcileOne(watched: Watched, generation: number, signal: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
-    const entry = this.ledger.get(watched.titleId);
+    const entry = this.membership.stop(watched.titleId);
     // Earlier stops this read settles too (it superseded their own reads): as they stand now, each
     // joins a newer layout under the same rules as this stop.
-    const batch = [...this.ledger].filter(([id, stop]) => id !== watched.titleId && !stop.settled
+    const batch = this.membership.stopEntries().filter(([id, stop]) => id !== watched.titleId && !stop.settled
       && !!stop.requestedBatch && stop.requestedBatch <= generation).map(([, stop]) => stop);
     for (let attempt = 0; attempt <= RECONCILE_RETRIES; attempt++) {
       // Each read starts a generation: what it adopts beyond the title is guarded like any read's.
@@ -901,7 +873,7 @@ export class Home {
           await wait(this.reconcileDelayMs * (attempt + 1), signal);
           continue;
         }
-        const settling = new Set([...batch, ...(entry ? [entry] : [])].filter(stop => this.ledger.get(stop.origin.titleId) === stop)
+        const settling = new Set([...batch, ...(entry ? [entry] : [])].filter(stop => this.membership.stop(stop.origin.titleId) === stop)
           .map(stop => stop.origin.titleId));
         if (behind) {
           this.membership.observe(rows, start, 'batch', this.held, layout, settling);
@@ -915,9 +887,9 @@ export class Home {
           this.fullReads++;
         }
         this.superseded = ++this.publication;
-        if (value && (!entry || entry.settled) && this.ledger.get(value.id) === entry && whole) {
+        if (value && (!entry || entry.settled) && this.membership.stop(value.id) === entry && whole) {
           const winner = place(value);
-          this.ledger.set(value.id, { origin: winner, winner, at: start, settled: this.publication, expires: this.clock() + LEDGER_MS });
+          this.membership.recordStop(value.id, { origin: winner, winner, at: start, settled: this.publication, expires: this.clock() + LEDGER_MS });
         }
         if (!whole) incoming = new Map([...incoming].filter(([id]) => settling.has(id) || id === watched.titleId));
         this.commit(home => {
@@ -925,7 +897,7 @@ export class Home {
           const value = base && this.project(base, start, incoming, watched);
           if (whole && !shelves.length) this.layout = start;
           if (!whole) for (const id of [...settling, watched.titleId]) {
-            const stop = this.ledger.get(id);
+            const stop = this.membership.stop(id);
             if (stop && (stop.origin.finished || stop.winner.finished ||
                 stop.winner !== stop.origin && !stop.winner.positionSeconds && stop.origin.positionSeconds)) this.membership.forget(id);
           }

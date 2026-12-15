@@ -58,8 +58,8 @@ function harness(first: Bootstrap, clock = { now: 0 }) {
     return gates[kind][n]!.answer;
   };
   const settle = async () => { for (let turn = 0; turn < 30; turn++) await new Promise(r => setTimeout(r, 0)); };
-  const ledger = () => (home as unknown as { ledger: Map<string, unknown> }).ledger;
-  return { box, home, shown, played, issued, asked, settle, reset, gates, ledger, clock };
+  const ledgerSize = () => (home as unknown as { membership: { stopEntries(): unknown[] } }).membership.stopEntries().length;
+  return { box, home, shown, played, issued, asked, settle, reset, gates, ledgerSize, clock };
 }
 /** The catalogue wired to Home as the store wires it: confirmed changes reach Home. */
 const wiredCatalogue = (f: ReturnType<typeof harness>, adapter: object) => {
@@ -273,7 +273,7 @@ test('C3 three titles back to back, last answer records all', async () => {
   const l = f.home.load();
   (await f.asked('load')).resolve(boot([cont([film(95), title('show', 96), title('doc', 97)])]));
   await l;
-  expect([f.shown('film'), f.shown('show'), f.shown('doc'), f.ledger().size]).toEqual([[95], [96], [97], 3]);
+  expect([f.shown('film'), f.shown('show'), f.shown('doc'), f.ledgerSize()]).toEqual([[95], [96], [97], 3]);
 });
 
 test('D3 page landing after sign-out does nothing', async () => {
@@ -285,7 +285,7 @@ test('D3 page landing after sign-out does nothing', async () => {
   f.reset();
   page.resolve({ items: [row('again', 'recommendation', [film(10)])], continuation: 'exhausted' });
   await p;
-  expect([f.box.get().home.value, f.box.get().home.moreRows, f.ledger().size]).toEqual([undefined, 'idle', 0]);
+  expect([f.box.get().home.value, f.box.get().home.moreRows, f.ledgerSize()]).toEqual([undefined, 'idle', 0]);
 });
 test('D4 rowItems page with the stopped title after settle (later-started page) shows the server', async () => {
   const f = harness(boot([row('continue', 'continue', [film(10)], 'r1')]));
@@ -353,7 +353,7 @@ test('F1 title left Home, reconcile settles, expires; later reads never resurrec
   const l3 = f.home.load();
   (await f.asked('load', 2)).resolve(boot([cont([title('show', 5)])]));
   await l3;
-  expect({ gone, back, end: f.shown('film'), size: f.ledger().size }).toEqual({ gone: [], back: [95], end: [], size: 0 });
+  expect({ gone, back, end: f.shown('film'), size: f.ledgerSize() }).toEqual({ gone: [], back: [95], end: [], size: 0 });
 });
 test('F2 title left Home without a reconcile; expires while away; comes back stale: server shown', async () => {
   const clock = { now: 0 };

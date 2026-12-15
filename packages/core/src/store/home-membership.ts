@@ -1,7 +1,7 @@
 import { changeCardWatch, matchesWatch, type Change } from './watch-state';
 import type { Card, HomeModel, Row } from '../models';
-import { matchRows } from '../discovery/progress';
-import { latest, project, type Mark, type Stop } from './home-progress';
+import { matchRows, type Watched } from '../discovery/progress';
+import { decide, latest, project, type Mark, type Stop } from './home-progress';
 
 type Source = 'full' | 'shelf' | 'page' | 'batch';
 type Shelf = Omit<Row, 'items'>;
@@ -23,17 +23,76 @@ const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key
 export class Membership {
   private readonly members = new Map<string, Member>();
   private readonly pageCutoffs = new Map<string, number>();
-  readonly removed = new Map<string, number>();
+  private readonly removed = new Map<string, number>();
+  private readonly stops = new Map<string, Stop>();
+  private readonly marks = new Map<string, Mark>();
 
-  constructor(private readonly stops: Map<string, Stop>, private readonly marks: Map<string, Mark>) {}
+  stop(id: string): Readonly<Stop> | undefined {
+    return this.stops.get(id);
+  }
+
+  stopEntries(): [string, Readonly<Stop>][] {
+    return [...this.stops];
+  }
+
+  recordStop(id: string, stop: Stop) {
+    this.stops.set(id, stop);
+  }
+
+  dropStop(id: string) {
+    this.stops.delete(id);
+  }
+
+  requestStop(stop: Readonly<Stop>, generation: number) {
+    const current = this.stops.get(stop.origin.titleId);
+    if (current === stop) current.requestedBatch = generation;
+  }
+
+  settleStops(generation: number, at: number) {
+    for (const stop of this.stops.values()) {
+      if (stop.requestedBatch && stop.requestedBatch <= generation) stop.settled ??= at;
+    }
+  }
+
+  project(model: HomeModel, start: number, places = new Map<string, Watched>()) {
+    return project(model, start, this.stops, places, this.marks, this.removed);
+  }
+
+  observeProgress(model: HomeModel, start: number, incoming: ReadonlyMap<string, Card>, own?: Watched) {
+    const places = new Map<string, Watched>();
+    for (const [id, stop] of this.stops) {
+      const card = incoming.get(id);
+      if (!card) {
+        if (!stop.settled || start < stop.settled) places.set(id, stop.winner);
+        continue;
+      }
+      const next = decide(stop, card, start, own);
+      if (!next) continue;
+      if (next !== stop.winner) {
+        stop.winner = next;
+        stop.accepted = start;
+      }
+      places.set(id, next);
+    }
+    return this.project(model, start, places);
+  }
 
   clear() {
     this.members.clear();
+    this.stops.clear();
+    this.marks.clear();
     this.removed.clear();
     this.pageCutoffs.clear();
   }
 
-  retire(oldest: number) {
+  retire(oldest: number, now: number, paging: boolean) {
+    let dependent = oldest;
+    for (const [id, stop] of this.stops) {
+      if (stop.expires <= now && (stop.settled ? oldest > stop.settled : !stop.requestedBatch && !paging && oldest > stop.at)) {
+        this.stops.delete(id);
+      } else dependent = Math.min(dependent, stop.at);
+    }
+    for (const [id, mark] of this.marks) if (mark.at < dependent) this.marks.delete(id);
     for (const [id, at] of this.removed) if (at < oldest) this.removed.delete(id);
     for (const [id, at] of this.pageCutoffs) if (at < oldest) this.pageCutoffs.delete(id);
   }
@@ -208,9 +267,7 @@ export class Membership {
         if (seen.has(card.id)) return false;
         seen.add(card.id);
         present.add(card.id);
-        const member = this.members.get(card.id);
-        if (member) member.card = card;
-        return !member?.hidden && !held(card);
+        return !this.members.get(card.id)?.hidden && !held(card);
       });
       if (items.length === row.items.length) return row;
       changed = true;
@@ -223,9 +280,8 @@ export class Membership {
       const stop = this.stops.get(id);
       const places = stop ? new Map([[id, stop.winner]]) : new Map();
       const one = { ...model, hero: [], heroActions: [], rows: [{ ...shelf, items: [member.card] }] };
-      const card = project(one, seenAt, this.stops, places, this.marks, this.removed).rows[0]!.items[0];
-      if (!card) { this.members.delete(id); continue; }
-      member.card = card;
+      const card = this.project(one, seenAt, places).rows[0]!.items[0];
+      if (!card) continue;
       const shelves = rows.filter(r => r.purpose === 'continue');
       const retained = one.rows[0]!;
       const target = shelves.find(r => same(r, shelf)) ?? (!shelf.key ? matchRows(shelves, [retained]).get(retained) : undefined);

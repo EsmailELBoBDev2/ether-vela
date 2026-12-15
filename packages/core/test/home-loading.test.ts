@@ -2052,7 +2052,7 @@ test('the ledger holds only what was written in the last LEDGER_MS, settled or n
   const clock = { now: 0 };
   const f = interleaving(0, clock);
   await f.home.ensure();
-  const size = () => (f.home as unknown as { ledger: Map<string, unknown> }).ledger.size;
+  const size = () => (f.home as unknown as { membership: { stopEntries(): unknown[] } }).membership.stopEntries().length;
   for (let n = 0; n < 50; n++) {
     clock.now += LEDGER_MS / 10;
     f.home.watched({ titleId: `title-${n}`, positionSeconds: 42, finished: false });

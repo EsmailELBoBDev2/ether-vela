@@ -43,7 +43,7 @@ function harness(first: Bootstrap, clock = { now: 0 }) {
     return gates[kind][n]!.answer;
   };
   const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setTimeout(resolve, 0)); };
-  const size = () => (home as unknown as { ledger: Map<string, unknown> }).ledger.size;
+  const size = () => (home as unknown as { membership: { stopEntries(): unknown[] } }).membership.stopEntries().length;
   return { box, home, shown, asked, settle, reset, gates, size, clock };
 }
 
