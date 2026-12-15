@@ -48,6 +48,8 @@ export interface ButtonProps {
   badge?: number;
   expanded?: boolean;
   wrapLabel?: boolean;
+  /** False for a copy that only holds the button's space: no focus, no press. */
+  focusable?: boolean;
   /** TV: the view Down goes to (a native view tag). */
   nextFocusDown?: number;
   /** Its place along the toolbar's Left/Right chain (toolbar-chain.ts). */
@@ -55,7 +57,7 @@ export interface ButtonProps {
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, nextFocusDown, chain,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, focusable, nextFocusDown, chain,
 }, ref) {
   const look = useLook();
   const link = useChainLink(chain?.key, chain?.rank);
@@ -105,7 +107,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
       {trailing && <Glyph symbol={trailing} size={Math.round(glyphSize * 0.8)} color={look.ui.inkSecondary} />}
     </View>;
   return <FocusPressable ref={bind} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
-    disabled={disabled} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
+    disabled={disabled} focusable={focusable} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
     hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusLeft={link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).

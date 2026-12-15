@@ -68,7 +68,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
@@ -369,6 +369,10 @@ function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind
   return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
 }
 
+/** A route that has no letter handle: nothing to subscribe to. */
+const noListen = () => () => {};
+const isOff = () => false;
+
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
@@ -522,6 +526,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const mainHeader = header?.headers.includes(node) === true;
   const homeHeader = header && (route || hero) && env.route === 'home' ? header : null;
   const homeLayout = homeHeader ? use(RouteLayout) : null;
+  const libraryLayout = route && env.route === 'library' ? use(RouteLayout) : null;
+  // Subscribed here, in the route's own Box, so a grip showing or fading re-renders only this Box.
+  const handleOn = useSyncExternalStore(libraryLayout?.handleMounted.listen ?? noListen, libraryLayout?.handleMounted.get ?? isOff);
+  useLayoutEffect(() => {
+    if (!libraryLayout) return;
+    libraryLayout.scrollToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
+    return () => { libraryLayout.scrollToTop = undefined; };
+  }, [libraryLayout]);
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
   const lastHeroEnd = useRef<number>(undefined);
@@ -562,6 +574,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const openingMoved = useRef(false);
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
+  const libraryCards = systemTV && ctx.card && env.route === 'library' ? use(RouteLayout) : null;
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
@@ -832,7 +845,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         return <SkinNode key={vocabularyKey(context, repeat.over)} node={repeat.item} ctx={context} />;
       };
       content = <WindowedGrid grid={fx.grid} rowGap={style.rowGap ?? 0}
-        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} />;
+        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} letters={env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode} />;
     } else {
       const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
@@ -849,7 +862,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         : intent && model ? JSON.stringify([model.id, cells[0]?.key, model.sort, model.direction,
         model!.query, model!.kindFilter, model!.genreFilter, model!.facetFilters, model!.playedFilter,
         model!.favoriteFilter, model!.yearFilter, model!.startOffset]) : undefined;
-      content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent}
+      content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent} letters={libraryItems && env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode}
         loadNext={pagedLibrary ? () => host.loadMore('library', '') : undefined} />;
     }
   }
@@ -984,6 +997,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (routeReveal || homeLayout) offsetY.current = e.nativeEvent.contentOffset.y;
       noteScrolled(e.nativeEvent.contentOffset.y > 24);
+      routeLayout?.scrollY.set(Math.max(0, e.nativeEvent.contentOffset.y));
       routeLayout?.scrolled();
     } : rowScroll ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       onPagerScroll?.(e);
@@ -1016,6 +1030,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
+    // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
+    // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
+    const letterHandle = route && handleOn;
     const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
@@ -1023,7 +1040,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
-        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}>
@@ -1244,6 +1261,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           } : undefined);
           if (ownFocusPaint) ownFocusPaint.value = visible;
           set('focus', visible);
+          libraryCards?.cardFocused?.();
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
@@ -1267,6 +1285,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           if (!homeCard && reveal && target) reveal(target, false, !gridCell?.immediate);
         }}
         onBlur={() => {
+          libraryCards?.cardLeft?.();
           if (buttonRef.current && homeOwner) homeOwner.blur(buttonRef.current);
           else clearFocus();
           libraryCard?.blur();

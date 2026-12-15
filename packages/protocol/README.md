@@ -34,6 +34,7 @@ parameters.
 | GET | /bootstrap | — | Bootstrap |
 | GET | /libraries | LibrariesQuery (query) | Page<Library> |
 | GET | /libraries/:id/items | LibraryBrowseQuery (query) | LibraryContents |
+| GET | /libraries/:id/jump | tab, sort, direction (query; title ascending only) | LibraryJumpContents (features.libraryJump) |
 | GET | /libraries/:id/rows | cursor, limit, tab (query; tab with features.pluginLevels.tabRows) | Page<Row> |
 | GET | /libraries/:id/live | LibraryLiveQuery (query) | LibraryLiveContents |
 | POST | /libraries/:id/live/play | LibraryLivePlaybackRequest | PlaybackPlan |

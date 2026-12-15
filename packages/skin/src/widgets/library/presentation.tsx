@@ -5,18 +5,20 @@
 // button for title-sorted libraries and the count. Filters in force show as removable chips under
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Platform, Pressable, ScrollView, findNodeHandle, Text, TVFocusGuideView, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Platform, Pressable, ScrollView, findNodeHandle, Text, TVFocusGuideView, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
 import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
+import { RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
-import { shouldReflowLibraryToolbar, tabOverflow } from './toolbar-layout';
+import { shouldReflowLibraryToolbar, tabOverflow, toolbarFrame } from './toolbar-layout';
+import { tenFootUnit } from './jump-model';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
@@ -198,6 +200,9 @@ function LibrarySearch({ grow = false, expanded = false }: { grow?: boolean; exp
     style={[look.text(controlText), Platform.OS === 'web' && { fontSize: 16 }]} />;
 }
 
+const noLetters = () => false;
+const noLetterSubscription = () => () => {};
+
 type Open = { panel: 'filters' | 'sort' | 'jump'; anchor?: Anchor } | undefined;
 
 /** Measures a button in the window, so its panel can open under it. */
@@ -220,8 +225,10 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const iconSearch = compact && (host.viewport.width < 360 || largeText);
   const filtersButton = useRef<ComponentRef<typeof Button>>(null);
   const sortButton = useRef<ComponentRef<typeof Button>>(null);
+  const layout = useContext(RouteLayout);
+  const lettersShown = useSyncExternalStore(layout?.lettersShown.listen ?? noLetterSubscription, layout?.lettersShown.get ?? noLetters);
   const jumpButton = useRef<ComponentRef<typeof Button>>(null);
-  const jumpFocus = useJumpFocus(page);
+  const jumpFocus = useJumpFocus(page, layout);
   if (!model) return null;
   const locked = lockedFacet(page);
   const active = activeFilters(model, labels, locked).length;
@@ -247,10 +254,17 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
       badge={active || undefined} selected={active > 0} expanded={open?.panel === 'filters'} onPress={() => anchorOf(filtersButton.current as never, anchor => setOpen({ panel: 'filters', anchor }))} />}
     {model.sorts.length > 1 && <Button ref={sortButton} chain={{ key: 'sort', rank: CHAIN.sort }} testID="library-sort" icon="sort" iconOnly={compact} label={sortLabel} accessibilityLabel={msg('library.sortSummary', { sort: sort?.label ?? '', direction })}
       expanded={open?.panel === 'sort'} onPress={() => anchorOf(sortButton.current as never, anchor => setOpen({ panel: 'sort', anchor }))} />}
-    {!!jumpBuckets?.length && <Button ref={jumpButton} chain={{ key: 'jump', rank: CHAIN.jump }} testID="library-jump" label={activeJump ? activeJump.label : msg('library.jump')}
-      accessibilityLabel={activeJump ? msg('library.jumpActive', { letter: activeJump.label }) : msg('library.jumpLabel')}
-      selected={!!activeJump} expanded={open?.panel === 'jump'}
-      onPress={() => { jumpFocus.cancel(); anchorOf(jumpButton.current as never, anchor => setOpen({ panel: 'jump', anchor })); }} />}
+    {!!jumpBuckets?.length && (lettersShown
+      // The strip shows every letter: Jump keeps its slot, unseen, so the toolbar never rewraps
+      // (and the cards never move) when the strip switches between all letters and a subset.
+      ? <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
+        style={Platform.OS === 'web' ? { visibility: 'hidden' } as never : { opacity: 0 }}>
+        <Button testID="library-jump-slot" disabled focusable={false} label={activeJump ? activeJump.label : msg('library.jump')} onPress={() => {}} />
+      </View>
+      : <Button ref={jumpButton} chain={{ key: 'jump', rank: CHAIN.jump }} testID="library-jump" label={activeJump ? activeJump.label : msg('library.jump')}
+        accessibilityLabel={activeJump ? msg('library.jumpActive', { letter: activeJump.label }) : msg('library.jumpLabel')}
+        selected={!!activeJump} expanded={open?.panel === 'jump'}
+        onPress={() => { jumpFocus.cancel(); anchorOf(jumpButton.current as never, anchor => setOpen({ panel: 'jump', anchor })); }} />)}
     {!largeText && countLabel}
     </View>
     {largeText && countLabel}
@@ -278,6 +292,12 @@ function ActiveChips({ labels }: { labels: Record<string, Record<string, string>
 export function LibraryToolbar(props: WidgetProps) {
   const host = useHost();
   const page = host.env.library;
+  const route = useContext(RouteLayout);
+  const toolbar = useCallback((view: HostInstance | null) => {
+    if (!route) return;
+    route.toolbar = view ?? undefined;
+    route.scrolled();
+  }, [route]);
   const [labels, addLabels] = useFacetLabels();
   const chain = useToolbarChain();
   const tabsInShell = host.env.small && shellHasLibraryTabs(host.doc.document.slots?.shell);
@@ -289,7 +309,8 @@ export function LibraryToolbar(props: WidgetProps) {
   // The shell already lists the tabs on a phone; an opened collection still needs its way back.
   const lead = tabsInShell && !page?.facetTitle ? null : <LibraryTabs />;
   if (!lead && !hasFilters) return null;
-  const frame = { paddingVertical: 8, gap: 6, minWidth: 0 } as const;
+  // Native TV only: ten-foot web draws its documents unscaled at any viewport, so its frame stays as is.
+  const frame = toolbarFrame(isTvFocus() ? tenFootUnit(host.viewport.width, host.viewport.height) : 1);
   // A collections, people or live tab carries only its search (and live's filters): it shares the
   // tabs' row, the tabs scrolling inside their own strip when space runs short. On a phone the
   // tabs take their own row and the search fills the one under it, live's filters wrapping after
@@ -306,7 +327,8 @@ export function LibraryToolbar(props: WidgetProps) {
   const controls = (grow: boolean) => <BrowseControls key={`${page?.model?.id}:${page?.tabId}`} ctx={props.ctx} compact={layout === 'phone'} grow={grow} labels={labels} onLabels={addLabels} />;
   // Browsing: one row where the width allows, the tabs taking what the controls leave and
   // scrolling inside it; otherwise the tabs over the controls. Chips only while filters are in force.
-  return <ToolbarChainProvider value={chain}><View testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
+  return <ToolbarChainProvider value={chain}><View ref={toolbar} onLayout={route?.scrolled} collapsable={false}
+    testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
     {(layout === 'row' && !largeText) || !lead
       ? <View style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0 }}>
         {lead && <View style={{ flexShrink: 1, flexGrow: 1, minWidth: 0, flexDirection: 'row' }}>{lead}</View>}
