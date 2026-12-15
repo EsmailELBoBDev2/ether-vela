@@ -5,7 +5,7 @@
 import type { Snapshot } from '@vela/player-api';
 import { launchDestination, sameGuideClockDay, type LaunchSettings } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
-import { advanceGuideClock, loadGuide, time, guideRetry, VelaError, type Images, type GuideChannel, type GuideModel } from '@vela/core';
+import { advanceGuideClock, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { LiveSource } from './source';
 import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
@@ -71,6 +71,8 @@ export interface LiveOptions {
   openCatchUp?(channelId: string, programmeId: string, from: 'start' | undefined, replace: boolean, range?: import('@vela/core').ArchiveRange): void;
   /** What the server offers for catch-up and timeshift; absent: neither. */
   catchUp?: import('@vela/core').CatchUpOffer;
+  /** Recording from the guide (features.liveRecording); absent where this viewer cannot record. */
+  recordings?: { offer: RecordingOffer; api: RecordingsApi };
 }
 
 const MINUTE = 60000;
@@ -110,15 +112,20 @@ export class LiveController {
   private guideOpenedAt: number | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
+  private recordingListTime: number | undefined;
+  private recordingsTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ambientAllowed = true;
   private visible = true;
   private quiet = false;
   private canPreview = false;
+  /** This viewer's recordings over the guide's window; absent where they cannot record. */
+  readonly recordings: LiveRecordings | undefined;
 
   constructor(private readonly options: LiveOptions) {
     this.timing = options.timing ?? REAL_TIME;
+    this.recordings = options.recordings ? new LiveRecordings(options.recordings.api, options.recordings.offer, this.timing) : undefined;
     this.clockWork = guideClockWork(this.timing, () => this.projectClock());
     this.backoff = guideRetry(options.scope);
     this.tile = new Tile(
@@ -246,6 +253,7 @@ export class LiveController {
   private setRequestedGuideRange(from: number, to: number, projectRequestedChannels = false): void {
     const previous = this.guideRange;
     this.guideRange = { from, to, projectRequestedChannels };
+    this.syncRecordingsWindow();
     if (!previous || previous.projectRequestedChannels !== projectRequestedChannels ||
         Math.floor(previous.from / 180) !== Math.floor(from / 180) || Math.ceil(previous.to / 180) !== Math.ceil(to / 180)) this.scheduleFetch();
     if (!this.guide || !this.blocks.size) return;
@@ -406,11 +414,13 @@ export class LiveController {
     this.surfaces.clear();
     this.timing.clear(this.timer);
     this.timing.clear(this.viewportTimer);
+    this.timing.clear(this.recordingsTimer);
     this.timing.clear(this.unavailableTimer);
     this.timing.clear(this.retryTimer);
     this.homeZap.cancel();
     this.watchZap.cancel();
     this.tile.dispose();
+    this.recordings?.dispose();
     this.listeners.clear();
   }
 
@@ -460,8 +470,39 @@ export class LiveController {
       this.timing.clear(this.retryTimer); this.retryTimer = undefined;
       this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
     }
+    const recordingGuideOpen = this.active && this.surfaces.has('guide');
+    this.recordings?.setActive(recordingGuideOpen);
+    if (recordingGuideOpen) this.syncRecordingsWindow();
+    else {
+      this.timing.clear(this.recordingsTimer);
+      this.recordingsTimer = undefined;
+    }
     this.updateTile();
     this.emit();
+  }
+
+  /** The small-screen On now list has no grid to report its range. */
+  setRecordingListTime(now: number | undefined): void {
+    this.recordingListTime = now;
+    this.syncRecordingsWindow();
+  }
+
+  /** Wait for the grid's buffered range, and coalesce viewport updates before reading DVR state. */
+  private syncRecordingsWindow(): void {
+    if (!this.recordings || !this.active || !this.surfaces.has('guide')) return;
+    this.timing.clear(this.recordingsTimer);
+    this.recordingsTimer = undefined;
+    const origin = this.guide?.startsAt;
+    const range = this.guideRange;
+    const now = this.recordingListTime;
+    if (now === undefined && (!range || origin === undefined)) return;
+    this.recordingsTimer = this.timing.set(() => {
+      this.recordingsTimer = undefined;
+      if (now !== undefined) this.recordings?.setWindow(now, now + 180 * MINUTE);
+      else if (range && origin !== undefined) {
+        this.recordings?.setWindow(origin + range.from * MINUTE, origin + range.to * MINUTE);
+      }
+    }, 100);
   }
 
   private tick = (opening = false): void => {
@@ -572,6 +613,7 @@ export class LiveController {
         const guide = timeline(this.blocks, this.day);
         this.guide = guide;
         this.load = 'ready';
+        this.syncRecordingsWindow();
         this.clockUntil = Math.max(this.clockUntil, ...models.map(model => model.currentUntil ?? 0));
         if (this.pendingRead === read) this.pendingRead = undefined;
         if (this.backoff.remaining(this.timing.now())) this.armRetry();

@@ -2,6 +2,7 @@ import { crewCredits, crewProfile } from './crew';
 import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
+import { liveRecordingFeature, liveRecordingRoute } from './live-recording';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadOptions, downloadReads, issueDownload, prepareDownload, preparedDownload, preparedDownloadStates, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
@@ -93,9 +94,12 @@ const fixtureGuide = (from: number, until: number, ids: string[]) => {
     }
   }
   if (faults.guideFirstChannelGap) programmes = programmes.filter(p => p.channelId !== 'channel-1');
-  return programmes.map(p => flagProgramme(faults.guideProgrammeArtwork
-    ? { ...p, artwork: [artwork('guide-preview', 'still')] }
-    : p, channelById.get(p.channelId)));
+  const recordingV2 = (liveRecordingFeature()?.version ?? 0) >= 2;
+  return programmes.map(p => flagProgramme({
+    ...p,
+    ...(faults.guideProgrammeArtwork ? { artwork: [artwork('guide-preview', 'still')] } : {}),
+    ...(recordingV2 ? { seriesEligible: p.seriesEligible ?? !p.genres?.some(genre => /^(movie|movies|film)$/i.test(genre.trim())) } : {}),
+  }, channelById.get(p.channelId)));
 };
 setWatchProgramme((channelId, eventStart) => {
   const channel = channelById.get(channelId);
@@ -108,6 +112,14 @@ const gapChannels = new Set((process.env.VELA_MOCK_GUIDE_GAPS ?? '').split(','))
 const gapHour = Math.floor(Date.now() / 3600000) * 3600000;
 const guide = (from: number, until: number, ids: string[]) => fixtureGuide(from, until, ids).filter(programme =>
   !gapChannels.has(programme.channelId) || Date.parse(programme.end) <= gapHour - 3 * 3600000 || Date.parse(programme.start) >= gapHour + 5 * 3600000);
+
+/** A guide programme by id: fixture ids end in the channel and the start (`channel-1:1767225600000`). */
+function guideProgramme(id: string): V.Programme | undefined {
+  const parts = /^(?:catchup:)?(.+):(\d+)$/.exec(id);
+  if (!parts) return undefined;
+  const start = Number(parts[2]);
+  return guide(start, start + 60000, [parts[1]!]).find(programme => programme.id === id);
+}
 
 const port = Number(process.env.PORT ?? 7777), origin = process.env.DEV_ORIGIN ?? 'http://localhost:3000';
 // VELA_MOCK_LONG_HEROES=1: featured titles with names long enough to take two lines in the hero.
@@ -153,6 +165,8 @@ const mediaEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_
 // Sports: its plugin screens and surfaces (screens.ts) and multiview.
 if (sportsEnabled) Object.assign(capabilities.features, { multiview: { available: true, maxTiles: 4 } });
 Object.assign(capabilities.features, catchUpFeature());
+const liveRecording = liveRecordingFeature();
+if (liveRecording) capabilities.features.liveRecording = liveRecording;
 if (mediaEnabled) Object.assign(capabilities.features, {
   mediaClasses: { available: true, classes: ['video', 'music', 'book', 'audiobook', 'podcast', 'photo'] },
   reading: { available: true, formats: ['epub', 'pdf', 'cbz'] },
@@ -1686,6 +1700,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     endGroup(g.id, decodeURIComponent(multiviewMatch[1]!), fail, id => { const s = sessions.get(id); if (s && s.plan.state !== 'ended') applyCommand(s, { kind: 'stop', idempotencyKey: 'multiview-end', sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration }); });
     return json({ accepted: true });
   }
+  const recordingAnswer = liveRecordingRoute(method, path, url, body, g.viewer.id, fail, guideProgramme,
+    (channelId, from, until) => guide(from, until, [channelId]));
+  if (recordingAnswer) {
+    return path === '/live/recordings' && method === 'GET'
+      ? Response.json(recordingAnswer, { headers: { 'Cache-Control': 'private, no-store' } })
+      : json(recordingAnswer);
+  }
   if (method === 'GET' && path === '/live/channels') {
     const lineup = faults.noLiveChannels ? [] : channels;
     const batch = capabilities.features.liveLineupBatch;
@@ -2316,8 +2337,15 @@ async function dispatch(req: Request): Promise<Response> {
   if (packFile) return packFile;
   if (!url.pathname.startsWith('/vela/v0/')) fail('not-found', 'endpoint_not_found', 'Endpoint not found');
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PATCH' && req.method !== 'PUT') return api(req, url, undefined);
+  const recordingDelete = req.method === 'DELETE' && /^\/vela\/v0\/live\/(recordings|recording-rules)\/[^/]+$/.test(url.pathname);
+  const recordingMutation = recordingDelete || (req.method === 'POST' &&
+    (url.pathname === '/vela/v0/live/recordings' || url.pathname === '/vela/v0/live/recording-rules'));
+  if (recordingMutation) {
+    authenticate(req);
+    if (!liveRecordingFeature()?.available) fail('policy', 'feature_unavailable', 'Live TV recording is unavailable');
+  }
   let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); if (!raw && req.method === 'DELETE' && /^\/vela\/v0\/disc-sessions\/[^/]+$/.test(url.pathname)) return api(req, url, undefined);
-    body = JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
+    body = !raw && recordingDelete && liveRecordingFeature()?.bodylessDelete ? {} : JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
   if (url.pathname === `/vela/v0/titles/${counterTitle.id}/launch` && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
@@ -2337,9 +2365,9 @@ async function dispatch(req: Request): Promise<Response> {
       (body.pin !== undefined && typeof body.pin !== 'string')) fail('request', 'invalid_request', 'Invalid switch request.');
     body.idempotencyKey = headerKey;
   }
-  if (headerKey && body && typeof body === 'object' && /^\/vela\/v0\/(screens|surfaces)\//.test(url.pathname)) body.idempotencyKey = headerKey;
+  if (headerKey && body && typeof body === 'object' && (recordingMutation || /^\/vela\/v0\/(screens|surfaces)\//.test(url.pathname))) body.idempotencyKey = headerKey;
   if (!body || typeof body.idempotencyKey !== 'string' || !body.idempotencyKey || body.idempotencyKey.length > 200) fail('request', 'idempotency_required', 'Nonempty idempotencyKey required');
-  if (!switching && url.pathname !== '/vela/v0/negotiate' && !/^\/vela\/v0\/auth\/(plex(?:\/profile)?|sign-in|refresh|device(?:\/poll)?|quick-connect(?:\/poll)?|web-code\/redeem)$/.test(url.pathname)) authenticate(req);
+  if (!switching && !recordingMutation && url.pathname !== '/vela/v0/negotiate' && !/^\/vela\/v0\/auth\/(plex(?:\/profile)?|sign-in|refresh|device(?:\/poll)?|quick-connect(?:\/poll)?|web-code\/redeem)$/.test(url.pathname)) authenticate(req);
   const identity = access.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '')?.id ?? body.device?.id ?? body.client?.device?.id ?? 'anonymous';
   const key = `${switching ? req.headers.get('authorization') : identity}:${req.method}:${url.pathname}:${body.idempotencyKey}`, old = idempotency.get(key);
   if (url.pathname === '/vela/v0/auth/refresh') await abandonedRefresh(key);

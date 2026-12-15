@@ -1,7 +1,8 @@
 // Live TV: a day of the channel guide, and what a channel is airing now (the player's title).
 // Offered only by a server with the LiveTv capability; elsewhere every read fails honestly.
 import type * as V from '../wire';
-import { hasEventStream, hasLiveTv, hasMultiview, hasTileReplan } from '../adapter/capabilities';
+import { hasEventStream, hasLiveRecordings, hasLiveTv, hasMultiview, hasTileReplan } from '../adapter/capabilities';
+import type { RecordingOffer, RecordingsApi } from '../live/recordings';
 import { followSession } from '../protocol/events';
 import { randomId } from '../protocol/id';
 import type { Connection } from '../adapter/connection';
@@ -45,6 +46,8 @@ export interface LiveTvAccess {
     /** A tile's session replanned at a new height (spec B); absent on servers without it. */
     replan?(plan: V.PlaybackPlan, maxHeight: number): Promise<V.PlaybackPlan>;
   };
+  /** Recording from the guide (features.liveRecording); absent where the server or viewer has none. */
+  recordings?: { offer: RecordingOffer; api: RecordingsApi };
   /** Follows one live session's stream until it closes or `signal` aborts: its validated plans and the
    * live event on air. Absent where the server streams no session events. */
   follow?(sessionId: string, on: { plan(plan: V.PlaybackPlan): void; liveEvent(liveEvent: V.LiveEventRef | null): void }, signal: AbortSignal): Promise<void>;
@@ -75,6 +78,9 @@ export class Live {
     if (features.liveTV?.available !== true) return null;
     const tokens = await this.session.tokens(connection);
     const server = this.playback.server;
+    const recordingFeature = features.liveRecording;
+    const recordingV2 = (recordingFeature?.version ?? 0) >= 2;
+    const bodylessDelete = recordingV2 && recordingFeature?.bodylessDelete === true;
     return {
       api: {
         channels: (cursor, limit) => adapter.channels(cursor, limit),
@@ -101,6 +107,26 @@ export class Live {
               kind: 'replan', maxHeight, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration, idempotencyKey: randomId(),
             }),
           } : {}),
+        },
+      } : {}),
+      ...(hasLiveRecordings(adapter) && recordingFeature?.available ? {
+        recordings: {
+          offer: { series: recordingFeature.series === true },
+          api: {
+            list: (query: V.LiveRecordingsQuery, signal?: AbortSignal) => adapter.liveRecordings(query, signal),
+            record: async (programmeId: string, series: boolean, idempotencyKey: string) => {
+              if (series && recordingV2 && recordingFeature.rules === true && adapter.createRecordingRule) {
+                const answer = await adapter.createRecordingRule({ programmeId, idempotencyKey });
+                return { ...answer, kind: 'rule' } as const;
+              }
+              const answer = await adapter.recordProgramme({ programmeId, series, idempotencyKey });
+              if (series && answer.rule && !answer.recording) return { kind: 'rule', rule: answer.rule } as const;
+              if (!series && answer.recording && !answer.rule) return { kind: 'recording', recording: answer.recording } as const;
+              throw new Error('Unexpected Live TV recording response');
+            },
+            cancel: async (id: string, idempotencyKey: string) => { await adapter.cancelRecording(id, { idempotencyKey }, bodylessDelete); },
+            cancelRule: async (id: string, idempotencyKey: string) => { await adapter.cancelRecordingRule(id, { idempotencyKey }, bodylessDelete); },
+          },
         },
       } : {}),
       ...(hasEventStream(adapter) ? {
