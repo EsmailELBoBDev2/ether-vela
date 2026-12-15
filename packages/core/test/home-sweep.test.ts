@@ -108,7 +108,7 @@ function wiredCatalogue(f: ReturnType<typeof harness>) {
   const answer = resolvers();
   const adapter = { titleActions: async () => null, setTitleWatch: () => answer.promise };
   const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } } as unknown as Session;
-  const hooks = 'operation' in f.home ? f.home : (id: string) => (f.home as Home).removing(id);
+  const hooks = 'operation' in f.home ? f.home : (id: string) => (f.home as unknown as { removing(id: string): () => void }).removing(id);
   const catalogue = new Catalogue(f.box, session, () => 640, {}, (id, change) => {
     if (id && change) f.home.changed(id, change);
     void f.home.refresh('mutation');
@@ -1087,18 +1087,18 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
   const snapshot = (listed: boolean, cursor: string) => home([ordinary(),
     row('continue', 'continue', [...(listed ? [film] : []), ['other', 9]], cursor)], 'more');
   const f = harness(snapshot(true, 'initial'));
-  const timers = new Map<object, () => void>();
+  const timers = new Map<object, { fn: () => void; ms: number }>();
   const trace: string[] = [];
   const schedule = globalThis.setTimeout;
   const clear = globalThis.clearTimeout;
   globalThis.setTimeout = ((fn: () => void, ms: number) => {
     if (ms !== 20_000 && ms !== 180_000) return schedule(fn, ms);
     const key = {};
-    timers.set(key, fn);
+    timers.set(key, { fn, ms });
     return key;
   }) as typeof setTimeout;
   globalThis.clearTimeout = ((key: object) => { if (!timers.delete(key)) clear(key as never); }) as typeof clearTimeout;
-  const expire = () => { for (const [key, fn] of [...timers]) if (timers.delete(key)) fn(); };
+  const expire = (delay = 180_000) => { for (const [key, { fn, ms }] of [...timers]) if (ms === delay && timers.delete(key)) fn(); };
   try {
     await f.home.ensure();
     const tokens = new Set<number>();
@@ -1135,7 +1135,7 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
     tokens.delete(1);
     if (outcome === 'timeout') {
       guard = 2;
-      expire();
+      expire(20_000);
     } else if (outcome === 'accept') {
       removedAt = 2;
       first.answer.resolve(undefined);
@@ -1196,9 +1196,9 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
   }
 }
 
-test.failing('first refusal cannot flash a title through a second removal', () => race(1, 'refuse', 'present', true));
-test.failing('deadline errors and requires a new bounded read before restoring, ignoring late answers', () => race(2, 'timeout', 'hung', true));
-test.failing('seeded write and recovery orders', async () => {
+test('first refusal cannot flash a title through a second removal', () => race(1, 'refuse', 'present', true));
+test('deadline errors and requires a new bounded read before restoring, ignoring late answers', () => race(2, 'timeout', 'hung', true));
+test('seeded write and recovery orders', async () => {
   let seed = 168;
   for (let i = 0; i < (FULL ? 1024 : 48); i++) {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;

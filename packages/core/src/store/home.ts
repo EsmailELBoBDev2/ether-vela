@@ -64,6 +64,7 @@ const READ_LIFETIME_MS = 180_000;
 const stopKey = (watched: Watched) =>
   JSON.stringify([watched.titleId, watched.positionSeconds, watched.finished, watched.played ?? null, watched.viewedAt ?? null, watched.sequence ?? null]);
 /** A reconcile that takes the server's answer as it is. */
+const REVOKED = Symbol('revoked');
 const ANY_PROGRESS: Watched = { titleId: '', positionSeconds: 0, finished: false };
 
 /** What Home's progress shelves show of the viewer's progress: each shelf's purpose and, in order,
@@ -112,7 +113,7 @@ export class Home {
   private dirty = 0;
   private readonly marks = new Map<string, Mark>();
   private readonly membership = new Membership(this.ledger, this.marks);
-  private readonly held = (card: Card) => this.removals.has(card.id);
+  private readonly held = (card: Card) => this.removals.has(card.id) || [...this.recovering.values()].includes(card.id);
   private base?: HomeState;
   private layout = 0;
   private readonly pages = new Map<string, number>();
@@ -157,7 +158,8 @@ export class Home {
       this.cancelReads();
       // Removals still out belong to the session, not to Home's reads (hiding a first library resets those).
       this.removals.clear();
-      this.refusedRead = false;
+      this.recovering.clear();
+      this.readOwed = false;
       this.naming?.stop();
       this.naming = undefined;
       this.homePages.clear();
@@ -179,7 +181,7 @@ export class Home {
   }
 
   operation(id: string, change: Change, next: VelaState) {
-    const release = change.continueWatching === false ? this.removing(id) : undefined;
+    const release = change.continueWatching === false ? this.hold(id) : undefined;
     const before = release ? this.base ?? next.home : next.home;
     const after = before.value && !release ? { ...before, value: homeWatch(before.value, id, change) } : before;
     const undo = watchUndo(before, after);
@@ -189,9 +191,9 @@ export class Home {
         if (before.value && after.value && after !== before) this.membership.filter(before.value, after.value);
         this.commit(() => after, next);
       },
-      settle: (refused: boolean, state: VelaState) => {
-        if (refused) this.commit(home => undo ? undo(home) as HomeState : home, state);
-        release?.(refused);
+      settle: (refused: boolean, state: VelaState, expired = false) => {
+        if (release) release(refused, state, expired);
+        else if (refused) this.commit(home => undo ? undo(home) as HomeState : home, state);
       },
     };
   }
@@ -250,8 +252,7 @@ export class Home {
 
   private revoke(): void {
     this.superseded = ++this.publication;
-    if (this.refreshController) this.revoked.add(this.refreshController);
-    this.refreshController?.abort();
+    this.refreshController?.abort(REVOKED);
     this.refreshController = this.ambient = undefined;
   }
 
@@ -549,11 +550,11 @@ export class Home {
       }
       // A refused removal's read: settled (published, failed, stale or past its lifetime) it is done;
       // revoked (a stop, a change), it is asked again.
-      if (this.refusedRead && this.refreshController === undefined) {
-        if (!this.revoked.has(controller) || !ticket.current()) this.refusedRead = false;
+      if (this.readOwed && this.refreshController === undefined) {
+        if (controller.signal.reason !== REVOKED || !ticket.current()) this.readOwed = false;
         else {
           if (this.reading) await this.reading;
-          if (this.refusedRead && !this.refreshController) void this.refresh('mutation');
+          if (this.readOwed && !this.refreshController) void this.refresh('mutation');
         }
       }
     }
@@ -565,34 +566,62 @@ export class Home {
   /** Titles whose removal from Continue the server has not answered yet, one entry per removal out. */
   private readonly removals = new Map<string, Set<object>>();
   /** A refused removal still needs a Home read: set until a Home read settles without being revoked. */
-  private refusedRead = false;
-  /** Home reads aborted by revoke() (a stop, a change), as opposed to their lifetime running out. */
-  private readonly revoked = new WeakSet<AbortController>();
+  private readOwed = false;
+  private readonly recovering = new Map<object, string>();
 
-  /**
-   * A removal of `id` from Continue is about to be sent. Until the returned function is called (once
-   * the server answered and a confirmed removal was recorded with `changed`, or the removal was
-   * refused and rolled back), neither a Home page completing a temporary Continue shelf nor a
-   * reconcile batch adds the title. When the server refused it (`refused`): while another removal
-   * of the title is still out, the title stays off Continue; when it was the last one, Home is read
-   * again, since a page or batch may have left the title out meanwhile.
-   */
-  removing(id: string): (refused?: boolean) => void {
-    const removal = {};
+  private hold(id: string) {
+    const token = {};
     const out = this.removals.get(id) ?? new Set<object>();
-    this.removals.set(id, out.add(removal));
-    return (refused = false) => {
-      const current = this.removals.get(id);
-      if (!current?.delete(removal)) return;
-      if (current.size) return;
-      this.removals.delete(id);
-      if (!refused) return;
-      this.membership.restore(id, ++this.publication);
-      this.commit(home => home);
-      // One Home read at a time: one already out answers for this title too, unless it is revoked.
-      this.refusedRead = true;
-      if (!this.refreshController) void this.refresh('mutation');
+    this.removals.set(id, out.add(token));
+    return (refused: boolean, state: VelaState, expired: boolean) => {
+      if (!out.delete(token) || this.removals.get(id) !== out) return;
+      if (!out.size) this.removals.delete(id);
+      if (expired) {
+        this.recovering.set(token, id);
+        this.commit(home => home, state);
+        void this.recover(token, id);
+        return;
+      }
+      const restore = refused && !out.size;
+      if (restore) this.membership.restore(id, ++this.publication);
+      this.commit(home => home, state);
+      if (restore) {
+        this.readOwed = true;
+        if (!this.refreshController) void this.refresh('mutation');
+      }
     };
+  }
+
+  /** The outcome is unknown. Only a new, bounded read can answer for this
+   * write. Neither an older ambient read nor a late write owns its hold. */
+  private async recover(token: object, id: string) {
+    this.revoke();
+    const ticket = this.begin();
+    try {
+      const connection = await ticket.wait(this.session.ready());
+      const { home: fresh } = await ticket.wait(this.readFresh(connection, ticket.signal, true));
+      if (!ticket.current() || ticket.signal.aborted || ticket.start < this.published) return;
+      if (!this.recovering.delete(token)) return;
+      if (!fresh.rows.some(row => row.purpose === 'continue' && row.items.some(card => card.id === id))) {
+        this.membership.remove(id, ticket.start);
+      }
+      this.commit(home => {
+        if (!home.value) return home;
+        this.published = this.layout = ticket.start;
+        this.retire();
+        this.membership.observe(fresh.rows, ticket.start, 'full', this.ledger, this.held);
+        const value = this.project(adoptHome(home.value, fresh), ticket.start, observations(fresh.rows, fresh.hero));
+        return this.withLate({ ...home, value, ...this.paged(home, value) });
+      });
+    } catch {
+      // The viewer already received the write error. Restore the known card below.
+    } finally {
+      ticket.end();
+      if (this.recovering.delete(token)) {
+        this.membership.restore(id, ++this.publication);
+        this.commit(home => home);
+      }
+    }
   }
 
   private readonly artworkReads = new Map<string, Promise<Card>>();

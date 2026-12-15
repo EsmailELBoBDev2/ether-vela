@@ -2927,7 +2927,7 @@ for (const path of ['page', 'load', 'overtaken own reconcile', 'whole reconcile'
     await f.home.ensure();
     const removal = await catalogueOn(f).remove('film');
     const seen: string[][] = [];
-    f.box.subscribe(() => seen.push(onContinue(f.box.get().home.value!.rows).map(([id]) => id)));
+    f.box.subscribe(() => seen.push(onContinue(f.box.get().home.value!.rows).map(([id]) => String(id))));
     const both = continuingHome(['film', 42], ['other', 9]);
     if (path === 'page') {
       const work = f.home.moreRows();

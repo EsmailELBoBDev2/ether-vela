@@ -96,6 +96,10 @@ interface HeldPart<T = unknown> {
 
 const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringify(['collection', id, row])}`;
 
+// Like SESSION_RESTORE_TIMEOUT_MS, allow for a 15 second session refresh
+// within the request. The adapter need not support cancellation.
+const WATCH_WRITE_MS = 20_000;
+
 export class Catalogue {
   private readonly launchPreparation = new ClientLaunchPreparation();
   private playbackDurations = new Map<string, number>();
@@ -173,10 +177,16 @@ export class Catalogue {
     const optimisticChange = title?.kind === 'season' && change.played === false ? { ...change, season: title } : change;
     const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange, !this.home);
     const operation = this.home?.operation(id, optimisticChange, next);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Error('Watch request expired');
     try {
       if (operation) operation.publish();
       else this.box.replace(next);
-      const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
+      const answer = api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
+      // Only the winner can publish. The race also handles a late rejection.
+      const result = operation?.bounded ? await Promise.race([answer, new Promise<never>((_, reject) => {
+        timer = this.schedule(() => reject(expired), WATCH_WRITE_MS);
+      })]) : await answer;
       if (epoch !== this.session.epoch) return;
       if (feedbackChange && result?.watch) {
         const { notInterested, thumbsUp } = result.watch;
@@ -209,10 +219,12 @@ export class Catalogue {
       operation?.settle(false, this.box.get());
     } catch (error) {
       if (epoch === this.session.epoch) {
-        if (operation) operation.settle(true, rollback(this.box.get()));
+        if (operation) operation.settle(true, rollback(this.box.get()), error === expired);
         else this.box.updateState(rollback);
       }
       throw new Error(msg('cardMenu.actionFailed'), { cause: error });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
   }
 
@@ -383,6 +395,7 @@ export class Catalogue {
     private readonly platformEmbedsTrailers = false,
     private readonly platformLaunchesApps?: boolean,
     private readonly home?: Pick<Home, 'operation' | 'feedback' | 'progressed'>,
+    private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
   ) {
     session.onReset(() => {
       this.launchPreparation.clear();
