@@ -180,9 +180,14 @@ fun main(args: Array<String>) {
   check(originalLostResponse(409, "original_lost"))
   check(!originalLostResponse(409, "other"))
   check(!originalLostResponse(410, "original_lost"))
-  check(originalEndedEarly(120.0, 300.0))
-  check(!originalEndedEarly(299.5, 300.0))
-  check(!originalEndedEarly(120.0, null))
+  val originalPath = vod(3, 0.0, "file", original = true).selectedPath!!
+  val download = Uri.parse("file:///downloads/short.mp4")
+  val stream = Uri.parse("https://example.test/media/short.mp4")
+  check(!streamedOriginalEndedEarly(originalPath, download, 169.0, 180.0))
+  check(streamedOriginalEndedEarly(originalPath, stream, 169.0, 180.0))
+  check(!streamedOriginalEndedEarly(originalPath, stream, 179.5, 180.0))
+  check(!streamedOriginalEndedEarly(originalPath, stream, 169.0, null))
+  check(!streamedOriginalEndedEarly(vod(3, 0.0).selectedPath!!, stream, 169.0, 180.0))
   check(PlanPath.from(mapOf("id" to "file", "kind" to "direct", "transport" to "file", "readiness" to "ready", "originalVideo" to mapOf("codec" to "ffv1")))!!.expectsVideo)
   listOf(503, 429, 2000, 2001, 2002).forEach { check(transientMediaFailure(it)) }
   listOf(3001, 4005, 403).forEach { check(!transientMediaFailure(it)) }
