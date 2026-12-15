@@ -1,8 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 import { waitForVideoPlayback } from './player-ready';
+import { waitForLaunchDismissal } from './launch-controls';
 
 const commentary = 'Spanish commentary with the director, cinematographer and original cast';
 
@@ -99,3 +102,52 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
     }
   });
 }
+
+test('overflow-width TV Chapters has a Back row and returns to its More opener', async ({ app, browser, screen }) => {
+  await app.clearState();
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 800, height: 650 });
+  const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
+  const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
+  await page.addInitScript({ content: host });
+  await page.goto('about:blank');
+  await app.open('/vela/');
+  await screen.getByTestId('connect-address-open').tap();
+  await screen.getByRole('textbox', 'Server address').fill(new URL(page.url()).origin);
+  await screen.getByTestId('connect-continue').tap();
+  await screen.getByRole('button', 'Sign in with a username instead').tap();
+  await screen.getByRole('textbox', 'Username').fill('demo');
+  await screen.getByRole('textbox', 'Password').fill('vela');
+  await screen.getByRole('button', 'Sign in').press('Enter');
+  await waitForLaunchDismissal(screen);
+
+  const watch = '/__admin/download-watch/title-1-1';
+  const saved = await page.evaluate(async path => (await fetch(path)).json(), watch);
+  try {
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    await waitForVideoPlayback(browser, screen);
+    await page.mouse.move(100, 120);
+    await page.getByTestId('player-toggle').click();
+    await expect(screen.getByTestId('player-phone-controls')).toBeVisible();
+    await expect(screen.getByTestId('player-chapters-button')).toHaveCount(0);
+
+    const more = page.getByTestId('player-more-button');
+    const menu = page.getByTestId('player-menu');
+    await more.press('Enter');
+    await menu.getByTestId('player-chapters-button').press('Enter');
+    await expect(screen.getByTestId('player-menu')).toHaveAttribute('aria-label', 'Chapters');
+    await expect(screen.getByTestId('player-chapters')).toBeVisible();
+    expect(await menu.getByRole('button').first().getAttribute('aria-label')).toBe('Back');
+    await menu.getByTestId('player-menu-back').press('Enter');
+    await expect(screen.getByTestId('player-menu')).toHaveAttribute('aria-label', 'More');
+    await expect(screen.getByTestId('player-chapters-button')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(screen.getByTestId('player-menu')).toHaveCount(0);
+    await expect(screen.getByTestId('player-more-button')).toBeFocused();
+  } finally {
+    await app.open('/vela/');
+    expect(await page.evaluate(async ({ watch, saved }) => (await fetch(watch, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { watch, saved })).toBe(200);
+  }
+});

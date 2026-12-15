@@ -809,7 +809,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const statsPlace = statsCardPlace(topClearance, statsCard, statsOccupied, look.size(10),
     height - frame.top - frame.bottom - bottomClearance);
   const statsTop = statsPlace ?? topClearance;
-  const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
+  const inlineChapters = opened === 'chapters' && !stack.from && Platform.OS === 'web' && !look.small;
+  const hasPanel = chromeUp && !failed && opened !== null && !inlineChapters;
   const panelRight = width - frame.right - look.gutter;
   const panelBottom = barBottom - rowPadding - rowHeight - look.size(12);
   const portrait = look.small && height > width;
@@ -1019,6 +1020,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           stepFrom={steady.stepFrom}
           blocked={blocked}
           opened={opened}
+          inlineChapters={inlineChapters}
           presentPanel={dialogShown || !hasPanel || presentedMenu === opened}
           dialogKey={dialogKey} onDialogEvent={dispatchMenu}
           menuFrom={stack.from}

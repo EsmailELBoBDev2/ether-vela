@@ -289,6 +289,7 @@ interface BottomProps {
   dialogKey: number;
   onDialogEvent(event: 'show' | 'dismiss' | 'unmount'): void;
   menuFrom?: string;
+  inlineChapters: boolean;
   menuFocus?: string;
   popMenu(source?: 'dialog'): void;
   menuHeight: number;
@@ -405,7 +406,7 @@ export function BottomBar(props: BottomProps) {
             {state.actionError}
           </Text>
         ) : null}
-        {Platform.OS === 'web' && !look.small && opened === 'chapters' && view.chapters.length ? (
+        {props.inlineChapters && view.chapters.length ? (
           <ChapterStrip inline look={look} view={view} disabled={blocked} onSeek={props.seek} />
         ) : null}
         {props.live.live ? (
@@ -593,7 +594,7 @@ function Controls(props: BottomProps) {
     preferences: msg('player.preferences'),
     volume: msg('ui.volume'),
   };
-  const menu = opened === 'chapters' && Platform.OS === 'web' && !look.small ? null : opened;
+  const menu = props.inlineChapters ? null : opened;
   const contents = (name: Exclude<Opened, null>): ReactNode => {
     switch (name) {
       case 'more':
