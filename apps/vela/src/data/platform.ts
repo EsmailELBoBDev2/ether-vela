@@ -3,12 +3,13 @@
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
-import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
+import { AppState, DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, VelaPlayer, velaDownloads } from '@vela/player';
-import { isTvFormFactor, noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
+import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
+import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
 import { notePreviewActivity } from '../preview-activity';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
@@ -17,6 +18,7 @@ import { preferences } from './preferences';
 
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
+const appleTv = Platform.isTV && Platform.OS === 'ios';
 const playerFocusMoves = Platform.isTV && reportsPlayerFocusMoves();
 
 function storedTvKeyboard(): boolean {
@@ -33,9 +35,11 @@ export function setTvKeyboardPreference(enabled: boolean): void {
 // Expo's Android blur needs a BlurTargetView. This host does not mount one.
 setBackdropBlurSupported(Platform.OS === 'ios');
 const tvFacts: TvHostFacts = {
-  tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
+  tvFocus: !Platform.isTV ? 'none' : appleTv ? 'system' : 'guided',
   modalFocus: 'window',
   focusMoves: androidTv || playerFocusMoves,
+  pressFocus: Platform.isTV && reportsPlayerPressFocus(),
+  menuPressReachesBackHandler: appleTv,
   tvKeyboard: androidTv && storedTvKeyboard(),
   tvKeyboardPreference: androidTv,
   remoteSearch: androidTv,
@@ -46,6 +50,19 @@ const tvFacts: TvHostFacts = {
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
+// Apple TV: player focus requests go through the native press scope, which declines one while a press
+// that began inside the player is down; its press facts drive the retries and the Back hand-off's steps
+// (focus-request.ts, back-steps.ts). Android TV and phones: the view's own focus, always granted.
+setPlayerFocusHost(appleTv
+  ? {
+      Scope: PlayerPressScope, requestFocus: (target, _ref, scope) => requestPlayerFocus(target, scope), onPressFact: onPlayerPressFact,
+      claims: playerPressClaims,
+      onBackground: listener => {
+        const subscription = AppState.addEventListener('change', state => { if (state !== 'active') listener(); });
+        return () => subscription.remove();
+      },
+    }
+  : { requestFocus: preferFocus });
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
 else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
 noteInput(Platform.isTV ? 'remote' : 'touch');
@@ -57,6 +74,17 @@ if (Platform.isTV) {
   };
   if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
   else TVEventHandler.addListener(noteRemote);
+}
+// Lab remote trace: the native host's own lines, then every remote event as it reaches JavaScript,
+// before any screen's handler. Flushed lines align to native with the bracketed clock line.
+if (appleTv && REMOTE_TRACE) {
+  traceRemote();
+  setRemoteTraceClock(remoteTraceClock);
+  TVEventHandler.addListener(event => {
+    const { eventType, eventKeyAction, focus } = event as { eventType: string; eventKeyAction?: number; focus?: string };
+    if (eventType === 'focus' || eventType === 'blur' || eventType === 'pan') return;
+    traceRemoteEntry({ src: 'js-arrival', type: eventType, keyAction: eventKeyAction ?? null, focus: focus ?? null });
+  });
 }
 let pointerPressedAt: number | undefined;
 export const captureNativePointer: ViewProps['onPointerDownCapture'] = event => {

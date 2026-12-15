@@ -1,6 +1,6 @@
 import type { PlayerCapabilities, VelaPlayerModule, VelaPlayerViewProps } from '@vela/player-api';
 import type { VelaEmbedViewProps } from '../embed/types';
-import type { PlayerFocusMove } from '../VelaPlayerView';
+import type { PlayerFocusMove, PlayerPressFact } from '../VelaPlayerView';
 import { setBrokerOrigin, setMediaAccess } from './media-access';
 export { VelaPlayerView } from './view';
 export type { MediaAccess, VelaPlayerViewProps } from '@vela/player-api';
@@ -26,9 +26,15 @@ export const pictureInPicture = () => false;
 // This spike package targets the lab 4K Select. Vega's device status reports 975 MiB.
 export const deviceProfile = () => ({ totalMemoryMiB: 975, is64Bit: false });
 export const sampleUIFrames = async (_enabled: boolean) => undefined;
+export const traceRemote = (): void => {};
+export const remoteTraceClock = (): number | undefined => undefined;
 export const claimPlayPause = (_listener: () => void) => () => {};
+export const reportsPlayerPressFocus = (): boolean => false;
 export const reportsPlayerFocusMoves = (): boolean => false;
 export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
+export const PlayerPressScope = undefined;
+export const requestPlayerFocus = async (_target: string, _scope?: string): Promise<'granted' | 'declined'> => 'granted';
+export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
 export const onNetwork = (listener: (metered: boolean) => void) => {
   listener(false);
   return () => {};

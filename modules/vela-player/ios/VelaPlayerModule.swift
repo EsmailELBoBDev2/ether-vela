@@ -101,6 +101,20 @@ public final class VelaPlayerModule: Module {
     #if os(tvOS)
     private var focusMoveObserver: NSObjectProtocol?
 
+    /// The press fact stream stopped (its last listener went, or this module was destroyed): if this module
+    /// set the emitter, it goes and every claim generation retires.
+    private func emitterGone() {
+        let owner = ObjectIdentifier(self)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard TVPressScope.emitOwner == owner else { return }
+                TVPressScope.emitOwner = nil
+                TVPressScope.emit = nil
+                TVClaimLedger.shared.emitterGone()
+            }
+        }
+    }
+
     private func stopObservingFocusMoves() {
         if let observer = focusMoveObserver { NotificationCenter.default.removeObserver(observer) }
         focusMoveObserver = nil
@@ -181,8 +195,13 @@ public final class VelaPlayerModule: Module {
         // onAudio: the audio player's status and the system's media commands (AudioPlayback).
         // onNetwork: the network became metered or unmetered (NetworkPath), for the streaming cap.
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
-        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onVideoUpscalingChanged")
+        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onVideoUpscalingChanged", "onPressFact")
         #if os(tvOS)
+        Constant("reportsPressFocus") {
+            NotificationCenter.default.responds(to: NSSelectorFromString(
+                "postNavigationPressEventWithType:keyAction:tag:target:focusEnvironment:"
+            ))
+        }
         Constant("reportsFocusMoves") { true }
         OnStartObserving("onFocusMove") {
             self.stopObservingFocusMoves()
@@ -191,6 +210,48 @@ public final class VelaPlayerModule: Module {
             }
         }
         OnStopObserving("onFocusMove") { self.stopObservingFocusMoves() }
+        // Each phase of every remote press that began inside a player's press scope (TVPressScope), with
+        // that scope's token.
+        OnStartObserving("onPressFact") {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    TVPressScope.emitOwner = ObjectIdentifier(self)
+                    TVPressScope.emit = { [weak self] fact in self?.sendEvent("onPressFact", fact.body) }
+                    // Arming requests that came before the emitter are answered now.
+                    TVClaimLedger.shared.retryWaiting()
+                }
+            }
+        }
+        OnStopObserving("onPressFact") { self.emitterGone() }
+        // Menu presses the watch screen's player owns (TVPressClaim.swift): arm a generation for a player's
+        // press scope (answered on onPressFact with `armed` or `unarmed`) and disarm it (answered `disarmed`).
+        AsyncFunction("armPressClaims") { (scope: String, request: Int) in
+            MainActor.assumeIsolated { TVClaimLedger.shared.arm(scope, request: request) }
+        }.runOnQueue(.main)
+        // Left and Right in the Back hand-off (TVArrowClaim): whether a Back on this scope's player hands focus
+        // to the picture with this identifier (empty: it does not).
+        AsyncFunction("arrowHandOff") { (scope: String, picture: String) in
+            MainActor.assumeIsolated { TVArrowClaim.shared.eligible(scope, picture: picture.isEmpty ? nil : picture) }
+        }.runOnQueue(.main)
+        // The shared code ended the hand-off this owned Menu press (generation, id) opened: its window closes.
+        AsyncFunction("arrowResolved") { (scope: String, claim: Int, id: Int) in
+            MainActor.assumeIsolated { TVArrowClaim.shared.resolved(scope: scope, generation: claim, id: id) }
+        }.runOnQueue(.main)
+        AsyncFunction("disarmPressClaims") { (scope: String, request: Int) in
+            MainActor.assumeIsolated { TVClaimLedger.shared.disarm(scope, request: request) }
+        }.runOnQueue(.main)
+        // A player control's focus, looked up inside the press scope with that token and declined while a
+        // press that began inside that scope is down (TVPressScope.requestFocus): "granted" or "declined";
+        // rejects when the control is not mounted there.
+        AsyncFunction("requestFocus") { (target: String, scope: String?) throws -> String in
+            try MainActor.assumeIsolated { try TVPressScope.requestFocus(target, scope: scope) }
+        }.runOnQueue(.main)
+        // Lab builds with the remote trace on (TVRemoteTrace); never called otherwise.
+        AsyncFunction("traceRemote") {
+            MainActor.assumeIsolated { TVRemoteTrace.install() }
+        }.runOnQueue(.main)
+        Function("remoteTraceClock") { () -> Double in TVRemoteTrace.now() }
         #endif
         OnStartObserving("onCapabilitiesChanged") { self.observeDisplay() }
         OnStopObserving("onCapabilitiesChanged") { self.stopObservingDisplay() }
@@ -200,6 +261,8 @@ public final class VelaPlayerModule: Module {
             self.stopObservingUpscaling()
             self.stopObservingDisplay()
             #if os(tvOS)
+            // A destroyed module (a reload) cannot leave the claim owning Menu presses with nobody listening.
+            self.emitterGone()
             self.stopObservingFocusMoves()
             #endif
         }
@@ -419,5 +482,19 @@ public final class VelaPlayerModule: Module {
                 view.setServerError(failure)
             }
         }
+        #if os(tvOS)
+        // The native ancestor of the player's picture and controls (TVPressScope). VelaPlayerView stays
+        // the first view: it is the module's default one.
+        View(TVPressScope.self) {
+            ViewName("TVPressScope")
+            // The mounted player's token: its facts carry it and its requests name it.
+            Prop("scope") { (view: TVPressScope, scope: String) in
+                MainActor.assumeIsolated {
+                    view.scope = scope
+                    TVClaimLedger.shared.retryWaiting()
+                }
+            }
+        }
+        #endif
     }
 }

@@ -1,5 +1,5 @@
-import { useSyncExternalStore, type ComponentRef } from 'react';
-import type { TVFocusGuideView } from 'react-native';
+import { useSyncExternalStore, type ComponentRef, type ComponentType } from 'react';
+import type { TVFocusGuideView, ViewProps } from 'react-native';
 
 // React Native TV forwards the View ref with requestTVFocus, which is missing from its generated type.
 export type TvFocusGuideRef = ComponentRef<typeof TVFocusGuideView> & { requestTVFocus?(): void };
@@ -23,6 +23,10 @@ export interface TvHostFacts {
   modalFocus?: 'document' | 'window';
   /** The host reports completed directional focus moves with the two control IDs. */
   focusMoves?: boolean;
+  /** The host attaches native focus to the remote press itself. */
+  pressFocus?: boolean;
+  /** A remote Menu event is also delivered to BackHandler. */
+  menuPressReachesBackHandler?: boolean;
   /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
@@ -122,6 +126,113 @@ export function reportFocusMove(move: FocusMove): void {
 export function subscribeFocusMoves(listener: FocusMoveListener): () => void {
   focusMoveListeners.add(listener);
   return () => { focusMoveListeners.delete(listener); };
+}
+
+export function reportsPressFocus(): boolean {
+  return facts.pressFocus === true;
+}
+
+/** A host whose player focus requests wait for remote presses (it reports press facts: Apple TV, where
+ * moving focus mid-press cancels the press). The player's hand-offs (Back to the picture, a step from the
+ * picture to the timeline) then go through the guarded request (playerFocusHost().requestFocus). */
+export function playerHoldsPressFocus(): boolean {
+  return playerHost.onPressFact !== undefined;
+}
+
+export type FocusRequestResult = 'granted' | 'declined';
+
+/** A remote press that began inside the player: its id (the same for every phase), its key, its phase, the
+ * control it began on (`none`: unknown, not the picture) and its timestamp in ms. `reset`: the host stopped
+ * hearing a press it still listed, or something may have changed for such a press; it keeps declining while
+ * that press is down. Not an end, but like one a moment to ask again. `scope`: the player scope the press
+ * began in (the token the player gave its Scope). A fact without its player's token reaches no player. */
+export interface PlayerPressFact {
+  id: number;
+  type: string;
+  /** `key`: React Native's key event for a claimed arrow (type: its event type, e.g. `right`, `longLeft`;
+   * `keyAction`), redirected here instead of published. */
+  phase: 'began' | 'ended' | 'cancelled' | 'reset' | 'interrupted' | 'armed' | 'unarmed' | 'disarmed' | 'key';
+  origin: string;
+  at: number;
+  scope?: string;
+  /** Claim facts (type `claim`, see PlayerPressClaims): the generation they belong to. */
+  claim?: number;
+  /** A claim's terminal fact: the owner's state when the press ended (`listening`: its generation still
+   * armed; `released`: disarmed since; `superseded`: a newer generation armed on its screen). */
+  reason?: 'listening' | 'released' | 'superseded';
+  /** A claim's terminal fact: whether the press's screen still took Menu then (false: UIKit handled it). */
+  takesMenu?: boolean;
+  /** A `key` fact: React Native's key action (0 down, 1 up). */
+  keyAction?: number;
+  /** An arrow's `began`: the native claim took it (it began in the hand-off window, by native order). */
+  claimed?: boolean;
+}
+
+/** Apple TV: the Menu presses the watch screen's player owns, decided natively when each begins. `arm` asks
+ * for a generation for the player's scope, answered on the press facts with type `claim` and id `request`:
+ * `armed` (with `claim`, its generation) or `unarmed`. An owned press then reaches the player only as claim
+ * facts with that generation and its own id (began, then exactly one of ended, cancelled or interrupted, with
+ * `reason` and `takesMenu`), never as the screen's removal or a hardware Back. Native only reports; the
+ * player decides (back-holds.ts). `disarm` stops new claims, answered `disarmed` once every press the
+ * generation owns has had its terminal fact, so the player keeps listening through them. */
+export interface PlayerPressClaims {
+  arm(scope: string, request: number): void;
+  disarm(scope: string, request: number): void;
+  /** Left and Right in the Back hand-off: whether a Back now hands focus to the picture with this test id
+   * (null: it does not). Arrows that begin in the hand-off are then claimed: their scope facts say `claimed`
+   * and React Native's events for them come as `key` facts instead of key events. */
+  handOff?(scope: string, picture: string | null): void;
+  /** The shared code ended the hand-off opened by this owned Menu press (generation `claim`, press `id`):
+   * native's arrow window closes, if it is still that one. */
+  resolveHandOff?(scope: string, claim: number, id: number): void;
+}
+
+/** A control's view, as the host focuses it: React Native TV's requestTVFocus, otherwise focus. */
+export interface FocusTargetRef {
+  requestTVFocus?(): void;
+  focus?(): void;
+}
+
+/** The focus request of a host without press facts (Android TV, Vega, web, Windows): granted at once, inside
+ * the claim. Its focus operation is the one these hosts have always used for the player's controls: the
+ * control the player wants takes its preferred focus as it mounts or turns preferred (react-native-tvos
+ * hasTVPreferredFocus), so this calls nothing on the view. An imperative focus call after mount would move
+ * focus a frame or more later than the preferred focus does. */
+export function preferFocus(): FocusRequestResult {
+  return 'granted';
+}
+
+/** What the host supplies to the player for its remote focus, the same shape on every host.
+ * - `Scope` wraps the player's picture and controls: on Apple TV a native view whose recognizers note each
+ *   press that begins inside the player; without it the player renders no extra view. Each mounted player
+ *   gives its Scope its own `scope` token.
+ * - `requestFocus` asks focus for a control of the player whose scope token is `scope`, looked up only
+ *   inside that player. Granted: the host issued its focus call (not that focus landed). Declined: only a
+ *   host with press facts, while a press that began inside that player is down; ask again on that press's
+ *   end. Rejects when the control is not mounted there. A host that answers at once may return the result.
+ * - `onPressFact`: the host's press facts, each with its scope; hosts without them leave it out. */
+export interface PlayerFocusHost {
+  Scope?: ComponentType<ViewProps & { scope?: string }>;
+  requestFocus(target: string, ref: FocusTargetRef | null, scope?: string): FocusRequestResult | Promise<FocusRequestResult>;
+  onPressFact?(listener: (fact: PlayerPressFact) => void): () => void;
+  /** Hosts whose screen can own Menu presses (Apple TV). */
+  claims?: PlayerPressClaims;
+  /** The app leaving the foreground, where waiting focus requests are dropped (hosts that decline). */
+  onBackground?(listener: () => void): () => void;
+}
+let playerHost: PlayerFocusHost = { requestFocus: preferFocus };
+
+/** Called once at host startup. */
+export function setPlayerFocusHost(host: PlayerFocusHost): void {
+  playerHost = { ...host };
+}
+
+export function playerFocusHost(): PlayerFocusHost {
+  return playerHost;
+}
+
+export function menuPressReachesBackHandler(): boolean {
+  return facts.menuPressReachesBackHandler === true;
 }
 
 export function supportsOutsetFocusShadow(): boolean {
