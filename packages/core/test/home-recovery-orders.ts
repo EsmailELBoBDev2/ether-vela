@@ -30,8 +30,9 @@ async function setup(first: Bootstrap, timers: Map<object, { ms: number; fn(): v
       }
     }
   });
-  const write = async (id = 'film', change: Change = remove) => {
+  const write = async (id = 'film', change: Change = remove, start?: () => void) => {
     const w = wiredCatalogue(f, false);
+    start?.();
     const done = w.catalogue.setTitleWatch(id, change, { kind: id, showId: 'show', seasonNumber: 2 })
       .then(() => 'accepted', () => 'failed');
     await f.settle();
@@ -391,8 +392,7 @@ for (const scope of ['show', 'season']) for (const feedbackId of ['film', 'other
             else void f.home.rowItems('continue');
           }
           if (step === 'mark') {
-            await f.write(scope, { played: true });
-            marked = true;
+            await f.write(scope, { played: true }, () => { marked = true; });
           }
           if (step === 'feedback') feedback = await f.write(feedbackId, { notInterested: true });
           if (step === 'deadline') await f.tick();
@@ -424,25 +424,38 @@ for (const accept of [false, true]) {
     order(['late', accept ? 'accept' : 'refuse', ...sequence].join(' '), async f => {
       const old = await f.write();
       await f.tick();
-      let next: Write, settled = false, stopped = false;
+      let next: Write, settled = false, stopped = false, pending = false;
+      let recovering = true, restored = false, listed = true;
       const check = () => {
-        if (!settled) return;
         const film = f.rows().flatMap(r => r.items).find(c => c.id === 'film');
-        if (accept && film) f.errors.push('reversed acceptance');
-        if (!accept && !film && f.gates.every(g => g.answered)) f.errors.push('lost restoration');
+        const visible = !recovering && !pending && listed;
+        if (!!film !== visible) f.errors.push(visible ? 'missing film' : 'unexpected film');
         if (stopped && film && film.progressSeconds !== 60) f.errors.push('lost newer stop');
       };
       f.box.subscribe(check);
       for (const step of sequence) {
         if (step === 'late') old.answer.resolve(undefined);
-        if (step === 'recovery') await f.land(0, snapshot());
-        if (step === 'newer') next = await f.write('film', { played: true });
+        if (step === 'recovery') {
+          recovering = false;
+          await f.land(0, snapshot());
+        }
+        if (step === 'newer') next = await f.write('film', { played: true }, () => { pending = true; });
         if (step === 'settle') {
+          // Refusal restores only when it releases the last hold.
+          restored = !accept && !recovering;
+          pending = false;
           settled = true;
+          if (accept) listed = false;
           if (accept) next!.answer.resolve(undefined);
           else next!.answer.reject(new Error('refused'));
         }
-        if (step === 'answer') await f.land(1, snapshot(accept));
+        if (step === 'answer') {
+          if (settled) {
+            recovering = false;
+            if (!stopped && !restored) listed = false;
+          }
+          await f.land(1, snapshot(accept));
+        }
         if (step === 'stop') {
           stopped = true;
           f.home.watched(stop());
@@ -453,3 +466,47 @@ for (const accept of [false, true]) {
     }, snapshot(), 'generated');
   }
 }
+
+order('late acceptance cannot undo newer feedback refusal', async f => {
+  const old = await f.write();
+  await f.tick();
+  await f.land(0, snapshot());
+  const feedback = await f.write('film', { notInterested: true });
+  feedback.answer.reject(new Error('refused'));
+  await f.settle();
+  old.answer.resolve(undefined);
+  await f.settle();
+  await f.land(1, snapshot(false));
+  expect(f.ids()).toEqual(['film', 'other']);
+});
+
+for (const scope of ['show', 'season']) {
+  const first = episodeShelf();
+  const sibling = episodeShelf().items[0]!;
+  Object.assign(sibling, { id: 'entry:sibling' });
+  Object.assign(sibling.title, { id: 'sibling', episodeNumber: 2 });
+  first.items.push(sibling);
+  order(scope + ' recovery respects a newer stop only on its episode', async f => {
+    await f.write(scope, { played: true });
+    await f.tick();
+    f.home.watched(stop());
+    await f.land(0, snapshot(false));
+    expect(f.ids()).toEqual(['film', 'other']);
+    expect(f.rows()[0]?.items[0]?.progressSeconds).toBe(60);
+  }, home([first]));
+}
+
+order('late listing cannot reverse a newer accepted removal', async f => {
+  const old = await f.write();
+  await f.tick();
+  await f.land(0, snapshot());
+  const newer = await f.write();
+  newer.answer.resolve(undefined);
+  expect(await newer.done).toBe('accepted');
+  f.hidden.add('film');
+  f.home.watched({ ...stop(), titleId: 'elsewhere' });
+  old.answer.resolve(undefined);
+  await f.settle();
+  await f.land(1, snapshot());
+  expect(f.ids()).toEqual(['other']);
+});
