@@ -6,17 +6,17 @@ import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tic
 
 const frame = { now: 100, countdownMs: 10_000, available: true, startSource: 'credits' as const, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
-test('tail credits win over the first credits break and fallback starts the countdown before the end', () => {
+test('tail credits win over the first credits break and fallback starts 25 seconds from the end', () => {
   const markers: PlaybackPlan['markers'] = [
     { kind: 'intro', startSeconds: 4, endSeconds: 12 },
     { kind: 'credits', startSeconds: 120, endSeconds: 140 },
     { kind: 'credits', startSeconds: 160, endSeconds: 180, final: true },
   ];
-  expect(upNextStart(markers, 180, 10)).toEqual({ seconds: 160, source: 'credits' });
-  expect(upNextStart(markers.slice(0, 2), 180, 10)).toEqual({ seconds: 170, source: 'fallback' });
-  expect(upNextStart(markers.slice(0, 1), 180, 10)).toEqual({ seconds: 170, source: 'fallback' });
-  expect(upNextStart(undefined, 20, 10)).toEqual({ seconds: 10, source: 'fallback' });
-  expect(upNextStart(undefined, 0, 10)).toBeNull();
+  expect(upNextStart(markers, 180)).toEqual({ seconds: 160, source: 'credits' });
+  expect(upNextStart(markers.slice(0, 2), 180)).toEqual({ seconds: 155, source: 'fallback' });
+  expect(upNextStart(markers.slice(0, 1), 180)).toEqual({ seconds: 155, source: 'fallback' });
+  expect(upNextStart(undefined, 20)).toEqual({ seconds: 10, source: 'fallback' });
+  expect(upNextStart(undefined, 0)).toBeNull();
 });
 
 test('waits for presenting playback in the credits and counts 10 seconds', () => {
@@ -30,7 +30,7 @@ test('waits for presenting playback in the credits and counts 10 seconds', () =>
 });
 
 test('a fallback holds at zero until playback ends, then advances or asks for confirmation', () => {
-  const start = upNextStart(undefined, 180, 10)!;
+  const start = upNextStart(undefined, 180)!;
   const fallback = { ...frame, startSource: start.source };
   const running = tickUpNext(UP_NEXT_INITIAL, fallback);
   expect(running).toEqual({ phase: 'counting', clock: { durationMs: 10_000, startedAt: 100, remainingMs: 10_000 } });
@@ -225,16 +225,16 @@ describe('a paused session the server ends is no end to advance from; the engine
 
 test('credits with a scene after them start Up Next where an episode without credits would', () => {
   const credits: PlaybackPlan['markers'] = [{ kind: 'credits', startSeconds: 120, endSeconds: 140 }];
-  expect(upNextStart(credits, 180, 10)).toEqual({ seconds: 170, source: 'fallback' });
-  expect(upNextStart([{ kind: 'intro', startSeconds: 4, endSeconds: 12 }, ...credits], 180, 10)).toEqual({ seconds: 170, source: 'fallback' });
+  expect(upNextStart(credits, 180)).toEqual({ seconds: 155, source: 'fallback' });
+  expect(upNextStart([{ kind: 'intro', startSeconds: 4, endSeconds: 12 }, ...credits], 180)).toEqual({ seconds: 155, source: 'fallback' });
   // Unflagged credits are the tail credits only when they reach the known end.
-  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 180 }], 180, 10)).toEqual({ seconds: 150, source: 'credits' });
-  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179 }], 180, 10)).toEqual({ seconds: 170, source: 'fallback' });
-  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179, final: true }], 180, 10)).toEqual({ seconds: 120, source: 'credits' });
+  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 180 }], 180)).toEqual({ seconds: 150, source: 'credits' });
+  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179 }], 180)).toEqual({ seconds: 155, source: 'fallback' });
+  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179, final: true }], 180)).toEqual({ seconds: 120, source: 'credits' });
   // With the duration unknown only flagged tail credits count.
   for (const unknown of [0, Number.NaN]) {
-    expect(upNextStart(credits, unknown, 10)).toBeNull();
-    expect(upNextStart([{ ...credits[0]!, final: true }], unknown, 10)).toEqual({ seconds: 120, source: 'credits' });
+    expect(upNextStart(credits, unknown)).toBeNull();
+    expect(upNextStart([{ ...credits[0]!, final: true }], unknown)).toEqual({ seconds: 120, source: 'credits' });
   }
 });
 
@@ -274,16 +274,16 @@ describe('returning to detail at playback end', () => {
 test('recap and preview do not move Up Next away from final credits', () => {
   const recap = { kind: 'recap', startSeconds: 0, endSeconds: 15 } as const;
   const preview = { kind: 'preview', startSeconds: 170, endSeconds: 180 } as const;
-  expect(upNextStart([recap, { kind: 'credits', startSeconds: 160, endSeconds: 168, final: true }, preview], 180, 10))
+  expect(upNextStart([recap, { kind: 'credits', startSeconds: 160, endSeconds: 168, final: true }, preview], 180))
     .toEqual({ seconds: 160, source: 'credits' });
-  expect(upNextStart([recap, preview], 180, 10)).toEqual({ seconds: 170, source: 'fallback' });
+  expect(upNextStart([recap, preview], 180)).toEqual({ seconds: 155, source: 'fallback' });
 });
 
 test('Up Next recognizes inferred tail credits before an uninterrupted preview', () => {
   const credits = { kind: 'credits', startSeconds: 150, endSeconds: 170 } as const;
   const preview = { kind: 'preview', startSeconds: 170, endSeconds: 180 } as const;
-  expect(upNextStart([credits, preview], 180, 10)).toEqual({ seconds: 150, source: 'credits' });
-  expect(upNextStart([credits, { ...preview, startSeconds: 172 }], 180, 10)).toEqual({ seconds: 170, source: 'fallback' });
+  expect(upNextStart([credits, preview], 180)).toEqual({ seconds: 150, source: 'credits' });
+  expect(upNextStart([credits, { ...preview, startSeconds: 172 }], 180)).toEqual({ seconds: 155, source: 'fallback' });
 });
 
 describe('credits followed by more of the episode', () => {
@@ -296,220 +296,89 @@ describe('credits followed by more of the episode', () => {
     { name: 'mid-episode credits only', duration: 1397.688, credits: { kind: 'credits', startSeconds: 600, endSeconds: 690 } },
   ] as const;
 
-  /** What chrome.tsx hands to Up Next at a position seen at `now`. */
-  const at = (markers: PlaybackPlan['markers'], duration: number, position: number, now: number, countdown = 10) => {
-    const source = upNextDue(upNextStart(markers, duration, countdown), markers, position);
-    return { ...frame, now, countdownMs: countdown * 1000, startSource: source,
-      endIn: source === 'fallback' ? { ms: (duration - position) * 1000, at: now, rate: 1 } : null };
+  /** The start source chrome.tsx hands to Up Next at a position. */
+  const sourceAt = (markers: PlaybackPlan['markers'], duration: number, position: number) =>
+    upNextDue(upNextStart(markers, duration), markers, position);
+  /** Where the card first shows: its start, or the end of credits still running then. */
+  const firstDue = (duration: number, credits: (typeof shapes)[number]['credits']) => {
+    const start = duration - 25;
+    return start >= credits.startSeconds && start < credits.endSeconds ? credits.endSeconds : start;
   };
 
-  test.each(shapes)('$name: the card starts the countdown before the end, as without credits', ({ duration, credits }) => {
-    for (const countdown of [5, 10, 20]) {
-      const start = upNextStart([intro, credits], duration, countdown);
-      expect(start?.source).toBe('fallback');
-      expect(start?.seconds).toBeCloseTo(duration - countdown, 6);
-      expect(start).toEqual(upNextStart([intro], duration, countdown));
-    }
+  test.each(shapes)('$name: the card starts 25 seconds from the end, as without credits', ({ duration, credits }) => {
+    const start = upNextStart([intro, credits], duration);
+    expect(start?.source).toBe('fallback');
+    expect(start?.seconds).toBeCloseTo(duration - 25, 6);
+    expect(start).toEqual(upNextStart([intro], duration));
   });
 
-  test('Skip credits keeps the credits: the card shows after them with the time left', () => {
-    const [short, , long] = shapes;
-    const due = (shape: typeof short | typeof long, countdown: number, position: number) =>
-      upNextDue(upNextStart([intro, shape.credits], shape.duration, countdown), [intro, shape.credits], position);
-    // 9.7 s after the credits: a 5 s card is due at its start; 10 and 20 s cards wait for the credits to end.
-    expect(due(short, 5, 1392.6)).toBeNull();
-    expect(due(short, 5, 1392.688)).toBe('fallback');
-    for (const countdown of [10, 20]) {
-      expect(due(short, countdown, short.duration - countdown)).toBeNull();
-      expect(due(short, countdown, 1387.999)).toBeNull();
-      expect(due(short, countdown, 1388)).toBe('fallback');
-    }
-    // 38.8 s after the credits: every card is due at its own start.
-    for (const countdown of [5, 10, 20]) {
-      expect(due(long, countdown, long.duration - countdown - 0.1)).toBeNull();
-      expect(due(long, countdown, long.duration - countdown)).toBe('fallback');
-    }
-    // Skip credits, by button or automatically, keeps working for the whole range.
+  test.each(shapes)('$name: the card waits for running credits, then holds at zero until the real end', ({ duration, credits }) => {
+    const markers = [intro, credits];
+    const first = firstDue(duration, credits);
+    const at = (position: number) => ({ ...frame, startSource: sourceAt(markers, duration, position) });
+    expect(tickUpNext(UP_NEXT_INITIAL, at(duration - 26))).toBe(UP_NEXT_INITIAL);
+    expect(tickUpNext(UP_NEXT_INITIAL, at(first - 0.01))).toBe(UP_NEXT_INITIAL);
+    const running = tickUpNext(UP_NEXT_INITIAL, at(first));
+    expect(running).toEqual({ phase: 'counting', clock: { durationMs: 10_000, startedAt: 100, remainingMs: 10_000 } });
+    const held = tickUpNext(running, { ...at(first + 10), now: 10_100 });
+    expect(held).toEqual({ phase: 'counting', clock: { durationMs: 10_000, startedAt: null, remainingMs: 0 } });
+    expect(tickUpNext(held, { ...at(duration - 0.5), now: 23_100 })).toBe(held);
+    expect(tickUpNext(held, { ...at(duration), now: 24_100, playing: false, ended: true }).phase).toBe('advance');
+  });
+
+  test('Skip credits keeps credits that are still running when the card is due', () => {
+    // 9.7 s after the credits: the card waits for them to end at 1388 s; 38.8 s after them it starts on time.
+    const [short, five, long] = shapes;
+    expect(sourceAt([intro, short.credits], short.duration, short.duration - 25)).toBeNull();
+    expect(sourceAt([intro, short.credits], short.duration, 1387.999)).toBeNull();
+    expect(sourceAt([intro, short.credits], short.duration, 1388)).toBe('fallback');
+    expect(sourceAt([intro, five.credits], five.duration, 1392.6)).toBeNull();
+    expect(sourceAt([intro, five.credits], five.duration, 1392.688)).toBe('fallback');
+    expect(sourceAt([intro, long.credits], long.duration, long.duration - 25)).toBe('fallback');
     const markers = [intro, short.credits];
-    const start = upNextStart(markers, short.duration, 20);
+    const start = upNextStart(markers, short.duration);
+    const automatic = { ...defaultPlaybackChoices, skipCredits: 'automatic' } as const;
     for (const position of [1340, 1380, 1387.9]) {
       expect(playbackSkip(markers, position, defaultPlaybackChoices, true, start, new Set()))
         .toEqual({ mode: 'button', action: { kind: 'credits', toSeconds: 1388 } });
-      const automatic = { ...defaultPlaybackChoices, skipCredits: 'automatic' } as const;
       expect(playbackSkip(markers, position, automatic, true, start, new Set())?.action).toEqual({ kind: 'credits', toSeconds: 1388 });
     }
   });
 
-  test('an automatic skip that lands inside the window shows the card with the time left', () => {
-    const { duration, credits } = shapes[0];
-    const markers = [intro, credits];
-    expect(tickUpNext(UP_NEXT_INITIAL, at(markers, duration, 1335, 0, 20))).toBe(UP_NEXT_INITIAL);
-    const landed = tickUpNext(UP_NEXT_INITIAL, at(markers, duration, 1388, 100, 20));
-    expect(landed.phase).toBe('counting');
-    expect(landed.clock.durationMs).toBe(20_000);
-    expect(landed.clock.remainingMs).toBeCloseTo(9688, 3);
-  });
-
   test('credits that start after the card is up hide it until they end', () => {
     const duration = 1397.688;
-    const late = { kind: 'credits', startSeconds: 1390, endSeconds: 1395 } as const;
-    const markers = [intro, late];
-    const up = tickUpNext(UP_NEXT_INITIAL, at(markers, duration, 1380, 100, 20));
-    expect(up.phase).toBe('counting');
-    const hidden = tickUpNext(up, at(markers, duration, 1390, 10_100, 20));
-    expect(hidden).toBe(UP_NEXT_INITIAL);
-    expect(playbackSkip(markers, 1390, defaultPlaybackChoices, true, upNextStart(markers, duration, 20), new Set()))
-      .toEqual({ mode: 'button', action: { kind: 'credits', toSeconds: 1395 } });
-    const back = tickUpNext(hidden, at(markers, duration, 1395, 15_100, 20));
-    expect(back.clock.remainingMs).toBeCloseTo(2688, 3);
+    const markers = [intro, { kind: 'credits', startSeconds: 1385, endSeconds: 1390 } as const];
+    expect(sourceAt(markers, duration, 1380)).toBe('fallback');
+    const up = tickUpNext(UP_NEXT_INITIAL, { ...frame, startSource: sourceAt(markers, duration, 1380) });
+    expect(tickUpNext(up, { ...frame, now: 5100, startSource: sourceAt(markers, duration, 1385) })).toBe(UP_NEXT_INITIAL);
+    expect(playbackSkip(markers, 1385, defaultPlaybackChoices, true, upNextStart(markers, duration), new Set()))
+      .toEqual({ mode: 'button', action: { kind: 'credits', toSeconds: 1390 } });
+    expect(sourceAt(markers, duration, 1390)).toBe('fallback');
   });
 
   test('credits that run almost to the end without being final leave the card only the moment after them', () => {
     const duration = 1397.688;
     const markers = [intro, { kind: 'credits', startSeconds: 1335, endSeconds: 1397.5 } as const];
-    expect(upNextDue(upNextStart(markers, duration, 10), markers, 1397.4)).toBeNull();
-    expect(upNextDue(upNextStart(markers, duration, 10), markers, 1397.5)).toBe('fallback');
-    // The end advances with or without a card.
-    expect(tickUpNext(UP_NEXT_INITIAL, { ...at(markers, duration, 1397.688, 100), playing: false, ended: true }).phase).toBe('advance');
+    expect(sourceAt(markers, duration, 1397.4)).toBeNull();
+    expect(sourceAt(markers, duration, 1397.5)).toBe('fallback');
+    expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, startSource: null, playing: false, ended: true }).phase).toBe('advance');
   });
 
-  test.each(shapes)('$name: the countdown reaches zero at the real end, where the next episode starts', ({ duration, credits }) => {
-    const markers = [intro, credits];
-    const start = upNextStart(markers, duration, 10)!;
-    const first = Math.max(start.seconds, credits.endSeconds < duration && credits.endSeconds > start.seconds ? credits.endSeconds : 0);
-    expect(tickUpNext(UP_NEXT_INITIAL, at(markers, duration, start.seconds - 0.5, 0))).toBe(UP_NEXT_INITIAL);
-    const running = tickUpNext(UP_NEXT_INITIAL, at(markers, duration, first, 100));
-    expect(running.phase).toBe('counting');
-    expect(running.clock.remainingMs).toBeCloseTo((duration - first) * 1000, 3);
-    // Reports along the way agree with the clock and change nothing.
-    const later = (seconds: number) => at(markers, duration, first + seconds, 100 + seconds * 1000);
-    expect(tickUpNext(running, later(1))).toBe(running);
-    expect(tickUpNext(running, later(duration - first - 0.2))).toBe(running);
-    expect(tickUpNext(running, { ...later(duration - first), playing: false, ended: true }).phase).toBe('advance');
-  });
-
-  test('pausing holds the countdown, resuming takes the time left, Keep watching dismisses it', () => {
+  test('pausing holds the countdown and Keep watching dismisses it to the end', () => {
     const { duration, credits } = shapes[2];
-    const markers = [intro, credits];
-    const running = tickUpNext(UP_NEXT_INITIAL, at(markers, duration, duration - 10, 100));
-    const paused = tickUpNext(running, { ...at(markers, duration, duration - 6, 4100), playing: false });
-    expect(paused.clock.startedAt).toBeNull();
-    expect(paused.clock.remainingMs).toBeCloseTo(6000, 3);
-    expect(tickUpNext(paused, { ...at(markers, duration, duration - 6, 60_000), playing: false })).toBe(paused);
-    const resumed = tickUpNext(paused, at(markers, duration, duration - 6, 60_000));
-    expect(resumed.clock.startedAt).toBe(60_000);
-    expect(resumed.clock.remainingMs).toBeCloseTo(6000, 3);
+    const startSource = sourceAt([intro, credits], duration, duration - 20);
+    expect(startSource).toBe('fallback');
+    const running = tickUpNext(UP_NEXT_INITIAL, { ...frame, startSource });
+    const paused = tickUpNext(running, { ...frame, startSource, now: 4100, playing: false });
+    expect(paused.clock).toEqual({ durationMs: 10_000, remainingMs: 6000, startedAt: null });
+    expect(tickUpNext(paused, { ...frame, startSource, now: 60_000, playing: false })).toBe(paused);
     const dismissed = dismissUpNext(running);
-    expect(tickUpNext(dismissed, { ...at(markers, duration, duration, 30_000), playing: false, ended: true })).toBe(dismissed);
+    expect(tickUpNext(dismissed, { ...frame, startSource, now: 30_000, playing: false, ended: true })).toBe(dismissed);
   });
 
   test('final credits keep starting the card at the credits', () => {
     const final = { kind: 'credits', startSeconds: 1335, endSeconds: 1397.781, final: true } as const;
-    expect(upNextStart([intro, final], 1397.772, 10)).toEqual({ seconds: 1335, source: 'credits' });
-    expect(upNextStart([intro, final], 1397.781, 10)).toEqual({ seconds: 1335, source: 'credits' });
-    expect(upNextDue(upNextStart([intro, final], 1397.772, 10), [intro, final], 1340)).toBe('credits');
-  });
-});
-
-describe('a fallback countdown runs to the end of the title', () => {
-  const fallback = (ms: number, now: number, rate = 1, extra: Partial<typeof frame> = {}) =>
-    ({ ...frame, now, startSource: 'fallback' as const, endIn: { ms, at: now, rate }, ...extra });
-  /** The seconds the card shows at `now`, as CountdownText rounds them. */
-  const shown = (state: ReturnType<typeof tickUpNext>, now: number) => Math.ceil((state.clock.startedAt === null
-    ? state.clock.remainingMs : Math.max(0, state.clock.startedAt + state.clock.remainingMs - now)) / 1000);
-  /** Position reports every `step` ms of wall time at a rate, with a late report now and then. */
-  const play = (rate: number, step: number, lateMs = 0) => {
-    let state = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0, rate));
-    const seen: number[] = [shown(state, 0)];
-    for (let wall = step; wall <= 10_000 / rate + 500; wall += step) {
-      // A report seen `late` ms after its position was read: its time left is that much too long.
-      const late = wall % (3 * step) === 0 ? lateMs : 0;
-      const ms = Math.max(0, 10_000 - (wall - late) * rate);
-      if (ms > 0) state = tickUpNext(state, fallback(ms, wall, rate));
-      else state = tickUpNext(state, fallback(0, wall, rate));
-      for (let t = wall; t < wall + step; t += 50) seen.push(shown(state, t));
-    }
-    return { state, seen };
-  };
-
-  test('the start follows the chosen countdown and never comes before the middle of a short title', () => {
-    expect(upNextStart(undefined, 1397.688, 5)?.seconds).toBeCloseTo(1392.688, 6);
-    expect(upNextStart(undefined, 1397.688, 20)?.seconds).toBeCloseTo(1377.688, 6);
-    expect(upNextStart(undefined, 30, 20)).toEqual({ seconds: 15, source: 'fallback' });
-    expect(upNextStart(undefined, 0, 20)).toBeNull();
-  });
-
-  test('a short title counts down from the middle to its end', () => {
-    const short = tickUpNext(UP_NEXT_INITIAL, fallback(15_000, 100, 1, { countdownMs: 20_000 }));
-    expect(short.clock).toEqual({ durationMs: 20_000, remainingMs: 15_000, startedAt: 100 });
-    const long = tickUpNext(UP_NEXT_INITIAL, fallback(25_000, 100, 1, { countdownMs: 20_000 }));
-    expect(long.clock).toEqual({ durationMs: 25_000, remainingMs: 25_000, startedAt: 100 });
-  });
-
-  test.each([0.5, 1, 2])('at %dx the shown seconds only go down and reach zero at the end', rate => {
-    const { state, seen } = play(rate, 1000, 400);
-    for (let i = 1; i < seen.length; i++) expect(seen[i]!).toBeLessThanOrEqual(seen[i - 1]!);
-    expect(seen[0]).toBe(Math.ceil(10 / rate));
-    expect(seen.at(-1)).toBe(0);
-    expect(state.clock).toMatchObject({ remainingMs: 0, startedAt: null });
-    // It reached zero within the last report of the end.
-    const zeroAt = seen.indexOf(0) * 50 - 50;
-    expect(Math.abs(zeroAt - 10_000 / rate)).toBeLessThanOrEqual(1050);
-  });
-
-  test('a start inside the last seconds shows only the time left; a start at the end holds at zero at once', () => {
-    expect(tickUpNext(UP_NEXT_INITIAL, fallback(4000, 100)).clock).toEqual({ durationMs: 10_000, remainingMs: 4000, startedAt: 100 });
-    expect(tickUpNext(UP_NEXT_INITIAL, fallback(0, 100)).clock).toEqual({ durationMs: 10_000, remainingMs: 0, startedAt: null });
-  });
-
-  test('a seek inside the tail sets the clock; a seek back before the start returns to waiting', () => {
-    const running = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
-    expect(tickUpNext(running, fallback(4000, 1000)).clock).toEqual({ durationMs: 10_000, remainingMs: 4000, startedAt: 1000 });
-    expect(tickUpNext(running, fallback(12_000, 1000)).clock).toEqual({ durationMs: 12_000, remainingMs: 12_000, startedAt: 1000 });
-    expect(tickUpNext(running, { ...frame, now: 1000, startSource: null, endIn: null })).toBe(UP_NEXT_INITIAL);
-  });
-
-  test('a stall without waiting: short ones are absorbed, a longer one raises the time left', () => {
-    const running = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
-    // The position stopped at 8 s left from 2 s on; reports keep saying 8 s.
-    expect(tickUpNext(running, fallback(8000, 2900))).toBe(running);
-    const raised = tickUpNext(running, fallback(8000, 3100));
-    expect(raised.clock).toEqual({ durationMs: 10_000, remainingMs: 8000, startedAt: 3100 });
-  });
-
-  test('a seek while paused inside the tail moves the held count, also after zero', () => {
-    const running = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
-    const paused = tickUpNext(running, fallback(7000, 3000, 1, { playing: false }));
-    expect(paused.clock).toEqual({ durationMs: 10_000, remainingMs: 7000, startedAt: null });
-    expect(tickUpNext(paused, fallback(7000, 9000, 1, { playing: false }))).toBe(paused);
-    expect(tickUpNext(paused, fallback(3000, 9000, 1, { playing: false })).clock).toEqual({ durationMs: 10_000, remainingMs: 3000, startedAt: null });
-    expect(tickUpNext(paused, fallback(12_000, 9000, 1, { playing: false })).clock).toEqual({ durationMs: 12_000, remainingMs: 12_000, startedAt: null });
-    const zero = tickUpNext(running, fallback(0, 10_000));
-    // At zero, a seek back while paused shows the time left again; a reading within a second of the end does not.
-    expect(tickUpNext(zero, fallback(900, 11_000, 1, { playing: false }))).toBe(zero);
-    const back = tickUpNext(zero, fallback(5000, 11_000, 1, { playing: false }));
-    expect(back.clock).toEqual({ durationMs: 10_000, remainingMs: 5000, startedAt: null });
-    expect(tickUpNext(back, fallback(5000, 12_000)).clock).toEqual({ durationMs: 10_000, remainingMs: 5000, startedAt: 12_000 });
-  });
-
-  test('after zero a late report does not start the count again; a seek back or the end of a stall does', () => {
-    const running = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
-    const zero = tickUpNext(running, fallback(400, 10_000));
-    expect(zero.clock).toEqual({ durationMs: 10_000, remainingMs: 0, startedAt: null });
-    expect(tickUpNext(zero, fallback(800, 10_200))).toBe(zero);
-    expect(tickUpNext(zero, fallback(1000, 10_400))).toBe(zero);
-    // A seek back inside the window while playing.
-    expect(tickUpNext(zero, fallback(6000, 10_400)).clock).toEqual({ durationMs: 10_000, remainingMs: 6000, startedAt: 10_400 });
-    // A stall nobody reported: the count ran out at 10 s with the picture still 3 s from the end; the next report
-    // shows it and the count runs to the real end.
-    expect(tickUpNext(zero, fallback(3000, 14_000)).clock).toEqual({ durationMs: 10_000, remainingMs: 3000, startedAt: 14_000 });
-  });
-
-  test('the end advances whether it comes a little before or after zero', () => {
-    const running = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
-    expect(tickUpNext(running, fallback(300, 9800, 1, { playing: false, ended: true })).phase).toBe('advance');
-    const zero = tickUpNext(running, fallback(0, 10_100));
-    expect(tickUpNext(zero, fallback(0, 10_300, 1, { playing: false, ended: true })).phase).toBe('advance');
-    expect(tickUpNext(zero, fallback(0, 10_300, 1, { playing: false, ended: true, streak: 3 })).phase).toBe('confirm');
+    expect(upNextStart([intro, final], 1397.772)).toEqual({ seconds: 1335, source: 'credits' });
+    expect(upNextStart([intro, final], 1397.781)).toEqual({ seconds: 1335, source: 'credits' });
   });
 });

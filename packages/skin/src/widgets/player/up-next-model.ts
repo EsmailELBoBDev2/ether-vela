@@ -1,9 +1,8 @@
-import { markerAt, skipMarkers, UP_NEXT_SECONDS } from '@vela/core';
+import { markerAt, skipMarkers } from '@vela/core';
 import type { PlayerChromeState } from './context';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 
-/** The furthest before the end an Up Next card without final credits starts: the longest countdown choice. */
-export const UP_NEXT_LEAD_MAX_SECONDS = Math.max(...UP_NEXT_SECONDS);
+export const UP_NEXT_FALLBACK_SECONDS = 25;
 
 export interface UpNextStart {
   seconds: number;
@@ -11,14 +10,13 @@ export interface UpNextStart {
 }
 
 /** Up Next uses the same tail rule as Skip credits, including previews after the credits. Without tail credits
- * (none, or only credits with a scene after them) the card starts the viewer's countdown before the end, so the
- * countdown reaches zero as the title ends, and never before the middle of a short title. */
-export function upNextStart(markers: PlaybackPlan['markers'], duration: number, countdownSeconds: number): UpNextStart | null {
+ * (none, or only credits with a scene after them) it starts as for an unmarked title and waits for the real end. */
+export function upNextStart(markers: PlaybackPlan['markers'], duration: number): UpNextStart | null {
   const credits = skipMarkers(markers ?? [], duration)?.filter(marker => marker.kind === 'credits') ?? [];
   const known = Number.isFinite(duration) && duration > 0;
   const marker = credits.find(item => item.final);
   if (marker) return { seconds: marker.startSeconds, source: 'credits' };
-  return known ? { seconds: Math.max(duration / 2, duration - countdownSeconds), source: 'fallback' } : null;
+  return known ? { seconds: Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS), source: 'fallback' } : null;
 }
 
 /** The source of a card that is due at a position, or null. A fallback card waits while credits that are not the
@@ -89,20 +87,11 @@ export const UP_NEXT_INITIAL: UpNextState = {
   phase: 'waiting', clock: { durationMs: 0, remainingMs: 0, startedAt: null },
 };
 
-export interface EndIn {
-  ms: number;
-  at: number;
-  rate: number;
-}
-
 interface Frame {
   now: number;
   countdownMs: number;
   available: boolean;
   startSource: UpNextStart['source'] | null;
-  /** For a fallback start: the title's time left at the last reported position, when that report was seen
-   * (`at`, the same clock as `now`) and the playback rate. The countdown is the wall time to the end it gives. */
-  endIn?: EndIn | null;
   playing: boolean;
   ended: boolean;
   streak: number;
@@ -128,19 +117,9 @@ export function tickUpNext(state: UpNextState, frame: Frame): UpNextState {
 
   if (frame.available && frame.ended) return finish();
   if (!frame.available || !frame.playing) {
-    // Paused inside the tail, a fallback count shows the time left at the reported position (a seek while paused
-    // moves it). One that reached zero comes back only for more than FALLBACK_RAISE_MS left (a seek back).
-    if (state.phase === 'counting' && frame.startSource === 'fallback' && frame.endIn) {
-      const rate = Number.isFinite(frame.endIn.rate) && frame.endIn.rate > 0 ? frame.endIn.rate : 1;
-      const held = Math.max(0, frame.endIn.ms) / rate;
-      const atZero = clock.startedAt === null && clock.remainingMs === 0;
-      return (atZero && held <= FALLBACK_RAISE_MS) || (clock.startedAt === null && clock.remainingMs === held) ? state
-        : { ...state, clock: { ...clock, durationMs: Math.max(clock.durationMs, held), remainingMs: held, startedAt: null } };
-    }
     return clock.startedAt === null ? state : { ...state, clock: { ...clock, remainingMs: remaining, startedAt: null } };
   }
   if (!frame.startSource) return UP_NEXT_INITIAL;
-  if (frame.startSource === 'fallback' && frame.endIn) return tickFallback(state, frame, frame.endIn);
   if (state.phase === 'waiting') {
     return { phase: 'counting', clock: { durationMs: frame.countdownMs, remainingMs: frame.countdownMs, startedAt: frame.now } };
   }
@@ -152,39 +131,3 @@ export function tickUpNext(state: UpNextState, frame: Frame): UpNextState {
     ? { phase: 'counting', clock: { ...clock, remainingMs: remaining, startedAt: frame.now } }
     : state;
 }
-
-/**
- * A fallback countdown runs to the end of the title: its deadline is the last reported position's time left at
- * the playback rate, so it counts real seconds until the end and reaches zero there. At a fixed speed with a fixed
- * duration the shown time never goes up during playback: a later deadline is taken only when it is more than
- * FALLBACK_RAISE_MS later (a seek back or a stall), an earlier one when it is more than FALLBACK_LOWER_MS earlier.
- * A change of speed or duration recomputes it, which can raise it (8 s left at 1x is 16 s at 0.5x). A count that
- * reached zero starts again only when a report shows more than FALLBACK_RAISE_MS left (a seek back, or the end
- * of a stall); a report up to that much late leaves it at zero.
- */
-function tickFallback(state: UpNextState, frame: Frame, endIn: EndIn): UpNextState {
-  const { clock } = state;
-  const rate = Number.isFinite(endIn.rate) && endIn.rate > 0 ? endIn.rate : 1;
-  const target = endIn.at + Math.max(0, endIn.ms) / rate;
-  const left = Math.max(0, target - frame.now);
-  const at = (remainingMs: number, durationMs = clock.durationMs): UpNextState => remainingMs > 0
-    ? { phase: 'counting', clock: { durationMs, remainingMs, startedAt: frame.now } }
-    : { phase: 'counting', clock: { durationMs, remainingMs: 0, startedAt: null } };
-  if (state.phase === 'waiting') return at(left, Math.max(frame.countdownMs, left));
-  if (clock.startedAt === null) {
-    // Held at zero: stays unless a report shows real time left. Held by a pause or a busy timeline: goes on.
-    if (clock.remainingMs === 0) return left > FALLBACK_RAISE_MS ? at(left, Math.max(clock.durationMs, left)) : state;
-    return at(left);
-  }
-  const deadline = clock.startedAt + clock.remainingMs;
-  if (target > deadline + FALLBACK_RAISE_MS || target < deadline - FALLBACK_LOWER_MS) {
-    return at(left, Math.max(clock.durationMs, left));
-  }
-  return frame.now >= deadline ? at(0) : state;
-}
-
-/** How much later a fallback deadline must be before the shown time goes up again (a seek back or a stall, not the
- * jitter of a late position report). */
-const FALLBACK_RAISE_MS = 1000;
-/** How much earlier it must be before the clock is set again (smaller changes are report jitter). */
-const FALLBACK_LOWER_MS = 250;

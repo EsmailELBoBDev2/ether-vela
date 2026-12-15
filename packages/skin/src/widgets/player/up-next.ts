@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { NextEpisode } from './context';
-import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, type EndIn, type UpNextStart, type UpNextState } from './up-next-model';
+import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, type UpNextStart, type UpNextState } from './up-next-model';
 
 interface Options {
   titleId: string;
@@ -9,9 +9,6 @@ interface Options {
   eligible: boolean;
   busy: boolean;
   startSource: UpNextStart['source'] | null;
-  /** For a fallback card: the title's time left at the reported position, and the playback rate. */
-  endInMs?: number | null;
-  rate?: number;
   playing: boolean;
   ended: boolean;
   promptAfter: number;
@@ -27,15 +24,8 @@ export function useUpNext(options: Options) {
     return () => subscription?.remove();
   }, []);
 
-  const { titleId, next, eligible, busy, playing, ended, startSource, endInMs = null, rate = 1, promptAfter, countdownMs } = options;
+  const { titleId, next, eligible, busy, playing, ended, startSource, promptAfter, countdownMs } = options;
   const available = !!next && eligible && foreground && !busy;
-  // When the reported time left was seen. A pause, a busy timeline or a rate change starts a new reading too.
-  const reading = useRef<{ key: string; endIn: EndIn | null }>({ key: '', endIn: null });
-  const readingKey = `${endInMs}|${rate}|${playing}|${available}`;
-  if (reading.current.key !== readingKey) {
-    reading.current = { key: readingKey, endIn: endInMs === null ? null : { ms: endInMs, at: performance.now(), rate } };
-  }
-  const endIn = reading.current.endIn;
   const streak = useRef(0);
   const advancingTo = useRef('');
   const previousTitle = useRef(titleId);
@@ -70,7 +60,7 @@ export function useUpNext(options: Options) {
   useLayoutEffect(() => {
     const evaluate = () => {
       const before = current.current;
-      const after = tickUpNext(before, { now: performance.now(), available, playing, ended, startSource, endIn, promptAfter, countdownMs, streak: streak.current });
+      const after = tickUpNext(before, { now: performance.now(), available, playing, ended, startSource, promptAfter, countdownMs, streak: streak.current });
       if (before === after) return;
       if (after.phase === 'confirm' && !ended) latest.current.pause();
       if (after.phase === 'advance') advance(true);
@@ -81,7 +71,7 @@ export function useUpNext(options: Options) {
     const deadline = model.clock.startedAt + model.clock.remainingMs;
     const timer = setTimeout(evaluate, Math.max(1, Math.ceil(deadline - performance.now())));
     return () => clearTimeout(timer);
-  }, [titleId, next, available, playing, ended, startSource, endIn, promptAfter, countdownMs, model]);
+  }, [titleId, next, available, playing, ended, startSource, promptAfter, countdownMs, model]);
 
   const showing = available && (model.phase === 'confirm' || (startSource && model.phase === 'counting'));
   return {

@@ -808,9 +808,9 @@ describe('Film deterministic release gate', () => {
       return response.ok ? (await response.json()).titleId : '';
     });
     try {
-      // Credits run from 130 to 165 s and a scene follows to the end at 180 s. The card starts the 10 s
-      // countdown before the end, so it reaches zero as the scene ends. The page records what it shows every
-      // 100 ms, so a slow runner cannot miss a moment between two polls.
+      // Credits run from 130 to 165 s and a scene follows to the end at 180 s. The card is due 25 s before the
+      // end but waits for the credits. The page records what it shows every 100 ms, so a slow runner cannot miss
+      // a moment between two polls.
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=140');
       await waitForVideoPlayback(browser, screen);
       await browser.evaluate(() => {
@@ -837,13 +837,12 @@ describe('Film deterministic release gate', () => {
       // The episode's own samples: up to the first jump back to the next episode's start.
       const switched = log.findIndex((entry, i) => i > 0 && entry.pos < log[i - 1]!.pos - 5);
       const own = (switched < 0 ? log : log.slice(0, switched)).filter(entry => entry.pos >= 0);
-      // Skip credits through the credits, and no card until the countdown's start in the scene.
+      // Skip credits through the credits, and no card while they run.
       expect(own.some(entry => entry.skip && entry.pos >= 140 && entry.pos < 165)).toBe(true);
-      expect(own.filter(entry => entry.card).every(entry => entry.pos >= 169.5)).toBe(true);
-      // The countdown runs to the end of the scene, its seconds only going down, and the episode plays to 180 s.
-      const counted = own.filter(entry => entry.card && entry.secs).map(entry => ({ pos: entry.pos, secs: Number(/\d+/.exec(entry.secs!)![0]) }));
-      expect(counted.some(entry => entry.pos >= 175 && entry.secs <= 5)).toBe(true);
-      for (let i = 1; i < counted.length; i++) expect(counted[i]!.secs).toBeLessThanOrEqual(counted[i - 1]!.secs);
+      expect(own.filter(entry => entry.card).every(entry => entry.pos >= 164.5)).toBe(true);
+      expect(own.some(entry => entry.card && entry.secs)).toBe(true);
+      // The card stays until the episode has played to 180 s.
+      expect(own.some(entry => entry.card && entry.pos >= 178)).toBe(true);
       expect(Math.max(...own.map(entry => entry.pos))).toBeGreaterThan(179);
     } finally {
       await browser.evaluate(() => { clearInterval(Reflect.get(window, '__upNextTimer') as number); return true; });
