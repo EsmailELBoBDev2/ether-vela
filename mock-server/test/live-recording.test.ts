@@ -152,7 +152,10 @@ test('v2 plans the selected airing, replays creates and accepts bodyless repeat 
     const refused = await api('/live/recording-rules', 'POST', { programmeId: ended.id, idempotencyKey: key() }, auth);
     expect(refused.status).toBe(400);
     expect((await refused.json() as V.ErrorResponse).error.code).toBe('programme_ended');
-    const airing = guide.items.find(item => Date.parse(item.start) < now && Date.parse(item.end) > now)!;
+    // The fixture schedule has gaps, so the programme on air now can be on any channel.
+    const onAir = await (await api(`/live/guide?${window(now - 4 * HOUR, now + 5 * HOUR)}`, 'GET', undefined, auth)).json() as V.GuideResponse;
+    const airing = onAir.items.find(item => Date.parse(item.start) <= now && Date.parse(item.end) > now)!;
+    expect(airing).toBeDefined();
     const oneOff = await api('/live/recordings', 'POST', { programmeId: airing.id, idempotencyKey: key() }, auth);
     const job = (await oneOff.json() as V.LiveRecordResult).recording!;
     expect(job.status).toBe('recording');
