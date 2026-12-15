@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
 import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
 import { present } from '../src/widgets/player/present';
+import { UP_NEXT_LEAD_MAX_SECONDS } from '../src/widgets/player/up-next-model';
 import { pictureProgress } from '../src/widgets/player/picture-progress';
 
 const drawSnapshot = (last: Parameters<typeof paceSnapshot>[0], next: Snapshot, now: number) => paceSnapshot(last, next, now) !== null;
@@ -88,11 +89,14 @@ describe('the clock out of sight', () => {
     expect(at(5992)).toBe(CLOCK_REDRAW_MS);
   });
   test('faster playback widens the window before the end, so a quiet redraw cannot skip past a card\'s start', () => {
-    // At 2x a 10 s quiet redraw covers 20 s of the title: the end window is 20 s of card plus that, plus a second.
-    expect(at(5965)).toBe(QUIET_CLOCK_REDRAW_MS);
-    expect(at(5965, { rate: 2 })).toBe(CLOCK_REDRAW_MS);
-    expect(at(5958, { rate: 2 })).toBe(QUIET_CLOCK_REDRAW_MS);
-    expect(at(5965, { rate: 0.5 })).toBe(QUIET_CLOCK_REDRAW_MS);
+    // At 2x a 10 s quiet redraw covers 20 s of the title: the end window is the longest card lead plus that, plus a second.
+    const quiet = QUIET_CLOCK_REDRAW_MS / 1000;
+    const window = (rate: number) => UP_NEXT_LEAD_MAX_SECONDS + quiet * Math.max(1, rate) + 1;
+    const justOutside = 6000 - window(1) - 4;
+    expect(at(justOutside)).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(justOutside, { rate: 2 })).toBe(CLOCK_REDRAW_MS);
+    expect(at(6000 - window(2) - 4, { rate: 2 })).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(justOutside, { rate: 0.5 })).toBe(QUIET_CLOCK_REDRAW_MS);
     expect(at(5992, { rate: 0.5 })).toBe(CLOCK_REDRAW_MS);
   });
   test('a standing chrome or a changing live delay draws every second', () => {
