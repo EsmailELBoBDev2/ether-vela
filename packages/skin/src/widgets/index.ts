@@ -23,6 +23,7 @@ import { RowLink } from './row-link';
 import { LoadingWidget } from './common/loading';
 import { HomeSlowWidget } from './common/home-slow';
 import { TitleActions } from './title-actions';
+import { TitleGuideWidget } from './title-guide';
 import { MediaPageWidget } from './media/page-widget';
 
 export const WIDGETS: Record<string, ComponentType<WidgetProps>> = {
@@ -30,6 +31,7 @@ export const WIDGETS: Record<string, ComponentType<WidgetProps>> = {
   contentLoader: LoadingWidget,
   homeSlow: HomeSlowWidget,
   titleActions: TitleActions,
+  titleGuide: TitleGuideWidget,
   mediaPage: MediaPageWidget,
   searchInput: SearchInput,
   textInput: TextInput,
@@ -71,5 +73,6 @@ export const FOCUSABLE_WIDGETS = new Set([
   'librarySmartView',
   'homeSlow',
   'titleActions',
+  'titleGuide',
   'mediaPage',
 ]);
