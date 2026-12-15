@@ -591,24 +591,20 @@ final class PlaybackSession {
     }
 
     private func event(_ event: PlaybackClient.Event) {
+        var terminalRefusal: [String: Any]?
         switch event {
         case .fileLoaded:
             state.loaded = true
             applyTracks()
             resumeAfterDisplaySwitch()
             updateNowPlaying()
-        case .endFile(let reason, _):
+        case .endFile(let reason, _, let refusal):
             if reason == 0, plan?.streamedOriginalEndedEarly(at: state.position) == true {
                 askForFreshPlan("original ended before its planned duration", originalLost: true, position: state.position)
                 break
             }
-            if reason == 4, !recoverPath() {
-                state.failure = "AetherEngine could not play any server path"
-                state.failureKind = "decoder"
-            }
-        case .displayRejected(let code):
-            if displayRefusedHDR(code: code) { break }
-            if !recoverPath() {
+            if reason == 4, !recoverPath(displayRefusal: refusal) {
+                terminalRefusal = refusal
                 state.failure = "AetherEngine could not play any server path"
                 state.failureKind = "decoder"
             }
@@ -647,10 +643,10 @@ final class PlaybackSession {
         case .shutdown:
             break
         }
-        report.publish(state, seekTarget: reportedSeekTarget, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true, displayRefusal: terminalRefusal)
     }
 
-    private func recoverPath() -> Bool {
+    private func recoverPath(displayRefusal: [String: Any]? = nil) -> Bool {
         guard let plan else { return false }
         let position = recoveryPosition ?? (state.loaded ? state.position : plan.positionSeconds)
         guard let command = recovery.next(plan, at: position) else { return false }
@@ -665,27 +661,13 @@ final class PlaybackSession {
             self.state.failureKind = "source"
             self.report.publish(self.state, seekTarget: nil, force: true, planFailure: true)
         }
-        report.sessionCommand(command)
+        report.sessionCommand(command, displayRefusal: displayRefusal)
         return true
-    }
-
-    /// The display refused this server HDR start before its first frame (the client checked the start
-    /// and the display): ask the host for one SDR restart of this playback. Nothing is remembered.
-    private func displayRefusedHDR(code: Int) -> Bool {
-        #if os(tvOS)
-        guard !ambient, tile == nil, !state.hasFrame else { return false }
-        guard askForFreshPlan("display refused the HDR stream (\(code))", hdrRefused: true) else { return false }
-        TVHDROutput.logRefusal(code: code)
-        return true
-        #else
-        return false
-        #endif
     }
 
     /// Retire the failed load while waiting for a newer plan.
-    @discardableResult
-    private func askForFreshPlan(_ reason: String, originalLost: Bool = false, hdrRefused: Bool = false, position: Double? = nil) -> Bool {
-        guard let plan, !activeSource.isEmpty else { return false }
+    private func askForFreshPlan(_ reason: String, originalLost: Bool = false, position: Double? = nil) {
+        guard let plan, !activeSource.isEmpty else { return }
         activeSource = ""
         state.loaded = false
         player?.set("pause", flag: true)
@@ -696,14 +678,10 @@ final class PlaybackSession {
             event["reason"] = "original_lost"
             event["positionSeconds"] = position ?? state.position
             event["sourceGeneration"] = plan.sourceGeneration
-        } else if hdrRefused {
-            event["reason"] = "hdr_refused"
-            event["sourceGeneration"] = plan.sourceGeneration
         } else {
             event["refusedRevision"] = plan.revision
         }
         onSessionRefresh(event)
-        return true
     }
 
     private func logOutput() {

@@ -146,17 +146,26 @@ export class Session {
     return this.platform.hdrOutput !== undefined;
   }
 
-  /** Apple TV: the player's current HDR output classification. */
-  async hdrOutputState() {
+  /** A display we cannot check takes ordinary recovery. */
+  async hdrOutput() {
     try {
       return await this.platform.hdrOutput?.();
     } catch {
-      return undefined;
+      return null;
     }
   }
 
-  async hdrUnproven(): Promise<boolean> {
-    return await this.hdrOutputState() === 'hdrUnproven';
+  /** A missing native answer must never delay a play request indefinitely. */
+  async playbackHDROutput() {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.hdrOutput(),
+        new Promise<undefined>(resolve => { timer = setTimeout(resolve, 250); }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   /** The client declaration, once the player has said what it plays. */

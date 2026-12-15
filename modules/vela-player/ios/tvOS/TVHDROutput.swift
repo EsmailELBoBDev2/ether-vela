@@ -24,7 +24,7 @@ enum TVHDROutput {
                                                 hasHDRModes: !modes.isEmpty, current: current)
         let state = refusals.state(probed, output: identity(window: window, modes: modes))
         lastState = state
-        let output = state.declaresHDR ? modes : []
+        let output = state.declaredModes(modes)
         logger.info("""
             outputState=\(state.rawValue, privacy: .public) \
             eligibleForHDRPlayback=\(eligible) availableHDRModes=\(modes.rawValue) \
@@ -37,6 +37,15 @@ enum TVHDROutput {
     }
 
     static func changed() { refusals.reset() }
+    /// Read the display again at recovery time without changing the last declaration.
+    static var recoveryState: TVHDROutputState? {
+        guard let window = keyWindow, !window.avDisplayManager.isDisplayModeSwitchInProgress else { return nil }
+        let screen = window.windowScene?.screen
+        let available = AVPlayer.availableHDRModes
+        let probed = TVHDRCapability.outputState(eligible: AVPlayer.eligibleForHDRPlayback, hasWindow: true,
+                                                 hasHDRModes: !available.isEmpty, current: screen?.currentEDRHeadroom)
+        return refusals.state(probed, output: identity(window: window, modes: available))
+    }
 
     /// Whether the display is switching modes now, as the engine checks before it trusts a refusal.
     static var switchingModes: Bool {
@@ -51,7 +60,7 @@ enum TVHDROutput {
 
     /// A server HDR start the display refused, restarting once in SDR.
     static func logRefusal(code: Int) {
-        logger.info("hdrRefusal code=\(code) restart=sdr")
+        logger.info("hdrRefusal code=\(code)")
         if let output = identity(window: keyWindow, modes: AVPlayer.availableHDRModes) {
             refusals.remember(code: code, state: lastState, output: output)
             let previous = lastState

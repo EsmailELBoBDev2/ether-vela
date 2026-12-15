@@ -717,10 +717,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       else if (!versionRequest.current && (next.failure?.kind === 'network' || next.failure?.kind === 'source')) vela.playback.recover(next.sessionId ?? '');
     },
     onError: error => {
+      if (vela.getState().playback.sessionId !== sessionId) return;
+      if (error.kind === 'decoder' && error.displayRefusal && vela.playback.recoverDecoder(error.displayRefusal)) return;
       setPendingQualityId(undefined);
       pendingAudio.current = null;
       pendingSubtitle.current = null;
-      if (versionRequest.current || vela.getState().playback.sessionId !== sessionId) return;
+      if (versionRequest.current) return;
       if ((error.kind === 'network' && error.recoverable) || error.kind === 'source') vela.playback.recover(sessionId);
       else setFailure(error);
     },
@@ -750,7 +752,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const positionSeconds = belongs(current, plan) ? current.seekTarget ?? current.position : undefined;
       const cursor = event.command.kind === 'tracks' && positionSeconds !== undefined && Number.isFinite(positionSeconds)
         ? { positionSeconds, paused: viewerPaused.current || current?.state === 'paused' } : undefined;
-      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor);
+      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor, event.displayRefusal);
     },
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.
@@ -762,10 +764,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     // An expired grant or a stale reply: core re-reads the session's authoritative plan; a gone session starts over.
     onSessionRefresh: event => {
       if (event.sessionId !== sessionId) return;
-      if (event.reason === 'hdr_refused') {
-        vela.playback.hdrRefused(event.sessionId, event.sourceGeneration);
-        return;
-      }
       if (versionRequest.current) return;
       if (event.reason === 'original_lost') {
         const held = Number.isFinite(event.positionSeconds) ? Math.max(0, event.positionSeconds!) : position.current;

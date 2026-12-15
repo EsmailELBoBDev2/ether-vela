@@ -116,19 +116,17 @@ export interface VelaPlayerProps {
   onSnapshot?: (snapshot: Snapshot) => void;
   /** Network/source failures reach the host after engine-local read retries are exhausted.
    * The host replaces the server session; engines must accept a different sessionId in plan. */
-  onError?: (failure: Failure) => void;
+  onError?: (failure: Failure & { displayRefusal?: DisplayRefusal }) => void;
   onObservation?: (event: { sessionId: string; observation: PlayerObservation }) => void;
   /** A command finished: done, or refused with the reason (unsupported, no user activation, stale). */
   onCommand?: (event: { id: number; ok: boolean; failure?: Failure }) => void;
   /** The engine needs the server to apply a session command (a seek, track change, path switch or
    * fallback it initiated): the controller sends it with the adapter and answers with a new plan. */
-  onSessionCommand?: (event: { sessionId: string; command: SessionCommand }) => void;
+  onSessionCommand?: (event: { sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }) => void;
   /** The engine needs a fresh authoritative plan (a stale generation, an expired grant, or a
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
-   * the host can read the plan before treating the media as ended or starting a new session.
-   * `hdr_refused` (Apple TV): the display refused the session's server HDR stream (of `sourceGeneration`)
-   * before its first frame; the host restarts the title once in SDR, where its own position evidence says. */
-  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost' | 'hdr_refused'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
+   * the host can read the plan before treating the media as ended or starting a new session. */
+  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
   onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
@@ -161,8 +159,21 @@ export interface MediaAccess {
   nativeURL?(url: string): Promise<string>;
 }
 
-/** Apple TV output behind a declaration: SDR, HDR proven by EDR headroom, or HDR declared unproven. */
-export type HDROutputState = 'sdr' | 'hdrProven' | 'hdrUnproven';
+/** Apple TV reports this alongside a fallback command or terminal decoder error, never to the server. */
+export interface DisplayRefusal {
+  code: number;
+  eligible: boolean;
+  switching: boolean;
+  sessionId: string;
+  revision: number;
+  sourceGeneration: number;
+  seekGeneration: number;
+  pathId: string;
+  hasSource: boolean;
+}
+
+/** Apple TV output behind a declaration: SDR, HDR proven by matching or EDR headroom, or HDR declared unproven. */
+export type HDROutputState = 'sdr' | 'sdrRefused' | 'hdrProven' | 'hdrUnproven';
 
 /** What this device plays through the player view, for the client's negotiation request. */
 export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVersions'>;
@@ -179,12 +190,11 @@ export interface VelaPlayerModule {
   embeddedCapabilities?(): Promise<PlayerCapabilities>;
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
+  /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
+  hdrOutput?(): Promise<HDROutputState | null>;
   /** The current item's Apple scaler preference. Null means the item has no supported input. */
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   onVideoUpscalingChanged?(listener: () => void): () => void;
-  /** Apple TV only: what its last declaration assumed of the output. tvOS cannot read the HDMI mode, so
-   * HDR is declared unproven unless EDR headroom proves it. */
-  hdrOutput?(): Promise<HDROutputState>;
   /** What the app's audio engine plays (music, audiobooks, podcasts), for their playback requests: the
    * page's own engine in browsers and the desktop shells, the native audio player on devices. Never the
    * video player's list. */

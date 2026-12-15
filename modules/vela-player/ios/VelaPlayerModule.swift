@@ -359,12 +359,9 @@ public final class VelaPlayerModule: Module {
             MainActor.assumeIsolated { PlayerCapabilities.probe() }
         }.runOnQueue(.main)
         #if os(tvOS)
-        // The Apple TV output state behind the last declaration (sdr, hdrProven or hdrUnproven).
-        AsyncFunction("hdrOutputState") { () -> String in
-            MainActor.assumeIsolated {
-                _ = TVHDROutput.modes()
-                return TVHDROutput.lastState.rawValue
-            }
+        // Read the display on the main queue when deciding whether to restart in SDR.
+        AsyncFunction("hdrOutputState") { () -> String? in
+            MainActor.assumeIsolated { TVHDROutput.recoveryState?.rawValue }
         }.runOnQueue(.main)
         #endif
 

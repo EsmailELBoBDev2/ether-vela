@@ -12,6 +12,7 @@ import type {
   CaptionInsets,
   Command,
   Failure,
+  DisplayRefusal,
   HDROutputState,
   MediaAccess,
   PlaybackPlan,
@@ -38,7 +39,7 @@ interface NativeModule {
   reportsFocusMoves?: boolean;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
-  hdrOutputState?(): Promise<HDROutputState>;
+  hdrOutputState?(): Promise<HDROutputState | null>;
   markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
   detachPlaybackURL(plan: string, generation: number): void;
@@ -77,11 +78,11 @@ interface NativeViewProps {
   pgsWindow?: VelaPlayerViewProps['pgsWindow'];
   serverError?: Failure | null;
   onSnapshot?: (event: NativeSyntheticEvent<Snapshot>) => void;
-  onError?: (event: NativeSyntheticEvent<Failure>) => void;
+  onError?: (event: NativeSyntheticEvent<Failure & { displayRefusal?: DisplayRefusal }>) => void;
   onObservation?: (event: NativeSyntheticEvent<{ sessionId: string; observation: PlayerObservation }>) => void;
   onCommand?: (event: NativeSyntheticEvent<{ id: number; ok: boolean; failure?: Failure }>) => void;
-  onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand }>) => void;
-  onSessionRefresh?: (event: NativeSyntheticEvent<{ sessionId: string; reason?: 'original_lost' | 'hdr_refused'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }>) => void;
+  onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }>) => void;
+  onSessionRefresh?: (event: NativeSyntheticEvent<{ sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }>) => void;
   onPictureInPicture?: (event: NativeSyntheticEvent<{ active: boolean; closed: boolean }>) => void;
   style?: StyleProp<ViewStyle>;
 }
@@ -298,7 +299,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     pgsWindow: props.pgsWindow,
     serverError: props.serverError ? { ...props.serverError, message: redactMediaError(props.serverError.message) } : null,
     onSnapshot: forward(props.onSnapshot),
-    onError: forward<Failure>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),
+    onError: forward<Failure & { displayRefusal?: DisplayRefusal }>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),
     onObservation: forward(props.onObservation),
     onCommand: forward(props.onCommand),
     onSessionCommand: forward(props.onSessionCommand),

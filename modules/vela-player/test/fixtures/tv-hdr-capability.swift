@@ -24,7 +24,7 @@ struct TVHDRCapabilityProbe {
         precondition(remembered.state(.hdrUnproven, output: output) == .hdrUnproven, "An incompatible asset does not prove an output refusal")
         remembered.remember(code: -11868, state: .hdrUnproven, output: output)
         precondition(remembered.state(.sdr, output: nil) == .sdr, "A probe without a window remains SDR")
-        precondition(remembered.state(.hdrUnproven, output: output) == .sdr, "The same output uses SDR for subsequent titles")
+        precondition(remembered.state(.hdrUnproven, output: output) == .sdrRefused, "The same output uses SDR for subsequent titles")
         precondition(remembered.state(.hdrUnproven, output: changed) == .hdrUnproven, "A changed output can try HDR again")
         remembered.remember(code: -11868, state: .hdrUnproven, output: output)
         precondition(remembered.state(.hdrProven, output: output) == .hdrProven, "Current HDR evidence supersedes the old refusal")
