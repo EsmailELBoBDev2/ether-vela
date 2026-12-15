@@ -6,12 +6,15 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { PLAYER_CHROME_IDLE_MS, useIdleVisibility, type Idle } from './idle-visibility';
 import { pictureTouch } from './picture-tap';
-import { fromViewer, pressed, useRemote } from './remote';
+import { usePlayerRemote } from './remote';
+import { handleRemoteIdle } from './remote-event';
+import type { BackSteps } from './back-steps';
 
 /** A television is watched from across the room and worked with a remote: it waits longer. */
 const IDLE_MS = Platform.isTV ? 6000 : PLAYER_CHROME_IDLE_MS;
 
-export function useIdle(hold: boolean): Idle {
+/** `steps`: this player's Back hand-off window, whose presses wake nothing. */
+export function useIdle(hold: boolean, steps?: Pick<BackSteps, 'swallows' | 'onRelease'>): Idle {
   const idle = useIdleVisibility(hold, IDLE_MS);
   const { wake, stir } = idle;
 
@@ -49,11 +52,8 @@ export function useIdle(hold: boolean): Idle {
   // the chrome stands (hiding moves focus to the stage, which would otherwise wake it at once).
   // Only a completed press counts: a chrome brought up on Android's key-down would take the native
   // focus from the picture before the key-up, which the shortcuts read (remote-actions.ts).
-  useRemote(event => {
-    if (!pressed(event)) return;
-    if (fromViewer(event)) wake();
-    else stir();
-  });
+  // A Back hand-off press's key event wakes nothing: the chrome is handing focus to the picture (back-steps.ts).
+  usePlayerRemote(steps, event => handleRemoteIdle(event, idle));
 
   return idle;
 }

@@ -22,6 +22,7 @@ import { fitBarFacts, type BarFacts } from './bar-facts';
 import { scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
+import type { RemoteTimeline } from './remote-actions';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
@@ -282,6 +283,9 @@ interface BottomProps {
   reveal: Reveal;
   /** The target of a step taken a moment ago, which the engine has yet to report. */
   stepFrom(): number | null;
+  remoteTimeline: React.RefObject<RemoteTimeline | null>;
+  /** The timeline gained or lost focus. */
+  onTimelineFocus?(focused: boolean): void;
   blocked: boolean;
   opened: Opened;
   presentPanel: boolean;
@@ -441,7 +445,7 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
@@ -453,6 +457,9 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={stepFrom}
         disabled={blocked}
+        routeFocused={state.routeFocused}
+        remoteTimeline={remoteTimeline}
+        onFocusChange={onTimelineFocus}
         onSeek={seek}
         onActive={onActive}
         onPreviewClearance={onPreviewClearance}
@@ -472,7 +479,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live, remoteTimeline, onTimelineFocus }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
@@ -489,6 +496,9 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
         disabled={blocked}
+        routeFocused={state.routeFocused}
+        remoteTimeline={remoteTimeline}
+        onFocusChange={onTimelineFocus}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
         onPreviewClearance={onPreviewClearance}

@@ -1,0 +1,465 @@
+diff --git a/React/Base/RCTTVNavigationEventNotification.h b/React/Base/RCTTVNavigationEventNotification.h
+--- a/React/Base/RCTTVNavigationEventNotification.h
++++ b/React/Base/RCTTVNavigationEventNotification.h
+@@ -23,6 +23,13 @@
+                                      tag:(NSNumber *_Nullable)eventTag
+                                   target:(NSNumber *_Nullable)eventTarget;
+ 
++// Vela patch: the same, naming the control focused in `focusEnvironment` in the event.
++- (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
++                               keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
++                                     tag:(NSNumber *_Nullable)eventTag
++                                  target:(NSNumber *_Nullable)eventTarget
++                        focusEnvironment:(UIView *_Nullable)focusEnvironment;
++
+ - (void)postNavigationTouchEventWithType:(RCTTVRemoteEvent _Nonnull)eventType body:(NSDictionary *_Nullable)eventBody;
+ @end
+ 
+diff --git a/React/Base/RCTTVNavigationEventNotification.mm b/React/Base/RCTTVNavigationEventNotification.mm
+--- a/React/Base/RCTTVNavigationEventNotification.mm
++++ b/React/Base/RCTTVNavigationEventNotification.mm
+@@ -9,20 +9,24 @@
+ @implementation NSNotificationCenter (RCTTVNavigationEventNotification)
+ - (void)postNavigationFocusEventWithTag:(NSNumber *_Nullable)eventTag target:(NSNumber *_Nullable)eventTarget
+ {
++  // Vela patch: focus and blur events name no control.
+   [self postNavigationEventWithtEventType:@"focus"
+                                 keyAction:RCTTVRemoteEventKeyActionUnknown
+                                       tag:eventTag
+                                    target:eventTarget
+-                                     body:nil];
++                                     body:nil
++                                    focus:nil];
+ }
+ 
+ - (void)postNavigationBlurEventWithTag:(NSNumber *_Nullable)eventTag target:(NSNumber *_Nullable)eventTarget
+ {
++  // Vela patch: focus and blur events name no control.
+   [self postNavigationEventWithtEventType:@"blur"
+                                 keyAction:RCTTVRemoteEventKeyActionUnknown
+                                       tag:eventTag
+                                    target:eventTarget
+-                                     body:nil];
++                                     body:nil
++                                    focus:nil];
+ }
+ 
+ - (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
+@@ -30,12 +34,48 @@
+                                      tag:(NSNumber *_Nullable)eventTag
+                                   target:(NSNumber *_Nullable)eventTarget
+ {
+-  [self postNavigationEventWithtEventType:eventType keyAction:eventKeyAction tag:eventTag target:eventTarget body:nil];
++  [self postNavigationPressEventWithType:eventType
++                               keyAction:eventKeyAction
++                                     tag:eventTag
++                                  target:eventTarget
++                        focusEnvironment:nil];
++}
++
++- (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
++                               keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
++                                     tag:(NSNumber *_Nullable)eventTag
++                                  target:(NSNumber *_Nullable)eventTarget
++                        focusEnvironment:(UIView *_Nullable)focusEnvironment
++{
++  NSString *focus = nil;
++#if TARGET_OS_TV
++  // Read the originating view's focus system before posting, on the UIKit callback's thread.
++  if ([NSThread isMainThread] && focusEnvironment != nil) {
++    UIFocusSystem *focusSystem = [UIFocusSystem focusSystemForEnvironment:focusEnvironment];
++    if (focusSystem != nil) {
++      id<UIFocusItem> item = focusSystem.focusedItem;
++      if (item == nil) {
++        focus = @"none";
++      } else if ([item isKindOfClass:[UIView class]]) {
++        focus = ((UIView *)item).accessibilityIdentifier ?: @"";
++      } else {
++        focus = @"";
++      }
++    }
++  }
++#endif
++  [self postNavigationEventWithtEventType:eventType
++                                keyAction:eventKeyAction
++                                      tag:eventTag
++                                   target:eventTarget
++                                     body:nil
++                                    focus:focus];
+ }
+ 
+ - (void)postNavigationTouchEventWithType:(RCTTVRemoteEvent _Nonnull)eventType body:(NSDictionary *_Nullable)eventBody
+ {
+-  [self postNavigationEventWithtEventType:eventType keyAction:nil tag:nil target:nil body:eventBody];
++  // Vela patch: focus and blur events name no control.
++  [self postNavigationEventWithtEventType:eventType keyAction:nil tag:nil target:nil body:eventBody focus:nil];
+ }
+ 
+ #pragma mark - Private
+@@ -45,6 +85,8 @@
+                                       tag:(NSNumber *_Nullable)eventTag
+                                    target:(NSNumber *_Nullable)eventTarget
+                                      body:(NSDictionary *_Nullable)eventBody
++                                    // Vela patch: the focused control's identifier, or nil.
++                                    focus:(NSString *_Nullable)focus
+ 
+ {
+   NSMutableDictionary *payload = [@{RCTTVNavigationEventNotificationKeyEventType : eventType} mutableCopy];
+@@ -65,6 +107,11 @@
+     payload[RCTTVNavigationEventNotificationKeyBody] = eventBody;
+   }
+ 
++  // Vela patch: the payload names the focused control when known.
++  if (focus != nil) {
++    payload[@"focus"] = focus;
++  }
++
+   [self postNotificationName:RCTTVNavigationEventNotificationName object:[payload copy]];
+ }
+ 
+diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
+--- a/React/Base/RCTTVRemoteHandler.m
++++ b/React/Base/RCTTVRemoteHandler.m
+@@ -22,6 +22,45 @@
+ #import "RCTView.h"
+ #import "UIView+React.h"
+ 
++// Vela patch: the app's Menu claim (VelaPressClaim in its player module), looked up by name. A Menu press it
++// owns reaches the app as that press's own facts and is not published here. Without it nothing changes.
++@protocol RCTVelaPressClaims
+++ (BOOL)velaClaimsPress:(UIPress *)press asker:(NSString *)asker;
+++ (void)velaPublishedMenu;
++@optional
+++ (BOOL)velaClaimsArrow:(UIPress *)press;
+++ (BOOL)velaRedirectArrow:(UIPress *)press type:(NSString *)type keyAction:(NSNumber *)keyAction;
++@end
++
++static Class<RCTVelaPressClaims> RCTVelaClaims(void)
++{
++  Class claims = NSClassFromString(@"VelaPressClaim");
++  return [claims respondsToSelector:@selector(velaClaimsPress:asker:)] ? (Class<RCTVelaPressClaims>)claims : nil;
++}
++
++// Vela patch: Left and Right in the player's Back hand-off. The claim takes an arrow that begins while its
++// window is open; this handler still recognizes it, and hands each event it would publish for it to the claim
++// (identified by its press) instead of posting it. Other arrows, swipes and presses are untouched.
++static NSMapTable<UIGestureRecognizer *, UIPress *> *RCTVelaArrowPresses(void)
++{
++  static NSMapTable *presses;
++  if (!presses) presses = [NSMapTable weakToWeakObjectsMapTable];
++  return presses;
++}
++
++static BOOL RCTVelaRedirectArrow(UIGestureRecognizer *r, NSString *type)
++{
++  UIPress *press = [RCTVelaArrowPresses() objectForKey:r];
++  Class<RCTVelaPressClaims> claims = RCTVelaClaims();
++  if (!press || ![(Class)claims respondsToSelector:@selector(velaRedirectArrow:type:keyAction:)]) return NO;
++  return [claims velaRedirectArrow:press type:type keyAction:r.eventKeyAction];
++}
++
++static BOOL RCTVelaIsLeftOrRight(UIPressType type)
++{
++  return type == UIPressTypeLeftArrow || type == UIPressTypeRightArrow;
++}
++
+ NSString *const RCTTVEnableMenuKeyNotification = @"RCTTVEnableMenuKeyNotification";
+ NSString *const RCTTVDisableMenuKeyNotification = @"RCTTVDisableMenuKeyNotification";
+ 
+@@ -33,7 +72,7 @@
+ NSString *const RCTTVDisableGestureHandlersCancelTouchesNotification =
+     @"RCTTVDisableGestureHandlersCancelTouchesNotification";
+ 
+-@interface RCTTVRemoteHandler ()
++@interface RCTTVRemoteHandler () <UIGestureRecognizerDelegate> // Vela patch: the claims ask as delegate
+ 
+ @property (nonatomic, copy, readonly) NSDictionary<NSString *, UIGestureRecognizer *> *tvRemoteGestureRecognizers;
+ @property (nonatomic, strong) UITapGestureRecognizer *tvMenuKeyRecognizer;
+@@ -112,6 +151,7 @@
+   // Menu recognizer
+   self.tvMenuKeyRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(menuPressed:)];
+   self.tvMenuKeyRecognizer.allowedPressTypes = @[ @(UIPressTypeMenu) ];
++  self.tvMenuKeyRecognizer.delegate = self; // Vela patch: the Menu claim (shouldReceivePress below)
+ 
+   // Pan gesture recognizer
+   self.tvPanGestureRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panned:)];
+@@ -329,26 +369,47 @@
+ 
+ - (void)playPausePressed:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPlayPause
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceivePress:(UIPress *)press
++{
++  if (gestureRecognizer == self.tvMenuKeyRecognizer) {
++    return ![RCTVelaClaims() velaClaimsPress:press asker:@"rn-menu"];
++  }
++  // Left and Right recognizers (delegate set below): remember the press and let the claim decide at its began.
++  if (RCTVelaIsLeftOrRight(press.type)) {
++    [RCTVelaArrowPresses() setObject:press forKey:gestureRecognizer];
++    Class<RCTVelaPressClaims> claims = RCTVelaClaims();
++    if ([(Class)claims respondsToSelector:@selector(velaClaimsArrow:)]) [claims velaClaimsArrow:press];
++  }
++  return YES;
+ }
+ 
+ - (void)menuPressed:(UIGestureRecognizer *)r
+ {
++  [RCTVelaClaims() velaPublishedMenu];
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventMenu
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)longPlayPausePressed:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongPlayPause
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ 
+ #if RCT_DEV
+   // If shake to show is enabled on device, use long play/pause event to show dev menu
+@@ -358,34 +419,44 @@
+ 
+ - (void)longUpPressed:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongUp
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)longDownPressed:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongDown
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)longLeftPressed:(UIGestureRecognizer *)r
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventLongLeft)) return; // Vela patch: a claimed arrow
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongLeft
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)longRightPressed:(UIGestureRecognizer *)r
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventLongRight)) return; // Vela patch: a claimed arrow
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongRight
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)swipedUp:(UIGestureRecognizer *)r
+@@ -410,50 +481,64 @@
+ 
+ - (void)tappedUp:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventUp
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)tappedDown:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventDown
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)tappedPageUp:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageUp
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)tappedPageDown:(UIGestureRecognizer *)r
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageDown
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)tappedLeft:(UIGestureRecognizer *)r
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventLeft)) return; // Vela patch: a claimed arrow
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLeft
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)tappedRight:(UIGestureRecognizer *)r
+ {
++  if (RCTVelaRedirectArrow(r, RCTTVRemoteEventRight)) return; // Vela patch: a claimed arrow
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventRight
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+ 
+ - (void)panned:(UIPanGestureRecognizer *)gesture
+@@ -482,6 +567,7 @@
+ {
+   UILongPressGestureRecognizer *recognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:selector];
+   recognizer.allowedPressTypes = @[ @(pressType) ];
++  if (RCTVelaIsLeftOrRight(pressType)) recognizer.delegate = self; // Vela patch: the arrow claim
+   recognizer.cancelsTouchesInView = __gestureHandlersCancelTouches;
+ 
+   _tvRemoteGestureRecognizers[name] = recognizer;
+@@ -491,6 +577,7 @@
+ {
+   UITapGestureRecognizer *recognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:selector];
+   recognizer.allowedPressTypes = @[ @(pressType) ];
++  if (RCTVelaIsLeftOrRight(pressType)) recognizer.delegate = self; // Vela patch: the arrow claim
+   recognizer.cancelsTouchesInView = __gestureHandlersCancelTouches;
+ 
+   _tvRemoteGestureRecognizers[name] = recognizer;
+diff --git a/React/Base/RCTTVRemoteSelectHandler.m b/React/Base/RCTTVRemoteSelectHandler.m
+--- a/React/Base/RCTTVRemoteSelectHandler.m
++++ b/React/Base/RCTTVRemoteSelectHandler.m
+@@ -98,7 +98,10 @@
+       if (r.enabled) {
+         [self.view animatePressOut];
+         [self.view emitPressOutEvent];
+-        [self.view sendSelectNotification];
++        // Vela patch: Select is published only for a press that completed, not a cancelled one.
++        if (r.state == UIGestureRecognizerStateEnded) {
++          [self.view sendSelectNotification];
++        }
+       }
+       break;
+     default:
+diff --git a/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm b/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
+--- a/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
++++ b/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
+@@ -104,26 +104,32 @@
+ 
+ - (void)sendSelectNotification
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:self.reactTag
+-                                                                  target:self.reactTag];
++                                                                  target:self.reactTag
++                                                        focusEnvironment:self];
+ }
+ 
+ - (void)sendLongSelectBeganNotification
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionDown
+                                                                      tag:self.reactTag
+-                                                                  target:self.reactTag];
++                                                                  target:self.reactTag
++                                                        focusEnvironment:self];
+ }
+ 
+ - (void)sendLongSelectEndedNotification
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:self.reactTag
+-                                                                  target:self.reactTag];
++                                                                  target:self.reactTag
++                                                        focusEnvironment:self];
+ }
+ #endif
+ 
+diff --git a/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm b/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm
+--- a/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm
++++ b/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm
+@@ -360,26 +360,32 @@
+ 
+ - (void)sendSelectNotification
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:@(self.tag)
+-                                                                  target:@(self.tag)];
++                                                                  target:@(self.tag)
++                                                        focusEnvironment:self];
+ }
+ 
+ - (void)sendLongSelectBeganNotification
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionDown
+                                                                      tag:@(self.tag)
+-                                                                  target:@(self.tag)];
++                                                                  target:@(self.tag)
++                                                        focusEnvironment:self];
+ }
+ 
+ - (void)sendLongSelectEndedNotification
+ {
++  // Vela patch: the event names the control focused in this view (focusEnvironment).
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:@(self.tag)
+-                                                                  target:@(self.tag)];
++                                                                  target:@(self.tag)
++                                                        focusEnvironment:self];
+ }
+ 
+ - (void)animatePressIn
