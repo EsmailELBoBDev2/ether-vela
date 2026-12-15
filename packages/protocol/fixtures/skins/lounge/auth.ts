@@ -137,7 +137,7 @@ export const auth: Node = {
         'box-sizing': 'border-box',
         padding: 'clamp(26px, 2.2vw, 44px)',
         'border-radius': '32px',
-        'background-color': 'rgba(24, 26, 32, 0.72)',
+        'background-color': 'blur-surface(rgba(24, 26, 32, 0.72))',
         'backdrop-filter': 'blur(40px) saturate(1.4)',
         'box-shadow': '0px 0px 0px 1px rgba(255, 255, 255, 0.1), 0px 40px 90px -20px rgba(0, 0, 0, 0.9)',
       },

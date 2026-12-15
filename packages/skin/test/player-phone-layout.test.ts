@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bottomBarPadding, bottomBarReach, bottomBarSlide, compactChromeRow, compactPlayWidth, fitChromeRow, focusOutline, insetMargin, phoneBarSlide, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { toolbarFit, bottomBarPadding, bottomBarReach, compactChromeRow, compactPlayWidth, fitChromeRow, focusOutline, insetMargin, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -93,19 +93,6 @@ test('a bottom inset counts toward the bottom bar\'s margin instead of adding to
   expect(fromEdge(phone, 12)).toBe(18);
 });
 
-test('the bottom bar never rises from inside the bottom inset', () => {
-  // No inset: the 18 pt rise as before.
-  expect(bottomBarSlide(18, 0)).toBe(18);
-  expect(bottomBarSlide(6, 0)).toBe(18);
-  // The inset absorbs the padding: the bar only fades in.
-  expect(bottomBarSlide(0, 34)).toBe(0);
-  expect(bottomBarSlide(0, 21)).toBe(0);
-  // Padding left above a small inset: it rises by that much.
-  expect(bottomBarSlide(14, 4)).toBe(14);
-  expect(bottomBarSlide(10, 20)).toBe(10);
-  expect(bottomBarSlide(45, 10)).toBe(18);
-});
-
 test('a phone\'s Play is an ordinary 44 pt target, and the one-row fit counts that width', () => {
   expect(compactPlayWidth(true)).toBe(PLAYER_BUTTON_WIDTH);
   expect(compactPlayWidth(false)).toBe(48);
@@ -154,25 +141,6 @@ test('a narrow mouse window keeps the compact row it had', () => {
   expect(mouse.rowWidth).toBe(288);
   expect(phoneControlLayout(284 + 32, 844, false, false)).toMatchObject({ showSteps: false, rowWidth: 192 });
   expect(phoneControlLayout(284 + 32, 844, true, false)).toMatchObject({ showSteps: true, rowWidth: 284 });
-});
-
-test('a phone\'s bar never rises from below the screen\'s edge or the safe line', () => {
-  const size = (px: number) => px;
-  for (const [name, short, inset] of [['portrait, no inset', false, 0], ['portrait', false, 34], ['landscape', true, 21],
-    ['landscape, inset 20', false, 20], ['landscape, small inset', false, 4], ['short, no inset', true, 0]] as const) {
-    const padding = bottomBarPadding({ small: true, short, size }, inset);
-    const above = padding - phoneRowFit(true, padding).sink;
-    const slide = phoneBarSlide(true, above, inset);
-    // Where the row's targets start their rise, above the safe line (the edge with no inset).
-    expect(above - slide, name).toBeGreaterThanOrEqual(0);
-    expect(slide, name).toBe(Math.min(18, above));
-  }
-  // 440x956 with no inset: 18 pt padding, 2 pt sink, so a 16 pt rise (it was 18).
-  expect(phoneBarSlide(true, 16, 0)).toBe(16);
-  // Other bars as before.
-  expect(phoneBarSlide(false, 18, 0)).toBe(bottomBarSlide(18, 0));
-  expect(phoneBarSlide(false, 6, 0)).toBe(18);
-  expect(phoneBarSlide(false, 10, 20)).toBe(10);
 });
 
 test('in a phone\'s row a focused control\'s outline stays inside its touch target', () => {
@@ -228,9 +196,8 @@ test('an iPad\'s button row stays where it was above its home indicator', () => 
     const { compact, short } = phoneControlLayout(width, height - 24 - 20, true, false, width, height);
     expect(compact, `${width}x${height}`).toBe(false);
     const look = { small: compact, short, size };
-    // The 30 pt margin above the 20 pt inset, as before the inset counted on phones; it rises 18 as before.
+    // The 30 pt margin above the 20 pt inset, as before the inset counted on phones.
     expect(bottomBarPadding(look, 20)).toBe(30);
-    expect(bottomBarSlide(bottomBarPadding(look, 20), 20)).toBe(18);
   }
   // The live notice follows the same rule.
   expect(insetMargin(false, 30, 20)).toBe(30);
@@ -267,4 +234,25 @@ test('what clears a phone\'s bar is right on the frame its row\'s sink changes',
     // Settled on the new frame: the controls' box less the new sink, and the new padding.
     expect(bottomBarReach(reported, to - sink), `${from} to ${to}`).toBe(content - sink + to);
   }
+});
+
+test('More fits in the former twelve-button budget with and without the slider', () => {
+  const targets = 52 + 12 * 44;
+  const before = 52 + 11 * 52;
+  expect(toolbarFit(before - 1, targets, 12, 116, 8, false).fit).toBe('overflow');
+  expect(toolbarFit(before, targets, 12, 116, 8, false)).toEqual({ fit: 'volume-menu', gap: 3 });
+  expect(toolbarFit(before + 116, targets, 12, 116, 8, false)).toEqual({ fit: 'full', gap: 3 });
+  expect(toolbarFit(1200, targets, 12, 116, 8, false)).toEqual({ fit: 'full', gap: 8 });
+  expect(toolbarFit(before, targets, 12, 0, 8, true).fit).toBe('overflow');
+});
+test('a phone keeps both seek buttons beside Next by moving Volume into More first', () => {
+  expect(compactChromeRow(336, false, 44, true)).toMatchObject({
+    showSteps: true, volumeInMore: true, wrap: false, rowWidth: 296,
+  });
+  expect(compactChromeRow(344, false, 44, true)).toMatchObject({
+    showSteps: true, volumeInMore: false, wrap: false, rowWidth: 344,
+  });
+  expect(compactChromeRow(250, false, 44, true)).toMatchObject({
+    showSteps: false, volumeInMore: true, wrap: false,
+  });
 });

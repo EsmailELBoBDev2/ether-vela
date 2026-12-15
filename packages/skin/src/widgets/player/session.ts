@@ -21,6 +21,7 @@ import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { seekBurst } from './seek-burst';
+import { watchUpNextSeek } from './up-next-model';
 
 const SEEK_BURST_MS = 90;
 
@@ -73,7 +74,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const airDate = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.airDate : undefined);
   const settings = useVelaState(state => state.playerSettings);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  // The chrome redraws for a report that only moves the clock once a second (snapshot-pace.ts).
+  // The chrome normally redraws for a report that only moves the clock once a second (snapshot-pace.ts).
   const paced = useRef<Paced | null>(null);
   const shownSnapshot = useRef<Snapshot | null>(null);
   /** The chrome rests out of sight (chromeQuiet): the clock is drawn less often (clockRedrawMs). */
@@ -81,6 +82,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const chromeQuiet = useCallback((value: boolean) => { quiet.current = value; }, []);
   const latest = useRef<Snapshot | null>(null);
   const latestSnapshot = useCallback(() => latest.current, []);
+  const upNextSeek = useRef<ReturnType<typeof watchUpNextSeek>>(undefined);
+  /** Pinned performance stats: for this watch only, kept through sources and the next episode (one mounted route). */
+  const [statsPinned, pinStats] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
   const startupSound = () => initialPlaybackSound(owner?.initialSound, owner?.defaultMuted, quietPlayback(), forcedMute());
@@ -672,11 +676,17 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       latest.current = next;
       imageSubtitles.update(next);
       if (observeVersionSwitch.current?.(next)) return;
+      const previousSeekCount = upNextSeek.current?.landed ?? 0;
+      const accepted = belongs(next, plan);
+      if (accepted) upNextSeek.current = watchUpNextSeek(upNextSeek.current, next);
+      const seekLanded = (upNextSeek.current?.landed ?? 0) !== previousSeekCount;
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp,
         liveClock: !!plan?.catchUp || plan?.live?.mode === 'startOver' ||
           !!next.live?.canCatchUp || !!plan?.live?.timeshift && next.state !== 'playing', position: next.position,
-        duration: next.duration, markers: plan?.markers });
-      const drawn = paceSnapshot(paced.current, next, Date.now(), redraw);
+        duration: next.duration, markers: plan?.markers, rate: next.speed });
+      const upNext = accepted && plan && !plan.live && !plan.catchUp && settings.autoplayNext
+        ? { plan, shown: shownSnapshot.current, countdownSeconds: settings.upNextSeconds } : undefined;
+      const drawn = paceSnapshot(seekLanded ? null : paced.current, next, Date.now(), redraw, upNext);
       const same = !!drawn && drawn.facts === paced.current?.facts;
       // A report due only for the clock, with the clock where it was (a paused title), draws nothing new.
       if (drawn && same && !clockMoved(shownSnapshot.current, next)) paced.current = drawn;
@@ -686,7 +696,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         shownSnapshot.current = shown;
         setSnapshot(shown);
       }
-      if (belongs(next, plan)) {
+      if (accepted) {
         if (restoringVersion && !versionFailure && versionPictureReady(plan, next)) {
           setRestoringVersion(undefined);
           setRollbackMessage('');
@@ -831,6 +841,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       useAutomatic: recoveryVersion?.selected ? () => restartVersion() : undefined,
       chromeQuiet,
       latestSnapshot,
+      landedSeeks: upNextSeek.current?.landed,
+      statsPinned,
+      pinStats,
       send,
       switchVersion,
       refreshVersions,

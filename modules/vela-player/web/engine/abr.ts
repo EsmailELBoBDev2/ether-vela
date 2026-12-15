@@ -1,4 +1,21 @@
 import type { Rendition } from './model';
+
+export class SegmentBodyTransfer {
+  private firstMs = 0;
+  private lastMs = 0;
+  bytes = 0;
+
+  read(count: number, atMs: number) {
+    if (count <= 0) return;
+    if (this.bytes === 0) this.firstMs = atMs;
+    this.lastMs = atMs;
+    this.bytes += count;
+  }
+
+  get durationMs() {
+    return this.lastMs - this.firstMs;
+  }
+}
 export class BandwidthEstimator {
   private fast = 0;
   private slow = 0;
@@ -11,8 +28,19 @@ export class BandwidthEstimator {
   }
   sample(bytes: number, elapsedMs: number, cached: boolean) {
     if (cached || bytes < 16384 || elapsedMs < 50) return;
-    const rate = (bytes * 8000) / elapsedMs,
-      seconds = elapsedMs / 1000;
+    this.record(bytes, elapsedMs, elapsedMs);
+  }
+
+  sampleSegment(body: SegmentBodyTransfer, elapsedMs: number, cached: boolean) {
+    // Match Android: exclude single reads and small or sub-millisecond transfers.
+    if (cached || body.bytes < 16384 || body.durationMs < 1) return;
+    // Keep the smoothing time scale independent of how quickly the body arrived.
+    this.record(body.bytes, body.durationMs, elapsedMs);
+  }
+
+  private record(bytes: number, transferMs: number, observationMs: number) {
+    const rate = (bytes * 8000) / transferMs,
+      seconds = observationMs / 1000;
     const blend = (old: number, halfLife: number) =>
       old ? old + (rate - old) * (1 - 2 ** (-seconds / halfLife)) : rate;
     this.fast = blend(this.fast, 3);

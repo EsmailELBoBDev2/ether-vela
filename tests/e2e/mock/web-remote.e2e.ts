@@ -5,7 +5,7 @@ import { expect } from 'e2e';
 import type { Library, LibraryContents, Page as ProtocolPage } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { tabTo, videoState, waitForVideoPlayback } from './player-ready';
-import { openSettings } from './settings-controls';
+import { openPlayerPreferences, openSettings } from './settings-controls';
 import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
@@ -39,7 +39,8 @@ async function installRemote(page: Page) {
   const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
   const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
   // about:blank (below) has no session storage to read.
-  await page.addInitScript({ content: host + '\nif (location.protocol !== "about:" && sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;' });
+  await page.addInitScript({ content: host + '\nif (location.protocol !== "about:" && sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;'
+    + '\nif (location.protocol !== "about:" && sessionStorage.getItem("e2e-guided-focus")) Object.assign(window.__VELA_WEB_APP_HOST__.tv, { tvFocus: "guided", capturedRemote: true });' });
   await page.addInitScript(() => {
     const state = { fallbacks: 0, exits: 0 };
     Object.assign(window, { remoteBackState: state, PalmSystem: {
@@ -1113,8 +1114,10 @@ test('Down keeps player volume, menu navigation and idle wake on browser web', a
       await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
       expect(await page.locator('#player-info-entry').count()).toBe(0);
     }
-    await page.getByTestId('player-more-button').click();
+    await tabTo(page, page.getByTestId('player-more-button'));
+    await page.keyboard.press('Enter');
     const menu = page.getByTestId('player-menu');
+    await expect(screen.getByTestId('player-audio-button')).toBeFocused();
     expect(await page.locator('#player-info-entry').count()).toBe(0);
     await tabTo(page, menu.getByTestId('player-start-over'));
     await page.keyboard.press('ArrowDown');
@@ -1152,6 +1155,32 @@ test('Down keeps player volume, menu navigation and idle wake on browser web', a
   }
 });
 
+test('Player preferences uses metered network labels with guided TV focus', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  const path = '/__admin/download-watch/title-1-1';
+  const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), path);
+  try {
+    // Keep web styling while exercising the same TV focus fact as Settings.
+    await page.evaluate(() => sessionStorage.setItem('e2e-guided-focus', '1'));
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    await waitForVideoPlayback(browser, screen);
+    await page.mouse.move(100, 120);
+    await page.getByTestId('player-toggle').click();
+    await openPlayerPreferences(screen);
+    const groups = page.getByTestId('player-menu').getByRole('radiogroup');
+    expect(await groups.first().getAttribute('aria-label')).toBe('On unmetered networks');
+    expect(await groups.nth(1).getAttribute('aria-label')).toBe('On metered networks');
+  } finally {
+    await page.evaluate(() => sessionStorage.removeItem('e2e-guided-focus'));
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path, saved })).toBe(200);
+  }
+});
+
 test('the remote reaches Playback info through More on wide and compact rows', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -1171,6 +1200,34 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     await play.click();
     await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
     expect(await page.locator('#player-info-entry').count()).toBe(0);
+    await tabTo(page, page.getByTestId(more));
+    await page.keyboard.press('Enter');
+    const menu = page.getByTestId('player-menu');
+    const preferences = 'player-preferences-button';
+    await expect(screen.getByTestId(preferences)).toBeVisible();
+    expect(await menu.getByRole('button').count()).toBe(1);
+    await expect(screen.getByTestId(preferences)).toBeFocused();
+    await app.screenshot('menus-tv-more');
+    await page.keyboard.press('Enter');
+    const network = menu.getByRole('radiogroup', { name: 'On Wi-Fi' });
+    await expect.poll(() => network.getByRole('radio', { checked: true }).evaluate(el => document.activeElement === el)).toBe(true);
+    await page.keyboard.press('ArrowUp');
+    await expect(screen.getByTestId('player-menu-back')).toBeFocused();
+    await app.screenshot('menus-tv-preferences');
+    expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+    await expect(screen.getByTestId(preferences)).toBeFocused();
+    expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+    await expect(screen.getByTestId(more)).toBeFocused();
+    for (const name of ['audio', 'quality']) {
+      const id = 'player-' + name + '-button';
+      await tabTo(page, page.getByTestId(id));
+      await page.keyboard.press('Enter');
+      await expect(screen.getByTestId('player-menu')).toBeVisible();
+      expect(await menu.getByTestId('player-menu-back').count()).toBe(0);
+      await app.screenshot('menus-tv-' + name);
+      expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+      await expect(screen.getByTestId(id)).toBeFocused();
+    }
     for (const id of ['player-toggle', 'player-mute', more, info]) {
       await tabTo(page, page.getByTestId(id));
       await page.keyboard.press('ArrowDown');

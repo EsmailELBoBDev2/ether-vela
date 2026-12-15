@@ -1,10 +1,11 @@
-import { UP_NEXT_FALLBACK_SECONDS } from './up-next-model';
+import { fallbackUpNextDue, UP_NEXT_LEAD_MAX_SECONDS } from './up-next-model';
 // How often the player chrome redraws for the engine's snapshots. The engine reports four times a
 // second while it plays, and each report redrew the whole chrome (its buttons, icons and menus):
 // on a TV box that kept the JS thread busy enough that the remote's presses waited. What the
 // viewer reads off the clock (the timeline, the elapsed and remaining time) moves in whole seconds,
 // so a report that only moves the clock is drawn at most once a second; any other change (playing
-// or paused, waiting, a seek, tracks, a failure) is drawn as it arrives. The session still hands
+// or paused, waiting, a seek, tracks, a failure) is drawn as it arrives, as is the first report
+// where the fallback Up Next card is due. The session still hands
 // every report to core and keeps the latest position for its own logic.
 import type { Snapshot } from '@vela/player-api';
 
@@ -53,11 +54,22 @@ export function sameSnapshotFacts(a: Snapshot, b: Snapshot): boolean {
 
 export interface Paced { facts: Snapshot; at: number }
 
+interface UpNextPacing {
+  plan: Parameters<typeof fallbackUpNextDue>[0];
+  shown: Snapshot | null;
+  countdownSeconds: number;
+}
+
 /** What to remember if `next` should be drawn now, given what was last drawn (null: nothing
  * yet), else null: the report waits for the clock's next redraw. */
-export function paceSnapshot(last: Paced | null, next: Snapshot, now: number, redrawMs = CLOCK_REDRAW_MS): Paced | null {
+export function paceSnapshot(last: Paced | null, next: Snapshot, now: number, redrawMs = CLOCK_REDRAW_MS,
+  upNext?: UpNextPacing): Paced | null {
   if (!last || !sameSnapshotFacts(last.facts, next)) return { facts: next, at: now };
-  return now - last.at >= redrawMs ? { facts: last.facts, at: now } : null;
+  if (now - last.at >= redrawMs || (upNext && fallbackUpNextDue(upNext.plan, next, upNext.countdownSeconds) &&
+    !fallbackUpNextDue(upNext.plan, upNext.shown, upNext.countdownSeconds))) {
+    return { facts: last.facts, at: now };
+  }
+  return null;
 }
 
 /** The clock's redraw interval while the chrome rests out of sight on a title (nothing of it shows the clock). */
@@ -71,14 +83,16 @@ export const QUIET_CLOCK_REDRAW_MS = 10_000;
  * A changing delay or archive picture keeps every second for notices and timed overlays.
  */
 export function clockRedrawMs(watch: { quiet: boolean; live: boolean; liveClock?: boolean; position: number; duration: number | null;
-  markers?: readonly { startSeconds: number; endSeconds: number }[] }): number {
+  markers?: readonly { startSeconds: number; endSeconds: number }[]; rate?: number }): number {
   if (!watch.quiet || watch.liveClock) return CLOCK_REDRAW_MS;
   if (watch.live) return QUIET_CLOCK_REDRAW_MS;
   const reach = QUIET_CLOCK_REDRAW_MS / 1000 + 1;
   const near = (seconds: number) => seconds - watch.position <= reach && watch.position - seconds <= 1;
   const inside = (m: { startSeconds: number; endSeconds: number }) => watch.position >= m.startSeconds - 1 && watch.position <= m.endSeconds + 1;
   if (watch.markers?.some(m => inside(m) || near(m.startSeconds) || near(m.endSeconds))) return CLOCK_REDRAW_MS;
-  if (watch.duration && watch.duration - watch.position <= UP_NEXT_FALLBACK_SECONDS + reach) return CLOCK_REDRAW_MS;
+  // A quiet redraw covers more of the title at a faster rate, so the end window widens with it.
+  const endReach = QUIET_CLOCK_REDRAW_MS / 1000 * Math.max(1, watch.rate ?? 1) + 1;
+  if (watch.duration && watch.duration - watch.position <= UP_NEXT_LEAD_MAX_SECONDS + endReach) return CLOCK_REDRAW_MS;
   return QUIET_CLOCK_REDRAW_MS;
 }
 

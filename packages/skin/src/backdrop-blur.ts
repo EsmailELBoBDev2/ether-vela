@@ -12,7 +12,7 @@ export function supportsBackdropBlur(): boolean {
 }
 
 /** Preserve the panel's hue when the host cannot blur the content behind it. */
-export function popoverBackground(background: string, canBlur: boolean): string {
+export function blurSurfaceBackground(background: string, canBlur: boolean): string {
   if (canBlur) return background;
   const colour = parseColour(background);
   // A transparent wrapper has no panel paint of its own.

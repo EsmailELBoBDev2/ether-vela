@@ -1,4 +1,4 @@
-import { subtitleSizeFactor } from './preferences';
+import { captionFontSize } from '@vela/player-api';
 import { captionDisplacement } from './caption-placement';
 import type { PGSDisplay, PGSBitmap } from './pgs';
 import type { SubtitlePreferences } from './types';
@@ -73,8 +73,7 @@ export function paintText(
   viewport: SubtitleViewport,
 ) {
   if (viewport.width < 8 || viewport.height < 8) return;
-  const factor = subtitleSizeFactor[preferences.subtitleSize];
-  const preferredSize = Math.max(12, viewport.pictureHeight * 0.058, viewport.textMinimum ?? 0) * factor;
+  const preferredSize = captionFontSize(viewport.pictureHeight, viewport.textMinimum, preferences.subtitleSize);
   let size = preferredSize;
   const font = (style: SubtitleTextStyle) =>
     `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${size}px "Noto Sans", sans-serif`;

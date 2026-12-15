@@ -17,6 +17,7 @@ export type PlayerIconName =
   | 'captions'
   | 'captionsOn'
   | 'audio'
+  | 'preferences'
   | 'quality'
   | 'speed'
   | 'stop'
@@ -116,6 +117,13 @@ function Shape({ name, color, stepSeconds }: Omit<Props, 'size'>) {
       return <Captions on color={color} />;
     case 'audio':
       return <Path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3" stroke={color} {...STROKE} />;
+    case 'preferences':
+      return <>
+        <Path d="M6 4v4m0 4v8M12 4v9m0 4v3M18 4v2m0 4v10" stroke={color} {...STROKE} />
+        <Circle cx={6} cy={10} r={2} stroke={color} {...STROKE} />
+        <Circle cx={12} cy={15} r={2} stroke={color} {...STROKE} />
+        <Circle cx={18} cy={8} r={2} stroke={color} {...STROKE} />
+      </>;
     case 'quality':
       return (
         <>

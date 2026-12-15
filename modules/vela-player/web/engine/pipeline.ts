@@ -2,7 +2,7 @@ import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
 export { PlaybackFault } from './buffer';
-import { AdaptiveBitrate, BandwidthEstimator } from './abr';
+import { AdaptiveBitrate, BandwidthEstimator, SegmentBodyTransfer } from './abr';
 import {
   alignLivePlaylist, defaultHlsVariant, hlsDolbyVision, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged,
   shiftPlaylist, hlsCaptions, type HlsCaption, type LivePart, type Playlist,
@@ -40,6 +40,7 @@ export function bufferAhead(video: HTMLVideoElement) {
 /** Single producer serializes append/remove. No append can outlive its source. */
 export class SegmentPipeline {
   readonly bandwidth = new BandwidthEstimator();
+  private live = false;
   readonly abr = new AdaptiveBitrate();
   private ladder: Rendition[] = [];
   /** The default stream when the plan offers no ladder. Its codecs come from its init. */
@@ -187,7 +188,7 @@ export class SegmentPipeline {
   private async fetchBytes(
     url: string,
     signal: AbortSignal,
-    progress?: (bytes: number, elapsed: number) => void,
+    segmentProgress?: (bytes: number, elapsed: number) => void,
     timeoutMs = 12000,
   ): Promise<ArrayBuffer> {
     const started = performance.now();
@@ -202,6 +203,7 @@ export class SegmentPipeline {
       throw new PlaybackFault(`Media HTTP ${response.status}`, 'network', response.status === 404);
     }
     const chunks: Uint8Array[] = [];
+    const body = !this.live && segmentProgress ? new SegmentBodyTransfer() : undefined;
     let size = 0;
     if (response.body) {
       const reader = response.body.getReader();
@@ -213,7 +215,9 @@ export class SegmentPipeline {
           this.receivedBytes += value.byteLength;
           if (size > 64 * 1024 * 1024) throw new PlaybackFault('Segment exceeds 64 MiB budget', 'source');
           chunks.push(value);
-          progress?.(size, performance.now() - started);
+          const now = performance.now();
+          body?.read(value.byteLength, now);
+          segmentProgress?.(size, now - started);
         }
       } catch (error) {
         await reader.cancel().catch(() => {});
@@ -231,6 +235,7 @@ export class SegmentPipeline {
       bytes.set(chunk, at);
       at += chunk.byteLength;
     }
+    if (!this.live && !body) return bytes.buffer;
     // ResourceTiming transferSize=0 is a cache hit only when timing is exposed.
     const timing = performance.getEntriesByName(response.url).at(-1) as PerformanceResourceTiming | undefined;
     const noStore = /(?:^|,)\s*no-store\b/i.test(response.headers.get('Cache-Control') ?? '');
@@ -239,15 +244,17 @@ export class SegmentPipeline {
     const cached =
       response.headers.get('X-Cache')?.toLowerCase() === 'hit' ||
       (!noStore && sameOrigin && !!(timing && timing.transferSize === 0 && timing.decodedBodySize > 0));
-    this.bandwidth.sample(size, performance.now() - started, cached);
+    const elapsedMs = performance.now() - started;
+    if (body) this.bandwidth.sampleSegment(body, elapsedMs, cached);
+    else this.bandwidth.sample(size, elapsedMs, cached);
     return bytes.buffer;
   }
-  private async bytes(url: string, signal: AbortSignal, progress?: (bytes: number, elapsed: number) => void) {
+  private async bytes(url: string, signal: AbortSignal, segmentProgress?: (bytes: number, elapsed: number) => void) {
     const deadline = performance.now() + 12000;
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await this.fetchBytes(url, signal, progress);
+          return await this.fetchBytes(url, signal, segmentProgress);
         } catch (error) {
           cancelled(signal);
           const retryable = error instanceof TypeError ||
@@ -313,6 +320,7 @@ export class SegmentPipeline {
   }
   /** `streamUrl`: the source manifest, played as the only rendition when `ladder` is empty. */
   async run(ladder: Rendition[], position: number, live: boolean, signal: AbortSignal, streamUrl?: string, positioned?: () => void) {
+    this.live = live;
     const MS = mediaSourceClass();
     if (!MS) throw new PlaybackFault('MediaSource unavailable', 'source');
     // WebKit can cross a small leading gap by starting playback at zero.

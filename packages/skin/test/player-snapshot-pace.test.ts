@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
 import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
 import { present } from '../src/widgets/player/present';
+import { UP_NEXT_LEAD_MAX_SECONDS } from '../src/widgets/player/up-next-model';
 import { pictureProgress } from '../src/widgets/player/picture-progress';
 
 const drawSnapshot = (last: Parameters<typeof paceSnapshot>[0], next: Snapshot, now: number) => paceSnapshot(last, next, now) !== null;
@@ -23,6 +24,32 @@ describe('player chrome snapshot pacing', () => {
     const moved = snapshot({ position: 10.25, playable: [{ start: 0, end: 31 }], throughputHistory: [5e6] });
     expect(drawSnapshot(last, moved, 1250)).toBe(false);
     expect(drawSnapshot(last, moved, 1000 + CLOCK_REDRAW_MS)).toBe(true);
+  });
+
+  for (const speed of [0.5, 1, 2]) {
+    test(`draws the first report at the Up Next lead at ${speed}×`, () => {
+      const plan = { sessionId: 's', durationSeconds: 180,
+        markers: [{ kind: 'credits' as const, startSeconds: 130, endSeconds: 165 }] };
+      const shown = snapshot({ duration: 180, position: 169.875, speed });
+      const last = { facts: shown, at: 1000 };
+      const options = { plan, shown, countdownSeconds: 10 };
+      const due = snapshot({ duration: 180, position: shown.position + speed / 4, speed });
+      expect(paceSnapshot(last, shown, 1100, CLOCK_REDRAW_MS, options)).toBeNull();
+      expect(paceSnapshot(last, due, 1250, CLOCK_REDRAW_MS)).toBeNull();
+      const drawn = paceSnapshot(last, due, 1250, CLOCK_REDRAW_MS, options);
+      expect(drawn).toEqual({ facts: shown, at: 1250 });
+      expect(paceSnapshot(drawn, { ...due, position: due.position + speed / 4 }, 1500, CLOCK_REDRAW_MS,
+        { ...options, shown: due })).toBeNull();
+    });
+  }
+
+  test('the first report after overlapping non-final credits brings up the fallback card', () => {
+    const shown = snapshot({ duration: 180, position: 172.5, speed: 2 });
+    const last = { facts: shown, at: 1000 };
+    const options = { plan: { sessionId: 's', durationSeconds: 180,
+      markers: [{ kind: 'credits' as const, startSeconds: 130, endSeconds: 173 }] }, shown, countdownSeconds: 10 };
+    expect(paceSnapshot(last, { ...shown, position: 172.75 }, 1100, CLOCK_REDRAW_MS, options)).toBeNull();
+    expect(paceSnapshot(last, { ...shown, position: 173 }, 1250, CLOCK_REDRAW_MS, options)).toEqual({ facts: shown, at: 1250 });
   });
 
   test('anything the viewer did or must see is drawn at once', () => {
@@ -86,6 +113,17 @@ describe('the clock out of sight', () => {
     expect(at(161)).toBe(CLOCK_REDRAW_MS);
     expect(at(175)).toBe(QUIET_CLOCK_REDRAW_MS);
     expect(at(5992)).toBe(CLOCK_REDRAW_MS);
+  });
+  test('faster playback widens the window before the end, so a quiet redraw cannot skip past a card\'s start', () => {
+    // At 2x a 10 s quiet redraw covers 20 s of the title: the end window is the longest card lead plus that, plus a second.
+    const quiet = QUIET_CLOCK_REDRAW_MS / 1000;
+    const window = (rate: number) => UP_NEXT_LEAD_MAX_SECONDS + quiet * Math.max(1, rate) + 1;
+    const justOutside = 6000 - window(1) - 4;
+    expect(at(justOutside)).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(justOutside, { rate: 2 })).toBe(CLOCK_REDRAW_MS);
+    expect(at(6000 - window(2) - 4, { rate: 2 })).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(justOutside, { rate: 0.5 })).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(5992, { rate: 0.5 })).toBe(CLOCK_REDRAW_MS);
   });
   test('a standing chrome or a changing live delay draws every second', () => {
     expect(at(30, { quiet: false })).toBe(CLOCK_REDRAW_MS);

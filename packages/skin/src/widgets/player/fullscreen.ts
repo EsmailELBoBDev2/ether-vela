@@ -19,12 +19,13 @@ export function togglePlayerFullscreen() {
   try { void Promise.resolve(fullscreenHost()?.toggle()).catch(() => {}); } catch {}
 }
 
-export function usePlayerFullscreen(focused: boolean) {
+/** `yields`: another Escape owner on the player takes the key first while it is set. */
+export function usePlayerFullscreen(focused: boolean, yields?: { readonly current: boolean }) {
   const active = useSyncExternalStore(subscribe, () => fullscreenHost()?.getActive() ?? false, inactive);
   useEffect(() => {
     if (!active || !focused || typeof window === 'undefined') return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !fullscreenHost()?.getActive()) return;
+      if (event.key !== 'Escape' || yields?.current || !fullscreenHost()?.getActive()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) togglePlayerFullscreen();

@@ -28,16 +28,18 @@ function packet(ms: number, type: number, payload: number[]): Uint8Array {
   return bytes;
 }
 
-/** An authored 320x16 bar near the bottom of a 1920x1080 canvas. */
-function subtitle(show: boolean) {
+const word = (value: number) => [value >> 8, value & 0xff];
+
+/** An authored 320x16 bar on a 1920x1080 canvas, near the bottom unless placed elsewhere. */
+export function imageSubtitleWindow(show: boolean, at = { x: 800, y: 1000 }) {
   const ms = show ? 33_000 : 69_000; // title times 28s and 64s
   const composition = [0x07, 0x80, 0x04, 0x38, 0x10, 0, +!show, show ? 0x80 : 0, 0, 0, +show];
-  if (show) composition.push(0, 1, 0, 0x40, 0x03, 0x20, 0x03, 0xe8);
+  if (show) composition.push(0, 1, 0, 0x40, ...word(at.x), ...word(at.y));
   const parts = [packet(ms, 0x16, composition)];
   if (show) {
     const rows = Array.from({ length: 16 }, () => [0, 0xc1, 0x40, 1, 0, 0]).flat();
     parts.push(
-      packet(ms, 0x17, [1, 0, 0x03, 0x20, 0x03, 0xe8, 0x01, 0x40, 0, 16]),
+      packet(ms, 0x17, [1, 0, ...word(at.x), ...word(at.y), 0x01, 0x40, 0, 16]),
       packet(ms, 0x14, [0, 0, 0, 16, 128, 128, 0, 1, 235, 128, 128, 255]),
       packet(ms, 0x15, [0, 1, 0, 0xc0, 0, 0, rows.length + 4, 0x01, 0x40, 0, 16, ...rows]),
     );
@@ -73,6 +75,6 @@ export function imageSubtitleFixture() {
     headers.append('Link', `<${base}&window=${window + 1}>; rel=next`);
     if (window === 1) return json({ status: 'empty', window });
     headers.set('Content-Type', 'application/octet-stream');
-    return new Response(request.method === 'HEAD' ? null : subtitle(window === 0), { headers });
+    return new Response(request.method === 'HEAD' ? null : imageSubtitleWindow(window === 0), { headers });
   };
 }

@@ -40,6 +40,17 @@ for (const advance of ['Play now', 'countdown'] as const) {
       void filmStart.catch(() => {});
       await app.open('/vela/watch/' + episode + '?positionSeconds=162');
       await expect(screen.getByTestId('player-up-next-title')).toHaveText(filmName, { timeout: 35_000 });
+      await expect.poll(() => page.evaluate(() => {
+        const stage = document.querySelector('[data-testid="watch-stage"]')!.getBoundingClientRect();
+        const picture = document.querySelector('[data-testid="watch-picture"]')!.getBoundingClientRect();
+        const panel = document.querySelector('[data-testid="player-up-next-panel"]')!.getBoundingClientRect();
+        return {
+          fullPicture: [picture.x, picture.y, picture.width, picture.height].every((value, index) =>
+            value === [stage.x, stage.y, stage.width, stage.height][index]),
+          panelFits: panel.width > 0 && panel.width <= stage.width / 2 && panel.height > 0 && panel.height <= stage.height / 2
+            && panel.left >= stage.left && panel.right <= stage.right && panel.top >= stage.top && panel.bottom <= stage.bottom,
+        };
+      })).toEqual({ fullPicture: true, panelFits: true });
       await expect(screen.getByTestId('player-up-next-summary')).toHaveText(
         'A remote research crew follows a faint transmission that challenges everything they know about the journey home.',
       );

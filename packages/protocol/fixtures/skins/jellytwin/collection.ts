@@ -44,7 +44,7 @@ export const collection: Node = {
             gap: '8px',
             'padding-left': '10px',
             'padding-right': '14px',
-            'background-color': '$header',
+            'background-color': 'blur-surface($header)',
             'backdrop-filter': 'blur(12px)',
             'box-shadow': '0px 2px 6px $shadow',
             'flex-shrink': '0',

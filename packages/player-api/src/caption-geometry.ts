@@ -20,3 +20,10 @@ export function portraitCaptionMinimum(
 ): number | undefined {
   return touch && width > 0 && width < 600 && height > width && !handsetLandscape ? 16 : undefined;
 }
+
+export const subtitleSizeFactor = { small: 0.75, medium: 1, large: 1.25, xl: 1.6 };
+
+/** Preferred dialogue size, in the same units as the picture and minimum. */
+export function captionFontSize(height: number, minimum: number | undefined, size: keyof typeof subtitleSizeFactor) {
+  return Math.max(12, height * 0.058, minimum ?? 0) * subtitleSizeFactor[size];
+}
