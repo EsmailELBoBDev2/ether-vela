@@ -2,6 +2,7 @@
 // inset and back; the Windows WebView2 bridge receives the same bounds the Electron one does.
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '@vela/player-api';
+import { setWindowsMediaAccess } from '../src/windows/bridge';
 import { createWindowsPlayerHost } from '../src/windows/host';
 
 const saved = ['window', 'document', 'ResizeObserver'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -14,8 +15,10 @@ afterEach(() => {
 
 type Rect = { x: number; y: number; width: number; height: number };
 function page(shell: 'electron' | 'windows') {
-  const sent: { kind: string; bounds?: object; props?: { attachmentKey?: string; earliestEnd?: number } }[] = [];
-  const bridge = { version: 1, postMessage: (message: { kind: string }) => sent.push(message), addEventListener() {}, removeEventListener() {} };
+  const sent: { kind: string; bounds?: object; props?: {
+    attachmentKey?: string; earliestEnd?: number; plan?: PlaybackPlan; nativeMedia?: { authorized: string };
+  } }[] = [];
+  const bridge = { version: 1, postMessage: (message: (typeof sent)[number]) => sent.push(message), addEventListener() {}, removeEventListener() {} };
   const doc = { head: { appendChild() {} }, createElement: () => ({ textContent: '', remove() {} }), addEventListener() {}, removeEventListener() {} };
   const host = shell === 'electron' ? { __VELA_NATIVE_PLAYER__: bridge } : { __VELA_WINDOWS__: { version: 1 }, chrome: { webview: bridge } };
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { ...host, devicePixelRatio: 1.5, addEventListener() {}, removeEventListener() {} } });
@@ -29,6 +32,57 @@ function page(shell: 'electron' | 'windows') {
   const latest = () => sent.filter(message => message.kind === 'bounds').at(-1)?.bounds;
   return { node, sent, move, latest };
 }
+
+test('a ready Ether HLS plan arriving before the initial Electron publish mounts the native host', async () => {
+  const { node, sent } = page('electron');
+  const path = { id: 'remux', transport: 'hls', kind: 'remux', readiness: 'ready', url: 'https://media.example/sessions/current/index.m3u8' };
+  const plan = { sessionId: 'session', sourceGeneration: 1, seekGeneration: 1, revision: 2,
+    selectedPathId: path.id, paths: [path] } as PlaybackPlan;
+  const host = createWindowsPlayerHost(node, {});
+  try {
+    host.update({ plan });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // Electron ignores updates for unknown mounts. The ready URL must arrive on the mount itself.
+    expect(sent.filter(message => message.props).map(message => [message.kind, message.props?.plan])).toEqual([['mount', plan]]);
+    host.update({ plan: { ...plan, revision: 3 }, sound: { muted: true } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(sent.filter(message => message.props).map(message => message.kind)).toEqual(['mount', 'update', 'update']);
+  } finally {
+    host.dispose();
+  }
+});
+
+test('a replacement Electron plan can mount while earlier HLS authorization is still pending', async () => {
+  const { node, sent } = page('electron');
+  const origin = 'https://media.example';
+  const first = origin + '/sessions/old/index.m3u8';
+  const latest = origin + '/sessions/current/index.m3u8';
+  const oldAuthorization = Promise.withResolvers<string>();
+  const oldRequested = Promise.withResolvers<void>();
+  setWindowsMediaAccess({ origin, pathPrefix: '/sessions/', headers: async () => ({ Authorization: 'fixture' }),
+    nativeURL: async url => {
+      if (url === first) { oldRequested.resolve(); return oldAuthorization.promise; }
+      return url;
+    } });
+  const plan = { sessionId: 'session', sourceGeneration: 1, seekGeneration: 1, revision: 1, selectedPathId: 'remux',
+    paths: [{ id: 'remux', transport: 'hls', kind: 'remux', readiness: 'ready', url: first }] } as PlaybackPlan;
+  const host = createWindowsPlayerHost(node, { plan });
+  try {
+    await oldRequested.promise;
+    const replacement: PlaybackPlan = { ...plan, sourceGeneration: 2, revision: 2,
+      paths: [{ ...plan.paths[0]!, readiness: 'ready', url: latest }] };
+    host.update({ plan: replacement });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    oldAuthorization.resolve(first);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const transactions = sent.filter(message => message.props);
+    expect(transactions.map(message => [message.kind, message.props?.nativeMedia?.authorized])).toEqual([['mount', latest]]);
+  } finally {
+    oldAuthorization.resolve(first);
+    host.dispose();
+    setWindowsMediaAccess(null);
+  }
+});
 
 test('a native seek names the replacement HLS attachment and the title EOF boundary', () => {
   const { node, sent } = page('windows');
