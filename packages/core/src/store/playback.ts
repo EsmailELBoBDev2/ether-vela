@@ -839,7 +839,15 @@ export class Playback {
     const target = intent.target;
     const refusal = startRefusal(error, '', target.kind === 'title' ? target.airDate : undefined);
     const seconds = startRetry(error, attempt);
-    this.patch({
+    const quickRetry = refusal.code === 'preparation_pending' && seconds > 0 && seconds < 1;
+    this.patch(quickRetry ? {
+      phase: 'starting',
+      error: '',
+      errorCode: '',
+      errorClass: '',
+      retryAfterSeconds: 0,
+      retryAttempt: 0,
+    } : {
       phase: 'failed',
       error: refusal.message,
       errorCode: refusal.code,
