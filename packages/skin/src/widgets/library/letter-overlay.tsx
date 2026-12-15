@@ -97,11 +97,15 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
   const lane = tenFoot ? tenFootLane(unit, fontScale, ratio) : env.small ? 18 : 24;
   const handle = useContext(LetterFacts).mode === 'handle';
   const space = letterSpace(known.current, current === null, bounds, lane, handle, lengths.narrowest);
-  return <View ref={frame} collapsable={false} onLayout={() => measure.current?.()}
-    pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 19 }]}>
-    {space && <View pointerEvents="box-none" style={{ position: 'absolute', top: bounds?.top ?? 0, width: space.width,
+  // The frame only measures the route, under everything; only the lane is drawn over the grid. With
+  // a layer over the whole route (the toolbar included), tvOS moved Up from the titles past the
+  // toolbar and kept Down on it.
+  return <>
+    <View ref={frame} collapsable={false} onLayout={() => measure.current?.()}
+      pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: -1 }]} />
+    {space && <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 19, top: bounds?.top ?? 0, width: space.width,
       ...(handle ? { end: 0 } : laneOffset(space.left, !web && I18nManager.isRTL)) }}>
       <LetterSpace.Provider value={space}>{children}</LetterSpace.Provider>
     </View>}
-  </View>;
+  </>;
 }
