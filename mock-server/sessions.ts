@@ -180,6 +180,10 @@ export function publish(s: Session) {
 }
 /** Skip ranges on the fixture's 180-second timeline. */
 export function episodeMarkers(recapPreviewMarkers = false): NonNullable<PlaybackPlan['markers']> {
+  if (faults.creditsBeforeScene) return [
+    { kind: 'intro', startSeconds: 5, endSeconds: 25 },
+    { kind: 'credits', startSeconds: 130, endSeconds: 165 },
+  ];
   return [
     { kind: 'intro', startSeconds: 5, endSeconds: 25 },
     ...(recapPreviewMarkers ? [{ kind: 'recap', startSeconds: 30, endSeconds: 50 } as const] : []),

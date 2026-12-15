@@ -88,6 +88,8 @@ export interface PlayerChromeState {
   chromeQuiet?(quiet: boolean): void;
   /** The engine's latest report, drawn or not: a chrome coming back up shows the clock as it is now. */
   latestSnapshot?(): Snapshot | null;
+  /** Seek landings observed before clock-only snapshots are paced for chrome. */
+  landedSeeks?: number;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;

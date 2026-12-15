@@ -21,6 +21,7 @@ import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { seekBurst } from './seek-burst';
+import { watchUpNextSeek } from './up-next-model';
 
 const SEEK_BURST_MS = 90;
 
@@ -81,6 +82,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const chromeQuiet = useCallback((value: boolean) => { quiet.current = value; }, []);
   const latest = useRef<Snapshot | null>(null);
   const latestSnapshot = useCallback(() => latest.current, []);
+  const upNextSeek = useRef<ReturnType<typeof watchUpNextSeek>>(undefined);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
   const startupSound = () => initialPlaybackSound(owner?.initialSound, owner?.defaultMuted, quietPlayback(), forcedMute());
@@ -672,11 +674,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       latest.current = next;
       imageSubtitles.update(next);
       if (observeVersionSwitch.current?.(next)) return;
+      const previousSeekCount = upNextSeek.current?.landed ?? 0;
+      if (belongs(next, plan)) upNextSeek.current = watchUpNextSeek(upNextSeek.current, next);
+      const seekLanded = (upNextSeek.current?.landed ?? 0) !== previousSeekCount;
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp,
         liveClock: !!plan?.catchUp || plan?.live?.mode === 'startOver' ||
           !!next.live?.canCatchUp || !!plan?.live?.timeshift && next.state !== 'playing', position: next.position,
-        duration: next.duration, markers: plan?.markers });
-      const drawn = paceSnapshot(paced.current, next, Date.now(), redraw);
+        duration: next.duration, markers: plan?.markers, rate: next.speed });
+      const drawn = paceSnapshot(seekLanded ? null : paced.current, next, Date.now(), redraw);
       const same = !!drawn && drawn.facts === paced.current?.facts;
       // A report due only for the clock, with the clock where it was (a paused title), draws nothing new.
       if (drawn && same && !clockMoved(shownSnapshot.current, next)) paced.current = drawn;
@@ -831,6 +836,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       useAutomatic: recoveryVersion?.selected ? () => restartVersion() : undefined,
       chromeQuiet,
       latestSnapshot,
+      landedSeeks: upNextSeek.current?.landed,
       send,
       switchVersion,
       refreshVersions,

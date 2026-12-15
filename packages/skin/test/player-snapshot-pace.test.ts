@@ -87,6 +87,14 @@ describe('the clock out of sight', () => {
     expect(at(175)).toBe(QUIET_CLOCK_REDRAW_MS);
     expect(at(5992)).toBe(CLOCK_REDRAW_MS);
   });
+  test('faster playback widens the window before the end, so a quiet redraw cannot skip past a card\'s start', () => {
+    // At 2x a 10 s quiet redraw covers 20 s of the title: the end window is 20 s of card plus that, plus a second.
+    expect(at(5965)).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(5965, { rate: 2 })).toBe(CLOCK_REDRAW_MS);
+    expect(at(5958, { rate: 2 })).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(5965, { rate: 0.5 })).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(5992, { rate: 0.5 })).toBe(CLOCK_REDRAW_MS);
+  });
   test('a standing chrome or a changing live delay draws every second', () => {
     expect(at(30, { quiet: false })).toBe(CLOCK_REDRAW_MS);
     expect(at(30, { live: true })).toBe(QUIET_CLOCK_REDRAW_MS);
