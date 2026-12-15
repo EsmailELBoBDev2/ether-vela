@@ -248,21 +248,20 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
   const routes = { ...base.routes, ...doc.routes };
   delete routes.home;
   const search = routes.search ?? base.routes?.search;
+  // The scope and the results are each a direct child of the route: on Apple TV each is then a
+  // focus band of its own, so Down from the centred scope enters the results even when their cards
+  // end left of it (tvOS moves only to what lies in line within a band).
   if (search) routes.search = {
     type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
-    children: [{
-      type: 'box', when: [{ test: 'env.searching' }],
-      style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
-      children: [
-        searchScope,
-        groupedSearch,
-        {
-          type: 'box', when: [{ test: 'search.allServers', not: true }],
-          style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
-          children: [searchControls, search, searchPaging],
-        },
-      ],
-    }],
+    children: ([
+      searchScope,
+      groupedSearch,
+      {
+        type: 'box', when: [{ test: 'search.allServers', not: true }],
+        style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
+        children: [searchControls, search, searchPaging],
+      },
+    ] as Node[]).map(part => ({ ...part, when: [{ test: 'env.searching' }, ...(part.when ?? [])] }) as Node),
   };
   if (routes.title) routes.title = sharedCast(routes.title);
   if (!doc.routes?.library) routes.library = hasFlowHeader(doc.slots?.shell)
