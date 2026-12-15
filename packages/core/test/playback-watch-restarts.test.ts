@@ -170,7 +170,7 @@ test('failures and stalls share one count per watch, whichever session each land
   } finally { console.warn = warn; }
 });
 
-test('a restart the server itself refuses ends in its words; one it cannot answer is waited out', async () => {
+test('a restart the server itself refuses ends in its words; a transient failure can recover within its retry budget', async () => {
   const warn = console.warn;
   console.warn = () => {};
   try {
@@ -188,12 +188,12 @@ test('a restart the server itself refuses ends in its words; one it cannot answe
       expect(started).toEqual(['s1']);
       await playback.stop();
     });
-    // A gateway in the way or the server restarting (a bodiless 503): the restart keeps asking.
+    // A gateway or a restarting server (a bodiless 503) gets a chance to recover.
     await withHarness(async ({ refuse, playback, box, started, advance }) => {
       await playback.start(channel);
       refuse(new VelaError({ class: 'transient', code: 'http_error', message: 'Server returned 503', retry: { allowed: false } }, 503));
       playback.recover('s1');
-      await advance(60 * S);
+      await advance(6 * S);
       expect(box.get().playback.phase).toBe('preparing');
       refuse(undefined);
       await advance(20 * S);
