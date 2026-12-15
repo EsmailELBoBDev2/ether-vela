@@ -225,14 +225,14 @@ test('a Continue removal is held back in Home from before it is sent until Home 
       ? ['held keep, Continue target,keep', 'sent, Continue target', 'confirmed keep {"continueWatching":false}', 'released keep, Continue target']
       : ['held keep, Continue target,keep', 'sent, Continue target', 'released keep, Continue target,keep'] });
   }
-  // Played marks hold the same way as removals.
+  // Only a Continue removal takes a hold.
   const held: string[] = [];
   const adapter = { titleActions: async () => null, setTitleWatch: async () => undefined };
   const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
   const box = new StateBox(stateWithCards());
   const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, undefined, watchHome(box, session, id => held.push(id)));
   await catalogue.setTitleWatch('keep', { played: true });
-  expect(held).toEqual(['keep']);
+  expect(held).toEqual([]);
 });
 
 test('a Continue removal whose optimistic write a subscriber throws on still releases its hold in Home', async () => {

@@ -24,7 +24,7 @@ export function cardWatch(card: Card): CardWatchSnapshot {
   };
 }
 
-function matchesWatch(card: Card, id: string, change: Change): boolean {
+export function matchesWatch(card: Card, id: string, change: Change): boolean {
   if (card.id === id) return true;
   if (change.played !== false) return false;
   // Ether episode cards can carry the season number without the season ID.

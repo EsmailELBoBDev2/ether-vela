@@ -20,7 +20,6 @@ export interface Mark {
   at: number;
   played: boolean;
   season?: Change['season'];
-  protectedIds?: ReadonlySet<string>;
 }
 
 export const later = (a?: string, b?: string) => Date.parse(a ?? '') > Date.parse(b ?? '');
@@ -57,7 +56,7 @@ export function decide(stop: Stop, card: Card, start: number, own?: Watched): Pl
   return winner;
 }
 
-export function affected(card: Card, id: string, change: Change): boolean {
+function affected(card: Card, id: string, change: Change): boolean {
   if (card.id === id) return true;
   if (change.played === undefined) return false;
   if (card.showId === id) return true;
@@ -67,11 +66,11 @@ export function affected(card: Card, id: string, change: Change): boolean {
     (card.seasonNumber > 0 || !change.played);
 }
 
-// Match the same scope for pending projections, exclusions and progress.
+// Match the same scope for exclusions and progress.
 export function latest(card: Card, marks: ReadonlyMap<string, Mark>) {
   let mark: Mark | undefined;
   for (const [id, candidate] of marks) {
-    if ((!mark || candidate.at > mark.at) && !candidate.protectedIds?.has(card.id) && affected(card, id, candidate)) mark = candidate;
+    if ((!mark || candidate.at > mark.at) && affected(card, id, candidate)) mark = candidate;
   }
   return mark;
 }
@@ -87,8 +86,7 @@ function apply(card: Card, value: Place, reset: boolean) {
 }
 
 export function project(model: HomeModel, start: number, stops: ReadonlyMap<string, Stop>,
-  places: Map<string, Place>, marks: ReadonlyMap<string, Mark>, removed: ReadonlyMap<string, number>,
-  listed?: (card: Card, mark: Mark) => boolean) {
+  places: Map<string, Place>, marks: ReadonlyMap<string, Mark>, removed: ReadonlyMap<string, number>) {
   if (!places.size && !marks.size && !removed.size) return model;
   const targets = new Map<string, Card>();
   const reset = new Set<string>();
@@ -97,7 +95,6 @@ export function project(model: HomeModel, start: number, stops: ReadonlyMap<stri
   function draw(card: Card) {
     const mark = latest(card, marks);
     const id = card.id;
-    if (mark && listed?.(card, mark)) return card;
     // A later stop can own the position. Only a later listing can admit the card.
     if (mark && mark.at > start) excluded.add(id);
     if (mark && mark.at > (stops.get(id)?.at ?? 0)) {

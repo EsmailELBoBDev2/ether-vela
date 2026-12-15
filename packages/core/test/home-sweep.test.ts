@@ -23,7 +23,7 @@
 import { expect, test } from 'bun:test';
 import { LEDGER_MS, initialHome } from '../src/store/home';
 import { recoveryOrders, generatedOrders } from './home-recovery-orders';
-import { orders, title, row, home, latest, ordinary, nextUp, stale, harness, wiredCatalogue, type Gate, type Kind, type Place } from './home-harness';
+import { orders, row, home, latest, ordinary, nextUp, stale, harness, wiredCatalogue, type Gate, type Kind, type Place } from './home-harness';
 import type { Change } from '../src/store/watch-state';
 import type { Bootstrap } from '../src/wire';
 
@@ -58,7 +58,7 @@ interface Fixture {
   /** Continue shelves the server itself sends. */
   continueShelves?: number;
   /** The viewer's change made through the catalogue (`H`), which the server takes or refuses at `Hr`. */
-  mutation?: { id: string; change: Change; name: 'removed' | 'marked' | 'favourite'; refuse?: boolean };
+  mutation?: { id: string; change: Change; name: 'removed' | 'favourite'; refuse?: boolean };
   /** Places titles must be drawn at on Continue once every read has answered. */
   ends?: (order: string[]) => Record<string, number>;
   /** Shelves (by id) and the cards each must hold once every read has answered. */
@@ -335,7 +335,7 @@ function lagging(pending: boolean): Fixture {
 
 /** A change made through the catalogue while a Home page is out: the page carries the title on
  * another shelf; or the change is to a title drawn only because a read listed it on Continue. */
-function pendingChange(change: Change, name: 'removed' | 'marked' | 'favourite', refuse: boolean, member = false): Fixture {
+function pendingChange(change: Change, name: 'removed' | 'favourite', refuse: boolean, member = false): Fixture {
   const taken = (context: Context) => context.changed.has('film') && name !== 'favourite';
   const favourite = (context: Context) => context.changed.has('film') && name === 'favourite' ? { favorite: true } : {};
   if (member) return {
@@ -359,7 +359,7 @@ function pendingChange(change: Change, name: 'removed' | 'marked' | 'favourite',
     ops: { H: [], P: [], Pr: ['P'], Hr: ['H'] },
     stops: {},
     mutation: { id: 'film', change, name, refuse },
-    // A confirmed removal or mark tells library pages once (catalogue); nothing else changes progress.
+    // A confirmed removal tells library pages once (catalogue); nothing else changes progress.
     revisions: refuse || name === 'favourite' ? 0 : 1,
     answer(owner, kind, context) {
       if (owner === 'P' || kind === 'page') return { items: [row('recs', 'recommendation', [['film', 10, favourite(context)], ['x', 0]])], continuation: 'exhausted' };
@@ -545,16 +545,16 @@ function duplicatePage(): Fixture {
   };
 }
 
-/** stop A, then remove or mark A through the catalogue with the request still waiting, stop B, a newer load; B's read lists both. */
-function pendingBatch(name: 'removed' | 'marked', refuse = false): Fixture {
+/** stop A, then remove A through the catalogue with the request still waiting, stop B, a newer load; B's read lists both. */
+function pendingBatch(refuse = false): Fixture {
   const taken = (context: Context) => context.changed.has('film');
   return {
-    name: `two stops, A ${name} and waiting on the server, B's read lists both${refuse ? ', refused' : ''}`,
+    name: `two stops, A removed and waiting on the server, B's read lists both${refuse ? ', refused' : ''}`,
     first: home([ordinary()]),
     ops: { sA: [], H: ['sA'], sB: ['H'], rA: ['sA'], rB: ['sB'], L: ['sB'], Lr: ['L'], Hr: ['H'] },
     stops: { sA: A, sB: B },
     revisions: order => (order.indexOf('rA') < order.indexOf('sB') ? 2 : 1) + (refuse ? 0 : 1),
-    mutation: { id: 'film', change: name === 'removed' ? { continueWatching: false } : { played: true }, name, refuse },
+    mutation: { id: 'film', change: { continueWatching: false }, name: 'removed', refuse },
     answer(owner, k, context) {
       if (owner === 'A') return home([row('continue', 'continue', [['film', 42]]), stale()]);
       if (owner === 'B') return home([row('continue', 'continue', [['second', 55], ['film', 42]]), stale()]);
@@ -598,7 +598,7 @@ function refusedFilmDuringPage(): Fixture {
 function fixtures(full = FULL): { family: string; fixtures: Fixture[] }[] {
   const extra = [pagedAfter('removed'), pagedAfter('marked'), pagedAfter('finished'), pagedAfter('stopped'),
     ...(['removed', 'marked', 'finished', 'stopped'] as const).map(kind => pagedAfter(kind, true)), twoTemporary(), duplicatePage(),
-    pendingBatch('removed'), pendingBatch('marked'), finishDuringPage(), pendingDuringPage(), pendingBatch('removed', true), pendingDuringPage(true), refusedFilmDuringPage()];
+    pendingBatch(), finishDuringPage(), pendingDuringPage(), pendingBatch(true), pendingDuringPage(true), refusedFilmDuringPage()];
   const changes = [undefined, { id: 'film', name: 'removed' }, { id: 'film', name: 'marked' }, { id: 'film', name: 'finished' }] as const;
   return [
     { family: 'overlapping changes', fixtures: extra },
@@ -619,9 +619,9 @@ function fixtures(full = FULL): { family: string; fixtures: Fixture[] }[] {
     { family: 'membership a newer read denied, or held before the stop', fixtures: [discardedResolve(), alreadyMember('first'), alreadyMember('load'),
       olderLoadWithout('first'), olderLoadWithout('rowpage')] },
     { family: 'changes waiting on the server', fixtures: [
-      pendingChange({ continueWatching: false }, 'removed', false), pendingChange({ played: true }, 'marked', true),
+      pendingChange({ continueWatching: false }, 'removed', false),
       pendingChange({ favorite: true }, 'favourite', false, true), pendingChange({ continueWatching: false }, 'removed', false, true), removalWhileAnotherReads(),
-      ...(full ? [pendingChange({ continueWatching: false }, 'removed', true), pendingChange({ played: true }, 'marked', false)] : []),
+      ...(full ? [pendingChange({ continueWatching: false }, 'removed', true)] : []),
     ] },
   ];
 }
@@ -750,7 +750,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
         if (card.progressSeconds >= stop.place) continue;
         if (!mayMoveBack(id, stop)) fail('a held place rolled back by an older read', at, `${id} at ${card.progressSeconds}, held ${stop.place}`);
       }
-      // The viewer's own removal or mark, waiting or taken, takes it off without a read.
+      // The viewer's own removal, waiting or taken, takes it off without a read.
       const own = fixture.mutation?.id === id && fixture.mutation.name !== 'favourite' && (pending || taken >= 0);
       if (drawnBefore.has(id) && !own && !drawnOn(rows, id, stop.purpose) && !mayDrop(id, stop)) fail('a drawn title left its shelf with no read covering it', at, `${id}; ${stop.purpose}: ${rows.filter(shelf => shelf.purpose === stop.purpose).map(shelf => `${shelf.id}[${shelf.items.map(card => card.id).join(',')}]`).join(' ') || 'none'}`);
       if (stop.purpose === 'continue' && !changedAt.has(id) && drawnOn(rows, id, 'continue') && leftOut(id, stop)) fail('a title a newer read left out drawn again', at, `${id} on Continue`);
@@ -769,7 +769,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
     }
     const mutation = fixture.mutation;
     // A change waiting on the server, or taken, stays drawn until a successful read that started
-    // after it brings the title where the change acts (Continue for a removal or a mark).
+    // after it brings the title where the change acts (Continue for a removal).
     // A removal waiting holds until the server takes or refuses it, whatever a read lists meanwhile.
     const answered = mutation && landed.some(read => read.ok && read.start > made && (mutation.name === 'favourite' ? read.ids
       : pending ? new Set<string>() : read.continuing).has(mutation.id));
@@ -1151,30 +1151,6 @@ test('Home changes reach replace only through the Home boundary', async () => {
   const f = harness(home([ordinary()]));
   await f.home.ensure();
   expect(() => f.box.update('home', () => initialHome)).toThrow('outside Home');
-});
-
-test('pending show and season marks cover episodes and resume actions until refusal', async () => {
-  for (const id of ['show', 'season']) for (const played of [true, false]) {
-    const episode = { ...title('episode', 42), kind: 'episode', showId: 'show', seasonNumber: 2, episodeNumber: 1 };
-    const shelf = row('continue', 'continue', [['episode', 42], ['other', 9]]);
-    Object.assign(shelf.items[0]!.title, episode);
-    const data = { ...home([shelf]), heroes: [{ title: episode, reason: 'resume', action: { kind: 'resume', titleId: 'episode' }, receiptToken: '' }] } as unknown as Bootstrap;
-    const f = harness(data);
-    await f.home.ensure();
-    const wire = wiredCatalogue(f);
-    const done = wire.catalogue.setTitleWatch(id, { played }, { kind: id, showId: 'show', seasonNumber: 2 }).catch(() => 'error');
-    await f.settle();
-    const load = f.home.load();
-    await f.settle();
-    f.answer(f.gates[0]!, data);
-    await load;
-    const held = f.box.get().home.value!;
-    wire.answer.reject(new Error('refused'));
-    expect(await done).toBe('error');
-    expect(held.rows[0]!.items.map(c => c.id)).toEqual(['other']);
-    expect([held.hero[0]!.played, held.hero[0]!.progressSeconds, held.heroActions[0]!.action]).toEqual([played, 0, 'play']);
-    expect(f.box.get().home.value!.heroActions[0]!.action).toBe('resume');
-  }
 });
 
 test('first hidden library retains the token, session reset discards it', async () => {

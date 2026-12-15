@@ -1,14 +1,7 @@
-import { changeCardWatch, type Change } from './watch-state';
+import { changeCardWatch, matchesWatch, type Change } from './watch-state';
 import type { Card, HomeModel, Row } from '../models';
 import { matchRows } from '../discovery/progress';
-import { affected, latest, project, type Mark, type Stop } from './home-progress';
-
-export interface Write {
-  id: string;
-  change: Change;
-  at: number;
-  targets: Set<string>;
-}
+import { latest, project, type Mark, type Stop } from './home-progress';
 
 type Source = 'full' | 'shelf' | 'page' | 'batch';
 type Shelf = Omit<Row, 'items'>;
@@ -20,6 +13,7 @@ interface Member {
   seenAt: number;
   source: Source;
   restoredAt: number;
+  hidden?: boolean;
 }
 
 const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key;
@@ -28,62 +22,33 @@ const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key
  * evidence only. The ledger owns positions and the lifetime of each stop. */
 export class Membership {
   private readonly members = new Map<string, Member>();
-  private readonly pendingProjection = new Map<string, Mark>();
   readonly removed = new Map<string, number>();
 
   constructor(private readonly stops: Map<string, Stop>, private readonly marks: Map<string, Mark>) {}
 
   clear() {
     this.members.clear();
-    this.pendingProjection.clear();
     this.removed.clear();
   }
 
-  targets(id: string, change: Change) {
-    const ids = new Set([id]);
-    for (const { card } of this.members.values()) if (affected(card, id, change)) ids.add(card.id);
-    return ids;
-  }
-
-  restore(write: Write, at: number, held: (card: Card) => boolean) {
-    for (const member of this.members.values()) {
-      if (!affected(member.card, write.id, write.change) || held(member.card)) continue;
-      member.restoredAt = at;
-    }
+  restore(id: string, at: number) {
+    const member = this.members.get(id);
+    if (member) member.restoredAt = at;
   }
 
   private exclusion(card: Card) {
     return Math.max(this.removed.get(card.id) ?? 0, latest(card, this.marks)?.at ?? 0);
   }
 
-  /** Keep the scope even when no matching card is known. The covering
-   * answer itself can provide a positive observation at the same generation. */
-  confirm(write: Write, at: number, rows: Row[] = []) {
-    const { id, change } = write;
-    const stop = this.stops.get(id);
-    if (stop && !stop.settled && stop.at > write.at) return;
-    const listed = new Set<string>();
-    for (const row of rows) if (row.purpose === 'continue') {
-      for (const card of row.items) if (affected(card, id, change)) listed.add(card.id);
-    }
+  confirm(id: string, change: Change, at: number) {
     if (change.played !== undefined) {
-      if ((this.marks.get(id)?.at ?? 0) > at) return;
-      const protectedIds = write.at < at ? new Set<string>() : undefined;
-      // An older page can be the first thing to identify a stopped title
-      // as an episode of this show. Keep the stop's priority in that case too.
-      if (protectedIds) for (const [key, stop] of this.stops) {
-        if (!stop.settled && stop.at > write.at) protectedIds.add(key);
-      }
-      const mark = { at, played: change.played, season: change.season, protectedIds };
-      this.marks.set(id, mark);
-      this.pendingProjection.set(id, mark);
-    } else if (!listed.has(id)) {
+      this.marks.set(id, { at, played: change.played, season: change.season });
+    } else {
       this.removed.set(id, Math.max(at, this.removed.get(id) ?? 0));
     }
     for (const [key, member] of this.members) {
-      if (!listed.has(key) && member.seenAt < this.exclusion(member.card)) this.members.delete(key);
+      if (member.seenAt < this.exclusion(member.card)) this.members.delete(key);
     }
-    return listed;
   }
 
   /** Use a retained card's place before the page can overwrite its record. */
@@ -113,19 +78,8 @@ export class Membership {
     return rows;
   }
 
-  /** A covering read may keep the old hero or lose the layout entirely.
-   * Apply its mark only to retained cards. A fresh hero supplies its own state. */
-  projectRetained(model: HomeModel, incoming?: ReadonlyMap<string, Card>) {
-    if (!this.pendingProjection.size) return model;
-    const value = project(model, 0, this.stops, new Map(), this.pendingProjection, new Map(),
-      (card, mark) => incoming?.has(card.id) || (this.members.get(card.id)?.seenAt ?? 0) >= mark.at);
-    this.pendingProjection.clear();
-    return value;
-  }
-
   /** Remove excluded cards from the base before the last reader releases the exclusion. */
   exclude(model: HomeModel): HomeModel {
-    model = this.projectRetained(model);
     if (!this.removed.size && !this.marks.size) return model;
     let changed = false;
     const rows = model.rows.map(row => {
@@ -139,6 +93,13 @@ export class Membership {
   }
 
   metadata(id: string, change: Change) {
+    if (change.played !== undefined) {
+      // Hide only the current cards matched by homeWatch. A new listing
+      // replaces the member and supplies its own state, even before settlement.
+      const edited = [...this.members.values()].filter(m => !m.hidden && matchesWatch(m.card, id, change));
+      for (const member of edited) member.hidden = true;
+      return () => { for (const member of edited) member.hidden = false; };
+    }
     const member = this.members.get(id);
     if (!member) return;
     const before = member.card;
@@ -179,7 +140,7 @@ export class Membership {
           if (listed.has(id)) return;
           listed.add(id);
           const member = this.members.get(id);
-          if (member && start >= member.seenAt) this.members.set(id, { ...member, shelf, row, index });
+          if (member && start >= member.seenAt) Object.assign(member, { shelf, row, index });
         });
       });
     }
@@ -207,13 +168,13 @@ export class Membership {
         present.add(card.id);
         const member = this.members.get(card.id);
         if (member) member.card = card;
-        return !held(card);
+        return !member?.hidden && !held(card);
       });
       if (items.length === row.items.length) return row;
       changed = true;
       return { ...row, items };
     });
-    const missing = [...this.members.values()].filter(m => !present.has(m.card.id) && !held(m.card));
+    const missing = [...this.members.values()].filter(m => !m.hidden && !present.has(m.card.id) && !held(m.card));
     for (const member of missing.sort((a, b) => a.row - b.row || a.index - b.index)) {
       const { shelf, row, index, seenAt } = member;
       const id = member.card.id;
