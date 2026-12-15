@@ -2820,11 +2820,15 @@ export class Playback {
     const { sessionId: currentId, phase, plan } = this.box.get().playback;
     if (!this.run || currentId !== sessionId || phase !== 'playing' || !plan || this.recovering ||
         (sourceGeneration !== undefined && plan.sourceGeneration !== sourceGeneration) ||
-        (this.watch?.sessionPresented && this.watch.presentedSource === (plan.sourceGeneration ?? 0)) ||
+        this.sourcePresented(plan) ||
         !intendsHDRDelivery(plan.paths.find(path => path.id === plan.selectedPathId))) return 'ignored';
     if (this.restartInSDR(sessionId, 'display refused the HDR stream', false)) return 'restarted';
     this.recover(sessionId);
     return 'recovered';
+  }
+
+  private sourcePresented(plan: V.PlaybackPlan): boolean {
+    return this.watch?.presentedSource === (plan.sourceGeneration ?? 0);
   }
 
   /**
@@ -2833,7 +2837,7 @@ export class Playback {
    * restarts once, in SDR. A stall is no evidence about the display: the next title declares HDR again.
    */
   private stalledOut(sessionId: string, plan: V.PlaybackPlan, reason: string): void {
-    const qualifies = (candidate: V.PlaybackPlan) => !this.watch?.presented && this.sdrTitle === undefined &&
+    const qualifies = (candidate: V.PlaybackPlan) => !this.sourcePresented(candidate) && this.sdrTitle === undefined &&
       intendsHDRDelivery(candidate.paths?.find(path => path.id === candidate.selectedPathId));
     if (!this.session.reportsHDROutput || !qualifies(plan)) {
       this.recover(sessionId, reason, undefined, true);
@@ -2851,7 +2855,7 @@ export class Playback {
       // progress meanwhile is no longer this stall: drop the result and watch on.
       const now = current.plan;
       const due = this.stall ? this.stallDeadlineFor(this.stall, now) : null;
-      if (!now || this.watch?.presented || now.selectedPathId !== selectedPathId || now.sourceGeneration !== sourceGeneration ||
+      if (!now || this.sourcePresented(now) || now.selectedPathId !== selectedPathId || now.sourceGeneration !== sourceGeneration ||
           now.seekGeneration !== seekGeneration || due === null || Date.now() < due) {
         this.armWatchdog(sessionId);
         return;

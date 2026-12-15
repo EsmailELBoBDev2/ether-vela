@@ -39,12 +39,17 @@ async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'hdrUnpro
   };
   const requests: any[] = [];
   let selected = path, sourceGeneration = 0;
+  let sdrReplacement: Path | undefined;
   const plan = (id: string, positionSeconds = 0) => ({
     sessionId: id, state: 'playing', positionSeconds, audioTracks: [], subtitleTracks: [], sourceGeneration,
     seekGeneration: 0, selectedPathId: selected.id, paths: [{ readiness: 'ready', url: '/m.m3u8', kind: 'transcode', ...selected }],
   } as unknown as PlaybackPlan);
   const adapter = {
-    startPlayback: async (request: any) => { requests.push(request); return plan(`s${requests.length}`, request.positionSeconds); },
+    startPlayback: async (request: any) => {
+      requests.push(request);
+      if (sdrReplacement && !request.client.hdr?.length) selected = sdrReplacement;
+      return plan(`s${requests.length}`, request.positionSeconds);
+    },
     sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
     changeTracks: async (id: string) => plan(id),
     command: async (id: string) => plan(id),
@@ -62,7 +67,11 @@ async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'hdrUnpro
   const current = () => box.get().playback.sessionId;
   const loading = (extra: Record<string, unknown> = {}) =>
     playback.snapshot({ sessionId: current(), live: null, position: 0, state: 'loading', ...extra } as never);
-  return { playback, box, requests, advance, settle, restore, current, loading, plan, asked: () => asked, select: (next: Path, generation = sourceGeneration) => { selected = next; sourceGeneration = generation; } };
+  return {
+    playback, box, requests, advance, settle, restore, current, loading, plan, asked: () => asked,
+    select: (next: Path, generation = sourceGeneration) => { selected = next; sourceGeneration = generation; },
+    replaceInSDR: (next: Path) => { sdrReplacement = next; },
+  };
 }
 
 const remoteHDR: Path = { id: 'hls', transport: 'hls', quality: { dynamicRange: 'hdr10' } };
@@ -342,7 +351,7 @@ test('a cold adaptive HDR transcode keeps its startup budget and accepts a fixed
     await h.advance(10_000);
     expect(h.asked()).toBe(2);
     // Ether returns a fixed path after the HDR capabilities are withdrawn.
-    h.select({ id: 'sdr', transport: 'hls', quality: { dynamicRange: 'sdr' } });
+    h.replaceInSDR({ id: 'sdr', transport: 'hls', quality: { dynamicRange: 'sdr' } });
     answer(true);
     await h.settle();
     await h.advance(1_000);
@@ -354,18 +363,19 @@ test('a cold adaptive HDR transcode keeps its startup budget and accepts a fixed
   } finally { h.restore(); }
 });
 
-test('an explicit HDR refusal after a rendition switch can start an SDR replacement after an earlier picture', async () => {
-  const h = await harness({ ...remoteHDR, adaptive: true }, () => 'hdrUnproven');
+test.each(['refused', 'quiet'] as const)('a %s HDR source after a rendition switch can restart in SDR', async failure => {
+  const h = await harness({ id: 'original', transport: 'file', original: true }, () => 'hdrUnproven');
   try {
     await h.playback.start({ kind: 'title', id: 'film' } as never);
     h.playback.snapshot({ sessionId: 's1', live: null, position: 2, state: 'playing', videoPresented: true } as never);
-    h.select(remoteHDR, 1);
+    h.select({ ...remoteHDR, adaptive: true }, 1);
     await h.advance(5_000);
     expect(h.box.get().playback.plan?.sourceGeneration).toBe(1);
     expect(h.playback.hdrRefused('s1', 0)).toBe('ignored');
-    expect(h.playback.hdrRefused('s1', 1)).toBe('restarted');
-    h.select({ id: 'sdr', transport: 'hls', quality: { dynamicRange: 'sdr' } });
-    await h.advance(1_000);
+    if (failure === 'refused') expect(h.playback.hdrRefused('s1', 1)).toBe('restarted');
+    else h.loading({ sourceGeneration: 1, videoPresented: false });
+    h.replaceInSDR({ id: 'sdr', transport: 'hls', quality: { dynamicRange: 'sdr' } });
+    await h.advance(failure === 'refused' ? 1_000 : 32_000);
     expect(h.requests[1].client.hdr).toEqual([]);
     expect(h.box.get().playback.phase).toBe('playing');
     expect(h.box.get().playback.plan?.selectedPathId).toBe('sdr');
