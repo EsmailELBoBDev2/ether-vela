@@ -572,18 +572,19 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     // The Back hand-off's steps (back-steps.ts): a window counts once its Back hides through this hand-off;
     // the grant lets keys.ts take its steps; any other end of the hand-off drops them.
     if (event.type === 'back' && step.hiding) remote.steps.handOffBegan();
-    if (event.type === 'outcome' && event.target === PICTURE_TEST_ID && step.hide && event.outcome === 'granted') remote.steps.granted();
+    const granted = event.type === 'outcome' && event.target === PICTURE_TEST_ID && step.hide && event.outcome === 'granted';
+    if (granted) remote.steps.granted();
     else if (event.type === 'interrupt' || (!step.hiding && (step.release || step.hide))) remote.steps.abandoned();
     if (step.hide) {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-hide', event: event.type, outcome: event.type === 'outcome' ? event.outcome : undefined });
-      idleHide.current();
+      idleHide.current(granted ? 'back' : 'other');
     }
     return step;
   });
   // The controls can still hold Back between idle.hide() and the commit that removes their handler.
   const hideToPicture = (identified = false) => !idle.visible
     || !runHandOff({
-      type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits, identified, alreadyHidden: !idle.isShown(),
+      type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits, identified, hiddenBy: idle.hiddenBy(),
     }).exit;
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only

@@ -19,11 +19,12 @@
 // which also lets a waiting timeline request and the kept picture go. When the kept picture goes, a timeline
 // request still waiting is let go; a failed or dropped one lets the kept picture go, so focus does not
 // stay on an invisible view.
+import type { HideReason } from './idle-visibility';
 import type { FocusRequestOutcome } from './focus-request';
 import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from './remote-actions';
 
 export type HandOffEvent =
-  | { type: 'back'; laidOut: boolean; waits: boolean; identified?: boolean; alreadyHidden?: boolean }
+  | { type: 'back'; laidOut: boolean; waits: boolean; identified?: boolean; hiddenBy?: HideReason | null }
   | { type: 'laidOut' }
   | { type: 'outcome'; target: string; outcome: FocusRequestOutcome }
   | { type: 'interrupt'; pending: string | null }
@@ -53,7 +54,7 @@ export function handOff(state: { hiding: boolean }, event: HandOffEvent): HandOf
   switch (event.type) {
     case 'back':
       // The grant finished the hand-off, but the previous render's controls still hold Back.
-      if (!hiding && event.identified && event.alreadyHidden) return { hiding: false, exit: true };
+      if (!hiding && event.identified && event.hiddenBy === 'back') return { hiding: false, exit: true };
       if (!event.waits && !hiding) return { hiding: false, claim: 'picture', hide: true };
       if (hiding) return event.identified ? { hiding: false, release: true, exit: true } : { hiding: false, release: true, hide: true };
       return event.laidOut ? { hiding: true, claim: 'picture' } : { hiding: true };

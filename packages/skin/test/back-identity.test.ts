@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { backHolds, SAME_PRESS_MS } from '../src/back-holds';
 import { setTvHostFacts } from '../src/tv-focus';
 import { watchBackAction } from '../src/widgets/player/back-action';
+import type { HideReason } from '../src/widgets/player/idle-visibility';
 import { handOff } from '../src/widgets/player/hand-off';
 
 beforeEach(() => setTvHostFacts({ tvFocus: 'system', tvKeyboard: false }));
@@ -54,27 +55,27 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
   let closes = 0;
   let passes = 0;
   let state = { hiding: false };
-  let visible = true;
+  let hiddenBy: HideReason | null = null;
   const actions: string[] = [];
   let release: (() => void) | null = null;
   const hideControls = (identified: boolean) => {
-    const step = handOff(state, { type: 'back', laidOut: true, waits: true, identified, alreadyHidden: !visible });
+    const step = handOff(state, { type: 'back', laidOut: true, waits: true, identified, hiddenBy });
     state = { hiding: step.hiding };
     if (step.exit) { actions.push('exit'); return false; }
-    if (step.hide) { visible = false; release?.(); release = null; }
+    if (step.hide) { hiddenBy = 'other'; release?.(); release = null; }
     actions.push(step.hide ? 'hide' : 'hand-off');
     return true;
   };
   const action = watchBackAction({
     routeFocused: true, upNext: false, menuOpen: false, info: false,
-    failed: options.hold === false, disc: false, controlsVisible: visible,
+    failed: options.hold === false, disc: false, controlsVisible: hiddenBy === null,
   });
   if (action === 'controls') release = holds.hold(delivery => hideControls(delivery.identified));
   const granted = (commit = true) => {
     const step = handOff(state, { type: 'outcome', target: 'player-stage-input', outcome: 'granted' });
     state = { hiding: step.hiding };
     if (step.hide) {
-      visible = false;
+      hiddenBy = 'back';
       if (commit) { release?.(); release = null; }
     }
   };
@@ -124,7 +125,8 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
     player: () => player,
     closeHost: () => closeHost(),
     pops: () => pops, popsUnder: () => popsUnder, closes: () => closes, passes: () => passes,
-    actions, visible: () => visible, menuKey: () => menuKey, routeThere: () => routeThere,
+    expire: () => { hiddenBy ??= 'idle'; },
+    actions, visible: () => hiddenBy === null, menuKey: () => menuKey, routeThere: () => routeThere,
     pageHold: () => pageHold,
   };
 }
@@ -142,7 +144,14 @@ test('tvOS keeps the menu key off on the scoped path and one owned Menu hides co
   expect(r.closes()).toBe(0);
 });
 
-test('a second Menu after the picture grant but before the hide commits exits once', () => {
+test('before commit, idle expiry keeps the first Menu in playback and a Back grant lets the second exit', () => {
+  const idle = watchRoute();
+  idle.expire();
+  expect(idle.holds.holding()).toBe(true);
+  idle.press();
+  expect(idle.closes()).toBe(0);
+  expect(idle.actions).toEqual(['hand-off']);
+
   const r = watchRoute();
   r.press();
   r.granted(false);

@@ -3,15 +3,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export const PLAYER_CHROME_IDLE_MS = 3500;
 export const PLAYER_CHROME_TRANSITION_MS = 420;
 
+export type HideReason = 'idle' | 'back' | 'other';
+
 export interface Idle {
   visible: boolean;
-  /** Latest visibility for input arriving before React commits a hide or wake. */
-  isShown(): boolean;
+  /** What hid the controls, available before React commits. A wake clears it. */
+  hiddenBy(): HideReason | null;
   /** Show the chrome and restart the idle clock. Return whether it was already visible. */
   wake(): boolean;
   /** Restart the idle clock while the chrome stands; a hidden chrome stays hidden. */
   stir(): void;
-  hide(): void;
+  hide(reason?: HideReason): void;
 }
 
 export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS): Idle {
@@ -19,32 +21,32 @@ export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS):
   const held = useRef(hold);
   held.current = hold;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const shown = useRef(visible);
+  const hiddenBy = useRef<HideReason | null>(null);
   const expire = useCallback(() => {
     if (held.current) return;
-    shown.current = false;
+    hiddenBy.current ??= 'idle';
     setVisible(false);
   }, []);
 
   const wake = useCallback(() => {
-    const wasVisible = shown.current;
-    shown.current = true;
+    const wasVisible = hiddenBy.current === null;
+    hiddenBy.current = null;
     setVisible(true);
     clearTimeout(timer.current);
     if (!held.current) timer.current = setTimeout(expire, delay);
     return wasVisible;
   }, [delay, expire]);
-  const hide = useCallback(() => { shown.current = false; setVisible(false); }, []);
+  const hide = useCallback((reason: HideReason = 'other') => { hiddenBy.current = reason; setVisible(false); }, []);
   // Moving focus along the chrome keeps it up. Not once it is hiding: hiding moves focus itself,
   // and taking that for the viewer would bring the chrome straight back, again and again.
   const stir = useCallback(() => {
-    if (shown.current) wake();
+    if (hiddenBy.current === null) wake();
   }, [wake]);
 
   useEffect(() => {
     clearTimeout(timer.current);
     if (hold) {
-      shown.current = true;
+      hiddenBy.current = null;
       setVisible(true);
       return;
     }
@@ -52,5 +54,5 @@ export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS):
     return () => clearTimeout(timer.current);
   }, [hold, delay, expire]);
 
-  return { visible, isShown: () => shown.current, wake, stir, hide };
+  return { visible, hiddenBy: () => hiddenBy.current, wake, stir, hide };
 }
