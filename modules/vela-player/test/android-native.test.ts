@@ -131,3 +131,17 @@ const cxx = Bun.which('c++');
     expect(await Bun.spawn([exe]).exited).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }, 60_000);
+
+(compiler ? test : test.skip)('Android audio shaping preserves channels and applies the soft knee and peak ceiling', async () => {
+  const scratch = await mkdtemp(join(scratchRoot, 'vela-android-shaping-'));
+  const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player/AudioShapingDsp.kt');
+  const fixture = join(import.meta.dir, 'fixtures/android/AudioShapingProbe.kt');
+  const jar = join(scratch, 'shaping.jar');
+  try {
+    const compile = Bun.spawn([compiler!, source, fixture, '-include-runtime', '-d', jar], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    const runtime = process.env.VELA_KOTLIN_STDLIB;
+    const run = Bun.spawn(['java', '-cp', [jar, runtime].filter(Boolean).join(':'), 'app.ether.vela.player.AudioShapingProbeKt'], { stderr: 'pipe' });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+}, 60_000);

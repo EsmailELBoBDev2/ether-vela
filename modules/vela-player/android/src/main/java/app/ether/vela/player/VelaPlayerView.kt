@@ -217,6 +217,14 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     pgsWindowDirty = true
   }
 
+  private var pendingShaping: ShapingSettings? = null
+  private var shapingDirty = false
+
+  fun setAudioShaping(fields: Map<String, Any?>?) {
+    pendingShaping = ShapingSettings.from(fields)
+    shapingDirty = true
+  }
+
   private var pendingSound: Map<String, Any?>? = null
 
   fun setSound(sound: Map<String, Any?>?) { pendingSound = sound }
@@ -236,6 +244,10 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     }
     if (!previewMode) {
       pendingSound?.let(controller::setSound)
+      if (shapingDirty) {
+        shapingDirty = false
+        controller.setAudioShaping(pendingShaping)
+      }
       // Caption and command props can arrive without a plan change.
       if (planDirty) {
         planDirty = false

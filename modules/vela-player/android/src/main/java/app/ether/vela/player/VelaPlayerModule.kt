@@ -248,6 +248,9 @@ class VelaPlayerModule : Module() {
       Prop("active") { view: VelaPlayerView, active: Boolean? ->
         view.setActive(active ?: true)
       }
+      Prop("audioShaping") { view: VelaPlayerView, shaping: Map<String, Any?>? ->
+        view.setAudioShaping(shaping)
+      }
       Prop("sound") { view: VelaPlayerView, sound: Map<String, Any?>? ->
         view.setSound(sound)
       }
