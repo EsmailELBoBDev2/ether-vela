@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
  * `received` counts the media bytes read, as they arrive (the snapshot's loadProgress).
  * A `file:` URL opens only inside the downloads root (LocalMediaScope), never with the grant's headers. */
 internal class ScopedMediaDataSource(private val grant: MediaAccess?, private val received: AtomicLong? = null,
+  private val bodyTransfer: ((DataSpec) -> MediaBodyTransfer?)? = null,
   private val isOriginal: (Uri) -> Boolean = { false }) : BaseDataSource(true) {
   private var connection: HttpURLConnection? = null
   private var local: RandomAccessFile? = null
@@ -26,11 +27,15 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
   private var remaining = C.LENGTH_UNSET.toLong()
   private var opened = false
   private var original = false
+  private var body: MediaBodyTransfer? = null
+  private var bodyEnded = false
 
   override fun open(dataSpec: DataSpec): Long {
     transferInitializing(dataSpec)
     original = isOriginal(dataSpec.uri)
     if (dataSpec.uri.scheme.equals("file", true)) return openLocal(dataSpec)
+    body = bodyTransfer?.invoke(dataSpec)
+    bodyEnded = false
     var url = URL(dataSpec.uri.toString())
     var authorized = grant?.contains(dataSpec.uri) == true
     try {
@@ -137,9 +142,12 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
     if (count < 0) {
       if (remaining > 0 && original) throw OriginalLostFailure()
       if (remaining > 0) throw EOFException("Incomplete media response")
+      bodyEnded = true
       return C.RESULT_END_OF_INPUT
     }
+    body?.read(count)
     if (remaining >= 0) remaining -= count
+    bodyEnded = remaining == 0L
     received?.addAndGet(count.toLong())
     bytesTransferred(count)
     return count
@@ -148,6 +156,9 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
   override fun getUri(): Uri? = localUri ?: connection?.url?.toString()?.let(Uri::parse)
   override fun getResponseHeaders(): Map<String, List<String>> = connection?.headerFields?.filterKeys { it != null }.orEmpty()
   override fun close() {
+    if (bodyEnded) body?.complete()
+    body = null
+    bodyEnded = false
     try { input?.close() } catch (_: IOException) { }
     input = null
     try { local?.close() } catch (_: IOException) { }
@@ -159,8 +170,9 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
   }
 
   class Factory(private val grant: MediaAccess?, private val received: AtomicLong? = null,
+    private val bodyTransfer: ((DataSpec) -> MediaBodyTransfer?)? = null,
     private val isOriginal: (Uri) -> Boolean = { false }) : DataSource.Factory {
-    override fun createDataSource(): DataSource = ScopedMediaDataSource(grant, received, isOriginal)
+    override fun createDataSource(): DataSource = ScopedMediaDataSource(grant, received, bodyTransfer, isOriginal)
   }
 }
 
