@@ -514,13 +514,15 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     await page.goto(origin + library);
     // A phone uses the Sort menu's Jump action and draws no strip.
     await firstRow(page).waitFor();
+    const sort = page.getByTestId('library-sort');
+    await expect.poll(() => sort.count()).toBe(1);
     const jump = page.getByTestId('library-jump');
     expect(await jump.count()).toBe(0);
     expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
     expect(await letter(page, 'A').count()).toBe(0);
     // The web grid still measures its visible row, for the phone's scroll handle.
     expect(await page.locator('[data-vela-library-grid]').getAttribute('data-vela-grid-letters')).toBe('');
-    await page.getByTestId('library-sort').tap();
+    await sort.tap();
     await page.getByTestId('library-jump-from-sort').tap();
     await page.getByTestId('library-jump-Z').tap();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);
