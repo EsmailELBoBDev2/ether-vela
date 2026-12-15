@@ -2440,7 +2440,7 @@ function catalogueOn(f: ReturnType<typeof interleaving>) {
   return { remove, mark, sent };
 }
 
-test.failing('PR 168 review: a load started during two first stops keeps both after the batch answers', async () => {
+test('PR 168 review: a load started during two first stops keeps both after the batch answers', async () => {
   const f = interleaving(0, { now: 0 }, progressBootstrap());
   await f.home.ensure();
   const a = { titleId: 'film', positionSeconds: 42, finished: false };
@@ -2768,7 +2768,7 @@ test('a refused removal of a title on a temporary shelf that a page completed me
     removal.answer.reject(new Error('refused'));
     expect(await removal.done).toBe('rejected');
     if (removalAnswered === 'before the page') await land();
-    // The rollback cannot put film back on a shelf the page grew: the read that follows does.
+    expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['after', 9]]);
     const read = await f.asked('ambient', 1);
     read.resolve(continuingHome(['film', 42], ['after', 9]));
     await f.settle();
@@ -2777,7 +2777,7 @@ test('a refused removal of a title on a temporary shelf that a page completed me
   }
 });
 
-test('when the Home read after a refused removal fails, the shelf stays as it is and nothing reads again', async () => {
+test('when the Home read after a refused removal fails, the restored card stays and nothing reads again', async () => {
   const { f, paging, page, catalogue } = await temporaryShelfWithPage();
   const removal = await catalogue.remove('film');
   page.resolve(pageWith(['film', 20], ['after', 9]));
@@ -2786,7 +2786,7 @@ test('when the Home read after a refused removal fails, the shelf stays as it is
   expect(await removal.done).toBe('rejected');
   (await f.asked('ambient', 1)).reject(refused());
   await f.settle();
-  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['after', 9]]);
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['after', 9]]);
   expect(f.box.get().home.load).toBe('ready');
   expect(f.askedBeyond('ambient', 2)).toBe(false);
 });
@@ -2897,7 +2897,7 @@ test('a Home read after a refused removal that outlives its lifetime is not aske
       await f.settle();
     }
     expect(f.askedBeyond('ambient', 2)).toBe(false);
-    expect(onContinue(f.box.get().home.value!.rows)).toEqual([['after', 9]]);
+    expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['after', 9]]);
   } finally {
     globalThis.setTimeout = schedule;
   }
@@ -2922,7 +2922,7 @@ test('the Home read after a refused removal does not bring back a title whose ow
   expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['after', 9], ['third', 5]]);
 });
 for (const path of ['page', 'load', 'overtaken own reconcile', 'whole reconcile'] as const) {
-  test.failing(`a pending removal holds through ${path}`, async () => {
+  test(`a pending removal holds through ${path}`, async () => {
     const f = interleaving(0, { now: 0 }, { ...newerHome(), nextCursor: 'more' });
     await f.home.ensure();
     const removal = await catalogueOn(f).remove('film');
@@ -2957,7 +2957,7 @@ for (const path of ['page', 'load', 'overtaken own reconcile', 'whole reconcile'
   });
 }
 
-test.failing('a refusal restores both unsettled stops through a later load at every publication', async () => {
+test('a refusal restores both unsettled stops through a later load at every publication', async () => {
   const f = interleaving(0, { now: 0 }, newerHome());
   await f.home.ensure();
   const stop = (titleId: string, positionSeconds: number) => {

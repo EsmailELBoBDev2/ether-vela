@@ -782,11 +782,11 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
   let newest = -1;
   const lagging = (answer: unknown, only?: Stop) => listed(answer).all.some(title => [...stopped].some(([id, stop]) =>
     id === title.id && (!only || only.id === id) && Math.abs((title.watch?.positionSeconds ?? 0) - stop.place) > 15));
-  /** Whether a full read's answer is adopted as the layout (the reference's own rule): a load when no newer read was
-   * drawn (a stop or change since does not stop it: they are drawn over it); a reconcile when it started after the
+  /** Whether a full read's answer is adopted as the layout (the reference's own rule): a load unless superseded
+   * by a newer layout, stop or confirmed change; a reconcile when it started after the
    * layout shown and any change, is current and does not lag its own title; any other after both, lagging no title. */
   const adopted = (gate: Gate, answer: unknown) => {
-    if (gate.owner === 'L') return gate.step > layout && gate.step > newest;
+    if (gate.owner === 'L') return gate.step > Math.max(layout, lastStop, lastChange);
     if (gate.step <= layout || gate.step <= lastChange) return false;
     const reconcile = reconcileOf(gate.owner);
     if (reconcile) return stopped.get(reconcile.id)?.at === gate.step && lastStop === gate.step && !lagging(answer, reconcile);
@@ -799,6 +799,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
     landed.push({ owner: gate.owner, kind: gate.kind, id: gate.id, start: gate.step, ok, full, ids: new Set(titles.all.map(title => title.id)), continuing: new Set(titles.continuing.map(title => title.id)) });
     for (const [id] of stopped) if (titles.progress.some(title => title.id === id)) confirmed.add(id);
     if (ok && full && adopted(gate, answer)) {
+      pageApplied = false;
       layout = newest = Math.max(newest, gate.step);
       landed.at(-1)!.adopted = true;
     }
@@ -1075,7 +1076,7 @@ for (const { family, fixtures: list } of fixtures()) {
     expect(result.count).toBeGreaterThan(0);
     expect(result.failures.map(failure => `${failure.cause} | ${failure.fixture} | ${failure.order.join(' ')} | ${failure.detail}`)).toEqual([]);
   };
-  const check = ['row page', 'Continue shelves named alike', 'a lagging reconcile and a change waiting', 'an older page over newer cards'].includes(family) ? test : test.failing;
+  const check = family === 'overlapping changes' ? test.failing : test;
   check(`Home order sweep: ${family}`, body, 60_000);
 }
 
@@ -1242,7 +1243,7 @@ test.failing('pending show and season marks cover episodes and resume actions un
   }
 });
 
-test.failing('first hidden library retains the token, session reset discards it', async () => {
+test('first hidden library retains the token, session reset discards it', async () => {
   const data = home([row('continue', 'continue', [['film', 42], ['other', 9]])]);
   const f = harness(data);
   await f.home.ensure();
