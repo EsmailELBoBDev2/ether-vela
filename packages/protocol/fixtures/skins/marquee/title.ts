@@ -1024,47 +1024,7 @@ export const title: Node = {
               '{s:cast}',
               shelf(22, 14, person, 'detail.cast', { role: 'list' }, '6px'),
             ),
-            {
-              type: 'box',
-              when: [set('detail.crewLine')],
-              style: {
-                display: 'flex',
-                'flex-direction': 'column',
-                gap: '6px',
-                ...gutter,
-                'padding-bottom': '30px',
-                'max-width': '60rem',
-              },
-              small: { ...gutterSmall, 'padding-bottom': '20px' },
-              children: [
-                {
-                  type: 'repeat',
-                  over: 'detail.crew',
-                  item: {
-                    type: 'box',
-                    style: {
-                      display: 'flex',
-                      'flex-direction': 'row',
-                      gap: '10px',
-                      'align-items': 'baseline',
-                    },
-                    children: [
-                      {
-                        type: 'text',
-                        text: '{person.name}',
-                        style: { 'font-size': '14px', 'font-weight': '600' },
-                      },
-                      {
-                        type: 'text',
-                        when: [set('person.role')],
-                        text: '{person.role}',
-                        style: { 'font-size': '14px', color: '$ink-faint' },
-                      },
-                    ],
-                  },
-                },
-              ],
-            },
+            { type: 'use', template: 'velaTitleCrew' },
             { type: 'repeat', over: 'detail.related', item: { type: 'use', template: 'row' } },
           ],
         },

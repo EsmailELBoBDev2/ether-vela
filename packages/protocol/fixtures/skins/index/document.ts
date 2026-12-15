@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.28';
+const version = '1.0.29';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
@@ -1203,12 +1203,7 @@ const detail: Node = {
       [{ type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '12px' }, children: [{ type: 'repeat', over: 'detail.cast', item: { type: 'box', press: { action: 'person', arg: '{person.name}' }, label: '{person.name}', focus: { 'box-shadow': '0px 0px 0px 4px $ui.accent' }, style: { padding: '4px', color: '$secondary' }, children: [{ type: 'text', text: '{person.name}' }] } }] }],
       '12px',
     ),
-    section(
-      '{s:behind}',
-      [{ test: 'detail.crewLine' }],
-      [{ type: 'text', text: '{detail.crewLine}', style: { 'line-height': '1.6' } }],
-      '12px',
-    ),
+    { type: 'use', template: 'velaTitleCrew' },
     { type: 'repeat', over: 'detail.related', item: { type: 'use', template: 'row' } },
   ],
 };
@@ -1281,7 +1276,7 @@ const title: Node = {
 
 export default {
   schema: 1,
-  renderer: 25,
+  renderer: 29,
   status: true,
   id,
   name: 'Index',

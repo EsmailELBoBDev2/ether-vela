@@ -3,7 +3,7 @@ import { VelaError, type PlaybackState } from '@vela/core';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
-import { ownedStartFailure, slowStartMessage, startFailure, startFailureOf, startRetrying } from '../src/widgets/player/start-failure';
+import { ownedStartFailure, retryingHeading, slowStartMessage, startFailure, startFailureOf, startRetrying } from '../src/widgets/player/start-failure';
 import { liveWatchOf } from '../src/widgets/player/target';
 
 const initialPlayback: PlaybackState = { phase: 'idle', target: null, plan: null, sessionId: '', error: '', errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, live: null, versions: null };
@@ -211,7 +211,7 @@ test('explicitly selecting the preview candidate starts a manual preview once', 
   }
 });
 
-test('both server preparation codes show the preparation countdown', () => {
+test('both server preparation codes are a preparing wait, not a retried refusal', () => {
   const failed: PlaybackState = { ...initialPlayback, phase: 'failed', retryAfterSeconds: 2, error: 'Finding a source…' };
   for (const errorCode of ['preparing', 'preparation_pending']) {
     expect(startRetrying({ ...failed, errorCode })).toEqual({ seconds: 2, preparing: true, message: failed.error });
@@ -251,4 +251,17 @@ test('exhausted preparing and preparation_pending starts replace the server in-p
   const exhausted: PlaybackState = { ...waiting, retryAfterSeconds: 0 };
   expect(startRetrying(exhausted)).toBeNull();
   expect(startFailure(exhausted, title)).toEqual({ capacity: false, starting: true, message: expected });
+});
+
+test('preparing reads as a plain "Preparing…" with no countdown; any other retry still says Retrying', () => {
+  const preparing: PlaybackState = { ...initialPlayback, phase: 'failed', errorCode: 'preparing', errorClass: 'source', error: 'Finding a source…', retryAfterSeconds: 5, retryAttempt: 3 };
+  for (const errorCode of ['preparing', 'preparation_pending']) {
+    expect(retryingHeading(startRetrying({ ...preparing, errorCode })!)).toBe('Preparing…');
+  }
+  const refused: PlaybackState = { ...initialPlayback, phase: 'failed', errorCode: 'playback_capacity', errorClass: 'capacity', error: 'All streams are in use.', retryAfterSeconds: 8, retryAttempt: 4 };
+  const retrying = startRetrying(refused)!;
+  expect(retrying).toEqual({ seconds: 8, message: 'All streams are in use.', preparing: false });
+  expect(retryingHeading(retrying)).toBe('Retrying…');
+  // The live tile's retry carries no preparing flag.
+  expect(retryingHeading({ seconds: 2, message: 'busy' })).toBe('Retrying…');
 });

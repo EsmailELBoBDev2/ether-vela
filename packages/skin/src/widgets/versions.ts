@@ -172,6 +172,15 @@ export function preparingRetry(code: string | undefined, retry: { allowed?: bool
   return seconds * 1000 < remainingMs ? seconds : null;
 }
 
+/**
+ * The notice while a refused version switch waits to ask again: the server preparing the release
+ * says "Preparing…", any other retry the server allows (no free playback stream) says "Retrying…".
+ */
+export function versionRetryNotice(code: string | undefined): string {
+  const preparing = code === 'version_preparing' || code === 'preparing' || code === 'preparation_pending';
+  return msg(preparing ? 'player.version.preparing' : 'player.retrying');
+}
+
 export function isAutomaticVersion(version: VersionItem): boolean {
   return version.label === 'Auto' || version.label === 'Auto (best available)' || version.label.startsWith('Auto · ');
 }

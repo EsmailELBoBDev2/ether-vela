@@ -1,7 +1,8 @@
 import { useObservedFlag } from '../../observed-flag';
-import { createContext, use, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type HostInstance } from 'react-native';
-import { GroupContext, useHost, type WidgetProps } from '../../host';
+import { useGroupState, useHost, type WidgetProps } from '../../host';
+import { GROUP_FOCUS, GROUP_HOVER } from '../../group-look';
 import { heroVisibility, type HeroVisibility } from './hero-visibility';
 import type { RNode } from '../../resolve';
 import { HERO_OFFSCREEN } from '../../hero-rotation';
@@ -63,7 +64,9 @@ export function CardPreview({ ctx }: WidgetProps) {
   const rowId = ctx.row?.id ?? '';
   const previewable = !!(source?.pointerHover || source?.focusNavigation)
     && cardId !== '' && ctx.row?.previewOnFocus === true;
-  const group = previewable ? use(GroupContext) : null;
+  const group = useGroupState(previewable
+    ? (source?.focusNavigation ? GROUP_FOCUS : 0) | (source?.pointerHover ? GROUP_HOVER : 0)
+    : 0);
   const active = !!group && ((source?.pointerHover && group.hover) || (source?.focusNavigation && group.focus));
   const intent = source?.intent;
   useEffect(() => {

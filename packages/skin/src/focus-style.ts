@@ -1,16 +1,28 @@
 import type { Layer, RNode } from './resolve';
 import type { ViewStyle } from 'react-native';
+import { GROUP_FOCUS, GROUP_HOVER } from './group-look';
 
-function groupLook(layer: Layer): boolean {
-  return layer.groupFocus !== undefined || layer.groupHover !== undefined;
+function groupLook(layer: Layer): number {
+  return (layer.groupFocus ? GROUP_FOCUS : 0) | (layer.groupHover ? GROUP_HOVER : 0);
 }
 
 /** Only a node with an authored group overlay needs the group's live interaction state. */
-export function hasGroupLook({ base, states }: Pick<RNode, 'base' | 'states'>): boolean {
-  return groupLook(base) || states.some(({ layer }) => groupLook(layer));
+const groupLooks = new WeakMap<Pick<RNode, 'base' | 'states'>, number>();
+
+export function groupLookMask(node: Pick<RNode, 'base' | 'states'>): number {
+  const known = groupLooks.get(node);
+  if (known !== undefined) return known;
+  let mask = groupLook(node.base);
+  for (const { layer } of node.states) mask |= groupLook(layer);
+  groupLooks.set(node, mask);
+  return mask;
 }
 
-const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'scale', 'translate', 'rotate']);
+export function hasGroupLook(node: Pick<RNode, 'base' | 'states'>): boolean {
+  return groupLookMask(node) !== 0;
+}
+
+const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'outline', 'scale', 'translate', 'rotate']);
 const groupPaintSupport = new WeakMap<Pick<RNode, 'base' | 'states'>, boolean>();
 
 /** Only visual rows can take effect independently of React layout and text inheritance. */
@@ -73,6 +85,12 @@ export const AROUND_OFFSET = 6;
  * focus-visible, so the fallback drew a hard white rectangle over the field's own look.
  * !important deliberately wins over controls that suppress the platform outline inline. */
 export const FOCUS_CSS = `
+:root[data-vela-directional-input] :is(a[href], button, [tabindex], input, select, textarea):focus:not(:focus-visible),
+:root[data-vela-directional-input] :is(input, textarea):focus {
+  outline: 3px solid #fff !important;
+  outline-offset: -3px !important;
+  box-shadow: inset 0 0 0 5px #101216 !important;
+}
 :where(button, select, [tabindex]):not(input, textarea, [data-vela-focus="frame"], [data-vela-focus="timeline"]):focus-visible {
   outline: 3px solid #fff !important;
   outline-offset: -3px !important;

@@ -31,10 +31,12 @@ export const END_WATCH_INITIAL: EndWatch = { sessionId: '', eof: false };
  * so an engine end counts only while the server has not ended it, at the end of the full timeline (a multipart
  * source can end before it does). Once the server has ended the session nothing changes the watch: a Play or a
  * host resuming then is no end. Before that, playing again or a position back before the end clears an end. A new session starts clean. */
-export function watchEnd(watch: EndWatch, step: { sessionId: string; server: boolean; state: Snapshot['state']; position: number; duration: number }): EndWatch {
+export function watchEnd(watch: EndWatch, step: { sessionId: string; server: boolean; state: Snapshot['state']; position: number; duration: number; engineDuration?: number }): EndWatch {
   const current = watch.sessionId === step.sessionId ? watch : { ...END_WATCH_INITIAL, sessionId: step.sessionId };
   if (step.server) return current;
-  const atEnd = !step.duration || step.position >= step.duration - 2;
+  // A verified local file has its own EOF, which can differ from the catalogue runtime.
+  const duration = step.sessionId.startsWith('local-') ? step.engineDuration ?? step.duration : step.duration;
+  const atEnd = !duration || step.position >= duration - 2;
   const eof = step.state === 'ended' ? atEnd || current.eof : step.state !== 'playing' && atEnd && current.eof;
   return eof === current.eof ? current : { ...current, eof };
 }

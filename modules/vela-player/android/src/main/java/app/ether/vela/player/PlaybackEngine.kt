@@ -12,7 +12,6 @@ import android.view.Surface
 import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
@@ -84,7 +83,8 @@ internal class Media3Engine(
   override var onSubtitleCues: (CueGroup) -> Unit = {}
   var onNoisyPause: () -> Unit = {}
   private val main = Handler(Looper.getMainLooper())
-  private val selector = DefaultTrackSelector(context)
+  private val adaptiveVod = AdaptiveVod()
+  private val selector = DefaultTrackSelector(context, adaptiveVod.tracks)
   private val grant = MediaAccessStore.current
   /** Media bytes this engine has received (the snapshot's loadProgress). */
   private val received = java.util.concurrent.atomic.AtomicLong()
@@ -181,10 +181,8 @@ internal class Media3Engine(
           return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
       }))
-    .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(
-      buffering.minimumMs, buffering.maximumMs, buffering.startMs, buffering.resumeMs)
-      .setPrioritizeTimeOverSizeThresholds(buffering.prioritizeTime)
-      .setTargetBufferBytes(if (preview) 8 * 1024 * 1024 else if (shared) 16 * 1024 * 1024 else 64 * 1024 * 1024).build())
+    .setLoadControl(adaptiveVod.loadControl(buffering,
+      if (preview) 8 * 1024 * 1024 else if (shared) 16 * 1024 * 1024 else 64 * 1024 * 1024))
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
   override val sessionPlayer: Player get() = player
@@ -294,6 +292,13 @@ internal class Media3Engine(
         if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA) return
         val source = plan ?: return
         val format = mediaLoadData.trackFormat
+        val adaptive = adaptiveVod.item
+        if (adaptive != null && isVideoLoad(mediaLoadData) && mediaLoadData.mediaStartTimeMs != C.TIME_UNSET &&
+            mediaLoadData.mediaEndTimeMs > mediaLoadData.mediaStartTimeMs &&
+            !eventTime.timeline.isEmpty && eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId == adaptive.id) {
+          adaptive.abandon.loaded(format?.id, loadEventInfo.bytesLoaded)
+          adaptive.loaded(loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded)
+        }
         if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
           trace("startup_video_loaded", "formatId" to format?.id, "loadMs" to loadEventInfo.loadDurationMs,
             "mediaEndMs" to mediaLoadData.mediaEndTimeMs, "bytes" to loadEventInfo.bytesLoaded, time = eventTime)
@@ -349,6 +354,7 @@ internal class Media3Engine(
     player.addListener(object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) { update() }
       override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (!isPlaying) adaptiveVod.item?.playback(null)
         trace("is_playing", "value" to isPlaying)
       }
       override fun onPlaybackStateChanged(playbackState: Int) {
@@ -381,6 +387,11 @@ internal class Media3Engine(
         }
       }
       override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        val adaptive = adaptiveVod.item
+        if (adaptive != null && player.currentMediaItem?.mediaId == adaptive.id) {
+          // Ether's renditions share a target duration. Publish it to the playback thread.
+          adaptive.targetDurationUs = (player.currentManifest as? HlsManifest)?.mediaPlaylist?.targetDurationUs ?: 0
+        }
         if (plan?.live != true || loggedLiveWindow || timeline.isEmpty) return
         val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
         if (window.durationMs <= 0) return
@@ -399,6 +410,10 @@ internal class Media3Engine(
       }
       override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+          adaptiveVod.item?.let {
+            it.playback(null)
+            it.clearTransfers()
+          }
           windowed.seek()
         }
         when (reason) {
@@ -481,9 +496,12 @@ internal class Media3Engine(
     loggedLiveWindow = false
     startupHasFrame = false
     val builder = MediaItem.Builder().setUri(url)
-    startupSelector?.let {
+    val adaptivePolicy = plan?.adaptiveVod?.takeUnless { preview || shared }
+    adaptiveVod.item = null
+    if (startupSelector != null || adaptivePolicy != null) {
       val id = UUID.randomUUID().toString()
-      it.start(id)
+      startupSelector?.start(id)
+      adaptiveVod.item = adaptivePolicy?.let { AdaptiveVod.Item(id, it) }
       builder.setMediaId(id)
     }
     // Disable Media3's automatic live offset correction; explicit seeks still work.
@@ -512,6 +530,7 @@ internal class Media3Engine(
     val start = position.takeIf { timeshiftSeek == null }
     if (plan?.playActionId != null) {
       trace("media_prepare", "transport" to plan.selectedPath?.transport,
+        "adaptiveVod" to (adaptivePolicy != null),
         "estimateBps" to DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate,
         "maxVideoBitrateBps" to selector.parameters.maxVideoBitrate)
     }
@@ -576,6 +595,7 @@ internal class Media3Engine(
     if (refused || released) return
     startupSelector?.sample(state.format.audio?.sampleMimeType, startupHasFrame,
       player.isTunnelingEnabled && player.isPlaying)
+    if (player.isPlaying) adaptiveVod.item?.takeIf { it.id == player.currentMediaItem?.mediaId }?.playback(player.currentPosition)
     val window = if (plan?.live == true) currentWindow() else null
     val requested = timeshiftSeek
     if (requested != null) {

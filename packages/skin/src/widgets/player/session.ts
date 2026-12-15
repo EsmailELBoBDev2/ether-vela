@@ -5,7 +5,7 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -17,7 +17,7 @@ import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './ba
 import { useImageSubtitles } from './image-subtitles';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
-import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
+import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { seekBurst } from './seek-burst';
@@ -521,7 +521,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         const detail = error instanceof VelaError ? error.detail : undefined;
         const seconds = preparingRetry(detail?.code, detail?.retry, number, deadline - Date.now());
         if (seconds !== null) {
-          setVersionMessage(msg('player.version.retrying', { seconds }));
+          setVersionMessage(versionRetryNotice(detail?.code));
           versionTimer.current = setTimeout(() => void attempt(number + 1), seconds * 1000);
           return;
         }
@@ -621,10 +621,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   useEffect(() => { delivery.current = deliveryWatch(); setQualityNotice(''); }, [sessionId]);
 
   const recovery = playback.timeshiftRecovery;
-  const enginePlan = useMemo(() => Platform.OS === 'android' && recovery && plan &&
-    recovery.sessionId === plan.sessionId && recovery.seekGeneration === plan.seekGeneration
-    ? { ...plan, timeshiftRecoveryAtMs: recovery.at }
-    : plan ?? undefined, [plan, recovery]);
+  const enginePlan = useMemo(() => {
+    if (!plan) return undefined;
+    const adaptiveVod = adaptiveVodPolicy(plan);
+    const timeshiftRecoveryAtMs = Platform.OS === 'android' && recovery?.sessionId === plan.sessionId && recovery.seekGeneration === plan.seekGeneration
+      ? recovery.at : undefined;
+    if (!adaptiveVod && timeshiftRecoveryAtMs === undefined) return plan;
+    return { ...plan, adaptiveVod, timeshiftRecoveryAtMs };
+  }, [plan, recovery]);
   const actionError = playback.phase === 'playing' ? playback.error : '';
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
   const [imageSubtitleFormats, setImageSubtitleFormats] = useState<ImageSubtitleFormat[]>();

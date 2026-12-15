@@ -44,6 +44,15 @@ export function shellHeader(root: RNode, ctx: Ctx, env: Env, protectFocus = fals
   return { headers, decorationLimits };
 }
 
+type ShellGeometry = ReturnType<typeof shellHeader>;
+
+export function sameShellGeometry(a: ShellGeometry | null, b: ShellGeometry | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.headers.length !== b.headers.length || a.decorationLimits.size !== b.decorationLimits.size) return false;
+  return a.headers.every((header, index) => header === b.headers[index])
+    && [...a.decorationLimits].every(([node, limit]) => b.decorationLimits.get(node) === limit);
+}
+
 function isTopHeader(style: Box['base']['style']): boolean {
   return style.position !== 'absolute'
     || (!!style.top && style.top !== 'auto' && (style.bottom === undefined || style.bottom === 'auto'));
@@ -55,9 +64,10 @@ export function heroHeaderMode(hero: boolean, behind: boolean, rowFocused: boole
 }
 
 /** Scroll and focus feed the bar's paint without invalidating its route or every shelf button. */
-export function createHeaderPaint() {
+export function createHeaderPaint(nextFrame: (run: () => void) => void = run => requestAnimationFrame(run)) {
   let behind = true;
   let rowFocused = false;
+  let focusReport = 0;
   let mode = heroHeaderMode(true, behind, rowFocused);
   const listeners = new Set<() => void>();
   function update() {
@@ -73,7 +83,16 @@ export function createHeaderPaint() {
     },
     snapshot: () => mode,
     setHeroBehind(value: boolean) { behind = value; update(); },
-    setRowFocused(value: boolean) { rowFocused = value; update(); },
+    setRowFocused(value: boolean) { focusReport++; rowFocused = value; update(); },
+    releaseRowFocus() {
+      const report = ++focusReport;
+      // The next card can receive focus after the departing card's blur.
+      nextFrame(() => {
+        if (focusReport !== report) return;
+        rowFocused = false;
+        update();
+      });
+    },
   };
 }
 

@@ -1,6 +1,7 @@
 // What a document's presses do. Navigation goes through expo-router; data goes through the core
 // store; view state through the view-state hook. An action this app does not carry out yet is
 // logged, never silently swallowed.
+import { personParams } from './action-href';
 import { backToOrigin, router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
@@ -115,7 +116,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       case 'select':
         return select(place, arg);
       case 'person':
-        if (place.entry && arg) return router.push({ pathname: '/person', params: { title: place.entry, name: arg, library: place.library ?? '' } });
+        if (place.entry && arg) return router.push({ pathname: '/person', params: personParams(place, arg) });
         return;
       case 'play':
         if (arg) {
