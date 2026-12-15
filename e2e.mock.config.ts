@@ -1,5 +1,6 @@
 import { codex } from '@e2e-dev/acp';
 import type { E2EConfig } from 'e2e';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { mutedBrowser } from './tests/e2e/muted-browser';
@@ -7,6 +8,7 @@ import { mutedBrowser } from './tests/e2e/muted-browser';
 const server = process.env.VELA_E2E_SERVER;
 const staticRoot = process.env.VELA_E2E_STATIC_ROOT;
 const webgpuEndpoint = process.env.VELA_E2E_WEBGPU_CDP;
+const plainExport = staticRoot && !server && !existsSync(join(staticRoot, 'sw.js'));
 
 if (!server && !staticRoot) {
   throw new Error('Set VELA_E2E_SERVER for the lab export or VELA_E2E_STATIC_ROOT for a local Expo export');
@@ -26,6 +28,9 @@ function mockTarget(browser: Parameters<typeof mutedBrowser>[0], port: number) {
     name,
     engine: mutedBrowser(browser, {
       allowSoftwareVisualizer: true,
+      // The mock proxy supplies the API headers. Let static-export WebKit requests
+      // use the browser's network stack directly, including SSE during navigation.
+      headersAtProxy: browser === 'webkit' && !!plainExport,
       connect: browser === 'chromium' && webgpuEndpoint ? { cdpEndpoint: async () => webgpuEndpoint } : undefined,
     }),
     app: {

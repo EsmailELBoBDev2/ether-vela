@@ -88,6 +88,7 @@ import { MultiviewProvider, useMultiview } from '@vela/skin/src/widgets/multivie
 import { LaunchGate } from './launch';
 import { OpenOnLaunch, useLaunchSettings } from './open-on-launch';
 import { launchReady, fontLoadRevision } from './launch-state';
+import { usePreviewActivity } from './use-preview-activity';
 import { Previews } from './previews';
 import { createHostStateSelector } from './host-state';
 import { canPollOwnerFeatures, OWNER_FEATURE_POLL_MS } from './owner-feature-poll';
@@ -400,6 +401,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // response propagates the live vocabulary through the whole app host.
   const liveView = useDeferredValue(useLiveBindings());
   const multiviewContext = useMultiview();
+  const previewActive = usePreviewActivity();
+  useLayoutEffect(() => live?.setAmbientAllowed(previewActive), [live, previewActive]);
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
   const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
@@ -833,7 +836,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         pathname.startsWith('/watch/') && watchReady)}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
         <OpenOnLaunch settings={launchSettings.value} live={live} viewerReady={viewerReady} />
-        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
+        <Previews store={store} state={state} previewActive={previewActive} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
         {(pathname === '/' && state.auth.phase === 'signed-in' || exitConfirmationRequired && pathname === '/sign-in') && <ExitConfirmation

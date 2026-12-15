@@ -1,3 +1,4 @@
+import type { DolbyVisionFacts } from './core/dolby-vision';
 import { captionNalFormat, captionPairs, type CaptionNalFormat, type CaptionPair } from './core/demux/cea-sei';
 
 // What an fMP4 stream carries, read from its own bytes. A server that offers a media playlist
@@ -43,6 +44,29 @@ function child(view: DataView, parent: Box | undefined, type: string): Box | und
 
 function children(view: DataView, parent: Box | undefined, type: string): Box[] {
   return parent ? boxes(view, parent.start, parent.end).filter((box) => box.type === type) : [];
+}
+
+/** Read the Dolby Vision configuration from an HEVC sample entry, preserving the base codec. */
+export function mp4DolbyVision(bytes: Uint8Array): DolbyVisionFacts | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const moov = boxes(view, 0, view.byteLength).find(box => box.type === 'moov');
+  for (const trak of children(view, moov, 'trak')) {
+    const mdia = child(view, trak, 'mdia');
+    const stsd = child(view, child(view, child(view, mdia, 'minf'), 'stbl'), 'stsd');
+    if (!stsd) continue;
+    for (const entry of boxes(view, stsd.start + 8, stsd.end)) {
+      if (!/^(hvc1|hev1|dvh1|dvhe)$/.test(entry.type)) continue;
+      const config = boxes(view, entry.start + 78, entry.end)
+        .find(box => (box.type === 'dvvC' || box.type === 'dvcC') && box.end - box.start >= 5);
+      if (!config) continue;
+      const profile = view.getUint8(config.start + 2);
+      if (profile >> 1) return {
+        dvProfile: profile >> 1,
+        dvLevel: ((profile & 1) << 5) | (view.getUint8(config.start + 3) >> 3),
+        dvBlSignalCompatibilityId: view.getUint8(config.start + 4) >> 4,
+      };
+    }
+  }
 }
 
 const hex = (value: number) => value.toString(16).toUpperCase().padStart(2, '0');

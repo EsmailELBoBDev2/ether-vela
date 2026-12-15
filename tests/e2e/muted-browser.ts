@@ -60,6 +60,7 @@ function observeWindowFocus() {
 
 export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options: {
   allowSoftwareVisualizer?: boolean;
+  headersAtProxy?: boolean;
   connect?: WebOptions['connect'];
 } = {}) {
   const tracingEnabled = process.env.VELA_E2E_PLAYWRIGHT_TRACE === '1';
@@ -71,7 +72,9 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
     ...(options.allowSoftwareVisualizer ? { locale: 'en-US' } : {}),
     // @e2e-dev/web sets Playwright's serviceWorkers: 'block' when headers are
     // configured. Keep intercepted requests deterministic in the default context.
-    headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
+    ...(options.headersAtProxy ? {} : {
+      headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
+    }),
     initScripts: [mutePageMedia, ...(tracingEnabled ? [observeWindowFocus] : []), ...(options.allowSoftwareVisualizer ? [() => {
       // Headless CI exposes WebGL through a software adapter. Exercise the actual scene renderer,
       // picker, persistence and fallback, but do not treat its frame timings as production data.

@@ -139,6 +139,7 @@ internal class Media3Engine(
   @Volatile private var videoEnded = false
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
+      preferDolbyVision = !preview && !output.baseLayer,
       // A preview's TextureView is always SDR; a full-screen surface is SDR where the display has no such HDR.
       wantsSdr = { format -> when (format.colorInfo?.colorTransfer) {
         C.COLOR_TRANSFER_ST2084 -> preview || "hdr10" !in displayHdr

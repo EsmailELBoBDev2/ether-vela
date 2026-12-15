@@ -41,6 +41,7 @@ export function resetMedia(context: HostContext, keepPicture = false) {
   context.watchdog.startTimer = undefined;
   releaseOriginal(context);
   context.media.nativeOrigin = 0;
+  context.media.nativeDolbyVision = undefined;
   context.playback.terminalMedia = undefined;
   context.surface.video.pause();
   context.media.pipeline?.dispose();
@@ -186,6 +187,7 @@ export async function activateSource(
             )
           : { url: source.url, duration: null };
       cancelled(token.signal);
+      context.media.nativeDolbyVision = 'dolbyVision' in media && !!media.dolbyVision;
       const legacyOffset =
         !context.session.current?.live &&
         position > 0 &&

@@ -170,7 +170,7 @@ test('failures and stalls share one count per watch, whichever session each land
   } finally { console.warn = warn; }
 });
 
-test('a restart the server itself refuses ends in its words; one it cannot answer is waited out', async () => {
+test('a restart the server itself refuses ends in its words; a transient failure can recover within its retry budget', async () => {
   const warn = console.warn;
   console.warn = () => {};
   try {
@@ -188,12 +188,13 @@ test('a restart the server itself refuses ends in its words; one it cannot answe
       expect(started).toEqual(['s1']);
       await playback.stop();
     });
-    // A gateway in the way or the server restarting (a bodiless 503): the restart keeps asking.
+    // A gateway or a restarting server (a bodiless 503) gets a chance to recover.
     await withHarness(async ({ refuse, playback, box, started, advance }) => {
       await playback.start(channel);
       refuse(new VelaError({ class: 'transient', code: 'http_error', message: 'Server returned 503', retry: { allowed: false } }, 503));
       playback.recover('s1');
-      await advance(60 * S);
+      // Clear the outage before the eight-attempt live retry budget runs out.
+      await advance(6 * S);
       expect(box.get().playback.phase).toBe('preparing');
       refuse(undefined);
       await advance(20 * S);
@@ -202,6 +203,56 @@ test('a restart the server itself refuses ends in its words; one it cannot answe
       await playback.stop();
     });
   } finally { console.warn = warn; }
+});
+
+test.each([
+  ['buffering', undefined],
+  ['buffering during a seek', 120],
+] as const)('an established watch can recover while %s', async (_state, seekTarget) => {
+  await withHarness(async ({ playback, box, refuse, started, advance }) => {
+    await playback.start(channel);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'buffering', position: 42, seekTarget });
+    expect(box.get().playback.phase).toBe('playing');
+
+    refuse(new VelaError({ class: 'transient', code: 'http_error', message: 'Server returned 503', retry: { allowed: false } }, 503));
+    playback.recover('s1', 'media network failure');
+    await advance(S);
+    expect(box.get().playback.phase).toBe('preparing');
+    expect(started).toEqual(['s1']);
+
+    refuse(undefined);
+    await advance(2 * S);
+    expect(started).toEqual(['s1', 's2']);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2' });
+    await playback.stop();
+  });
+});
+
+test('resuming a paused watch can recover an expired session', async () => {
+  await withHarness(async ({ playback, box, expire, started, advance }) => {
+    await playback.start({ kind: 'title', id: 'film' });
+    const paused = { sessionId: 's1', live: null, state: 'paused', position: 42, videoPresented: true } as const;
+    playback.snapshot(paused);
+    await advance(60 * S);
+    expect(started).toEqual(['s1']);
+    expect(box.get().playback.phase).toBe('playing');
+
+    expire('s1');
+    playback.snapshot({ ...paused, state: 'buffering' });
+    // The watch route reads the plan when the resumed player's grant is rejected.
+    const refreshed = await playback.refresh('s1');
+    expect(refreshed).toBe(false);
+    if (!refreshed) playback.recover('s1');
+    await advance(2 * S);
+
+    expect(started).toEqual(['s1', 's2']);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2', target: { positionSeconds: 42 } });
+    await playback.stop();
+  }, plan => {
+    delete plan.live;
+    delete plan.channelId;
+    plan.titleId = 'film';
+  });
 });
 
 const startOver: PlaybackTarget = { kind: 'programme', id: 'airing', channelId: 'news', from: 'start' };
