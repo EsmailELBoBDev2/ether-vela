@@ -20,7 +20,6 @@ interface Member {
   seenAt: number;
   source: Source;
   restoredAt: number;
-  restoredBy: number;
 }
 
 const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key;
@@ -49,7 +48,6 @@ export class Membership {
   restore(write: Write, at: number, held: (card: Card) => boolean) {
     for (const member of this.members.values()) {
       if (!affected(member.card, write.id, write.change) || held(member.card)) continue;
-      member.restoredBy = Math.max(member.restoredBy, write.at);
       member.restoredAt = at;
     }
   }
@@ -58,36 +56,19 @@ export class Membership {
     return Math.max(this.removed.get(card.id) ?? 0, latest(card, this.marks)?.at ?? 0);
   }
 
-  /** Compare against the original write even if its read started later.
-   * A newer choice protects its own card, even within a wider mark. */
-  protectedIds(write: Write, rows: Row[]) {
-    const ids = this.targets(write.id, write.change);
-    for (const id of write.targets) ids.add(id);
-    for (const row of rows) for (const card of row.items) {
-      if (affected(card, write.id, write.change)) ids.add(card.id);
-    }
-    for (const id of ids) {
-      const stop = this.stops.get(id);
-      if (stop && !stop.settled && stop.at > write.at) continue;
-      if ((this.members.get(id)?.restoredBy ?? 0) > write.at) continue;
-      ids.delete(id);
-    }
-    return ids;
-  }
-
   /** Keep the scope even when no matching card is known. The covering
    * answer itself can provide a positive observation at the same generation. */
-  confirm(write: Write, at: number, rows: Row[] = [], restricted = false) {
+  confirm(write: Write, at: number, rows: Row[] = []) {
     const { id, change } = write;
-    const protectedIds = write.at < at ? this.protectedIds(write, rows) : undefined;
-    if (protectedIds?.has(id)) return;
+    const stop = this.stops.get(id);
+    if (stop && !stop.settled && stop.at > write.at) return;
     const listed = new Set<string>();
     for (const row of rows) if (row.purpose === 'continue') {
       for (const card of row.items) if (affected(card, id, change)) listed.add(card.id);
     }
     if (change.played !== undefined) {
       if ((this.marks.get(id)?.at ?? 0) > at) return;
-      if (restricted) for (const key of listed) protectedIds?.add(key);
+      const protectedIds = write.at < at ? new Set<string>() : undefined;
       // An older page can be the first thing to identify a stopped title
       // as an episode of this show. Keep the stop's priority in that case too.
       if (protectedIds) for (const [key, stop] of this.stops) {
@@ -182,7 +163,7 @@ export class Membership {
         if (source === 'batch' && (!stop || stop.origin.finished || stop.winner.finished ||
           stop.winner !== stop.origin && !stop.winner.positionSeconds && !!stop.origin.positionSeconds)) return;
         this.members.set(id, { shelf, row, index, card, seenAt: start, source,
-          restoredAt: previous?.restoredAt ?? 0, restoredBy: previous?.restoredBy ?? 0 });
+          restoredAt: previous?.restoredAt ?? 0 });
       });
     }
     if (source === 'page') return;

@@ -224,7 +224,6 @@ export class Home {
     let undoMember: (() => void) | undefined;
     return {
       bounded: !!release,
-      acceptedLate: release?.acceptedLate,
       publish: () => {
         if (rollback) this.rollbacks.add(rollback);
         if (!release && !rollback) undoMember = this.membership.metadata(id, change);
@@ -232,7 +231,7 @@ export class Home {
       },
       settle: (refused: boolean, state: VelaState, expired = false) => {
         if (rollback) this.rollbacks.delete(rollback);
-        if (release) release.settle(refused, state, expired);
+        if (release) release(refused, state, expired);
         else if (refused) {
           if (rollback) this.membership.restore(rollback, ++this.publication, this.held);
           undoMember?.();
@@ -585,7 +584,7 @@ export class Home {
   }
 
   private publishRefresh(connection: Connection, controller: AbortController, generation: number, fresh: HomeModel,
-    capabilities: V.ServerCapabilities, ambient: boolean, late?: Operation) {
+    capabilities: V.ServerCapabilities, ambient: boolean) {
     if (controller.signal.aborted) return;
     if (generation < this.published || !this.box.get().home.value) {
       if (this.cover(fresh.rows, generation)) this.commit(home => home);
@@ -597,7 +596,7 @@ export class Home {
     if (controller.signal.aborted) return;
     this.commit(home => {
       if (!home.value) return home;
-      this.cover(fresh.rows, generation, late);
+      this.cover(fresh.rows, generation);
       const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
       this.layout = generation;
       this.retire();
@@ -627,13 +626,12 @@ export class Home {
     return { id, change, at, targets: this.membership.targets(id, change) };
   }
 
-  private overlaps(token: Operation, newerOnly = false) {
+  private overlaps(token: Operation) {
     // A show or season can gain an episode after the mark starts. Also
     // remember the original targets if an intervening answer removed them.
     const targets = this.membership.targets(token.id, token.change);
     for (const id of token.targets) targets.add(id);
     for (const other of [...this.removals, ...this.rollbacks]) {
-      if (other === token || newerOnly && other.at <= token.at) continue;
       const current = this.membership.targets(other.id, other.change);
       for (const id of targets) if (other.targets.has(id) || current.has(id)) return true;
     }
@@ -641,13 +639,9 @@ export class Home {
   }
 
   private hold(id: string, change: Change) {
-    const epoch = this.session.epoch;
     const token: Operation = this.write(id, change);
     this.removals.add(token);
-    const acceptedLate = () => {
-      if (epoch === this.session.epoch && !this.overlaps(token, true)) void this.recover(token, true);
-    };
-    const settle = (refused: boolean, state: VelaState, expired: boolean) => {
+    return (refused: boolean, state: VelaState, expired: boolean) => {
       if (!this.removals.has(token) || token.recovery) return;
       if (expired) {
         // Start the bounded read before a subscriber can interrupt notification.
@@ -663,54 +657,41 @@ export class Home {
         if (!this.refreshController) void this.refresh('mutation');
       }
     };
-    return { settle, acceptedLate };
   }
 
   /** The first full answer started after a deadline owns that decision, even
    * if it can no longer replace the layout. Neither pages nor shelf reads qualify. */
-  private cover(rows: Row[], start: number, repair?: Operation) {
+  private cover(rows: Row[], start: number) {
     const listed = new Set<string>();
-    const answers = new Set<Operation>();
+    let settled = false;
     for (const token of this.removals) {
       const recovery = token.recovery;
       if (!recovery || recovery.start > start) continue;
       this.removals.delete(token);
       if (recovery.start !== start) recovery.controller.abort();
-      answers.add(token);
-    }
-    if (repair) answers.add(repair);
-    for (const token of answers) {
-      const restricted = token === repair && this.confirmed > token.at;
-      const positive = this.membership.confirm(token, start, rows, restricted);
-      if (positive && !restricted) for (const id of positive) listed.add(id);
+      settled = true;
+      const positive = this.membership.confirm(token, start, rows);
+      if (positive) for (const id of positive) listed.add(id);
     }
     if (listed.size) this.membership.observe(rows, start, 'page', this.held, rows, listed);
-    return answers.size > 0;
+    return settled;
   }
 
-  /** Recovery and a late acceptance each get one write budget. A late
-   * acceptance has no hold of its own and cannot restore anything on failure. */
-  private async recover(token: Operation, late = false) {
-    if (!late) this.revoke();
+  /** Recovery has its own write budget. Only a read can settle an expired hold. */
+  private async recover(token: Operation) {
+    this.revoke();
     const ticket = this.begin(new AbortController(), WATCH_WRITE_MS);
-    if (!late) token.recovery = { start: ticket.start, controller: ticket.controller };
+    token.recovery = { start: ticket.start, controller: ticket.controller };
     try {
       const connection = await ticket.wait(this.session.ready());
       const { home, capabilities } = await ticket.wait(this.readFresh(connection, ticket.signal, true));
-      if (!ticket.current() || ticket.signal.aborted || late && this.overlaps(token, true)) return;
-      if (this.confirmed > token.at || this.membership.protectedIds(token, home.rows).size) {
-        // A newer decision bars layout replacement. Even after its exclusion
-        // retires, a delayed repair cannot supply a replacement listing.
-        this.cover(home.rows, ticket.start, token);
-        this.commit(home => home);
-        return;
-      }
-      this.publishRefresh(connection, ticket.controller, ticket.start, home, capabilities, false, late ? token : undefined);
+      if (!ticket.current() || ticket.signal.aborted) return;
+      this.publishRefresh(connection, ticket.controller, ticket.start, home, capabilities, false);
     } catch {
       // The action already reported failure. An unanswered hold is released below.
     } finally {
       ticket.end();
-      if (!late && this.removals.delete(token)) {
+      if (this.removals.delete(token)) {
         this.membership.restore(token, ++this.publication, this.held);
         this.commit(home => home);
       }

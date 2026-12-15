@@ -175,12 +175,10 @@ export class Catalogue {
     const operation = this.home?.operation(id, title?.kind === 'season' && change.played !== undefined ? { ...change, season: title } : change, next);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Error('Watch request expired');
-    let pending: Promise<unknown> | undefined;
     try {
       if (operation) operation.publish();
       else this.box.replace(next);
       const answer = api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
-      pending = answer;
       const result = operation?.bounded ? await Promise.race([answer, new Promise<never>((_, reject) => {
         timer = this.schedule(() => reject(expired), WATCH_WRITE_MS);
       })]) : await answer;
@@ -216,10 +214,6 @@ export class Catalogue {
       operation?.settle(false, this.box.get());
     } catch (error) {
       if (epoch === this.session.epoch) {
-        if (error === expired && operation) {
-          // A late success can request fresh evidence, never replay the write.
-          void pending?.then(operation.acceptedLate, () => {});
-        }
         if (operation) operation.settle(true, rollback(this.box.get()), error === expired);
         else this.box.updateState(rollback);
       }

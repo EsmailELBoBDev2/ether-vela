@@ -1099,9 +1099,7 @@ async function race(old: boolean, late: boolean, outcome: 'refuse' | 'accept' | 
       if (late) first.answer.resolve(undefined);
       else first.answer.reject(new Error('late'));
       await f.settle();
-      const repair = late && !newer;
-      expect(f.gates.length).toBe(Number(old) + 1 + Number(repair));
-      if (repair) await answer(f.gates.at(-1)!, 'absent');
+      expect(f.gates.length).toBe(Number(old) + 1);
     }
     if (newer) {
       tokens.delete(2);
