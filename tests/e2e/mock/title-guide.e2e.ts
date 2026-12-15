@@ -45,6 +45,8 @@ test('TV remote enters the named plugin sheet, discloses spoilers in order, and 
     const trigger = screen.getByTestId(action);
     await expect(trigger).toBeVisible();
     await expect(screen.getByText('Mock plugin guide', { exact: true })).toHaveCount(0);
+    // The title frame gives Play focus after the entrance transition.
+    await expect(screen.getByTestId('detail-play')).toBeFocused();
     for (let step = 0; step < 8; step++) {
       if (await page.getByTestId(action).evaluate(node => node === document.activeElement)) break;
       await page.keyboard.press('ArrowRight');
