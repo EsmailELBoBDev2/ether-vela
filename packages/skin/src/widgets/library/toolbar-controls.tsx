@@ -11,6 +11,7 @@ import { tabFocusRing } from '../../resolve/vela-base/look';
 import { controlHeightRows } from '../../control-height';
 import { PinnedLibraryStrip } from './back';
 import { useChainLink } from './toolbar-chain';
+import { TAB_SEGMENT } from './toolbar-model';
 
 export const control = { height: '$ui.controlHeight', padding: '0px 12px', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'justify-content': 'center', 'flex-shrink': '0' };
 export const controlText = { color: '$ui.ink', 'font-size': '$ui.controlFontSize', 'font-weight': '500' };
@@ -48,7 +49,7 @@ export interface ButtonProps {
   badge?: number;
   expanded?: boolean;
   wrapLabel?: boolean;
-  /** A flexible, wrapping tab inside the compact segmented control. */
+  /** An equal-width tab in the compact segmented control. */
   segment?: boolean;
   /** False for a copy that only holds the button's space: no focus, no press. */
   focusable?: boolean;
@@ -101,7 +102,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     : <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
       {checked && selected && <Glyph symbol="checkmark" size={glyphSize} color={ink} />}
       {icon && <Glyph symbol={icon} size={glyphSize} color={ink} />}
-      {!iconOnly && <Text accessible={false} numberOfLines={wrapLabel || segment ? undefined : 1} style={[text, CENTRED, (wrapLabel || segment) && { flexShrink: 1, minWidth: 0 }]}>{label}</Text>}
+      {!iconOnly && <Text accessible={false} numberOfLines={wrapLabel ? undefined : 1} style={[text, CENTRED, (wrapLabel || segment) && { flexShrink: 1, minWidth: 0 }]}>{label}</Text>}
       {!!badge && <View style={[look.box({ 'min-width': '20px', height: '20px', padding: '0px 6px', 'border-radius': '10px', 'background-color': '$ui.accent', 'align-items': 'center', 'justify-content': 'center' }),
         iconOnly ? { position: 'absolute', top: compact ? -10 : -14, right: compact ? -10 : -14 } : null]}>
         <Text accessible={false} style={[look.text({ color: '$ui.onAccent', 'font-size': '12px', 'font-weight': '700' }), CENTRED]}>{badge}</Text>
@@ -113,7 +114,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
     hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusLeft={link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
-    style={[segment ? [pill, look.box({ 'border-width': '0px', 'border-radius': '12px', padding: '4px 5px',
+    style={[segment ? [pill, look.box({ 'border-width': '0px', 'border-radius': '12px', padding: `4px ${TAB_SEGMENT.padding}px`,
       'background-color': selected ? '$ui.accent' : focused ? '$ui.controlHover' : 'transparent' }),
       { minHeight: 44, minWidth: 0, flexBasis: 0, flexGrow: 1, flexShrink: 1 }]
       : compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill, wrapLabel && { maxWidth: '100%' }]}>

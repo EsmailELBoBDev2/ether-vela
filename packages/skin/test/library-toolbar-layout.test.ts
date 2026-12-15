@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { shouldReflowLibraryToolbar, tabOverflow, toolbarFrame } from '../src/widgets/library/toolbar-layout';
 import { tenFootUnit } from '../src/widgets/library/jump-model';
-import { toolbarLayout, toolbarPresentation, toolbarTabLabel } from '../src/widgets/library/toolbar-model';
+import { toolbarLayout, toolbarPresentation, toolbarTabLabel, toolbarTabMode } from '../src/widgets/library/toolbar-model';
 
 test('desktop widths keep tabs, search, Filters, Sort and the count on one row', () => {
   for (const width of [900, 1000, 1199, 1200, 1440]) expect(toolbarLayout(width, false)).toBe('row');
@@ -23,15 +23,26 @@ test('compact library widths use full-width segments, count in search and Jump i
   const collections = { id: 'collections', kind: 'collections', label: 'Collections' };
   for (const width of [320, 375, 430, 599]) {
     const presentation = toolbarPresentation(width, false);
-    expect(presentation).toEqual({ layout: 'phone', tabs: 'segmented', count: 'search', jump: 'sort' });
-    expect(toolbarTabLabel(recommended, presentation.tabs)).toBe('For You');
-    expect(toolbarTabLabel(collections, presentation.tabs)).toBe('Collections');
+    expect(presentation).toEqual({ layout: 'phone', compact: true, count: 'search', jump: 'sort' });
+    expect(toolbarTabLabel(recommended, presentation.compact)).toBe('For You');
+    expect(toolbarTabLabel(collections, presentation.compact)).toBe('Collections');
   }
   for (const [width, tv] of [[600, false], [1024, false], [430, true]] as const) {
     const presentation = toolbarPresentation(width, tv);
-    expect(presentation).toMatchObject({ tabs: 'scroll', count: 'label', jump: 'toolbar' });
-    expect(toolbarTabLabel(recommended, presentation.tabs)).toBe('Recommendations');
+    expect(presentation).toMatchObject({ compact: false, count: 'label', jump: 'toolbar' });
+    expect(toolbarTabLabel(recommended, presentation.compact)).toBe('Recommendations');
   }
+});
+
+test('a compact strip segments only if every measured label fits one equal-width slot', () => {
+  for (const width of [320, 375, 430]) {
+    const row = width - 32;
+    expect(toolbarTabMode(true, row, [54, 51, 74])).toBe('segmented');
+    expect(toolbarTabMode(true, row, [48, 66, 170, 102, 198, 165, 137, 135, 171, 153])).toBe('scroll');
+  }
+  expect(toolbarTabMode(true, 288, [54, 51, 105])).toBe('scroll');
+  expect(toolbarTabMode(true, 288, [54, undefined, 74])).toBe('scroll');
+  expect(toolbarTabMode(false, 1300, [54, 51, 74])).toBe('scroll');
 });
 
 test('library toolbar reflows at the accessibility text threshold', () => {

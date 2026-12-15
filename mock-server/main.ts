@@ -7,7 +7,7 @@ import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEn
 import { applyOfflineWatch, downloadFeature, downloadOptions, downloadReads, issueDownload, prepareDownload, preparedDownload, preparedDownloadStates, serveDownload } from './downloads';
 import { matchesLibrarySearch } from './library-search';
 import { byTitle, JUMP_KEYS, jumpIndex, jumpStart } from './library-jump';
-import { pluginLibraryEntries, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
+import { pluginLibraryEntries, pluginLibraryOverflow, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
 import { renderArtwork } from './artwork';
 import { previewSessions, stopPreview, trailerPreview } from './previews';
 import { libraries as fixtureLibraries, libraryEntries as fixtureLibraryEntries } from '@vela/protocol/fixtures/libraries';
@@ -231,7 +231,7 @@ if (mediaEnabled && process.env.VELA_MOCK_GALLERY_PARITY === '1') {
 } else if (mediaEnabled && process.env.VELA_MOCK_GALLERY_FEATURES !== '0') {
   enableGalleryFixtures(Number(process.env.VELA_MOCK_GALLERY_SCALE));
 }
-let gamesFixtureEnabled = false;
+let gamesFixture: typeof pluginLibrarySearch | typeof pluginLibraryOverflow | undefined;
 const baseLibraries: V.Library[] = [...videoLibraries.map(library => experiencesEnabled ? { ...library, experience: library.kind === 'live' ? 'live' : 'watch' } : library),
   ...(mediaEnabled ? mediaLibraries.map(({ experience, ...library }) => experiencesEnabled ? { ...library, experience } : library).map(library => levelsEnabled ? library
     : { ...library, tabs: library.tabs?.filter(tab => !(tab.kind === 'recommended' && tab.card)) }) : [])];
@@ -243,7 +243,7 @@ let counterSource: CounterSource = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
 const libraryEntries = (id: string, level?: string): V.RowEntry[] => {
-  if (gamesFixtureEnabled && id === pluginLibrarySearch.id) return pluginLibraryEntries(level);
+  if (gamesFixture?.id === id) return pluginLibraryEntries(level);
   if (isMedia(id)) return mediaLibraryEntries(id, level) ?? [];
   return [
     ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
@@ -264,7 +264,7 @@ const baseVisibleLibraries: V.Library[] = process.env.VELA_MOCK_OLD === '1' ? ba
   const { collectionId: _collectionId, ...filters } = library.browse.filters;
   return { ...legacy, tabs: undefined, presentation: undefined, browse: { ...library.browse, filters: { ...filters, facets: undefined } } };
 }) : baseLibraries;
-const withPluginLibrarySearch = (list: V.Library[]): V.Library[] => gamesFixtureEnabled ? [pluginLibrarySearch, ...list] : list;
+const withPluginLibrarySearch = (list: V.Library[]): V.Library[] => gamesFixture ? [gamesFixture, ...list] : list;
 
 interface Grant { anchor?: string; id: string; device: V.Device; access: string; refresh: string; expires: number; revoked: boolean; viewer: { id: string; name: string }; client?: V.ClientCapabilities }
 const grants = new Map<string, Grant>(), access = new Map<string, Grant>(), refresh = new Map<string, Grant>();
@@ -1401,7 +1401,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const heroes = featuredSources.map(({ rowId, ...hero }): V.Hero => ({ ...hero, title: present(g, hero.title), ...(longHeroes ? { title: { ...hero.title, name: `${hero.title.name}: The Long Way Round to the Edge of Everything` } } : {}), receiptToken: receipt(g, `hero:${hero.title.id}`), previewOnFocus: rows.find(row => row.id === rowId)?.previewOnFocus === true }));
     const firstPage = new URL(url); firstPage.search = '';
     // Plugin screens and surfaces, only for a client that says its renderer (screens.ts).
-    const { navigation, surfaces, homeRows: surfaceRows } = screensBootstrap(req, g.viewer.id, counterEnabled, gamesFixtureEnabled);
+    const { navigation, surfaces, homeRows: surfaceRows } = screensBootstrap(req, g.viewer.id, counterEnabled, !!gamesFixture);
     // When a test remints a specific row, reserve the stale bootstrap for
     // recovery from its 409. A background Home refresh can also read bootstrap.
     const stale = faults.bootstrapStaleReads > 0 && rowSnapshot > 1
@@ -1565,7 +1565,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const fixtureSeason = requestedSeasonNumber > 0 && requestedSeasonNumber <= mockSeasonCount
       ? detail('season-meridian-1')
       : undefined;
-    const pluginPlatform = gamesFixtureEnabled ? pluginPlatformDetail(titleMatch[1]) : undefined;
+    const pluginPlatform = gamesFixture ? pluginPlatformDetail(titleMatch[1]) : undefined;
     if (pluginPlatform && titleMatch[2] === 'children') {
       fail('source', 'children_unavailable', 'Plugin children are unavailable', {}, 503);
     }
@@ -2066,7 +2066,8 @@ async function dispatch(req: Request): Promise<Response> {
   const counter = mockCounterResource(req, origin);
   if (counter) return counter;
   if (url.pathname === '/__admin/plugin-library-search' && ['POST', 'DELETE'].includes(req.method)) {
-    gamesFixtureEnabled = req.method === 'POST';
+    gamesFixture = req.method === 'DELETE' ? undefined
+      : url.searchParams.get('tabs') === 'overflow' ? pluginLibraryOverflow : pluginLibrarySearch;
     return new Response(null, { status: 204 });
   }
   if (url.pathname === '/__admin/counter' && ['POST', 'DELETE'].includes(req.method)) {

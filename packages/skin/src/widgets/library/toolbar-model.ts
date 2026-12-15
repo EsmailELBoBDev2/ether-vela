@@ -91,14 +91,25 @@ export function toolbarPresentation(width: number, tv: boolean) {
   const compact = layout === 'phone';
   return {
     layout,
-    tabs: compact ? 'segmented' : 'scroll',
+    compact,
     count: compact ? 'search' : 'label',
     jump: compact ? 'sort' : 'toolbar',
   } as const;
 }
 
-export function toolbarTabLabel(tab: { id: string; label: string; kind?: string }, tabs: ReturnType<typeof toolbarPresentation>['tabs']) {
-  return tabs === 'segmented' && (tab.kind === 'recommended' || (!tab.kind && tab.id === 'recommended'))
+export function toolbarTabLabel(tab: { id: string; label: string; kind?: string }, compact: boolean) {
+  return compact && (tab.kind === 'recommended' || (!tab.kind && tab.id === 'recommended'))
     ? msg('library.view.forYou')
     : tab.label;
+}
+
+export const TAB_SEGMENT = { inset: 3, gap: 2, padding: 5, border: 1 };
+
+/** Equal segments need room for the widest natural label in each slot, in both weights. Until
+ * every label has been measured, the scrolling row can already show the real tabs. */
+export function toolbarTabMode(compact: boolean, width: number, labels: readonly (number | undefined)[]): 'segmented' | 'scroll' {
+  if (!compact || !labels.length) return 'scroll';
+  const { inset, gap, padding, border } = TAB_SEGMENT;
+  const slot = (width - 2 * (inset + border) - gap * (labels.length - 1)) / labels.length;
+  return labels.every(label => label !== undefined && Math.ceil(label) + 2 * padding <= slot) ? 'segmented' : 'scroll';
 }

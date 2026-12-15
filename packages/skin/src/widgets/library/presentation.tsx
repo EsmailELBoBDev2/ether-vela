@@ -7,10 +7,11 @@
 // (velaLibraryAlternative), never the toolbar's.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, Pressable, ScrollView, findNodeHandle, Text, TVFocusGuideView, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
-import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarPresentation, toolbarTabLabel, toolbarTabs } from './toolbar-model';
+import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, TAB_SEGMENT, toolbarPresentation, toolbarTabLabel, toolbarTabMode, toolbarTabs } from './toolbar-model';
 import { RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
@@ -28,7 +29,7 @@ import { CHAIN, ToolbarChainProvider, useChainLink, useToolbarChain } from './to
 /** A horizontal strip that scrolls on its own and shows real buttons at a clipped edge, so
  * hidden tabs or filters are both hinted at and reachable with a pointer. Keyboard and remote
  * focus scroll the strip by themselves, so the edge buttons stay out of the focus order. */
-function useOverflowStrip(names: { before: string; after: string }, resized?: () => void) {
+function useOverflowStrip(names: { before: string; after: string } | undefined, resized?: () => void) {
   const look = useLook();
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const metrics = useRef({ x: 0, width: 0, content: 0 });
@@ -60,15 +61,15 @@ function useOverflowStrip(names: { before: string; after: string }, resized?: ()
     ...wheel,
   };
   const edge = (side: 'before' | 'after') => <Pressable key={side} onPress={() => page(side === 'before' ? -1 : 1)} focusable={false}
-    accessibilityRole="button" accessibilityLabel={names[side]} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})}
+    accessibilityRole="button" accessibilityLabel={names?.[side]} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})}
     style={{ position: 'absolute', top: 0, bottom: 0, [side === 'before' ? 'left' : 'right']: 0, width: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: look.ui.page,
       ...(Platform.OS === 'web' ? { boxShadow: `${side === 'before' ? 12 : -12}px 0px 12px ${look.ui.page}`, cursor: 'pointer' } as object : {}) }}>
     <View style={look.box({ width: '30px', height: '30px', 'border-radius': '15px', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'align-items': 'center', 'justify-content': 'center' })}>
       <Text accessible={false} style={[look.text({ color: '$ui.ink', 'font-size': '20px', 'font-weight': '700' }), { lineHeight: 22, marginTop: -2 }]}>{side === 'before' ? '‹' : '›'}</Text>
     </View>
   </Pressable>;
-  const edges = <>{overflow.before && edge('before')}{overflow.after && edge('after')}</>;
-  return { strip, metrics, scrollProps, edges };
+  const edges = names && <>{overflow.before && edge('before')}{overflow.after && edge('after')}</>;
+  return { metrics, scrollProps, scrollTo, edges, overflow };
 }
 
 /** The tab strip is its own scroll owner so large server-declared sets cannot squeeze the page.
@@ -84,34 +85,36 @@ function TabStrip() {
   const host = useHost();
   const page = host.env.library;
   return <LibraryTabStrip tabs={toolbarTabs(page)} activeId={page?.tabId ?? page?.view} select={id => host.dispatch('libraryView', id)}
-    presentation={toolbarPresentation(host.viewport.width, Platform.isTV).tabs} />;
+    compact={toolbarPresentation(host.viewport.width, Platform.isTV).compact} />;
 }
 
 const noSubscription = () => () => undefined;
 
-export function LibraryTabStrip({ tabs, activeId, select, presentation = 'scroll' }: {
+export function LibraryTabStrip({ tabs, activeId, select, compact = false }: {
   tabs: readonly { id: string; label: string; kind?: string }[];
   activeId?: string;
   select(id: string): void;
-  presentation?: ReturnType<typeof toolbarPresentation>['tabs'];
+  compact?: boolean;
 }) {
   const look = useLook();
-  const { width } = useHost().viewport;
-  const { fontScale } = useWindowDimensions();
-  const largeText = shouldReflowLibraryToolbar(fontScale);
+  const labels = tabs.map(tab => toolbarTabLabel(tab, compact));
+  const [width, measureWidth] = useState(0);
+  const [measured, measureLabels] = useState<Record<string, number>>({});
+  const weights = ['500', '700'] as const;
+  const measureKey = (label: string, weight: string) => JSON.stringify([look.ui.font, look.ui.controlFontSize, label, weight]);
+  const labelWidths = labels.map(label => {
+    const regular = measured[measureKey(label, '500')], bold = measured[measureKey(label, '700')];
+    return regular === undefined || bold === undefined ? undefined : Math.max(regular, bold);
+  });
+  const mode = toolbarTabMode(compact, width, labelWidths);
   const positions = useRef<Record<string, { x: number; width: number }>>({});
   const reveal = (id: string, animated: boolean) => {
     const position = positions.current[id];
     if (!position || !metrics.current.width) return;
-    const x = Math.max(0, position.x - Math.max(12, (metrics.current.width - position.width) / 2));
-    strip.current?.scrollTo({ x, animated });
+    scrollTo(position.x - (metrics.current.width - position.width) / 2, animated);
   };
-  const { strip, metrics, scrollProps, edges } = useOverflowStrip({ before: msg('library.previousTabs'), after: msg('library.nextTabs') }, () => { if (activeId) reveal(activeId, false); });
-  useEffect(() => { if (activeId) reveal(activeId, false); }, [activeId, tabs.length]);
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    document.getElementById(`vela-library-view-${activeId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeId]);
+  const { metrics, scrollProps, scrollTo, overflow } = useOverflowStrip(undefined, () => { if (activeId) reveal(activeId, false); });
+  useEffect(() => { if (activeId && mode === 'scroll') reveal(activeId, false); }, [activeId, mode]);
   const [destination, setDestination] = useState<ComponentRef<typeof Button> | null>(null);
   const tvFocus = isTvFocus();
   const region = useContext(LibraryBackContext);
@@ -131,37 +134,51 @@ export function LibraryTabStrip({ tabs, activeId, select, presentation = 'scroll
     };
   }, [back, tvFocus]);
   if (!tabs.length) return null;
-  if (presentation === 'segmented') {
-    const columns = Math.max(1, Math.floor((width - 40) / (84 * Math.max(1, fontScale))));
-    return <View testID="library-segmented-tabs" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
-      style={[look.box({ 'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'border-radius': '16px' }),
-        { flex: 1, minWidth: 0, padding: 3, gap: 2 }]}>
-      {Array.from({ length: Math.ceil(tabs.length / columns) }, (_, row) => (
-        <View key={tabs[row * columns]!.id} style={{ flexDirection: 'row', gap: 2 }}>
-          {tabs.slice(row * columns, (row + 1) * columns).map(tab => (
-            <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" segment label={toolbarTabLabel(tab, presentation)}
-              selected={activeId === tab.id} onPress={() => select(tab.id)} />
-          ))}
-        </View>
-      ))}
-    </View>;
-  }
+  const button = (tab: typeof tabs[number], index: number) => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab"
+    segment={mode === 'segmented'} label={labels[index]!} chain={{ key: `tab:${tab.id}`, rank: index }}
+    ref={(tvFocus || back) && activeId === tab.id ? tabRef : undefined}
+    nextFocusDown={activeId === tab.id ? returnDown : undefined}
+    onLayout={mode === 'scroll' ? event => {
+      positions.current[tab.id] = event.nativeEvent.layout;
+      if (activeId === tab.id) reveal(tab.id, false);
+    } : undefined}
+    onFocus={mode === 'scroll' ? () => reveal(tab.id, true) : undefined}
+    selected={activeId === tab.id} onPress={() => select(tab.id)} />;
   const stripStyle = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
   const content = <>
-    <ScrollView horizontal showsHorizontalScrollIndicator={largeText} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
-      {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 10, padding: 5 }}>
-      {tabs.map((tab, index) => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
-        chain={{ key: `tab:${tab.id}`, rank: index }}
-        ref={(tvFocus || back) && activeId === tab.id ? tabRef : undefined}
-        nextFocusDown={activeId === tab.id ? returnDown : undefined}
-        onLayout={event => { positions.current[tab.id] = event.nativeEvent.layout; if (activeId === tab.id) reveal(tab.id, false); }}
-        onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
-    </ScrollView>
-    {!largeText && edges}
+    {compact && <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', left: 0, right: 0, height: 1, opacity: 0 }}>
+      <ScrollView horizontal scrollEnabled={false} showsHorizontalScrollIndicator={false}>
+        {[...new Set(labels)].flatMap(label => weights.map(weight => {
+          const key = measureKey(label, weight);
+          return <Text key={key} style={[look.text({ ...controlText, 'font-weight': weight }), { flexShrink: 0 }]}
+            onLayout={({ nativeEvent: { layout } }) => measureLabels(old => old[key] === layout.width ? old : { ...old, [key]: layout.width })}>
+            {label}
+          </Text>;
+        }))}
+      </ScrollView>
+    </View>}
+    {mode === 'segmented' ? <View testID="library-segmented-tabs" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
+      style={[look.box({ 'background-color': '$ui.control', border: `${TAB_SEGMENT.border}px solid $ui.glassEdge`, 'border-radius': '16px' }),
+        { flexDirection: 'row', flex: 1, minWidth: 0, padding: TAB_SEGMENT.inset, gap: TAB_SEGMENT.gap }]}>
+      {tabs.map(button)}
+    </View> : <>
+      <ScrollView horizontal testID="library-scrolling-tabs" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
+        {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 10, padding: 5 }}>
+        {tabs.map(button)}
+      </ScrollView>
+      {(['left', 'right'] as const).map(edge => overflow[edge === 'left' ? 'before' : 'after'] && (
+        <LinearGradient key={edge} testID={`library-tabs-fade-${edge}`} pointerEvents="none" colors={['transparent', look.ui.page]}
+          start={{ x: edge === 'left' ? 1 : 0, y: 0.5 }} end={{ x: edge === 'left' ? 0 : 1, y: 0.5 }}
+          style={{ position: 'absolute', [edge]: 0, top: 0, bottom: 0, width: 24 }} />
+      ))}
+    </>}
   </>;
   return tvFocus
     ? <TVFocusGuideView autoFocus destinations={destination ? [destination] : []} style={[stripStyle, { flexGrow: 1 }]}>{content}</TVFocusGuideView>
-    : <View style={[stripStyle, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>{content}</View>;
+    : <View onLayout={compact ? event => measureWidth(event.nativeEvent.layout.width) : undefined}
+      style={[stripStyle, compact ? { width: '100%' } : Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>{content}</View>;
 }
 
 /** An opened collection: back to the tab it was opened from, and its title, on one row. */
@@ -171,7 +188,7 @@ function CollectionHeading() {
   const page = host.env.library;
   const tab = toolbarTabs(page).find(candidate => candidate.id === page?.tabId);
   const back = tab?.label ?? msg('library.view.collections');
-  const compact = toolbarPresentation(host.viewport.width, Platform.isTV).tabs === 'segmented';
+  const { compact } = toolbarPresentation(host.viewport.width, Platform.isTV);
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flexShrink: 1, padding: 3 }}>
     <Button icon="back" iconOnly={compact} label={back} accessibilityLabel={msg('library.backTo', { tab: back })} chain={{ key: 'tab:back', rank: 0 }} onPress={() => host.dispatch('libraryView', page?.tabId ?? 'collections')} />
     <Text accessibilityRole="header" aria-level={2} numberOfLines={compact ? undefined : 1} style={[look.text({ 'font-size': '20px', 'font-weight': '650' }), { flexShrink: 1, minWidth: 0 }]}>{page?.facetTitle}</Text>
