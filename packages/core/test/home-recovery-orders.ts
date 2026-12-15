@@ -155,6 +155,27 @@ for (const page of ['Home', 'row']) {
   }
 }
 
+order('a row read-on started after recovery can list a rewatched film', async f => {
+  const write = await f.write();
+  f.hidden.add('film');
+  await f.tick(20_000);
+  expect(await write.done).toBe('failed');
+  const paging = f.home.rowItems('continue');
+  await f.settle();
+  expect(f.gates.map(g => g.kind)).toEqual(['ambient', 'rowpage']);
+  await f.land(0, home([shelf([other], 'p')]));
+  expect(f.ids()).toEqual(['other']);
+
+  // Film is watched elsewhere. The duplicate on P makes Home request Q.
+  await f.land(1, shelf([other], 'q'));
+  expect(f.rows()[0]?.nextCursor).toBe('q');
+  expect(f.gates[2]?.kind).toBe('rowpage');
+  f.hidden.delete('film');
+  await f.land(2, shelf([['film', 67]]));
+  await paging;
+  expect(f.rows()[0]?.items.map(c => [c.id, c.progressSeconds])).toEqual([other, ['film', 67]]);
+}, home([shelf([film, other], 'p')]));
+
 order('a load started during recovery can list the title after the omission', async f => {
   await f.write();
   await f.tick();

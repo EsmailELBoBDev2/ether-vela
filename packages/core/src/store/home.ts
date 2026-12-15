@@ -1171,6 +1171,8 @@ export class Home {
         // libraries it was read with (distrustLibraries), asks for no more.
         if (!currentPage() || (owned && !owned())) break;
         asked++;
+        // The ticket bounds the whole read-on. Each page observes the server at its own start.
+        const start = ++this.publication;
         const data = await ticket.wait(connection.adapter.row(rowId, cursor, PAGE_ITEMS));
         if (data.id !== rowId) throw new Error('Wrong row returned');
         if (data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) {
@@ -1193,7 +1195,7 @@ export class Home {
           const named = withNamedLibraries(items, this.namedLibraries());
           // A page of titles only from libraries the viewer hid adds nothing they see: read on.
           added = withoutHiddenLibraries(named, homeHiddenLibraries(this.box.get())).length;
-          const page = this.page(home.value, [{ ...current, items: named }], ticket.start)[0]!;
+          const page = this.page(home.value, [{ ...current, items: named }], start)[0]!;
           const next: Row = {
             ...current,
             items: [...current.items, ...page.items],
