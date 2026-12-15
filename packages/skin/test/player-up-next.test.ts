@@ -564,6 +564,45 @@ describe('a fallback countdown runs to the end of the title', () => {
     };
   };
 
+  describe('a seek through the chrome, in the order the reports arrive', () => {
+    /** Counted down to zero at 10 s, from 10 s left at 0 ms with a report each second. */
+    const atZero = () => {
+      const report = wired();
+      for (let now = 0; now <= 10_000; now += 1000) report(now, 10_000 - now);
+      expect(report(10_200, 0).clock).toMatchObject({ remainingMs: 0, startedAt: null });
+      return report;
+    };
+
+    test('a seek back to 0.8 s before the end that lands while the seek still settles shows 0.8 s', () => {
+      const report = atZero();
+      // The chrome counts the seek before the player reports where it landed (no seek target on this path).
+      report(10_500, 0, { seeks: 1, available: false });
+      report(10_700, 800, { seeks: 1, available: false });
+      expect(report(11_000, 800, { seeks: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 11_000 });
+    });
+
+    test('a seek back whose landing is reported only after the seek settled shows the time left then', () => {
+      const report = atZero();
+      report(10_500, 0, { seeks: 1, available: false });
+      report(11_000, 0, { seeks: 1 });
+      expect(report(11_200, 800, { seeks: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 11_200 });
+    });
+
+    test('paused, a seek back from zero shows the held time left once it lands', () => {
+      const report = atZero();
+      report(10_400, 0, { playing: false });
+      report(10_500, 0, { seeks: 1, playing: false, available: false });
+      report(10_700, 800, { seeks: 1, playing: false, available: false });
+      expect(report(11_000, 800, { seeks: 1, playing: false }).clock).toMatchObject({ remainingMs: 800, startedAt: null });
+    });
+
+    test('a seek whose target the player reports with the count shows the time left at the target', () => {
+      const report = atZero();
+      report(10_500, 800, { seeks: 1, available: false });
+      expect(report(11_000, 800, { seeks: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 11_000 });
+    });
+  });
+
   describe('through a stall (apart from uninterrupted playback, where the seconds only go down)', () => {
     /** Reports every second for 10 s of title; the picture stops for 3 s after 3 s, so the end comes at 13 s.
      * During the stall the reports repeat the same position, so the reading keeps the time it was first seen. */

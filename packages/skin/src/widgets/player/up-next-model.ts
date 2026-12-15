@@ -118,18 +118,35 @@ export interface EndIn {
 export interface UpNextReading {
   key: string;
   endIn: EndIn | null;
+  /** The seek count seen so far, and the count the basis carries (a seek counts once its landing is reported). */
+  seeks: number;
+  landed: number;
+  /** The time left reported before an uncounted seek, and that seek's count. */
+  pending: { from: number | null; seeks: number } | null;
 }
 
-export const READING_INITIAL: UpNextReading = { key: '', endIn: null };
+export const READING_INITIAL: UpNextReading = { key: '', endIn: null, seeks: 0, landed: 0, pending: null };
 
 /** Takes a reading from what the chrome reports. A change of the time left, the rate, the end, playing, the
- * card's availability or the seek count starts a new one seen `now`; otherwise the old one stays. */
+ * card's availability or the basis starts a new one seen `now`; otherwise the old one stays. The chrome counts a
+ * seek when it asks for one, before the player reports where it landed, so a seek enters the basis only with the
+ * first report whose time left differs from the one before the seek (at once when the player reports the target
+ * with the count): the clock is then set from the landed position, not from the one it left. */
 export function readUpNext(previous: UpNextReading, input: { endInMs: number | null; rate: number; end: number; seeks: number;
   playing: boolean; available: boolean }, now: number): UpNextReading {
-  const basis = `${input.rate}|${input.end}|${input.seeks}`;
+  const before = previous.endIn?.ms ?? null;
+  let pending = previous.pending;
+  if (input.seeks !== previous.seeks) pending = { from: pending ? pending.from : before, seeks: input.seeks };
+  let landed = previous.landed;
+  if (pending && input.endInMs !== pending.from) {
+    landed = pending.seeks;
+    pending = null;
+  }
+  const basis = `${input.rate}|${input.end}|${landed}`;
   const key = `${input.endInMs}|${input.rate}|${input.playing}|${input.available}|${basis}`;
-  if (previous.key === key) return previous;
-  return { key, endIn: input.endInMs === null ? null : { ms: input.endInMs, at: now, rate: input.rate, basis } };
+  const state = { seeks: input.seeks, landed, pending };
+  if (previous.key === key) return { ...previous, ...state };
+  return { key, endIn: input.endInMs === null ? null : { ms: input.endInMs, at: now, rate: input.rate, basis }, ...state };
 }
 
 interface Frame {
