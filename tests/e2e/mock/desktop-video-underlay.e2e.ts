@@ -12,7 +12,7 @@ async function installNativePlayerStub(page: ReturnType<typeof runningBrowserPag
       addEventListener: (_type: string, listener: (event: { data: object }) => void) => listeners.add(listener),
       removeEventListener: (_type: string, listener: (event: { data: object }) => void) => listeners.delete(listener),
       postMessage(message: { kind: string; requestId?: string }) {
-        if (message.kind === 'mount') document.documentElement.dataset.nativeDiscMount = 'true';
+        if (message.kind === 'mount') document.documentElement.dataset.nativePlayerMount = 'true';
         if (message.kind === 'capabilities') queueMicrotask(() => {
           for (const listener of listeners) listener({ data: { kind: 'capabilities', requestId: message.requestId, error: true } });
         });
@@ -41,6 +41,7 @@ test('native video underlay hides Home through a title modal and restores it on 
     await expect(hero).toBeVisible();
     await screen.getByTestId('detail-play').tap();
     await expect(watch).toBeVisible();
+    await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.nativePlayerMount ?? null)).toBe('true');
     await expect.poll(() => page.getByTestId('watch-stage').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     await expect(hero).toBeHidden();
     await expect(screen.getByTestId('nav-Home').first()).toBeHidden();
@@ -75,7 +76,7 @@ test('desktop disc menus keep their video in the disc surface', async ({ app, br
         return !!video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
       });
     }), { timeout: 30_000 }).toBe(true);
-    expect(await browser.evaluate(() => document.documentElement.dataset.nativeDiscMount ?? null)).toBeNull();
+    expect(await browser.evaluate(() => document.documentElement.dataset.nativePlayerMount ?? null)).toBeNull();
     expect(await page.getByTestId('disc-stage').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(0, 0, 0)');
     await app.screenshot(title + '-desktop-inline');
     await screen.getByTestId('disc-stage').press('Escape');

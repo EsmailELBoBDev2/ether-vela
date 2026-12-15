@@ -96,14 +96,15 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
   let nativeCommandId = 0;
   let sentCommand: { original: number; native: number } | undefined;
   let sentSound: VelaPlayerProps['sound'];
-  const publish = (kind: 'mount' | 'update') => {
+  const publish = () => {
     const version = ++revision;
     const next = props;
     const deliver = (attachment = {}) => {
       const fields = { ...serializable(next, subtitles), ...attachment };
       const { command } = fields;
       const sendProps = (command: typeof fields.command) => {
-        send({ kind: mounted ? 'update' : kind, id, props: { ...fields, command } });
+        // Authorization can supersede the initial publish before any message reaches the shell.
+        send({ kind: mounted ? 'update' : 'mount', id, props: { ...fields, command } });
         mounted = true;
       };
       if (next.plan && next.sound !== sentSound) {
@@ -169,7 +170,7 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
       case 'close': if (window.history.length > 1) window.history.back(); else window.location.assign('/vela'); break;
     }
   });
-  publish('mount');
+  publish();
   bounds();
   return {
     update(next) {
@@ -193,7 +194,7 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
           next.onCommand?.({ id: command.id, ok: false, failure: { kind: 'action', message: error instanceof Error ? error.message : 'Invalid subtitle style', recoverable: true } });
         }
       }
-      publish('update');
+      publish();
     },
     dispose() {
       disposed = true;
