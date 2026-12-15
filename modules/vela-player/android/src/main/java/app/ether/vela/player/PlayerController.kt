@@ -373,8 +373,7 @@ internal class PlayerController(
         // A live window slides under a seek; once playback settles again the seek has landed.
         if (this.plan?.live == true && state.loaded && !state.pausedForCache) pendingSeek = null
         startOverPlacement()
-        val plannedDuration = plan.durationSeconds
-        if (path.isOriginalFile && state.phase == PlayerState.Phase.ENDED && originalEndedEarly(state.position, plannedDuration)) {
+        if (state.phase == PlayerState.Phase.ENDED && streamedOriginalEndedEarly(path, url, state.position, plan.durationSeconds)) {
           askForFreshPlan("original ended before its planned duration", true)
           return@change
         }

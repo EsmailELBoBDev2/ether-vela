@@ -87,6 +87,25 @@ test('a session that shows nothing at all is stalled after the attempt\'s quiet 
   expect(stallVerdict({ attempt: 2 })).toBe('give-up');
 });
 
+test('the adaptive startup window belongs to a new source and ends on its first picture', () => {
+  const original = heardEngine(stallWatch(0), { state: 'playing', sourceGeneration: 1, videoPresented: true }, 0);
+  const opening = { state: 'buffering', sourceGeneration: 2, seekGeneration: 0, videoPresented: false, audioPresented: true };
+  const switched = heardEngine(original, opening, 5 * S);
+  expect(stallDeadline(switched, false, true)).toBe(35 * S);
+  expect(stallDeadline(switched)).toBe(15 * S);
+
+  const seek = heardEngine(switched, { ...opening, seekGeneration: 1, seekTarget: 30 }, 8 * S);
+  expect(stallDeadline(seek, false, true)).toBe(35 * S);
+
+  const playing = heardEngine(switched, { ...opening, state: 'playing', videoPresented: true }, 18 * S);
+  const frozen = heardEngine(playing, opening, 19 * S);
+  expect(stallDeadline(frozen, false, true)).toBe(29 * S);
+
+  const recovered = engineCommandAnswered(switched, { sourceGeneration: 3, seekGeneration: 0 });
+  const reopened = heardEngine(recovered, { ...opening, sourceGeneration: 3 }, 12 * S);
+  expect(stallDeadline(reopened, false, true)).toBe(35 * S);
+});
+
 test('a slow start keeps waiting while its buffer grows, bytes arrive or the decoder moves through preparation', () => {
   // A seek on an overloaded device: half a second of media a second for 45 s, then it plays.
   const samples = Array.from({ length: 45 }, (_, i) => loading(i * 0.5));
@@ -232,9 +251,9 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; seekConflict?: boolean }, run: (h: {
+async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number, blocked?: boolean) => Promise<void>; now: () => number;
-  requests: string[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
+  requests: string[]; bitrateCaps: (number | undefined)[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
@@ -257,8 +276,9 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
   try {
     const requests: string[] = [], stops: string[] = [], switches: string[] = [];
     const observations: PlayerObservation[] = [];
+    const bitrateCaps: (number | undefined)[] = [];
     const switchTargets: number[] = [], startPositions: number[] = [];
-    const path = options.transcode ? { id: 'transcode', kind: 'transcode', transport: 'hls' }
+    const path = options.transcode || options.adaptive ? { id: 'transcode', kind: 'transcode', transport: 'hls', adaptive: options.adaptive }
       : { id: 'direct', original: true, transport: 'file', sourceId: 'source' };
     const remuxed = new Set<string>();
     const ended = new Set<string>();
@@ -272,7 +292,8 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
       paths: [path,
         ...(options.remuxSource ? [{ id: 'remux', kind: 'remux', transport: 'hls', readiness: 'on-demand', sourceId: options.remuxSource }] : [])] } as unknown as PlaybackPlan);
     const adapter = {
-      startPlayback: async (request: { positionSeconds?: number }) => {
+      startPlayback: async (request: { positionSeconds?: number; client: { maxBitrate?: number } }) => {
+        bitrateCaps.push(request.client.maxBitrate);
         startPositions.push(request.positionSeconds ?? 0);
         requests.push(`s${++sessions}`);
         return plan(requests.at(-1)!);
@@ -306,12 +327,54 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
         return { accepted: true };
       },
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: { maxBitrate: options.maxBitrate } };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-    await run({ playback, box, advance, now: () => clock, requests, startPositions, stops, switches, switchTargets, observations });
+    await run({ playback, box, advance, now: () => clock, requests, bitrateCaps, startPositions, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
+
+test('an Auto stall restart carries a proven rendition cap, and an explicit start uses the viewer cap', async () => {
+  await withPlayback({ adaptive: true, maxBitrate: 4_000_000 }, async ({ playback, advance, requests, bitrateCaps }) => {
+    const target = { kind: 'title', id: 'allen' } as const;
+    await playback.start(target);
+    const sample = { sessionId: 's1', live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, state: 'playing', position: 2468, currentBitrateBps: 800_000 });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'playing', position: 2469, currentBitrateBps: 800_000 });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'buffering', position: 2469, currentBitrateBps: 3_359_000 });
+    await advance(11 * S);
+    expect(requests).toEqual(['s1', 's2']);
+    expect(bitrateCaps).toEqual([4_000_000, 800_000]);
+    playback.snapshot({ ...sample, sessionId: 's2', state: 'buffering', position: 2469 });
+    await advance(21 * S);
+    expect(requests).toEqual(['s1', 's2', 's3']);
+    expect(bitrateCaps.at(-1)).toBe(800_000);
+    await playback.start(target);
+    expect(bitrateCaps.at(-1)).toBe(4_000_000);
+    await playback.stop();
+  });
+});
+
+test('a cold adaptive transcode can present after the ordinary quiet deadline', async () => {
+  await withPlayback({ adaptive: true }, async ({ playback, advance, requests, stops }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, state: 'buffering', position: 2468, videoPresented: false });
+    await advance(14 * S);
+    expect(requests).toEqual(['s1']);
+    expect(stops).toEqual([]);
+    playback.snapshot({ ...sample, state: 'playing', position: 2468, videoPresented: true });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'playing', position: 2469, videoPresented: true });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'buffering', position: 2469, videoPresented: false });
+    await advance(11 * S);
+    expect(requests).toEqual(['s1', 's2']);
+    await playback.stop();
+  });
+});
 
 test('the watchdog reports a tail stall as ended once and leaves source recovery untouched', async () => {
   await withPlayback({ duration: 2470, remuxSource: 'source' }, async ({ playback, box, advance, requests, stops, switches, observations }) => {
@@ -773,4 +836,20 @@ test('audio presentation replenishes the restart budget without a video frame', 
     ({ state: 'playing', position, videoPresented: false, audioPresented: true })), stallWatch(0, 1));
   expect(watch.attempt).toBe(0);
   expect(watch.presented).toBe(true);
+});
+
+test('presented live playback keeps the events watchdog fed through buffering and a clock jump', () => {
+  const sample = (position: number, videoPresented = true): StallSample => ({
+    state: 'buffering', position, videoPresented, sourceGeneration: 1, seekGeneration: 0,
+  });
+  let watch = heardEngine(stallWatch(0), sample(10, false), 0);
+  watch = heardEngine(watch, sample(11), 1_000);
+  expect(watch.starting).toBe(false);
+  watch = eventsLost(watch, 2_000);
+  watch = heardEngine(watch, sample(30), 5_000);
+  expect(watch.played).toBe(5_000);
+  watch = heardEngine(watch, sample(31), 12_000);
+  expect(stallDeadline(watch, true)).toBe(22_000);
+  watch = heardEngine(watch, sample(31), 15_000);
+  expect(stallDeadline(watch, true)).toBe(22_000);
 });

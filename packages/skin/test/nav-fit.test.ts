@@ -1,7 +1,7 @@
 // A navigation row kept to one line (`fit: 'nav'`): which destinations leave for More, the copy
 // that measures the row, the bindings documents read, and the skins whose top bars use it.
 import { describe, expect, test } from 'bun:test';
-import { fitKey, hasNavFit, initialNavOverflow, measureCopy, measuredNavOverflow, navMenuFrame, navOverflow, sameOverflow, type FitItem, type NavFitCell } from '../src/nav-fit';
+import { fitKey, hasNavFit, initialNavOverflow, measureCopy, measuredNavOverflow, navFitMeasurements, navMenuFrame, navOverflow, sameOverflow, type FitItem, type NavFitCell } from '../src/nav-fit';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 import { navItem } from '../src/resolve/vela-base/shell';
@@ -72,6 +72,35 @@ describe('navOverflow', () => {
     widths.set('removed', 2000);
     expect(measuredNavOverflow(498, bar.row, bar.gap, cells, widths, false)).toEqual(['world', 'live', 'books']);
     expect(measuredNavOverflow(0, bar.row, bar.gap, cells, widths, true)).toBeUndefined();
+  });
+
+  test('a retained Late Night row still fits after reconnecting without new cell layouts', () => {
+    const labels = laidOut([
+      ['home', 106], ['movies', 132], ['shows', 156], ['calendar', 156],
+      ['music', 118], ['live', 144], ['sports', 131], ['more', 96],
+    ], 0, 3);
+    const cells = labels.items.map(({ key }, index) => ({ id: String(index), key }));
+    const layout = navFitMeasurements();
+    layout.room(1277);
+    layout.row(labels.row);
+    layout.expect(cells, labels.gap);
+    for (const [index, cell] of cells.entries()) layout.item(cell.id, labels.items[index]!.width!);
+    expect(layout.overflow()).toEqual([]);
+
+    layout.room(0);
+    layout.row(0);
+    layout.expect(cells.map(cell => ({ ...cell })), labels.gap);
+    expect(layout.overflow()).toEqual([]);
+
+    const withoutSports = cells.filter(cell => cell.key !== 'sports');
+    layout.expect(withoutSports, labels.gap);
+    layout.row(labels.row - 134);
+    expect(layout.overflow()).toEqual([]);
+    layout.expect(cells, labels.gap);
+    layout.row(labels.row);
+    expect(layout.overflow()).toEqual(['sports']);
+    layout.item('6', 131);
+    expect(layout.overflow()).toEqual([]);
   });
 
   test('narrowing a measured row makes More available even if a re-enabled library has no layout report', () => {

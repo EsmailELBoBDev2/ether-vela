@@ -4,6 +4,7 @@ import { readdir, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { extname, resolve, sep } from 'node:path';
+import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version.ts';
 
 const port = Number(process.argv[2]);
 const configured = process.env.VELA_E2E_SERVER;
@@ -141,7 +142,7 @@ const server = http.createServer((request, response) => {
     || requested.pathname.startsWith('/reading/media/');
   if (useMock) {
     request.headers['x-vela-language'] = 'en';
-    request.headers['x-vela-screen-renderer'] = '19';
+    request.headers['x-vela-screen-renderer'] = String(RENDERER_VERSION);
     const capturePlayback = request.method === 'POST' && requested.pathname === '/vela/v0/playback'
       ? (body: string) => { lastPlaybackBody = body; }
       : undefined;

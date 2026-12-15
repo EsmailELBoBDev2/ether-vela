@@ -1,8 +1,8 @@
-export type Direction = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
+import type { Direction } from '@vela/skin/src/web-direction';
 
-export function isDirection(key: string): key is Direction {
-  return key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown';
-}
+export type { Direction };
+
+export { isDirection } from '@vela/skin/src/web-direction';
 
 type Point = { x: number; y: number };
 
@@ -30,11 +30,4 @@ export function nextDirectionalTarget<T>(
   return best;
 }
 
-/** Leave a single-line editor vertically, or horizontally at the end of its text. */
-export function textKeepsDirection(
-  direction: Direction, start: number | null, end: number | null, length: number,
-): boolean {
-  if (direction === 'ArrowUp' || direction === 'ArrowDown') return false;
-  if (start === null || end === null || start !== end) return true;
-  return direction === 'ArrowLeft' ? start > 0 : end < length;
-}
+export { textKeepsDirection } from '@vela/skin/src/web-direction';

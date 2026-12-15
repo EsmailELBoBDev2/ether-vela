@@ -141,6 +141,23 @@ export class ViewerRoster {
     return selection;
   }
 
+  /** Publish the replacement grant in one roster write. Only the switched slot is retired. */
+  replaceActive(previous: ViewerSelection, tokens: Tokens): void {
+    const roster = this.read();
+    const active = roster?.active;
+    const account = roster?.accounts.find(row => row.id === previous.accountId);
+    if (!roster || !account || active?.accountId !== previous.accountId || active.profileId !== previous.profileId) {
+      throw new Error('The active viewer changed.');
+    }
+    const profile = { id: randomId(), providerId: tokens.viewer.id, name: tokens.viewer.name };
+    const next = { accountId: account.id, profileId: profile.id };
+    this.writeSession(next, { tokens });
+    account.name = profile.name;
+    account.profiles = account.profiles.map(row => row.id === previous.profileId ? profile : row);
+    this.write({ ...roster, active: next });
+    this.writeSession(previous, null);
+  }
+
   select(selection: ViewerSelection | null): void {
     const roster = this.read() ?? { version: 1, accounts: [], active: null };
     if (selection && !this.session(selection)) throw new Error('Viewer is signed out');

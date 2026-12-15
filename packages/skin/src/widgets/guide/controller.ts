@@ -112,6 +112,7 @@ export class LiveController {
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private ambientAllowed = true;
   private visible = true;
   private quiet = false;
   private canPreview = false;
@@ -135,7 +136,9 @@ export class LiveController {
     this.watchZap = new Zap(
       WATCH_ZAP_WAIT,
       () => this.channels(),
-      id => { this.tile.enterWatch(id); this.watchNow(id, true); },
+      // The focused watch route enters the new channel after navigation commits.
+      // Keep its current session alive if the navigation is delayed or dropped.
+      id => this.watchNow(id, true),
       () => { this.scheduleFetch(); this.emit(); },
     );
     this.current = this.compose();
@@ -176,6 +179,12 @@ export class LiveController {
   /** The app is in the foreground (the tab is visible). */
   setVisible(visible: boolean): void {
     this.visible = visible;
+    this.sync();
+  }
+
+  /** Only the ambient tile follows viewer idleness. The guide and full-screen watch stay open. */
+  setAmbientAllowed(allowed: boolean): void {
+    this.ambientAllowed = allowed;
     this.sync();
   }
 
@@ -479,7 +488,12 @@ export class LiveController {
       const retained = shift === 0 && advanced.size === this.blocks.size ? this.guide : null;
       this.blocks.clear(); for (const [day, block] of advanced) this.blocks.set(day, block);
       this.day = Math.max(this.firstArchiveDay, this.day - shift);
-      this.firstDay = Math.min(...advanced.keys()); this.lastDay = Math.max(...advanced.keys());
+      // The viewport can request a neighbouring day before the coalesced read
+      // starts. Reopening or ticking within the same day must keep that request.
+      if (shift !== 0) {
+        this.firstDay = Math.min(...advanced.keys());
+        this.lastDay = Math.max(...advanced.keys());
+      }
       const selected = this.blocks.get(this.day);
       this.guide = retained && selected
         ? timelineClock(retained, selected, this.blocks.get(0), this.now)
@@ -642,7 +656,7 @@ export class LiveController {
   private updateTile(): void {
     const ambient = (this.surfaces.get('guide')?.previews ?? 0) > 0 || (this.surfaces.get('home')?.previews ?? 0) > 0;
     this.tile.update({
-      open: ambient && this.visible && this.load === 'ready',
+      open: ambient && this.ambientAllowed && this.visible && this.load === 'ready',
       order: this.guide?.tuneOrder ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,

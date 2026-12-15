@@ -5,6 +5,37 @@
 // change it.
 import type { CssT, RNode } from './resolve';
 import type { Env } from './vocabulary';
+import { directionTargetEligible } from './web-direction';
+
+/** When a fitted row removes the focused More button, enter the first newly shown link. */
+export function listenForOverflowFocus(document: Document): () => void {
+  let observer: MutationObserver | undefined;
+  const clear = () => observer?.disconnect();
+  const focus = ({ target }: FocusEvent) => {
+    if (target === document.body) return;
+    clear();
+    if (!(target instanceof HTMLElement) || target.dataset.velaNavDestination !== 'more') return;
+    const nav = target.closest('nav, [role="navigation"]');
+    if (!nav) return;
+    const visible = () => Array.from(nav.querySelectorAll<HTMLElement>('[data-vela-nav-destination]'))
+      .filter(el => el.dataset.velaNavDestination !== 'more' && directionTargetEligible(el));
+    const shown = new Set(visible().map(el => el.dataset.velaNavDestination));
+    observer = new MutationObserver(() => {
+      if (directionTargetEligible(target)) return;
+      clear();
+      if (document.activeElement !== document.body && document.activeElement !== target) return;
+      visible().find(el => !shown.has(el.dataset.velaNavDestination))?.focus({ preventScroll: true });
+    });
+    observer.observe(nav, { childList: true, subtree: true });
+  };
+  document.addEventListener('focusin', focus);
+  document.addEventListener('pointerdown', clear, true);
+  return () => {
+    clear();
+    document.removeEventListener('focusin', focus);
+    document.removeEventListener('pointerdown', clear, true);
+  };
+}
 
 /** The first paint keeps Home on the strip and puts the other destinations behind More. */
 export function initialNavOverflow({ navigation, libraries, canLive }: Pick<Env, 'navigation' | 'libraries' | 'canLive'>): string[] {
@@ -25,6 +56,40 @@ export function hasNavFit(node: RNode): boolean {
  * id, `live`), `more` for the More control, or null for anything else the row keeps (Search). */
 export interface NavFitCell { id: string; key: string | null }
 export interface FitItem { key: string | null; width?: number }
+
+/** Layout reports belong to measured cells, whose views can survive an Activity being hidden. */
+export function navFitMeasurements() {
+  let room = 0;
+  let row = 0;
+  let gap = 0;
+  let hasFit = false;
+  let cells: readonly NavFitCell[] = [];
+  const widths = new Map<string, number>();
+  return {
+    room(width: number) {
+      if (width > 0) room = width;
+    },
+    row(width: number) {
+      if (width > 0) row = width;
+    },
+    expect(next: readonly NavFitCell[], columnGap: number) {
+      const ids = new Set(next.map(cell => cell.id));
+      for (const cell of cells) {
+        if (!ids.has(cell.id)) widths.delete(cell.id);
+      }
+      cells = next;
+      gap = columnGap;
+    },
+    item(id: string, width: number) {
+      widths.set(id, width);
+    },
+    overflow() {
+      const out = measuredNavOverflow(room, row, gap, cells, widths, hasFit);
+      if (out !== undefined) hasFit = true;
+      return out;
+    },
+  };
+}
 
 /** Sub-pixel layout (clamp()ed type) must not push out a tab that fits. */
 const SLACK = 1;

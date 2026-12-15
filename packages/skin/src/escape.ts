@@ -16,6 +16,7 @@ import { restoreRouteFocus, returnFocusTarget } from './route-focus-policy';
 import { viewerInterruptedReturnSince } from './route-focus';
 import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
 import { navMenuFrame } from './nav-fit';
+import { isTvFormFactor } from './tv-focus';
 
 /** A press button that can take focus: a DOM element on the web, a native view on TV. */
 export interface Focusable {
@@ -42,7 +43,7 @@ const openers = new Map<string, Focusable>();
  * opener of the route on top). A row that refreshes while a route is over it (Continue Watching
  * after playback) draws its cards anew; the opener is then found again by what it does. */
 const mounted = new Map<Focusable, string>();
-interface Pressed { target: Focusable; does: string }
+interface Pressed { target: Focusable; does: string; focusId?: string }
 let lastPressed: Pressed | null = null;
 const Level = createContext(0);
 let registered = 0;
@@ -112,8 +113,8 @@ export function focusPressDoing(does: readonly string[]): boolean {
 }
 
 /** Remember the button pressed last: a route it opens returns focus to it when it closes. */
-export function notePress(button: Focusable | null, does: string): void {
-  lastPressed = button ? { target: button, does } : null;
+export function notePress(button: Focusable | null, does: string, focusId?: string): void {
+  lastPressed = button ? { target: button, does, focusId } : null;
   pressedAt = Date.now();
 }
 
@@ -139,7 +140,7 @@ export function leaveButton(target: Focusable): void {
   requestAnimationFrame(() => {
     const next = successor(pressed, mounted, document.activeElement, document.body);
     if (!next) return;
-    if (lastPressed === pressed) lastPressed = { target: next, does: pressed.does };
+    if (lastPressed === pressed) lastPressed = { ...pressed, target: next };
     (next as { focus?(options?: { preventScroll?: boolean }): void }).focus?.({ preventScroll: true });
   });
 }
@@ -166,11 +167,17 @@ export function useReturnFocus(focused: boolean): void {
     // a title page over a row page was still in the window when the first request landed, and its
     // removal took focus with it, so nothing was focused at all. A press of the viewer's ends it.
     const returned = Date.now();
+    const webTV = Platform.OS === 'web' && isTvFormFactor();
     const seasonReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|season|');
     let revealed = false;
-    const apply = () => {
+    const apply = (retry = false) => {
       if (viewerInterruptedReturnSince(returned) || seasonReturn && (revealed || viewerScrolledSince(returned))) return;
-      const target = returnFocusTarget(pressed, mounted);
+      // While a web TV route resumes, its opener can redraw with the updated watch state.
+      // Fill the gap if focus drops to the body, while respecting input or focus already placed.
+      if (webTV && (viewerScrolledSince(returned) || retry && document.activeElement !== document.body)) return;
+      // A detail Play button can redraw with new progress while the same action is also
+      // mounted in the covered Home hero. Restore the named detail button when it returns.
+      const target = webTV && pressed.focusId ? targets.get(pressed.focusId)?.view : returnFocusTarget(pressed, mounted);
       if (!target) return;
       focusOn(target);
       if (seasonReturn) {
@@ -184,9 +191,9 @@ export function useReturnFocus(focused: boolean): void {
         revealed = true;
       }
     };
-    const frame = requestAnimationFrame(apply);
-    const retries = Platform.isTV ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
-    const timers = retries.map(ms => setTimeout(apply, ms));
+    const frame = requestAnimationFrame(() => apply());
+    const retries = Platform.isTV || webTV ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
+    const timers = retries.map(ms => setTimeout(() => apply(true), ms));
     return () => {
       cancelAnimationFrame(frame);
       timers.forEach(clearTimeout);
@@ -388,6 +395,12 @@ export function DismissScope({ open, dismiss, returnTarget, guide, children }: {
   return createElement(Level.Provider, { value: level }, children);
 }
 
+/** Whether an Escape scope still owns the key, even when a host event bypasses document. */
+export function hasOpenEscapeScope(): boolean {
+  for (const scope of scopes) if (scope.isOpen()) return true;
+  return false;
+}
+
 /** Escape the innermost open scope; answers whether one was open. */
 function escapeInnermost(): boolean {
   let innermost: Scope | undefined;
@@ -416,7 +429,7 @@ function stopListening(): void {
   unlisten = undefined;
 }
 
-function focusOn(target: Focusable): void {
+export function focusOn(target: Focusable): void {
   if (target.requestTVFocus) target.requestTVFocus();
   else target.focus?.();
 }

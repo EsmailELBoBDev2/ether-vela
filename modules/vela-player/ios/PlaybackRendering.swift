@@ -8,6 +8,9 @@ protocol PlaybackRendering: AnyObject {
     func bind(engine: AetherEngine) throws
     func layout()
     func configureLoad(options: inout LoadOptions, preview: Bool)
+    /// Request a known HDR mode before AVPlayer attaches the remote item.
+    func prepareOpeningHDR10(frameRate: Double) async throws -> Bool
+    func matchHLSDolbyVision(frameRate: Double, compatibleBase: Bool?)
     /// `offset` is the viewer's subtitle delay: positive shows cues later.
     func setWindowedSubtitleCues(_ cues: [SubtitleCue]?)
     func drawCaptions(engine: AetherEngine, offset: Double)
@@ -22,6 +25,8 @@ protocol PlaybackRendering: AnyObject {
 }
 
 extension PlaybackRendering {
+    func prepareOpeningHDR10(frameRate: Double) async throws -> Bool { false }
+    func matchHLSDolbyVision(frameRate: Double, compatibleBase: Bool?) {}
     func setWindowedSubtitleCues(_ cues: [SubtitleCue]?) {}
     func displayMatch() -> DisplayMatch? { nil }
     func setAspectFill(_ fill: Bool) {}

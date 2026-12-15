@@ -1,22 +1,25 @@
 import Foundation
 
 /// What Vela declares for an Apple TV's output. tvOS gives apps no readout of the current HDMI mode, so an
-/// HDR-eligible display is `hdrUnproven` until EDR headroom above 1 proves HDR. Both HDR states declare the
-/// display's HDR modes.
+/// HDR-eligible display is `hdrUnproven` unless matching is enabled or EDR headroom exceeds 1.
+/// Both HDR states declare the display's HDR modes.
 enum TVHDROutputState: String {
     case sdr, hdrProven, hdrUnproven
 
     var declaresHDR: Bool { self != .sdr }
+
+    func declaredModes<Modes: SetAlgebra>(_ available: Modes) -> Modes {
+        declaresHDR ? available : []
+    }
 }
 
 enum TVHDRCapability {
     /// `matching` is nil until a key window exists: wait for a display probe before declaring HDR.
-    /// `isDisplayCriteriaMatchingEnabled` reports Match Frame Rate and Match Dynamic Range together, so it is
-    /// not evidence that the output can switch to HDR. Headroom is positive evidence only: 1.0 does not
-    /// show that the output is in SDR, so it proves nothing either way.
+    /// A fixed HDR output can report headroom above 1 and then 1 in the same session.
+    /// Only the former proves HDR, but both readings keep the display's modes.
     static func outputState(eligible: Bool, matching: Bool?, current: CGFloat?, potential: CGFloat?) -> TVHDROutputState {
-        guard eligible, matching != nil else { return .sdr }
-        if (current ?? 1) > 1 || (potential ?? 1) > 1 { return .hdrProven }
+        guard eligible, let matching else { return .sdr }
+        if matching || (current ?? 1) > 1 || (potential ?? 1) > 1 { return .hdrProven }
         return .hdrUnproven
     }
 

@@ -39,6 +39,8 @@ final class PlaybackClient {
     private let isLive: Bool
     private let lowLatencySeconds: Double?
     private let remoteHLS: Bool
+    private let prefersOpeningVariant: Bool
+    private let openingHDR10FrameRate: Double?
     private let loops: Bool
     /// The picture fills the view (cropping) instead of fitting it; a full-screen watch changes it as it plays.
     private var aspectFill: Bool
@@ -59,6 +61,8 @@ final class PlaybackClient {
     /// The display refused this load's server HLS before its first frame.
     private var displayRejection: Int?
     private var loggedRemoteVariant: String?
+    private var hlsDolbyVisionProbe: Task<Void, Never>?
+    private var hlsDolbyVision: HLSDolbyVision?
     private var captionDiscovery: Task<Void, Never>?
     private var captionSelectionObservation: AnyCancellable?
     private var captionItem: AVPlayerItem?
@@ -104,6 +108,12 @@ final class PlaybackClient {
     private var liveWindow: LiveWindowReading?
     private var lastCacheDiagnostic = Date.distantPast
     private var lastFormatDiagnostic = Date.distantPast
+    #if os(iOS) || os(tvOS)
+    private let upscaling = VideoUpscaling()
+    private var lastUpscalingDiagnostic = Date.distantPast
+    private var upscalingDiagnostics: String?
+    private static let showUpscalingDiagnostics = Bundle.main.object(forInfoDictionaryKey: "VelaUpscalingDiagnostics") as? Bool == true
+    #endif
     /// Halved each time the volume still ran out under the budget (storageExhausted), at most twice.
     private var cacheShrink = 1.0
     private var formatDescription: NSDictionary?
@@ -141,7 +151,10 @@ final class PlaybackClient {
 
     init(rendering: PlaybackRendering, preview: Bool = false, paused: Bool = false, muted: Bool = false,
          loops: Bool = false, aspectFill: Bool = false, isLive: Bool = false, remoteHLS: Bool = false, retainPausedPicture: Bool = false,
-         tile: Int? = nil, lowLatencySeconds: Double? = nil) {
+         tile: Int? = nil, lowLatencySeconds: Double? = nil, prefersOpeningVariant: Bool = false,
+         openingHDR10FrameRate: Double? = nil) {
+        self.prefersOpeningVariant = prefersOpeningVariant
+        self.openingHDR10FrameRate = openingHDR10FrameRate
         self.lowLatencySeconds = lowLatencySeconds
         self.retainPausedPicture = retainPausedPicture
         self.tile = tile
@@ -267,13 +280,17 @@ final class PlaybackClient {
 
     private func readHLSCaptionDeclarations() async -> [String: HLSCaptionDeclaration] {
         guard let url else { return [:] }
+        return HLSCaptionDeclaration.parse(await Self.readHLSMaster(url))
+    }
+
+    private static func readHLSMaster(_ url: URL) async -> String {
         let request = ScopedMediaRequest(url: url, access: nil, offset: nil, count: 512 * 1024,
                                          followsCrossOriginRedirects: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     let body = (try? request.run()).flatMap { String(data: $0.data, encoding: .utf8) } ?? ""
-                    continuation.resume(returning: HLSCaptionDeclaration.parse(body))
+                    continuation.resume(returning: body)
                 }
             }
         } onCancel: {
@@ -432,6 +449,8 @@ final class PlaybackClient {
             guard let self, !self.dead else { return }
             self.liveRateObservation = nil
             self.liveItemObservation = nil
+            self.hlsDolbyVisionProbe?.cancel()
+            self.hlsDolbyVision = nil
             self.remoteHLSReadErrors = nil
             self.remoteHLSItemStatus = nil
             self.displayRejection = nil
@@ -439,6 +458,10 @@ final class PlaybackClient {
             self.lastRemoteHLSItem = nil
             self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
+            #if os(iOS) || os(tvOS)
+            self.upscaling.stop()
+            self.upscalingDiagnostics = nil
+            #endif
             self.rendering.removeSurface()
             self.formatDescription = nil
             self.presentation.restart(at: self.start)
@@ -468,6 +491,15 @@ final class PlaybackClient {
                 // preview or a tile releases its pipeline there, as before the app had a background mode.
                 engine.backgroundPlaybackEnabled = self.fullScreen
                 try self.rendering.bind(engine: engine)
+                #if os(iOS) || os(tvOS)
+                self.upscaling.onChange = { [weak self] in
+                    guard let self, !self.dead else { return }
+                    if (self.properties["ai-upscaling-supported"] as? Bool ?? false) != self.upscaling.eligible {
+                        self.emit("ai-upscaling-supported", self.upscaling.eligible)
+                    }
+                    self.publishFormat()
+                }
+                #endif
                 self.pictureInPicture?.attach(engine)
                 self.layout()
                 engine.volume = self.outputVolume
@@ -569,7 +601,12 @@ final class PlaybackClient {
                     self?.seekEvent(event)
                 }.store(in: &self.subscriptions)
                 engine.$isSeeking.sink { [weak self] seeking in
-                    if seeking { self?.frames.clear() }
+                    if seeking {
+                        self?.frames.clear()
+                        #if os(iOS) || os(tvOS)
+                        self?.upscaling.invalidateFrame()
+                        #endif
+                    }
                 }.store(in: &self.subscriptions)
                 engine.clock.$bufferedPosition.sink { [weak self, weak engine] buffered in
                     // Aether never lets the buffered end trail its clock, so over a starved picture it
@@ -608,6 +645,10 @@ final class PlaybackClient {
                 var opts = LoadOptions(httpHeaders: [:], matchContentEnabled: !preview,
                                        isLive: self.isLive, nativeRemoteHLS: self.remoteHLS && self.headers.isEmpty,
                                        initialSubtitleTrackID: self.subtitle, autoplay: !self.paused)
+                if opts.nativeRemoteHLS, !self.isLive, !preview, self.tile == nil,
+                   self.prefersOpeningVariant {
+                    self.observeHLSOpening(on: engine)
+                }
                 opts.progressiveSegmentDelivery = true
                 // Keep live HLS on AVPlayer: the software feeder
                 // automatically re-places the playhead after a rebuffer.
@@ -634,6 +675,12 @@ final class PlaybackClient {
                 // libass draws ASS/SSA as authored from the raw events, header and container fonts.
                 if ASSSubtitles.isAvailable && !preview { opts.preserveASSMarkup = true }
                 self.rendering.configureLoad(options: &opts, preview: preview)
+                if opts.nativeRemoteHLS, self.fullScreen, opts.matchContentEnabled,
+                   let rate = self.openingHDR10FrameRate,
+                   try await self.rendering.prepareOpeningHDR10(frameRate: rate) {
+                    opts.displayCriteriaOwner = .host
+                }
+                try Task.checkCancellation()
                 _ = try await engine.load(source: source, startPosition: self.start, options: opts,
                                           audioSourceStreamIndex: self.audio.map(Int32.init))
                 guard !Task.isCancelled, !self.dead, !self.failed else { return }
@@ -723,6 +770,20 @@ final class PlaybackClient {
         emit("live-window", reading)
     }
 
+    /// Ether puts the primed variant first in this master. The usual Aether item
+    /// publisher hops to the main actor after attachment. Observe the AVPlayer
+    /// directly so the preference is set during the item change, before preroll.
+    private func observeHLSOpening(on engine: AetherEngine) {
+        engine.$currentAVPlayer
+            .map { player -> AnyPublisher<AVPlayerItem?, Never> in
+                guard let player else { return Empty<AVPlayerItem?, Never>().eraseToAnyPublisher() }
+                return player.publisher(for: \.currentItem, options: [.new]).eraseToAnyPublisher()
+            }
+            .switchToLatest()
+            .sink { item in item?.startsOnFirstEligibleVariant = true }
+            .store(in: &subscriptions)
+    }
+
     /// The segment cache's share of the device, from the space free now (PlaybackCacheBudget). Orphaned
     /// sessions are swept first so their bytes count as free. Previews and tiles take a quarter share.
     private func configureCache(_ options: inout LoadOptions) {
@@ -740,7 +801,31 @@ final class PlaybackClient {
         guard !dead, !failed, !preview, let engine else { return }
         guard force || Date().timeIntervalSince(lastFormatDiagnostic) >= 1 else { return }
         lastFormatDiagnostic = Date()
-        let next = PlaybackFormat.describe(engine, preferences: preferences, display: rendering.displayMatch()) as NSDictionary
+        #if os(iOS) || os(tvOS)
+        let activeUpscaling: Bool? = fullScreen && VideoUpscaling.availableOnDevice ? upscaling.active : nil
+        let upscalingDiagnostics = Self.showUpscalingDiagnostics && fullScreen ? self.upscalingDiagnostics : nil
+        #else
+        let activeUpscaling: Bool? = nil
+        let upscalingDiagnostics: String? = nil
+        #endif
+        let dv = engine.videoRoute == .remoteBypass ? hlsDolbyVision : nil
+        let dvOutput = dv.map { supportsHLSDolbyVision($0) }
+        if fullScreen, tile == nil {
+            rendering.matchHLSDolbyVision(frameRate: engine.sourceVideoFrameRate ?? openingHDR10FrameRate ?? 24,
+                                           compatibleBase: dv?.compatibility == 1 ? dvOutput.map { !$0 } : nil)
+        }
+        if let dv, let dvOutput, dvOutput || dv.compatibility == 1 {
+            publishVideoParams(engine, format: dvOutput ? .dolbyVision : .hdr10)
+        }
+        var format = PlaybackFormat.describe(engine, preferences: preferences, display: rendering.displayMatch(),
+                                             hlsDolbyVision: dv, hlsDolbyVisionOutput: dvOutput == true)
+        if let activeUpscaling, format["videoOut"] is [String: Any] || engine.nativePlayerLayer != nil {
+            var output = format["videoOut"] as? [String: Any] ?? [:]
+            output["aiUpscalingActive"] = activeUpscaling
+            output["aiUpscalingDiagnostics"] = upscalingDiagnostics
+            format["videoOut"] = output
+        }
+        let next = format as NSDictionary
         guard next != formatDescription else { return }
         let first = formatDescription == nil
         formatDescription = next
@@ -754,7 +839,11 @@ final class PlaybackClient {
     /// The viewer changed a delivery choice: the playing title takes it at the current position.
     func apply(preferences next: PlaybackPreferences) {
         guard next != preferences else { return }
+        var previous = preferences
         preferences = next
+        previous.aiUpscaling = next.aiUpscaling
+        updateUpscaling()
+        guard previous != next else { return }
         guard fullScreen, let engine, let url, !dead else { return }
         let fullScreen = self.fullScreen
         Task { @MainActor [weak self] in
@@ -788,7 +877,9 @@ final class PlaybackClient {
             }
         }
         if format == .dolbyVision { params["dovi"] = true }
-        emit("video-params", params)
+        if NSDictionary(dictionary: params) != properties["video-params"] as? NSDictionary {
+            emit("video-params", params)
+        }
     }
 
     private func logCacheStatus(_ status: SessionCacheStatus, force: Bool = false) {
@@ -885,7 +976,61 @@ final class PlaybackClient {
         }
         rendering.drawCaptions(engine: engine, offset: subtitleOffset)
     }
+    private func supportsHLSDolbyVision(_ facts: HLSDolbyVision) -> Bool {
+        #if os(iOS) || os(tvOS)
+        guard preferences.dolbyVision == .auto else { return false }
+        #if os(iOS)
+        if facts.profile == 8 && facts.compatibility == 1 {
+            guard #available(iOS 27, *) else { return false }
+        }
+        #endif
+        return AVPlayer.eligibleForHDRPlayback && AVPlayer.availableHDRModes.contains(.dolbyVision)
+        #else
+        return false
+        #endif
+    }
+
+    private func observeHLSDolbyVision(_ item: AVPlayerItem) {
+        hlsDolbyVisionProbe?.cancel()
+        hlsDolbyVision = nil
+        guard !preview, tile == nil, headers.isEmpty, let url else { return }
+        hlsDolbyVisionProbe = Task { @MainActor [weak self, weak item] in
+            guard let item else { return }
+            async let manifest = Self.readHLSMaster(url)
+            if item.status == .unknown {
+                for await status in item.publisher(for: \.status).values where status != .unknown { break }
+            }
+            guard !Task.isCancelled, item.status == .readyToPlay else { return }
+            let master = await manifest
+            var previousURI: String?
+            var first = true
+            while !Task.isCancelled {
+                do {
+                    guard let self, !self.dead, !self.failed, self.lastRemoteHLSItem === item else { return }
+                    let uri = item.accessLog()?.events.last?.uri
+                    if first || uri != previousURI {
+                        var evidence: HLSDolbyVision?
+                        for track in item.tracks where track.isEnabled && track.assetTrack?.mediaType == .video {
+                            guard let assetTrack = track.assetTrack else { continue }
+                            let descriptions = (try? await assetTrack.load(.formatDescriptions)) ?? []
+                            evidence = descriptions.lazy.compactMap { HLSDolbyVision(description: $0) }.first
+                            if evidence != nil { break }
+                        }
+                        guard !Task.isCancelled, self.lastRemoteHLSItem === item else { return }
+                        self.hlsDolbyVision = evidence ?? HLSDolbyVision.declared(in: master, base: url, active: uri.flatMap { URL(string: $0) })
+                        self.publishFormat(force: true)
+                        previousURI = uri
+                        // A remote video track can appear after readyToPlay.
+                        first = !item.tracks.contains { $0.assetTrack?.mediaType == .video }
+                    }
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     private func observeRemoteHLSItem(_ item: AVPlayerItem) {
+        observeHLSDolbyVision(item)
         lastRemoteHLSItem = item
         remoteHLSReadErrors = NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: item)
             .sink { [weak self, weak item] _ in
@@ -1059,6 +1204,8 @@ final class PlaybackClient {
         if retainPausedPicture { freezePicture() }
         liveRateObservation = nil
         liveItemObservation = nil
+        hlsDolbyVisionProbe?.cancel()
+        hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
         remoteHLSItemStatus = nil
         lastRemoteHLSItem = nil
@@ -1068,6 +1215,9 @@ final class PlaybackClient {
         engine?.stop()
         retire(engine)
         engine = nil
+        #if os(iOS) || os(tvOS)
+        upscaling.stop()
+        #endif
         rendering.removeSurface()
         if let httpStatus, httpStatus == 401 || httpStatus == 403 {
             onEvent?(.refused(status: httpStatus))
@@ -1194,6 +1344,14 @@ final class PlaybackClient {
         }
         let landed = seekLanding.flatMap { finishLocalSeek(.presented(request: $0.0, position: $0.1), publish: false) }
         let reportPosition = localSeek == nil || rendering ? position : properties["time-pos"] as? Double ?? start
+        if isLive, rendering, !starved, !seeking, !reconnecting, properties["reconnecting"] as? Bool == true {
+            // A live reload can resume after replacing the item and its retry cursor.
+            // Clear the published flag when the new picture actually advances.
+            clearRemoteHLSRetry()
+            readRetryStarted = nil
+            readRetryAttempt = 0
+            emit("reconnecting", false)
+        }
         let changed = properties["paused-for-cache"] as? Bool != starved
             || properties["seeking"] as? Bool != seeking || properties["rendering"] as? Bool != rendering
             || properties["time-pos"] as? Double != reportPosition
@@ -1274,12 +1432,54 @@ final class PlaybackClient {
         emit("video-pts", time)
     }
 
+    private func updateUpscaling() {
+        #if os(iOS) || os(tvOS)
+        guard VideoUpscaling.availableOnDevice, fullScreen, engineLoaded, !dead, !failed, let engine else { return }
+        let player = engine.currentAVPlayer
+        let item = player?.currentItem
+        if Self.showUpscalingDiagnostics, let item, Date().timeIntervalSince(lastUpscalingDiagnostic) >= 10 {
+            lastUpscalingDiagnostic = Date()
+            let counts = item.accessLog()?.events.map(\.numberOfDroppedVideoFrames).filter { $0 >= 0 } ?? []
+            let drops = counts.isEmpty ? "unknown" : String(counts.reduce(0, +))
+            let thermal: String
+            switch ProcessInfo.processInfo.thermalState {
+            case .nominal: thermal = "nominal"
+            case .fair: thermal = "fair"
+            case .serious: thermal = "serious"
+            case .critical: thermal = "critical"
+            @unknown default: thermal = "unknown"
+            }
+            upscalingDiagnostics = "AVPlayer drops \(drops), Metal presented \(upscaling.processedFrames), "
+                + "Metal misses \(upscaling.missedFrames), thermal \(thermal)"
+            print("[vela-upscaling] position=\(item.currentTime().seconds) active=\(upscaling.active) \(upscalingDiagnostics ?? "")")
+        }
+        upscaling.update(player: player, nativeLayer: engine.nativePlayerLayer,
+                         allowsSDR: engine.sourceVideoFormat == .sdr && engine.videoFormat == .sdr
+                             && engine.sourceDVProfile == nil) { [weak self, weak engine, weak player, weak item] in
+            guard let self, let engine, let player, let item, player.currentItem === item,
+                  engine.currentAVPlayer === player, engine.sourceVideoFormat == .sdr,
+                  engine.videoFormat == .sdr, engine.sourceDVProfile == nil,
+                  !engine.isSeeking, self.localSeek == nil, self.pictureInPicture?.active != true,
+                  !player.isExternalPlaybackActive, player.timeControlStatus == .playing,
+                  !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay }),
+                  UIApplication.shared.applicationState == .active,
+                  self.captionGroup.map({ item.currentMediaSelection.selectedMediaOption(in: $0) == nil }) ?? true,
+                  !item.tracks.contains(where: {
+                      $0.isEnabled && ($0.assetTrack?.mediaType == .closedCaption || $0.assetTrack?.mediaType == .subtitle)
+                  })
+            else { return nil }
+            return engine.nativePlayerLayer
+        }
+        #endif
+    }
+
     /// A clock that stands still publishes nothing, so the picture is also checked four times a second.
     private func startPresentationTimer() {
         presentationTimer?.invalidate()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.readHLSVariant()
+                self?.updateUpscaling()
                 self?.dispatchLocalSeek()
                 self?.reportPresentation()
                 if let self, let time = self.engine?.clock.currentTime {
@@ -1334,6 +1534,8 @@ final class PlaybackClient {
         loadTask = nil
         liveRateObservation = nil
         liveItemObservation = nil
+        hlsDolbyVisionProbe?.cancel()
+        hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
         remoteHLSItemStatus = nil
         lastRemoteHLSItem = nil
@@ -1344,6 +1546,9 @@ final class PlaybackClient {
         engine?.stop()
         retire(engine)
         engine = nil
+        #if os(iOS) || os(tvOS)
+        upscaling.stop()
+        #endif
         rendering.removeSurface()
         onProperty = nil
         onEvent = nil

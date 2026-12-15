@@ -45,6 +45,8 @@ export interface Faults {
   keepVersionOnSwitchOnce: boolean;
   versionSwitchStallMs: number;
   versionSwitchUnavailableOnce: number;
+  /** The next version switch is refused 503 `playback_capacity` (class `capacity`, retry allowed after three seconds). */
+  versionSwitchCapacityOnce: boolean;
   versionRestartUnavailableOnce: boolean;
   liveTuneDelayMs: number;
   audioOnlyChannel: boolean;
@@ -73,6 +75,9 @@ export interface Faults {
   originalRangeDelayMs: number;
   originalResumeHang: number;
   downloadTruncate: number;
+  transcodedDownloads: boolean;
+  downloadPrepareFailure: boolean;
+  downloadPrepareHold: boolean;
   originalLostVersionUnavailable: boolean;
   /** Session refresh (POST /auth/refresh) fails for this many seconds from when it is set (main.ts). */
   refreshFailSeconds: number;
@@ -102,6 +107,8 @@ export interface Faults {
    * title whose source it is still finding or downloading (W464); each refusal counts one down.
    */
   videoStartPreparing: number;
+  /** The next video playback start is refused 503 `network` (class `transient`, retry allowed after three seconds), a retry that is not the server preparing. */
+  videoStartBusyOnce: boolean;
   /** The next this many bootstrap reads return row ids from the preceding feed snapshot. */
   bootstrapStaleReads: number;
   /** The next this many bootstrap reads are refused while the feed is rebuilt. */
@@ -125,12 +132,13 @@ export interface Faults {
   noLiveLibrary: boolean;
   tallTitleHeader: boolean;
   plexHomeProfiles: boolean;
+  profileGroups: number;
   overlappingHomeProgress: boolean;
   watchOrderFixture: boolean;
   typeAheadSearch: boolean;
   typeAheadUpdateDelayMs: number;
 }
-export const faults: Faults = { imageSubtitleWindows: false, subtitleWindowFailures: 0, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discJavaUnavailable: false, discPointerUnsupported: false, discCapacityFailures: 0, discHDMVOnly: false, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, markHomeTrailerPicture: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, plexHomeProfiles: false, overlappingHomeProgress: false, watchOrderFixture: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
+export const faults: Faults = { imageSubtitleWindows: false, subtitleWindowFailures: 0, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discJavaUnavailable: false, discPointerUnsupported: false, discCapacityFailures: 0, discHDMVOnly: false, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, transcodedDownloads: process.env.VELA_MOCK_TRANSCODED_DOWNLOADS === '1', downloadPrepareFailure: false, downloadPrepareHold: false, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, markHomeTrailerPicture: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, plexHomeProfiles: false, profileGroups: Number(process.env.VELA_MOCK_PROFILE_GROUPS) || 0, overlappingHomeProgress: false, watchOrderFixture: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250, versionSwitchCapacityOnce: false, videoStartBusyOnce: false };
 let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;
@@ -194,7 +202,7 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   }
   const original = /^original\/(.+)$/.exec(resource)?.[1];
   if (original !== undefined && !originalFixtureName.test(original)) return new Response('Not found', { status: 404 });
-  if (original === undefined && !/^(master\.m3u8|mse-master\.m3u8|ts-master\.m3u8|direct\.(?:mp4|mkv)|direct-unindexed\.mkv|download\.mp4|universal-avc\.mp4|subtitles\.vtt|(?:v(?:360|540|720)|video(?:360|540|720)|a_(?:en|es))\/(?:index\.m3u8|init\.mp4|seg-\d+\.m4s)|ts(?:360|540|720)\/(?:index\.m3u8|seg-\d+\.ts))$/.test(resource)) return new Response('Not found', { status: 404 });
+  if (original === undefined && !/^(master\.m3u8|mse-master\.m3u8|ts-master\.m3u8|direct\.(?:mp4|mkv)|direct-unindexed\.mkv|download\.mp4|universal-avc\.mp4|subtitles\.vtt|(?:v(?:360|540|720)|video(?:360|540|720)|pluto360|a_(?:en|es))\/(?:index\.m3u8|init\.mp4|seg-\d+\.m4s)|ts(?:360|540|720)\/(?:index\.m3u8|seg-\d+\.ts))$/.test(resource)) return new Response('Not found', { status: 404 });
   const file = Bun.file(original ? join(formatsRoot, original) : join(mediaRoot, resource));
   if (original && !await file.exists()) return new Response('Not found', { status: 404 });
   if (!await file.exists()) return Response.json({ error: 'media_not_generated', message: 'Run bun mock-server/scripts/make-media.ts' }, { status: 503 });

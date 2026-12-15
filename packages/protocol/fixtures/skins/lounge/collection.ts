@@ -108,7 +108,7 @@ export const collection: Node = {
             {
               type: 'text',
               when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
-              text: '{s:collectionCount}',
+              text: '{collection.countLabel}',
               motion: 'copy2',
               style: {
                 'font-size': 'clamp(16px, 1.2vw, 23px)',

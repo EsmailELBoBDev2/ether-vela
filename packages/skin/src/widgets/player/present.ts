@@ -153,7 +153,7 @@ export function timecode(total: number): string {
   return hours > 0 ? `${plain(hours)}:${two(minutes)}:${two(seconds)}` : `${plain(minutes)}:${two(seconds)}`;
 }
 
-function rate(bps: number | null | undefined): string {
+export function rate(bps: number | null | undefined): string {
   if (bps == null || !Number.isFinite(bps) || bps <= 0) return '';
   return `${number(bps / 1e6, { maximumFractionDigits: 1 })} Mbps`;
 }
@@ -933,6 +933,11 @@ export function automatic(plan: PlaybackPlan | null, path: Path | undefined, pin
 
 export function scrubPreviewClearance(offset: number, labelHeight: number, frameHeight: number, gap: number): number {
   return offset + labelHeight + (frameHeight > 0 ? frameHeight + gap : 0);
+}
+
+/** Keep the transport and cast/Skip siblings in stable stacking order while TV focus can enter the bar. */
+export function raiseTransportLayer(tenFoot: boolean, bottomBarVisible: boolean, scrubClearance: number): boolean {
+  return bottomBarVisible && (tenFoot || scrubClearance > 0);
 }
 
 /** Where the bubble's left edge sits: centred on the target, clamped to the timeline. */

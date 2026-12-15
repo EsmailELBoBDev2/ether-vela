@@ -2,7 +2,7 @@
 // inherited text rows, and the nearest group's hover and focus. Widgets import these hooks; the
 // renderer provides them.
 import type { ImageSource } from 'expo-image';
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, use, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Action } from '@vela/protocol/skin';
 import { PX, type Measure, type Viewport } from './css';
 import type { ResolvedDocument } from './resolve';
@@ -10,6 +10,7 @@ import { textStyle } from './translate';
 import type { InheritedText } from './text-inheritance';
 import type { Ctx, Env } from './vocabulary';
 import { HostReader, HostSource } from './host-source';
+import type { groupLookStore } from './group-look';
 export { HostReader, HostSource } from './host-source';
 
 export type PrimaryInput = 'touch' | 'pointer' | 'remote';
@@ -33,6 +34,7 @@ export interface SkinHost {
   /** Views receive pointer events (onPointerDown, onPointerCancel with a pointer type). */
   pointerEvents?: boolean;
   dispatch(action: Action, arg: string): void;
+  reportImpression?(receipt: string, visibleMilliseconds: number): void;
   stepHero?(direction: -1 | 1): void;
   /** Screens (renderer 19): a press inside a screen or surface document, its arguments filled.
    * When present it receives every press drawn with a screen scope instead of `dispatch`. */
@@ -90,7 +92,15 @@ export interface GroupState {
 /** A route tree's host as its nodes read it (TrackedHost); any other provider gives a plain host. */
 export const HostContext = createContext<SkinHost | HostSource | null>(null);
 export const InheritedContext = createContext<InheritedText>({ rows: {}, fontSize: 16 * PX });
-export const GroupContext = createContext<GroupState | null>(null);
+export const GroupContext = createContext<ReturnType<typeof groupLookStore> | null>(null);
+
+/** Subscribe only to the interaction used by a node's authored look. */
+export function useGroupState(mask: number): GroupState | null {
+  const group = mask ? use(GroupContext) : null;
+  const subscribe = useCallback((listener: Listener) => group?.subscribe(mask, listener) ?? unsubscribed, [group, mask]);
+  const snapshot = useCallback(() => group?.snapshot(mask) ?? null, [group, mask]);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
 
 export function useHost(): SkinHost {
   const value = useContext(HostContext);

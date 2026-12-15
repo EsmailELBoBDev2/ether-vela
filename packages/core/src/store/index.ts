@@ -11,6 +11,7 @@ import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
 import { Calendar, initialCalendar, type CalendarState } from './calendar';
 import { Catalogue } from './catalogue';
+import { Ambient } from './ambient';
 import { Disc, initialDisc, type DiscStoreState } from './disc';
 import { Downloads, initialDownloads, type DownloadsState } from './downloads';
 import { Home, initialHome, reconcilesHome, type HomeState } from './home';
@@ -105,6 +106,8 @@ export interface Vela {
   servers: Servers;
   home: Home;
   catalogue: Catalogue;
+  /** The surface on show (Home, a library's recommended rows) and its quiet read as the viewer returns. */
+  ambient: Ambient;
   rows: Rows;
   search: Search;
   /** The audio app's search (scopeTo its library), answering in `musicSearch`. */
@@ -179,7 +182,10 @@ export function createVela(options: VelaOptions): Vela {
   const servers = new Servers(box, session, options, downloads);
   const previews = new Previews(box, session);
   const home = new Home(box, session, width);
-  const catalogue = new Catalogue(box, session, width, {}, () => void home.refresh('mutation'), options.trailerEmbed === true, options.clientLaunch);
+  const catalogue = new Catalogue(box, session, width, {}, (id, change) => {
+    if (id && change) home.changed(id, change);
+    void home.refresh('mutation');
+  }, options.trailerEmbed === true, options.clientLaunch, home);
   const playlists = new Playlists(box, session, width);
   const music = new Music(box, session, width);
   // Library views hear of a forgotten server first: one that cannot be reset stops the removal
@@ -192,9 +198,9 @@ export function createVela(options: VelaOptions): Vela {
   const playback = new Playback(
     box,
     session,
-    watched => {
+    (watched, media) => {
       catalogue.watched(watched);
-      home.watched(watched);
+      home.watched(watched, reconcilesHome(media));
     },
     (watched, media) => {
       catalogue.reconcile(watched);
@@ -207,10 +213,17 @@ export function createVela(options: VelaOptions): Vela {
   );
   const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
   const audio = new Audio(box, session, playback);
+  const receipts = new Receipts(session);
+  const closeDisc = session.beforeEndSession;
+  session.beforeEndSession = async connection => {
+    await closeDisc?.(connection);
+    if (connection.record.id === session.servers.read().selectedId) await receipts.flush();
+  };
   session.beforeViewerChange = async () => {
     if (session.hasServer()) await session.beforeEndSession?.(session.selected());
     await audio.stop();
     await playback.stop();
+    await receipts.flush();
   };
   audio.setContinuation(id => music.continuation(id));
   const screens = new Screens(box, session, options.rendererVersion);
@@ -241,6 +254,7 @@ export function createVela(options: VelaOptions): Vela {
     servers,
     home,
     catalogue,
+    ambient: new Ambient(home, catalogue),
     playlists,
     calendar: new Calendar(box, session),
     music,
@@ -252,7 +266,7 @@ export function createVela(options: VelaOptions): Vela {
     live: new Live(box, session, playback),
     screens,
     appearance,
-    receipts: new Receipts(session),
+    receipts,
     previews,
     media: new Media(box, session, width, () => void home.refreshProgress()),
     audio,

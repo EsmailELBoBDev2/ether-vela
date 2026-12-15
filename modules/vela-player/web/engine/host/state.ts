@@ -51,6 +51,7 @@ export interface HostSessionState {
 }
 export interface HostMediaState {
   source?: Source;
+  masterVariants?: string[];
   pipeline?: SegmentPipeline;
   encodedCaptions?: EncodedCaptions;
   runtime?: OriginalBackend;
@@ -59,6 +60,7 @@ export interface HostMediaState {
   closingRuntime: Promise<void>;
   backend: Snapshot['backend'];
   nativeOrigin: number;
+  nativeDolbyVision?: boolean;
   nativeObjectURL?: string;
 }
 export interface HostWatchdogState {

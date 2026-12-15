@@ -10,6 +10,7 @@ import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, foc
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
+import { LibraryBackRegion } from '@vela/skin/src/widgets/library/back';
 import { useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
@@ -177,7 +178,7 @@ function LibraryScenes({ host, node, openingFocus, draw, active: routeActive }: 
   const outgoingOffset = useRef(new Animated.Value(0)).current;
   const frame = useRef<HTMLElement | null>(null);
   const fixedNav = useRef<{ top: number; left: number; width: number; surface: Record<string, string | number> } | null>(null);
-  const restoreTab = useRef('');
+  const restoreTab = useRef<{ id: string; opener: Element; request: string } | null>(null);
   const [, refresh] = useState(0);
   if (current.current.request !== request) {
     const previous = current.current;
@@ -186,7 +187,9 @@ function LibraryScenes({ host, node, openingFocus, draw, active: routeActive }: 
     fixedNav.current = null;
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const selected = document.activeElement;
-      restoreTab.current = selected?.getAttribute('role') === 'tab' ? host.env.library?.tabId ?? view : '';
+      restoreTab.current = selected?.getAttribute('role') === 'tab'
+        ? { id: host.env.library?.tabId ?? view, opener: selected, request }
+        : null;
       const nav = document.querySelector<HTMLElement>('[data-testid="library-toolbar"]');
       const parent = frame.current;
       if (active && pinned) fixedNav.current = pinned;
@@ -218,8 +221,17 @@ function LibraryScenes({ host, node, openingFocus, draw, active: routeActive }: 
   const complete = useCallback(() => {
     outgoing.current = null; fixedNav.current = null; transition.current.active = false; refresh(value => value + 1);
     const tab = restoreTab.current;
-    restoreTab.current = '';
-    if (tab) requestAnimationFrame(() => focusElement(`vela-library-view-${tab}`));
+    restoreTab.current = null;
+    if (tab) requestAnimationFrame(() => {
+      if (current.current.request !== tab.request) return;
+      const doc = tab.opener.ownerDocument;
+      const focused = doc.activeElement;
+      // Reclaim focus from the old tab, or from the body if that tab was removed.
+      // A viewer who already reached another control keeps their focus there.
+      if (focused === tab.opener || (focused === doc.body && !tab.opener.isConnected)) {
+        focusElement(`vela-library-view-${tab.id}`);
+      }
+    });
   }, []);
   // Natively the slide ends the transition when it finishes: a timer ran out first whenever the
   // JS thread was busy drawing the new view, and the scene was left where the slide had got to.
@@ -250,9 +262,11 @@ function LibraryScenes({ host, node, openingFocus, draw, active: routeActive }: 
     </SectionScene>;
   };
   return <View ref={frame as never} style={{ flex: 1, overflow: 'hidden' }}>
-    {outgoing.current && !still ? scene(outgoing.current.host, false) : null}
-    {scene(host, true)}
-    {fixedNav.current && pinNav ? <View style={[{ position: 'absolute', top: fixedNav.current.top, left: fixedNav.current.left,
-      width: fixedNav.current.width, zIndex: 20 }, fixedNav.current.surface as never]}><SkinLibraryViews host={host} /></View> : null}
+    <LibraryBackRegion active={routeActive}>
+      {outgoing.current && !still ? scene(outgoing.current.host, false) : null}
+      {scene(host, true)}
+      {fixedNav.current && pinNav ? <View style={[{ position: 'absolute', top: fixedNav.current.top, left: fixedNav.current.left,
+        width: fixedNav.current.width, zIndex: 20 }, fixedNav.current.surface as never]}><SkinLibraryViews host={host} /></View> : null}
+    </LibraryBackRegion>
   </View>;
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
 import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
 import { present } from '../src/widgets/player/present';
+import { pictureProgress } from '../src/widgets/player/picture-progress';
 
 const drawSnapshot = (last: Parameters<typeof paceSnapshot>[0], next: Snapshot, now: number) => paceSnapshot(last, next, now) !== null;
 
@@ -149,4 +150,22 @@ test('adaptiveUnavailableNote reads the object Ether sends and the older string 
   expect(adaptiveUnavailableNote(plan({ adaptiveUnavailable: 'copy_alignment_unverified', adaptiveUnavailableMessage: 'Not yet aligned.' }))).toBe('Not yet aligned.');
   expect(adaptiveUnavailableNote(plan({ adaptiveUnavailable: { reason: 42 } }))).toBe('');
   expect(adaptiveUnavailableNote(plan({}))).toBe('');
+});
+
+test('a presented picture can advance through a buffering report and a live timeline jump', () => {
+  const previous = snapshot({ position: 10 });
+  const moving = snapshot({ state: 'buffering', waiting: true, videoPresented: true, position: 15.25 });
+  expect(pictureProgress(previous, moving, -Infinity, 1000)).toBe(1000);
+  expect(pictureProgress(moving, { ...moving }, 1000, 1250)).toBe(1000);
+  expect(pictureProgress(previous, { ...moving, videoPresented: false }, 1000, 1250)).toBe(-Infinity);
+});
+
+test('a different session or an outstanding seek cannot provide startup progress', () => {
+  const previous = snapshot({ position: 10 });
+  const presented = snapshot({ position: 15, videoPresented: true });
+  expect(pictureProgress(previous, { ...presented, sessionId: 'replacement' }, 1000, 1250)).toBe(-Infinity);
+  expect(pictureProgress(previous, { ...presented, sourceGeneration: 2 }, 1000, 1250)).toBe(-Infinity);
+  expect(pictureProgress(previous, { ...presented, seekGeneration: 2 }, 1000, 1250)).toBe(-Infinity);
+  expect(pictureProgress({ ...previous, seekTarget: 15 }, presented, 1000, 1250)).toBe(-Infinity);
+  expect(pictureProgress(previous, { ...presented, seekTarget: 15 }, 1000, 1250)).toBe(-Infinity);
 });

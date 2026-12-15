@@ -18,7 +18,9 @@ export function windowsSnapshot(value: unknown, props: VelaPlayerProps, subtitle
   const bufferAheadSeconds = nullable(raw.bufferAheadSeconds);
   return {
     sessionId: plan?.sessionId ?? null, sourceGeneration: plan?.sourceGeneration ?? 0,
-    seekGeneration: plan?.seekGeneration ?? 0, state, videoPresented: raw.videoPresented === true,
+    // Linux and older native hosts may omit the fact. Keep that distinct from waiting for a frame.
+    seekGeneration: plan?.seekGeneration ?? 0, state,
+    videoPresented: typeof raw.videoPresented === 'boolean' ? raw.videoPresented : undefined,
     sourceId: plan?.selectedPathId ?? null, strategy, backend: raw.backend ?? 'file',
     renditionId: null, qualityIds: [], capabilities: { pip: raw.capabilities?.pip === true, fullscreen: true, audioSwitch: raw.capabilities?.audioSwitch ?? audioTracks.length > 1 },
     lockedQuality: null, audioTracks, subtitleTracks, renditions: [], video: raw.video ?? null, diagnostics: raw.diagnostics,

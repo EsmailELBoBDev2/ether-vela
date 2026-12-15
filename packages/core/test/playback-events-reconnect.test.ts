@@ -427,6 +427,34 @@ test('a stream event that cannot be handled ends the request it came on, not onl
   } finally { restoreFetch(); }
 });
 
+test.each([
+  { class: 'transient', code: 'temporarily_unavailable', message: 'Preparing the stream', retry: { allowed: true } },
+  { class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false },
+    currentGenerations: { sourceGeneration: 2, seekGeneration: 1 } },
+])('the follow rereads the same playback session after $code', async error => {
+  let release!: () => void;
+  const presenting = new Promise<void>(resolve => { release = resolve; });
+  const h = await harness(async (emit, attempt) => {
+    if (attempt > 1) return new Promise(() => {});
+    await presenting;
+    await emit(event('error', 2, { error }));
+  });
+  try {
+    h.server.plan = h.plan('s1', { sourceGeneration: 2, revision: 2 });
+    h.server.cursor = 2;
+    release();
+    await h.settle();
+    await h.advance(1_000);
+    expect(h.connections()).toBe(2);
+    expect(h.box.get().playback).toMatchObject({
+      phase: 'playing', sessionId: 's1', plan: { sourceGeneration: 2 },
+    });
+    expect(h.starts).toHaveLength(1);
+    expect(h.stops).toEqual([]);
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
 test('a server error event after presentation recovers at once', async () => {
   let release!: () => void;
   const presenting = new Promise<void>(resolve => { release = resolve; });

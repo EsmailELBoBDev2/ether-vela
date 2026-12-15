@@ -6,7 +6,7 @@ import type { Session } from '../src/store/session';
 import type { ClientCapabilities, PlaybackPlan } from '../src/wire';
 
 type Path = {
-  id: string; transport: 'file' | 'hls'; original?: boolean; quality?: { dynamicRange?: string };
+  id: string; transport: 'file' | 'hls'; adaptive?: boolean; original?: boolean; quality?: { dynamicRange?: string };
   initialRenditionId?: string; qualities?: { id: string; dynamicRange?: string }[];
 };
 
@@ -137,14 +137,27 @@ test('a stalled start whose ladder is all HDR restarts in SDR; a mixed ladder do
   }
 });
 
-test('range matching on at headroom 1.0 is unproven: a quiet healthy start loses HDR for that title only', async () => {
-  // The accepted cost of a 10 s silent start on a display that would have shown HDR.
-  const h = await harness(remoteHDR, () => 'hdrUnproven');
+test('a cold adaptive HDR transcode gets its full startup budget before a single SDR restart', async () => {
+  const h = await harness({ ...remoteHDR, adaptive: true }, () => 'hdrUnproven');
+  try {
+    await h.playback.start({ kind: 'title', id: 'film' } as never);
+    h.loading();
+    await h.advance(29_000);
+    expect(h.asked()).toBe(0);
+    expect(h.requests).toHaveLength(1);
+    await h.advance(3_000);
+    expect(h.requests[1].client.hdr).toEqual([]);
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('matching enabled keeps HDR on a quiet start and on the next title', async () => {
+  const h = await harness(remoteHDR, () => 'hdrProven');
   try {
     await h.playback.start({ kind: 'title', id: 'film' } as never);
     h.loading();
     await h.advance(12_000);
-    expect(h.requests[1].client.hdr).toEqual([]);
+    expect(h.requests[1].client.hdr).toEqual(hdrClient.hdr);
     h.playback.snapshot({ sessionId: h.current(), live: null, position: 1, state: 'playing', videoPresented: true } as never);
     await h.playback.start({ kind: 'title', id: 'next' } as never);
     expect(h.requests.at(-1).client.hdr).toEqual(hdrClient.hdr);

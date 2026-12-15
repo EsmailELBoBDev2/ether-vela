@@ -121,6 +121,19 @@ export function defaultHlsVariant(text: string, base: string, resolve = resolveR
   return variant.href;
 }
 
+/** Read the variant references in server order. Each reference is scoped before it can be fetched. */
+export function hlsVariants(text: string, base: string): string[] {
+  if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS manifest');
+  const origin = new URL(base).origin;
+  return Array.from(text.matchAll(/^\s*#EXT-X-STREAM-INF:[^\r\n]*(?:\r?\n[ \t]*)+([^\r\n]*)/gm), match => {
+    const uri = match[1].trim();
+    if (!uri || uri.startsWith('#')) throw new Error('HLS variant is missing');
+    const url = new URL(uri, base);
+    if (url.origin !== origin || url.username || url.password) throw new Error('HLS variant outside broker origin');
+    return url.href;
+  });
+}
+
 export function parsePlaylist(text: string, base: string, resolve = resolveReference): Playlist {
   if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS playlist');
   // EXT-X-DISCONTINUITY-SEQUENCE only numbers discontinuities; a METHOD=NONE key is clear media.
@@ -201,4 +214,23 @@ function hlsAttributes(line: string): Map<string, string> {
     attributes.set(key, quoted ?? plain.trim());
   }
   return attributes;
+}
+
+
+/** Dolby Vision carried as a compatible enhancement of a HEVC variant. */
+export function hlsDolbyVision(line: string) {
+  const attributes = hlsAttributes(line);
+  if (!attributes.get('CODECS')?.split(',').some(codec => /^(hvc1|hev1)\./i.test(codec.trim()))) return;
+  for (const codec of attributes.get('SUPPLEMENTAL-CODECS')?.split(',') ?? []) {
+    const match = /^(?:dvh1|dvhe)\.(\d{2})\.(\d{2})(?:\/(\w+))?$/i.exec(codec.trim());
+    if (!match || Number(match[1]) === 0) continue;
+    const brand = match[3]?.toLowerCase();
+    const range = attributes.get('VIDEO-RANGE');
+    return {
+      dvProfile: Number(match[1]),
+      dvLevel: Number(match[2]),
+      dvBlSignalCompatibilityId: brand === 'db1p' ? 1 : brand === 'db4h' || brand === 'db4g' ? 4
+        : brand === 'db2g' ? 2 : range === 'PQ' ? 1 : range === 'HLG' ? 4 : range === 'SDR' ? 2 : undefined,
+    };
+  }
 }

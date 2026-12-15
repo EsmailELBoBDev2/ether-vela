@@ -1,5 +1,7 @@
 package app.ether.vela.player
 
+import android.net.Uri
+
 /** Same media read policy as web/engine/read-retry.ts and iOS ScopedMediaHTTP. */
 internal fun transientMediaHttpStatus(code: Int) = code in 500..599 || code == 408 || code == 429
 internal fun transientMediaFailure(code: Int) = transientMediaHttpStatus(code) || code in 2000..2002
@@ -28,7 +30,9 @@ internal fun mediaFailureMessage(code: Int) = if (transientMediaFailure(code)) {
 internal fun originalLostResponse(status: Int, marker: String?) =
   status == 409 && marker == "original_lost"
 
-internal fun originalEndedEarly(positionSeconds: Double, durationSeconds: Double?) =
+/** A verified download ends at the file's EOF even if the catalogue advertises a longer runtime. */
+internal fun streamedOriginalEndedEarly(path: PlanPath, url: Uri, positionSeconds: Double, durationSeconds: Double?) =
+  path.isOriginalFile && !url.scheme.equals("file", ignoreCase = true) &&
   durationSeconds != null && durationSeconds.isFinite() && durationSeconds > 2 && positionSeconds < durationSeconds - 2
 
 

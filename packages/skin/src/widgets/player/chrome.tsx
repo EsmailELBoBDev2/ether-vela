@@ -29,17 +29,18 @@ import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { PausedCast } from './paused-cast';
-import { pausedCastBounds } from './paused-cast-model';
-import { belongs, present, type PlayerView } from './present';
+import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
+import { belongs, present, raiseTransportLayer, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
-import { captionAuthoredSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets } from '@vela/player-api';
+import { captionAuthoredSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets, type Snapshot } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
+import { pictureProgress, PICTURE_PROGRESS_MS } from './picture-progress';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
 import { SkipButton } from './skip';
 import { playbackSkip } from './skip-model';
@@ -193,7 +194,29 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const startAttempt = `${state.target?.kind}:${state.target?.id}:${retryCount}:${state.startVersion?.selected ?? ''}`;
   const playedSession = useRef('');
   const presentedAttempt = useRef('');
-  if ((view.playing || view.state === 'paused') && !view.waiting && sessionId) {
+  const progress = useRef<{ attempt: string; snapshot: Snapshot | null; advancedAt: number }>({
+    attempt: '', snapshot: null, advancedAt: -Infinity,
+  });
+  const current = belongs(state.snapshot, state.plan) ? state.snapshot : null;
+  if (current !== progress.current.snapshot || startAttempt !== progress.current.attempt) {
+    const previous = progress.current.attempt === startAttempt ? progress.current.snapshot : null;
+    progress.current = {
+      attempt: startAttempt, snapshot: current,
+      advancedAt: pictureProgress(previous, current, progress.current.advancedAt, Date.now()),
+    };
+  }
+  const [, refreshWaiting] = useState(0);
+  const pictureUntil = progress.current.advancedAt + PICTURE_PROGRESS_MS;
+  const pictureMoving = Date.now() < pictureUntil;
+  useEffect(() => {
+    if (!view.waiting || !pictureMoving) return;
+    const timer = setTimeout(() => refreshWaiting(n => n + 1), Math.max(0, pictureUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [view.waiting, pictureMoving, pictureUntil]);
+  const audioOnly = state.plan?.media === 'audio' || current?.audioOnlyOutput;
+  const cleanStart = !view.waiting && (view.playing || view.state === 'paused') &&
+    (audioOnly || current?.videoPresented === undefined || (view.state === 'paused' && current.videoPresented));
+  if (pictureMoving || cleanStart) {
     playedSession.current = watching;
     presentedAttempt.current = startAttempt;
   }
@@ -203,7 +226,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }>();
   const failure = failureOf(state, view);
   const awaitingStart = presentedAttempt.current !== startAttempt && !failure && !state.retrying
-    && !state.pendingVersionId && !state.restoringVersionCursor && !state.plan?.sourceFailure && (!state.plan || view.waiting);
+    && !state.pendingVersionId && !state.restoringVersionCursor && !state.plan?.sourceFailure && !view.ended;
   useEffect(() => {
     if (!awaitingStart) return;
     const timer = setTimeout(() => setSlowAttempt(startAttempt), START_WAIT_MS);
@@ -230,7 +253,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     const timer = setTimeout(() => setLiveSeek(null), 12_000);
     return () => clearTimeout(timer);
   }, [liveSeek]);
-  const waiting = !failed && !slowStart && !seeking && (!state.plan || view.waiting);
+  const waiting = !failed && !slowStart && !seeking && (!state.plan || (view.waiting && !pictureMoving));
   const sendLive = (command: CommandInput) => {
     const plan = state.plan;
     if (command.type === 'catchUp' && (plan?.live?.timeshift || plan?.live?.mode === 'startOver'))
@@ -310,7 +333,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const server = state.plan?.state === 'ended';
   const endWatch = useRef(END_WATCH_INITIAL);
   const watch = watchEnd(endWatch.current, { sessionId: state.plan?.sessionId ?? '', server, state: view.state,
-    position: view.position, duration });
+    position: view.position, duration, engineDuration: view.duration });
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
   const ended = upNextEnded(watch, state.sessionCompleted === true);
   const choices = state.playbackChoices ?? defaultPlaybackChoices;
@@ -519,6 +542,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
+    close: state.close,
     backAction,
     closeInfo, infoOpen: info,
     hideControls: idle.hide,
@@ -641,17 +665,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     small: look.small,
   });
   const scrubClearance = bottomBarVisible && !opened ? Math.ceil(previewClearance) : 0;
-  // A seek can report buffering even though the viewer is still paused. Keep the cast in
-  // its raised position through those reports while the preview is on screen.
+  const transportLayer = raiseTransportLayer(isTvFormFactor(), bottomBarVisible, scrubClearance) ? styles.transportLayer : undefined;
   const lastTransport = useRef<{ sessionId: typeof sessionId; paused: boolean }>(undefined);
   useLayoutEffect(() => {
     if (view.state === 'paused' || view.state === 'playing') {
       lastTransport.current = { sessionId, paused: view.state === 'paused' };
     }
   }, [sessionId, view.state]);
-  const pausedForCast = view.state === 'paused' && !waiting
-    || scrubClearance > 0 && view.state === 'buffering'
-      && lastTransport.current?.sessionId === sessionId && lastTransport.current?.paused;
+  const pausedForCast = pausedCastTransport(view.state, waiting, scrubClearance > 0,
+    lastTransport.current?.sessionId === sessionId && lastTransport.current.paused);
   const castHeight = look.size(look.short ? 44 : 56);
   const castBounds = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
     && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
@@ -807,7 +829,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus,
-        scrubClearance > 0 && styles.previewLayer]}
+        transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
         <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
@@ -840,14 +862,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {/* The cast and skip button have clearance above the preview. Keep them above the
-          transport fade as they move, so raising the transport does not dim their contents. */}
-      <View style={[StyleSheet.absoluteFill, scrubClearance > 0 && styles.previewLayer]} pointerEvents="box-none">
-        {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
-          bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
-          availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
-        {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom + scrubClearance} chromeUp={idle.visible} seek={seek} /> : null}
-      </View>
+      {/* Keep each accessory above the transport fade. An elevated full-frame wrapper
+          covers the timeline in the TV focus engine even with box-none pointer events. */}
+      {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
+        bottom={height - frame.bottom - castBounds.bottom} height={castHeight} zIndex={transportLayer?.zIndex}
+        availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
+      {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom + scrubClearance}
+        zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seek} /> : null}
       <View
         style={{
           position: 'absolute',
@@ -934,5 +955,5 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   menuAboveStatus: { zIndex: 1 },
-  previewLayer: { zIndex: 2 },
+  transportLayer: { zIndex: 2 },
 });

@@ -5,7 +5,7 @@ import type { VelaState } from './index';
 import type { Loadable } from './state';
 import type { LikedList, MusicState } from './music';
 
-type Change = Omit<WatchRequest, 'idempotencyKey'> & {
+export type Change = Omit<WatchRequest, 'idempotencyKey'> & {
   positionSeconds?: number;
   progressLabel?: string;
   season?: Pick<Card, 'showId' | 'seasonNumber'>;
@@ -24,7 +24,7 @@ export function cardWatch(card: Card): CardWatchSnapshot {
   };
 }
 
-function matchesWatch(card: Card, id: string, change: Change): boolean {
+export function matchesWatch(card: Card, id: string, change: Change): boolean {
   if (card.id === id) return true;
   if (change.played !== false) return false;
   // Ether episode cards can carry the season number without the season ID.
@@ -75,7 +75,7 @@ function detail(value: DetailModel, id: string, change: Change): DetailModel {
   };
 }
 
-function homeWatch(home: HomeModel, id: string, change: Change): HomeModel {
+export function homeWatch(home: HomeModel, id: string, change: Change): HomeModel {
   const targets = change.played === false
     ? new Map([...home.hero, ...home.rows.flatMap(row => row.items)]
       .filter(card => matchesWatch(card, id, change)).map(card => [card.id, card]))
@@ -112,12 +112,12 @@ export function likedAfter(liked: MusicState['liked'], id: string, change: Chang
 }
 
 /** Optimistically apply one viewer mutation everywhere the title is currently drawn. */
-export function optimisticWatchState(state: VelaState, id: string, change: Change): VelaState {
+export function optimisticWatchState(state: VelaState, id: string, change: Change, includeHome = true): VelaState {
   const mapRecord = <T>(record: Record<string, Loadable<T>>, map: (value: T) => T) =>
     Object.fromEntries(Object.entries(record).map(([key, known]) => [key, load(known, map)]));
   return {
     ...state,
-    home: state.home.value ? { ...state.home, value: homeWatch(state.home.value, id, change) } : state.home,
+    home: includeHome && state.home.value ? { ...state.home, value: homeWatch(state.home.value, id, change) } : state.home,
     titles: mapRecord(state.titles, value => detail(value, id, change)),
     related: mapRecord(state.related, value => value.map(item => row(item, id, change))),
     rows: mapRecord(state.rows, value => row(value, id, change)),
@@ -156,7 +156,7 @@ function sameEntry(current: unknown, optimistic: unknown): boolean {
 }
 
 /** Capture only changed fields. Roll each back against the value this action wrote. */
-function watchUndo(before: unknown, optimistic: unknown): Undo | undefined {
+export function watchUndo(before: unknown, optimistic: unknown): Undo | undefined {
   if (Object.is(before, optimistic)) return;
   if (Array.isArray(before) && Array.isArray(optimistic)) {
     if (before.length !== optimistic.length) {
@@ -201,8 +201,8 @@ function watchUndo(before: unknown, optimistic: unknown): Undo | undefined {
   return current => Object.is(current, optimistic) ? before : current;
 }
 
-export function optimisticTitleWatch(state: VelaState, id: string, change: Change) {
-  const next = optimisticWatchState(state, id, change);
+export function optimisticTitleWatch(state: VelaState, id: string, change: Change, includeHome = true) {
+  const next = optimisticWatchState(state, id, change, includeHome);
   const oldHidden = state.titleFeedback?.hidden.has(id) ?? false;
   const hidden = change.notInterested === true || (change.notInterested !== false && change.thumbsUp !== true && oldHidden);
   const setHidden = (current: VelaState, value: boolean): VelaState => {

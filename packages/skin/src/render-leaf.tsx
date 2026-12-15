@@ -38,7 +38,7 @@ import { screenImageSrc } from './screen/scope';
 import { pointerPolicy } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { rowLinkAvailable } from './row-link-available';
-import { Direction, GroupReporter, IDLE, Inherited, InstantContent, PaintBoundary, PointerInheritance, PressLabelContent, ShellHeader, SurfaceSlots, a11yProps, boxTranslation, filled, focusLook, frameFor, readsActivity, rowsFor, shrinkFor, split, stableRadiusFor, textTranslation, translatedBox, type Interaction, type RenderNode, useChangeMotion, useGroupLook, web } from './render-shared';
+import { Direction, GroupReporter, IDLE, Inherited, InstantContent, Measuring, PaintBoundary, PointerInheritance, PressLabelContent, ShellHeader, SurfaceSlots, a11yProps, boxTranslation, filled, focusLook, frameFor, readsActivity, rowsFor, shrinkFor, split, stableRadiusFor, textTranslation, translatedBox, type Interaction, type RenderNode, useChangeMotion, useGroupLook, web } from './render-shared';
 
 const AText = Animated.Text;
 
@@ -88,7 +88,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
-  const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
+  const presentation = labelContent && !node.role ? { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
   const lines = { maxFontSizeMultiplier: heroControl ? Math.min(text.maxFontSizeMultiplier ?? 2, 2) : text.maxFontSizeMultiplier,
     numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
   if (node.summary && (env.route === 'title' || env.route === 'person')) {
@@ -330,9 +330,12 @@ export function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>
   const { style, text, fx } = useLeafStyle(node, ctx, ui);
   const host = useHost();
   const { still } = host.env;
+  const measuring = useContext(Measuring);
   const Part = WIDGETS[node.widget];
   const Frame = frameFor(node);
   if (fx.hidden || !Part) return null;
+  // An observer measures its parent without inserting a box into the card's layout.
+  if (node.widget === 'observe') return measuring ? null : <Part params={node.params} ctx={ctx} />;
   // A row's end card with nothing to open draws nothing, not an empty styled frame.
   if (node.widget === 'rowLink' && node.params?.end === 'true' && !rowLinkAvailable(ctx.row, host.openRow, ctx.rowVisibleCount, node.params.limit)) return null;
   // A focused drop-down always shows it: in its document's focus look, else the shared ring (as a

@@ -3,20 +3,29 @@ import Foundation
 @main
 struct TVHDRCapabilityProbe {
     static func main() {
-        let state = TVHDRCapability.outputState
-
-        // Declaration.
-        precondition(state(false, true, 2, 2) == .sdr, "An ineligible output cannot use HDR")
-        precondition(state(true, nil, nil, nil) == .sdr, "A cold probe needs a key window")
-        precondition(state(true, nil, 2, 2) == .sdr, "Without a key window even headroom waits")
-        precondition(state(true, false, 2, 1) == .hdrProven, "Current EDR proves an HDR output")
-        precondition(state(true, false, 1, 2) == .hdrProven, "Potential EDR above 1 is still positive evidence")
-        precondition(state(true, false, 1, 1) == .hdrUnproven, "Headroom 1.0 with matching off is unknown, not SDR")
-        precondition(state(true, false, nil, nil) == .hdrUnproven, "Unread headroom is unknown, not SDR")
-        precondition(state(true, true, 1, 1) == .hdrUnproven, "Range matching at headroom 1.0 is unknown too (matching may be frame rate only)")
-        precondition(state(true, true, 2, 1) == .hdrProven, "Range matching with headroom is proven")
-        precondition(!TVHDROutputState.sdr.declaresHDR && TVHDROutputState.hdrUnproven.declaresHDR
-            && TVHDROutputState.hdrProven.declaresHDR, "Both HDR states declare the display's modes")
+        // HDR10 and Dolby Vision on a device with HEVC also declare HDR10+.
+        let available: Set<String> = ["hdr10", "hdr10+", "dv"]
+        let rows: [(name: String, eligible: Bool, matching: Bool?, potential: CGFloat?,
+                    probes: [(current: CGFloat?, state: TVHDROutputState)], declaration: Set<String>)] = [
+            ("Ineligible", false, true, 2, [(2, .sdr)], []),
+            ("Cold probe", true, nil, nil, [(nil, .sdr)], []),
+            ("No key window", true, nil, 2, [(2, .sdr)], []),
+            ("Current EDR", true, false, 1, [(2, .hdrProven)], available),
+            ("Potential EDR", true, false, 2, [(1, .hdrProven)], available),
+            ("Fixed output", true, false, 1, [(1, .hdrUnproven)], available),
+            ("Fixed Dolby Vision re-probe", true, false, 1, [(1.2, .hdrProven), (1, .hdrUnproven)], available),
+            ("Unread headroom", true, false, nil, [(nil, .hdrUnproven)], available),
+            ("Matching at unity", true, true, 1, [(1, .hdrProven)], available),
+            ("Matching with headroom", true, true, 1, [(2, .hdrProven)], available),
+        ]
+        for row in rows {
+            for probe in row.probes {
+                let state = TVHDRCapability.outputState(eligible: row.eligible, matching: row.matching,
+                                                        current: probe.current, potential: row.potential)
+                precondition(state == probe.state, row.name)
+                precondition(state.declaredModes(available) == row.declaration, row.name)
+            }
+        }
 
         // Display rejection codes, as the engine classifies its masters.
         let reject = TVHDRCapability.displayRejectionCode

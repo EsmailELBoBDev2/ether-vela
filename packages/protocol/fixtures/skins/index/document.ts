@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.27';
+const version = '1.0.29';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
@@ -442,24 +442,44 @@ const library: Node = {
   children: [
     status('{s:findingTitles}', [{ test: 'env.load', is: 'eq', value: 'loading' }]),
     status('{s:libraryFailed}', [{ test: 'env.load', is: 'eq', value: 'failed' }], true),
+    // The way back, the library's name and the views. On a TV they stay above the titles (the route
+    // pins a sticky toolbar there), so Back from a card can step to the tab without moving the list.
+    // The name sits over the views as the renderer lifts it for a plain list (resolve/inherit.ts).
     {
       type: 'box',
       when: [ready],
-      style: { 'padding-right': columnGutter },
-      children: [{
-        type: 'box',
-        press: { action: 'home' },
-        label: '{s:back}',
-        testId: 'index-library-back',
-        style: { ...bordered, 'margin-right': 'env(safe-area-inset-right)' },
-        ...borderedStates,
-        children: [{ type: 'text', text: '{s:back}' }],
-      }],
+      style: { display: 'flex', 'flex-direction': 'column' },
+      tv: { position: 'sticky', top: '0px' },
+      children: [
+        {
+          type: 'box',
+          style: { 'padding-right': columnGutter },
+          children: [{
+            type: 'box',
+            press: { action: 'home' },
+            label: '{s:back}',
+            testId: 'index-library-back',
+            style: { ...bordered, 'margin-right': 'env(safe-area-inset-right)' },
+            ...borderedStates,
+            children: [{ type: 'text', text: '{s:back}' }],
+          }],
+        },
+        {
+          type: 'box',
+          style: { display: 'flex', 'flex-direction': 'column', padding: `20px ${columnGutter}`, gap: '4px', 'padding-bottom': '0px' },
+          children: [{ type: 'text', text: '{library.name}', role: 'heading', level: 2, style: { 'font-size': '24px', 'font-weight': '700' } }],
+        },
+        { type: 'use', template: 'velaLibraryViews' },
+        { type: 'use', template: 'velaLibraryFilters' },
+      ],
     },
-    { type: 'use', template: 'velaLibraryViews', when: [ready] },
-    { type: 'use', template: 'velaLibraryFilters', when: [ready] },
     { type: 'use', template: 'velaLibraryAlternative' },
-    catalogue('{library.name}', 'library.items', [ready, { test: 'library.view', is: 'eq', value: 'library' }]),
+    {
+      type: 'box',
+      when: [ready, { test: 'library.view', is: 'eq', value: 'library' }],
+      style: { display: 'flex', 'flex-direction': 'column', padding: `20px ${columnGutter}`, gap: '4px' },
+      children: [{ type: 'repeat', over: 'library.items', item: { type: 'use', template: 'card' } }],
+    },
     { type: 'box', role: 'status', when: [ready, { test: 'library.view', is: 'eq', value: 'library' }, { test: 'library.itemCount', is: 'eq', value: '0' }],
       style: { padding: '24px 4%', display: 'flex', 'flex-direction': 'column', gap: '8px' }, children: [
         { type: 'text', text: '{t:library.empty}', style: { 'font-size': '20px' } },
@@ -1183,12 +1203,7 @@ const detail: Node = {
       [{ type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '12px' }, children: [{ type: 'repeat', over: 'detail.cast', item: { type: 'box', press: { action: 'person', arg: '{person.name}' }, label: '{person.name}', focus: { 'box-shadow': '0px 0px 0px 4px $ui.accent' }, style: { padding: '4px', color: '$secondary' }, children: [{ type: 'text', text: '{person.name}' }] } }] }],
       '12px',
     ),
-    section(
-      '{s:behind}',
-      [{ test: 'detail.crewLine' }],
-      [{ type: 'text', text: '{detail.crewLine}', style: { 'line-height': '1.6' } }],
-      '12px',
-    ),
+    { type: 'use', template: 'velaTitleCrew' },
     { type: 'repeat', over: 'detail.related', item: { type: 'use', template: 'row' } },
   ],
 };
@@ -1261,7 +1276,7 @@ const title: Node = {
 
 export default {
   schema: 1,
-  renderer: 25,
+  renderer: 29,
   status: true,
   id,
   name: 'Index',

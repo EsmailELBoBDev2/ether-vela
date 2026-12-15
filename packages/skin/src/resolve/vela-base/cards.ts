@@ -123,6 +123,7 @@ const posterCard = (season: boolean): BoxNode => ({
     width: posterWidth,
     'flex-shrink': '0',
     gap: '12px',
+    outline: 'none',
   },
   // A phone's row card is a grid column's size (titleGrid), so a library reads the same in
   // its rows and its grid.
@@ -140,9 +141,10 @@ const posterCard = (season: boolean): BoxNode => ({
         'border-radius': cardRadius(2),
         'overflow-x': 'hidden',
         'overflow-y': 'hidden',
+        outline: '1px solid $ui.glassEdge',
         scale: '1',
         translate: '0px 0px',
-        'box-shadow': '0px 10px 24px -12px $ui.shadow, 0px 0px 0px 1px $ui.glassEdge',
+        'box-shadow': '0px 10px 24px -12px $ui.shadow',
         transition: [
           'scale 360ms cubic-bezier(0.16, 1, 0.3, 1)',
           'translate 360ms cubic-bezier(0.16, 1, 0.3, 1)',
@@ -153,12 +155,14 @@ const posterCard = (season: boolean): BoxNode => ({
       groupHover: {
         scale: '1.045',
         translate: '0px -6px',
-        'box-shadow': '0px 28px 50px -14px $ui.shadow, 0px 0px 0px 1px $ui.glassEdgeStrong',
+        outline: '1px solid $ui.glassEdgeStrong',
+        'box-shadow': '0px 28px 50px -14px $ui.shadow',
       },
       groupFocus: {
         scale: '1.045',
         translate: '0px -6px',
-        'box-shadow': '0px 0px 0px 3px $ui.ink, 0px 28px 50px -14px $ui.shadow',
+        outline: '3px solid $ui.ink',
+        'box-shadow': '0px 28px 50px -14px $ui.shadow',
       },
       children: [
         // The portrait art: the poster (an episode's is its series poster), else the landscape
@@ -323,10 +327,15 @@ function rowNumerals(template: string): Node[] {
     landscape: phoneShapes.velaCardWide.aspect,
     square: phoneShapes.velaCardTile.aspect,
   });
-  const states = shapes.map(([shape, [across, down]]) => ({
-    when: [small, { test: 'row.card', is: 'eq' as const, value: shape }],
-    style: compactNumeral(width * down / across),
-  }));
+  // Lite drops text shadows. Give the same numeral visible ink when its outline is unavailable.
+  const lite = { test: 'env.lite' };
+  const ink = { color: 'color-mix(in srgb, $ui.ink 40%, $ui.page)' };
+  const states = shapes.flatMap(([shape, [across, down]]) => {
+    const when = [small, { test: 'row.card', is: 'eq' as const, value: shape }];
+    const style = compactNumeral(width * down / across);
+    return [{ when: [...when, lite], style: { ...style, ...ink } }, { when, style }];
+  });
+  states.push({ when: [lite], style: ink });
   return [false, true].map(ten => ({ ...numeral(ten, width * aspect[1] / aspect[0]), states }));
 }
 

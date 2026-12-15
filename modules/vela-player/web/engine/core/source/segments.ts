@@ -1,4 +1,7 @@
 import { DeliveryMeter, mediaCapWait } from './delivery';
+import { hlsDolbyVision } from '../../hls';
+import type { DolbyVisionFacts } from '../dolby-vision';
+import { mp4DolbyVision } from '../../init-codecs';
 import { LiveWindow } from './live-window';
 import { BandwidthEstimator } from '../../abr';
 import { CustomPathedSource, CustomSource } from 'mediabunny';
@@ -31,6 +34,9 @@ export class SegmentReader {
   private active = 0;
   private cached = 0;
   private root: string;
+  private declaredDolbyVision?: DolbyVisionFacts;
+  private initDolbyVision?: DolbyVisionFacts;
+  get dolbyVision() { return this.initDolbyVision ?? this.declaredDolbyVision; }
   readonly liveWindow?: LiveWindow;
   networkRetries = 0;
   retrying = false;
@@ -79,6 +85,7 @@ export class SegmentReader {
           )
         )
           throw new SegmentFailure('Separate HLS audio requires coordinated rendition selection');
+        this.declaredDolbyVision = hlsDolbyVision(lines[first]);
         this.root = this.scoped(new URL(target, this.root).href);
         continue;
       }
@@ -286,6 +293,12 @@ export class SegmentReader {
         offset += chunk.length;
       }
       if (!playlist) {
+        // The init object is already being acquired for demux. Inspect its sample entry
+        // without reopening the source or deriving range from the original file.
+        if (bytes[4] === 0x66 || bytes[4] === 0x6d) {
+          const facts = mp4DolbyVision(bytes);
+          if (facts) this.initDolbyVision = facts;
+        }
         // Fixed vocabulary only: never expose a URL, response text, media bytes
         // or arbitrary fourcc. Retain just the last eight bounded object facts.
         this.diagnostics.push(`hls-object:${request}:bytes=${size}:${objectShape(bytes)}`);

@@ -15,6 +15,13 @@ test('short title layouts depend on height at desktop and phone widths', () => {
   expect(compact({ index: 0 }, { width: 810 } as Env)).toBe('false');
 });
 
+test('equivalent TV canvases use the same title layout', () => {
+  const compact = accessor('env.compactTitle')!;
+  for (const [width, height] of [[640, 360], [960, 540], [1920, 1080]]) {
+    expect(compact({ index: 0 }, { width, height, isTV: true } as Env)).toBe('false');
+  }
+});
+
 test('season actions share one row with Play or Episodes according to the viewport', () => {
   const season = { id: 'season', kind: 'season' as const, name: 'Season 1', summary: '', genres: [], artwork: [] };
   const detail = detailModel({

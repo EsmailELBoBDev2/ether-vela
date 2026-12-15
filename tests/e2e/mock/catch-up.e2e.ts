@@ -7,6 +7,31 @@ import { waitForLaunchDismissal } from './launch-controls';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
+const playbackRoute = /\/vela\/v0\/playback$/;
+
+async function holdTune(page: ReturnType<typeof runningBrowserPage>, channel: string, checkStarting: () => Promise<void>) {
+  const release = Promise.withResolvers<void>();
+  const pending: Promise<void>[] = [];
+  const intercept: Parameters<typeof page.route>[1] = route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON()?.channelId !== channel) return route.fallback();
+    const forwarded = release.promise.then(() => route.fallback());
+    pending.push(forwarded);
+    return forwarded;
+  };
+  await page.route(playbackRoute, intercept);
+  try {
+    await checkStarting();
+  } finally {
+    release.resolve();
+    try {
+      await Promise.all(pending);
+    } finally {
+      await page.unroute(playbackRoute, intercept);
+    }
+  }
+}
+
 async function guideFixture(page: ReturnType<typeof runningBrowserPage>, gap: boolean) {
   const programmeStart = Math.floor(Date.now() / 60_000) - 30;
   const set = async (epoch: number, gap: boolean) => {
@@ -32,8 +57,8 @@ describe('Live TV catch-up release gate', () => {
     });
     const reset = await guideFixture(page, false);
     try {
+      await app.open('/vela/live');
       await waitForLaunchDismissal(screen);
-      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
       await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       const picture = screen.getByTestId('live-preview-playing');
       await expect(picture).toBeVisible({ timeout: 25_000 });
@@ -121,7 +146,7 @@ describe('Live TV catch-up release gate', () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       // Model a browser that presents the preview but still reports zero frame statistics.
-      await page.evaluate(() => {
+      await page.addInitScript(() => {
         const quality = HTMLVideoElement.prototype.getVideoPlaybackQuality;
         HTMLVideoElement.prototype.getVideoPlaybackQuality = function () {
           const root = this.getRootNode();
@@ -137,11 +162,8 @@ describe('Live TV catch-up release gate', () => {
         const channel = request.postDataJSON()?.channelId;
         if (typeof channel === 'string') starts.push(channel);
       });
-      const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
-      }).then(reply => reply.ok), ms);
+      await app.open('/vela/live');
       await waitForLaunchDismissal(screen);
-      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
       await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
       await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
@@ -157,20 +179,20 @@ describe('Live TV catch-up release gate', () => {
         Reflect.set(globalThis, Symbol.for('vela.e2e.reportMediaMute'), true);
       });
       expect(starts).toEqual(['channel-1']);
-      expect(await delayTune(8_000)).toBe(true);
       try {
         const channel = 'channel-3';
         const now = Date.now();
         const programme = guide(now, now + 1, [channel])[0]!;
         const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
-        await cell.press('Enter');
-        await expect.poll(() => starts).toEqual(['channel-1', channel]);
-        // Facts appear only once the new channel confirms its picture (the quality badge and its "Starting" label are gone).
-        await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
         const mute = screen.getByTestId('player-mute');
         const label = explicitMute ? 'Unmute' : 'Mute';
-        await expect(mute).toHaveAttribute('aria-label', label);
-        await app.screenshot(explicitMute ? 'guide-other-channel-muted-starting' : 'guide-other-channel-unmuted-starting');
+        await holdTune(page, channel, async () => {
+          await cell.press('Enter');
+          await expect.poll(() => starts).toEqual(['channel-1', channel]);
+          await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
+          await expect(mute).toHaveAttribute('aria-label', label);
+          await app.screenshot(explicitMute ? 'guide-other-channel-muted-starting' : 'guide-other-channel-unmuted-starting');
+        });
         const scrubber = page.getByTestId('player-scrub');
         await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
         await expect(screen.getByTestId('player-scrub')).toBeEnabled();
@@ -191,7 +213,6 @@ describe('Live TV catch-up release gate', () => {
         expect(starts).toEqual(['channel-1', channel]);
       } finally {
         await app.open('/vela/');
-        expect(await delayTune(0)).toBe(true);
       }
     });
   }
@@ -201,16 +222,11 @@ describe('Live TV catch-up release gate', () => {
     await app.open('/vela/watch/channel-1?kind=channel');
     await waitForVideoPlayback(browser, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const playbackRoute = /\/vela\/v0\/playback$/;
-    const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
-    }).then(reply => reply.ok), ms);
     const mute = screen.getByTestId('player-mute');
     const status = screen.getByTestId('player-status');
     await browser.mouse.move(720, 440);
     // The muted browser fixture starts muted without a viewer command.
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-    expect(await delayTune(8_000)).toBe(true);
     try {
       for (const [button, channel, name] of [
         ['player-channel-down', 'channel-2', 'next'],
@@ -221,22 +237,22 @@ describe('Live TV catch-up release gate', () => {
         if (name === 'next') await mute.tap();
         const label = name === 'next' ? 'Unmute' : 'Mute';
         await expect(mute).toHaveAttribute('aria-label', label);
-        const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
-          && request.method() === 'POST' && request.postDataJSON().channelId === channel);
-        await browser.mouse.move(730, 450);
-        await screen.getByTestId(button).tap();
-        await starting;
-        await expect(status).toBeVisible();
-        // Facts appear only once the new channel confirms its picture (the quality badge and its "Starting" label are gone).
-        await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
-        await expect(mute).toHaveAttribute('aria-label', label);
-        await app.screenshot(`live-mute-${name}-starting`);
+        await holdTune(page, channel, async () => {
+          const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
+            && request.method() === 'POST' && request.postDataJSON().channelId === channel);
+          await browser.mouse.move(730, 450);
+          await screen.getByTestId(button).tap();
+          await starting;
+          await expect(status).toBeVisible();
+          await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
+          await expect(mute).toHaveAttribute('aria-label', label);
+          await app.screenshot(`live-mute-${name}-starting`);
+        });
         await waitForVideoPlayback(browser, screen);
         await browser.mouse.move(720, 440);
         await expect(mute).toHaveAttribute('aria-label', label);
       }
     } finally {
-      expect(await delayTune(0)).toBe(true);
       await app.open('/vela/');
     }
   });

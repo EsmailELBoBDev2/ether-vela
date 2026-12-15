@@ -19,7 +19,7 @@ const contents: Node[] = [portrait,
 const item = (interactive: boolean): Node => ({
   type: 'box', group: interactive,
   when: [{ test: 'person.canOpen', ...(interactive ? {} : { not: true }) }],
-  ...(interactive ? { press: { action: 'person' as const, arg: '{person.name}' }, label: '{person.name}', hover: { scale: '1.04' }, controlStates: false } : {}),
+  ...(interactive ? { press: { action: 'person' as const, arg: '{person.target}' }, label: '{person.name}', hover: { scale: '1.04' }, controlStates: false } : {}),
   style: { display: 'flex', 'flex-direction': 'column', 'align-items': 'center', gap: '8px', width: '112px' },
   small: { width: '84px' }, children: contents,
 });

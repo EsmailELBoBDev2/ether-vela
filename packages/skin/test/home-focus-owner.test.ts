@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { homeFocusOwner, homeHeaderFocus } from '../src/home-focus-owner';
+import { homeFocusOwner, preferredFocusDestination } from '../src/home-focus-owner';
 
 test('a shelf retires the featured outline even if native blur never arrives', () => {
   const owner = homeFocusOwner<string, string>();
@@ -23,7 +23,7 @@ test('moving within the hero clears the old outline and preserves the hero hando
 
 test('the main Home tab remains the destination while secondary Home controls turn over', () => {
   let destination: string | undefined;
-  const register = homeHeaderFocus<string>(target => { destination = target; });
+  const register = preferredFocusDestination<string>(target => { destination = target; });
   const removeTab = register('tab', 2);
   const removeSecondary = register('secondary', 1);
   expect(destination).toBe('tab');

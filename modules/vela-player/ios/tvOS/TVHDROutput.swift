@@ -20,7 +20,7 @@ enum TVHDROutput {
         let current = screen?.currentEDRHeadroom
         let state = TVHDRCapability.outputState(eligible: eligible, matching: matching, current: current, potential: potential)
         lastState = state
-        let output = state.declaresHDR ? modes : []
+        let output = state.declaredModes(modes)
         logger.info("""
             outputState=\(state.rawValue, privacy: .public) \
             eligibleForHDRPlayback=\(eligible) availableHDRModes=\(modes.rawValue) \

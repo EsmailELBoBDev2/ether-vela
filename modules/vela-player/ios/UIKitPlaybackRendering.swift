@@ -1,6 +1,8 @@
 import UIKit
 import AVKit
 import AetherEngine
+import CoreMedia
+import CoreVideo
 
 extension PlaybackClient {
     convenience init(host: UIView, preview: Bool = false, paused: Bool = false, muted: Bool = false,
@@ -31,6 +33,12 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     private var displayCriteriaObservation: NSKeyValueObservation?
     private var displayObservers: [NSObjectProtocol] = []
+    #if os(tvOS)
+    private weak var openingDisplayManager: AVDisplayManager?
+    private var openingDisplayCriteria: AVDisplayCriteria?
+    private var hlsDolbyVisionCriteria: AVDisplayCriteria?
+    private var hlsUsesCompatibleBase: Bool?
+    #endif
     init(host: UIView, retainPausedPicture: Bool) {
         self.host = host
         self.retainPausedPicture = retainPausedPicture
@@ -84,6 +92,70 @@ final class UIKitPlaybackRendering: PlaybackRendering {
                             switching: manager.isDisplayModeSwitchInProgress)
         #else
         return nil
+        #endif
+    }
+
+    func matchHLSDolbyVision(frameRate: Double, compatibleBase: Bool?) {
+        #if os(tvOS)
+        guard let manager = host?.window?.avDisplayManager else { return }
+        guard let compatibleBase, manager.isDisplayCriteriaMatchingEnabled else {
+            if let criteria = hlsDolbyVisionCriteria, manager.preferredDisplayCriteria === criteria {
+                manager.preferredDisplayCriteria = nil
+            }
+            hlsDolbyVisionCriteria = nil
+            hlsUsesCompatibleBase = nil
+            return
+        }
+        if hlsUsesCompatibleBase == compatibleBase, let criteria = hlsDolbyVisionCriteria,
+           manager.preferredDisplayCriteria === criteria { return }
+        guard let description = Self.pqDescription(dolbyVision: !compatibleBase) else { return }
+        let criteria = AVDisplayCriteria(refreshRate: Float(frameRate), formatDescription: description)
+        manager.preferredDisplayCriteria = criteria
+        hlsDolbyVisionCriteria = manager.preferredDisplayCriteria
+        hlsUsesCompatibleBase = compatibleBase
+        #endif
+    }
+
+    #if os(tvOS)
+    private static func pqDescription(dolbyVision: Bool) -> CMVideoFormatDescription? {
+        let color: NSDictionary = [
+            kCMFormatDescriptionExtension_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_2020,
+            kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
+            kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_2020,
+        ]
+        var description: CMVideoFormatDescription?
+        let codec = dolbyVision ? kCMVideoCodecType_DolbyVisionHEVC : kCMVideoCodecType_HEVC
+        guard CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: codec,
+                                             width: 3840, height: 2160, extensions: color, formatDescriptionOut: &description) == noErr else { return nil }
+        return description
+    }
+    #endif
+
+    func prepareOpeningHDR10(frameRate: Double) async throws -> Bool {
+        #if os(tvOS)
+        guard let window = host?.window else { return false }
+        let manager = window.avDisplayManager
+        guard manager.isDisplayCriteriaMatchingEnabled,
+              let description = Self.pqDescription(dolbyVision: false) else { return false }
+        let criteria = AVDisplayCriteria(refreshRate: Float(frameRate), formatDescription: description)
+        manager.preferredDisplayCriteria = criteria
+        openingDisplayManager = manager
+        openingDisplayCriteria = manager.preferredDisplayCriteria
+        // The switch can announce itself after the criteria write. Keep the item
+        // detached until the panel settles, with a bound for unobservable switches.
+        let clock = ContinuousClock()
+        let startGrace = clock.now + .seconds(2)
+        let deadline = clock.now + .seconds(6)
+        var switchingSeen = false
+        while clock.now < deadline {
+            let switching = manager.isDisplayModeSwitchInProgress
+            if switching { switchingSeen = true }
+            else if switchingSeen || window.screen.currentEDRHeadroom > 1 || clock.now >= startGrace { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+        #else
+        return false
         #endif
     }
     private var windowedSubtitleCues: [SubtitleCue]?
@@ -304,6 +376,14 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         frozenPicture = nil
     }
     func removeSurface() {
+        #if os(tvOS)
+        if let criteria = openingDisplayCriteria, openingDisplayManager?.preferredDisplayCriteria === criteria {
+            openingDisplayManager?.preferredDisplayCriteria = nil
+        }
+        matchHLSDolbyVision(frameRate: 24, compatibleBase: nil)
+        openingDisplayCriteria = nil
+        openingDisplayManager = nil
+        #endif
         displayCriteriaObservation = nil
         displayObservers.forEach(NotificationCenter.default.removeObserver)
         displayObservers.removeAll()

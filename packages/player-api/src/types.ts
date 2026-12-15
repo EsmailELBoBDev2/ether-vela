@@ -161,7 +161,7 @@ export interface MediaAccess {
   nativeURL?(url: string): Promise<string>;
 }
 
-/** Apple TV output behind a declaration: SDR, HDR proven by EDR headroom, or HDR declared unproven. */
+/** Apple TV output behind a declaration: SDR, HDR proven by matching or EDR headroom, or HDR declared unproven. */
 export type HDROutputState = 'sdr' | 'hdrProven' | 'hdrUnproven';
 
 /** What this device plays through the player view, for the client's negotiation request. */
@@ -180,8 +180,11 @@ export interface VelaPlayerModule {
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
   /** Apple TV only: what its last declaration assumed of the output. tvOS cannot read the HDMI mode, so
-   * HDR is declared unproven unless EDR headroom proves it. */
+   * matching or EDR headroom above 1 counts as proof of HDR. */
   hdrOutput?(): Promise<HDROutputState>;
+  /** The current item's Apple scaler preference. Null means the item has no supported input. */
+  videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
+  onVideoUpscalingChanged?(listener: () => void): () => void;
   /** What the app's audio engine plays (music, audiobooks, podcasts), for their playback requests: the
    * page's own engine in browsers and the desktop shells, the native audio player on devices. Never the
    * video player's list. */

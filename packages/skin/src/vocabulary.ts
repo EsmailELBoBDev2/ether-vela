@@ -248,7 +248,7 @@ export function seasonDisplayName(card: Card): string {
 }
 
 /** A series' primary action targets the server's Next Up episode, or the first unwatched episode. */
-function detailPlaybackCard(d: DetailModel): Card | undefined {
+export function detailPlaybackCard(d: DetailModel): Card | undefined {
   if (d.clientLaunchUnavailable || isUnreleased(d.title[0]?.airDate)) return;
   const target = d.canPlay ? d.title[0] : d.nextUp?.[0] ?? d.episodes.find(card => !card.played);
   if (!isUnreleased(target?.airDate)) return target;
@@ -421,6 +421,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'extra.ready': c => (c.extra ? yes(c.extra.ready) : ''),
   'extra.seed': c => (c.extra ? String(c.extra.id.length) : ''),
   'person.name': c => c.person?.name ?? '',
+  'person.target': c => c.person?.canOpen && c.person.id
+    ? '?' + new URLSearchParams({ id: c.person.id, name: c.person.name }).toString()
+    : c.person?.name ?? '',
   'person.id': c => c.person?.id ?? '',
   'person.canOpen': c => yes(!!c.person?.canOpen),
   'person.role': c => c.person?.role ?? '',
@@ -477,9 +480,11 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.query': (_, e) => e.query,
   'env.small': (_, e) => yes(e.small),
   'env.shortLandscape': (_, e) => yes(e.shortLandscape === true),
-  'env.compactTitle': (_, e) => yes(e.shortLandscape === true || (e.height !== undefined && e.height <= 720)),
+  // A ten-foot host can report a 540dp canvas for the same screen as a 1080pt host.
+  'env.compactTitle': (_, e) => yes(!e.isTV && (e.shortLandscape === true || (e.height !== undefined && e.height <= 720))),
   'env.tv': (_, e) => yes(e.tv),
   'env.isTV': (_, e) => yes(e.isTV === true),
+  'env.lite': (_, e) => yes(e.lite === true),
   'env.still': (_, e) => yes(e.still),
   'env.searching': (_, e) => yes(e.query.trim() !== ''),
   'env.searchFocused': (_, e) => yes(selectEnv(e, 'flags', 'flag:search-focused', flags => flags.includes('search-focused'))),
@@ -571,6 +576,10 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.extrasPending': detail(d => yes(d.pending.includes('extras') && d.extras.length === 0), 'false'),
   'detail.trailerPending': detail(d => yes(d.pending.includes('trailer') && d.trailerId === ''), 'false'),
   'detail.crewLineComma': detail(d => d.crew.join(', ')),
+  'detail.unlinkedCrewLine': detail(d => joinMeta(d.crewPeople.filter(person => !person.id)
+    .map(person => person.role ? `${person.name} (${person.role})` : person.name))),
+  'detail.hasCrew': detail(d => yes(d.crewPeople.some(person => !person.id || person.canOpen)), 'false'),
+  'detail.hasCrewCards': detail(d => yes(d.crewPeople.some(person => person.id && person.canOpen)), 'false'),
   'detail.crewLine': detail(d => joinMeta(d.crew)),
   'detail.trailerId': detail(d => d.trailerId),
   'detail.trailerReady': detail(d => yes(d.trailerId !== '' && d.trailerReady), 'false'),
@@ -671,6 +680,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
     case 'detail.extras': return at(d?.extras ?? [], extra => ({ extra }));
     case 'detail.trailers': return at((d?.extras ?? []).filter(x => x.kind === 'trailer' && x.ready), extra => ({ extra }));
     case 'detail.cast': return at(d?.castPeople ?? [], person => ({ person }));
+    case 'detail.crewCards': return at((d?.crewPeople ?? []).filter(person => person.id && person.canOpen), person => ({ person }));
     case 'detail.crew': return at(d?.crewPeople ?? [], person => ({ person }));
     case 'detail.ratings': return at(d?.ratings ?? [], rating => ({ rating }));
     case 'detail.mediaFacts': return at(d?.mediaFacts ?? [], fact => ({ fact }));

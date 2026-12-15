@@ -27,9 +27,9 @@ function cardContext(node: RNode): RNode | undefined {
   return undefined;
 }
 
-test('a phone card reads its context as one line; a wider card keeps the links', () => {
-  const drawn = (small: boolean) => {
-    const env = { small, width: small ? 390 : 1280 } as unknown as Env;
+test('TV card context is text even on wide layouts, while desktop context keeps its links', () => {
+  const drawn = (small: boolean, isTV = false, lite = false) => {
+    const env = { small, isTV, lite, width: small ? 390 : 1280 } as unknown as Env;
     const found: string[] = [];
     const walk = (node: RNode) => {
       if (!holds(node.when, ctx, env)) return;
@@ -42,4 +42,6 @@ test('a phone card reads its context as one line; a wider card keeps the links',
   };
   expect(drawn(true)).toEqual(['The Gilded Age\u00a0·\u00a0Season 1\u00a0·\u00a0Episode 1']);
   expect(drawn(false)).toEqual(['links']);
+  expect(drawn(false, true)).toEqual(drawn(true));
+  expect(drawn(false, true, true)).toEqual(drawn(true));
 });

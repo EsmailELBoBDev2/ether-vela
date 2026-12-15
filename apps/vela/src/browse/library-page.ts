@@ -1,14 +1,14 @@
 // One library page: its view (the URL's sort and filters) read from core's store when it is not
 // held yet, what the page shows meanwhile, and its next page. Each view is kept in the store for
 // the session, so a revisited view shows at once and paging continues where it stopped.
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, adoptRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryJumpBucket, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
 import { watchViewerVisibility } from '../data/viewer-visibility';
 import { useSectionFocus } from '../section-focus';
-import { asQueried, jumpIndexEligible, queryForLibraryTab, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
+import { asQueried, jumpIndexEligible, libraryAnswerQuery, queryForLibraryTab, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
 import { libraryExtras, noPart, viewPart, type Part } from './library-parts';
 
 type CollectionsPart = Part<CollectionPage> & { firstPage?: CollectionPage };
@@ -25,6 +25,9 @@ export interface LibraryState {
   moreRow(id: string): void;
   /** Read the view again after a failure. */
   retry(): void;
+  /** Start the results on show at the top again: the viewer chose the request already on show (a
+   * sort picked again), which reads nothing and leaves the route as it was. */
+  toTop(): void;
 }
 
 export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: string, facetTitle?: string, remembered = false): LibraryState {
@@ -50,6 +53,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   // A Smart View, or a library tab listing one level (Albums, Tracks; docs/media-kinds.md), is read by its tab.
   const viewTab = selectedTab?.kind === 'view' || (selectedTab?.kind === 'library' && selectedTab.level) ? selectedTab : undefined;
   const [searchState, setSearchState] = useState({ tab: '', value: '' });
+  const [topRequest, setTopRequest] = useState(0);
+  const toTop = useCallback(() => setTopRequest(value => value + 1), []);
   const searchKey = `${id}:${collectionTab ?? liveTab ?? viewTab?.id ?? ''}`;
   const tabQuery = searchState.tab === searchKey ? searchState.value : '';
   const setSearch = useCallback((value: string) => setSearchState({ tab: searchKey, value: value.trim().slice(0, liveTab ? 256 : 100) }), [searchKey, liveTab]);
@@ -117,9 +122,11 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     return cached ? { key: jumpKey, load: 'ready', attempt: 0, value: cached } : noPart;
   });
 
+  // The Live read the tab's current search and filter ask for.
+  const liveKey = `${id}:${liveTab}:${tabQuery}:${liveFilter}:${revision}:${liveAttempt}`;
   useEffect(() => {
     if (!id || !liveTab || !focused || !kind) return;
-    const key = `${id}:${liveTab}:${tabQuery}:${liveFilter}:${revision}:${liveAttempt}`;
+    const key = liveKey;
     if (liveState.key === key && !liveState.loading) {
       if (liveState.moreLoading) setLiveState(previous => ({ ...previous, moreLoading: false }));
       return;
@@ -158,15 +165,15 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       // answer held a TV's JS thread for 0.6-2 s on returns to the section. A changed answer
       // takes the server's rows (adoptRows: their ids, order and membership, a re-minted id
       // included); unchanged rows and cards keep their objects, so only what moved draws again.
+      // Through core's gate: at once, unless a quiet read just failed (its floor holds).
       const shown = held;
-      void store.catalogue.libraryRecommendations(id, kind, progressRevision > 0, rowsTab).then(value => {
-        if (!active) return;
+      void store.catalogue.refreshLibraryRecommendations(id, kind, rowsTab, true).then(value => {
+        if (!active || !value) return;
         checked.current = check;
-        if (!value) return;
         const next = adoptRows(shown, value);
         if (next === shown) return;
         startTransition(() => setRows({ key: rowsKey, load: 'ready', attempt: rowsAttempt, value: next, progressRevision }));
-      }).catch(() => { if (active) checked.current = check; });
+      }).catch(() => {});
       return () => { active = false; };
     }
     const leave = new AbortController();
@@ -178,6 +185,22 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     });
     return () => { active = false; leave.abort(); };
   }, [store, id, kind, rowsKey, rowsTab, needRows, progressRevision, focused, rowsAttempt]);
+
+  // Focused Recommended rows are the surface core reads quietly as the viewer returns (store.ambient:
+  // Home's spacing and failure floor, per library and tab); a changed answer replaces the rows on
+  // show, keeping unchanged rows and cards (adoptRows).
+  useEffect(() => id && kind && focused && needRows
+    ? store.ambient.show({ kind: 'library', id, library: kind, tab: rowsTab }) : undefined, [store, id, kind, focused, needRows, rowsTab]);
+  const heldRows = useSyncExternalStore(store.catalogue.subscribeParts,
+    () => needRows ? store.catalogue.cachedLibraryRecommendations(id, rowsTab)?.value : undefined);
+  useEffect(() => {
+    if (!heldRows) return;
+    setRows(previous => {
+      if (previous.key !== rowsKey || previous.load !== 'ready' || !previous.value) return previous;
+      const value = adoptRows(previous.value, heldRows);
+      return value === previous.value ? previous : { ...previous, value };
+    });
+  }, [heldRows, rowsKey]);
 
   // Collections and People revalidate on show and on return to the foreground.
   useEffect(() => {
@@ -321,11 +344,15 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       extras,
       jumpBuckets,
       jumpStart: jumpEligible ? browseQuery.start : undefined,
+      queryKey: libraryAnswerQuery(id, browseQuery),
+      topRequest,
+      // Only the reset reads this: viewLoad keeps reporting the earlier Live answer as before.
+      liveAnswered: usableView !== 'live' || (liveState.key === liveKey && !liveState.loading),
       // Only the part the view shows: Recommended never waits on, or fails with, collections.
       extrasLoading: extrasView && (!part || part.load === 'idle' || part.load === 'loading'),
       extrasFailed: extrasView && (part?.load === 'failed' || !!part?.moreFailed),
     };
-  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, jumpEligible, jump, jumpKey]);
+  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, jump, jumpKey, id, topRequest]);
 
   const failed = current?.load === 'failed';
   const load: Env['load'] = failed ? 'failed' : page.model ? 'ready' : 'loading';
@@ -386,5 +413,5 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       .finally(() => setRowLoading(ids => ids.filter(value => value !== rowId)));
   }, [store, id, rowsKey, rowsPart, rowLoading]);
 
-  return useMemo(() => ({ page, query: effectiveQuery, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter }), [page, effectiveQuery, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter]);
+  return useMemo(() => ({ page, query: effectiveQuery, load, more, rowLoading, moreRow, retry, toTop, setSearch, setLiveFilter }), [page, effectiveQuery, load, more, rowLoading, moreRow, retry, toTop, setSearch, setLiveFilter]);
 }

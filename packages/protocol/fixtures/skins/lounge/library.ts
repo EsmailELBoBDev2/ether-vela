@@ -63,9 +63,16 @@ export const library: Node = {
         'flex-direction': 'column',
         gap: 'clamp(16px, 1.4vw, 26px)',
         'padding-top': 'calc(env(vela-page-header-bottom) + clamp(24px, 2vw, 40px))',
-        'padding-bottom': 'clamp(8px, 1vw, 18px)',
       },
       small: { 'padding-top': 'calc(env(vela-page-header-bottom) + 20px)' },
+      // On a TV the bar's room is kept by the pinned views below, which exist only once the library is
+      // ready. Until then (loading, failed) the heading keeps its own room under the bar and its bottom
+      // space, as before the views moved out. The first state that holds wins, so the small one is first.
+      tv: { 'padding-top': 'clamp(16px, 1.4vw, 26px)' },
+      states: [
+        { when: [{ test: 'env.load', is: 'ne', value: 'ready' }, { test: 'env.width', is: 'lt', value: '640' }], style: { 'padding-top': 'calc(env(vela-page-header-bottom) + 20px)', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
+        { when: [{ test: 'env.load', is: 'ne', value: 'ready' }], style: { 'padding-top': 'calc(env(vela-page-header-bottom) + clamp(24px, 2vw, 40px))', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
+      ],
       children: [
         {
           type: 'box',
@@ -89,7 +96,7 @@ export const library: Node = {
             {
               type: 'text',
               when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
-              text: '{s:libraryCount}',
+              text: '{library.countLabel} · {library.sortLabel}',
               motion: 'copy1',
               style: {
                 'font-size': 'clamp(16px, 1.2vw, 23px)',
@@ -100,9 +107,26 @@ export const library: Node = {
             },
           ],
         },
-        { type: 'use', template: 'velaLibraryViews', style: gutter, small: gutterSmall, when: [{ test: 'env.load', is: 'eq', value: 'ready' }] },
-
       ],
+    },
+    // The views, under the count. On a TV they stay at the top above the titles, below the bar (the
+    // route pins a sticky toolbar there), so Back from a card can step to the tab without moving the
+    // grid; the name and count scroll away with the titles.
+    {
+      type: 'box',
+      when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
+      style: {
+        position: 'relative',
+        display: 'flex',
+        'flex-direction': 'column',
+        'padding-top': 'clamp(16px, 1.4vw, 26px)',
+        'padding-bottom': 'clamp(8px, 1vw, 18px)',
+      },
+      tv: { position: 'sticky', top: '0px', 'padding-top': 'calc(env(vela-page-header-bottom) + 8px)' },
+      // Drawn only with the heading's ready look (its states), so the two never both keep room.
+      states: [{ when: [{ test: 'env.load', is: 'ne', value: 'ready' }], style: { position: 'relative', 'padding-top': '0px', 'padding-bottom': '0px' } }],
+      // The gutter is the views' own, so the first tab lines up with the name and the first poster.
+      children: [{ type: 'use', template: 'velaLibraryViews', style: gutter, small: gutterSmall, when: [{ test: 'env.load', is: 'eq', value: 'ready' }] }],
     },
     { type: 'use', template: 'velaLibraryAlternative' },
     // The shelf: a grid of posters that fills the width, with room for a focused one to grow.

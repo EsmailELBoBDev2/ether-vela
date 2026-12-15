@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { EtherAdapter } from '../src/adapter/ether';
 import { etherSubtitleLanguages, etherSubtitleSearch, subtitleRetryDelayMs } from '../src/adapter/ether/subtitles';
 import { JellyfinAdapter, jellyfinSubtitleOffer } from '../src/adapter/jellyfin';
@@ -50,9 +50,29 @@ test('Ether download asks again, as a new mutation, while an AI translation prep
   const plan = { sessionId: 's1', revision: 3, subtitleTracks: [{ id: 'new', kind: 'subtitle' }], selectedSubtitleTrackId: 'new' };
   const seen = routeFetch({ 'POST /vela/v0/sessions/s1/subtitles/ai%3Anl': () => ++asks < 2 ? new Response(JSON.stringify({ state: 'preparing', retryAfterSeconds: 0 }), { status: 202 }) : plan });
   const api = new EtherAdapter('https://test.example', new FakeCredentials(), 'test');
-  const answer = await api.downloadSubtitle('s1', 'ai:nl', 'key-1');
-  expect(answer.selectedSubtitleTrackId).toBe('new');
-  expect(seen.map(r => (r.body as { idempotencyKey: string }).idempotencyKey)).toEqual(['key-1', 'key-1:1']);
+  const retry = Promise.withResolvers<() => void>();
+  const schedule = globalThis.setTimeout;
+  const scheduleRetry = (callback: TimerHandler, delay?: number, ...args: unknown[]) => {
+    const handle = schedule(callback, delay, ...args);
+    if (delay === 1000 && typeof callback === 'function') {
+      clearTimeout(handle);
+      retry.resolve(() => callback(...args));
+    }
+    return handle;
+  };
+  const timer = spyOn(globalThis, 'setTimeout').mockImplementation(
+    Object.assign(scheduleRetry, { __promisify__: schedule.__promisify__ }) as typeof schedule,
+  );
+  try {
+    const download = api.downloadSubtitle('s1', 'ai:nl', 'key-1');
+    const resume = await Promise.race([retry.promise, download.then(() => { throw new Error('Subtitle download did not wait for a retry'); })]);
+    expect(seen.map(r => (r.body as { idempotencyKey: string }).idempotencyKey)).toEqual(['key-1']);
+    resume();
+    expect((await download).selectedSubtitleTrackId).toBe('new');
+    expect(seen.map(r => (r.body as { idempotencyKey: string }).idempotencyKey)).toEqual(['key-1', 'key-1:1']);
+  } finally {
+    timer.mockRestore();
+  }
   expect(subtitleRetryDelayMs({ state: 'preparing', retryAfterSeconds: 0 })).toBe(1000);
   expect(subtitleRetryDelayMs({ state: 'preparing', retryAfterSeconds: 600 })).toBe(10_000);
 });
