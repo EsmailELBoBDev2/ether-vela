@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { harness, home, ordinary, row, wiredCatalogue, type Place } from './home-harness';
+import { orders, harness, home, ordinary, row, wiredCatalogue, type Place } from './home-harness';
 import type { Bootstrap } from '../src/wire';
 import type { Change } from '../src/store/watch-state';
 import type { Membership } from '../src/store/home-membership';
@@ -53,10 +53,13 @@ async function setup(first: Bootstrap, timers: Map<object, { ms: number; fn(): v
 }
 
 type Run = Awaited<ReturnType<typeof setup>>;
-const orders = new Set<string>();
-function order(name: string, run: (f: Run) => Promise<void>, first = snapshot()) {
-  if (orders.has(name)) throw new Error('duplicate schedule ' + name);
-  orders.add(name);
+const cases = new Set<string>();
+export let generatedOrders = 0, recoveryOrders = 0;
+function order(name: string, run: (f: Run) => Promise<void>, first = snapshot(), kind: 'named' | 'generated' | 'structural' = 'named') {
+  if (cases.has(name)) throw new Error('duplicate schedule ' + name);
+  cases.add(name);
+  if (kind === 'generated') generatedOrders++;
+  if (kind === 'named') recoveryOrders++;
   test('Home membership order: ' + name, async () => {
     const schedule = globalThis.setTimeout, clear = globalThis.clearTimeout;
     const timers = new Map<object, { ms: number; fn(): void }>();
@@ -229,7 +232,7 @@ order('members keep shelf metadata without sibling cards', async f => {
   const { members } = (f.home as unknown as { membership: { members: Map<string, { shelf: object }> } }).membership;
   expect(members.size).toBe(2);
   for (const member of members.values()) expect('items' in member.shelf).toBe(false);
-});
+}, snapshot(), 'structural');
 
 order('lagging reconcile draws once', async f => {
   const { membership } = f.home as unknown as { membership: Membership };
@@ -246,7 +249,7 @@ order('lagging reconcile draws once', async f => {
     if (attempt < 2) await f.tick(attempt + 1);
   }
   expect(draws).toBe(1);
-});
+}, snapshot(), 'structural');
 
 for (const id of ['show', 'season']) order(id + ' hold before episode appears, removal refused', async f => {
   const mark = await f.write(id, { played: true });
@@ -279,4 +282,174 @@ for (const started of ['before', 'after']) order('load starts ' + started + ' de
   expect(f.ids()).toEqual(started === 'before' ? ['film', 'other'] : ['other']);
 });
 
-export const recoveryOrders = orders.size;
+const episodeShelf = (cursor?: string) => {
+  const data = shelf(undefined, cursor);
+  Object.assign(data.items[0]!.title, { kind: 'episode', showId: 'show', seasonNumber: 2, episodeNumber: 1 });
+  return data;
+};
+const episodeHome = (cursor?: string) => {
+  const data = episodeShelf(cursor);
+  return { ...home([data]), heroes: [{ title: data.items[0]!.title, reason: 'resume',
+    action: { kind: 'resume', titleId: 'film' }, receiptToken: '' }] } as unknown as Bootstrap;
+};
+
+for (const newer of ['refusal', 'unsettled stop']) order('late acceptance cannot undo newer ' + newer, async f => {
+  const old = await f.write();
+  await f.tick();
+  await f.land(0, snapshot());
+  if (newer === 'unsettled stop') f.home.watched(stop());
+  old.answer.resolve(undefined);
+  await f.settle();
+  expect(f.gates.length).toBe(2);
+  if (newer === 'refusal') {
+    const next = await f.write('film', { played: true });
+    next.answer.reject(new Error('refused'));
+    await f.settle();
+  }
+  expect(f.ids()).toContain('film');
+  await f.land(1, snapshot(false));
+  expect(f.rows()[0]?.items.find(c => c.id === 'film')?.progressSeconds).toBe(newer === 'refusal' ? 42 : 60);
+});
+
+for (const scope of ['show', 'season']) {
+  order(scope + ' recovery excludes unseen episode on old page', async f => {
+    void f.home.moreRows();
+    await f.settle();
+    await f.write(scope, { played: true });
+    await f.tick();
+    f.hidden.add('film');
+    await f.land(1, home([ordinary()], 'p'));
+    await f.land(0, { items: [episodeShelf()], continuation: 'exhausted' });
+    expect(f.ids()).toEqual(['other']);
+    f.hidden.clear();
+    void f.home.load();
+    await f.settle();
+    await f.land(2, home([episodeShelf()]));
+    expect(f.ids()).toEqual(['film', 'other']);
+  }, home([ordinary()], 'p'));
+
+  order('notInterested rollback respects accepted ' + scope + ' mark', async f => {
+    const feedback = await f.write('film', { notInterested: true });
+    f.hidden.add('film');
+    const mark = await f.write(scope, { played: true });
+    mark.answer.resolve(undefined);
+    expect(await mark.done).toBe('accepted');
+    f.home.watched({ ...stop(), titleId: 'elsewhere' });
+    feedback.answer.reject(new Error('refused'));
+    await f.settle();
+    expect(f.ids()).toEqual(['other']);
+  }, home([episodeShelf()]));
+
+  order('overtaken load covering ' + scope + ' mark keeps played hero', async f => {
+    await f.write(scope, { played: true });
+    await f.tick();
+    void f.home.load();
+    await f.settle();
+    f.home.watched({ ...stop(), titleId: 'elsewhere' });
+    await f.land(1, snapshot(false));
+    const value = f.box.get().home.value!;
+    expect([value.hero[0]?.played, value.hero[0]?.progressSeconds, value.heroActions[0]?.action]).toEqual([true, 0, 'play']);
+    expect(f.ids()).toEqual(['other']);
+  }, episodeHome());
+}
+
+order('notInterested rollback survives removal of a different title', async f => {
+  const feedback = await f.write('other', { notInterested: true });
+  const removal = await f.write();
+  removal.answer.resolve(undefined);
+  expect(await removal.done).toBe('accepted');
+  f.hidden.add('film');
+  feedback.answer.reject(new Error('refused'));
+  await f.settle();
+  expect(f.ids()).toEqual(['other']);
+});
+
+// Generate every linear extension of each dependency graph. The model follows
+// events before publication. No production matching or timing logic is shared.
+type Write = Awaited<ReturnType<Run['write']>>;
+for (const scope of ['show', 'season']) for (const feedbackId of ['film', 'other']) {
+  for (const page of ['Home', 'row']) {
+    const first = page === 'Home' ? { ...episodeHome(), nextCursor: 'p' } : episodeHome('p');
+    const fresh = page === 'Home' ? home([shelf([other])], 'p') : home([shelf([other], 'p')]);
+    const steps = orders({ page: [], mark: ['page'], feedback: ['page'], deadline: ['mark', 'feedback'],
+      stop: ['mark', 'feedback'], recover: ['deadline'], refuse: ['deadline'], append: ['deadline'] });
+    for (const stepsInOrder of steps) {
+      order([scope, feedbackId, page, ...stepsInOrder].join(' '), async f => {
+        let feedback: Write, marked = false, stopped = false, refused = false;
+        const check = () => {
+          const model = f.box.get().home.value!;
+          if (marked && (!model.hero[0]?.played || model.heroActions[0]?.action !== 'play' ||
+            f.ids().some(id => id === 'film' || id === 'episode'))) f.errors.push('lost mark');
+          const card = f.rows().flatMap(r => r.items).find(c => c.id === 'other');
+          if (refused && !card) f.errors.push('missing other after refusal');
+          if (stopped && card && card.progressSeconds !== 60) f.errors.push('lost stop');
+        };
+        f.box.subscribe(check);
+        for (const step of stepsInOrder) {
+          if (step === 'page') {
+            if (page === 'Home') void f.home.moreRows();
+            else void f.home.rowItems('continue');
+          }
+          if (step === 'mark') {
+            await f.write(scope, { played: true });
+            marked = true;
+          }
+          if (step === 'feedback') feedback = await f.write(feedbackId, { notInterested: true });
+          if (step === 'deadline') await f.tick();
+          if (step === 'stop') {
+            stopped = true;
+            f.home.watched({ ...stop(), titleId: 'other' });
+          }
+          if (step === 'recover') await f.land(1, fresh);
+          if (step === 'refuse') {
+            refused = true;
+            feedback!.answer.reject(new Error('refused'));
+          }
+          if (step === 'append') {
+            const next = shelf([['episode', 18]]);
+            Object.assign(next.items[0]!.title, { kind: 'episode', showId: 'show', seasonNumber: 2 });
+            await f.land(0, page === 'Home' ? { items: [{ ...next, id: 'more' }], continuation: 'exhausted' } : next);
+          }
+          await f.settle();
+          check();
+        }
+      }, first, 'generated');
+    }
+  }
+}
+
+for (const accept of [false, true]) {
+  const steps = orders({ late: [], recovery: [], newer: ['late'], settle: ['newer'], answer: ['newer'], stop: ['newer'] });
+  for (const sequence of steps) {
+    order(['late', accept ? 'accept' : 'refuse', ...sequence].join(' '), async f => {
+      const old = await f.write();
+      await f.tick();
+      let next: Write, settled = false, stopped = false;
+      const check = () => {
+        if (!settled) return;
+        const film = f.rows().flatMap(r => r.items).find(c => c.id === 'film');
+        if (accept && film) f.errors.push('reversed acceptance');
+        if (!accept && !film && f.gates.every(g => g.answered)) f.errors.push('lost restoration');
+        if (stopped && film && film.progressSeconds !== 60) f.errors.push('lost newer stop');
+      };
+      f.box.subscribe(check);
+      for (const step of sequence) {
+        if (step === 'late') old.answer.resolve(undefined);
+        if (step === 'recovery') await f.land(0, snapshot());
+        if (step === 'newer') next = await f.write('film', { played: true });
+        if (step === 'settle') {
+          settled = true;
+          if (accept) next!.answer.resolve(undefined);
+          else next!.answer.reject(new Error('refused'));
+        }
+        if (step === 'answer') await f.land(1, snapshot(accept));
+        if (step === 'stop') {
+          stopped = true;
+          f.home.watched(stop());
+        }
+        await f.settle();
+        check();
+      }
+    }, snapshot(), 'generated');
+  }
+}

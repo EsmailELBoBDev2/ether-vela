@@ -99,3 +99,15 @@ export function guardHome(box: StateBox<VelaState>, home: Home) {
     replace(state);
   };
 }
+
+// ---------- orders ----------
+export function orders(ops: Record<string, string[]>): string[][] {
+  const names = Object.keys(ops);
+  const out: string[][] = [];
+  const walk = (done: string[]) => {
+    if (done.length === names.length) { out.push(done); return; }
+    for (const name of names) if (!done.includes(name) && ops[name]!.every(need => done.includes(need))) walk([...done, name]);
+  };
+  walk([]);
+  return out;
+}

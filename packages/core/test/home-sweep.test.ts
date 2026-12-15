@@ -22,8 +22,8 @@
 // VELA_HOME_SWEEP=1 runs all variants.
 import { expect, test } from 'bun:test';
 import { LEDGER_MS, initialHome } from '../src/store/home';
-import { recoveryOrders } from './home-recovery-orders';
-import { title, row, home, latest, ordinary, nextUp, stale, harness, wiredCatalogue, type Gate, type Kind, type Place } from './home-harness';
+import { recoveryOrders, generatedOrders } from './home-recovery-orders';
+import { orders, title, row, home, latest, ordinary, nextUp, stale, harness, wiredCatalogue, type Gate, type Kind, type Place } from './home-harness';
 import type { Change } from '../src/store/watch-state';
 import type { Bootstrap } from '../src/wire';
 
@@ -626,18 +626,6 @@ function fixtures(full = FULL): { family: string; fixtures: Fixture[] }[] {
   ];
 }
 
-// ---------- orders ----------
-function orders(ops: Record<string, string[]>): string[][] {
-  const names = Object.keys(ops);
-  const out: string[][] = [];
-  const walk = (done: string[]) => {
-    if (done.length === names.length) { out.push(done); return; }
-    for (const name of names) if (!done.includes(name) && ops[name]!.every(need => done.includes(need))) walk([...done, name]);
-  };
-  walk([]);
-  return out;
-}
-
 // ---------- one run ----------
 interface Failure { cause: string; fixture: string; order: string[]; at: string; detail: string }
 /** A read's answer as it landed: when its read started, whether it succeeded, whether it was a full
@@ -1157,7 +1145,7 @@ if (REPORT) {
   for (const full of [false, true]) {
     const distinct = new Set(fixtures(full).flatMap(group => schedules(group.fixtures, full)
       .map(({ fixture, order }) => JSON.stringify([fixture.name, fixture.first, fixture.mutation, fixture.change, order]))));
-    console.log(full ? 'full' : 'default', distinct.size, races, recoveryOrders, 'distinct schedules', distinct.size + races + recoveryOrders);
+    console.log(full ? 'full' : 'default', distinct.size + generatedOrders, 'generated orders', races + recoveryOrders, 'enumerated and named cases');
   }
 }
 
