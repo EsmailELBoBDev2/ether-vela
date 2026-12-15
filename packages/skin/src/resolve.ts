@@ -36,6 +36,7 @@ import { takesDirectionalFocus } from './focus-stop-policy';
 
 import { RENDERER_VERSION } from './resolve/version';
 import { expandProfileMenu } from './profile-menu/expand';
+import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { velaProfileMenu } from './resolve/vela-base/profile-menu';
 export { RENDERER_VERSION };
 
@@ -410,7 +411,11 @@ function css(style: Style | undefined, r: Context): CssT {
       out[row] = cached;
       continue;
     }
-    const text = tokenValue(r.screen ? tokenArgs(String(raw), r.screen.scope) : String(raw), r);
+    let text = tokenValue(r.screen ? tokenArgs(key, r.screen.scope) : key, r);
+    // Legibility surfaces may use blur-surface(colour) to keep their hue when blur is unavailable.
+    if (row === 'background-color' && text.startsWith('blur-surface(') && text.endsWith(')')) {
+      text = blurSurfaceBackground(text.slice('blur-surface('.length, -1), supportsBackdropBlur());
+    }
     if (r.screen) {
       // Any row may hold a hole; each is validated once filled (resolve/screen-style.ts).
       if (UNSAFE.test(text.replace(/\{[^{}]*\}/g, '')) || IMAGE_FUNCTION.test(text.replace(/\{[^{}]*\}/g, ''))) throw new Error(`Unsafe style value: ${row}: ${raw}`);

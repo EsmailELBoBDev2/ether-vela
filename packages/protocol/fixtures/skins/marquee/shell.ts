@@ -297,7 +297,7 @@ const barStart: Node = {
   ],
 } as Node;
 
-export const glassBar: Style = { 'background-color': '$chrome-glass', 'backdrop-filter': 'blur(18px)' };
+export const glassBar: Style = { 'background-color': 'blur-surface($chrome-glass)', 'backdrop-filter': 'blur(18px)' };
 const topBar: Node = {
   type: 'box',
   role: 'navigation',

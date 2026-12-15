@@ -138,7 +138,7 @@ const header: Node = {
     position: 'relative',
     'flex-shrink': '0',
     'z-index': '20',
-    'background-color': '$header',
+    'background-color': 'blur-surface($header)',
     'backdrop-filter': 'blur(12px)',
     'box-shadow': '0px 2px 6px $shadow',
   }),

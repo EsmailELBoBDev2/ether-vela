@@ -195,7 +195,7 @@ const compactMenu: Node = {
         margin: '8px 12px auto 12px', padding: '8px',
         'max-height': `calc(100dvh - ${phone.bar + 20}px - env(safe-area-inset-top) - env(safe-area-inset-bottom))`,
         'overflow-y': 'auto', 'border-radius': '20px', border: '1px solid $ui.glassEdge',
-        'background-color': '$ui.popover', 'box-shadow': '0px 24px 70px $ui.shadow' },
+        'background-color': 'blur-surface($ui.popover)', 'box-shadow': '0px 24px 70px $ui.shadow' },
       children: [
         compactDestination([is('env.section', 'home')], { action: 'home' }, '{t:ui.home}'),
         { type: 'repeat', over: 'nav.destinations', item: compactDestination([{ test: 'dest.on' }], { action: 'library', arg: '{dest.id}' }, '{dest.name}') },
@@ -279,7 +279,7 @@ export const shell: Node = {
             bottom: '0px',
             'pointer-events': 'none',
             // One even band behind both control rows; fading inside it visually shifts its centre.
-            'background-color': veil(70),
+            'background-color': `blur-surface(${veil(70)})`,
             'backdrop-filter': 'blur(16px) saturate(1.2)',
             transition: 'background-color 240ms linear',
           },
@@ -287,7 +287,7 @@ export const shell: Node = {
           // the navigation; over the hero at rest the art still shows behind it.
           states: [{ when: [{ test: 'flag:keep-page-scrolled' }], style: {
             position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', 'pointer-events': 'none',
-            'background-color': veil(94), 'backdrop-filter': 'blur(24px) saturate(1.2)', transition: 'background-color 240ms linear',
+            'background-color': `blur-surface(${veil(94)})`, 'backdrop-filter': 'blur(24px) saturate(1.2)', transition: 'background-color 240ms linear',
           } }],
         },
         {
@@ -487,7 +487,7 @@ export const shell: Node = {
         gap: '14px',
         border: '1px solid $ui.glassEdge',
         'border-radius': '20px',
-        'background-color': '$ui.popover',
+        'background-color': 'blur-surface($ui.popover)',
         'backdrop-filter': 'blur(24px)',
         'box-shadow': '0px 24px 70px $ui.shadow',
       },

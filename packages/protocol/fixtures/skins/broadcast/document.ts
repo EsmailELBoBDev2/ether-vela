@@ -9,7 +9,7 @@ type Press = NonNullable<BoxNode['press']>;
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/,
 // and only that version's files are published and bundled.
-const id = 'broadcast', version = '1.0.14';
+const id = 'broadcast', version = '1.0.15';
 const ASSETS = `/vela/v0/appearance/skins/${id}/${version}`;
 const display = '"Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const sans = 'system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif';
@@ -136,7 +136,7 @@ const lamp = (size: number): Node => ({ type: 'box', motion: 'lamp', style: { wi
 const liveBug: Node = { type: 'box', style: { ...row('7px'), height: '26px', padding: '0px 10px 0px 9px', 'border-radius': '2px', 'background-color': '$signal', color: '$ink', 'box-shadow': '0px 2px 12px rgba(0, 0, 0, 0.35)' },
   children: [lamp(7), { type: 'text', text: '{s:liveBug}', style: caps('15px', { 'letter-spacing': '0.12em', 'font-weight': '700' }) }] };
 /** The channel ident, top right: the logo on a smoked plate, or the number. */
-const ident: Node = { type: 'box', style: { ...row('8px'), height: '34px', padding: '0px 10px', 'border-radius': '2px', 'background-color': 'rgba(7, 9, 13, 0.55)', 'backdrop-filter': 'blur(8px)', opacity: '0.92' }, small: { height: '28px' }, children: [
+const ident: Node = { type: 'box', style: { ...row('8px'), height: '34px', padding: '0px 10px', 'border-radius': '2px', 'background-color': 'blur-surface(rgba(7, 9, 13, 0.55))', 'backdrop-filter': 'blur(8px)', opacity: '0.92' }, small: { height: '28px' }, children: [
   { type: 'text', text: '{tile.channelNumber}', style: { 'font-family': display, 'font-size': '18px', 'font-weight': '700', 'font-variant-numeric': 'tabular-nums', color: '$ink' } },
   { type: 'image', when: [{ test: 'tile.logo' }], src: '{tile.logo}', alt: '', style: { height: '22px', width: '64px', 'object-fit': 'contain' }, small: { height: '18px', width: '52px' } },
 ] };
@@ -154,7 +154,7 @@ const lowerThird: Node = { type: 'box', when: [{ test: 'tile.channelId' }, { tes
         { type: 'text', when: [{ test: 'tile.nowEpisode' }], text: '{tile.nowEpisode}', style: { 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1', color: '$paper-ink2' }, small: { display: 'none' } },
       ] },
     ] },
-    { type: 'box', style: { ...row('14px'), 'max-width': '100%', 'box-sizing': 'border-box', padding: '0px 16px 0px 14px', height: '32px', 'background-color': 'rgba(10, 13, 19, 0.88)', 'backdrop-filter': 'blur(10px)', color: '$ink2', 'font-size': '13px', 'font-variant-numeric': 'tabular-nums', 'white-space': 'nowrap' },
+    { type: 'box', style: { ...row('14px'), 'max-width': '100%', 'box-sizing': 'border-box', padding: '0px 16px 0px 14px', height: '32px', 'background-color': 'blur-surface(rgba(10, 13, 19, 0.88))', 'backdrop-filter': 'blur(10px)', color: '$ink2', 'font-size': '13px', 'font-variant-numeric': 'tabular-nums', 'white-space': 'nowrap' },
       small: { height: '26px', gap: '10px', padding: '0px 10px', 'font-size': '12px' }, children: [
         { type: 'text', when: [{ test: 'tile.now' }], text: '{tile.channelName}', style: { ...caps('14px'), color: '$ink', 'line-clamp': '1' }, small: { display: 'none' } },
         { type: 'text', when: [{ test: 'tile.now', not: true }], text: '{s:noListing}', style: { color: '$ink2' } },
@@ -405,7 +405,7 @@ const home: Node = { type: 'box', style: { position: 'relative', display: 'flex'
 ] };
 
 const broadcastDoc: SkinDocument = {
-  schema: 1, renderer: 22, id, name: 'Broadcast', version, tagline: 'Live TV first: on now, your channels and the guide, with films below.',
+  schema: 1, renderer: 32, id, name: 'Broadcast', version, tagline: 'Live TV first: on now, your channels and the guide, with films below.',
   preview: `${ASSETS}/preview.jpg`, swatches: ['#07090d', '#f2f4f7', '#ff3d2e', '#ffc23d', '#141b24'],
   live: { home: true },
   fonts: { display: { family: 'Barlow Condensed', files: [500, 600, 700].map(weight => ({ url: `${ASSETS}/barlow-condensed-${weight}.ttf`, weight, style: 'normal' as const })) } },
