@@ -26,6 +26,32 @@ describe('player chrome snapshot pacing', () => {
     expect(drawSnapshot(last, moved, 1000 + CLOCK_REDRAW_MS)).toBe(true);
   });
 
+  for (const speed of [0.5, 1, 2]) {
+    test(`draws the first report at the Up Next lead at ${speed}×`, () => {
+      const plan = { sessionId: 's', durationSeconds: 180,
+        markers: [{ kind: 'credits' as const, startSeconds: 130, endSeconds: 165 }] };
+      const shown = snapshot({ duration: 180, position: 169.875, speed });
+      const last = { facts: shown, at: 1000 };
+      const options = { plan, shown, countdownSeconds: 10 };
+      const due = snapshot({ duration: 180, position: shown.position + speed / 4, speed });
+      expect(paceSnapshot(last, shown, 1100, CLOCK_REDRAW_MS, options)).toBeNull();
+      expect(paceSnapshot(last, due, 1250, CLOCK_REDRAW_MS)).toBeNull();
+      const drawn = paceSnapshot(last, due, 1250, CLOCK_REDRAW_MS, options);
+      expect(drawn).toEqual({ facts: shown, at: 1250 });
+      expect(paceSnapshot(drawn, { ...due, position: due.position + speed / 4 }, 1500, CLOCK_REDRAW_MS,
+        { ...options, shown: due })).toBeNull();
+    });
+  }
+
+  test('the first report after overlapping non-final credits brings up the fallback card', () => {
+    const shown = snapshot({ duration: 180, position: 172.5, speed: 2 });
+    const last = { facts: shown, at: 1000 };
+    const options = { plan: { sessionId: 's', durationSeconds: 180,
+      markers: [{ kind: 'credits' as const, startSeconds: 130, endSeconds: 173 }] }, shown, countdownSeconds: 10 };
+    expect(paceSnapshot(last, { ...shown, position: 172.75 }, 1100, CLOCK_REDRAW_MS, options)).toBeNull();
+    expect(paceSnapshot(last, { ...shown, position: 173 }, 1250, CLOCK_REDRAW_MS, options)).toEqual({ facts: shown, at: 1250 });
+  });
+
   test('anything the viewer did or must see is drawn at once', () => {
     const last = { facts: snapshot({}), at: 1000 };
     expect(drawSnapshot(last, snapshot({ state: 'paused' }), 1010)).toBe(true);

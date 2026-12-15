@@ -10,16 +10,20 @@ export interface UpNextStart {
   source: 'credits' | 'fallback';
 }
 
+function fallbackStart(end: number, countdownSeconds: number): number | null {
+  return Number.isFinite(end) && end > 0 ? Math.max(end / 2, end - countdownSeconds) : null;
+}
+
 /** Up Next uses the same tail rule as Skip credits, including previews after the credits. Without tail credits
  * (none, or only credits with a scene after them) the card starts the viewer's countdown before `end` (where
  * playback really ends, see upNextEnd), so the countdown reaches zero as the title ends, and never before the
  * middle of a short title. Markers are read on the plan's `duration`. */
 export function upNextStart(markers: PlaybackPlan['markers'], duration: number, countdownSeconds: number, end = duration): UpNextStart | null {
   const credits = skipMarkers(markers ?? [], duration)?.filter(marker => marker.kind === 'credits') ?? [];
-  const known = Number.isFinite(end) && end > 0;
   const marker = credits.find(item => item.final);
   if (marker) return { seconds: marker.startSeconds, source: 'credits' };
-  return known ? { seconds: Math.max(end / 2, end - countdownSeconds), source: 'fallback' } : null;
+  const seconds = fallbackStart(end, countdownSeconds);
+  return seconds === null ? null : { seconds, source: 'fallback' };
 }
 
 /** Where playback ends for a card without tail credits. A verified local file ends at its own duration once the
@@ -45,6 +49,18 @@ export function upNextDue(start: UpNextStart | null, markers: PlaybackPlan['mark
     if (marker?.kind === 'credits' && !marker.final) return null;
   }
   return start.source;
+}
+
+type UpNextPlan = Pick<PlaybackPlan, 'sessionId' | 'durationSeconds' | 'markers'>;
+
+/** Check before pacing the clock so the card can use the first report at its actual media-time boundary. */
+export function fallbackUpNextDue(plan: UpNextPlan, snapshot: Snapshot | null, countdownSeconds: number): boolean {
+  if (!snapshot || snapshot.sessionId !== plan.sessionId || snapshot.seekTarget !== null) return false;
+  const duration = plan.durationSeconds || snapshot.duration || 0;
+  const end = upNextEnd({ sessionId: plan.sessionId, duration, engineDuration: snapshot.duration ?? undefined });
+  const seconds = fallbackStart(end, countdownSeconds);
+  if (seconds === null || snapshot.position < seconds) return false;
+  return upNextDue(upNextStart(plan.markers, duration, countdownSeconds, end), plan.markers, snapshot.position) === 'fallback';
 }
 
 /** What the engine has said about the end of one session: whether it reached its end of file. */
