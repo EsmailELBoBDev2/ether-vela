@@ -36,6 +36,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     #if os(tvOS)
     private weak var openingDisplayManager: AVDisplayManager?
     private var openingDisplayCriteria: AVDisplayCriteria?
+    private var hlsDolbyVisionCriteria: AVDisplayCriteria?
+    private var hlsUsesCompatibleBase: Bool?
     #endif
     init(host: UIView, retainPausedPicture: Bool) {
         self.host = host
@@ -93,20 +95,48 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         #endif
     }
 
-    func prepareOpeningHDR10(frameRate: Double) async throws -> Bool {
+    func matchHLSDolbyVision(frameRate: Double, compatibleBase: Bool?) {
         #if os(tvOS)
-        guard let window = host?.window else { return false }
-        let manager = window.avDisplayManager
-        guard manager.isDisplayCriteriaMatchingEnabled else { return false }
+        guard let manager = host?.window?.avDisplayManager else { return }
+        guard let compatibleBase, manager.isDisplayCriteriaMatchingEnabled else {
+            if let criteria = hlsDolbyVisionCriteria, manager.preferredDisplayCriteria === criteria {
+                manager.preferredDisplayCriteria = nil
+            }
+            hlsDolbyVisionCriteria = nil
+            hlsUsesCompatibleBase = nil
+            return
+        }
+        if hlsUsesCompatibleBase == compatibleBase, let criteria = hlsDolbyVisionCriteria,
+           manager.preferredDisplayCriteria === criteria { return }
+        guard let description = Self.pqDescription(dolbyVision: !compatibleBase) else { return }
+        let criteria = AVDisplayCriteria(refreshRate: Float(frameRate), formatDescription: description)
+        manager.preferredDisplayCriteria = criteria
+        hlsDolbyVisionCriteria = manager.preferredDisplayCriteria
+        hlsUsesCompatibleBase = compatibleBase
+        #endif
+    }
+
+    #if os(tvOS)
+    private static func pqDescription(dolbyVision: Bool) -> CMVideoFormatDescription? {
         let color: NSDictionary = [
             kCMFormatDescriptionExtension_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_2020,
             kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
             kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_2020,
         ]
         var description: CMVideoFormatDescription?
-        guard CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: kCMVideoCodecType_HEVC,
-                                             width: 3840, height: 2160, extensions: color, formatDescriptionOut: &description) == noErr,
-              let description else { return false }
+        let codec = dolbyVision ? kCMVideoCodecType_DolbyVisionHEVC : kCMVideoCodecType_HEVC
+        guard CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: codec,
+                                             width: 3840, height: 2160, extensions: color, formatDescriptionOut: &description) == noErr else { return nil }
+        return description
+    }
+    #endif
+
+    func prepareOpeningHDR10(frameRate: Double) async throws -> Bool {
+        #if os(tvOS)
+        guard let window = host?.window else { return false }
+        let manager = window.avDisplayManager
+        guard manager.isDisplayCriteriaMatchingEnabled,
+              let description = Self.pqDescription(dolbyVision: false) else { return false }
         let criteria = AVDisplayCriteria(refreshRate: Float(frameRate), formatDescription: description)
         manager.preferredDisplayCriteria = criteria
         openingDisplayManager = manager
@@ -350,6 +380,7 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         if let criteria = openingDisplayCriteria, openingDisplayManager?.preferredDisplayCriteria === criteria {
             openingDisplayManager?.preferredDisplayCriteria = nil
         }
+        matchHLSDolbyVision(frameRate: 24, compatibleBase: nil)
         openingDisplayCriteria = nil
         openingDisplayManager = nil
         #endif
