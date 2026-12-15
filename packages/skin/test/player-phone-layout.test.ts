@@ -245,3 +245,14 @@ test('More fits in the former twelve-button budget with and without the slider',
   expect(toolbarFit(1200, targets, 12, 116, 8, false)).toEqual({ fit: 'full', gap: 8 });
   expect(toolbarFit(before, targets, 12, 0, 8, true).fit).toBe('overflow');
 });
+test('a phone keeps both seek buttons beside Next by moving Volume into More first', () => {
+  expect(compactChromeRow(336, false, 44, true)).toMatchObject({
+    showSteps: true, volumeInMore: true, wrap: false, rowWidth: 296,
+  });
+  expect(compactChromeRow(344, false, 44, true)).toMatchObject({
+    showSteps: true, volumeInMore: false, wrap: false, rowWidth: 344,
+  });
+  expect(compactChromeRow(250, false, 44, true)).toMatchObject({
+    showSteps: false, volumeInMore: true, wrap: false,
+  });
+});

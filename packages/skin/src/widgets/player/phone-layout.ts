@@ -6,6 +6,7 @@ export const PHONE_PLAY_FACE = 40;
 /** The visible face of a compact control, inside its full touch target. */
 export const COMPACT_FACE = 32;
 export const PHONE_CONTROL_GAP = 4;
+export const PHONE_NEXT_GAP = 12;
 const PHONE_GUTTER = 16;
 const BASE_CONTROLS = 4; // Play, mute, captions, more.
 const STEP_CONTROLS = 2;
@@ -61,13 +62,17 @@ export function fitChromeRow(available: number, controlsWidth: number, sliderWid
 }
 
 /** Use the measured controls row, after safe areas and gutters. */
-export function compactChromeRow(available: number, tenFoot = false, play = PHONE_PLAY_WIDTH) {
-  const base = BASE_CONTROLS + Number(tenFoot);
-  const showSteps = available >= rowWidth(base + STEP_CONTROLS, play);
+export function compactChromeRow(available: number, tenFoot = false, play = PHONE_PLAY_WIDTH, phoneNext = false) {
+  const withNext = BASE_CONTROLS + Number(tenFoot) + Number(phoneNext);
+  const separation = phoneNext ? PHONE_NEXT_GAP : 0;
+  const volumeInMore = phoneNext && available < rowWidth(withNext + STEP_CONTROLS, play) + separation;
+  const base = withNext - Number(volumeInMore);
+  const showSteps = available >= rowWidth(base + STEP_CONTROLS, play) + separation;
   return {
     showSteps,
-    wrap: available < rowWidth(base, play),
-    rowWidth: rowWidth(showSteps ? base + STEP_CONTROLS : base, play),
+    volumeInMore,
+    wrap: available < rowWidth(base, play) + separation,
+    rowWidth: rowWidth(showSteps ? base + STEP_CONTROLS : base, play) + separation,
   };
 }
 

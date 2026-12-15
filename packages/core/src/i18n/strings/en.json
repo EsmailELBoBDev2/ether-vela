@@ -872,6 +872,7 @@
   "player.nextFilm": "Next film",
   "player.nextFilmNamed": "Next film: {name}",
   "player.nextEpisodeNamed": "Next episode: {name}",
+  "player.nextConfirm": "{name} · Tap Next again to play",
   "player.onScreen": "On screen",
   "player.showOverlay": "Show {name}",
   "player.hideOverlay": "Hide {name}",

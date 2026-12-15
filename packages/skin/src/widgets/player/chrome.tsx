@@ -943,6 +943,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { left: x, top: y, right: x + width, bottom: y + height });
     },
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
+    onNextIntent: idle.stir,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
@@ -1031,6 +1032,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           menuFrom={stack.from}
           menuFocus={stack.focus}
           popMenu={steady.popMenu}
+          onNextIntent={steady.onNextIntent}
           menuHeight={menuHeight}
           onRowLayout={setRowHeight}
           onControlsLayout={setBarControls}
