@@ -669,7 +669,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp,
         liveClock: !!plan?.catchUp || plan?.live?.mode === 'startOver' ||
           !!next.live?.canCatchUp || !!plan?.live?.timeshift && next.state !== 'playing', position: next.position,
-        duration: next.duration, markers: plan?.markers });
+        duration: next.duration, markers: plan?.markers, rate: next.speed });
       const drawn = paceSnapshot(paced.current, next, Date.now(), redraw);
       const same = !!drawn && drawn.facts === paced.current?.facts;
       // A report due only for the clock, with the clock where it was (a paused title), draws nothing new.
