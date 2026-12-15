@@ -909,7 +909,10 @@ describe('Film deterministic release gate', () => {
         .map(sample => ({ t: sample.t, pos: sample.pos, secs: Number(/\d+/.exec(sample.secs!)![0]) }));
       expect(counted.length).toBeGreaterThan(0);
       for (const entry of counted) expect(Math.abs(entry.secs - (180 - entry.pos))).toBeLessThanOrEqual(2.5);
-      expect(counted.some(entry => entry.pos >= 175 && entry.secs <= 5)).toBe(true);
+      // The count was seen near both ends: its first seconds after the card came up, and its last ones before
+      // the end of file.
+      expect(counted.some(entry => entry.pos <= 173 && entry.secs >= 8)).toBe(true);
+      expect(counted.some(entry => entry.pos >= 177 && entry.secs <= 3)).toBe(true);
       // Only when playback kept pace with the clock while the card counted (no stall) do its seconds only go down;
       // after a stall the count may go up to the real time left, which the model tests cover.
       const first = counted[0]!;
