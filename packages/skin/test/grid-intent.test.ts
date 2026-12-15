@@ -406,8 +406,8 @@ function mirrored(total: number, rtl: boolean, strip = true) {
   for (let index = 0; index < total; index++) grid.register(index, { requestTVFocus: () => {} }, index + 1);
   const press = bridge(rtl, 6, total, strip);
   // The viewer's arrow toward the row's end edge and back: Right and Left, mirrored in right to left.
-  const forward = rtl ? 'left' : 'right';
-  const backward = rtl ? 'right' : 'left';
+  const forward: 'left' | 'right' = rtl ? 'left' : 'right';
+  const backward: 'left' | 'right' = rtl ? 'right' : 'left';
   return { grid, press, forward, backward, exits: () => exits, frame: () => { for (const task of frames.splice(0)) task(); } };
 }
 
