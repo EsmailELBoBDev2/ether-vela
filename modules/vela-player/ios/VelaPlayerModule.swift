@@ -148,10 +148,18 @@ public final class VelaPlayerModule: Module {
         notifications += [
             UIWindow.didBecomeKeyNotification, .AVPlayerAvailableHDRModesDidChange,
             .AVDisplayManagerModeSwitchEnd, .AVDisplayManagerModeSwitchSettingsChanged,
+            UIScreen.modeDidChangeNotification, TVHDROutput.refusalChanged,
         ]
         #endif
         displayObservers = notifications.map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                #if os(tvOS)
+                if notification.name == .AVDisplayManagerModeSwitchEnd ||
+                    notification.name == .AVDisplayManagerModeSwitchSettingsChanged ||
+                    notification.name == UIScreen.modeDidChangeNotification {
+                    MainActor.assumeIsolated { TVHDROutput.changed() }
+                }
+                #endif
                 self?.sendEvent("onCapabilitiesChanged", [:])
             }
         }
@@ -413,6 +421,12 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("capabilities") { () -> [String: Any] in
             MainActor.assumeIsolated { PlayerCapabilities.probe() }
         }.runOnQueue(.main)
+        #if os(tvOS)
+        // Read the display on the main queue when deciding whether to restart in SDR.
+        AsyncFunction("hdrOutputState") { () -> String? in
+            MainActor.assumeIsolated { TVHDROutput.recoveryState?.rawValue }
+        }.runOnQueue(.main)
+        #endif
 
         // The trusted playback controller's media access; null clears it.
         Function("setMediaAccess") { (access: [String: Any]?) in

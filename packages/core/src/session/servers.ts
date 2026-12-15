@@ -105,6 +105,25 @@ export class ServerRegistry {
     this.write({ ...current, servers: current.servers.map(record => record.id === next.id ? next : record) });
     return true;
   }
+  /** Replace a compatibility record with an Ether identity in one write. A fresh ID keeps its
+   * Ether credentials and roster separate from every legacy or in-flight compatibility session. */
+  upgradeEther(previous: ServerRecord, name: string, identity: string, keep?: ServerRecord, relocate = false): ServerRecord | undefined {
+    const current = this.read();
+    if ((previous.kind !== 'jellyfin' && previous.kind !== 'emby') || !this.canAddEther(previous.origin)
+      || !current.servers.some(record => JSON.stringify(record) === JSON.stringify(previous))) return;
+    if (keep && (keep.kind !== 'ether' || current.etherIds?.[keep.id] !== identity
+      || !current.servers.some(record => JSON.stringify(record) === JSON.stringify(keep)))) return;
+    const next: ServerRecord = keep && !relocate ? keep : {
+      id: keep?.id ?? (this.standalone ? randomId() : 'ether'), kind: 'ether', origin: previous.origin, basePath: '/',
+      name: name.trim().slice(0, 100) || previous.name,
+    };
+    const servers = current.servers.flatMap(record => record.id === previous.id
+      ? keep ? [] : [next] : record.id === next.id ? [next] : [record]);
+    this.write({ ...current, servers, etherIds: { ...current.etherIds, [next.id]: identity },
+      hiddenEtherOrigin: next.id === 'ether' ? undefined : current.hiddenEtherOrigin,
+      selectedId: current.selectedId === previous.id ? next.id : current.selectedId });
+    return next;
+  }
   select(id: string): void {
     const current = this.read();
     if (!current.servers.some(s => s.id === id)) throw new Error('Server not found');
