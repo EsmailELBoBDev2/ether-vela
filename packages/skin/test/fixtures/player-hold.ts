@@ -1,0 +1,533 @@
+import type { JSX } from 'react';
+import { TrickplayCache } from '../../../core/src/store/trickplay';
+import { afterEach, beforeEach, expect, jest, mock, spyOn, test } from 'bun:test';
+import { createVegaKeyNormalizer, type VegaHWEvent } from '../../../../apps/vela-vega/src/tv-input';
+import { backSteps } from '../../src/widgets/player/back-steps';
+import type { Shortcuts } from '../../src/widgets/player/keys';
+import type { RemoteTimeline } from '../../src/widgets/player/remote-actions';
+
+// Render just the timeline and its shortcut handler, retaining hook state between input events.
+const cleanups = new Set<() => void>();
+let cursor = 0;
+let slots: unknown[] = [];
+function ref<T>(current: T) {
+  return (slots[cursor++] ??= { current }) as { current: T };
+}
+function effect(run: () => void | (() => void), deps?: unknown[]) {
+  const previous = ref<{ deps?: unknown[]; cleanup: void | (() => void) } | null>(null);
+  if (deps && previous.current && deps.every((value, i) => value === previous.current!.deps?.[i])) return;
+  if (previous.current?.cleanup) {
+    cleanups.delete(previous.current.cleanup);
+    previous.current.cleanup();
+  }
+  const cleanup = run();
+  if (cleanup) cleanups.add(cleanup);
+  previous.current = { deps, cleanup };
+}
+const react = { ...await import('react') };
+mock.module('react', () => ({
+  ...react, useMemo: (fn: () => unknown) => fn(), useRef: ref, useContext: () => null, useCallback: (fn: unknown) => ref(fn).current,
+  useEffect: effect, useLayoutEffect: effect,
+  useState(initial: unknown) {
+    const state = ref(initial);
+    return [state.current, (value: unknown) => { state.current = value; }];
+  },
+}));
+const Platform = { OS: 'ios' };
+mock.module('react-native', () => ({ Platform, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View' }));
+mock.module('react-native-reanimated', () => ({ default: { View: 'View' }, useAnimatedStyle: () => ({}), useSharedValue: () => ({}) }));
+mock.module('expo-image', () => ({ Image: 'Image' }));
+mock.module('../../src/widgets/player/stats-overlay', () => ({ STATS_CLOSE: 'player-stats-close' }));
+mock.module('../../src/focus', () => ({ FocusPressable: 'Pressable' }));
+mock.module('../../src/menu-key', () => ({ useBackHeld() {}, scopedOwnedFact() {}, holdBack() {}, useScopedBackParent: () => null, useScopedHostOpen: () => false }));
+mock.module('expo-linear-gradient', () => ({ LinearGradient: 'Gradient' }));
+mock.module('../../src/motion', () => ({ easing() {} }));
+mock.module('../../src/widgets/multiview/context', () => ({ useMultiview() {} }));
+mock.module('../../src/widgets/player/button', () => ({
+  focusPlayerButton: () => false, ChromeButton() {}, OutlineInside() {}, RowFocus: { Provider: 'Row' },
+}));
+mock.module('../../src/widgets/player/chapters', () => ({ ChapterStrip() {} }));
+mock.module('../../src/widgets/player/live', () => ({
+  LiveDial() {}, LiveMark() {}, LiveMultiview() {}, LiveStatusLine() {}, LiveZap() {},
+}));
+mock.module('../../src/widgets/player/menu', () => ({ FactChip() {}, MenuAction() {}, MenuPanel() {} }));
+mock.module('../../src/widgets/player/menus', () => ({
+  AudioMenu() {}, PreferencesMenu() {}, qualityMenuRows() {}, SleepMenu() {}, SpeedMenu() {}, SubtitlesMenu() {},
+}));
+mock.module('../../src/widgets/player/volume', () => ({ Volume() {}, volumeSliderWidth() {} }));
+mock.module('../../src/widgets/player/player-focus', () => ({ PlayerRemoteContext: {}, useTimelineFocus: () => ({}) }));
+let listeners: ((event: VegaHWEvent) => void)[] = [];
+mock.module('../../src/widgets/player/remote', () => ({
+  fromViewer: () => true,
+  usePlayerRemote: (_: unknown, listener: typeof listeners[number]) => listeners.push(listener),
+}));
+
+const { setTvHostFacts } = await import('../../src/tv-focus');
+const { useShortcuts } = await import('../../src/widgets/player/keys');
+const { BottomBar } = await import('../../src/widgets/player/bars');
+const { Scrubber } = await import('../../src/widgets/player/scrubber');
+const { PICTURE_TEST_ID, SCRUBBER_TEST_ID } = await import('../../src/widgets/player/remote-actions');
+const advance = (ms: number) => jest.advanceTimersByTime(ms);
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
+
+function children(node: JSX.Element): JSX.Element[] {
+  return react.Children.toArray(node.props.children).filter((child): child is JSX.Element => react.isValidElement(child));
+}
+
+function player(host = 'tvOS', duration = 9000, picture = false, window?: { start: number; position: number; edge: number }) {
+  slots = [];
+  cleanups.clear();
+  const web = host === 'web';
+  const capturedRemote = host === 'Android TV' || host === 'Fire OS';
+  Platform.OS = web ? 'web' : capturedRemote ? 'android' : 'ios';
+  setTvHostFacts({ tvFocus: web ? 'none' : host === 'tvOS' ? 'system' : 'guided', tvKeyboard: false,
+    pressFocus: host === 'tvOS', capturedRemote });
+  const immediate: number[] = [], seeks: number[] = [], sheets: number[] = [];
+  const cache = new TrickplayCache(() => performance.now());
+  const offer = { width: 320, height: 180, intervalMs: 10000, count: 900, cols: 1, rows: 1,
+    coverageUntilMs: 9000000, revision: 1 };
+  const timeline = { current: null as RemoteTimeline | null };
+  const intervals = { seekBack: 5, seekForward: 30 };
+  let keydown: (event: object) => void;
+  Object.assign(globalThis, {
+    window: { addEventListener() {}, removeEventListener() {} }, cancelAnimationFrame() {},
+    document: { removeEventListener() {}, addEventListener(_: string, fn: typeof keydown) { keydown = fn; } },
+  });
+  let background!: () => void;
+  const remote = {
+    steps: backSteps(), onPressFact: () => () => {},
+    onBackground(listener: () => void) { background = listener; return () => {}; },
+  };
+  const actions = { ...intervals, remote, visible: !picture, backAction: 'exit', wake() {}, wakeOnKey() {},
+    seekBy: (delta: number) => { immediate.push(delta); } } as unknown as Shortcuts;
+  const props = {
+    ...intervals, remoteTimeline: timeline, disabled: false, routeFocused: true,
+    onActive: mock((_active: boolean) => {}), onPreviewClearance() {},
+    look: { scrim: '#000000', tv: !web, size: Number, text: () => ({}) },
+    view: { duration, position: 100, buffered: [], chapters: [] },
+    onSeek: (value: number) => seeks.push(value),
+    thumbnail: {
+      frame: (seconds: number) => cache.frame('session', 1, offer, seconds, async index => {
+        sheets.push(index);
+        return { bytes: new Uint8Array([0xff, 0xd8, index]), mimeType: 'image/jpeg' };
+      }),
+      subscribe: (listener: () => void) => cache.subscribe(listener),
+    },
+  };
+  function timelineProps() {
+    if (!window) return props;
+    // Use the live bar's real window conversion in both directions.
+    const bar = BottomBar({
+      ...props, state: { playbackChoices: intervals }, live: { live: true, window: { ...window, seekable: true },
+        windowStartAt: 0, windowEdgeAt: 1000000 }, seek: props.onSeek, stepFrom: () => null,
+    } as unknown as Parameters<typeof BottomBar>[0]);
+    const row = children(bar.props.children).find(child => child.props.onLayout)!;
+    const live = row.props.children
+      .flatMap((child: JSX.Element | null) => child?.props.children ?? [])
+      .find((child: JSX.Element | null) => child?.props.live?.window);
+    return children(live.type(live.props)).find(child => child.type === Scrubber)!.props;
+  }
+  let bubble: JSX.Element | undefined;
+  function render() {
+    cursor = 0;
+    listeners = [];
+    useShortcuts(actions, timeline);
+    const controls = children(Scrubber(timelineProps()));
+    bubble = controls.find(child => child.props.testID === 'player-scrub-bubble');
+    return controls.find(child => child.props.testID === SCRUBBER_TEST_ID)!.props;
+  }
+  if (!picture) render().onFocus();
+  render();
+  const emit = (event: VegaHWEvent) => listeners.forEach(listener => listener(event));
+  const vega = createVegaKeyNormalizer({ emit });
+  function send(eventType: string, eventKeyAction: number, repeatCount = 0) {
+    if (web) keydown({ key: eventType, repeat: repeatCount > 0, preventDefault() {} });
+    else if (host === 'Vega') vega.handle({ eventType, eventKeyAction });
+    else emit({ eventType, eventKeyAction, repeatCount, focus: picture ? PICTURE_TEST_ID : SCRUBBER_TEST_ID });
+    return position();
+  }
+  const position = () => render().accessibilityValue.now;
+  function frame() {
+    render();
+    const image = bubble && children(bubble).find(child => child.props.children?.props?.frame);
+    return image && !image.props.style ? image.props.children.props.frame : null;
+  }
+  function hide() {
+    render().onBlur();
+    picture = true;
+    actions.visible = false;
+    render();
+  }
+  function unmount() {
+    listeners = [];
+    for (const cleanup of cleanups) cleanup();
+    cleanups.clear();
+  }
+  return { actions, background: () => background(), unmount, send, position, render, immediate, seeks, sheets, props, hide, offer, frame };
+}
+
+// The host owns hold recognition. One start drives the timeline until release, regardless
+// of how many repeated downs arrive. Keyboard repeats remain immediate shortcuts.
+for (const host of ['tvOS', 'Android TV', 'Fire OS', 'Vega', 'web']) {
+  test(host + ' right hold', () => {
+    const { send, position, immediate, seeks } = player(host);
+    if (host === 'web') {
+      send('ArrowRight', 0);
+      advance(600);
+      send('ArrowRight', 0, 1);
+      expect(immediate).toEqual([30, 30]);
+      expect(position()).toBe(100);
+      return;
+    }
+    const arrow = host === 'tvOS' ? 'longRight' : 'right';
+    send(arrow, 0);
+    if (host !== 'tvOS') {
+      expect(position()).toBe(100);
+      advance(320);
+      if (host !== 'Vega') send(arrow, 0, 1);
+    }
+    expect(position()).toBe(130);
+    advance(100);
+    if (host === 'Android TV' || host === 'Fire OS') send(arrow, 0, 2);
+    advance(500);
+    expect(position()).toBe(280);
+    expect(send(arrow, 1)).toBe(280);
+    advance(650);
+    expect(seeks).toEqual([280]);
+    expect(immediate).toEqual([]);
+  });
+
+  test(host + ' single press', () => {
+    const { send, position, immediate, seeks } = player(host);
+    if (host === 'web') send('ArrowLeft', 0);
+    else {
+      if (host !== 'tvOS') send('left', 0);
+      send('left', 1);
+    }
+    advance(650);
+    expect([position(), immediate, seeks]).toEqual(host === 'web' ? [100, [-5], []] : [95, [], [95]]);
+  });
+}
+
+// An ordinary picture press keeps the host's own behavior. A hold started on the
+// timeline belongs to it through release, even if the picture has regained focus.
+for (const host of ['tvOS', 'Android TV', 'Fire OS', 'Vega']) {
+  test(host + ' picture press', () => {
+    const { send, immediate, seeks } = player(host, 9000, true);
+    if (host !== 'tvOS') send('right', 0);
+    if (host === 'Android TV' || host === 'Fire OS') send('right', 0, 1);
+    send('right', 1);
+    expect([immediate, seeks]).toEqual([host === 'Vega' ? [] : [30], []]);
+  });
+
+  test(host + ' release on the picture after a timeline hold', () => {
+    const { send, hide, immediate, seeks } = player(host);
+    const arrow = host === 'tvOS' ? 'longRight' : 'right';
+    send(arrow, 0);
+    if (host === 'Vega') advance(320);
+    if (host === 'Android TV' || host === 'Fire OS') send(arrow, 0, 1);
+    advance(600);
+    hide();
+    expect(seeks).toEqual([280]);
+    send(arrow, 1);
+    advance(650);
+    expect([seeks, immediate]).toEqual([[280], []]);
+  });
+}
+
+// Losing the owner ends a hold just like blur, even without a release.
+const tvHosts = ['tvOS', 'Android TV', 'Fire OS', 'Vega'];
+for (const host of tvHosts) {
+  for (const loss of ['blur', 'disable', 'route', 'listener', 'both', 'background', 'unmount']) {
+    test(host + ' commits a hold once on ' + loss, () => {
+      const { actions, background, props, render, position, send, seeks, immediate, unmount } = player(host);
+      const arrow = host === 'tvOS' ? 'longRight' : 'right';
+      send(arrow, 0);
+      if (host !== 'tvOS') advance(320);
+      if (host === 'Android TV' || host === 'Fire OS') send(arrow, 0, 1);
+      advance(300);
+      expect(position()).toBe(190);
+      if (loss === 'blur') render().onBlur();
+      if (loss === 'background') background();
+      if (loss === 'disable') props.disabled = true;
+      if (loss === 'route' || loss === 'both') props.routeFocused = false;
+      if (loss === 'listener' || loss === 'both') actions.active = false;
+      if (loss === 'unmount') unmount();
+      else render();
+      expect(seeks).toEqual([190]);
+      props.onActive.mockClear();
+      advance(900);
+      if (loss !== 'unmount') {
+        send(arrow, 1);
+        render().onBlur();
+      }
+      advance(13000);
+      expect(props.onActive).not.toHaveBeenCalledWith(true);
+      expect([seeks, immediate]).toEqual([[190], []]);
+    });
+  }
+}
+
+// A key released while inactive cannot claim the up of a new press.
+for (const host of ['Android TV', 'Fire OS']) {
+  for (const second of ['tap', 'hold']) {
+    test(host + ' accepts the next ' + second + ' release after reactivation', () => {
+      const { actions, send, render, seeks } = player(host);
+      send('right', 0);
+      advance(320);
+      send('right', 0, 1);
+      advance(300);
+      actions.active = false;
+      render();
+      send('right', 1);
+      send('right', 0);
+      if (second === 'hold') {
+        advance(320);
+        send('right', 0, 1);
+        advance(300);
+      }
+      actions.active = true;
+      render();
+      send('right', 1);
+      advance(650);
+      expect(seeks).toEqual([190, 220]);
+    });
+  }
+}
+
+test('each half second adds a configured step up to ten', () => {
+  const { send, position } = player();
+  let elapsed = 0;
+  const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);
+  try {
+    let last = send('longRight', 0);
+    for (const [ms, multiple] of [[499, 1], [500, 2], [1000, 3], [1500, 4], [2000, 5],
+      [2500, 6], [3000, 7], [3500, 8], [4000, 9], [4500, 10], [6000, 10]] as const) {
+      elapsed = ms;
+      advance(150);
+      expect(position() - last).toBe(30 * multiple);
+      last = position();
+    }
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+for (const reset of ['release', 'reverse', 'blur', 'disable']) {
+  test(reset + ' resets the hold', () => {
+    const { send, position, render, props } = player();
+    send('longRight', 0);
+    advance(600);
+    const last = position();
+    if (reset === 'release') send('longRight', 1);
+    if (reset === 'blur') {
+      render().onBlur();
+      render().onFocus();
+    }
+    if (reset === 'disable') {
+      props.disabled = true;
+      render();
+      props.disabled = false;
+      render();
+    }
+    if (reset !== 'reverse') advance(150);
+    const step = reset === 'reverse' ? -5 : 30;
+    expect(send(reset === 'reverse' ? 'longLeft' : 'longRight', 0)).toBe(last + step);
+    advance(150);
+    expect(position()).toBe(last + 2 * step);
+    advance(300);
+    expect(position()).toBe(last + 4 * step);
+    advance(150);
+    expect(position()).toBe(last + 6 * step);
+  });
+}
+
+for (const [arrow, end] of [['longLeft', 0], ['longRight', 110], ['longRight', 2350]] as const) {
+  test('three seconds of steps settle once at ' + end, () => {
+    const { send, position, seeks } = player('tvOS', end === 2350 ? 9000 : 110);
+    send(arrow, 0);
+    advance(3000);
+    send(arrow, 1);
+    expect(position()).toBe(end);
+    advance(649);
+    expect(seeks).toEqual([]);
+    advance(1);
+    expect(seeks).toEqual([end]);
+  });
+}
+
+test('cached previews follow the target and five seconds at the cap read ten new 10x10 sheets', async () => {
+  const { send, position, frame, sheets, props, offer } = player('tvOS', 20000);
+  offer.cols = offer.rows = 10;
+  offer.count = 2000;
+  offer.coverageUntilMs = 20000000;
+  props.thumbnail.frame(100);
+  await Promise.resolve();
+  send('longRight', 0);
+  // A ten-second cell gives 1000 seconds per sheet. The ramp ends on sheet 4.
+  // 30 ticks to reach the cap, then 33 ticks and 50 ms at the cap.
+  for (let tick = 0; tick < 63; tick++) {
+    if (tick === 30) {
+      expect(position()).toBe(4810);
+      sheets.length = 0;
+    }
+    advance(120);
+    await Promise.resolve();
+    const still = frame();
+    expect(still && still.sheet * 100 + still.row * 10 + still.column).toBe(position() / 10);
+    advance(30);
+    position();
+  }
+  advance(50);
+  send('longRight', 1);
+  expect(sheets).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+});
+
+test('an opposite tap ends a hold and steps once', () => {
+  const { send, position } = player();
+  send('longRight', 0);
+  advance(600);
+  const last = position();
+  send('left', 1);
+  advance(150);
+  expect(position()).toBe(last - 5);
+});
+
+test('a tap settles at the new end if the title shortens before the seek', () => {
+  const { send, render, seeks, props } = player('tvOS', 200);
+  expect(send('right', 1)).toBe(130);
+  props.view.duration = 110;
+  render();
+  advance(650);
+  expect(seeks).toEqual([110]);
+});
+
+test('a shrinking window bounds the preview and the settled seek', () => {
+  const { send, position, seeks, props } = player();
+  send('longRight', 0);
+  advance(600);
+  send('longRight', 1);
+  props.view.duration = 150;
+  const preview = position();
+  advance(650);
+  expect([preview, seeks]).toEqual([150, [150]]);
+});
+
+test('a late release cannot step or cancel the new direction', () => {
+  const { send, position } = player('Android TV');
+  send('right', 0);
+  send('right', 0, 1);
+  advance(600);
+  send('left', 0);
+  send('left', 0, 1);
+  send('right', 1);
+  advance(150);
+  expect(send('left', 1)).toBe(270);
+  advance(150);
+  expect(position()).toBe(270);
+});
+
+function liveKeys(host: string, keys: string[], settleFirst = false) {
+  const window = { start: 100, position: 200, edge: 900 };
+  const { render, send, actions, seeks, unmount } = player(host, 9000, false, window);
+  // The web arrows issue relative shortcuts. All other entries are absolute seeks.
+  if (host === 'web') actions.seekBy = delta => { seeks.push(delta); };
+  for (const [i, key] of keys.entries()) {
+    if (i) {
+      if (settleFirst) advance(650);
+      window.start = 102;
+      render();
+    }
+    if (host !== 'web') {
+      if (host !== 'tvOS') send(key, 0);
+      send(key, 1);
+    } else if (key.startsWith('Arrow')) send(key, 0);
+    else render().onKeyDown({ nativeEvent: { key }, preventDefault() {} });
+  }
+  if (keys.length === 1) {
+    window.start = 102;
+    render();
+  }
+  advance(650);
+  unmount();
+  return seeks;
+}
+
+// Recorded by running liveKeys on c0a0f4165. Retain the offset across renders
+// and use the window of the last step when the presses settle.
+for (const host of tvHosts) {
+  test(host + ' live presses across a moving window match main', () => {
+    for (const [first, single, left, right] of [['left', 195, 192, 227], ['right', 230, 227, 262]] as const) {
+      expect(liveKeys(host, [first])).toEqual([single]);
+      for (const [second, target] of [['left', left], ['right', right]] as const) {
+        expect(liveKeys(host, [first, second])).toEqual([target]);
+        expect(liveKeys(host, [first, second], true)).toEqual([single, target]);
+      }
+    }
+  });
+}
+
+test('web live keys across a moving window match main', () => {
+  // First key, its result, then the second result for each column in key order.
+  const keys = ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'];
+  for (const [first, single, ...second] of [
+    ['ArrowLeft', -5, -5, 30, 260, 140, 102, 900],
+    ['ArrowRight', 30, -5, 30, 260, 140, 102, 900],
+    ['PageUp', 260, -5, 30, 322, 202, 102, 900],
+    ['PageDown', 140, -5, 30, 202, 102, 102, 900],
+    ['Home', 100, -5, 30, 162, 102, 102, 900],
+    ['End', 900, -5, 30, 900, 842, 102, 900],
+  ] as const) {
+    expect(liveKeys('web', [first])).toEqual([single]);
+    for (const [i, key] of keys.entries()) {
+      expect(liveKeys('web', [first, key])).toEqual([single, second[i]]);
+    }
+  }
+});
+
+test('live hold uses the same offsets as six plain steps across a moving window', () => {
+  const taps = liveKeys('tvOS', Array(6).fill('right'));
+  expect(taps).toEqual([382]);
+  const window = { start: 100, position: 200, edge: 900 };
+  const { send, seeks, position } = player('tvOS', 9000, false, window);
+  send('longRight', 0);
+  window.start = 102;
+  expect(position()).toBe(130);
+  advance(600);
+  send('longRight', 1);
+  window.start = 104;
+  expect(position()).toBe(280);
+  advance(650);
+  expect(seeks).toEqual(taps);
+});
+
+for (const hold of [false, true]) {
+  test('live window moves before ' + (hold ? 'hold' : 'tap') + ' settles', () => {
+    const window = { start: 100, position: 200, edge: 900 };
+    const { send, seeks, position } = player('tvOS', 9000, false, window);
+    if (hold) {
+      send('longRight', 0);
+      advance(300);
+      send('longRight', 1);
+    } else send('right', 1);
+    window.start = 102;
+    const preview = position();
+    advance(650);
+    expect(seeks).toEqual([hold ? 290 : 230]);
+    expect(preview).toBe(hold ? 190 : 130);
+  });
+}
+
+test('live steps keep the last window when a bound changes before settlement', () => {
+  for (const end of [250, 220]) {
+    const window = { start: 100, position: 200, edge: 900 };
+    const { send, seeks, position } = player('tvOS', 9000, false, window);
+    send('right', 1);
+    if (end === 250) window.start = end;
+    else window.edge = end;
+    expect(position()).toBe(130);
+    advance(650);
+    expect(seeks).toEqual([230]);
+  }
+});

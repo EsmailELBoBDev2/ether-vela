@@ -1,5 +1,5 @@
 import type { Shortcuts } from './keys';
-import { playerHoldsPressFocus, reportsPressFocus } from '../../tv-focus';
+import { capturesTvRemote, playerHoldsPressFocus, reportsPressFocus } from '../../tv-focus';
 import { fromViewer, pressed, type RemoteEvent } from './remote-event';
 
 /** Key-down repeats are for held transport keys. Other buttons still act on release. */
@@ -83,7 +83,48 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
 const STEP_HANDOFF_MS = 180;
 
 export type StepHandoff = { until: number };
-export type RemoteTimeline = { focused: boolean; disabled: boolean; step(direction: -1 | 1): void };
+export type RemoteTimeline = {
+  focused: boolean;
+  disabled: boolean;
+  step(direction: -1 | 1): void;
+  startRepeat?(direction: -1 | 1): void;
+  stopRepeat?(direction?: -1 | 1): void;
+  finishHold?(): void;
+};
+
+/** Route all timeline holds through the same active listener as the picture.
+ * A held arrow belongs to the timeline until up, even if the timeline unmounts. */
+export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline | null, held: Set<string>): boolean {
+  const { eventType } = event;
+  if (!capturesTvRemote() || (eventType !== 'left' && eventType !== 'right')) {
+    if (!timeline) return false;
+    const action = scrubberRemoteAction(event, timeline.focused, timeline.disabled);
+    switch (action?.type) {
+      case 'step': timeline.step(action.direction); break;
+      case 'repeat': timeline.startRepeat?.(action.direction); break;
+      case 'stop': timeline.stopRepeat?.(eventType === 'longRight' ? 1 : -1); break;
+    }
+    return false;
+  }
+  const direction = eventType === 'right' ? 1 : -1;
+  const focused = timeline?.focused && !timeline.disabled;
+  if (!pressed(event)) {
+    if (!event.repeatCount) {
+      held.delete(eventType);
+      timeline?.stopRepeat?.();
+    } else if (focused && !held.has(eventType)) {
+      held.add(eventType);
+      timeline.startRepeat?.(direction);
+    }
+    return false;
+  }
+  if (held.delete(eventType)) {
+    timeline?.stopRepeat?.(direction);
+    return true;
+  }
+  if (focused) timeline.step(direction);
+  return false;
+}
 
 /** Own completed directions on press-focus hosts and cancel a handoff on other viewer input. */
 export function routePressFocusEvent(
