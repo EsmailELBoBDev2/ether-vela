@@ -575,7 +575,7 @@ export const auth: Node = {
             'box-sizing': 'border-box',
             padding: 'clamp(22px, 4vh, 44px) clamp(22px, 4.5vw, 40px)',
             'border-radius': '$ui.radiusPanel',
-            'background-color': '$ui.glass',
+            'background-color': 'blur-surface($ui.glass)',
             'backdrop-filter': 'blur(28px) saturate(1.4)',
             border: '1px solid $ui.glassEdge',
             'box-shadow': '0px 40px 120px $ui.shadow, inset 0px 1px 0px $ui.glassEdgeStrong',

@@ -3,6 +3,7 @@
 // for music, speed, 15/30-second skips, chapters and a sleep timer for audiobooks, and the queue.
 // Both take the active document's `ui` look.
 import { MODAL_DIALOG_PROPS } from '../../route-focus-policy';
+import { blurSurfaceBackground, supportsBackdropBlur } from '../../backdrop-blur';
 import { controlHeight } from '../../control-height';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
@@ -68,7 +69,8 @@ export function MiniPlayer({ onOpen, bottom }: { onOpen(): void; bottom: number 
   const fraction = audio.durationSeconds > 0 ? Math.min(1, audio.positionSeconds / audio.durationSeconds) : 0;
   const book = spoken(item);
   const width = Math.min(m.width - m.gutter * 2 + 16, 820);
-  const shell = m.look.layer({ 'background-color': '$ui.popover', 'backdrop-filter': 'blur(24px) saturate(1.3)', 'box-shadow': '0px 18px 48px -12px rgba(0, 0, 0, 0.6), 0px 0px 0px 1px $ui.glassEdge' });
+  const shell = m.look.layer({ 'background-color': blurSurfaceBackground(m.ui.popover, supportsBackdropBlur()),
+    'backdrop-filter': 'blur(24px) saturate(1.3)', 'box-shadow': '0px 18px 48px -12px rgba(0, 0, 0, 0.6), 0px 0px 0px 1px $ui.glassEdge' });
   return (
     <View style={[shell.style, { position: 'absolute', bottom, left: (m.width - width) / 2, width, borderRadius: Math.min(22, Number(m.ui.radiusPanel) || 18), overflow: 'hidden' }, rootPart]}
       testID="mini-player" accessibilityRole="toolbar" accessibilityLabel={msg('media.player.nowPlaying')}>

@@ -158,7 +158,7 @@ export const toolbar: Node = {
     display: 'flex',
     'flex-direction': 'column',
     'padding-top': 'env(vela-page-header-bottom)',
-    'background-color': veil(82),
+    'background-color': `blur-surface(${veil(96)})`,
     'backdrop-filter': 'blur(20px) saturate(1.3)',
     'border-width': '0px',
     'border-style': 'solid',

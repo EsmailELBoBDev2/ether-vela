@@ -13,5 +13,6 @@
  * Renderer 28 adds continuous paging for plugin source grids.
  * Renderer 29 adds the shared title crew section.
  * Renderer 30 adds localized library.countLabel and collection.countLabel bindings.
- * Renderer 31 adds network shelves, collection artwork and the ranked collection hero. */
-export const RENDERER_VERSION = 31;
+ * Renderer 31 adds network shelves, collection artwork and the ranked collection hero.
+ * Renderer 32 adds blur-surface(colour) for legibility surfaces. */
+export const RENDERER_VERSION = 32;

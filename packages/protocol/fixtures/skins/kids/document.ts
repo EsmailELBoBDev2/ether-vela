@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.35';
+const version = '1.2.36';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -102,7 +102,7 @@ const viewerBadge = (size: number, font: string): Node => ({ type: 'text', text:
 const bar: Node = { type: 'box', role: 'navigation', label: '{s:mainNav}', when: [{ test: 'env.viewer' }], style: { color: '$ink', position: 'absolute', top: '0px', left: '0px', right: '0px', 'z-index': '20', display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '14px', height: '100px', 'box-sizing': 'border-box', ...gutter },
   small: { height: '68px', ...gutterSmall, gap: '10px' }, children: [
   // A soft frosted band, so rows scrolling under the bar stay quiet behind it.
-  { type: 'box', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', 'pointer-events': 'none', 'background-color': 'rgba(255, 248, 238, 0.86)', 'backdrop-filter': 'blur(14px)' } },
+  { type: 'box', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', 'pointer-events': 'none', 'background-color': 'blur-surface(rgba(255, 248, 238, 0.86))', 'backdrop-filter': 'blur(14px)' } },
   { type: 'box', press: { action: 'home' }, label: '{s:velaHome}', style: { position: 'relative', display: 'flex', 'align-items': 'center', height: '60px', 'justify-content': 'center', padding: '0px 10px', 'margin-right': '8px', 'flex-shrink': '0' },
     small: { height: '44px', padding: '0px 4px', 'margin-right': '0px' }, children: [
     { type: 'image', src: 'assets/brand/vela-lockup-paper.svg', alt: '', style: { width: '74px', height: '28px' }, small: { width: '63px', height: '24px' } },
@@ -491,7 +491,7 @@ const title: Node = { type: 'box', style: { position: 'absolute', inset: '0px', 
 
 const calm = { keyframes: 'dissolve', duration: 220 };
 const kids: SkinDocument = {
-  schema: 1, renderer: 29, id: 'kids', name: 'Kids', version, tagline: 'Big bright tiles, three simple ways in, and a grown-ups corner.',
+  schema: 1, renderer: 32, id: 'kids', name: 'Kids', version, tagline: 'Big bright tiles, three simple ways in, and a grown-ups corner.',
   preview: art('preview.jpg'), swatches: ['#FFF8EE', '#1B2550', '#FFC93C', '#3FA9F5', '#FF6B57'],
   // Kids' cream, navy ink and a deep sky accent (readable as text on cream; the sun stays a fill),
   // for the routes it inherits (search, library, collection, sign-in).

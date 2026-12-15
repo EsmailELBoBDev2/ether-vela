@@ -7,6 +7,7 @@ import { Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 're
 import { msg, number, type LibraryJumpBucket } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import type { FacetValue, LibraryFacet } from '@vela/protocol/types';
+import { blurSurfaceBackground, supportsBackdropBlur } from '../../backdrop-blur';
 import { controlHeightRows } from '../../control-height';
 import { FocusPressable } from '../../focus';
 import { useHost, type WidgetProps } from '../../host';
@@ -70,7 +71,7 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
   const frame = placement === 'popover' && anchor
     ? { position: 'absolute' as const, top: anchor.y + anchor.height + 8, left: Math.max(16, Math.min(anchor.x + anchor.width - panelWidth, vw - panelWidth - 16)), width: panelWidth, maxHeight: Math.max(240, vh - anchor.y - anchor.height - 24) }
     : { width: Platform.isTV ? Math.min(560, vw - 64) : panelWidth, maxHeight: vh * 0.8 };
-  const surface = look.box({ 'background-color': '$ui.popover', border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 24px 80px $ui.shadow',
+  const surface = look.box({ 'background-color': blurSurfaceBackground(look.ui.popover, supportsBackdropBlur()), border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 24px 80px $ui.shadow',
     'border-radius': '$ui.radiusPanel' });
   const chrome = [surface, Platform.OS === 'web' ? { backdropFilter: 'blur(28px) saturate(1.4)', WebkitBackdropFilter: 'blur(28px) saturate(1.4)' } as never : null];
   const contentStyle = { padding: 16, gap: 14 };

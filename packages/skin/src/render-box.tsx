@@ -66,7 +66,7 @@ import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-
 import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, viewerScrolledSince, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
-import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
+import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
@@ -343,7 +343,7 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
     }
   }
   if ((node.profileMenu || node.escape?.length || node.role === 'dialog' || node.role === 'menu') && typeof style.backgroundColor === 'string') {
-    const backgroundColor = popoverBackground(style.backgroundColor, supportsBackdropBlur());
+    const backgroundColor = blurSurfaceBackground(style.backgroundColor, supportsBackdropBlur());
     if (backgroundColor !== style.backgroundColor) style = { ...style, backgroundColor };
   }
   style = usePreviewArtworkStyle(node, style);

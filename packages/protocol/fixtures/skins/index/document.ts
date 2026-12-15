@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.29';
+const version = '1.0.30';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
@@ -1040,7 +1040,7 @@ const auth: Node = {
         'box-sizing': 'border-box',
         padding: 'clamp(28px, 5vw, 44px) clamp(22px, 4.5vw, 40px)',
         'border-radius': '28px',
-        'background-color': '$glass',
+        'background-color': 'blur-surface($glass)',
         'backdrop-filter': 'blur(28px) saturate(1.4)',
         border: '1px solid $glass-edge',
         'box-shadow': '0px 40px 120px $card-shadow, inset 0px 1px 0px $ring',
@@ -1276,7 +1276,7 @@ const title: Node = {
 
 export default {
   schema: 1,
-  renderer: 29,
+  renderer: 32,
   status: true,
   id,
   name: 'Index',
