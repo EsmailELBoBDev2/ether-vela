@@ -429,13 +429,6 @@ export const titleCopy: Node = {
       small: { 'font-size': '15px' },
     },
     {
-      type: 'text',
-      when: [{ test: 'detail.crewLine' }],
-      text: '{detail.crewLine}',
-      motion: 'copy2',
-      style: { 'font-size': 'clamp(14px, 1vw, 19px)', color: '$ink-quiet', 'max-width': '46rem', 'line-clamp': '2' },
-    },
-    {
       type: 'box',
       motion: 'copy3',
       style: {
@@ -783,6 +776,7 @@ export const title: Node = {
               [{ test: 'detail.hasCast' }],
               [track({ type: 'repeat', over: 'detail.cast', item: person }, 'clamp(18px, 1.6vw, 32px)')],
             ),
+            { type: 'use', template: 'velaTitleCrew' },
             { type: 'repeat', over: 'detail.related', item: { type: 'use', template: 'relatedRow' } },
           ],
         },

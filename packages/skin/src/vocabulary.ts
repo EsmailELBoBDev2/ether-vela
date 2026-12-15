@@ -421,6 +421,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'extra.ready': c => (c.extra ? yes(c.extra.ready) : ''),
   'extra.seed': c => (c.extra ? String(c.extra.id.length) : ''),
   'person.name': c => c.person?.name ?? '',
+  'person.target': c => c.person?.canOpen && c.person.id
+    ? '?' + new URLSearchParams({ id: c.person.id, name: c.person.name }).toString()
+    : c.person?.name ?? '',
   'person.id': c => c.person?.id ?? '',
   'person.canOpen': c => yes(!!c.person?.canOpen),
   'person.role': c => c.person?.role ?? '',
@@ -573,6 +576,10 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.extrasPending': detail(d => yes(d.pending.includes('extras') && d.extras.length === 0), 'false'),
   'detail.trailerPending': detail(d => yes(d.pending.includes('trailer') && d.trailerId === ''), 'false'),
   'detail.crewLineComma': detail(d => d.crew.join(', ')),
+  'detail.unlinkedCrewLine': detail(d => joinMeta(d.crewPeople.filter(person => !person.id)
+    .map(person => person.role ? `${person.name} (${person.role})` : person.name))),
+  'detail.hasCrew': detail(d => yes(d.crewPeople.some(person => !person.id || person.canOpen)), 'false'),
+  'detail.hasCrewCards': detail(d => yes(d.crewPeople.some(person => person.id && person.canOpen)), 'false'),
   'detail.crewLine': detail(d => joinMeta(d.crew)),
   'detail.trailerId': detail(d => d.trailerId),
   'detail.trailerReady': detail(d => yes(d.trailerId !== '' && d.trailerReady), 'false'),
@@ -673,6 +680,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
     case 'detail.extras': return at(d?.extras ?? [], extra => ({ extra }));
     case 'detail.trailers': return at((d?.extras ?? []).filter(x => x.kind === 'trailer' && x.ready), extra => ({ extra }));
     case 'detail.cast': return at(d?.castPeople ?? [], person => ({ person }));
+    case 'detail.crewCards': return at((d?.crewPeople ?? []).filter(person => person.id && person.canOpen), person => ({ person }));
     case 'detail.crew': return at(d?.crewPeople ?? [], person => ({ person }));
     case 'detail.ratings': return at(d?.ratings ?? [], rating => ({ rating }));
     case 'detail.mediaFacts': return at(d?.mediaFacts ?? [], fact => ({ fact }));

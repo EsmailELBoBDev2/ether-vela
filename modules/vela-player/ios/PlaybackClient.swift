@@ -30,6 +30,8 @@ final class PlaybackClient {
     private let isLive: Bool
     private let lowLatencySeconds: Double?
     private let remoteHLS: Bool
+    private let prefersOpeningVariant: Bool
+    private let openingHDR10FrameRate: Double?
     private let loops: Bool
     /// The picture fills the view (cropping) instead of fitting it; a full-screen watch changes it as it plays.
     private var aspectFill: Bool
@@ -134,7 +136,10 @@ final class PlaybackClient {
 
     init(rendering: PlaybackRendering, preview: Bool = false, paused: Bool = false, muted: Bool = false,
          loops: Bool = false, aspectFill: Bool = false, isLive: Bool = false, remoteHLS: Bool = false, retainPausedPicture: Bool = false,
-         tile: Int? = nil, lowLatencySeconds: Double? = nil) {
+         tile: Int? = nil, lowLatencySeconds: Double? = nil, prefersOpeningVariant: Bool = false,
+         openingHDR10FrameRate: Double? = nil) {
+        self.prefersOpeningVariant = prefersOpeningVariant
+        self.openingHDR10FrameRate = openingHDR10FrameRate
         self.lowLatencySeconds = lowLatencySeconds
         self.retainPausedPicture = retainPausedPicture
         self.tile = tile
@@ -616,6 +621,10 @@ final class PlaybackClient {
                 var opts = LoadOptions(httpHeaders: [:], matchContentEnabled: !preview,
                                        isLive: self.isLive, nativeRemoteHLS: self.remoteHLS && self.headers.isEmpty,
                                        initialSubtitleTrackID: self.subtitle, autoplay: !self.paused)
+                if opts.nativeRemoteHLS, !self.isLive, !preview, self.tile == nil,
+                   self.prefersOpeningVariant {
+                    self.observeHLSOpening(on: engine)
+                }
                 opts.progressiveSegmentDelivery = true
                 // Keep live HLS on AVPlayer: the software feeder
                 // automatically re-places the playhead after a rebuffer.
@@ -641,6 +650,12 @@ final class PlaybackClient {
                 // libass draws ASS/SSA as authored from the raw events, header and container fonts.
                 if ASSSubtitles.isAvailable && !preview { opts.preserveASSMarkup = true }
                 self.rendering.configureLoad(options: &opts, preview: preview)
+                if opts.nativeRemoteHLS, self.fullScreen, opts.matchContentEnabled,
+                   let rate = self.openingHDR10FrameRate,
+                   try await self.rendering.prepareOpeningHDR10(frameRate: rate) {
+                    opts.displayCriteriaOwner = .host
+                }
+                try Task.checkCancellation()
                 _ = try await engine.load(source: source, startPosition: self.start, options: opts,
                                           audioSourceStreamIndex: self.audio.map(Int32.init))
                 guard !Task.isCancelled, !self.dead, !self.failed else { return }
@@ -728,6 +743,20 @@ final class PlaybackClient {
         guard reading != liveWindow else { return }
         liveWindow = reading
         emit("live-window", reading)
+    }
+
+    /// Ether puts the primed variant first in this master. The usual Aether item
+    /// publisher hops to the main actor after attachment. Observe the AVPlayer
+    /// directly so the preference is set during the item change, before preroll.
+    private func observeHLSOpening(on engine: AetherEngine) {
+        engine.$currentAVPlayer
+            .map { player -> AnyPublisher<AVPlayerItem?, Never> in
+                guard let player else { return Empty<AVPlayerItem?, Never>().eraseToAnyPublisher() }
+                return player.publisher(for: \.currentItem, options: [.new]).eraseToAnyPublisher()
+            }
+            .switchToLatest()
+            .sink { item in item?.startsOnFirstEligibleVariant = true }
+            .store(in: &subscriptions)
     }
 
     /// The segment cache's share of the device, from the space free now (PlaybackCacheBudget). Orphaned

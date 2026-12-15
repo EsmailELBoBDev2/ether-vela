@@ -46,6 +46,7 @@ import { guidedTvFocus, isTvFocus, isTvFormFactor, supportsOutsetFocusShadow, sy
 import { useTVKeyOwner } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
 import { entersSectionBody, sectionDownDestination } from './section-navigation';
+import { directionTargetEligible } from './web-direction';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
 import { animation } from './motion';
@@ -1071,6 +1072,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
     };
     const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
+    const detailTitle = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
+      ? env.detail?.title[0]?.id : undefined;
+    const detailPlayFocusId = detailTitle ? `detail-play:${detailTitle}` : undefined;
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
       // Native React can call the returned cleanup instead. Both paths must release registrations.
@@ -1090,8 +1094,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       }
       const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
-      const unfocusPrimary = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
-        ? focusTarget(`detail-play:${env.detail?.title[0]?.id}`)(target) : undefined;
+      const unfocusPrimary = detailPlayFocusId ? focusTarget(detailPlayFocusId)(target) : undefined;
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
       const contextTarget = web && hasContextMenu ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
@@ -1150,7 +1153,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const arg = pressArg;
       const focus = press.focus ? fill(press.focus, ctx, env) : '';
       noteOpener(press.action, arg, buttonRef.current);
-      notePress(buttonRef.current, `${press.action}:${arg}`);
+      notePress(buttonRef.current, `${press.action}:${arg}`, detailPlayFocusId);
       focusPressed(buttonRef.current);
       // Pausing or playing the slideshow clears the hold its keyboard focus placed, so play takes
       // effect while focus stays on the control.
@@ -1168,7 +1171,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const entersBody = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg);
     const sectionBody = entersBody ? use(SectionBodyFocus) : undefined;
     const homeEntry = entersBody && env.route === 'home' ? use(HomeEntryDestination) : undefined;
-    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeEntry !== undefined && env.flags.includes('keep-page-scrolled'));
+    const homeScrolled = entersBody && env.route === 'home'
+      && selectEnv(env, 'flags', 'flag:keep-page-scrolled', flags => flags.includes('keep-page-scrolled'));
+    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeScrolled);
     const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
     const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (
@@ -1177,8 +1182,30 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
         nextFocusDown={nextFocusDown} nextFocusUp={nextFocusUp}
-        {...(web ? { dataSet: { velaFocus: 'frame', ...(node.brand ? { velaPointerOnly: '' } : {}), ...(navDestination ? { velaNavDestination: navDestination } : {}), ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
+        {...(web ? { dataSet: {
+          velaFocus: 'frame',
+          ...(node.brand ? { velaPointerOnly: '' } : {}),
+          ...(navDestination ? { velaNavDestination: navDestination } : {}),
+          ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}),
+          ...(libraryCard && env.route === 'library' && (env.library?.layout ?? 'grid') === 'grid' ? { velaLibraryGridCard: '' } : {}),
+          ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}),
+        }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
+          const modifiers = event as unknown as KeyboardEvent;
+          if (key === 'ArrowDown' && entersBody && env.route === 'home' && isTvFormFactor() && !homeScrolled
+            && !event.defaultPrevented && !modifiers.isComposing && !modifiers.shiftKey
+            && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey) {
+            const primary = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="hero-primary"]')).find(control => {
+              const { top, bottom } = control.getBoundingClientRect();
+              return top >= 0 && bottom <= window.innerHeight && directionTargetEligible(control);
+            });
+            if (primary) {
+              event.preventDefault();
+              event.stopPropagation();
+              primary.focus({ preventScroll: true });
+              return;
+            }
+          }
           if (heroAction && (key === 'ArrowLeft' || key === 'ArrowRight')) {
             event.preventDefault(); event.stopPropagation();
             const count = env.home?.hero.length ?? 0;

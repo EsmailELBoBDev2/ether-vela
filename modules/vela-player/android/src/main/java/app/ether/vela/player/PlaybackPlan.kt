@@ -4,6 +4,36 @@ package app.ether.vela.player
 
 import java.time.OffsetDateTime
 
+internal data class AdaptiveVodPolicy(
+  val resumeMs: List<Int>,
+  val smoothPlaybackMs: Long,
+  val upgradeDownloadMs: Long,
+  val upgradeBufferMs: Long,
+  val holdAfterStallMs: Long,
+  val bandwidthFraction: Double,
+  val abandonAfterDurationMultiple: Double,
+  val coldStartMinMs: Double,
+  val coldStartTargetMultiple: Double,
+) {
+  companion object {
+    fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
+      val policy = plan.map("adaptiveVod") ?: return null
+      val resume = (policy["resumeMs"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }
+        ?.takeIf { it.isNotEmpty() } ?: return null
+      return AdaptiveVodPolicy(
+        resume, policy.number("smoothPlaybackMs")?.toLong() ?: return null,
+        policy.number("upgradeDownloadMs")?.toLong() ?: return null,
+        policy.number("upgradeBufferMs")?.toLong() ?: return null,
+        policy.number("holdAfterStallMs")?.toLong() ?: return null,
+        policy.number("bandwidthFraction") ?: return null,
+        policy.number("abandonAfterDurationMultiple") ?: return null,
+        policy.number("coldStartMinMs")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+        policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+      )
+    }
+  }
+}
+
 internal class PlaybackPlan(
   val sessionId: String,
   val revision: Int,

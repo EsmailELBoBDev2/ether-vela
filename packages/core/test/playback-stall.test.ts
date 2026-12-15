@@ -87,6 +87,25 @@ test('a session that shows nothing at all is stalled after the attempt\'s quiet 
   expect(stallVerdict({ attempt: 2 })).toBe('give-up');
 });
 
+test('the adaptive startup window belongs to a new source and ends on its first picture', () => {
+  const original = heardEngine(stallWatch(0), { state: 'playing', sourceGeneration: 1, videoPresented: true }, 0);
+  const opening = { state: 'buffering', sourceGeneration: 2, seekGeneration: 0, videoPresented: false, audioPresented: true };
+  const switched = heardEngine(original, opening, 5 * S);
+  expect(stallDeadline(switched, false, true)).toBe(35 * S);
+  expect(stallDeadline(switched)).toBe(15 * S);
+
+  const seek = heardEngine(switched, { ...opening, seekGeneration: 1, seekTarget: 30 }, 8 * S);
+  expect(stallDeadline(seek, false, true)).toBe(35 * S);
+
+  const playing = heardEngine(switched, { ...opening, state: 'playing', videoPresented: true }, 18 * S);
+  const frozen = heardEngine(playing, opening, 19 * S);
+  expect(stallDeadline(frozen, false, true)).toBe(29 * S);
+
+  const recovered = engineCommandAnswered(switched, { sourceGeneration: 3, seekGeneration: 0 });
+  const reopened = heardEngine(recovered, { ...opening, sourceGeneration: 3 }, 12 * S);
+  expect(stallDeadline(reopened, false, true)).toBe(35 * S);
+});
+
 test('a slow start keeps waiting while its buffer grows, bytes arrive or the decoder moves through preparation', () => {
   // A seek on an overloaded device: half a second of media a second for 45 s, then it plays.
   const samples = Array.from({ length: 45 }, (_, i) => loading(i * 0.5));
@@ -334,6 +353,25 @@ test('an Auto stall restart carries a proven rendition cap, and an explicit star
     expect(bitrateCaps.at(-1)).toBe(800_000);
     await playback.start(target);
     expect(bitrateCaps.at(-1)).toBe(4_000_000);
+    await playback.stop();
+  });
+});
+
+test('a cold adaptive transcode can present after the ordinary quiet deadline', async () => {
+  await withPlayback({ adaptive: true }, async ({ playback, advance, requests, stops }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, state: 'buffering', position: 2468, videoPresented: false });
+    await advance(14 * S);
+    expect(requests).toEqual(['s1']);
+    expect(stops).toEqual([]);
+    playback.snapshot({ ...sample, state: 'playing', position: 2468, videoPresented: true });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'playing', position: 2469, videoPresented: true });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'buffering', position: 2469, videoPresented: false });
+    await advance(11 * S);
+    expect(requests).toEqual(['s1', 's2']);
     await playback.stop();
   });
 });

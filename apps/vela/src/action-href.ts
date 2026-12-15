@@ -14,6 +14,14 @@ function path(pathname: string, params: Record<string, string | undefined> = {})
   return suffix ? `${pathname}?${suffix}` : pathname;
 }
 
+// Older skin documents pass a bare credit name. Credit cards can include the exact person ID.
+export function personParams(place: Place, arg: string) {
+  const target = arg.startsWith('?id=') ? new URLSearchParams(arg) : undefined;
+  const id = target?.get('id');
+  const name = id ? target?.get('name') ?? '' : arg;
+  return { title: place.entry, name, library: place.library ?? '', ...(id ? { id } : {}) };
+}
+
 /** Canonical app destination for a document action. Non-navigation actions have no URL. A
  * library opens with `library`'s parameters (the viewer's saved tab and sort). */
 export function actionHref(place: Place, action: Action, arg: string, library: Record<string, string | undefined> = {}): string | undefined {
@@ -27,7 +35,7 @@ export function actionHref(place: Place, action: Action, arg: string, library: R
     case 'downloads': return '/downloads';
     case 'settings': return '/settings';
     case 'person': return place.entry && arg
-      ? path('/person', { title: place.entry, name: arg, library: place.library }) : undefined;
+      ? path('/person', personParams(place, arg)) : undefined;
     case 'openDiscMenu': {
       const [id, versionId] = arg.split('|');
       return id ? path(`/disc/${encodeURIComponent(id)}`, { versionId }) : undefined;

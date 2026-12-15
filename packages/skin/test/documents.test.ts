@@ -861,3 +861,14 @@ test('a hidden authored Versions action does not suppress the visible fallback',
   expect(versionsNodes(resolveDocument(doc, 390).routes.title!).map(node => node.testId))
     .toEqual(['wide-versions', 'detail-versions']);
 });
+
+test('every built-in title uses one shared crew rail at phone, tablet, desktop and TV widths', () => {
+  for (const [name, doc] of documents) for (const width of WIDTHS) {
+    const walk = (node: RNode): number => {
+      if (node.kind === 'repeat') return node.over === 'detail.crewCards' ? 1 : walk(node.item);
+      if (node.kind === 'box') return node.children.reduce((count, child) => count + walk(child), 0);
+      return 0;
+    };
+    expect(walk(resolveDocument(doc, width, 'en').routes.title!), `${name} at ${width}px`).toBe(1);
+  }
+});
