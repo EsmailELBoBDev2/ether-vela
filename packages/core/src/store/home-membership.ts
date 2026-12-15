@@ -1,6 +1,7 @@
+import { changeCardWatch, type Change } from './watch-state';
 import type { Card, HomeModel, Row } from '../models';
 import { matchRows } from '../discovery/progress';
-import { project, type Mark, type Stop } from './home-progress';
+import { affected, project, type Mark, type Stop } from './home-progress';
 
 type Source = 'full' | 'shelf' | 'page' | 'batch';
 interface Member {
@@ -28,12 +29,20 @@ export class Membership {
     this.removed.clear();
   }
 
-  restore(id: string, at: number) {
-    const member = this.members.get(id);
-    if (member) member.restoredAt = at;
+  restore(id: string, at: number, change: Change) {
+    for (const member of this.members.values()) if (affected(member.card, id, change)) member.restoredAt = at;
+  }
+
+  confirm(id: string, change: Change, at: number, rows: Row[] = []) {
+    const listed = new Set(rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.map(card => card.id)));
+    if (!listed.has(id)) this.remove(id, at);
+    for (const [key, member] of this.members) {
+      if (!listed.has(key) && affected(member.card, id, change)) this.remove(key, at);
+    }
   }
 
   remove(id: string, at: number) {
+    if ((this.members.get(id)?.seenAt ?? 0) > at || (this.removed.get(id) ?? 0) > at) return;
     this.members.delete(id);
     this.removed.set(id, at);
   }
@@ -51,6 +60,14 @@ export class Membership {
     return { ...row, items: [...leading, ...rest] };
   }
 
+  metadata(id: string, change: Change) {
+    const member = this.members.get(id);
+    if (!member) return;
+    const before = member.card;
+    const next = member.card = changeCardWatch(before, id, change);
+    return () => { if (member.card === next) member.card = before; };
+  }
+
   filter(before: HomeModel, after: HomeModel) {
     const left = new Set(after.rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.map(card => card.id)));
     for (const row of before.rows) if (row.purpose === 'continue') {
@@ -62,7 +79,7 @@ export class Membership {
     this.members.delete(id);
   }
 
-  observe(rows: Row[], start: number, source: Source, stops: Map<string, Stop>, held: (card: Card) => boolean,
+  observe(rows: Row[], start: number, source: Source, held: (card: Card) => boolean,
     layout = rows, batch?: Set<string>, settles?: Set<string>) {
     const shelves = rows.filter(row => row.purpose === 'continue');
     const listed = new Set<string>();
@@ -74,7 +91,7 @@ export class Membership {
         listed.add(id);
         const previous = this.members.get(id);
         if (start < (previous?.seenAt ?? 0) || start < (this.removed.get(id) ?? 0)) return;
-        const stop = stops.get(id);
+        const stop = this.stops.get(id);
         if (source === 'batch' && (!stop || stop.origin.finished || stop.winner.finished ||
           stop.winner !== stop.origin && !stop.winner.positionSeconds && !!stop.origin.positionSeconds)) return;
         this.members.set(id, { shelf, row, index, card, seenAt: start, source, restoredAt: previous?.restoredAt ?? 0 });
@@ -85,7 +102,7 @@ export class Membership {
       if (listed.has(id) || held(member.card) || start <= member.restoredAt) continue;
       if (source === 'batch' && !settles?.has(id)) continue;
       if (source === 'shelf' && !shelves.some(row => same(row, member.shelf))) continue;
-      const stop = stops.get(id);
+      const stop = this.stops.get(id);
       if (stop && !stop.origin.finished && !settles?.has(id) && (!stop.settled || start <= stop.settled)) continue;
       if (start >= member.seenAt || settles?.has(id)) this.members.delete(id);
     }
@@ -113,7 +130,7 @@ export class Membership {
     });
     const missing = [...this.members.values()].filter(m => !present.has(m.card.id) && !held(m.card));
     for (const member of missing.sort((a, b) => a.row - b.row || a.index - b.index)) {
-      const { shelf, row, index, source, seenAt } = member;
+      const { shelf, row, index, seenAt } = member;
       const id = member.card.id;
       const stop = this.stops.get(id);
       const places = stop ? new Map([[id, stop.winner]]) : new Map();

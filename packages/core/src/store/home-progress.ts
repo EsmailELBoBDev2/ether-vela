@@ -56,6 +56,16 @@ export function decide(stop: Stop, card: Card, start: number, own?: Watched): Pl
   return winner;
 }
 
+export function affected(card: Card, id: string, change: Change): boolean {
+  if (card.id === id) return true;
+  if (change.played === undefined) return false;
+  if (card.showId === id) return true;
+  if (card.kind !== 'episode') return false;
+  if (card.seasonId) return card.seasonId === id;
+  return !!card.showId && change.season?.showId === card.showId && change.season.seasonNumber === card.seasonNumber &&
+    (card.seasonNumber > 0 || !change.played);
+}
+
 function latest(card: Card, marks: ReadonlyMap<string, Mark>, seasons: ReadonlyMap<string, Mark>) {
   let mark = marks.get(card.id);
   const take = (other?: Mark) => { if (other && (!mark || other.at > mark.at)) mark = other; };

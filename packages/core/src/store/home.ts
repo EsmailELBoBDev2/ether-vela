@@ -10,7 +10,7 @@ import { artworkURL } from '../discovery/artwork';
 import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/models';
 import { adoptHome, homeWatched, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
 import { Membership } from './home-membership';
-import { decide, later, observations, place, project, type Mark, type Stop } from './home-progress';
+import { affected, decide, later, observations, place, project, type Mark, type Stop } from './home-progress';
 import { homeWatch, watchUndo, type Change } from './watch-state';
 import type { Card, Destination, HomeModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
@@ -63,8 +63,8 @@ const READ_LIFETIME_MS = 180_000;
 /** A stop's identity: its title and the confirmed values it carries. */
 const stopKey = (watched: Watched) =>
   JSON.stringify([watched.titleId, watched.positionSeconds, watched.finished, watched.played ?? null, watched.viewedAt ?? null, watched.sequence ?? null]);
-/** A reconcile that takes the server's answer as it is. */
 const REVOKED = Symbol('revoked');
+/** A reconcile that takes the server's answer as it is. */
 const ANY_PROGRESS: Watched = { titleId: '', positionSeconds: 0, finished: false };
 
 /** What Home's progress shelves show of the viewer's progress: each shelf's purpose and, in order,
@@ -90,6 +90,13 @@ export function homePresentation(load: Load, hasValue: boolean, elapsedMs: numbe
   return elapsedMs >= HOME_SLOW_MS ? 'slow' : 'skeleton';
 }
 
+interface Operation {
+  id: string;
+  change: Change;
+  at: number;
+  recovering: boolean;
+}
+
 export class Home {
   private slowTimer: ReturnType<typeof setTimeout> | undefined;
   private reading: Promise<void> | undefined;
@@ -113,7 +120,10 @@ export class Home {
   private dirty = 0;
   private readonly marks = new Map<string, Mark>();
   private readonly membership = new Membership(this.ledger, this.marks);
-  private readonly held = (card: Card) => this.removals.has(card.id) || [...this.recovering.values()].includes(card.id);
+  private readonly held = (card: Card) => {
+    for (const { id, change } of this.removals) if (affected(card, id, change)) return true;
+    return false;
+  };
   private base?: HomeState;
   private layout = 0;
   private readonly pages = new Map<string, number>();
@@ -158,7 +168,6 @@ export class Home {
       this.cancelReads();
       // Removals still out belong to the session, not to Home's reads (hiding a first library resets those).
       this.removals.clear();
-      this.recovering.clear();
       this.readOwed = false;
       this.naming?.stop();
       this.naming = undefined;
@@ -175,25 +184,42 @@ export class Home {
 
   private commit(change: (home: HomeState) => HomeState, state = this.box.get()): void {
     const base = this.base = change(this.base && state.home === this.drawn ? this.base : state.home);
-    const value = base.value && this.membership.draw(base.value, this.held);
+    let value = base.value && this.membership.draw(base.value, card => {
+      for (const op of this.removals) if (op.change.played === undefined && op.id === card.id) return true;
+      return false;
+    });
+    if (value && this.removals.size) {
+      const pending = new Map<string, Mark>();
+      for (const { id, at, change: { played, season } } of this.removals) {
+        if (played !== undefined) pending.set(id, { played, at, season });
+      }
+      value = project(value, 0, new Map(), new Map(), pending, new Map());
+      const rows = value.rows.filter(row => row.purpose !== 'continue' || row.surface || row.items.length);
+      if (rows.length !== value.rows.length) value = { ...value, rows };
+    }
     this.drawn = value === base.value ? base : { ...base, value };
     this.box.replace(this.drawn === state.home ? state : { ...state, home: this.drawn });
   }
 
   operation(id: string, change: Change, next: VelaState) {
-    const release = change.continueWatching === false ? this.hold(id) : undefined;
-    const before = release ? this.base ?? next.home : next.home;
+    const release = change.continueWatching === false || change.played !== undefined ? this.hold(id, change) : undefined;
+    const before = next.home === this.drawn && this.base ? this.base : next.home;
     const after = before.value && !release ? { ...before, value: homeWatch(before.value, id, change) } : before;
     const undo = watchUndo(before, after);
+    let undoMember: (() => void) | undefined;
     return {
       bounded: !!release,
       publish: () => {
         if (before.value && after.value && after !== before) this.membership.filter(before.value, after.value);
+        if (!release) undoMember = this.membership.metadata(id, change);
         this.commit(() => after, next);
       },
       settle: (refused: boolean, state: VelaState, expired = false) => {
         if (release) release(refused, state, expired);
-        else if (refused) this.commit(home => undo ? undo(home) as HomeState : home, state);
+        else if (refused) {
+          undoMember?.();
+          this.commit(home => undo ? undo(home) as HomeState : home, state);
+        }
       },
     };
   }
@@ -365,7 +391,7 @@ export class Home {
       if ((generation < this.stopped || generation < this.published) && this.box.get().home.value) {
         if (generation >= this.published && generation > this.confirmed) {
           const ids = new Set([...this.ledger].filter(([, stop]) => stop.at > generation).map(([id]) => id));
-          this.membership.observe(model.rows, generation, 'batch', this.ledger, this.held, model.rows, ids);
+          this.membership.observe(model.rows, generation, 'batch', this.held, model.rows, ids);
         }
         this.settle();
         return;
@@ -379,7 +405,7 @@ export class Home {
       this.fullReads++;
       this.layout = generation;
       this.retire();
-      this.membership.observe(model.rows, generation, 'full', this.ledger, this.held);
+      this.membership.observe(model.rows, generation, 'full', this.held);
       this.commit(home => this.withLate({ ...home, ...ready(this.project(model, generation, observations(model.rows, model.hero))), slow: false, rowsLoading: [], moreRows: 'idle' }));
       if (!model.liveAvailable) this.checkLiveChannels(connection, false);
       this.readOnHidden();
@@ -520,7 +546,7 @@ export class Home {
         const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
         this.layout = generation;
         this.retire();
-        this.membership.observe(fresh.rows, generation, 'full', this.ledger, this.held);
+        this.membership.observe(fresh.rows, generation, 'full', this.held);
         const value = this.project(adoptHome(current, fresh), generation, observations(fresh.rows, fresh.hero));
         if (value === home.value) return home;
         // Progress moved on another device: library pages' progress rows read again, as after a
@@ -563,29 +589,25 @@ export class Home {
   /** The Home page in flight, and when it was asked for: it keeps the stops, marks and removals made
    * since, as a read does. Past its lifetime it is dropped here and may no longer publish. */
   private paging: { start: number } | undefined;
-  /** Titles whose removal from Continue the server has not answered yet, one entry per removal out. */
-  private readonly removals = new Map<string, Set<object>>();
-  /** A refused removal still needs a Home read: set until a Home read settles without being revoked. */
+  private readonly removals = new Set<Operation>();
   private readOwed = false;
-  private readonly recovering = new Map<object, string>();
 
-  private hold(id: string) {
-    const token = {};
-    const out = this.removals.get(id) ?? new Set<object>();
-    this.removals.set(id, out.add(token));
+  private hold(id: string, change: Change) {
+    const token: Operation = { id, change, at: ++this.publication, recovering: false };
+    this.removals.add(token);
     return (refused: boolean, state: VelaState, expired: boolean) => {
-      if (!out.delete(token) || this.removals.get(id) !== out) return;
-      if (!out.size) this.removals.delete(id);
+      if (!this.removals.has(token) || token.recovering) return;
       if (expired) {
-        this.recovering.set(token, id);
+        token.recovering = true;
         this.commit(home => home, state);
-        void this.recover(token, id);
+        void this.recover(token);
         return;
       }
-      const restore = refused && !out.size;
-      if (restore) this.membership.restore(id, ++this.publication);
+      this.removals.delete(token);
+      const restore = refused && ![...this.removals].some(op => op.id === id);
+      if (restore) this.membership.restore(id, ++this.publication, change);
       this.commit(home => home, state);
-      if (restore) {
+      if (restore && change.continueWatching === false) {
         this.readOwed = true;
         if (!this.refreshController) void this.refresh('mutation');
       }
@@ -594,22 +616,21 @@ export class Home {
 
   /** The outcome is unknown. Only a new, bounded read can answer for this
    * write. Neither an older ambient read nor a late write owns its hold. */
-  private async recover(token: object, id: string) {
+  private async recover(token: Operation) {
+    const { id, change } = token;
     this.revoke();
     const ticket = this.begin();
     try {
       const connection = await ticket.wait(this.session.ready());
       const { home: fresh } = await ticket.wait(this.readFresh(connection, ticket.signal, true));
       if (!ticket.current() || ticket.signal.aborted || ticket.start < this.published) return;
-      if (!this.recovering.delete(token)) return;
-      if (!fresh.rows.some(row => row.purpose === 'continue' && row.items.some(card => card.id === id))) {
-        this.membership.remove(id, ticket.start);
-      }
+      if (!this.removals.delete(token)) return;
+      this.membership.confirm(id, change, ticket.start, fresh.rows);
       this.commit(home => {
         if (!home.value) return home;
         this.published = this.layout = ticket.start;
         this.retire();
-        this.membership.observe(fresh.rows, ticket.start, 'full', this.ledger, this.held);
+        this.membership.observe(fresh.rows, ticket.start, 'full', this.held);
         const value = this.project(adoptHome(home.value, fresh), ticket.start, observations(fresh.rows, fresh.hero));
         return this.withLate({ ...home, value, ...this.paged(home, value) });
       });
@@ -617,8 +638,8 @@ export class Home {
       // The viewer already received the write error. Restore the known card below.
     } finally {
       ticket.end();
-      if (this.recovering.delete(token)) {
-        this.membership.restore(id, ++this.publication);
+      if (this.removals.delete(token)) {
+        this.membership.restore(id, ++this.publication, change);
         this.commit(home => home);
       }
     }
@@ -679,8 +700,9 @@ export class Home {
     this.retire();
     const at = this.confirmed = this.dirty = this.publication;
     if (change.played !== undefined) this.marks.set(id, { at, played: change.played, season: change.season });
-    if (change.continueWatching === false || change.played !== undefined) this.membership.remove(id, at);
+    if (change.continueWatching === false || change.played !== undefined) this.membership.confirm(id, change, at);
     const { played, season, continueWatching, ...metadata } = change;
+    if (Object.keys(metadata).length) this.membership.metadata(id, metadata);
     this.commit(home => {
       if (!home.value) return home;
       const base = Object.keys(metadata).length ? homeWatch(home.value, id, metadata) : home.value;
@@ -815,7 +837,10 @@ export class Home {
         const onShow = this.box.get().home.value?.rows ?? [];
         const shown = onShow.filter(progressRow);
         const holding = watched === ANY_PROGRESS ? [] : shown.filter(row => row.items.some(card => card.id === watched.titleId));
-        const read = holding.length && !batch.some(stop => !shown.some(row => row.purpose === 'continue' && row.items.some(card => card.id === stop.origin.titleId))) ? await ticket.wait(this.readShelves(connection, shown)) : { rows: [], superseded: false };
+        // Next Up alone cannot say whether an earlier first stop entered Continue.
+        const needsHome = batch.some(stop => !shown.some(row => row.purpose === 'continue' &&
+          row.items.some(card => card.id === stop.origin.titleId)));
+        const read = holding.length && !needsHome ? await ticket.wait(this.readShelves(connection, shown)) : { rows: [], superseded: false };
         // The shelves that show the title must all have answered; otherwise Home itself. A shelf
         // whose id the server no longer knows (it re-minted Home's row ids when the feed
         // recomputed) means every row id on show is old: Home itself, so none is kept.
@@ -849,7 +874,7 @@ export class Home {
           .map(stop => stop.origin.titleId));
         if (behind) {
           const before = this.box.get().home;
-          this.membership.observe(rows, start, 'batch', this.ledger, this.held, layout, settling);
+          this.membership.observe(rows, start, 'batch', this.held, layout, settling);
           this.commit(home => {
             if (!home.value || !before.value) return home;
             const value = this.membership.draw(home.value, this.held);
@@ -879,7 +904,7 @@ export class Home {
                 stop.winner !== stop.origin && !stop.winner.positionSeconds && stop.origin.positionSeconds)) this.membership.forget(id);
           }
           this.membership.observe(rows, start, whole ? shelves.length ? 'shelf' : 'full' : 'batch',
-            this.ledger, this.held, layout, whole ? undefined : settling, settling);
+            this.held, layout, whole ? undefined : settling, settling);
           return this.withLate({ ...home, value, progressRevision: home.progressRevision + 1, ...(value !== home.value ? this.paged(home, value) : {}) });
         });
         // Shelves read again may now be all hidden: a read-on, without a new Home read for it.
@@ -1023,7 +1048,7 @@ export class Home {
         if (!home.value) return home;
         this.layout = ticket.start;
         this.retire();
-        this.membership.observe(fresh.rows, ticket.start, 'full', this.ledger, this.held);
+        this.membership.observe(fresh.rows, ticket.start, 'full', this.held);
         const value = this.project(adoptHome(home.value, fresh), ticket.start, observations(fresh.rows, fresh.hero));
         return value === home.value ? home : this.withLate({ ...home, value, ...this.paged(home, value) });
       });
@@ -1034,7 +1059,7 @@ export class Home {
   private page(model: HomeModel, rows: Row[], start: number): Row[] {
     this.retire();
     const projected = this.project({ ...model, rows, hero: [], heroActions: [] }, start, new Map());
-    this.membership.observe(projected.rows, start, 'page', this.ledger, this.held, [...model.rows, ...rows]);
+    this.membership.observe(projected.rows, start, 'page', this.held, [...model.rows, ...rows]);
     return projected.rows;
   }
 

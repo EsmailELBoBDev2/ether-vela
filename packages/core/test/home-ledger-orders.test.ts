@@ -1075,16 +1075,20 @@ test('a deferred reconcile of an earlier shown stop, passed as a new object, doe
   await load;
   expect(f.shown('film')).toEqual([75]);
 });
-test('while a write is pending, the next read shows the server\'s answer', async () => {
+test('a pending played mark holds over the next read until refused', async () => {
   const f = harness(filmBoot(10));
   await f.home.ensure();
-  const catalogue = wiredCatalogue(f, { titleActions: async () => null, setTitleWatch: () => new Promise(() => {}) });
-  void catalogue.setTitleWatch('film', { played: true }).catch(() => {});
+  const write = Promise.withResolvers<object>();
+  const catalogue = wiredCatalogue(f, { titleActions: async () => null, setTitleWatch: () => write.promise });
+  const done = catalogue.setTitleWatch('film', { played: true });
   await f.settle();
   expect(contIds(f)).toEqual([]);
   const next = f.home.load();
   (await f.asked('load')).resolve(filmBoot(35));
   await next;
+  expect(contIds(f)).toEqual([]);
+  write.reject(new Error('refused'));
+  await expect(done).rejects.toThrow();
   expect({ ids: contIds(f), film: f.played('film') }).toEqual({ ids: ['film'], film: [[35, false]] });
 });
 

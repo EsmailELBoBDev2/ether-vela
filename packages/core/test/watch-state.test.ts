@@ -213,23 +213,26 @@ test('a Continue removal is held back in Home from before it is sent until Home 
       if (outcome === 'refused') throw new Error('refused');
     } };
     const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
-    const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, (id, change) => { events.push(`confirmed ${id} ${JSON.stringify(change)}`); },
-      false, undefined, watchHome(box, session,
-        id => events.push(`held ${id}, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`),
-        () => events.push(`released keep, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`)));
+    const home = watchHome(box, session,
+      id => events.push(`held ${id}, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`),
+      () => events.push(`released keep, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`));
+    const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, (id, change) => {
+      events.push(`confirmed ${id} ${JSON.stringify(change)}`);
+      if (id && change) home.changed(id, change);
+    }, false, undefined, home);
     await catalogue.setTitleWatch('keep', { continueWatching: false }).catch(() => {});
     expect({ outcome, events }).toEqual({ outcome, events: outcome === 'accepted'
       ? ['held keep, Continue target,keep', 'sent, Continue target', 'confirmed keep {"continueWatching":false}', 'released keep, Continue target']
       : ['held keep, Continue target,keep', 'sent, Continue target', 'released keep, Continue target,keep'] });
   }
-  // Other watch changes hold nothing back.
+  // Played marks hold the same way as removals.
   const held: string[] = [];
   const adapter = { titleActions: async () => null, setTitleWatch: async () => undefined };
   const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
   const box = new StateBox(stateWithCards());
   const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, undefined, watchHome(box, session, id => held.push(id)));
   await catalogue.setTitleWatch('keep', { played: true });
-  expect(held).toEqual([]);
+  expect(held).toEqual(['keep']);
 });
 
 test('a Continue removal whose optimistic write a subscriber throws on still releases its hold in Home', async () => {
