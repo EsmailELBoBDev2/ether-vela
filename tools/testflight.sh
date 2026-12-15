@@ -147,8 +147,13 @@ for platform in $platforms; do
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $number" "$extension_plist"
   fi
   rm -rf "$archive"
+  if [ "$tv" = 1 ]; then
+    set -- "$root/tools/tvos-xcodebuild.sh" "$derived/$platform"
+  else
+    set -- xcodebuild
+  fi
   # shellcheck disable=SC2046
-  if ! (cd "$root/apps/vela/ios" && locked xcodebuild -workspace Vela.xcworkspace -scheme Vela -configuration Release \
+  if ! (cd "$root/apps/vela/ios" && locked "$@" -workspace Vela.xcworkspace -scheme Vela -configuration Release \
       -destination "$generic" -derivedDataPath "$derived/$platform" -archivePath "$archive" \
       $(auth) DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic archive) >"$log" 2>&1; then
     grep -E "error:|Undefined symbols|The following build commands failed" -A3 "$log" | head -40

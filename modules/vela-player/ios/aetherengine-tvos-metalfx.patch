@@ -1,0 +1,40 @@
+--- a/Sources/AetherEngine/AetherEngine+Upscale.swift
++++ b/Sources/AetherEngine/AetherEngine+Upscale.swift
+@@ -45,7 +45,7 @@
+             osSupportsStage = true
+             // The stage is not built for the simulator, which therefore counts as a device without it.
+             #if !targetEnvironment(simulator)
+-            if #available(tvOS 27.1, *) {
++            if #available(tvOS 27.2, *) {
+                 metalFXSupported = MTLCreateSystemDefaultDevice().map { MTLFXSpatialScalerDescriptor.supportsDevice($0) }
+                     ?? false
+             }
+--- a/Sources/AetherEngine/Video/FrameUpscaler.swift
++++ b/Sources/AetherEngine/Video/FrameUpscaler.swift
+@@ -966,7 +966,7 @@
+         self.toRGBA = kernels.toRGBA
+         self.toNV12 = kernels.toNV12
+         self.io = io
+-        if #available(tvOS 27.1, *) {
++        if #available(tvOS 27.2, *) {
+             metalFXAvailable = MTLFXSpatialScalerDescriptor.supportsDevice(device)
+         } else {
+             metalFXAvailable = false
+@@ -1052,7 +1052,7 @@
+             scaler = nil; rgba = nil; scaled = nil
+             return
+         }
+-        guard #available(tvOS 27.1, *), MTLFXSpatialScalerDescriptor.supportsDevice(gpu.device) else {
++        guard #available(tvOS 27.2, *), MTLFXSpatialScalerDescriptor.supportsDevice(gpu.device) else {
+             throw UpscaleError("MetalFX spatial scaling unsupported")
+         }
+         let d = MTLFXSpatialScalerDescriptor()
+@@ -1191,7 +1191,7 @@
+         let format = CVPixelBufferGetPixelFormatType(original)
+         let color = UpscaleColorParams(videoRange: format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                        matrix: UpscaleMatrix.of(original), siting: ChromaSiting.of(original))
+-        if #available(tvOS 27.1, *), let scaler = scaler as? any MTLFXSpatialScaler, let rgba, let scaled {
++        if #available(tvOS 27.2, *), let scaler = scaler as? any MTLFXSpatialScaler, let rgba, let scaled {
+             let t0 = DispatchTime.now().uptimeNanoseconds
+             // On the encoding thread only; a texture an earlier frame still uses stays alive in its work.
+             gpu.io.flush()

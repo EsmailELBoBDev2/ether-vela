@@ -4,6 +4,7 @@
 // own instead of holding every connection to the server.
 import { expect, spyOn, test } from 'bun:test';
 import { Catalogue } from '../src/store/catalogue';
+import { Home } from '../src/store/home';
 import { Lane } from '../src/store/lane';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
@@ -35,7 +36,10 @@ function setup(progressRevision = 0) {
   let genresAnswer = async () => [{ id: 'g', label: 'Drama' }];
   const resets: (() => void)[] = [];
   const session = { epoch: 0, onReset(fn: () => void) { resets.push(fn); }, async ready() { return { adapter, images: async () => ({ origin: 'https://fixture.test' }) }; } };
-  const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
+  const home = new Home(box, session as unknown as Session, () => 640);
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, (id, change) => {
+    if (id && change) home.changed(id, change);
+  }, false, undefined, home);
   return {
     box, catalogue, session, calls,
     rows(fn: typeof rowsAnswer) { rowsAnswer = fn; },
