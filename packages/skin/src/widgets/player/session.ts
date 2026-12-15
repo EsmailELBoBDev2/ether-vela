@@ -140,6 +140,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   useLayoutEffect(() => () => seeks.cancel(), [seeks, sessionId, plan?.sourceGeneration, focused]);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
+  useLayoutEffect(() => {
+    if (!pendingQualityId) vela.playback.pendingQuality(sessionId, undefined);
+  }, [vela, sessionId, pendingQualityId]);
   // The file showing, which a track pick names a track of.
   const sourceRef = useRef(planSource(plan));
   sourceRef.current = planSource(plan);
@@ -327,6 +330,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         vela.playback.rememberActiveQuality(current.sessionId, current.selectedPathId);
       }
       qualityPick.current = input.renditionId ?? 'auto';
+      vela.playback.pendingQuality(sessionIdRef.current, qualityPick.current);
       setPendingQualityId(qualityPick.current);
     }
     if (input.type === 'audio' && sessionIdRef.current) {
@@ -715,6 +719,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingAudio.current = null;
       pendingSubtitle.current = null;
       if (versionRequest.current || vela.getState().playback.sessionId !== sessionId) return;
+      if (error.kind === 'decoder' && error.displayRefusal && vela.playback.recoverDecoder(error.displayRefusal)) return;
       if ((error.kind === 'network' && error.recoverable) || error.kind === 'source') vela.playback.recover(sessionId);
       else setFailure(error);
     },
@@ -744,7 +749,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const positionSeconds = belongs(current, plan) ? current.seekTarget ?? current.position : undefined;
       const cursor = event.command.kind === 'tracks' && positionSeconds !== undefined && Number.isFinite(positionSeconds)
         ? { positionSeconds, paused: viewerPaused.current || current?.state === 'paused' } : undefined;
-      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor);
+      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor, event.displayRefusal);
     },
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.
