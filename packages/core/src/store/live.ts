@@ -25,7 +25,7 @@ export const initialLive: LiveState = { guide: {} };
 import { catchUpOffer, type CatchUpOffer } from '../live/timeshift';
 export interface LiveTvAccess {
   api: GuideApi & {
-    startPlayback(request: V.PlaybackRequest): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
+    startPlayback(request: V.PlaybackRequest, signal?: AbortSignal): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
     command(sessionId: string, command: TransportCommand): Promise<V.PlaybackPlan>;
   };
   client: V.ClientCapabilities;
@@ -87,7 +87,7 @@ export class Live {
         guideLineup: adapter.guideLineup?.bind(adapter),
         guide: query => adapter.guide(query),
         guideWindow: adapter.guideWindow?.bind(adapter),
-        startPlayback: request => server.startPlayback(request),
+        startPlayback: (request, signal) => server.startPlayback(request, signal),
         command: (sessionId, command) => server.command(sessionId, command),
       },
       // The guide owns one session through preview, Watch and Back. Plan it for the

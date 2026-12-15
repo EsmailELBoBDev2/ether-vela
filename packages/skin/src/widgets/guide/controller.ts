@@ -299,12 +299,19 @@ export class LiveController {
     this.remember(channelId);
   }
 
-  /** Let the guide selection settle before moving the preview to its channel. */
-  followGuideSelection(channelId: string): () => void {
-    const timer = this.timing.set(() => {
-      if (!this.disposed && this.surfaces.get('guide')?.previews) this.tile.followSelection(channelId);
-    }, HOME_ZAP_WAIT);
-    return () => this.timing.clear(timer);
+  /** Native or React grid focus can commit before the programme details are published. */
+  focusGuideSelection(channelId: string): void {
+    if (this.disposed || !this.surfaces.get('guide')?.previews) return;
+    this.tile.focusSelection(channelId);
+  }
+
+  /** Tune only after the settled guide selection has had time to change again. */
+  followGuideSelection(channelId: string): void {
+    if (this.disposed || !this.surfaces.get('guide')?.previews) return;
+    this.tile.followSelection(channelId, ready => {
+      const timer = this.timing.set(ready, HOME_ZAP_WAIT);
+      return () => this.timing.clear(timer);
+    });
   }
 
   /** Show the owned live session full screen. */

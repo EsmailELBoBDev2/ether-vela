@@ -8,7 +8,7 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
-import { memo, useMemo, useCallback, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
@@ -19,6 +19,7 @@ import { guideBand, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } 
 import { GuideGrid, type GridHandle } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { GuideTile } from './header-tile';
+import type { TileView } from './tile';
 import { GuideHero } from './hero';
 import { RecordingsContext } from './recording';
 import { useLiveContext, useLiveView } from './live';
@@ -100,18 +101,19 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
     }
     return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
   }
-  return <GuidePage look={look} model={view.guide} view={view} controller={live.controller} {...props} active={active} />;
+  return <GuidePage look={look} model={view.guide} view={view} tile={current.tile} controller={live.controller} {...props} active={active} />;
 }
 
 interface PageProps extends GuideProps {
   look: GuideLook;
   model: GuideModel;
   view: LiveView;
+  tile: TileView;
   controller: LiveController;
   active: boolean;
 }
 
-const GuidePage = memo(function GuidePage({ look, model, view, controller, focus, layout, active, onGridBack }: PageProps) {
+const GuidePage = memo(function GuidePage({ look, model, view, tile, controller, focus, layout, active, onGridBack }: PageProps) {
   const host = useHost();
   const { viewport, env, doc } = host;
   const barBottom = usePageTop(host);
@@ -134,7 +136,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
   const [dayReveal, setDayReveal] = useState(0);
   const grid = useRef<GridHandle>(null);
   const nowList = useRef<{ toTop(): void }>(null);
-  const visible = active && !view.tile.fullscreen;
+  const visible = active && !tile.fullscreen;
   const wasVisible = useRef(visible);
   const returnFromPlayback = useRef<GuidePlaybackPlace | null>(null);
   useEffect(() => {
@@ -175,19 +177,23 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
   const picked = pickHero(listingRows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
-  const previewChannel = visible && !landscape && !expanded && (showGrid || cinematic)
-    ? picked?.channel.id : undefined;
-  useEffect(() => {
-    if (previewChannel) return controller.followGuideSelection(previewChannel);
+  const followsPreview = visible && !landscape && !expanded && (showGrid || cinematic);
+  const previewChannel = followsPreview ? picked?.channel.id : undefined;
+  const previewFocus = useCallback((channelId: string) => {
+    if (followsPreview) controller.focusGuideSelection(channelId);
+  }, [controller, followsPreview]);
+  useLayoutEffect(() => {
+    if (previewChannel) controller.followGuideSelection(previewChannel);
   }, [controller, previewChannel]);
-  const tunedName = listingRows.find(c => c.id === view.tile.channelId)?.name ?? '';
+  const tunedName = listingRows.find(c => c.id === tile.channelId)?.name ?? '';
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
+    if (followsPreview) controller.followGuideSelection(channel.id);
     setSelected(old => old.channel === channel.id && old.programme === (programme?.id ?? '') &&
       old.snapshot?.at === programme?.at && old.snapshot !== undefined
       ? old : { channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
-  }, []);
+  }, [controller, followsPreview]);
   useEffect(() => {
     if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
     if (grid.current?.selectChannel(view.tunedId)) return;
@@ -299,12 +305,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
           recordings={controller.recordings}
         />
       ) : null}
-      {!landscape && view.tile.state !== 'off' ? (
+      {!landscape && tile.state !== 'off' ? (
         <View style={{ position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
           <GuidePreviewPicture>
           <GuideTile
             look={look}
-            tile={view.tile}
+            tile={tile}
             channelName={tunedName}
             height={tileHeight}
             small={small}
@@ -438,6 +444,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
           grid={grid}
           nowList={nowList}
           onSelect={select}
+          onPreviewFocus={previewFocus}
           onPress={press}
           onWatch={watch}
           onRange={onRange}
@@ -469,6 +476,7 @@ interface BodyProps {
   grid: React.RefObject<GridHandle | null>;
   nowList: React.RefObject<{ toTop(): void } | null>;
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
+  onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
   onRange(from: number, to: number, near?: { from: number; to: number }): void;
@@ -514,6 +522,7 @@ function GuideBody(props: BodyProps) {
         selected={props.selected}
         landing={props.landing}
         onSelect={props.onSelect}
+        onPreviewFocus={props.onPreviewFocus}
         onPress={props.onPress}
         onWatch={props.onWatch}
         onRange={props.onRange}

@@ -30,6 +30,40 @@ describe('EtherAdapter', () => {
     expect(requests.map(entry => entry.headers.get('X-Ether-Perf-Tag'))).toEqual(['play-25-1', null]);
   });
 
+  test('cancels a live start while waiting for response headers', async () => {
+    const sent = Promise.withResolvers<AbortSignal>();
+    globalThis.fetch = (async (_input, init) => new Promise((_, reject) => {
+      const signal = init!.signal!;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      sent.resolve(signal);
+    })) as typeof fetch;
+    const controller = new AbortController();
+    const start = ether().startPlayback({ channelId: 'live', client, idempotencyKey: 'tune' }, undefined, undefined, controller.signal);
+    const signal = await sent.promise;
+    controller.abort();
+    await expect(start).rejects.toHaveProperty('name', 'AbortError');
+    expect(signal.aborted).toBe(true);
+  });
+
+  test('keeps the accepted live plan readable after cancellation so the caller can stop it', async () => {
+    const reading = Promise.withResolvers<AbortSignal>();
+    const body = Promise.withResolvers<{ sessionId: string }>();
+    globalThis.fetch = (async (_input, init) => ({
+      status: 200,
+      json: () => {
+        reading.resolve(init!.signal!);
+        return body.promise;
+      },
+    }) as Response) as typeof fetch;
+    const controller = new AbortController();
+    const start = ether().startPlayback({ channelId: 'live', client, idempotencyKey: 'tune' }, undefined, undefined, controller.signal);
+    const signal = await reading.promise;
+    controller.abort();
+    expect(signal.aborted).toBe(false);
+    body.resolve({ sessionId: 'late' });
+    expect(await start).toHaveProperty('sessionId', 'late');
+  });
+
   test('parses stereo metadata in catalogue and playback version menus without restricting layouts', async () => {
     const base: VersionItem = { id: 'flat', label: '1080p', recommended: true, availability: 'instant' };
     const versions: VersionItem[] = [

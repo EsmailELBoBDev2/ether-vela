@@ -139,6 +139,7 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
     const channel = p.rows.find(c => c.id === e.channel); if (!channel) return;
     const programme = programmeOverlapping(channel, e.minute) ?? null;
     navigation?.focused('guide-native-grid');
+    p.onPreviewFocus(channel.id);
     pendingSelection.current = { channel, programme };
     if (e.press) flushSelection();
     else { clearTimeout(selectionTimer.current); selectionTimer.current = setTimeout(flushSelection, 250); }

@@ -67,6 +67,7 @@ export interface GridProps {
   /** Where to open: a time of day, and a channel to bring into view (a search hand-off). */
   landing: { minute: number; channelId: string; explicit: boolean };
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
+  onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
   onVisible(ids: string[]): void;
@@ -76,7 +77,7 @@ export interface GridProps {
 
 /** Programmes this far either side of the visible time are drawn ahead of a scroll. */
 const MARGIN = 30;
-// Keep the artwork and video preview on the last programme until navigation settles.
+// Programme details stay on the last programme until navigation settles.
 const PREVIEW_SETTLE_MS = 1250;
 // Start the next listing reads while known programmes are still moving.
 const HELD_TIME_LOOKAHEAD = 48 * 60;
@@ -87,7 +88,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
-  && a.onSelect === b.onSelect && a.onPress === b.onPress && a.onWatch === b.onWatch
+  && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch
   && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
 
@@ -843,9 +844,11 @@ function SharedGuideGrid(props: GridProps) {
   const anchorQuiet = useCallback((sequence: number) => {
     held?.quiet(sequence);
   }, [held]);
+  const onPreviewFocus = props.onPreviewFocus;
   const anchorCommitted = useCallback((selection: GuideSelection) => {
     const measure = navigationTiming('guide anchor layout effect', true);
     committedSelection.current = selection;
+    if (selection.channel) onPreviewFocus(selection.channel);
     const destination = cursor.current;
     if (!destination || destination.channel === selection.channel && destination.minute === selection.minute) {
       directionInput.committed();
@@ -853,7 +856,7 @@ function SharedGuideGrid(props: GridProps) {
     }
     schedulePreview();
     measure?.();
-  }, [drainDirectionKeys, directionInput, schedulePreview]);
+  }, [drainDirectionKeys, directionInput, onPreviewFocus, schedulePreview]);
   const anchorPress = useCallback(() => {
     directionInput.input('Select', false);
     drainDirectionKeys();
