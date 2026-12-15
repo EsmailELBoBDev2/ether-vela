@@ -148,7 +148,6 @@ export async function activateSource(
       pipeline.audioRenditions = source.audioRenditions ?? [];
       pipeline.initialAudioTrackId = context.tracks.audio;
       pipeline.expensiveSwitches = source.strategy === 'transcode';
-      pipeline.adaptiveVod = source.adaptive === true && !context.session.current?.live;
       pipeline.initialRenditionId = context.quality.manual ?? source.initialRenditionId;
       pipeline.liveTargetSeconds = context.live.targetSeconds;
       pipeline.lowDelay = !!context.session.current?.lowDelay;
@@ -157,6 +156,8 @@ export async function activateSource(
       pipeline.maxLiveDrift = context.session.current?.liveMaxDrift ?? 45;
       pipeline.abr.manual = context.quality.manual;
       const live = !!context.session.current?.live;
+      // MSE selects its own renditions even on servers that don't advertise adaptive masters.
+      pipeline.adaptiveVod = !live && (source.renditions?.length ?? 0) > 1;
       pipeline.startupPositionPending = 'ManagedMediaSource' in globalThis &&
         (live ? !!context.session.pendingSeek : position === 0);
       const run = (positioned?: () => void) => pipeline.run(source.renditions ?? [], position, live, token.signal, source.url, positioned);
