@@ -50,9 +50,15 @@ test('a one-off recording is listed in its window and cancelled with an idempote
 
   // A delete without a body is refused, as every Vela mutation; with a key it is accepted.
   expect((await send('DELETE', `/live/recordings/${answer.recording!.id}`)).status).toBe(400);
-  const cancelled = await send('DELETE', `/live/recordings/${answer.recording!.id}`, { idempotencyKey: key() });
+  const path = `/live/recordings/${answer.recording!.id}`;
+  const deletion = { idempotencyKey: key() };
+  const cancelled = await send('DELETE', path, deletion);
   expect(cancelled.status).toBe(200);
   expect(await cancelled.json()).toEqual({ accepted: true });
+  const replay = await send('DELETE', path, deletion);
+  expect(replay.status).toBe(200);
+  expect(await replay.json()).toEqual({ accepted: true });
+  expect((await send('DELETE', path, { idempotencyKey: key() })).status).toBe(404);
   expect((await list()).items.map(item => item.id)).not.toContain(answer.recording!.id);
 });
 
@@ -85,7 +91,8 @@ test('unknown ids, bad windows and ended programmes are refused', async () => {
   const now = Date.now();
   const guide = await get<V.GuideResponse>(`/live/guide?${window(now - 4 * HOUR, now)}&channelIds=channel-1&limit=100`);
   const ended = guide.items.find(p => Date.parse(p.end) <= now)!;
-  expect((await send('POST', '/live/recordings', { programmeId: ended.id, idempotencyKey: key() })).status).toBe(400);
+  expect(await errorOf(await send('POST', '/live/recordings', { programmeId: ended.id, idempotencyKey: key() })))
+    .toEqual({ status: 400, code: 'recording_refused' });
 });
 
 test('a server without a DVR says why and refuses the routes', async () => {

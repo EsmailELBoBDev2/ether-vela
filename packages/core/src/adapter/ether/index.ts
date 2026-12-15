@@ -1166,11 +1166,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   cancelRecording(id: string, request: V.Mutation) {
-    return this.http.request<V.Ack>('DELETE', `/live/recordings/${segment(id)}`, request);
+    return this.http.request<V.Ack>('DELETE', `/live/recordings/${segment(id)}`, request,
+      { headers: { 'Idempotency-Key': request.idempotencyKey } });
   }
 
   cancelRecordingRule(id: string, request: V.Mutation) {
-    return this.http.request<V.Ack>('DELETE', `/live/recording-rules/${segment(id)}`, request);
+    return this.http.request<V.Ack>('DELETE', `/live/recording-rules/${segment(id)}`, request,
+      { headers: { 'Idempotency-Key': request.idempotencyKey } });
   }
 
   /** A stop command for a page being unloaded, sent with the last request's credentials. */

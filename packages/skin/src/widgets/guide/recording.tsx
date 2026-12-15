@@ -11,6 +11,8 @@ import { Line, Press } from './parts';
 export const RecordingsContext = createContext<LiveRecordings | undefined>(undefined);
 
 const NO_VIEW = (): RecordingsView | undefined => undefined;
+const NO_MARK = (): RecordingMark => '';
+const NO_MARKS = () => undefined;
 const NO_SUBSCRIPTION = () => () => {};
 
 function useRecordingsView(recordings: LiveRecordings | undefined) {
@@ -20,16 +22,19 @@ function useRecordingsView(recordings: LiveRecordings | undefined) {
 
 /** A programme's mark, for a guide cell. */
 export function useRecordingMark(programmeId: string): RecordingMark {
-  const recordings = useContext(RecordingsContext);
+  const context = useContext(RecordingsContext);
+  const recordings = programmeId ? context : undefined;
   const read = useCallback((): RecordingMark => recordings?.mark(programmeId) ?? '', [recordings, programmeId]);
-  return useSyncExternalStore(recordings?.subscribe ?? NO_SUBSCRIPTION, read, read);
+  return useSyncExternalStore(recordings?.subscribeMarks ?? NO_SUBSCRIPTION, recordings ? read : NO_MARK, NO_MARK);
 }
 
 /** Every programme's mark, for a row drawn natively in one piece; changes identity with the recordings. */
-export function useRecordingMarks(): (programmeId: string) => RecordingMark {
-  const recordings = useContext(RecordingsContext);
-  const view = useRecordingsView(recordings);
-  return useCallback((programmeId: string) => recordingMark(view?.byProgramme.get(programmeId)), [view]);
+export function useRecordingMarks(enabled = true): (programmeId: string) => RecordingMark {
+  const context = useContext(RecordingsContext);
+  const recordings = enabled ? context : undefined;
+  const marks = useSyncExternalStore(recordings?.subscribeMarks ?? NO_SUBSCRIPTION,
+    recordings?.readMarks ?? NO_MARKS, NO_MARKS);
+  return useCallback((programmeId: string) => marks?.get(programmeId) ?? '', [marks]);
 }
 
 /** The small record dot: broadcast red while scheduled or recording, muted in conflict. */
@@ -51,7 +56,7 @@ export function RecordingPills({ look, programme, recordings, note = true }: {
   const view = useRecordingsView(recordings);
   if (!recordings || !view) return null;
   const recording = view.byProgramme.get(programme.id);
-  const actions = recordingActions(programme, recording, recordings.offer);
+  const actions = recordingActions(programme, recording, recordings.offer, recordings.ruleFor(programme.id));
   if (!actions.length) return null;
   const busy = view.busy.has(programme.id);
   const run = (action: RecordingAction) => {

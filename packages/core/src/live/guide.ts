@@ -26,6 +26,7 @@ export interface GuideProgramme {
   progress: number; remainingLabel: string; durationLabel: string;
   /** A future programme's start for people: minutes within the hour, else its clock time and day. */
   startsLabel: string;
+  seriesEligible?: boolean;
   episode: string; rating: string; genre: string; tone: number; art: string; artFit?: ArtworkRef['fit'];
   /** Plays from the channel's archive if the server offers catch-up: ended (catchUp), or on air from its
    * start (startOver); '' otherwise. Projected with the clock, so a cached page moves along. */
@@ -404,6 +405,9 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
             programme.episodeTitle ?? '',
           ].filter(Boolean).join(' · '));
         },
+        // Ether's legacy guide omits media type. Use the classification evidence it does send.
+        seriesEligible: (programme.episodeNumber ?? 0) > 0 ||
+          !programme.genres?.some(value => ['movie', 'movies', 'film'].includes(value.trim().toLowerCase())),
         rating: programme.rating ?? '', genre, tone: tone(genre),
         get art() { return artwork().url; },
         get artFit() { return artwork().fit; },

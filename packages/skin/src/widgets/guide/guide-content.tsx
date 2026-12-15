@@ -168,6 +168,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
   );
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = !small || mode === 'guide';
+  useEffect(() => {
+    controller.setRecordingListTime(visible && !showGrid && model.startsAt !== undefined
+      ? model.startsAt + model.nowMinute * 60_000 : undefined);
+  }, [controller, visible, showGrid, model.startsAt, model.nowMinute]);
   const picked = pickHero(listingRows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;

@@ -25,10 +25,13 @@ export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], 
     font: String(look.font(600).fontFamily ?? ''), boldFont: String(look.font(680).fontFamily ?? ''), titleSize: (small ? 13 : 14) * 1.3, detailSize: 12 * 1.3,
     // A past programme the archive still holds draws like a playable one, its title behind a replay mark;
     // one this viewer is recording, behind a record dot (hollow in conflict).
-    cells: programmes.map(p => ({ p, recording: p.ended ? '' as const : mark(p.id) })).map(({ p, recording }) => ({ id: p.id, x: p.at * scale + 2 - originX, width: Math.max(2, p.span * scale - 4), airing: p.airing,
+    cells: programmes.map(p => {
+      const recording = p.ended ? '' : mark(p.id);
+      return { id: p.id, x: p.at * scale + 2 - originX, width: Math.max(2, p.span * scale - 4), airing: p.airing,
       elapsed: p.airing ? Math.max(0, Math.min(p.span * scale - 4, (now - p.at) * scale)) : 0,
       title: p.span >= 10 ? `${recording ? (recording === 'conflict' ? '\u25CB ' : '\u25CF ') : ''}${p.replay === 'catchUp' ? `\u21BA ${p.name}` : p.name}` : '', detail: p.span * scale > 110 ? [p.airing ? p.remainingLabel : msg('ui.startEnd', { start: p.startLabel, end: p.endLabel }), p.episode].filter(Boolean).join(' · ') : '',
       tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
       label: msg('ui.programmeStartToEndChannelProgrammeDetails', { programme: p.name, channel: channel.name, start: p.startLabel, end: p.endLabel })
-        + (p.replay === 'catchUp' ? `, ${msg('catchUp.replayable')}` : '') + (recording ? `, ${recordingMarkLabel(recording)}` : '') })) };
+        + (p.replay === 'catchUp' ? `, ${msg('catchUp.replayable')}` : '') + (recording ? `, ${recordingMarkLabel(recording)}` : '') };
+    }) };
 }

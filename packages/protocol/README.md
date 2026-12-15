@@ -102,9 +102,12 @@ overlapping the window (skipped and cancelled left out) and all of their series 
 a one-off, or `{rule}` with `series: true` (an identical rule is reused; its airings appear in
 the list once the server plans them). `DELETE /live/recordings/:id` cancels a scheduled airing
 or stops a running one, keeping what was recorded; `DELETE /live/recording-rules/:id` removes a
-rule and its future airings. Both deletes carry `{idempotencyKey}` and answer Ack. A viewer only
-sees and changes their own; programme ids are `/live/guide` ids. Errors: 403 `feature_unavailable`,
-404 `not_found`, 400 `request`, 409 `recording_elsewhere`.
+rule and its future airings. Ether v0.4.1 and v0.4.2-beta.2 require a JSON body on both
+deletes. Vela sends the same key in `Idempotency-Key` and `{idempotencyKey}`, including on retry.
+Successful deletes and successful same-key replays return Ack. An absent or inaccessible resource
+can return 404 `not_found` with a new key. Programme ids come from `/live/guide`. Errors include
+403 `feature_unavailable`, 409 `recording_elsewhere`, and 400 `invalid_window`, `invalid_request`
+or `recording_refused` (for example, an ended programme or a film offered as a series).
 
 Plugin levels (`features.pluginLevels`): with `tabRows`, `GET /libraries/:id/rows?tab=<id>`
 answers any `recommended` tab's own shelves (no tab, or the first recommended tab, is the

@@ -3,14 +3,20 @@
 // (snapped to three-hour blocks, so scrolling inside a block asks nothing), again after every change,
 // when the guide opens and when a loaded recording starts or ends.
 import type * as V from '../wire';
+import { VelaError } from '../adapter/errors';
+import { randomId } from '../protocol/id';
 import { msg } from '../i18n';
+
+export type LiveRecordOutcome =
+  | { kind: 'recording'; recording: V.LiveRecording }
+  | { kind: 'rule'; rule: V.LiveRecordingRule };
 
 /** What a recording client needs from the server; the store wraps the adapter's operations in it. */
 export interface RecordingsApi {
   list(query: V.LiveRecordingsQuery, signal?: AbortSignal): Promise<V.LiveRecordingsResponse>;
-  record(programmeId: string, series: boolean): Promise<V.LiveRecordResult>;
-  cancel(recordingId: string): Promise<void>;
-  cancelRule(ruleId: string): Promise<void>;
+  record(programmeId: string, series: boolean, key: string): Promise<LiveRecordOutcome>;
+  cancel(recordingId: string, key: string): Promise<void>;
+  cancelRule(ruleId: string, key: string): Promise<void>;
 }
 
 /** What the server offers this viewer: present only when features.liveRecording is available. */
@@ -21,9 +27,7 @@ export type RecordingMark = 'scheduled' | 'recording' | 'conflict' | '';
 
 export type RecordingAction = 'record' | 'recordSeries' | 'cancel' | 'stop' | 'cancelSeries';
 
-/** The programme facts the actions depend on (GuideProgramme has them). `episode` is non-empty for an
- * episode of a series: it carries the season and episode numbers or the episode title. */
-export interface RecordableProgramme { id: string; ended: boolean; episode: string }
+export interface RecordableProgramme { id: string; ended: boolean; seriesEligible?: boolean }
 
 const ACTIVE: ReadonlySet<V.LiveRecordingStatus> = new Set(['scheduled', 'conflict', 'recording']);
 
@@ -34,14 +38,15 @@ export function recordable(programme: Pick<RecordableProgramme, 'id'>): boolean 
 
 /** Which recording actions a programme offers, in display order. */
 export function recordingActions(programme: RecordableProgramme | undefined, recording: V.LiveRecording | undefined,
-  offer: RecordingOffer | undefined): RecordingAction[] {
+  offer: RecordingOffer | undefined, ruleId?: string): RecordingAction[] {
   if (!offer || !programme || programme.ended || !recordable(programme)) return [];
   if (recording && ACTIVE.has(recording.status)) {
     const actions: RecordingAction[] = [recording.status === 'recording' ? 'stop' : 'cancel'];
-    if (recording.ruleId) actions.push('cancelSeries');
+    if (ruleId) actions.push('cancelSeries');
     return actions;
   }
-  return offer.series && programme.episode ? ['record', 'recordSeries'] : ['record'];
+  if (ruleId) return ['cancelSeries'];
+  return offer.series && programme.seriesEligible !== false ? ['record', 'recordSeries'] : ['record'];
 }
 
 /** The mark a recording gives its programme in the guide. */
@@ -60,6 +65,8 @@ export interface RecordingsView {
   /** The recording for each programme id; an active one wins over a finished one. */
   byProgramme: ReadonlyMap<string, V.LiveRecording>;
   rules: readonly V.LiveRecordingRule[];
+  /** A confirmed rule whose selected airing has yet to appear in the schedule. */
+  pendingRules: ReadonlyMap<string, string>;
   /** Programmes with a change in flight. */
   busy: ReadonlySet<string>;
   /** The programme whose last change failed, until the next change. */
@@ -79,8 +86,6 @@ const BLOCK = 3 * HOUR;
 const MAX_WINDOW = 7 * 24 * HOUR;
 /** A status flips on the server at the airing's edge; read a little after it. */
 const EDGE_SLACK = 5000;
-/** A new series rule's airings appear once the server's planner has expanded it. */
-const RULE_PLAN_WAIT = 5000;
 
 /** The window one read covers: whole three-hour blocks around what is shown, at most a week. */
 export function recordingsWindow(from: number, until: number): { from: number; until: number } {
@@ -89,7 +94,8 @@ export function recordingsWindow(from: number, until: number): { from: number; u
   return { from: start, until: Math.min(end, start + MAX_WINDOW) };
 }
 
-const EMPTY: RecordingsView = { byProgramme: new Map(), rules: [], busy: new Set(), failed: '' };
+const EMPTY_MARKS: ReadonlyMap<string, RecordingMark> = new Map();
+const EMPTY: RecordingsView = { byProgramme: new Map(), rules: [], pendingRules: new Map(), busy: new Set(), failed: '' };
 
 export class LiveRecordings {
   private readonly timing: Timing;
@@ -105,7 +111,10 @@ export class LiveRecordings {
   private generation = 0;
   private reading: AbortController | undefined;
   private edgeTimer: ReturnType<typeof setTimeout> | undefined;
-  private planTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingRules = new Map<string, string>();
+  private marks = EMPTY_MARKS;
+  private readonly markListeners = new Set<() => void>();
+  private readonly retries = new Map<string, string>();
 
   constructor(private readonly api: RecordingsApi, readonly offer: RecordingOffer, timing?: Timing) {
     this.timing = timing ?? REAL_TIME;
@@ -118,13 +127,25 @@ export class LiveRecordings {
 
   view = (): RecordingsView => this.current;
 
+  subscribeMarks = (listener: () => void): (() => void) => {
+    this.markListeners.add(listener);
+    return () => this.markListeners.delete(listener);
+  };
+
+  readMarks = (): ReadonlyMap<string, RecordingMark> => this.marks;
+
+  ruleFor(programmeId: string): string | undefined {
+    const id = this.recording(programmeId)?.ruleId ?? this.current.pendingRules.get(programmeId);
+    return this.current.rules.some(rule => rule.id === id) ? id : undefined;
+  }
+
   /** The recording for a programme, if this viewer has one. */
   recording(programmeId: string): V.LiveRecording | undefined {
     return this.current.byProgramme.get(programmeId);
   }
 
   mark(programmeId: string): RecordingMark {
-    return recordingMark(this.recording(programmeId));
+    return this.marks.get(programmeId) ?? '';
   }
 
   /** The guide is on screen: reads happen only while it is. Opening reads the window again. */
@@ -158,6 +179,10 @@ export class LiveRecordings {
         this.reading = undefined;
         this.items = answer.items ?? [];
         this.rules = answer.rules ?? [];
+        for (const [programmeId, ruleId] of this.pendingRules) {
+          if (this.items.some(item => item.programmeId === programmeId && item.ruleId === ruleId) ||
+              !this.rules.some(rule => rule.id === ruleId)) this.pendingRules.delete(programmeId);
+        }
         this.armEdge();
         this.emit();
       },
@@ -172,11 +197,17 @@ export class LiveRecordings {
 
   /** Record one airing, or (series) every airing of its series. Resolves false when the server refused. */
   record(programmeId: string, series = false): Promise<boolean> {
-    return this.change(programmeId, async () => {
-      const answer = await this.api.record(programmeId, series && this.offer.series);
-      if (answer.recording) this.items = [...this.items.filter(item => item.id !== answer.recording!.id), answer.recording];
-      if (answer.rule && !this.rules.some(rule => rule.id === answer.rule!.id)) this.rules = [...this.rules, answer.rule];
-      if (answer.rule) this.awaitPlan();
+    const recordSeries = series && this.offer.series;
+    return this.change(programmeId, recordSeries ? 'record-series' : 'record', async key => {
+      const answer = await this.api.record(programmeId, recordSeries, key);
+      if (answer.kind === 'recording') {
+        const { recording } = answer;
+        this.items = [...this.items.filter(item => item.id !== recording.id), recording];
+      } else {
+        const { rule } = answer;
+        if (!this.rules.some(existing => existing.id === rule.id)) this.rules = [...this.rules, rule];
+        this.pendingRules.set(programmeId, rule.id);
+      }
     });
   }
 
@@ -184,8 +215,8 @@ export class LiveRecordings {
   cancel(programmeId: string): Promise<boolean> {
     const recording = this.recording(programmeId);
     if (!recording) return Promise.resolve(false);
-    return this.change(programmeId, async () => {
-      await this.api.cancel(recording.id);
+    return this.change(programmeId, `cancel:${recording.id}`, async key => {
+      await this.api.cancel(recording.id, key);
       this.items = recording.status === 'recording'
         ? this.items.map((item): V.LiveRecording => item.id === recording.id ? { ...item, status: 'partial' } : item)
         : this.items.filter(item => item.id !== recording.id);
@@ -194,10 +225,11 @@ export class LiveRecordings {
 
   /** Remove the series rule behind a programme's recording, and its future airings. */
   cancelSeries(programmeId: string): Promise<boolean> {
-    const ruleId = this.recording(programmeId)?.ruleId;
+    const ruleId = this.ruleFor(programmeId);
     if (!ruleId) return Promise.resolve(false);
-    return this.change(programmeId, async () => {
-      await this.api.cancelRule(ruleId);
+    return this.change(programmeId, `cancel-rule:${ruleId}`, async key => {
+      await this.api.cancelRule(ruleId, key);
+      for (const [id, pendingRule] of this.pendingRules) if (pendingRule === ruleId) this.pendingRules.delete(id);
       const now = this.timing.now();
       this.rules = this.rules.filter(rule => rule.id !== ruleId);
       this.items = this.items.filter(item => item.ruleId !== ruleId || Date.parse(item.start) <= now);
@@ -207,33 +239,37 @@ export class LiveRecordings {
   dispose(): void {
     this.disposed = true;
     this.stop();
-    this.timing.clear(this.planTimer);
+    this.markListeners.clear();
     this.listeners.clear();
   }
 
-  private async change(programmeId: string, work: () => Promise<void>): Promise<boolean> {
+  private async change(programmeId: string, action: string, work: (key: string) => Promise<void>): Promise<boolean> {
     if (this.disposed || this.busy.has(programmeId)) return false;
+    const identity = JSON.stringify([programmeId, action]);
+    const key = this.retries.get(identity) ?? randomId();
     this.busy.add(programmeId);
     this.failed = '';
     this.emit();
     try {
-      await work();
+      await work(key);
+      this.retries.delete(identity);
+      this.armEdge();
+      this.refresh();
       return true;
     } catch (error) {
+      // A transport failure may have lost a successful reply. The same action reuses its key.
+      if (!(error instanceof VelaError) || error.detail.retry?.allowed === true || error.status >= 500) {
+        this.retries.set(identity, key);
+      } else {
+        this.retries.delete(identity);
+      }
       console.warn('Vela could not change a Live TV recording', error);
       this.failed = programmeId;
       return false;
     } finally {
       this.busy.delete(programmeId);
-      // The answer is shown at once; the read confirms it (and brings a rule's airings).
       this.emit();
-      this.refresh();
     }
-  }
-
-  private awaitPlan(): void {
-    this.timing.clear(this.planTimer);
-    this.planTimer = this.timing.set(() => { this.planTimer = undefined; this.refresh(); }, RULE_PLAN_WAIT);
   }
 
   /** One timer to the next start or end among the loaded recordings, where the server changes a status. */
@@ -265,7 +301,47 @@ export class LiveRecordings {
       const held = byProgramme.get(item.programmeId);
       if (!held || (!ACTIVE.has(held.status) && ACTIVE.has(item.status))) byProgramme.set(item.programmeId, item);
     }
-    this.current = { byProgramme, rules: this.rules, busy: new Set(this.busy), failed: this.failed };
+    const previous = this.current;
+    const recordingsChanged = !sameMap(previous.byProgramme, byProgramme, sameRecording);
+    if (recordingsChanged) {
+      const marks = new Map<string, RecordingMark>();
+      for (const [id, item] of byProgramme) {
+        const mark = recordingMark(item);
+        if (mark) marks.set(id, mark);
+      }
+      if (!sameMap(this.marks, marks, Object.is)) {
+        this.marks = marks;
+        for (const listener of this.markListeners) listener();
+      }
+    }
+    const rulesChanged = previous.rules.length !== this.rules.length || this.rules.some((rule, index) => {
+      const old = previous.rules[index];
+      return rule.id !== old?.id || rule.name !== old.name || rule.channelId !== old.channelId || rule.programmeId !== old.programmeId;
+    });
+    const pendingChanged = !sameMap(previous.pendingRules, this.pendingRules, Object.is);
+    const busyChanged = previous.busy.size !== this.busy.size || [...this.busy].some(id => !previous.busy.has(id));
+    if (!recordingsChanged && !rulesChanged && !pendingChanged && !busyChanged && previous.failed === this.failed) return;
+    this.current = {
+      byProgramme: recordingsChanged ? byProgramme : previous.byProgramme,
+      rules: rulesChanged ? this.rules : previous.rules,
+      pendingRules: pendingChanged ? new Map(this.pendingRules) : previous.pendingRules,
+      busy: busyChanged ? new Set(this.busy) : previous.busy,
+      failed: this.failed,
+    };
     for (const listener of this.listeners) listener();
   }
+}
+
+function sameMap<T>(previous: ReadonlyMap<string, T>, next: ReadonlyMap<string, T>, equal: (a: T, b: T) => boolean): boolean {
+  if (previous.size !== next.size) return false;
+  for (const [id, item] of next) {
+    const old = previous.get(id);
+    if (old === undefined || !equal(old, item)) return false;
+  }
+  return true;
+}
+
+function sameRecording(a: V.LiveRecording, b: V.LiveRecording): boolean {
+  return a.id === b.id && a.channelId === b.channelId && a.name === b.name &&
+    a.start === b.start && a.end === b.end && a.status === b.status && a.ruleId === b.ruleId;
 }

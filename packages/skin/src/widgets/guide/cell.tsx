@@ -77,7 +77,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const { programme: p, minute: nowMinute } = useGuideCellClock(props.programme, props.nowMinute);
   const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p);
   // Scheduled or recording: a red dot before the title (features.liveRecording).
-  const mark = useRecordingMark(p.ended ? '' : p.id);
+  const mark = useRecordingMark(lightweight || p.ended ? '' : p.id);
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
   const width = p.span * scale;

@@ -111,9 +111,14 @@ export class Live {
           offer: { series: features.liveRecording.series === true },
           api: {
             list: (query: V.LiveRecordingsQuery, signal?: AbortSignal) => adapter.liveRecordings(query, signal),
-            record: (programmeId: string, series: boolean) => adapter.recordProgramme({ programmeId, series, idempotencyKey: randomId() }),
-            cancel: async (id: string) => { await adapter.cancelRecording(id, { idempotencyKey: randomId() }); },
-            cancelRule: async (id: string) => { await adapter.cancelRecordingRule(id, { idempotencyKey: randomId() }); },
+            record: async (programmeId: string, series: boolean, idempotencyKey: string) => {
+              const answer = await adapter.recordProgramme({ programmeId, series, idempotencyKey });
+              if (series && answer.rule && !answer.recording) return { kind: 'rule', rule: answer.rule } as const;
+              if (!series && answer.recording && !answer.rule) return { kind: 'recording', recording: answer.recording } as const;
+              throw new Error('Unexpected Live TV recording response');
+            },
+            cancel: async (id: string, idempotencyKey: string) => { await adapter.cancelRecording(id, { idempotencyKey }); },
+            cancelRule: async (id: string, idempotencyKey: string) => { await adapter.cancelRecordingRule(id, { idempotencyKey }); },
           },
         },
       } : {}),

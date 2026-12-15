@@ -674,7 +674,7 @@ export interface LiveRecordingRule { id: ID; name: string; channelId?: ID; progr
 export interface LiveRecordingsQuery { from: Timestamp; until: Timestamp }
 export interface LiveRecordingsResponse { items: LiveRecording[]; rules: LiveRecordingRule[] }
 export interface LiveRecordRequest extends Mutation { programmeId: ID; series?: boolean }
-export interface LiveRecordResult { recording?: LiveRecording; rule?: LiveRecordingRule }
+export type LiveRecordResult = { recording: LiveRecording; rule?: never } | { rule: LiveRecordingRule; recording?: never };
 export interface GuideQuery { from: Timestamp; until: Timestamp; channelIds?: ID[]; cursor?: Cursor; limit?: number }
 export interface GuideResponse extends Page<Programme> { from: Timestamp; until: Timestamp }
 export interface GuideWindowRequest { channelIds: ID[]; from: Timestamp; until: Timestamp }

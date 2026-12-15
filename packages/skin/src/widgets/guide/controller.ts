@@ -78,8 +78,6 @@ export interface LiveOptions {
 const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
-/** With no grid window yet (the On now list), recordings are read for the next three hours. */
-const RECORDINGS_AHEAD = 180 * MINUTE;
 const WATCH_ZAP_WAIT = 1100;
 type GuideRange = { from: number; to: number };
 
@@ -114,6 +112,8 @@ export class LiveController {
   private guideOpenedAt: number | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
+  private recordingListTime: number | undefined;
+  private recordingsTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ambientAllowed = true;
@@ -414,6 +414,7 @@ export class LiveController {
     this.surfaces.clear();
     this.timing.clear(this.timer);
     this.timing.clear(this.viewportTimer);
+    this.timing.clear(this.recordingsTimer);
     this.timing.clear(this.unavailableTimer);
     this.timing.clear(this.retryTimer);
     this.homeZap.cancel();
@@ -469,19 +470,39 @@ export class LiveController {
       this.timing.clear(this.retryTimer); this.retryTimer = undefined;
       this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
     }
-    this.recordings?.setActive(this.active && this.surfaces.has('guide'));
-    this.syncRecordingsWindow();
+    const recordingGuideOpen = this.active && this.surfaces.has('guide');
+    this.recordings?.setActive(recordingGuideOpen);
+    if (recordingGuideOpen) this.syncRecordingsWindow();
+    else {
+      this.timing.clear(this.recordingsTimer);
+      this.recordingsTimer = undefined;
+    }
     this.updateTile();
     this.emit();
   }
 
-  /** The absolute times the guide shows, for the recordings read (it snaps them to blocks). */
+  /** The small-screen On now list has no grid to report its range. */
+  setRecordingListTime(now: number | undefined): void {
+    this.recordingListTime = now;
+    this.syncRecordingsWindow();
+  }
+
+  /** Wait for the grid's buffered range, and coalesce viewport updates before reading DVR state. */
   private syncRecordingsWindow(): void {
-    if (!this.recordings) return;
+    if (!this.recordings || !this.active || !this.surfaces.has('guide')) return;
+    this.timing.clear(this.recordingsTimer);
+    this.recordingsTimer = undefined;
     const origin = this.guide?.startsAt;
-    if (this.guideRange && origin !== undefined) {
-      this.recordings.setWindow(origin + this.guideRange.from * MINUTE, origin + this.guideRange.to * MINUTE);
-    } else if (this.now) this.recordings.setWindow(this.now, this.now + RECORDINGS_AHEAD);
+    const range = this.guideRange;
+    const now = this.recordingListTime;
+    if (now === undefined && (!range || origin === undefined)) return;
+    this.recordingsTimer = this.timing.set(() => {
+      this.recordingsTimer = undefined;
+      if (now !== undefined) this.recordings?.setWindow(now, now + 180 * MINUTE);
+      else if (range && origin !== undefined) {
+        this.recordings?.setWindow(origin + range.from * MINUTE, origin + range.to * MINUTE);
+      }
+    }, 100);
   }
 
   private tick = (opening = false): void => {

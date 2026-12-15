@@ -42,6 +42,7 @@ test('the Ether adapter speaks the recording routes, each mutation with its own 
   ]);
   expect(Object.fromEntries(seen[0]!.url.searchParams)).toEqual(query);
   expect(seen.map(call => call.body)).toEqual([undefined, { programmeId: 'p1', series: false, idempotencyKey: 'k1' }, { idempotencyKey: 'k2' }, { idempotencyKey: 'k3' }]);
+  expect(seen.slice(2).map(call => call.headers.get('Idempotency-Key'))).toEqual(['k2', 'k3']);
   expect(seen.every(call => call.headers.get('Authorization') === 'Bearer token-1')).toBe(true);
 });
 
@@ -61,7 +62,10 @@ test('the live store offers recording only when this viewer may record', async (
   const adapter = {
     channels() {}, guide() {},
     liveRecordings: async (...args: unknown[]) => { calls.push(['list', ...args]); return { items: [], rules: [] }; },
-    recordProgramme: async (...args: unknown[]) => { calls.push(['record', ...args]); return {}; },
+    recordProgramme: async (request: V.LiveRecordRequest) => {
+      calls.push(['record', request]);
+      return request.series ? { rule: { id: 'rule-1', name: 'News' } } : { recording: recording() };
+    },
     cancelRecording: async (...args: unknown[]) => { calls.push(['cancel', ...args]); return { accepted: true }; },
     cancelRecordingRule: async (...args: unknown[]) => { calls.push(['cancelRule', ...args]); return { accepted: true }; },
   };
@@ -74,10 +78,10 @@ test('the live store offers recording only when this viewer may record', async (
   expect((await access({ available: false, reason: 'not_allowed', series: false }))?.recordings).toBeUndefined();
   const offered = (await access({ available: true, series: true }))!.recordings!;
   expect(offered.offer).toEqual({ series: true });
-  await offered.api.record('p1', true);
-  await offered.api.record('p2', false);
-  await offered.api.cancel('rec-1');
-  await offered.api.cancelRule('rule-1');
+  expect(await offered.api.record('p1', true, 'k1')).toEqual({ kind: 'rule', rule: { id: 'rule-1', name: 'News' } });
+  expect(await offered.api.record('p2', false, 'k2')).toEqual({ kind: 'recording', recording: recording() });
+  await offered.api.cancel('rec-1', 'k3');
+  await offered.api.cancelRule('rule-1', 'k4');
   const keys = calls.map(call => (call[call.length - 1] as { idempotencyKey?: string }).idempotencyKey);
   expect(calls.map(call => call[0])).toEqual(['record', 'record', 'cancel', 'cancelRule']);
   expect(calls[0]![1]).toMatchObject({ programmeId: 'p1', series: true });
@@ -90,7 +94,7 @@ test('the live store offers recording only when this viewer may record', async (
 
 test('which recording actions a programme offers', () => {
   const upcoming = { id: 'p1', ended: false, episode: 'S1 E2 · Pilot' };
-  const film = { id: 'p1', ended: false, episode: '' };
+  const film = { id: 'p1', ended: false, seriesEligible: false };
   const series = { series: true };
   expect(recordingActions(upcoming, undefined, undefined)).toEqual([]);
   expect(recordingActions({ ...upcoming, ended: true }, undefined, series)).toEqual([]);
@@ -98,12 +102,15 @@ test('which recording actions a programme offers', () => {
   expect(recordingActions({ ...upcoming, id: 'archive-range:c1:2026-12-07T10:00:00Z' }, undefined, series)).toEqual([]);
   expect(recordingActions(upcoming, undefined, series)).toEqual(['record', 'recordSeries']);
   expect(recordingActions(upcoming, undefined, { series: false })).toEqual(['record']);
+  expect(recordingActions({ id: 'news', ended: false }, undefined, series)).toEqual(['record', 'recordSeries']);
   expect(recordingActions(film, undefined, series)).toEqual(['record']);
   expect(recordingActions(upcoming, recording(), series)).toEqual(['cancel']);
   expect(recordingActions(upcoming, recording({ status: 'conflict' }), series)).toEqual(['cancel']);
   expect(recordingActions(upcoming, recording({ status: 'recording' }), series)).toEqual(['stop']);
-  expect(recordingActions(upcoming, recording({ ruleId: 'rule-1' }), series)).toEqual(['cancel', 'cancelSeries']);
-  expect(recordingActions(upcoming, recording({ status: 'recording', ruleId: 'rule-1' }), series)).toEqual(['stop', 'cancelSeries']);
+  expect(recordingActions(upcoming, recording({ ruleId: 'rule-1' }), series, 'rule-1')).toEqual(['cancel', 'cancelSeries']);
+  expect(recordingActions(upcoming, recording({ status: 'recording', ruleId: 'rule-1' }), series, 'rule-1')).toEqual(['stop', 'cancelSeries']);
+  expect(recordingActions(upcoming, recording({ status: 'recording', ruleId: 'removed' }), series)).toEqual(['stop']);
+  expect(recordingActions(upcoming, undefined, series, 'rule-1')).toEqual(['cancelSeries']);
   // A finished or failed job no longer holds the airing: it can be recorded again.
   expect(recordingActions(upcoming, recording({ status: 'failed' }), series)).toEqual(['record', 'recordSeries']);
   expect([recordingMark(recording()), recordingMark(recording({ status: 'recording' })), recordingMark(recording({ status: 'conflict' })),
@@ -141,20 +148,22 @@ function fakeApi(items: V.LiveRecording[] = [], rules: V.LiveRecordingRule[] = [
   const reads: V.LiveRecordingsQuery[] = [];
   const changes: string[] = [];
   let failNext = false;
+  const keys: string[] = [];
   const state = { items, rules };
   const api: RecordingsApi = {
     list: async query => { reads.push(query); return { items: state.items, rules: state.rules }; },
-    record: async (programmeId, series) => {
+    record: async (programmeId, series, key) => {
+      keys.push(key);
       changes.push(`record ${programmeId}${series ? ' series' : ''}`);
       if (failNext) { failNext = false; throw new Error('refused'); }
       if (series) {
         const rule = { id: 'rule-1', name: 'News', channelId: 'c1' };
         state.rules = [rule];
-        return { rule };
+        return { kind: 'rule', rule };
       }
       const made = recording({ id: `rec-${programmeId}`, programmeId });
       state.items = [...state.items, made];
-      return { recording: made };
+      return { kind: 'recording', recording: made };
     },
     // As Ether: a running recording is stopped and kept; a scheduled one goes.
     cancel: async id => {
@@ -168,7 +177,7 @@ function fakeApi(items: V.LiveRecording[] = [], rules: V.LiveRecordingRule[] = [
       state.items = state.items.filter(item => item.ruleId !== id || Date.parse(item.start) <= T0);
     },
   };
-  return { api, reads, changes, state, failOnce() { failNext = true; } };
+  return { api, reads, changes, state, keys, failOnce() { failNext = true; } };
 }
 
 test('the store reads once per window, only while the guide is open', async () => {
@@ -213,7 +222,7 @@ test('record and cancel change the view at once and read the window again', asyn
   expect(store.recording('p1')?.id).toBe('rec-p1');
   await time.settle();
   expect(server.reads.length).toBe(reads + 1);
-  expect(emits).toBeGreaterThan(1);
+  expect(emits).toBe(2);
 
   expect(await store.cancel('p1')).toBe(true);
   expect(server.changes.at(-1)).toBe('cancel rec-p1');
@@ -226,7 +235,7 @@ test('record and cancel change the view at once and read the window again', asyn
   store.dispose();
 });
 
-test('stopping a running recording keeps it, and a series rule is read again once planned', async () => {
+test('stopping a running recording keeps it and a series rule confirms before its airing is planned', async () => {
   const time = clock();
   const running = recording({ id: 'rec-live', programmeId: 'live', start: iso(T0 - HOUR), end: iso(T0 + HOUR), status: 'recording', ruleId: 'rule-1' });
   const next = recording({ id: 'rec-next', programmeId: 'next', start: iso(T0 + HOUR), end: iso(T0 + 2 * HOUR), ruleId: 'rule-1' });
@@ -258,10 +267,12 @@ test('stopping a running recording keeps it, and a series rule is read again onc
   expect(await store.record('p9', true)).toBe(true);
   expect(server.changes.at(-1)).toBe('record p9 series');
   expect(store.view().rules.map(rule => rule.id)).toEqual(['rule-1']);
+  expect(store.ruleFor('p9')).toBe('rule-1');
+  expect(store.mark('p9')).toBe('');
   await time.settle();
   expect(server.reads.length).toBe(before + 1);
   await time.advance(5000);
-  expect(server.reads.length).toBe(before + 2);
+  expect(server.reads.length).toBe(before + 1);
   store.dispose();
 });
 
@@ -272,14 +283,17 @@ test('a refused change is reported for its programme until the next change', asy
   store.setActive(true);
   store.setWindow(T0, T0 + 3 * HOUR);
   await time.settle();
+  const readsBefore = server.reads.length;
   server.failOnce();
   expect(await store.record('p1')).toBe(false);
   expect(store.view().failed).toBe('p1');
   expect(store.view().busy.size).toBe(0);
+  expect(server.reads).toHaveLength(readsBefore);
   // Without the series offer a series request is sent as a one-off.
   expect(await store.record('p1', true)).toBe(true);
   expect(server.changes.at(-1)).toBe('record p1');
   expect(store.view().failed).toBe('');
+  expect(server.keys[1]).toBe(server.keys[0]);
   store.dispose();
 });
 
@@ -300,5 +314,33 @@ test('a status change at an airing edge is read once, then nothing more', async 
   expect(server.reads).toHaveLength(3);
   store.setActive(false);
   expect(time.pending()).toBe(0);
+  store.dispose();
+});
+
+test('an unchanged schedule keeps both snapshots and emits nothing', async () => {
+  const time = clock();
+  const server = fakeApi();
+  const store = new LiveRecordings(server.api, { series: true }, time.timing);
+  let emits = 0;
+  let markEmits = 0;
+  store.subscribe(() => emits++);
+  store.subscribeMarks(() => markEmits++);
+  const empty = store.view();
+  store.setWindow(T0, T0 + 3 * HOUR);
+  store.setActive(true);
+  await time.settle();
+  expect(store.view()).toBe(empty);
+  expect(emits).toBe(0);
+  await store.record('p1');
+  const marks = store.readMarks();
+  expect(markEmits).toBe(1);
+  const view = store.view();
+  server.state.items = server.state.items.map(item => ({ ...item }));
+  store.refresh();
+  await time.settle();
+  expect(store.view()).toBe(view);
+  expect(store.readMarks()).toBe(marks);
+  expect(emits).toBe(2);
+  expect(markEmits).toBe(1);
   store.dispose();
 });

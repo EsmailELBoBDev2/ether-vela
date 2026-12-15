@@ -67,7 +67,7 @@ export function liveRecordingRoute(method: string, path: string, url: URL, body:
     if (typeof body?.programmeId !== 'string' || !body.programmeId || (body.series !== undefined && typeof body.series !== 'boolean')) fail('request', 'invalid_request', 'programmeId required');
     const found = programme(body.programmeId);
     if (!found) fail('not-found', 'not_found', 'Programme not found');
-    if (Date.parse(found.end) <= now) fail('request', 'programme_ended', 'The programme has ended');
+    if (Date.parse(found.end) <= now) fail('request', 'recording_refused', 'The programme has ended');
     if (body.series) {
       if (!feature.series) fail('policy', 'feature_unavailable', 'Series recording is unavailable');
       let rule = [...mine.rules.values()].find(r => r.name === found.name && r.channelId === found.channelId);

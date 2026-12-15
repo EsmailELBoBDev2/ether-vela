@@ -69,7 +69,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const onProgrammeBlur = useCallback(() => setFocusedProgramme(undefined), []);
   const near = useMemo(() => guideRowProgrammes(channel.programmes, window, props.selectedProgramme, props.focusTarget, focusedProgramme),
     [channel, props.selectedProgramme, props.focusTarget, focusedProgramme, window]);
-  const marks = useRecordingMarks();
+  const marks = useRecordingMarks(observesClock);
   const drawing = useMemo(() => {
     if (!Drawing) return;
     guideRender('drawing');

@@ -16,7 +16,13 @@ function clock(start = T0) {
     clear: timer => { tasks.delete(timer as unknown as number); },
   };
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-  return { timing, settle };
+  return { timing, settle, async advance(delay: number) {
+    now += delay;
+    for (const [id, task] of tasks) {
+      if (task.at <= now) { tasks.delete(id); task.run(); }
+    }
+    await settle();
+  } };
 }
 
 test('the guide reads recordings for what it shows, only while it is open', async () => {
@@ -33,7 +39,7 @@ test('the guide reads recordings for what it shows, only while it is open', asyn
       offer: { series: true },
       api: {
         list: async query => { reads.push(query); return { items: [], rules: [] }; },
-        record: async () => ({}), cancel: async () => {}, cancelRule: async () => {},
+        record: async () => { throw new Error('Unexpected recording'); }, cancel: async () => {}, cancelRule: async () => {},
       },
     },
   });
@@ -43,19 +49,23 @@ test('the guide reads recordings for what it shows, only while it is open', asyn
     expect(reads).toEqual([]);
     let close = controller.open('guide');
     await time.settle();
-    // Before the grid reports its window: the next three hours.
-    expect(reads).toEqual([{ from: new Date(T0).toISOString(), until: new Date(T0 + 3 * HOUR).toISOString() }]);
+    // The guide waits for the grid rather than fetching a provisional window.
+    expect(reads).toEqual([]);
     await time.settle();
     const origin = controller.view().guide?.startsAt;
     expect(origin).toBeDefined();
     // The grid's window, in minutes from the timeline's origin, snapped to three-hour blocks.
     const at = (T0 + 4 * HOUR - origin!) / MINUTE;
+    controller.setGuideRange(at - 180, at - 60);
     controller.setGuideRange(at, at + 120);
-    await time.settle();
+    await time.advance(99);
+    expect(reads).toEqual([]);
+    await time.advance(1);
+    expect(reads).toHaveLength(1);
     expect(reads.at(-1)).toEqual({ from: new Date(T0 + 3 * HOUR).toISOString(), until: new Date(T0 + 6 * HOUR).toISOString() });
     const count = reads.length;
     controller.setGuideRange(at + 10, at + 110);
-    await time.settle();
+    await time.advance(100);
     expect(reads).toHaveLength(count);
     // Leaving and coming back reads again; nothing is read while the guide is closed.
     close();
