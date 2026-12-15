@@ -51,7 +51,7 @@ struct TVHDRCapabilityProbe {
         precondition(intends("hls", false, "HLG", nil, []), "Ranges in any case")
         precondition(!intends("hls", false, "sdr", nil, []), "An SDR target")
         precondition(!intends("hls", false, "hdr10", nil, [hdr, sdr]), "Explicit SDR anywhere wins: AVPlayer could pick that rung")
-        precondition(intends("hls", false, nil, "base", [hdr, dv]), "The rendition the server opens with")
+        precondition(intends("hls", false, nil, "base", [hdr, (id: "x", range: nil)]), "The opening rendition beside an unknown range")
         precondition(!intends("hls", false, nil, "base", [hdr, sdr]), "Not beside an SDR rung")
         precondition(intends("hls", false, nil, nil, [hdr, dv]), "Neither stated: every rung HDR")
         precondition(!intends("hls", false, nil, nil, [hdr, (id: "x", range: nil)]), "Neither stated: a rung without a range is unknown")

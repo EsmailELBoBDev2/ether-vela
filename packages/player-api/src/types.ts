@@ -127,7 +127,7 @@ export interface VelaPlayerProps {
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
    * the host can read the plan before treating the media as ended or starting a new session.
    * `hdr_refused` (Apple TV): the display refused the session's server HDR stream (of `sourceGeneration`)
-   * before its first frame; the host restarts the title once in SDR, where its own position evidence says. */
+   * before its first frame; the host checks whether this title can restart once in SDR. */
   onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost' | 'hdr_refused'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
@@ -179,9 +179,8 @@ export interface VelaPlayerModule {
   embeddedCapabilities?(): Promise<PlayerCapabilities>;
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
-  /** Apple TV only: what its last declaration assumed of the output. tvOS cannot read the HDMI mode, so
-   * matching or EDR headroom above 1 counts as proof of HDR. */
-  hdrOutput?(): Promise<HDROutputState>;
+  /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
+  hdrOutput?(): Promise<HDROutputState | null>;
   /** The current item's Apple scaler preference. Null means the item has no supported input. */
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   onVideoUpscalingChanged?(listener: () => void): () => void;

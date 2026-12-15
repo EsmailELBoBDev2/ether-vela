@@ -146,12 +146,12 @@ export class Session {
     return this.platform.hdrOutput !== undefined;
   }
 
-  /** Apple TV: whether the player's last declaration assumed an HDR output it has not proven. */
-  async hdrUnproven(): Promise<boolean> {
+  /** A display we cannot check takes ordinary recovery. */
+  async hdrOutput() {
     try {
-      return await this.platform.hdrOutput?.() === 'hdrUnproven';
+      return await this.platform.hdrOutput?.();
     } catch {
-      return false;
+      return null;
     }
   }
 

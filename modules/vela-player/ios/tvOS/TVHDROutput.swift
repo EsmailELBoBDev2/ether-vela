@@ -32,6 +32,15 @@ enum TVHDROutput {
         return output
     }
 
+    /// Read the display again at recovery time without changing the last declaration.
+    static var recoveryState: TVHDROutputState? {
+        guard let window = keyWindow, !window.avDisplayManager.isDisplayModeSwitchInProgress else { return nil }
+        let screen = window.windowScene?.screen
+        return TVHDRCapability.outputState(eligible: AVPlayer.eligibleForHDRPlayback,
+            matching: window.avDisplayManager.isDisplayCriteriaMatchingEnabled,
+            current: screen?.currentEDRHeadroom, potential: screen?.potentialEDRHeadroom)
+    }
+
     /// Whether the display is switching modes now, as the engine checks before it trusts a refusal.
     static var switchingModes: Bool {
         keyWindow?.avDisplayManager.isDisplayModeSwitchInProgress == true
@@ -43,9 +52,9 @@ enum TVHDROutput {
         logger.info("serverStart lastProbe=\(probe.rawValue, privacy: .public) \(ranges, privacy: .public) intendedHDR=\(intendsHDR)")
     }
 
-    /// A server HDR start the display refused, restarting once in SDR.
+    /// A display refusal sent to the controller for recovery.
     static func logRefusal(code: Int) {
-        logger.info("hdrRefusal code=\(code) restart=sdr")
+        logger.info("hdrRefusal code=\(code)")
     }
 
     /// The variant AVPlayer is playing from a server HLS master, whenever its size or video format changes.
