@@ -410,3 +410,27 @@ test('a v2 rule displays its confirmed airing from the mutation response', async
     .toEqual(['record', 'cancelSeries']);
   store.dispose();
 });
+
+test('an omitted v2 airing can cancel its new rule even with a historical recording', async () => {
+  const time = clock();
+  const old = recording({ status: 'partial', ruleId: 'old-rule' });
+  const rule = { id: 'new-rule', name: 'News' };
+  const server = fakeApi([old]);
+  const store = new LiveRecordings({
+    ...server.api,
+    record: async () => {
+      server.state.rules = [rule];
+      return { kind: 'rule', rule, outcome: 'already_recorded' };
+    },
+  }, { series: true }, time.timing);
+  store.setWindow(T0, T0 + 3 * HOUR);
+  store.setActive(true);
+  await time.settle();
+  expect(store.ruleFor('p1')).toBeUndefined();
+  expect(await store.record('p1', true)).toBe(true);
+  expect(store.ruleFor('p1')).toBe(rule.id);
+  expect(await store.cancelSeries('p1')).toBe(true);
+  expect(server.changes).toEqual(['cancelRule new-rule']);
+  expect(store.ruleFor('p1')).toBeUndefined();
+  store.dispose();
+});

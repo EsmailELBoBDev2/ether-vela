@@ -135,7 +135,7 @@ export class LiveRecordings {
   readMarks = (): ReadonlyMap<string, RecordingMark> => this.marks;
 
   ruleFor(programmeId: string): string | undefined {
-    const id = this.recording(programmeId)?.ruleId ?? this.current.pendingRules.get(programmeId)?.id;
+    const id = this.current.pendingRules.get(programmeId)?.id ?? this.recording(programmeId)?.ruleId;
     return this.current.rules.some(rule => rule.id === id) ? id : undefined;
   }
 
