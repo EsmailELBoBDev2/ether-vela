@@ -122,7 +122,7 @@ else
   set -- -sdk appletvos -destination 'generic/platform=tvOS' -allowProvisioningUpdates DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic
   products=Release-appletvos
 fi
-if ! locked xcodebuild -workspace Vela.xcworkspace -scheme Vela -configuration Release -derivedDataPath "$derived" "$@" build >"$log" 2>&1; then
+if ! locked "$root/tools/tvos-xcodebuild.sh" "$derived" -workspace Vela.xcworkspace -scheme Vela -configuration Release -derivedDataPath "$derived" "$@" build >"$log" 2>&1; then
   grep -E "error:|Undefined symbols|The following build commands failed" -A3 "$log" | head -40
   echo "apple-tv: build failed; the log is $log" >&2
   exit 1
