@@ -199,7 +199,11 @@ if (mediaEnabled && process.env.VELA_MOCK_FAVORITES_LIST === '1') capabilities.f
 // every five seconds, so a paused position lights a known line), plain text for none, instrumental
 // for the test signals.
 if (mediaEnabled && process.env.VELA_MOCK_LYRICS === '1') capabilities.features.lyrics = { available: true };
-if (audioShapingFixture) capabilities.features.audioShaping = { available: true };
+function advertiseAudioShaping() {
+  if (audioShapingFixture.enabled) capabilities.features.audioShaping = { available: true };
+  else delete capabilities.features.audioShaping;
+}
+advertiseAudioShaping();
 const experiencesEnabled = mediaEnabled && process.env.VELA_MOCK_NO_EXPERIENCES !== '1';
 // Loudness levelling and AutoMix markers on music tracks; VELA_MOCK_NO_LOUDNESS=1 is an Ether without them.
 if (mediaEnabled && process.env.VELA_MOCK_NO_LOUDNESS !== '1') capabilities.features.loudness = { available: true, album: true, fades: true };
@@ -2101,6 +2105,19 @@ async function dispatch(req: Request): Promise<Response> {
     if (req.method === 'POST' && url.pathname === '/__admin/trailer-embed') { const state = trailerEmbedAdmin(await req.json()); advertiseTrailerEmbed(); return json(state); }
     if (req.method === 'GET' && url.pathname === '/__admin/live-faults') return json(liveFaults);
     if (req.method === 'POST' && url.pathname === '/__admin/live-faults') { const data = await req.json(); for (const key of Object.keys(liveFaults) as (keyof typeof liveFaults)[]) if (Number.isFinite(data[key]) && data[key] >= 0) liveFaults[key] = Math.min(60000, Math.floor(data[key])); return json(liveFaults); }
+    if (url.pathname === '/__admin/audio-shaping') {
+      if (req.method === 'POST') {
+        const data = await req.json();
+        if (typeof data.enabled !== 'boolean') return Response.json({ error: 'invalid_audio_shaping' }, { status: 400 });
+        if (typeof data.measured === 'boolean') audioShapingFixture.measured = data.measured;
+        if (data.enabled !== audioShapingFixture.enabled) {
+          audioShapingFixture.enabled = data.enabled;
+          advertiseAudioShaping();
+          capabilitiesRevision++;
+        }
+      }
+      return json(audioShapingFixture);
+    }
     if (url.pathname === '/__admin/original') {
       // Format-matrix qualification: {"name":"hevc-hdr10-eac3-5.1.mkv"} or {"name":null}; the file is probed as Ether would,
       // and an optional "video" object overrides the probe's originalVideo facts.

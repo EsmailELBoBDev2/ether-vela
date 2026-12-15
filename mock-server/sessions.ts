@@ -7,7 +7,7 @@ import { refreshLive } from './catch-up';
 import { imageSubtitleFixture, imageSubtitleTrack } from './image-subtitles';
 import { mseFixture } from './mse';
 import { trickplayOffer } from './trickplay';
-export const audioShapingFixture = process.env.VELA_MOCK_AUDIO_SHAPING === '1';
+export const audioShapingFixture = { enabled: process.env.VELA_MOCK_AUDIO_SHAPING === '1', measured: true };
 const audioShapingDefaults: AudioShaping = { nightMode: false, dialogueBoost: 'low', loudness: true };
 
 export function mockAudioShaping(request: PlaybackRequest): AudioShaping {
@@ -24,7 +24,6 @@ export function mockAudioShaping(request: PlaybackRequest): AudioShaping {
 interface PendingCodecs { neverVerify: boolean; values: Map<string, { videoCodec: string; audioCodec?: string }>; timers: Map<string, ReturnType<typeof setTimeout>> }
 export interface Session { owner: string; mediaToken: string; plan: PlaybackPlan; history: SessionEvent[]; listeners: Map<ReadableStreamDefaultController<Uint8Array>, () => void>; sequence: number; expires: number; pendingCodecs?: PendingCodecs; imageSubtitles?: ReturnType<typeof imageSubtitleFixture>;
   adaptiveWarmAt?: number;
-  audioShaping?: PlayerObservation['audioShaping'];
   handoffEvidence?: { source: number; seek: number; buffering: number };
   originalResumeArmed?: boolean;
   /** The live event on air on a live channel session (Sports A6); undefined for other sessions. */ liveEvent?: LiveEventRef | null;
@@ -179,7 +178,7 @@ export function originalLost(s: Session, versionUnavailable = false): boolean {
 const playingOf = (plan: PlaybackPlan) => ({ ...(plan.playingVersionId !== undefined ? { playingVersionId: plan.playingVersionId } : {}), ...(plan.playingLabel !== undefined ? { playingLabel: plan.playingLabel } : {}) });
 export function snapshot(s: Session): SessionSnapshot {
   const live = s.plan.live && (s.plan.paths[0]?.sourceId === 'synthetic-pluto' ? plutoWindow() : liveWindow());
-  return { ...playingOf(s.plan), ...(s.audioShaping ? { audioShaping: s.audioShaping } : {}), ...(s.liveEvent !== undefined ? { liveEvent: s.liveEvent } : {}), cursor: String(s.plan.revision), revision: s.plan.revision, plan: s.plan, publishedRanges: live ? [{ startSeconds: live.windowStartSeconds, endSeconds: live.liveEdgeSeconds }] : s.plan.paths.length ? [{ startSeconds: 0, endSeconds: s.plan.durationSeconds ?? fixtureDurationSeconds }] : [], lastObservationSequence: s.sequence };
+  return { ...playingOf(s.plan), ...(s.liveEvent !== undefined ? { liveEvent: s.liveEvent } : {}), cursor: String(s.plan.revision), revision: s.plan.revision, plan: s.plan, publishedRanges: live ? [{ startSeconds: live.windowStartSeconds, endSeconds: live.liveEdgeSeconds }] : s.plan.paths.length ? [{ startSeconds: 0, endSeconds: s.plan.durationSeconds ?? fixtureDurationSeconds }] : [], lastObservationSequence: s.sequence };
 }
 const encode = (event: SessionEvent) => new TextEncoder().encode(`id: ${event.cursor}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 export function publish(s: Session) {
@@ -346,15 +345,15 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     }
     plan.selectedPathId = pending.pathId;
   }
-  if (audioShapingFixture && !request.channelId) {
+  if (audioShapingFixture.enabled && !request.channelId) {
     plan.audioDefaults = { ...audioShapingDefaults };
-    plan.loudness = -30;
+    if (audioShapingFixture.measured) plan.loudness = { lufs: -30, trackGainDb: 12, reference: -18, source: 'measured' };
     const shaping = mockAudioShaping(request);
     if (!request.extraId && converted && (shaping.nightMode || shaping.dialogueBoost !== 'off' || shaping.loudness)) {
       // Simulate Ether selecting a server audio transcode using the generated fixture.
       plan.selectedPathId = converted.id;
       converted.decisionReason = 'Server audio shaping (fixture)';
-      s.audioShaping = { ...shaping, appliedBy: 'server' };
+      plan.audioShaping = { ...shaping, appliedBy: 'server' };
     }
   }
   if (faults.serverHandoffObservations > 0 && adaptive && !request.extraId
@@ -447,7 +446,7 @@ export function applyCommand(s: Session, cmd: SessionCommand) {
 }
 export function observe(s: Session, o: PlayerObservation) {
   if (o.sequence <= s.sequence) return;
-  if (audioShapingFixture && o.audioShaping) s.audioShaping = o.audioShaping;
+  if (audioShapingFixture.enabled && o.audioShaping) s.plan.audioShaping = o.audioShaping;
   if (o.state === 'paused' && faults.originalResumeHang > 0) s.originalResumeArmed = true;
   s.sequence = o.sequence; s.plan.positionSeconds = o.positionSeconds;
   if (o.audioTrackId !== undefined && s.plan.audioTracks.some(t => t.id === o.audioTrackId)) s.plan.selectedAudioTrackId = o.audioTrackId;

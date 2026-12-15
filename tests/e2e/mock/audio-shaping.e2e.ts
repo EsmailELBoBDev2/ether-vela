@@ -1,0 +1,73 @@
+import { test } from '@e2e-dev/web';
+import { expect } from 'e2e';
+import type { PlaybackPlan, PlaybackRequest, PlayerObservation } from '@vela/protocol/types';
+import { runningBrowserPage } from '../muted-browser';
+import { waitForVideoPlayback, videoState } from './player-ready';
+import { signInMockViewer } from './sign-in';
+
+test('Audio shaping starts from viewer defaults and stays on the same direct play', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const fixture = new URL('/__admin/audio-shaping', origin);
+  const watch = new URL('/__admin/download-watch/title-1-1', origin);
+  const savedFixture = await (await fetch(fixture)).json();
+  const savedWatch = await (await fetch(watch)).json();
+  const setFixture = (value: { enabled: boolean }) => fetch(fixture, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+  });
+  expect((await setFixture({ enabled: true })).status).toBe(200);
+  let page: ReturnType<typeof runningBrowserPage> | undefined;
+  const starts: PlaybackRequest[] = [];
+  const observations: { path: string; report: PlayerObservation }[] = [];
+  const record = (request: { method(): string; url(): string; postDataJSON(): unknown }) => {
+    if (request.method() !== 'POST') return;
+    const path = new URL(request.url()).pathname;
+    if (path === '/vela/v0/playback') starts.push(request.postDataJSON() as PlaybackRequest);
+    if (/\/sessions\/[^/]+\/observations$/.test(path)) observations.push({ path, report: request.postDataJSON() as PlayerObservation });
+  };
+  try {
+    await signInMockViewer(app, screen);
+    page = runningBrowserPage(origin);
+    page.on('request', record);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const started = page.waitForResponse(response => new URL(response.url()).pathname === '/vela/v0/playback' && response.ok());
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    const plan: PlaybackPlan = await (await started).json();
+    await waitForVideoPlayback(browser, screen);
+    expect(plan.selectedPathId).toBe('direct');
+    expect(starts[0]?.client.features?.audioShaping).toEqual({ nightMode: true, dialogueBoost: true, loudness: true });
+    expect(starts[0]?.audioShaping).toBeUndefined();
+
+    await page.mouse.move(100, 120);
+    await page.getByTestId('player-audio-button').click();
+    const night = screen.getByTestId('player-audio-shaping-nightMode');
+    const dialogue = screen.getByTestId('player-audio-shaping-dialogueBoost');
+    const loudness = screen.getByTestId('player-audio-shaping-loudness');
+    await expect(night).toHaveAttribute('aria-label', 'Night mode, Off');
+    await expect(dialogue).toHaveAttribute('aria-label', 'Dialogue boost, Low');
+    await expect(loudness).toHaveAttribute('aria-label', 'Loudness levelling, On');
+    const position = (await videoState(browser)).position;
+    await night.press('Enter');
+    await dialogue.press('Enter');
+    await loudness.press('Enter');
+    await expect(night).toHaveAttribute('aria-label', 'Night mode, On');
+    await expect(dialogue).toHaveAttribute('aria-label', 'Dialogue boost, High');
+    await expect(loudness).toHaveAttribute('aria-label', 'Loudness levelling, Off');
+    await expect.poll(() => observations.some(({ path, report }) =>
+      path.endsWith(`/${plan.sessionId}/observations`) &&
+      report.audioShaping?.appliedBy === 'client' && report.audioShaping.nightMode &&
+      report.audioShaping.dialogueBoost === 'high' && !report.audioShaping.loudness &&
+      report.selectedPathId === 'direct' && report.sourceGeneration === plan.sourceGeneration)).toBe(true);
+    await expect.poll(async () => (await videoState(browser)).position > position).toBe(true);
+    expect(starts).toHaveLength(1);
+    const samePlay = observations.filter(entry => entry.path.endsWith(`/${plan.sessionId}/observations`));
+    expect(samePlay.every(({ report }) => report.seekGeneration === plan.seekGeneration)).toBe(true);
+  } finally {
+    page?.off('request', record);
+    await app.open('/vela/');
+    expect((await setFixture(savedFixture)).status).toBe(200);
+    expect((await fetch(watch, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savedWatch),
+    })).status).toBe(200);
+  }
+});
