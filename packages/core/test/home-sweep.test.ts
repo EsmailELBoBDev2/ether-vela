@@ -1097,6 +1097,10 @@ async function race(old: boolean, late: boolean, outcome: 'refuse' | 'accept' | 
         cursor = 'fresh';
         listedBy = kind === 'present' ? 3 : 0;
         f.answer(gate, snapshot(!!listedBy, cursor));
+        await f.settle();
+        // A shorter page may ask for the rest of the previously visible depth.
+        const tail = f.gates.find(g => !g.answered && g.kind === 'rowpage');
+        if (tail) f.answer(tail, new Error('no further items'));
       }
       await f.settle();
     };

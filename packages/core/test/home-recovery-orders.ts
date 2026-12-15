@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 import { harness, home, ordinary, row, wiredCatalogue, type Place } from './home-harness';
 import type { Bootstrap } from '../src/wire';
+import type { Change } from '../src/store/watch-state';
 import type { Membership } from '../src/store/home-membership';
 
 const film: Place = ['film', 42], other: Place = ['other', 9];
 const shelf = (places: Place[] = [film, other], cursor?: string) => row('continue', 'continue', places, cursor);
 const snapshot = (listed = true) => home([shelf(listed ? [film, other] : [other])]);
-const remove = { continueWatching: false };
+const remove = { continueWatching: false } as const;
 const stop = (finished = false) => ({ titleId: 'film', positionSeconds: finished ? 100 : 60, finished });
 
 // Advance a specific outstanding request, even when several have the same budget.
@@ -29,7 +30,7 @@ async function setup(first: Bootstrap, timers: Map<object, { ms: number; fn(): v
       }
     }
   });
-  const write = async (id = 'film', change: Parameters<ReturnType<typeof wiredCatalogue>['catalogue']['setTitleWatch']>[1] = remove) => {
+  const write = async (id = 'film', change: Change = remove) => {
     const w = wiredCatalogue(f, false);
     const done = w.catalogue.setTitleWatch(id, change, { kind: id, showId: 'show', seasonNumber: 2 })
       .then(() => 'accepted', () => 'failed');
@@ -101,8 +102,8 @@ for (const read of ['load', 'refresh', 'reconcile', 'See All']) for (const liste
 
 for (const first of [0, 1]) order('two deadlines, recovery ' + first + ' answers first', async f => {
   await f.write();
-  await f.tick();
   await f.write('other');
+  await f.tick();
   await f.tick();
   f.hidden.add('film');
   await f.land(first, first ? snapshot(false) : home([ordinary()]));
@@ -176,6 +177,7 @@ for (const remint of [true, false]) order(`See All subset${remint ? ' with new i
   w.answer.reject(new Error('refused'));
   await f.settle();
   expect(f.ids()).toEqual(['other']);
+  expect(f.rows()[0]?.id).toBe(remint ? 'new' : 'continue');
 });
 
 for (const multiple of [true, false]) order(`keyed page remints id with ${multiple ? 'two shelves' : 'one shelf'}`, async f => {
@@ -244,6 +246,37 @@ order('lagging reconcile draws once', async f => {
     if (attempt < 2) await f.tick(attempt + 1);
   }
   expect(draws).toBe(1);
+});
+
+for (const id of ['show', 'season']) order(id + ' hold before episode appears, removal refused', async f => {
+  const mark = await f.write(id, { played: true });
+  void f.home.load();
+  await f.settle();
+  const data = shelf();
+  Object.assign(data.items[0]!.title, { kind: 'episode', showId: 'show', seasonNumber: 2 });
+  await f.land(0, home([data]));
+  const w = await f.write();
+  w.answer.reject(new Error('refused'));
+  await f.settle();
+  expect(f.gates.length).toBe(1);
+  mark.answer.reject(new Error('refused'));
+  await f.settle();
+  expect(f.ids()).toEqual(['film', 'other']);
+}, snapshot(false));
+
+for (const started of ['before', 'after']) order('load starts ' + started + ' deadline, overtaken by stop', async f => {
+  await f.write();
+  f.hidden.add('film');
+  if (started === 'before') void f.home.load();
+  await f.tick();
+  if (started === 'after') void f.home.load();
+  f.home.watched({ ...stop(), titleId: 'elsewhere' });
+  await f.settle();
+  await f.land(started === 'before' ? 0 : 1, snapshot(false));
+  expect(f.ids()).toEqual(['other']);
+  if (started === 'before') f.hidden.clear();
+  await f.land(started === 'before' ? 1 : 0, snapshot());
+  expect(f.ids()).toEqual(started === 'before' ? ['film', 'other'] : ['other']);
 });
 
 export const recoveryOrders = orders.size;

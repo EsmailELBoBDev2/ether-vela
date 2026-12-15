@@ -30,8 +30,16 @@ export class Membership {
     this.removed.clear();
   }
 
-  restore(id: string, at: number, change: Change) {
-    for (const member of this.members.values()) if (affected(member.card, id, change)) member.restoredAt = at;
+  targets(id: string, change: Change) {
+    const ids = new Set([id]);
+    for (const { card } of this.members.values()) if (affected(card, id, change)) ids.add(card.id);
+    return ids;
+  }
+
+  restore(id: string, at: number, change: Change, held: (card: Card) => boolean) {
+    for (const member of this.members.values()) {
+      if (affected(member.card, id, change) && !held(member.card)) member.restoredAt = at;
+    }
   }
 
   confirm(id: string, change: Change, at: number, rows: Row[] = []) {
@@ -48,6 +56,16 @@ export class Membership {
     this.removed.set(id, at);
   }
 
+  /** Use a retained card's place before the page can overwrite its record. */
+  page(row: Row): Row {
+    if (row.purpose !== 'continue') return row;
+    const items = row.items.map(card => {
+      const known = this.members.get(card.id);
+      return known && same(row, known.shelf) ? known.card : card;
+    });
+    return { ...row, items };
+  }
+
   /** A reminted key still owns one position. Only the incoming row owns the cursor.
    * A temporary shelf may have leading cards that are missing from the base. */
   append(base: Row[], page: Row[], shown?: Row[]): Row[] {
@@ -57,10 +75,7 @@ export class Membership {
       const previous = rows[index] ?? shown?.find(other => same(row, other));
       const leading = previous?.items ?? [];
       const seen = new Set(leading.map(card => card.id));
-      const rest = row.items.filter(card => !seen.has(card.id)).map(card => {
-        const known = shown && row.purpose === 'continue' && this.members.get(card.id);
-        return known && same(row, known.shelf) ? known.card : card;
-      });
+      const rest = row.items.filter(card => !seen.has(card.id));
       const next = leading.length ? { ...row, items: [...leading, ...rest] } : row;
       if (index < 0) rows.push(next);
       else rows[index] = next;
@@ -135,8 +150,16 @@ export class Membership {
     if (source === 'page') return;
     // A paginated prefix can keep the tail in the adopted layout. Retain its
     // existing evidence without making it a new observation.
-    if (source === 'full' || source === 'shelf') {
-      for (const row of layout) if (row.purpose === 'continue') for (const card of row.items) listed.add(card.id);
+    if (layout !== rows && (source === 'full' || source === 'shelf')) {
+      layout.forEach(({ items, ...shelf }, row) => {
+        if (shelf.purpose !== 'continue') return;
+        items.forEach(({ id }, index) => {
+          if (listed.has(id)) return;
+          listed.add(id);
+          const member = this.members.get(id);
+          if (member && start >= member.seenAt) this.members.set(id, { ...member, shelf, row, index });
+        });
+      });
     }
     for (const [id, member] of this.members) {
       if (listed.has(id) || held(member.card) || start <= member.restoredAt) continue;

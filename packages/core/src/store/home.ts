@@ -90,11 +90,16 @@ export function homePresentation(load: Load, hasValue: boolean, elapsedMs: numbe
   return elapsedMs >= HOME_SLOW_MS ? 'slow' : 'skeleton';
 }
 
+// Like SESSION_RESTORE_TIMEOUT_MS, allow for a 15 second session refresh
+// within the request. The adapter need not support cancellation.
+export const WATCH_WRITE_MS = 20_000;
+
 interface Operation {
   id: string;
   change: Change;
   at: number;
-  recovering: boolean;
+  targets: Set<string>;
+  recovery?: { start: number; controller: AbortController };
 }
 
 export class Home {
@@ -219,6 +224,7 @@ export class Home {
     let undoMember: (() => void) | undefined;
     return {
       bounded: !!release,
+      acceptedLate: release?.acceptedLate,
       publish: () => {
         if (rollback && before.value && after.value) {
           this.rollbacks.add(rollback);
@@ -229,7 +235,7 @@ export class Home {
       },
       settle: (refused: boolean, state: VelaState, expired = false) => {
         if (rollback) this.rollbacks.delete(rollback);
-        if (release) release(refused, state, expired);
+        if (release) release.settle(refused, state, expired);
         else if (refused) {
           undoMember?.();
           this.commit(home => {
@@ -276,11 +282,11 @@ export class Home {
 
   // A ticket pins progress until its last observation. Bound even transports that ignore abort,
   // allowing two 60-second bootstrap retry waits plus time for the requests themselves.
-  private begin(controller = new AbortController()) {
+  private begin(controller = new AbortController(), lifetime = READ_LIFETIME_MS) {
     const start = ++this.publication, epoch = this.session.epoch, trust = this.trusted;
     this.reads.set(start, controller);
     const { signal } = controller;
-    const timer = setTimeout(() => controller.abort(), READ_LIFETIME_MS);
+    const timer = setTimeout(() => controller.abort(), lifetime);
     const cancelled = new Promise<never>((_, reject) => {
       signal.addEventListener('abort', () => reject(new Error('Home read cancelled')), { once: true });
     });
@@ -407,6 +413,7 @@ export class Home {
       const model = homeModel(bootstrap, images, this.artWidth());
       if (signal.aborted || !ticket.current()) return;
       if ((generation < this.stopped || generation < this.published) && this.box.get().home.value) {
+        this.cover(model.rows, generation);
         if (generation >= this.published && generation > this.confirmed) {
           const ids = new Set([...this.ledger].filter(([, stop]) => stop.at > generation).map(([id]) => id));
           this.membership.observe(model.rows, generation, 'batch', this.held, model.rows, ids);
@@ -423,6 +430,7 @@ export class Home {
       this.fullReads++;
       this.layout = generation;
       this.retire();
+      this.cover(model.rows, generation);
       this.membership.observe(model.rows, generation, 'full', this.held);
       this.commit(home => this.withLate({ ...home, ...ready(this.project(model, generation, observations(model.rows, model.hero))), slow: false, rowsLoading: [], moreRows: 'idle' }));
       if (!model.liveAvailable) this.checkLiveChannels(connection, false);
@@ -554,30 +562,7 @@ export class Home {
     try {
       const connection = await ticket.wait(this.session.ready());
       const { home: fresh, capabilities } = await ticket.wait(this.readFresh(connection, controller.signal, true));
-      if (!ticket.current() || controller.signal.aborted || generation < this.published || !this.box.get().home.value) return;
-      this.published = generation;
-      this.session.adoptCapabilities(capabilities);
-      if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
-      if (controller.signal.aborted) return;
-      this.commit(home => {
-        if (!home.value) return home;
-        const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
-        this.layout = generation;
-        this.retire();
-        const adopted = adoptHome(current, fresh);
-        this.membership.observe(fresh.rows, generation, 'full', this.held, adopted.rows);
-        const value = this.project(adopted, generation, observations(fresh.rows, fresh.hero));
-        if (value === home.value) return home;
-        // Progress moved on another device: library pages' progress rows read again, as after a
-        // stop (reconcile). A confirmed mutation already tells them itself.
-        const moved = reason === 'ambient' && progressShown(value) !== progressShown(home.value);
-        return this.withLate({ ...home, value, ...this.paged(home, value), ...(moved ? { progressRevision: home.progressRevision + 1 } : {}) });
-      });
-      // A Home read the same as the last still counts: a read-on that failed is tried again.
-      if (controller.signal.aborted) return;
-      this.fullReads++;
-      if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
-      this.readOnHidden();
+      if (ticket.current()) this.publishRefresh(connection, controller, generation, fresh, capabilities, reason === 'ambient');
     } catch {
       // Time the short retry floor from failure, even for a device that woke before its network.
       if (reason === 'ambient' && generation >= this.published && !controller.signal.aborted) {
@@ -605,61 +590,122 @@ export class Home {
     }
   }
 
+  private publishRefresh(connection: Connection, controller: AbortController, generation: number, fresh: HomeModel,
+    capabilities: V.ServerCapabilities, ambient: boolean, late?: Operation) {
+    if (controller.signal.aborted) return;
+    if (generation < this.published || !this.box.get().home.value) {
+      if (this.cover(fresh.rows, generation)) this.commit(home => home);
+      return;
+    }
+    this.published = generation;
+    this.session.adoptCapabilities(capabilities);
+    if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
+    if (controller.signal.aborted) return;
+    this.commit(home => {
+      if (!home.value) return home;
+      this.cover(fresh.rows, generation);
+      if (late && !this.overlaps(late, true)) this.membership.confirm(late.id, late.change, generation, fresh.rows);
+      const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
+      this.layout = generation;
+      this.retire();
+      const adopted = adoptHome(current, fresh);
+      this.membership.observe(fresh.rows, generation, 'full', this.held, adopted.rows);
+      const value = this.project(adopted, generation, observations(fresh.rows, fresh.hero));
+      if (value === home.value) return home;
+      // Progress moved on another device: library pages' progress rows read again, as after a
+      // stop (reconcile). A confirmed mutation already tells them itself.
+      const moved = ambient && progressShown(value) !== progressShown(home.value);
+      return this.withLate({ ...home, value, ...this.paged(home, value), ...(moved ? { progressRevision: home.progressRevision + 1 } : {}) });
+    });
+    // A Home read the same as the last still counts: a read-on that failed is tried again.
+    if (controller.signal.aborted) return;
+    this.fullReads++;
+    if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
+    this.readOnHidden();
+  }
+
   /** The Home page in flight, and when it was asked for: it keeps the stops, marks and removals made
    * since, as a read does. Past its lifetime it is dropped here and may no longer publish. */
   private paging: { start: number } | undefined;
   private readonly removals = new Set<Operation>();
   private readOwed = false;
 
+  private overlaps(token: Operation, newerOnly = false) {
+    // A show or season can gain an episode after the mark starts. Also
+    // remember the original targets if an intervening answer removed them.
+    const targets = this.membership.targets(token.id, token.change);
+    for (const id of token.targets) targets.add(id);
+    for (const other of this.removals) {
+      if (other === token || newerOnly && other.at <= token.at) continue;
+      const current = this.membership.targets(other.id, other.change);
+      for (const id of targets) if (other.targets.has(id) || current.has(id)) return true;
+    }
+    return false;
+  }
+
   private hold(id: string, change: Change) {
-    const token: Operation = { id, change, at: ++this.publication, recovering: false };
+    const epoch = this.session.epoch;
+    const token: Operation = { id, change, at: ++this.publication, targets: this.membership.targets(id, change) };
     this.removals.add(token);
-    return (refused: boolean, state: VelaState, expired: boolean) => {
-      if (!this.removals.has(token) || token.recovering) return;
+    const acceptedLate = () => {
+      if (epoch === this.session.epoch && !this.overlaps(token, true)) void this.recover(token, true);
+    };
+    const settle = (refused: boolean, state: VelaState, expired: boolean) => {
+      if (!this.removals.has(token) || token.recovery) return;
       if (expired) {
-        token.recovering = true;
-        this.commit(home => home, state);
+        // Start the bounded read before a subscriber can interrupt notification.
         void this.recover(token);
+        this.commit(home => home, state);
         return;
       }
       this.removals.delete(token);
-      const restore = refused && ![...this.removals].some(op => op.id === id);
-      if (restore) this.membership.restore(id, ++this.publication, change);
+      if (refused) this.membership.restore(id, ++this.publication, change, this.held);
       this.commit(home => home, state);
-      if (restore && change.continueWatching === false) {
+      if (refused && change.continueWatching === false && !this.overlaps(token)) {
         this.readOwed = true;
         if (!this.refreshController) void this.refresh('mutation');
       }
     };
+    return { settle, acceptedLate };
   }
 
-  /** The outcome is unknown. Only a new, bounded read can answer for this
-   * write. Neither an older ambient read nor a late write owns its hold. */
-  private async recover(token: Operation) {
-    const { id, change } = token;
+  /** The first full answer started after a deadline owns that decision, even
+   * if it can no longer replace the layout. Neither pages nor shelf reads qualify. */
+  private cover(rows: Row[], start: number) {
+    const listed = new Set<string>();
+    let settled = false;
+    for (const token of this.removals) {
+      const recovery = token.recovery;
+      if (!recovery || recovery.start > start) continue;
+      settled = true;
+      this.removals.delete(token);
+      if (recovery.start !== start) recovery.controller.abort();
+      this.membership.confirm(token.id, token.change, start, rows);
+      for (const row of rows) if (row.purpose === 'continue') for (const card of row.items) {
+        if (affected(card, token.id, token.change)) listed.add(card.id);
+      }
+    }
+    if (listed.size) this.membership.observe(rows, start, 'page', this.held, rows, listed);
+    return settled;
+  }
+
+  /** Recovery and a late acceptance each get one write budget. A late
+   * acceptance has no hold of its own and cannot restore anything on failure. */
+  private async recover(token: Operation, late = false) {
     this.revoke();
-    const ticket = this.begin();
+    const ticket = this.begin(new AbortController(), WATCH_WRITE_MS);
+    if (!late) token.recovery = { start: ticket.start, controller: ticket.controller };
     try {
       const connection = await ticket.wait(this.session.ready());
-      const { home: fresh } = await ticket.wait(this.readFresh(connection, ticket.signal, true));
-      if (!ticket.current() || ticket.signal.aborted || ticket.start < this.published) return;
-      if (!this.removals.delete(token)) return;
-      this.membership.confirm(id, change, ticket.start, fresh.rows);
-      this.commit(home => {
-        if (!home.value) return home;
-        this.published = this.layout = ticket.start;
-        this.retire();
-        const adopted = adoptHome(home.value, fresh);
-        this.membership.observe(fresh.rows, ticket.start, 'full', this.held, adopted.rows);
-        const value = this.project(adopted, ticket.start, observations(fresh.rows, fresh.hero));
-        return this.withLate({ ...home, value, ...this.paged(home, value) });
-      });
+      const { home, capabilities } = await ticket.wait(this.readFresh(connection, ticket.signal, true));
+      if (!ticket.current() || ticket.signal.aborted || late && this.overlaps(token, true)) return;
+      this.publishRefresh(connection, ticket.controller, ticket.start, home, capabilities, false, late ? token : undefined);
     } catch {
-      // The viewer already received the write error. Restore the known card below.
+      // The action already reported failure. An unanswered hold is released below.
     } finally {
       ticket.end();
-      if (this.removals.delete(token)) {
-        this.membership.restore(id, ++this.publication, change);
+      if (!late && this.removals.delete(token)) {
+        this.membership.restore(token.id, ++this.publication, token.change, this.held);
         this.commit(home => home);
       }
     }
@@ -884,11 +930,13 @@ export class Home {
         }
         this.session.check(epoch, 'home progress');
         if (signal.aborted || generation !== this.reconcileGeneration) return;
+        const covered = !shelves.length && this.cover(rows, start);
         // Retry a lagging position, but accept absence and a demonstrably newer rewind.
         const value = incoming.get(watched.titleId);
         const behind = watched !== ANY_PROGRESS && value !== undefined && !recorded(value, watched)
           && !later(value.lastViewedAt, entry?.winner.viewedAt ?? watched.viewedAt);
         if (behind && attempt < RECONCILE_RETRIES) {
+          if (covered) this.commit(home => home);
           await wait(this.reconcileDelayMs * (attempt + 1), signal);
           continue;
         }
@@ -1056,7 +1104,11 @@ export class Home {
       this.session.check(ticket.epoch, 'home rows');
       if (!ticket.current() || ticket.signal.aborted) return undefined;
       const shown = this.box.get().home.value;
-      if (ticket.start < Math.max(this.published, this.stopped, this.layout)) return shown?.rows;
+      const covered = this.cover(fresh.rows, ticket.start);
+      if (ticket.start < Math.max(this.published, this.stopped, this.layout)) {
+        if (covered) this.commit(home => home);
+        return this.box.get().home.value?.rows;
+      }
       if (shown) for (const [next, row] of matchRows(shown.rows, fresh.rows)) {
         const granted = this.readOns.get(row.id);
         if (granted && !this.readOns.has(next.id)) this.readOns.set(next.id, granted);
@@ -1113,7 +1165,7 @@ export class Home {
         // Home was read afresh meanwhile: its own cursor pages on (paged).
         if (!home.value || home.value.nextCursor !== cursor || trusted !== this.trusted) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
         const added = this.pageRows(home.value, data.items, images);
-        const page = this.page(home.value, added, start);
+        const page = this.page(home.value, added.map(row => this.membership.page(row)), start);
         const rows = this.membership.append(home.value.rows, page, this.drawn?.value?.rows);
         const value = { ...home.value, rows, nextCursor: data.nextCursor ?? '' };
         return this.withLate({ ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' });

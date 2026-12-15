@@ -29,7 +29,7 @@ import type { Home } from './home';
 import type { VelaState } from './index';
 import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
-import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS } from './home';
+import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, WATCH_WRITE_MS } from './home';
 
 /** A library view: sort, direction and filters; absent fields are the server's defaults. */
 export interface LibraryQuery {
@@ -95,10 +95,6 @@ interface HeldPart<T = unknown> {
 }
 
 const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringify(['collection', id, row])}`;
-
-// Like SESSION_RESTORE_TIMEOUT_MS, allow for a 15 second session refresh
-// within the request. The adapter need not support cancellation.
-const WATCH_WRITE_MS = 20_000;
 
 export class Catalogue {
   private readonly launchPreparation = new ClientLaunchPreparation();
@@ -179,11 +175,12 @@ export class Catalogue {
     const operation = this.home?.operation(id, title?.kind === 'season' && change.played !== undefined ? { ...change, season: title } : change, next);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Error('Watch request expired');
+    let pending: Promise<unknown> | undefined;
     try {
       if (operation) operation.publish();
       else this.box.replace(next);
       const answer = api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
-      // Only the winner can publish. The race also handles a late rejection.
+      pending = answer;
       const result = operation?.bounded ? await Promise.race([answer, new Promise<never>((_, reject) => {
         timer = this.schedule(() => reject(expired), WATCH_WRITE_MS);
       })]) : await answer;
@@ -219,6 +216,10 @@ export class Catalogue {
       operation?.settle(false, this.box.get());
     } catch (error) {
       if (epoch === this.session.epoch) {
+        if (error === expired && operation) {
+          // A late success can request fresh evidence, never replay the write.
+          void pending?.then(operation.acceptedLate, () => {});
+        }
         if (operation) operation.settle(true, rollback(this.box.get()), error === expired);
         else this.box.updateState(rollback);
       }
