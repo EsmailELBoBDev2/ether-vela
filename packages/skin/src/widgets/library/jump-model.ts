@@ -319,3 +319,20 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
     cancel,
   };
 }
+
+/** The letter strip's own Back: held from the moment a letter takes focus, not once the strip has
+ * drawn that focus, so a press that comes first is the strip's and never the card's or the page's.
+ * `hold` registers the handler and returns its release. */
+export function letterBackOwner(hold: (onBack: () => boolean) => () => void, onBack: () => boolean) {
+  let release: (() => void) | undefined;
+  return {
+    own(on: boolean) {
+      if (on && !release) release = hold(onBack);
+      else if (!on && release) {
+        const releasing = release;
+        release = undefined;
+        releasing();
+      }
+    },
+  };
+}

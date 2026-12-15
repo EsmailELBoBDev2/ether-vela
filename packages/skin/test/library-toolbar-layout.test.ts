@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { shouldReflowLibraryToolbar, tabOverflow } from '../src/widgets/library/toolbar-layout';
+import { shouldReflowLibraryToolbar, tabOverflow, toolbarFrame } from '../src/widgets/library/toolbar-layout';
+import { tenFootUnit } from '../src/widgets/library/jump-model';
 import { toolbarLayout } from '../src/widgets/library/toolbar-model';
 
 test('desktop widths keep tabs, search, Filters, Sort and the count on one row', () => {
@@ -29,4 +30,17 @@ test('tab overflow is based on measured clipping', () => {
   expect(tabOverflow(0, 400, 600)).toEqual({ before: false, after: true });
   expect(tabOverflow(100, 400, 600)).toEqual({ before: true, after: true });
   expect(tabOverflow(200, 400, 600)).toEqual({ before: true, after: false });
+});
+
+test('a ten-foot toolbar frame takes the same share of the screen on tvOS and on Android TV', () => {
+  const tvOS = toolbarFrame(tenFootUnit(1920, 1080));
+  const androidTV = toolbarFrame(tenFootUnit(960, 540));
+  // tvOS draws on a 1080-line canvas in points; Android TV's 540 dp are twice as tall each.
+  expect(tvOS).toEqual({ paddingVertical: 8, gap: 6, minWidth: 0 });
+  expect(androidTV.paddingVertical * 2).toBe(tvOS.paddingVertical);
+  expect(androidTV.gap * 2).toBe(tvOS.gap);
+  // A 720-line canvas (1280 by 720 dp) too.
+  expect(toolbarFrame(tenFootUnit(1280, 720)).paddingVertical * 1.5).toBeCloseTo(8, 6);
+  // Phones, tablets and desktop keep their sizes.
+  expect(toolbarFrame(1)).toEqual({ paddingVertical: 8, gap: 6, minWidth: 0 });
 });
