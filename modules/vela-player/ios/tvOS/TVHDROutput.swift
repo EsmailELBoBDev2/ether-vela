@@ -52,11 +52,6 @@ enum TVHDROutput {
         logger.info("serverStart lastProbe=\(probe.rawValue, privacy: .public) \(ranges, privacy: .public) intendedHDR=\(intendsHDR)")
     }
 
-    /// A display refusal sent to the controller for recovery.
-    static func logRefusal(code: Int) {
-        logger.info("hdrRefusal code=\(code)")
-    }
-
     /// The variant AVPlayer is playing from a server HLS master, whenever its size or video format changes.
     static func logRemoteVariant(format: String, height: Int) {
         logger.info("remoteVariant videoFormat=\(format, privacy: .public) height=\(height) state=\(lastState.rawValue, privacy: .public)")
