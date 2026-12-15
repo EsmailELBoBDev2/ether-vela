@@ -229,6 +229,12 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
       return over;
     });
     expect(overToolbar).toEqual([]);
+    // The route-wide measuring frame stays under the route's content and takes no pointer events.
+    const frameLayer = await page.getByTestId('library-letter-frame').evaluate(frame => {
+      const style = getComputedStyle(frame);
+      return { under: Number(style.zIndex) < 0, pointer: style.pointerEvents };
+    });
+    expect(frameLayer).toEqual({ under: true, pointer: 'none' });
     // Visible from the start, but nothing is highlighted until the remote enters the strip.
     expect(await letter(page, 'M').isVisible()).toBe(true);
     expect(await selected(page).count()).toBe(0);

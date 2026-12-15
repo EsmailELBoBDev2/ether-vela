@@ -101,7 +101,7 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
   // a layer over the whole route (the toolbar included), tvOS moved Up from the titles past the
   // toolbar and kept Down on it.
   return <>
-    <View ref={frame} collapsable={false} onLayout={() => measure.current?.()}
+    <View ref={frame} collapsable={false} onLayout={() => measure.current?.()} testID="library-letter-frame"
       pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: -1 }]} />
     {space && <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 19, top: bounds?.top ?? 0, width: space.width,
       ...(handle ? { end: 0 } : laneOffset(space.left, !web && I18nManager.isRTL)) }}>
