@@ -10,13 +10,22 @@ export interface UpNextStart {
 }
 
 /** Up Next uses the same tail rule as Skip credits, including previews after the credits. Without tail credits
- * (none, or only credits with a scene after them) it starts as for an unmarked title and waits for the real end. */
-export function upNextStart(markers: PlaybackPlan['markers'], duration: number): UpNextStart | null {
+ * (none, or only credits with a scene after them) it starts as for an unmarked title, measured from `end` (where
+ * playback really ends, see upNextEnd), and waits for the real end. Markers are read on the plan's `duration`. */
+export function upNextStart(markers: PlaybackPlan['markers'], duration: number, end = duration): UpNextStart | null {
   const credits = skipMarkers(markers ?? [], duration)?.filter(marker => marker.kind === 'credits') ?? [];
-  const known = Number.isFinite(duration) && duration > 0;
+  const known = Number.isFinite(end) && end > 0;
   const marker = credits.find(item => item.final);
   if (marker) return { seconds: marker.startSeconds, source: 'credits' };
-  return known ? { seconds: Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS), source: 'fallback' } : null;
+  return known ? { seconds: Math.max(end / 2, end - UP_NEXT_FALLBACK_SECONDS), source: 'fallback' } : null;
+}
+
+/** Where playback ends for a card without tail credits. A verified local file ends at its own duration once the
+ * engine knows it, which can differ from the catalogue runtime; anything else keeps the plan's full timeline (a
+ * multipart source reports one part's duration). */
+export function upNextEnd(step: { sessionId: string; duration: number; engineDuration?: number }): number {
+  const local = step.engineDuration;
+  return step.sessionId.startsWith('local-') && local !== undefined && Number.isFinite(local) && local > 0 ? local : step.duration;
 }
 
 /** The source of a card that is due at a position, or null. A fallback card waits while credits that are not the

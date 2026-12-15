@@ -46,7 +46,7 @@ import { SkipButton } from './skip';
 import { playbackSkip } from './skip-model';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
-import { END_WATCH_INITIAL, endReturnTitle, upNextDue, upNextEnded, upNextStart, watchEnd } from './up-next-model';
+import { END_WATCH_INITIAL, endReturnTitle, upNextDue, upNextEnd, upNextEnded, upNextStart, watchEnd } from './up-next-model';
 import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
@@ -328,7 +328,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const { send } = state;
   // A multipart source can end before the plan's full episode timeline does.
   const duration = state.plan?.durationSeconds || view.duration;
-  const start = upNextStart(state.plan?.markers, duration);
+  const start = upNextStart(state.plan?.markers, duration,
+    upNextEnd({ sessionId: state.plan?.sessionId ?? '', duration, engineDuration: view.duration }));
   // Stepped on every report, Up Next deferred or not, so the end reads the same whichever end arrives first.
   const server = state.plan?.state === 'ended';
   const endWatch = useRef(END_WATCH_INITIAL);

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { defaultPlaybackChoices } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { playbackSkip } from '../src/widgets/player/skip-model';
-import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
+import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnd, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
 
 const frame = { now: 100, countdownMs: 10_000, available: true, startSource: 'credits' as const, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
@@ -380,5 +380,54 @@ describe('credits followed by more of the episode', () => {
     const final = { kind: 'credits', startSeconds: 1335, endSeconds: 1397.781, final: true } as const;
     expect(upNextStart([intro, final], 1397.772)).toEqual({ seconds: 1335, source: 'credits' });
     expect(upNextStart([intro, final], 1397.781)).toEqual({ seconds: 1335, source: 'credits' });
+  });
+});
+
+describe('a downloaded file whose own end differs from its catalogue runtime', () => {
+  const credits = { kind: 'credits', startSeconds: 130, endSeconds: 165 } as const;
+  /** The start chrome.tsx computes from the plan's runtime and the engine's duration. */
+  const startFor = (sessionId: string, duration: number, engineDuration?: number) =>
+    upNextStart([credits], duration, upNextEnd({ sessionId, duration, engineDuration }));
+  /** The first reported position, a tenth of a second apart, where the card is due before the file ends. */
+  const firstCard = (sessionId: string, duration: number, engineDuration: number) => {
+    const start = startFor(sessionId, duration, engineDuration);
+    for (let position = 0; position < engineDuration; position = Math.round((position + 0.1) * 10) / 10) {
+      if (upNextDue(start, [credits], position)) return position;
+    }
+    return null;
+  };
+
+  test('a local end 11 s short of a 180 s runtime: the card shows when the credits end at 165 s', () => {
+    expect(startFor('local-a', 180, 169)).toEqual({ seconds: 144, source: 'fallback' });
+    expect(firstCard('local-a', 180, 169)).toBe(165);
+  });
+
+  test('a local end 40 s short of the runtime: the card starts 25 s before the file ends', () => {
+    expect(startFor('local-a', 180, 140)).toEqual({ seconds: 115, source: 'fallback' });
+    expect(firstCard('local-a', 180, 140)).toBe(115);
+  });
+
+  test('a local file longer than its runtime counts to its own end', () => {
+    expect(startFor('local-a', 180, 200)).toEqual({ seconds: 175, source: 'fallback' });
+  });
+
+  test.each([undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])('an engine duration of %p keeps the runtime', engineDuration => {
+    expect(startFor('local-a', 180, engineDuration)).toEqual({ seconds: 155, source: 'fallback' });
+  });
+
+  test('a streamed multipart source keeps the full timeline while one part reports a shorter duration', () => {
+    expect(startFor('session-1', 180, 60)).toEqual({ seconds: 155, source: 'fallback' });
+    expect(firstCard('session-1', 180, 180)).toBe(165);
+  });
+
+  test('final credits still start the card at the credits on a shorter local file', () => {
+    const final = { ...credits, endSeconds: 180, final: true } as const;
+    expect(upNextStart([final], 180, upNextEnd({ sessionId: 'local-a', duration: 180, engineDuration: 169 })))
+      .toEqual({ seconds: 130, source: 'credits' });
+  });
+
+  test('with no runtime the local duration alone places the card', () => {
+    expect(upNextStart(undefined, 0, upNextEnd({ sessionId: 'local-a', duration: 0, engineDuration: 100 })))
+      .toEqual({ seconds: 75, source: 'fallback' });
   });
 });
