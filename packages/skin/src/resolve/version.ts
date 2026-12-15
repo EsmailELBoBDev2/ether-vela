@@ -11,5 +11,6 @@
  * marks and the `$ui.rating*` sizing tokens. Renderer 26 adds disc menu and Versions title actions and bindings.
  * Renderer 27 adds the shared horizontal gutter on the root sections of standalone plugin pages.
  * Renderer 28 adds continuous paging for plugin source grids.
- * Renderer 29 adds the shared title crew section. */
-export const RENDERER_VERSION = 29;
+ * Renderer 29 adds the shared title crew section.
+ * Renderer 30 adds localized library.countLabel and collection.countLabel bindings. */
+export const RENDERER_VERSION = 30;

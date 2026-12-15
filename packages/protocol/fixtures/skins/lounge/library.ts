@@ -96,7 +96,7 @@ export const library: Node = {
             {
               type: 'text',
               when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
-              text: '{s:libraryCount}',
+              text: '{library.countLabel} · {library.sortLabel}',
               motion: 'copy1',
               style: {
                 'font-size': 'clamp(16px, 1.2vw, 23px)',
