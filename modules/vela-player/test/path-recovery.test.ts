@@ -8,7 +8,8 @@ import { join } from 'node:path';
   try {
     const ios = join(import.meta.dir, '../ios');
     const compile = Bun.spawn(['xcrun', 'swiftc', '-module-cache-path', join(scratch, 'modules'),
-      join(ios, 'PlaybackPlan.swift'), join(ios, 'PathRecovery.swift'),
+      ...['PlaybackPlan', 'PathRecovery', 'PlayerReport', 'PlayerState', 'SubtitleAppearance',
+        'MediaAccess', 'ScopedMediaHTTP', 'tvOS/TVHDRCapability'].map(name => join(ios, `${name}.swift`)),
       join(import.meta.dir, 'fixtures/path-recovery.swift'), '-o', join(scratch, 'probe')], {
       env: { ...process.env, DEVELOPER_DIR: '/Applications/Xcode.app/Contents/Developer' }, stdout: 'pipe', stderr: 'pipe',
     });

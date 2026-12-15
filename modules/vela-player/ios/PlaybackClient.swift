@@ -14,7 +14,7 @@ import UIKit
 final class PlaybackClient {
     enum Event {
         case fileLoaded
-        case endFile(reason: Int32, error: Int32)
+        case endFile(reason: Int32, error: Int32, displayRefusal: [String: Any]? = nil)
         case localSeekDone(request: UUID, position: Double)
         case presentation(position: Double, waiting: Bool, seeking: Bool, rendering: Bool, landed: UUID?)
         case refused(status: Int)
@@ -25,6 +25,11 @@ final class PlaybackClient {
     var onProperty: ((String, Any?) -> Void)?
     var onEvent: ((Event) -> Void)?
     var onBackend: ((String) -> Void)?
+    /// A Dolby Vision original on an Apple TV output whose HDR is unproven. The engine's software rung
+    /// (taken on CoreMedia, LiveJoin and VideoConfiguration failures) would show Dolby Vision through its
+    /// own renderer with no display check; declined, such a failure goes to server recovery instead.
+    var declinesSoftwareEscalation = false
+    var watchesDisplayRefusal = false
     private let rendering: PlaybackRendering
     private let preview: Bool
     private let isLive: Bool
@@ -48,6 +53,8 @@ final class PlaybackClient {
     private var readRetryStarted: TimeInterval?
     private var lastRemoteHLSItem: AVPlayerItem?
     private var remoteHLSReadErrors: AnyCancellable?
+    private var remoteHLSItemStatus: NSKeyValueObservation?
+    private var loggedRemoteVariant: String?
     private var hlsDolbyVisionProbe: Task<Void, Never>?
     private var hlsDolbyVision: HLSDolbyVision?
     private var captionDiscovery: Task<Void, Never>?
@@ -439,6 +446,8 @@ final class PlaybackClient {
             self.hlsDolbyVisionProbe?.cancel()
             self.hlsDolbyVision = nil
             self.remoteHLSReadErrors = nil
+            self.remoteHLSItemStatus = nil
+            self.loggedRemoteVariant = nil
             self.lastRemoteHLSItem = nil
             self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
@@ -654,6 +663,7 @@ final class PlaybackClient {
                     opts.matchContentEnabled = false
                 }
                 self.preferences.configure(&opts, fullScreen: self.fullScreen)
+                if self.declinesSoftwareEscalation { opts.escalatesToSoftwarePath = false }
                 self.configureCache(&opts)
                 // libass draws ASS/SSA as authored from the raw events, header and container fonts.
                 if ASSSubtitles.isAvailable && !preview { opts.preserveASSMarkup = true }
@@ -1023,6 +1033,19 @@ final class PlaybackClient {
                 }
             }
         noteRemoteHLSReadError(item)
+        #if os(tvOS)
+        if watchesDisplayRefusal {
+            // AVPlayer can fail before Aether reports the item. Use the same failure
+            // path so grant errors, exhausted reads and local retries keep priority.
+            remoteHLSItemStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                Task { @MainActor [weak self, weak item] in
+                    guard let self, let item, item === self.lastRemoteHLSItem,
+                          self.displayRefusal(item) != nil else { return }
+                    self.failPath()
+                }
+            }
+        }
+        #endif
     }
 
     private func noteRemoteHLSReadError(_ item: AVPlayerItem) {
@@ -1055,6 +1078,19 @@ final class PlaybackClient {
         remoteHLSRetryDeadline?.cancel()
         remoteHLSRetryDeadline = nil
         remoteHLSRetryPosition = nil
+    }
+
+    private func displayRefusal(_ item: AVPlayerItem?) -> [String: Any]? {
+        #if os(tvOS)
+        guard watchesDisplayRefusal, remoteHLS, !preview, tile == nil, !reportedFirstFrame, !frameReadyForCurrentLoad,
+              let item, item.status == .failed,
+              let code = TVHDRCapability.displayRejectionCode(
+                item.error as NSError?, errorLogCodes: item.errorLog()?.events.map(\.errorStatusCode) ?? [])
+        else { return nil }
+        return ["code": code, "eligible": AVPlayer.eligibleForHDRPlayback, "switching": TVHDROutput.switchingModes]
+        #else
+        return nil
+        #endif
     }
 
     private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
@@ -1126,6 +1162,7 @@ final class PlaybackClient {
                 return
             }
         }
+        let refusal = displayRefusal(item)
         failed = true
         clearRemoteHLSRetry()
         loadTask?.cancel()
@@ -1145,6 +1182,7 @@ final class PlaybackClient {
         hlsDolbyVisionProbe?.cancel()
         hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
+        remoteHLSItemStatus = nil
         lastRemoteHLSItem = nil
         subscriptions.removeAll()
         pictureInPicture?.detach()
@@ -1160,7 +1198,7 @@ final class PlaybackClient {
             onEvent?(.refused(status: httpStatus))
         } else {
             print("[vela-player] AetherEngine refused path; requesting server recovery")
-            onEvent?(retryRead ? .readRetriesExhausted : .endFile(reason: 4, error: -1))
+            onEvent?(retryRead ? .readRetriesExhausted : .endFile(reason: 4, error: -1, displayRefusal: refusal))
         }
     }
 
@@ -1345,6 +1383,15 @@ final class PlaybackClient {
         if variant != (properties["hls-variant"] as? HLSVariant) {
             emit("hls-variant", variant)
         }
+        #if os(tvOS)
+        if engine.videoRoute == .remoteBypass, let item {
+            let format = "\(engine.videoFormat)", height = Int(item.presentationSize.height)
+            if loggedRemoteVariant != "\(format) \(height)" {
+                loggedRemoteVariant = "\(format) \(height)"
+                TVHDROutput.logRemoteVariant(format: format, height: height)
+            }
+        }
+        #endif
     }
 
     private func reportVideoFrame(at time: Double) {
@@ -1463,6 +1510,7 @@ final class PlaybackClient {
         hlsDolbyVisionProbe?.cancel()
         hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
+        remoteHLSItemStatus = nil
         lastRemoteHLSItem = nil
         clearRemoteHLSRetry()
         subscriptions.removeAll()

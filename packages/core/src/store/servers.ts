@@ -7,7 +7,7 @@ import { hasDeviceGrantSignIn, hasPasswordSignIn, hasQuickConnectSignIn } from '
 import { PlexLink, type PlexLinkState, type PlexProfileChoice } from '../adapter/plex/link';
 import { probeEther, probePlexMachine, probeSavedSilo, probeServer } from '../adapter/probe';
 import type * as V from '../wire';
-import { adoptViewer, type ServerKind, type ServerRecord } from '../session/servers';
+import { adoptViewer, ServerCredentials, type ServerKind, type ServerRecord } from '../session/servers';
 import { msg, time } from '../i18n';
 import type { Downloads } from './downloads';
 import { pageSecure, type VelaPlatform } from './platform';
@@ -98,10 +98,14 @@ function bounded<T>(work: Promise<T>, ms = 6000): Promise<T> {
   return Promise.race([work, timeout]);
 }
 
+function compatibilityServer(record: ServerRecord): boolean {
+  return record.kind === 'jellyfin' || record.kind === 'emby';
+}
+
 export class Servers {
   private readonly etherProbes = new Map<string, Promise<string>>();
   private etherOrigin(record: ServerRecord): Promise<string> {
-    if (record.kind === 'ether' || !this.session.servers.standalone) return Promise.resolve('');
+    if (record.kind === 'ether' || compatibilityServer(record) || !this.session.servers.standalone) return Promise.resolve('');
     const key = record.origin;
     let result = this.etherProbes.get(key);
     if (!result) { result = probeEther(key).then(value => value?.origin ?? ''); this.etherProbes.set(key, result); }
@@ -194,6 +198,64 @@ export class Servers {
 
   private etherMerge: Promise<void> = Promise.resolve();
 
+  private async etherEntry(record: ServerRecord, capabilities: Awaited<ReturnType<typeof probeEther>>) {
+    const registry = this.session.servers;
+    const current = registry.read();
+    if (!current.servers.some(saved => saved.id === record.id && saved.origin === record.origin)) {
+      return { record, serverId: '', signedIn: false, working: false };
+    }
+    const knownId = current.etherIds?.[record.id];
+    const signedIn = !!await this.session.tokens(this.session.connection(record.id));
+    // An address now answering for a different server cannot identify a saved session.
+    if (capabilities && knownId && knownId !== capabilities.id && signedIn) {
+      return { record, serverId: '', signedIn, working: false };
+    }
+    if (capabilities) registry.rememberEtherIdentity(record, capabilities.id);
+    return { record, serverId: capabilities?.id ?? knownId ?? '', signedIn, working: !!capabilities };
+  }
+
+  /** Launch discovery is independent of session restoration and never sends compatibility tokens. */
+  async migrateCompatibility(): Promise<void> {
+    const registry = this.session.servers;
+    const records = registry.read().servers;
+    const secure = pageSecure(this.platform);
+    const eligible = records.filter(record => compatibilityServer(record) && registry.canAddEther(record.origin)
+      && !(secure && record.origin.startsWith('http:')));
+    if (!eligible.length) return;
+    const probes = new Map<string, ReturnType<typeof probeEther>>();
+    const detect = (origin: string) => {
+      let probe = probes.get(origin);
+      if (!probe) { probe = probeEther(origin); probes.set(origin, probe); }
+      return probe;
+    };
+    const detected = await Promise.all(eligible.map(async record => ({ record, capabilities: await detect(record.origin) })));
+    if (!detected.some(entry => entry.capabilities)) return;
+    let entries = await Promise.all(records.filter(record => record.kind === 'ether' && record.basePath === '/')
+      .map(async record => this.etherEntry(record, secure && record.origin.startsWith('http:') ? null : await detect(record.origin))));
+    for (const { record, capabilities } of detected) {
+      if (!capabilities || this.forgetIntents.has(record.id)) continue;
+      const current = registry.read();
+      const matches = entries.filter(entry => entry.serverId === capabilities.id
+        && current.etherIds?.[entry.record.id] === entry.serverId
+        && current.servers.some(saved => JSON.stringify(saved) === JSON.stringify(entry.record)));
+      if (!registry.standalone && current.servers.some(saved => saved.kind === 'ether') && !matches.length) continue;
+      const candidate = { record: { ...record, kind: 'ether' as const, basePath: '/' }, serverId: capabilities.id, signedIn: false, working: true };
+      const preferred = matches.find(entry => entry.record.id === current.selectedId) ?? matches[0];
+      const [merge] = preferred ? etherAliasMerges([candidate, ...matches], preferred.record.id) : [];
+      const saved = registry.upgradeEther(record, capabilities.name, capabilities.id, merge?.keep, merge?.address === candidate.record);
+      if (!saved) continue;
+      entries = entries.filter(entry => entry.record.id !== saved.id);
+      entries.push({ record: saved, serverId: capabilities.id, signedIn: matches.some(entry => entry.record.id === saved.id && entry.signedIn), working: true });
+      if (this.jellyfin?.serverId === record.id) this.jellyfinQuickCancel();
+      this.session.names.delete(record.id);
+      this.session.selected();
+      if (current.selectedId === saved.id && merge?.keep.origin !== saved.origin) this.session.resetSelectedServer();
+      new ServerCredentials(this.platform.secrets, this.session.device, () => this.session.key(), record.id).setLegacyTokens(null);
+      this.session.forget(record.id, true);
+    }
+    await this.refresh();
+  }
+
   private reconcileEther(preferredId?: string): Promise<void> {
     const work = this.etherMerge.then(async () => {
       const registry = this.session.servers;
@@ -201,21 +263,7 @@ export class Servers {
       const snapshot = registry.read();
       const records = snapshot.servers.filter(record => record.kind === 'ether' && record.basePath === '/');
       if (!records.length || (records.length === 1 && !preferredId && snapshot.etherIds?.[records[0]!.id])) return;
-      const entries = await Promise.all(records.map(async record => {
-        const capabilities = await probeEther(record.origin);
-        const current = registry.read();
-        if (!current.servers.some(saved => saved.id === record.id && saved.origin === record.origin)) {
-          return { record, serverId: '', signedIn: false, working: false };
-        }
-        const knownId = current.etherIds?.[record.id];
-        const signedIn = !!await this.session.tokens(this.session.connection(record.id));
-        // A signed-in address now answering for a different server cannot identify that session.
-        if (capabilities && knownId && knownId !== capabilities.id && signedIn) {
-          return { record, serverId: '', signedIn, working: false };
-        }
-        if (capabilities) registry.rememberEtherIdentity(record, capabilities.id);
-        return { record, serverId: capabilities?.id ?? knownId ?? '', signedIn, working: !!capabilities };
-      }));
+      const entries = await Promise.all(records.map(async record => this.etherEntry(record, await probeEther(record.origin))));
       const selectedId = registry.read().selectedId;
       for (const merge of etherAliasMerges(entries, selectedId, preferredId)) {
         const ids = new Set(registry.read().servers.map(record => record.id));
@@ -243,7 +291,7 @@ export class Servers {
       return;
     }
     await Promise.all([this.reconcileEther(), ...this.session.servers.read().servers
-      .filter(record => record.kind === 'jellyfin' || record.kind === 'emby').map(record => this.upgradeSilo(record))]);
+      .filter(compatibilityServer).map(record => this.upgradeSilo(record))]);
     if (run !== this.refreshRun) return;
     const selected = this.session.selected();
     const registry = this.session.servers.read();
@@ -722,6 +770,7 @@ export class Servers {
     await this.session.beforeViewerChange?.();
     const epoch = this.session.epoch;
     const id = connection.record.id;
+    if (compatibilityServer(connection.record) && !this.has(id)) throw new Error('Server not found');
     const wasSelected = this.session.servers.read().selectedId === id;
     await adoptViewer(connection.credentials, tokens);
     this.session.select(id);

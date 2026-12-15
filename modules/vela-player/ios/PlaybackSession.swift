@@ -429,6 +429,22 @@ final class PlaybackSession {
                                     prefersOpeningVariant: plan.prefersOpeningVariant(path),
                                     openingHDR10FrameRate: plan.openingHDR10FrameRate(path))
         player = client
+        #if os(tvOS)
+        if !ambient, tile == nil {
+            // The output state of the latest probe: what the player declares now. The plan's declaration was
+            // made from an earlier probe of the same display.
+            let declared = TVHDROutput.lastState
+            // Dolby Vision is what an unproven output newly receives: keep a damaged DV original off the
+            // engine's software rung, which shows it with no display check, and let the server recover it.
+            // HDR10 originals keep the rung: it tone-maps them, and they were declared before this change.
+            client.declinesSoftwareEscalation = path.isOriginalFile && path.originalVideo?.dvProfile != nil
+                && declared == .hdrUnproven
+            client.watchesDisplayRefusal = declared.declaresHDR && path.intendsHDRDelivery
+            if path.transport == "hls", !(path.original == true) {
+                TVHDROutput.logServerStart(probe: declared, ranges: path.statedRanges, intendsHDR: path.intendsHDRDelivery)
+            }
+        }
+        #endif
         client.setCaptionInsets(captionInsets)
         client.set("volume", double: report.volume * 100)
         client.set("speed", double: plan.isLive ? 1 : report.speed)
@@ -575,20 +591,31 @@ final class PlaybackSession {
     }
 
     private func event(_ event: PlaybackClient.Event) {
+        var terminalRefusal: [String: Any]?
         switch event {
         case .fileLoaded:
             state.loaded = true
             applyTracks()
             resumeAfterDisplaySwitch()
             updateNowPlaying()
-        case .endFile(let reason, _):
+        case .endFile(let reason, _, let refusal):
             if reason == 0, plan?.streamedOriginalEndedEarly(at: state.position) == true {
                 askForFreshPlan("original ended before its planned duration", originalLost: true, position: state.position)
                 break
             }
-            if reason == 4, !recoverPath() {
-                state.failure = "AetherEngine could not play any server path"
-                state.failureKind = "decoder"
+            if reason == 4 {
+                #if os(tvOS)
+                if let refusal, let plan, report.hasSource(plan), plan.selectedPath?.intendsHDRDelivery == true,
+                   refusal["eligible"] as? Bool == true, refusal["switching"] as? Bool == false,
+                   let code = refusal["code"] as? Int {
+                    TVHDROutput.logRefusal(code: code)
+                }
+                #endif
+                if !recoverPath(displayRefusal: refusal) {
+                    terminalRefusal = refusal
+                    state.failure = "AetherEngine could not play any server path"
+                    state.failureKind = "decoder"
+                }
             }
         case .readRetriesExhausted:
             state.reconnecting = false
@@ -625,10 +652,10 @@ final class PlaybackSession {
         case .shutdown:
             break
         }
-        report.publish(state, seekTarget: reportedSeekTarget, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true, displayRefusal: terminalRefusal)
     }
 
-    private func recoverPath() -> Bool {
+    private func recoverPath(displayRefusal: [String: Any]? = nil) -> Bool {
         guard let plan else { return false }
         let position = recoveryPosition ?? (state.loaded ? state.position : plan.positionSeconds)
         guard let command = recovery.next(plan, at: position) else { return false }
@@ -643,7 +670,7 @@ final class PlaybackSession {
             self.state.failureKind = "source"
             self.report.publish(self.state, seekTarget: nil, force: true, planFailure: true)
         }
-        report.sessionCommand(command)
+        report.sessionCommand(command, displayRefusal: displayRefusal)
         return true
     }
 

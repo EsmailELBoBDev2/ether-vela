@@ -98,7 +98,7 @@ final class PlayerReport {
 
     /// Asks the playback controller to apply a session command (packages/protocol SessionCommand) for the
     /// current generations; it answers with a newer plan.
-    func sessionCommand(_ fields: [String: Any]) {
+    func sessionCommand(_ fields: [String: Any], displayRefusal: [String: Any]? = nil) {
         guard let plan else {
             return
         }
@@ -106,7 +106,21 @@ final class PlayerReport {
         command["sourceGeneration"] = plan.sourceGeneration
         command["seekGeneration"] = plan.seekGeneration
         command["idempotencyKey"] = UUID().uuidString.lowercased()
-        emitSessionCommand(["sessionId": plan.sessionId, "command": command])
+        var event: [String: Any] = ["sessionId": plan.sessionId, "command": command]
+        event["displayRefusal"] = displayRefusal.map { stamped($0, plan) }
+        emitSessionCommand(event)
+    }
+
+    // A preparing plan may already be current while the player still has the previous source.
+    private func stamped(_ refusal: [String: Any], _ plan: VelaPlan) -> [String: Any] {
+        var fact = refusal
+        fact["sessionId"] = plan.sessionId
+        fact["revision"] = plan.revision
+        fact["pathId"] = plan.selectedPathId
+        fact["sourceGeneration"] = plan.sourceGeneration
+        fact["seekGeneration"] = plan.seekGeneration
+        fact["hasSource"] = hasSource(plan)
+        return fact
     }
 
     /// The engine state belongs to this load, which can outlive a plan while the next path prepares.
@@ -199,7 +213,8 @@ final class PlayerReport {
     }
 
     /// Reports the state: a snapshot when due or when the phase changed, an observation when due.
-    func publish(_ state: PlayerState, seekTarget: Double?, force: Bool = false, planFailure: Bool = false) {
+    func publish(_ state: PlayerState, seekTarget: Double?, force: Bool = false, planFailure: Bool = false,
+                 displayRefusal: [String: Any]? = nil) {
         guard let plan else {
             return
         }
@@ -218,7 +233,9 @@ final class PlayerReport {
         }
         if let failure, let failureKey, failureKey != failureReported {
             failureReported = failureKey
-            self.failure(kind: state.failureKind, message: failure, recoverable: false)
+            var error: [String: Any] = ["kind": state.failureKind, "message": failure, "recoverable": false]
+            error["displayRefusal"] = displayRefusal.map { stamped($0, plan) }
+            emitError(error)
             observe(plan, state, seekTarget: seekTarget, force: true)
             return
         }

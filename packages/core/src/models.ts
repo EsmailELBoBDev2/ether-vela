@@ -15,6 +15,8 @@ export interface ContextPart { label: string; select: string }
 export interface Card {
   /** Titles that belong to a directory entry when the server knows their count. */
   itemCount?: number;
+  /** A Home network represented by an Ether collection. */
+  network?: true;
   thumbnail?: string;
   thumbnailFit?: V.ArtworkRef['fit'];
   posterFit?: V.ArtworkRef['fit'];
@@ -188,6 +190,10 @@ export interface Extra {
   embed?: TrailerEmbed & { fallback: boolean };
 }
 
+export interface TitleGuideItem { text: string; spoiler: boolean }
+export interface TitleGuideCategory { key: string; name: string; severity: string; items: TitleGuideItem[] }
+export interface TitleGuide { key: string; title: string; summary: string; source: string; updatedAt: string; categories: TitleGuideCategory[] }
+
 export interface DetailModel {
   /** A video plugin hierarchy presented as browseable child items. */
   pluginContainer?: boolean;
@@ -203,6 +209,8 @@ export interface DetailModel {
   themeMusicExpiresAt: number;
   related: Row[];
   mediaFacts: string[];
+  /** Plugin title detail sections, bounded and cleaned for display. */
+  titleGuides?: TitleGuide[];
   resumePosition: string;
   crew: string[];
   crewPeople: Person[];
@@ -328,6 +336,7 @@ export interface LibraryExtras {
 }
 
 export interface CollectionRowsModel {
+  network?: { logo: string };
   name: string;
   summary: string;
   gridId: string;

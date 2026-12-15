@@ -1,3 +1,4 @@
+import { networkTile } from '@vela/protocol/network-tile';
 import { artworkFitBinding } from './artwork-fit';
 import { collectionRows } from './resolve/vela-base/collection';
 import { flagBinding } from './route-host';
@@ -160,6 +161,7 @@ export interface ResolvedDocument {
   /** Shared video series and plugin container pages use the active skin’s theme. */
   seriesTitle: RNode;
   collectionRows?: RNode;
+  networkTile?: RNode;
   /** The title page with the media page in its scroll region, for music, book and audiobook
    * titles (resolve/media-title.ts); none when the title page has no such region. */
   mediaTitle?: RNode;
@@ -174,7 +176,7 @@ export interface ResolvedDocument {
 }
 
 /** Image URLs (Plex puts a short-lived token in them) may be read only by an image source or a background image. */
-const URL_KEYS = /^(card|hero|detail|dest|person|personPage|ch|tile|hit)\.(poster|backdrop|logo|portrait|nowArt|artwork)$/;
+const URL_KEYS = /^(card|hero|detail|dest|person|personPage|ch|tile|hit|collection)\.(poster|backdrop|logo|portrait|nowArt|artwork)$/;
 const UNSAFE = /expression\(|javascript:|@import|[;{}<>\\]/i;
 /** CSS functions that load an image. A style names one only as a background-image layer that is
  * exactly `url({artwork})` (URL_KEYS), which the renderer hands to the host's image loader. */
@@ -497,6 +499,12 @@ function convert(node: Node, depth: number, r: Context, rowItem = false): RNode 
     for (const warning of unsupported) outerWarnings.add(warning);
   }
 }
+
+const defaultNetworkTile = networkTile();
+const homeSentinel: Node = {
+  type: 'widget', widget: 'sentinel', params: { on: 'home' },
+  when: [{ test: 'env.homeHasMore' }], style: { height: '1px', width: '100%' },
+};
 
 function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean): RNode {
   if (++r.count > MAX_NODES) throw new Error(`A skin document draws at most ${MAX_NODES} nodes`);
@@ -965,11 +973,15 @@ export function convertNode(node: Node, r: Context): RNode {
   return convert(node, 1, r);
 }
 
+function hasSentinel(node: RNode, on: string): boolean {
+  return node.kind === 'widget' && node.widget === 'sentinel' && node.params.on === on
+    || node.kind === 'box' && node.children.some(child => hasSentinel(child, on))
+    || node.kind === 'repeat' && hasSentinel(node.item, on);
+}
+
 /** Older collection documents omitted continuation; row grids must always scroll through all pages. */
 function collectionContinuation(tree: RNode, r: Context): RNode {
-  const contains = (node: RNode): boolean => node.kind === 'widget' && node.widget === 'sentinel' && node.params.on === 'collection'
-    || node.kind === 'box' && node.children.some(contains) || node.kind === 'repeat' && contains(node.item);
-  if (contains(tree)) return tree;
+  if (hasSentinel(tree, 'collection')) return tree;
   const sentinel = convert({ type: 'widget', widget: 'sentinel', params: { on: 'collection' },
     when: [{ test: 'collection.more' }, { test: 'env.collectionMoreLoading', not: true }], style: { height: '1px', width: '100%' } }, 1, r);
   const add = (node: RNode): RNode => node.kind !== 'box' ? node : { ...node, children:
@@ -1080,6 +1092,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
   const styleCache = options.lazy ? new Map<string, Map<string, Template>>() : undefined;
   const home = doc.slots?.home ?? doc.routes?.home;
   const homeTree = home && withHeroArtwork(home);
+  const resolvedHome = new WeakMap<RNode, RNode>();
   const libraryViews = { type: 'use', template: 'velaLibraryViews' } as const;
   const mediaTree = mediaTitleTree(doc.routes?.title);
   const pluginTree = pluginPageTree(doc.routes?.title) ?? pluginPageTree(velaBase.routes!.title!)!;
@@ -1091,6 +1104,16 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     const route = (name: string, tree: Node, scope = r) => {
       if (name === 'title') scope = { ...scope, titleRoute: true };
       const resolved = convert(tree, 1, scope);
+      if (name === 'home' && resolved.kind === 'box') {
+        const previous = resolvedHome.get(resolved);
+        if (previous) return previous;
+        // Skins that omit a Home sentinel still need to reach later server shelves.
+        const withContinuation = hasSentinel(resolved, 'home') ? resolved : {
+          ...resolved, children: [...resolved.children, convert(homeSentinel, 1, scope)],
+        };
+        resolvedHome.set(resolved, withContinuation);
+        return withContinuation;
+      }
       if (name === 'title') return withTitleLoading(withTitleActions(withEpisodeTargets(resolved, scope), scope), scope);
       return name === 'collection' ? collectionContinuation(resolved, scope) : resolved;
     };
@@ -1102,13 +1125,20 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     const drawShell = () => doc.slots?.shell && convert(doc.slots.shell, 1, r);
     const drawLibraryViews = () => doc.templates?.velaLibraryViews && convert(libraryViews, 1, r);
     const routes: Record<string, RNode> = {};
-    if (homeTree && !options.lazy) routes.home = convert(homeTree, 1, r);
-    const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
+    if (homeTree && !options.lazy) routes.home = route('home', homeTree);
+    const collectionShelves = () => convert(doc.templates?.velaNetworkHeader
+      ? collectionRows(doc.templates.velaNetworkHeader, doc.templates.velaNetworkRow)
+      : collectionRows(), 1, { ...r, count: 0 });
     const series = () => {
       const scope = { ...r, count: 0, titleRoute: true };
       return withTitleActions(withEpisodeTargets(convert(velaBase.routes!.title!, 1, scope), scope), scope);
     };
     const resolved: ResolvedDocument = {
+      get networkTile() {
+        const tile = convert(doc.templates?.velaNetworkTile ?? defaultNetworkTile, 1, { ...r, count: 0 });
+        Object.defineProperty(this, 'networkTile', { value: tile });
+        return tile;
+      },
       get seriesTitle() {
         const tree = series();
         Object.defineProperty(this, 'seriesTitle', { value: tree });

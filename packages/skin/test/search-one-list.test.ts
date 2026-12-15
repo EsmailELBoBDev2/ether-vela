@@ -22,7 +22,8 @@ const env = (query: string, fast: Partial<SearchState['fast']>, descriptive: Par
 test('the resolved TV Search route shows results for any non-blank text', () => {
   const route = resolveDocument(mochi, 1920, 'en', undefined, { tv: true, platform: 'tv', lazy: true }).routes.search;
   if (route?.kind !== 'box') throw new Error('Search needs a results scroller');
-  const [results] = route.children;
+  // The scope, the server groups and this server's results are bands of their own; the last is this server's.
+  const results = route.children.at(-1);
   if (!results) throw new Error('Search needs a results panel');
   for (const query of ['', ' \t ', '0', 'false', 'James Bond']) {
     const state = env(query, { status: 'ready', items: [card('match')] }, {});
@@ -36,7 +37,7 @@ test('a skin without a Search route still shows the base results on TV', () => {
     const skin = { ...mochi, routes: { ...mochi.routes, search } } as SkinDocument;
     const route = resolveDocument(skin, 1920, 'en', undefined, { tv: true, platform: 'tv', lazy: true }).routes.search;
     if (route?.kind !== 'box') throw new Error('Search needs the inherited results scroller');
-    const [results] = route.children;
+    const results = route.children.at(-1);
     if (!results) throw new Error('Search needs the inherited results panel');
     expect(holds(results.when, c, env('0', { status: 'ready', items: [card('match')] }, {}))).toBe(true);
   }

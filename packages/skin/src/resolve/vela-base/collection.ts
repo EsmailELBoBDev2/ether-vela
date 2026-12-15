@@ -18,7 +18,8 @@ import {
 // the end comes near.
 // The route paints its own page: a document whose shell leaves the ground to its home (Kids)
 // still reads its ink on its paper here.
-const collectionView = (withRows: boolean): Node => ({
+const onNetwork = { test: 'collection.network' };
+const collectionView = (withRows: boolean, networkHeader?: Node, networkRow?: Node): Node => ({
   type: 'box',
   testId: withRows ? 'collection-shelves' : 'collection-grid',
   style: {
@@ -57,7 +58,9 @@ const collectionView = (withRows: boolean): Node => ({
       style: { display: 'flex', 'flex-direction': 'column', gap: '32px', 'padding-bottom': '80px' },
       small: { gap: '22px' },
       children: [
+        ...(networkHeader ? [{ ...networkHeader, when: [...(networkHeader.when ?? []), onNetwork] }] : []),
         {
+          when: networkHeader ? [{ ...onNetwork, not: true }] : undefined,
           type: 'box',
           style: {
             position: 'relative',
@@ -131,8 +134,10 @@ const collectionView = (withRows: boolean): Node => ({
           {
             type: 'repeat',
             over: 'library.rows',
+            when: networkRow ? [{ ...onNetwork, not: true }] : undefined,
             item: { type: 'use', template: 'velaLibraryRow' },
           },
+          ...(networkRow ? [{ type: 'repeat', over: 'library.rows', when: [onNetwork], item: networkRow } satisfies Node] : []),
           {
             type: 'box',
             style: gutter,
@@ -178,4 +183,4 @@ const collectionView = (withRows: boolean): Node => ({
 });
 
 export const collection = collectionView(false);
-export const collectionRows = collectionView(true);
+export const collectionRows = (networkHeader?: Node, networkRow?: Node) => collectionView(true, networkHeader, networkRow);
