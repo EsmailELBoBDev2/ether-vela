@@ -6,34 +6,48 @@ import { signInMockViewer } from './sign-in';
 
 test('record and cancel a programme and its series from the guide', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
-  await waitForLaunchDismissal(screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
-  await page.getByRole('link', { name: 'Live TV', exact: true }).click();
-
+  const fixture = async (catchUpFixture: boolean) => {
+    const ok = await page.evaluate(async enabled => (await fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ catchUpFixture: enabled }),
+    })).ok, catchUpFixture);
+    expect(ok).toBe(true);
+  };
   const record = screen.getByTestId('guide-record');
   const recordSeries = screen.getByTestId('guide-record-series');
   const cancelSeries = screen.getByTestId('guide-cancel-series');
-  const cancel = screen.getByTestId('guide-cancel-recording');
   const stop = screen.getByTestId('guide-stop-recording');
-  const cancelAiring = page.getByTestId('guide-cancel-recording').or(page.getByTestId('guide-stop-recording'));
 
-  await expect(record).toBeVisible();
+  await fixture(true);
   try {
-    await record.tap();
-    await cancelAiring.waitFor({ state: 'visible' });
-    await expect(record).toHaveCount(0);
-    await cancelAiring.click();
+    await app.open('/vela/live');
+    await waitForLaunchDismissal(screen);
+    const title = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+    await expect.poll(() => title.innerText()).toBe('Live Match');
     await expect(record).toBeVisible();
 
     await recordSeries.tap();
     await expect(cancelSeries).toBeVisible();
     await expect(recordSeries).toHaveCount(0);
+    await expect(stop).toBeVisible();
     await cancelSeries.tap();
     await expect(cancelSeries).toHaveCount(0);
-  } finally {
-    if (await page.getByTestId('guide-cancel-series').isVisible()) await cancelSeries.tap();
-    if (await page.getByTestId('guide-cancel-recording').isVisible()) await cancel.tap();
-    else if (await page.getByTestId('guide-stop-recording').isVisible()) await stop.tap();
+    await expect(stop).toBeVisible();
+
+    await stop.tap();
     await expect(record).toBeVisible();
+    await record.tap();
+    await expect(stop).toBeVisible();
+    await expect(record).toHaveCount(0);
+    await stop.tap();
+    await expect(record).toBeVisible();
+  } finally {
+    try {
+      if (await page.getByTestId('guide-cancel-series').isVisible()) await cancelSeries.tap();
+      if (await page.getByTestId('guide-stop-recording').isVisible()) await stop.tap();
+    } finally {
+      await app.open('/vela/');
+      await fixture(false);
+    }
   }
 });
