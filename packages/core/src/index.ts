@@ -47,7 +47,7 @@ export { playingRelease, withPlaying } from './store/playing-release';
 export { commandOrigin, type CommandOrigin } from './store/command-failure';
 export { isUnreleased, releaseLabel, unreleasedMessage } from './release-date';
 export { startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
-export type { WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
+export type { DownloadOptions, WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
 export type { LiveState, LiveTvAccess } from './store/live';
 export { backoffMs } from './live/events';
 export { liveEventRef } from './protocol/events';
@@ -115,3 +115,6 @@ export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } fr
 export { clientLaunchOrigin, clientLaunchRetryRequest } from './client-launch';
 export type { ClientLaunch, ClientLaunchAction } from './wire';
 export { ImageSubtitleFallback, ImageSubtitleSource, PgsSubtitlePlayback, VobSubSubtitlePlayback } from './protocol/image-subtitles';
+
+export type { SwitchableProfile } from './wire';
+export { adaptiveVodPolicy } from './adaptive-vod';

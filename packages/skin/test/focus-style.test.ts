@@ -1,5 +1,23 @@
 import { expect, test } from 'bun:test';
 import { focusStyle, hasGroupLook, insetFocusBorders, supportsGroupFocusPaint } from '../src/focus-style';
+import { GROUP_FOCUS, GROUP_HOVER, groupLookStore } from '../src/group-look';
+
+test('group subscribers only receive changes to the interaction they paint', () => {
+  const group = groupLookStore();
+  const calls: string[] = [];
+  group.subscribe(GROUP_HOVER, () => calls.push('hover'));
+  const stop = group.subscribe(GROUP_FOCUS, () => calls.push('focus'));
+  const hover = group.snapshot(GROUP_HOVER);
+  group.publish(false, true);
+  expect(calls).toEqual(['focus']);
+  expect(group.snapshot(GROUP_HOVER)).toBe(hover);
+  expect(group.snapshot(GROUP_FOCUS).focus).toBe(true);
+  group.publish(true, true);
+  expect(calls).toEqual(['focus', 'hover']);
+  stop();
+  group.publish(true, false);
+  expect(calls).toEqual(['focus', 'hover']);
+});
 
 test('focus has a paired inset ring and preserves the control transform', () => {
   const transform = [{ translateY: -2 }];
@@ -44,7 +62,7 @@ test('only authored group overlays need group interaction updates', () => {
 });
 
 test('native group paint admits a complete visual look and leaves layout or text looks to the renderer', () => {
-  const base = { style: {}, groupFocus: { scale: '1.045', translate: '0px -6px', 'box-shadow': '0px 0px 0px 3px #fff' } };
+  const base = { style: {}, groupFocus: { scale: '1.045', translate: '0px -6px', outline: '3px solid #fff' } };
   expect(supportsGroupFocusPaint({ base, states: [] })).toBe(true);
   expect(supportsGroupFocusPaint({ base: { style: {} }, states: [] })).toBe(false);
   for (const [property, value] of [['width', '24px'], ['color', '#fff']]) {

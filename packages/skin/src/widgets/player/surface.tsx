@@ -1,6 +1,6 @@
 // The watch keeps one video view mounted while the chrome changes its presentation.
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { HostContext, type SkinHost } from '../../host';
 import { WatchPlayerChrome } from './chrome';
 import { PlayerChromeContext, type PlayerChromeState } from './context';
@@ -66,6 +66,7 @@ function WatchStage({ host, state, children, overlay, videoBeneathPage }: Props)
 
   return (
     <View style={styles.stage} testID="watch-stage"
+      {...(Platform.OS === 'web' ? { dataSet: { velaDirectionScope: '' } } : {})}
       nativeID={host.playerPointer && !overlay && cursorHidden ? 'watch-stage-cursor-hidden' : undefined}>
       {episode ? <UpNextBackdrop episode={episode} look={look} progress={progress} portrait={portrait}
         around={videoBeneathPage ? { strips: upNextStrips(picture, preview, width, height), width, height } : undefined} /> : null}

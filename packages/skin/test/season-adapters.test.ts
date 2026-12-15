@@ -6,6 +6,7 @@ import { nativeConnection } from '../../core/src/adapter/connection';
 import { detailModel } from '../../core/src/discovery/models';
 import { FakeCredentials, restoreFetch, routeFetch } from '../../core/test/helpers';
 import { inlineSeason, seasonByKey, seriesDetail } from '../../../apps/vela/src/detail-season';
+import { restartPlaybackArg } from '../src/restart-action';
 import { accessor, collection, seasonDisplayName, type Env } from '../src/vocabulary';
 
 afterEach(restoreFetch);
@@ -97,11 +98,17 @@ test('a series primary action plays or resumes the next episode', () => {
   expect(accessor('detail.id')!({ index: 0 }, env)).toBe('s2e4');
   expect(accessor('detail.playLabel')!({ index: 0 }, env)).toBe('Resume S2 · E4');
   expect(accessor('detail.hasResume')!({ index: 0 }, env)).toBe('true');
+  expect(restartPlaybackArg('s2e4|source|audio', { index: 0 }, model)).toBe('s2e4|source|audio|0');
+  expect(restartPlaybackArg(show, { index: 0 }, model)).toBeUndefined();
+  expect(restartPlaybackArg('s2e4|||0', { index: 0 }, model)).toBeUndefined();
+  const episode = { ...model, title: model.nextUp!, canPlay: true };
+  expect(restartPlaybackArg('s2e4', { index: 0 }, episode)).toBe('s2e4|||0');
 
   const unstarted = { ...model, nextUp: [] };
   const fresh = { detail: unstarted, season: '' } as unknown as Env;
   expect(accessor('detail.id')!({ index: 0 }, fresh)).toBe(e1);
   expect(accessor('detail.playLabel')!({ index: 0 }, fresh)).toBe('Play S1 · E1');
+  expect(restartPlaybackArg(e1, { index: 0 }, unstarted)).toBeUndefined();
 });
 
 test('episode identity survives reordering and differs across seasons at the same position', async () => {

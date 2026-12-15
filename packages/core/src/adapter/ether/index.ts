@@ -1,3 +1,4 @@
+import { wait, withReadRetry } from '../../store/read-retry';
 import { parseClientLaunch } from '../../client-launch';
 import { queryString } from '../../query-string';
 import { decadeValues, facetPage, yearValues, selectedYears, yearRange, yearRangeFacet } from '../library-facets';
@@ -291,6 +292,31 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.GrantPoll>('POST', '/auth/quick-connect/poll', request, PUBLIC);
   }
 
+  async groupProfiles(): Promise<V.ProfileChoices | undefined> {
+    if ((await this.viewerCapabilities()).features.profileSwitching?.available !== true) return;
+    return this.http.request('GET', '/profiles', undefined, FRESH);
+  }
+
+  switchGroupProfile(profileId: string, pin: string | undefined, key: string,
+    current: () => boolean, save: (tokens: V.Tokens) => void): Promise<void> {
+    return this.http.replaceSession(async () => {
+      const boundTokens = await this.credentials.get();
+      if (!boundTokens || !current()) throw new Error('The active viewer changed.');
+      const request = () => this.http.request<V.Tokens>('POST', '/profiles/switch', { profileId, pin },
+        { boundTokens, retryAuth: false, headers: { 'Idempotency-Key': key } });
+      let tokens: V.Tokens;
+      try {
+        tokens = await request();
+      } catch (error) {
+        // A lost response can be replayed with the original bearer, body and key.
+        if (error instanceof VelaError && error.status < 500) throw error;
+        tokens = await request();
+      }
+      if (tokens.viewer.id !== profileId) throw new Error('The server returned a different viewer.');
+      save(tokens);
+    });
+  }
+
   private plexEnrollment?: { selectionToken: string; tokens: V.Tokens };
 
   async startPlexProfileSwitch(request: V.PlexHomeChallengeRequest): Promise<V.PlexHomeSelection> {
@@ -405,14 +431,57 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return capabilities.features.downloads?.enabled === true;
   }
 
+  async downloadOptions(id: string, versionId: string | undefined, client: V.ClientCapabilities): Promise<V.DownloadOptions | null> {
+    const { features } = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
+    if (!features.downloads?.enabled || features.downloads.transcoded?.available !== true) return null;
+    await this.declareClient({ client, idempotencyKey: randomId() });
+    const query = versionId ? `?versionId=${encodeURIComponent(versionId)}` : '';
+    return this.http.request('GET', `/titles/${segment(id)}/download/options${query}`, undefined, { fresh: true });
+  }
+
+  private async prepareDownload(id: string, options: ResolveDownloadOptions & { prepare: NonNullable<ResolveDownloadOptions['prepare']> }) {
+    const { signal, qualityId, onProgress } = options.prepare;
+    const tokens = await this.credentials.get();
+    if (!tokens) throw new Error('Sign in required');
+    const request = { versionId: options.versionId, qualityId };
+    const headers = { 'Idempotency-Key': options.idempotencyKey ?? randomId() };
+    signal.throwIfAborted();
+    // Learn the job ID even if Cancel is pressed while the server accepts the request.
+    let job = await withReadRetry(() => this.http.request<V.PreparedDownload>(
+      'POST', `/titles/${segment(id)}/download/prepare`, request, { headers, boundTokens: tokens },
+    ));
+    if (!job?.id) throw new Error('The server did not return a download job');
+    const path = `/downloads/${segment(job.id)}`;
+    options.prepare.onCreated(async () => {
+      if (job.state === 'failed' || job.state === 'cancelled') return;
+      await this.http.request('DELETE', path, {}, { boundTokens: tokens, retryAuth: false });
+    });
+    while (['queued', 'preparing', 'encoding', 'finalizing'].includes(job.state)) {
+      const percent = job.progress === null || !Number.isFinite(job.progress) ? null
+        : Math.floor(100 * Math.max(0, Math.min(1, job.progress)));
+      onProgress(percent);
+      await wait(1000 * Math.max(1, Math.min(30, job.pollAfterSeconds || 3)), signal);
+      job = await withReadRetry(() =>
+        this.http.request<V.PreparedDownload>('GET', path, undefined, { fresh: true, signal }), { signal });
+    }
+    signal.throwIfAborted();
+    if (job.state !== 'ready') throw new Error(job.error?.message || 'The server could not prepare this download');
+    return job.id;
+  }
+
   async resolveDownload(id: string, options?: ResolveDownloadOptions): Promise<DownloadResolution> {
     const { title } = await this.detail(id);
+    const preparedJobId = options?.prepare
+      ? await this.prepareDownload(id, { ...options, prepare: options.prepare })
+      : options?.preparedJobId;
     const request: V.DownloadRequest = {
       idempotencyKey: options?.idempotencyKey ?? randomId(),
       ...(options?.versionId ? { versionId: options.versionId } : {}),
       ...(options?.client ? { client: withRecapPreviewMarkers(options.client) } : {}),
     };
-    const answer = await this.http.request<Partial<V.DownloadGrant> & { filename?: string }>('POST', `/titles/${segment(id)}/download`, request)
+    const answer = await (preparedJobId
+      ? this.http.request<Partial<V.DownloadGrant> & { filename?: string }>('POST', `/downloads/${segment(preparedJobId)}/grant`, {}, { signal: options?.prepare?.signal })
+      : this.http.request<Partial<V.DownloadGrant> & { filename?: string }>('POST', `/titles/${segment(id)}/download`, request))
       .catch(error => { throw downloadRefusal(error); });
     if (!answer || typeof answer.url !== 'string' || typeof answer.mimeType !== 'string') {
       throw new Error('The server answered the download request with an incomplete grant');
@@ -435,7 +504,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const origin = new URL(this.origin).origin;
     const url = new URL(grant.url, origin);
     if (url.origin !== origin || url.username || url.password || !/^\/vela\/v0\/download\/[^/]+$/.test(url.pathname)) {
-      throw new Error('Invalid original download URL');
+      throw new Error('Invalid download URL');
     }
     if (typeof grant.etag !== 'string' || !grant.etag.trim() || !Number.isFinite(Date.parse(grant.expiresAt))) {
       throw new Error('The download grant has no valid file identity or expiration');
@@ -454,6 +523,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const poster = title.artwork.find(art => art.kind === 'poster')?.sizes[0]?.url;
     return {
       ...grant,
+      preparedJobId,
       title,
       url: url.href,
       versionId: options?.versionId,

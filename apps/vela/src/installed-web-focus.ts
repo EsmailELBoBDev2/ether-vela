@@ -2,9 +2,7 @@ import type { Direction } from '@vela/skin/src/web-direction';
 
 export type { Direction };
 
-export function isDirection(key: string): key is Direction {
-  return key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown';
-}
+export { isDirection } from '@vela/skin/src/web-direction';
 
 type Point = { x: number; y: number };
 

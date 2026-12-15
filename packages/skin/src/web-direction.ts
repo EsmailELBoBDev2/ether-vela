@@ -3,6 +3,10 @@
 
 export type Direction = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
+export function isDirection(key: string): key is Direction {
+  return key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown';
+}
+
 /** Leave a single-line editor vertically, or horizontally at the end of its text. */
 export function textKeepsDirection(
   direction: Direction, start: number | null, end: number | null, length: number,

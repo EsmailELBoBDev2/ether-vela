@@ -16,6 +16,12 @@ test('a button that only holds focus because it was clicked (full screen) leaves
   expect(keyboardControl(el('DIV', 'button', false))).toBe(false);
 });
 
+test('Space belongs to playback when the pointer-focused button becomes focus-visible', () => {
+  const clicked = el('DIV', 'button', true);
+  expect(keyboardControl(clicked, clicked)).toBe(false);
+  expect(keyboardControl(el('DIV', 'button', true), clicked)).toBe(true);
+});
+
 test('anything that is not a control never takes Space', () => {
   expect(keyboardControl(el('DIV', null, true))).toBe(false);
   expect(keyboardControl(null)).toBe(false);

@@ -5,7 +5,7 @@
 import { createContext } from 'react';
 import type { Focusable } from './escape';
 import { guidedTvFocus } from './tv-focus';
-import { revealOffset } from './tv-reveal-policy';
+import { revealOffset, revealScrollDeduplicator } from './tv-reveal-policy';
 
 /** The height of the bar floating over the top of routes (the shell's navigation box). */
 let topBar = 0;
@@ -21,7 +21,7 @@ export function noteTopBar(height: number, pinned: boolean): void {
 }
 
 /** Brings a focused control of the route below the bar; null off Android TV. */
-export type Reveal = (target: Focusable, full?: boolean, animated?: boolean) => void;
+export type Reveal = (target: Focusable, full?: boolean, animated?: boolean, measuredTop?: (y: number) => void) => void;
 export const RevealContext = createContext<Reveal | null>(null);
 
 interface MeasurableView {
@@ -36,18 +36,22 @@ interface RouteScroll {
 /** The route scroll's reveal: `scroll` is the route's scroll view, `offset` its vertical offset. */
 export function revealer(scroll: { current: unknown }, offset: { current: number }, height: number): Reveal {
   let latest = 0;
-  return (target, full, animated = !full) => {
+  const scrollDestination = revealScrollDeduplicator<RouteScroll>();
+  return (target, full, animated = !full, measuredTop) => {
     const request = ++latest;
     const view = scroll.current as RouteScroll | null;
     const content = view?.getInnerViewRef?.();
     const measurable = target as MeasurableView;
-    if (!topBar || !view || !content || !measurable.measureLayout) return;
+    if ((!topBar && !measuredTop) || !view || !content || !measurable.measureLayout) return;
     measurable.measureLayout(content, (_x, y, _width, targetHeight) => {
       if (request !== latest || scroll.current !== view || view.getInnerViewRef?.() !== content) return;
+      measuredTop?.(y);
+      if (!topBar) return;
       // A programmatically restored result can already be focused without being scrolled into view.
       const current = offset.current;
       const next = revealOffset(y, targetHeight, current, height, topBar, !!full);
-      if (next !== undefined && next !== current) view.scrollTo({ y: next, animated });
+      const destination = scrollDestination(view, next, current, animated, Date.now());
+      if (destination !== undefined) view.scrollTo({ y: destination, animated });
     });
   };
 }
@@ -60,7 +64,7 @@ interface HomeCardAnchor {
 }
 
 export interface HomeFocus {
-  focus(row: string, card: string, target: Focusable): void;
+  focus(row: string, card: string, target: Focusable, reveal?: Reveal): void;
   restore(rows: readonly { key: string; cards: readonly string[] }[]): () => void;
 }
 
@@ -79,10 +83,13 @@ export function homeFocus(scroll: { current: unknown }, offset: { current: numbe
     if (inner) (target as MeasurableView).measureLayout?.(inner, (_x, y) => read(y));
   }
   return {
-    focus(row, card, target) {
+    focus(row, card, target, reveal) {
       const next = { row, card, target } as HomeCardAnchor;
       anchor = focusedHomeCard = next;
-      measure(target, y => { next.top = y; });
+      const rememberTop = (y: number) => { next.top = y; };
+      // The route reveal and the insertion anchor both use content coordinates.
+      if (reveal) reveal(target, false, true, rememberTop);
+      else measure(target, rememberTop);
     },
     restore(rows) {
       const current = anchor;

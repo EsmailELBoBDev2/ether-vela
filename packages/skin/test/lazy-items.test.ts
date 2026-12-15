@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience } from '../src/lazy-items';
+import { gridDrawn, lazyBatch, lazyExtent, lazyHomeAhead, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience } from '../src/lazy-items';
 
 describe('lazily drawn rows and items', () => {
   test('the lite first commit mounts one shelf with three cards at most', () => {
@@ -39,6 +39,16 @@ describe('lazily drawn rows and items', () => {
 });
 
 describe('drawing ahead while scrolling and while still', () => {
+  test('Home warms the next shelf and only fills extra card slots in the viewport', () => {
+    const screen = { width: 1280, height: 720 };
+    expect(lazyHomeAhead('y', { x: 0, y: 930, height: 440 }, screen)).toBe(true);
+    expect(lazyHomeAhead('y', { x: 0, y: 1390, height: 440 }, screen)).toBe(false);
+    expect(lazyHomeAhead('x', { x: 850, y: 930, height: 440 }, screen)).toBe(false);
+    expect(lazyHomeAhead('x', { x: 850, y: 520, height: 440 }, screen)).toBe(true);
+    expect(lazyHomeAhead('x', { x: 1380, y: 930, height: 440 }, screen)).toBe(false);
+    expect(lazyHomeAhead('x', { x: 850, y: -530, height: 440 }, screen)).toBe(false);
+  });
+
   test('a moving scroll draws only what it is about to reach; a still one draws further ahead', () => {
     expect(lazyReach('y', true, false)).toBe(1);
     expect(lazyReach('y', false, false)).toBe(2);

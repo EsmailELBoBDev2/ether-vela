@@ -89,3 +89,42 @@ test('Ether receives the device playback capabilities with the grant request', a
     client: { ...client, features: { adaptiveHLS: true, recapPreviewMarkers: true } },
   });
 });
+
+test('only servers advertising transcoded downloads get a version-scoped quality request', async () => {
+  const client = { containers: ['mp4'] } as V.ClientCapabilities;
+  const legacy = routeFetch({
+    'GET /vela/v0/capabilities': { features: { downloads: { enabled: true } } },
+  });
+  expect(await adapter().downloadOptions('movie', undefined, client)).toBeNull();
+  expect(legacy).toHaveLength(1);
+
+  const options = { titleId: 'movie', versionId: 'release/1', availability: 'available',
+    options: [{ qualityId: 'recipe', mode: 'convert', height: 720 }] } satisfies V.DownloadOptions;
+  const requests = routeFetch({
+    'GET /vela/v0/capabilities': { features: { downloads: { enabled: true, transcoded: { available: true } } } },
+    'POST /vela/v0/negotiate': {},
+    'GET /vela/v0/titles/movie/download/options': options,
+  });
+  expect(await adapter().downloadOptions('movie', 'release/1', client)).toEqual(options);
+  expect(requests.find(request => request.method === 'POST')?.body).toMatchObject({ client });
+});
+
+test('a prepared job resolves and renews the exact artifact through its grant route', async () => {
+  const requests = routeFetch({
+    'GET /vela/v0/titles/movie': { title, cast: [], crew: [], extras: [] },
+    'POST /vela/v0/titles/movie/download/prepare': { id: 'prepared', state: 'ready', progress: 1 },
+    'POST /vela/v0/downloads/prepared/grant': grant,
+  });
+  const ether = adapter();
+  const resolved = await ether.resolveDownload('movie', {
+    versionId: 'chosen-version', idempotencyKey: 'prepare-1',
+    prepare: { qualityId: 'server-recipe', signal: new AbortController().signal, onProgress() {}, onCreated() {} },
+  });
+  expect(resolved).toMatchObject({ preparedJobId: 'prepared', url: origin + grant.url, etag: grant.etag });
+  expect(requests[1]?.headers.get('Idempotency-Key')).toBe('prepare-1');
+  expect(requests[1]?.body).toEqual({ versionId: 'chosen-version', qualityId: 'server-recipe' });
+  await ether.resolveDownload('movie', { preparedJobId: resolved.preparedJobId });
+  expect(requests.filter(request => request.method === 'POST').map(request => request.url.pathname)).toEqual([
+    '/vela/v0/titles/movie/download/prepare', '/vela/v0/downloads/prepared/grant', '/vela/v0/downloads/prepared/grant',
+  ]);
+});

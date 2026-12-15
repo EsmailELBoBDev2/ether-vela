@@ -64,8 +64,8 @@ export default {
   tests: 'tests/e2e/mock/**/*.e2e.ts',
   // Each browser starts with the same watch state and fault counters.
   targets: [
-    mockTarget('chromium', 43253),
-    mockTarget('webkit', 43255),
+    mockTarget('chromium', Number(process.env.VELA_E2E_MOCK_CHROMIUM_PORT ?? 43253)),
+    mockTarget('webkit', Number(process.env.VELA_E2E_MOCK_WEBKIT_PORT ?? 43255)),
     ...(process.env.VELA_E2E_MOCK_FIREFOX === '1' ? [mockTarget('firefox', 43257)] : []),
   ],
   agents: {
