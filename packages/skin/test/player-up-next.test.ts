@@ -426,6 +426,27 @@ describe('a downloaded file whose own end differs from its catalogue runtime', (
       .toEqual({ seconds: 130, source: 'credits' });
   });
 
+  // Known limits: the start follows the engine's duration as it is reported, so a late or changing duration moves it.
+  test('a local duration corrected upward after the card is up hides it, and it returns at the new start', () => {
+    const shortStart = startFor('local-a', 180, 140);
+    const up = tickUpNext(UP_NEXT_INITIAL, { ...frame, startSource: upNextDue(shortStart, [credits], 120) });
+    expect(up.phase).toBe('counting');
+    const corrected = startFor('local-a', 180, 180);
+    expect(corrected).toEqual({ seconds: 155, source: 'fallback' });
+    const hidden = tickUpNext(up, { ...frame, now: 1100, startSource: upNextDue(corrected, [credits], 121) });
+    expect(hidden).toBe(UP_NEXT_INITIAL);
+    expect(upNextDue(corrected, [credits], 165)).toBe('fallback');
+  });
+
+  test('a shorter local duration first reported at the end of file: no card, the end of file advances', () => {
+    // Until the engine knows the file's duration the card is placed from the runtime (155 s); the file ends at 140 s.
+    const unknown = startFor('local-a', 180, undefined);
+    for (const position of [100, 120, 139.9]) expect(upNextDue(unknown, [credits], position)).toBeNull();
+    const atEnd = startFor('local-a', 180, 140);
+    const state = tickUpNext(UP_NEXT_INITIAL, { ...frame, startSource: upNextDue(atEnd, [credits], 140), playing: false, ended: true });
+    expect(state.phase).toBe('advance');
+  });
+
   test('with no runtime the local duration alone places the card', () => {
     expect(upNextStart(undefined, 0, upNextEnd({ sessionId: 'local-a', duration: 0, engineDuration: 100 })))
       .toEqual({ seconds: 75, source: 'fallback' });
