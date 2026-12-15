@@ -1,7 +1,8 @@
-import { expect, test } from 'bun:test';
+import { afterEach, describe, beforeEach, expect, test } from 'bun:test';
+import { setTvHostFacts } from '../src/tv-focus';
 import { watchBackAction } from '../src/widgets/player/back-action';
 
-const watch = {
+const state = {
   routeFocused: true,
   upNext: false,
   menuOpen: false,
@@ -11,11 +12,13 @@ const watch = {
   controlsVisible: true,
 };
 
-for (const tv of [true, false]) {
-  const host = tv ? 'TV' : 'non-TV';
-  const state = { ...watch, tv };
+afterEach(() => setTvHostFacts({ tvFocus: 'none', tvKeyboard: false }));
 
-  test(`Back closes Up Next, a menu or Info before the controls on ${host}`, () => {
+describe.each(['system', 'guided', 'none'] as const)('%s focus', tvFocus => {
+  const tv = tvFocus !== 'none';
+  beforeEach(() => setTvHostFacts({ tvFocus, tvKeyboard: false }));
+
+  test('Back closes Up Next, a menu or Info before the controls', () => {
     expect(watchBackAction({ ...state, upNext: true, info: true })).toBe('menu');
     expect(watchBackAction({ ...state, menuOpen: true, info: true })).toBe('menu');
     expect(watchBackAction({ ...state, menuOpen: true })).toBe('menu');
@@ -27,7 +30,7 @@ for (const tv of [true, false]) {
     expect(watchBackAction({ ...state, backExits: true })).toBe('exit');
   });
 
-  test(`Back leaves failed playback and disc controls on ${host}`, () => {
+  test('Back leaves failed playback and disc controls', () => {
     expect(watchBackAction({ ...state, failed: true })).toBe('exit');
     expect(watchBackAction({ ...state, failed: true, info: true })).toBe('exit');
     expect(watchBackAction({ ...state, failed: true, menuOpen: true })).toBe('menu');
@@ -36,11 +39,11 @@ for (const tv of [true, false]) {
     expect(watchBackAction({ ...state, disc: true, info: true, menuOpen: true })).toBe('menu');
   });
 
-  test(`a covered watch cannot handle Up Next, Info or the controls on ${host}`, () => {
+  test('a covered watch cannot handle Up Next, Info or the controls', () => {
     const covered = { ...state, routeFocused: false };
     expect(watchBackAction({ ...covered, upNext: true })).toBe('exit');
     expect(watchBackAction({ ...covered, menuOpen: true, info: true })).toBe('exit');
     expect(watchBackAction(covered)).toBe('exit');
     expect(watchBackAction({ ...covered, menuOpen: true })).toBe(tv ? 'exit' : 'menu');
   });
-}
+});

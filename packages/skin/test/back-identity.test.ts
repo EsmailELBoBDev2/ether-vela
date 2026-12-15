@@ -1,6 +1,11 @@
-import { expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { backHolds, SAME_PRESS_MS } from '../src/back-holds';
+import { setTvHostFacts } from '../src/tv-focus';
+import { watchBackAction } from '../src/widgets/player/back-action';
 import { handOff } from '../src/widgets/player/hand-off';
+
+beforeEach(() => setTvHostFacts({ tvFocus: 'system', tvKeyboard: false }));
+afterEach(() => setTvHostFacts({ tvFocus: 'none', tvKeyboard: false }));
 
 /**
  * Apple TV, the watch route pushed over a page, hosting its player's scoped Back (back-holds.ts). A Menu
@@ -60,7 +65,11 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
     actions.push(step.hide ? 'hide' : 'hand-off');
     return true;
   };
-  if (options.hold !== false) release = holds.hold(delivery => hideControls(delivery.identified));
+  const action = watchBackAction({
+    routeFocused: true, upNext: false, menuOpen: false, info: false,
+    failed: options.hold === false, disc: false, controlsVisible: visible,
+  });
+  if (action === 'controls') release = holds.hold(delivery => hideControls(delivery.identified));
   const granted = () => {
     const step = handOff(state, { type: 'outcome', target: 'player-stage-input', outcome: 'granted' });
     state = { hiding: step.hiding };

@@ -593,7 +593,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const guidedTV = guidedTvFocus();
   const backAction = watchBackAction({
-    tv: isTvFocus(),
     routeFocused: state.routeFocused !== false,
     upNext: showUpNext,
     menuOpen: opened !== null,

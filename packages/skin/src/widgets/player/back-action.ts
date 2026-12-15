@@ -1,7 +1,8 @@
+import { isTvFocus } from '../../tv-focus';
+
 export type PlayerBackAction = 'menu' | 'info' | 'controls' | 'exit';
 
 interface WatchBackState {
-  tv: boolean;
   routeFocused: boolean;
   upNext: boolean;
   menuOpen: boolean;
@@ -13,7 +14,8 @@ interface WatchBackState {
   backExits?: boolean;
 }
 
-export function watchBackAction({ tv, routeFocused, upNext, menuOpen, info, failed, disc, controlsVisible, backExits }: WatchBackState): PlayerBackAction {
+export function watchBackAction({ routeFocused, upNext, menuOpen, info, failed, disc, controlsVisible, backExits }: WatchBackState): PlayerBackAction {
+  const tv = isTvFocus();
   if (upNext && routeFocused) return 'menu';
   // Disc transport and hosts without native TV focus keep the existing menu fallback.
   if (!info && (!tv || disc)) return menuOpen && !disc ? 'menu' : 'exit';
