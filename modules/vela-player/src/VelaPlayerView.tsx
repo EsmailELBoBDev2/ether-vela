@@ -12,6 +12,8 @@ import type {
   CaptionInsets,
   Command,
   Failure,
+  DisplayRefusal,
+  HDROutputState,
   MediaAccess,
   PlaybackPlan,
   PreviewSource,
@@ -45,6 +47,7 @@ interface NativeModule {
   arrowHandOff?(scope: string, picture: string): Promise<void>;
   arrowResolved?(scope: string, claim: number, id: number): Promise<void>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
+  hdrOutputState?(): Promise<HDROutputState | null>;
   markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
   detachPlaybackURL(plan: string, generation: number): void;
@@ -94,10 +97,10 @@ interface NativeViewProps {
   pgsWindow?: VelaPlayerViewProps['pgsWindow'];
   serverError?: Failure | null;
   onSnapshot?: (event: NativeSyntheticEvent<Snapshot>) => void;
-  onError?: (event: NativeSyntheticEvent<Failure>) => void;
+  onError?: (event: NativeSyntheticEvent<Failure & { displayRefusal?: DisplayRefusal }>) => void;
   onObservation?: (event: NativeSyntheticEvent<{ sessionId: string; observation: PlayerObservation }>) => void;
   onCommand?: (event: NativeSyntheticEvent<{ id: number; ok: boolean; failure?: Failure }>) => void;
-  onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand }>) => void;
+  onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }>) => void;
   onSessionRefresh?: (event: NativeSyntheticEvent<{ sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }>) => void;
   onPictureInPicture?: (event: NativeSyntheticEvent<{ active: boolean; closed: boolean }>) => void;
   style?: StyleProp<ViewStyle>;
@@ -224,6 +227,7 @@ export const VelaPlayer: VelaPlayerModule = {
     return () => subscription?.remove();
   } : undefined,
   audioCapabilities: async () => nativeAudioCapabilities(await nativeModule.capabilities(), Platform.OS),
+  hdrOutput: apple && Platform.isTV && nativeModule.hdrOutputState ? () => nativeModule.hdrOutputState!() : undefined,
   setMediaAccess(access: MediaAccess | null) {
     const generation = ++accessGeneration;
     if (!access) {
@@ -349,7 +353,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     pgsWindow: props.pgsWindow,
     serverError: props.serverError ? { ...props.serverError, message: redactMediaError(props.serverError.message) } : null,
     onSnapshot: forward(props.onSnapshot),
-    onError: forward<Failure>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),
+    onError: forward<Failure & { displayRefusal?: DisplayRefusal }>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),
     onObservation: forward(props.onObservation),
     onCommand: forward(props.onCommand),
     onSessionCommand: forward(props.onSessionCommand),

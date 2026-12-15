@@ -141,6 +141,34 @@ export class Session {
     this.streamingCap = limit;
   }
 
+  /** Whether the player reports its HDR output (Apple TV only). */
+  get reportsHDROutput(): boolean {
+    return this.platform.hdrOutput !== undefined;
+  }
+
+  /** A display we cannot check takes ordinary recovery. */
+  async hdrOutput() {
+    try {
+      return await this.platform.hdrOutput?.();
+    } catch {
+      return null;
+    }
+  }
+
+  /** A missing native answer must never delay a play request indefinitely. */
+  async playbackHDROutput() {
+    let cancelTimeout: (() => void) | undefined;
+    const timeout = new Promise<undefined>(resolve => {
+      const timer = setTimeout(resolve, 250);
+      cancelTimeout = () => clearTimeout(timer);
+    });
+    try {
+      return await Promise.race([this.hdrOutput(), timeout]);
+    } finally {
+      cancelTimeout?.();
+    }
+  }
+
   /** The client declaration, once the player has said what it plays. */
   async declared(surface: 'watch' | 'embedded' = 'watch'): Promise<V.ClientCapabilities> {
     if (surface === 'embedded' && this.platform.embeddedMedia) {

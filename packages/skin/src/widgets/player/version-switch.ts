@@ -54,6 +54,12 @@ export function versionSwitchOrigin(plan: Plan, sample: Sample | null, viewerPau
 
 type Origin = ReturnType<typeof versionSwitchOrigin>;
 
+/** Only the admitted source for the requested version can release the old version's recovery hold. */
+export function versionCanRecoverInSDR(origin: Origin, plan: Plan, requestedId: string): boolean {
+  return plan.sessionId === origin.sessionId && plan.selectedVersionId === requestedId &&
+    plan.sourceGeneration > origin.sourceGeneration && !plan.sourceFailure && plan.state !== 'ended';
+}
+
 /** A command acknowledgement is insufficient until the requested selection is ready in the engine. */
 export function versionSwitchOutcome(plan: Plan, sample: Sample | null, requestedId: string, acknowledged: boolean) {
   if (plan.sourceFailure && (acknowledged || plan.selectedVersionId === requestedId)) return { kind: 'unavailable' } as const;

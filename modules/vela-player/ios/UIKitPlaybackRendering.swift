@@ -135,7 +135,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         #if os(tvOS)
         guard let window = host?.window else { return false }
         let manager = window.avDisplayManager
-        guard manager.isDisplayCriteriaMatchingEnabled,
+        guard manager.isDisplayCriteriaMatchingEnabled, AVPlayer.eligibleForHDRPlayback,
+              AVPlayer.availableHDRModes.contains(.hdr10),
               let description = Self.pqDescription(dolbyVision: false) else { return false }
         let criteria = AVDisplayCriteria(refreshRate: Float(frameRate), formatDescription: description)
         manager.preferredDisplayCriteria = criteria

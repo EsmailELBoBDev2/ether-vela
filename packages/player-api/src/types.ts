@@ -116,13 +116,13 @@ export interface VelaPlayerProps {
   onSnapshot?: (snapshot: Snapshot) => void;
   /** Network/source failures reach the host after engine-local read retries are exhausted.
    * The host replaces the server session; engines must accept a different sessionId in plan. */
-  onError?: (failure: Failure) => void;
+  onError?: (failure: Failure & { displayRefusal?: DisplayRefusal }) => void;
   onObservation?: (event: { sessionId: string; observation: PlayerObservation }) => void;
   /** A command finished: done, or refused with the reason (unsupported, no user activation, stale). */
   onCommand?: (event: { id: number; ok: boolean; failure?: Failure }) => void;
   /** The engine needs the server to apply a session command (a seek, track change, path switch or
    * fallback it initiated): the controller sends it with the adapter and answers with a new plan. */
-  onSessionCommand?: (event: { sessionId: string; command: SessionCommand }) => void;
+  onSessionCommand?: (event: { sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }) => void;
   /** The engine needs a fresh authoritative plan (a stale generation, an expired grant, or a
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
    * the host can read the plan before treating the media as ended or starting a new session. */
@@ -159,6 +159,22 @@ export interface MediaAccess {
   nativeURL?(url: string): Promise<string>;
 }
 
+/** Apple TV reports this alongside a fallback command or terminal decoder error, never to the server. */
+export interface DisplayRefusal {
+  code: number;
+  eligible: boolean;
+  switching: boolean;
+  sessionId: string;
+  revision: number;
+  sourceGeneration: number;
+  seekGeneration: number;
+  pathId: string;
+  hasSource: boolean;
+}
+
+/** Apple TV output behind a declaration: SDR, HDR proven by matching or EDR headroom, or HDR declared unproven. */
+export type HDROutputState = 'sdr' | 'sdrRefused' | 'hdrProven' | 'hdrUnproven';
+
 /** What this device plays through the player view, for the client's negotiation request. */
 export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVersions'>;
 
@@ -174,6 +190,8 @@ export interface VelaPlayerModule {
   embeddedCapabilities?(): Promise<PlayerCapabilities>;
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
+  /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
+  hdrOutput?(): Promise<HDROutputState | null>;
   /** The current item's Apple scaler preference. Null means the item has no supported input. */
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   onVideoUpscalingChanged?(listener: () => void): () => void;
