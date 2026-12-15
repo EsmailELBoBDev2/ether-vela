@@ -259,7 +259,7 @@ describe('Library view memory release gate', () => {
     await browser.setViewport({ width: 390, height: 844 });
     try {
       await openMovies(app, screen);
-      await expect.poll(() => shown(browser)).toEqual(opening);
+      await expect.poll(() => shown(browser)).toEqual({ ...opening, tab: 'For You' });
       await screen.getByTestId('mobile-navigation').tap();
       await expect(screen.getByRole('link', 'Movies').first()).toBeVisible({ timeout: 30_000 });
       // Mark the rendered link to Movies, then pick the Library tab behind the open menu by a

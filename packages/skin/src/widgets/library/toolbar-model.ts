@@ -77,11 +77,28 @@ export function hasFilterControls(model: LibraryModel | undefined, locked?: stri
 /**
  * How the browse toolbar lays out at a width: `row` puts the tabs (or an opened collection's
  * title), search, Filters, Sort and the count on one row; `stacked` gives the tabs a row over
- * the controls; `phone` also draws Filters and Sort as icons so the count still fits beside them.
+ * the controls; `phone` also draws Filters and Sort as icons and puts the count in search.
  * A TV always has the room for one row.
  */
 export type ToolbarLayout = 'row' | 'stacked' | 'phone';
 export function toolbarLayout(width: number, tv: boolean): ToolbarLayout {
   if (tv || width >= 900) return 'row';
   return width >= 600 ? 'stacked' : 'phone';
+}
+
+export function toolbarPresentation(width: number, tv: boolean) {
+  const layout = toolbarLayout(width, tv);
+  const compact = layout === 'phone';
+  return {
+    layout,
+    tabs: compact ? 'segmented' : 'scroll',
+    count: compact ? 'search' : 'label',
+    jump: compact ? 'sort' : 'toolbar',
+  } as const;
+}
+
+export function toolbarTabLabel(tab: { id: string; label: string; kind?: string }, tabs: ReturnType<typeof toolbarPresentation>['tabs']) {
+  return tabs === 'segmented' && (tab.kind === 'recommended' || (!tab.kind && tab.id === 'recommended'))
+    ? msg('library.view.forYou')
+    : tab.label;
 }

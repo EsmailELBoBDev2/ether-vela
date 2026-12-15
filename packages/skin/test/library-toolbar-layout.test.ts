@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { shouldReflowLibraryToolbar, tabOverflow, toolbarFrame } from '../src/widgets/library/toolbar-layout';
 import { tenFootUnit } from '../src/widgets/library/jump-model';
-import { toolbarLayout } from '../src/widgets/library/toolbar-model';
+import { toolbarLayout, toolbarPresentation, toolbarTabLabel } from '../src/widgets/library/toolbar-model';
 
 test('desktop widths keep tabs, search, Filters, Sort and the count on one row', () => {
   for (const width of [900, 1000, 1199, 1200, 1440]) expect(toolbarLayout(width, false)).toBe('row');
@@ -16,6 +16,22 @@ test('tablets stack the tabs over the controls; phones draw Filters and Sort as 
 
 test('TV keeps one row even at low logical resolutions', () => {
   expect(toolbarLayout(800, true)).toBe('row');
+});
+
+test('compact library widths use full-width segments, count in search and Jump inside Sort', () => {
+  const recommended = { id: 'curated', kind: 'recommended', label: 'Recommendations' };
+  const collections = { id: 'collections', kind: 'collections', label: 'Collections' };
+  for (const width of [320, 375, 430, 599]) {
+    const presentation = toolbarPresentation(width, false);
+    expect(presentation).toEqual({ layout: 'phone', tabs: 'segmented', count: 'search', jump: 'sort' });
+    expect(toolbarTabLabel(recommended, presentation.tabs)).toBe('For You');
+    expect(toolbarTabLabel(collections, presentation.tabs)).toBe('Collections');
+  }
+  for (const [width, tv] of [[600, false], [1024, false], [430, true]] as const) {
+    const presentation = toolbarPresentation(width, tv);
+    expect(presentation).toMatchObject({ tabs: 'scroll', count: 'label', jump: 'toolbar' });
+    expect(toolbarTabLabel(recommended, presentation.tabs)).toBe('Recommendations');
+  }
 });
 
 test('library toolbar reflows at the accessibility text threshold', () => {

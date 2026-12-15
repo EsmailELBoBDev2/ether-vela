@@ -48,6 +48,8 @@ export interface ButtonProps {
   badge?: number;
   expanded?: boolean;
   wrapLabel?: boolean;
+  /** A flexible, wrapping tab inside the compact segmented control. */
+  segment?: boolean;
   /** False for a copy that only holds the button's space: no focus, no press. */
   focusable?: boolean;
   /** TV: the view Down goes to (a native view tag). */
@@ -57,7 +59,7 @@ export interface ButtonProps {
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, focusable, nextFocusDown, chain,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, segment = false, focusable, nextFocusDown, chain,
 }, ref) {
   const look = useLook();
   const link = useChainLink(chain?.key, chain?.rank);
@@ -85,7 +87,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
   disabled ? { opacity: 0.5 } : null,
   iconOnly ? { paddingLeft: 0, paddingRight: 0, aspectRatio: 1, alignItems: 'center' as const } : null];
   const hidden = Platform.OS === 'web' ? { visibility: 'hidden' } as never : { opacity: 0 };
-  const content = tab
+  const content = tab && !segment
     ? <View pointerEvents="none" style={{ position: 'relative' }}>
       {/* The bold copy reserves the selected size. A width-only copy accommodates faces such as
           Mochi where the regular advance can be wider. Both share the overlay's padded box. */}
@@ -99,7 +101,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     : <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
       {checked && selected && <Glyph symbol="checkmark" size={glyphSize} color={ink} />}
       {icon && <Glyph symbol={icon} size={glyphSize} color={ink} />}
-      {!iconOnly && <Text accessible={false} numberOfLines={wrapLabel ? undefined : 1} style={[text, CENTRED, wrapLabel && { flexShrink: 1, minWidth: 0 }]}>{label}</Text>}
+      {!iconOnly && <Text accessible={false} numberOfLines={wrapLabel || segment ? undefined : 1} style={[text, CENTRED, (wrapLabel || segment) && { flexShrink: 1, minWidth: 0 }]}>{label}</Text>}
       {!!badge && <View style={[look.box({ 'min-width': '20px', height: '20px', padding: '0px 6px', 'border-radius': '10px', 'background-color': '$ui.accent', 'align-items': 'center', 'justify-content': 'center' }),
         iconOnly ? { position: 'absolute', top: compact ? -10 : -14, right: compact ? -10 : -14 } : null]}>
         <Text accessible={false} style={[look.text({ color: '$ui.onAccent', 'font-size': '12px', 'font-weight': '700' }), CENTRED]}>{badge}</Text>
@@ -111,8 +113,11 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
     hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusLeft={link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
-    style={[compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill, wrapLabel && { maxWidth: '100%' }]}>
-    {compact ? <View style={pill}>{content}</View> : content}
+    style={[segment ? [pill, look.box({ 'border-width': '0px', 'border-radius': '12px', padding: '4px 5px',
+      'background-color': selected ? '$ui.accent' : focused ? '$ui.controlHover' : 'transparent' }),
+      { minHeight: 44, minWidth: 0, flexBasis: 0, flexGrow: 1, flexShrink: 1 }]
+      : compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill, wrapLabel && { maxWidth: '100%' }]}>
+    {compact && !segment ? <View style={pill}>{content}</View> : content}
   </FocusPressable>;
 });
 

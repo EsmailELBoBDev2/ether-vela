@@ -512,15 +512,16 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     await context.addInitScript(mutePageMedia);
     await mockPlex(page, origin, async () => directory);
     await page.goto(origin + library);
-    // A phone keeps the toolbar's Jump button and draws no strip.
+    // A phone uses the Sort menu's Jump action and draws no strip.
     await firstRow(page).waitFor();
     const jump = page.getByTestId('library-jump');
-    await expect.poll(() => jump.count()).toBe(1);
+    expect(await jump.count()).toBe(0);
     expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
     expect(await letter(page, 'A').count()).toBe(0);
     // The web grid still measures its visible row, for the phone's scroll handle.
     expect(await page.locator('[data-vela-library-grid]').getAttribute('data-vela-grid-letters')).toBe('');
-    await jump.tap();
+    await page.getByTestId('library-sort').tap();
+    await page.getByTestId('library-jump-from-sort').tap();
     await page.getByTestId('library-jump-Z').tap();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);
 
@@ -611,9 +612,9 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     });
     await page.goto(origin + library);
     await firstRow(page).waitFor();
-    // Nothing at rest; Jump stays, and the handle is no screen-reader stop.
+    // Nothing at rest; the handle is no screen-reader stop.
     await expect.poll(() => handleState(page)).toBe('hidden');
-    expect(await page.getByTestId('library-jump').count()).toBe(1);
+    expect(await page.getByTestId('library-jump').count()).toBe(0);
     expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
     expect(await handle(page).getAttribute('aria-hidden')).toBe('true');
 
@@ -634,7 +635,7 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     await expect.poll(() => bubble(page).textContent()).toBe('M');
     await expect.poll(() => handleState(page)).toBe('hidden');
 
-    // A phone in landscape takes the handle too, beside Jump.
+    // A phone in landscape takes the handle too.
     await page.setViewportSize({ width: 844, height: 390 });
     await expect.poll(() => handleState(page)).toBe('hidden');
     await scrollBy(page, -100);
@@ -821,6 +822,77 @@ const firstTitleKey = async (page: Page) => {
   const name = /^Open (.+?)(?:, |$)/.exec(label ?? '')?.[1];
   return name ? jumpKey(name) : undefined;
 };
+
+test('the compact Movies header fits all labels and controls before and after scrolling', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const { context, page } = await etherPage(origin, { width: 430, height: 844 });
+  try {
+    await page.route('**/vela/v0/libraries/movies/items?**', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), total: 25_852 } });
+    });
+    await page.goto(origin + etherMovies);
+    await firstRow(page).waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    const toolbar = page.getByTestId('library-toolbar');
+    const segments = toolbar.getByTestId('library-segmented-tabs');
+    const input = toolbar.getByRole('textbox', { name: 'Search this library' });
+    const labels = ['For You', 'Library', 'Collections'];
+    for (const width of [320, 375, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      await scrollBy(page, -100_000);
+      for (const scrolled of [false, true]) {
+        if (scrolled) {
+          await scrollBy(page, 250);
+          await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
+        }
+        expect(await segments.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label')))).toEqual(labels);
+        expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
+        expect(await toolbar.getByTestId('library-jump').count()).toBe(0);
+        expect(await toolbar.getByText('25,852 titles', { exact: true }).count()).toBe(0);
+        await expect.poll(() => input.getAttribute('placeholder')).toBe('Search 25,852 titles');
+
+        const tabWidths: number[] = [];
+        for (const label of labels) {
+          const tab = segments.getByRole('tab', { name: label, exact: true });
+          const bounds = (await tab.boundingBox())!;
+          tabWidths.push(bounds.width);
+          expect(bounds.x).toBeGreaterThanOrEqual(0);
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+          expect(await tab.getByText(label, { exact: true }).evaluate(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const text = range.getBoundingClientRect();
+            const container = node.getBoundingClientRect();
+            return text.left >= container.left - 1 && text.right <= container.right + 1;
+          })).toBe(true);
+        }
+        expect(Math.max(...tabWidths) - Math.min(...tabWidths)).toBeLessThanOrEqual(1);
+        const searchBox = (await input.boundingBox())!;
+        const filters = (await toolbar.getByTestId('library-filters').boundingBox())!;
+        const sort = (await toolbar.getByTestId('library-sort').boundingBox())!;
+        expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(filters.x);
+        expect(filters.x + filters.width).toBeLessThanOrEqual(sort.x);
+        expect(sort.x + sort.width).toBeLessThanOrEqual(width);
+        const placeholder = await input.evaluate((node: HTMLInputElement) => {
+          const style = getComputedStyle(node);
+          const font = getComputedStyle(node, '::placeholder');
+          const canvas = document.createElement('canvas').getContext('2d')!;
+          canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+          return {
+            textWidth: canvas.measureText(node.placeholder).width,
+            available: node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          };
+        });
+        expect(placeholder.textWidth).toBeLessThanOrEqual(placeholder.available);
+      }
+    }
+  } finally {
+    await page.unrouteAll({ behavior: 'wait' });
+    await context.close();
+  }
+});
 
 test('Ether letters start the listing at the bucket key and keep the whole library on the ten-foot remote', async ({ app, browser }) => {
   await app.open('/vela/');

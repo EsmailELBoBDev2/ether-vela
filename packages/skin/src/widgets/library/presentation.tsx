@@ -10,7 +10,7 @@ import { Platform, Pressable, ScrollView, findNodeHandle, Text, TVFocusGuideView
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
-import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
+import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarPresentation, toolbarTabLabel, toolbarTabs } from './toolbar-model';
 import { RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
@@ -83,17 +83,22 @@ export function LibraryTabs(_props: Partial<WidgetProps> = {}) {
 function TabStrip() {
   const host = useHost();
   const page = host.env.library;
-  return <LibraryTabStrip tabs={toolbarTabs(page)} activeId={page?.tabId ?? page?.view} select={id => host.dispatch('libraryView', id)} />;
+  return <LibraryTabStrip tabs={toolbarTabs(page)} activeId={page?.tabId ?? page?.view} select={id => host.dispatch('libraryView', id)}
+    presentation={toolbarPresentation(host.viewport.width, Platform.isTV).tabs} />;
 }
 
 const noSubscription = () => () => undefined;
 
-export function LibraryTabStrip({ tabs, activeId, select }: {
-  tabs: readonly { id: string; label: string }[];
+export function LibraryTabStrip({ tabs, activeId, select, presentation = 'scroll' }: {
+  tabs: readonly { id: string; label: string; kind?: string }[];
   activeId?: string;
   select(id: string): void;
+  presentation?: ReturnType<typeof toolbarPresentation>['tabs'];
 }) {
-  const largeText = shouldReflowLibraryToolbar(useWindowDimensions().fontScale);
+  const look = useLook();
+  const { width } = useHost().viewport;
+  const { fontScale } = useWindowDimensions();
+  const largeText = shouldReflowLibraryToolbar(fontScale);
   const positions = useRef<Record<string, { x: number; width: number }>>({});
   const reveal = (id: string, animated: boolean) => {
     const position = positions.current[id];
@@ -126,6 +131,21 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
     };
   }, [back, tvFocus]);
   if (!tabs.length) return null;
+  if (presentation === 'segmented') {
+    const columns = Math.max(1, Math.floor((width - 40) / (84 * Math.max(1, fontScale))));
+    return <View testID="library-segmented-tabs" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
+      style={[look.box({ 'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'border-radius': '16px' }),
+        { flex: 1, minWidth: 0, padding: 3, gap: 2 }]}>
+      {Array.from({ length: Math.ceil(tabs.length / columns) }, (_, row) => (
+        <View key={tabs[row * columns]!.id} style={{ flexDirection: 'row', gap: 2 }}>
+          {tabs.slice(row * columns, (row + 1) * columns).map(tab => (
+            <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" segment label={toolbarTabLabel(tab, presentation)}
+              selected={activeId === tab.id} onPress={() => select(tab.id)} />
+          ))}
+        </View>
+      ))}
+    </View>;
+  }
   const stripStyle = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
   const content = <>
     <ScrollView horizontal showsHorizontalScrollIndicator={largeText} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
@@ -151,9 +171,10 @@ function CollectionHeading() {
   const page = host.env.library;
   const tab = toolbarTabs(page).find(candidate => candidate.id === page?.tabId);
   const back = tab?.label ?? msg('library.view.collections');
+  const compact = toolbarPresentation(host.viewport.width, Platform.isTV).tabs === 'segmented';
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flexShrink: 1, padding: 3 }}>
-    <Button icon="back" label={back} accessibilityLabel={msg('library.backTo', { tab: back })} chain={{ key: 'tab:back', rank: 0 }} onPress={() => host.dispatch('libraryView', page?.tabId ?? 'collections')} />
-    <Text accessibilityRole="header" aria-level={2} numberOfLines={1} style={[look.text({ 'font-size': '20px', 'font-weight': '650' }), { flexShrink: 1, minWidth: 0 }]}>{page?.facetTitle}</Text>
+    <Button icon="back" iconOnly={compact} label={back} accessibilityLabel={msg('library.backTo', { tab: back })} chain={{ key: 'tab:back', rank: 0 }} onPress={() => host.dispatch('libraryView', page?.tabId ?? 'collections')} />
+    <Text accessibilityRole="header" aria-level={2} numberOfLines={compact ? undefined : 1} style={[look.text({ 'font-size': '20px', 'font-weight': '650' }), { flexShrink: 1, minWidth: 0 }]}>{page?.facetTitle}</Text>
   </View>;
 }
 
@@ -181,7 +202,7 @@ function useFacetLabels() {
 }
 
 /** The library's own search, sent once typing pauses. */
-function LibrarySearch({ grow = false, expanded = false }: { grow?: boolean; expanded?: boolean }) {
+function LibrarySearch({ grow = false, compact = false, count, fullRow = false }: { grow?: boolean; compact?: boolean; count?: string; fullRow?: boolean }) {
   const host = useHost();
   const look = useLook();
   const model = host.env.library?.model;
@@ -193,10 +214,13 @@ function LibrarySearch({ grow = false, expanded = false }: { grow?: boolean; exp
     return () => clearTimeout(timer);
   }, [search, model?.query, host.dispatch]);
   if (!model?.canSearch) return null;
-  return <TextField accessibilityLabel={msg('library.search')} placeholder={msg('library.search')} placeholderTextColor={look.ui.inkSecondary} value={search} onChangeText={setSearch} autoFocus={expanded}
-    entryRef={expanded ? undefined : link.ref} nextFocusLeft={expanded ? undefined : link.nextFocusLeft} nextFocusRight={expanded ? undefined : link.nextFocusRight}
-    frameStyle={[look.box({ ...control, width: grow || expanded ? 'auto' : host.viewport.width >= 1200 || Platform.isTV ? '220px' : '180px' }),
-      expanded ? { height: 'auto', minHeight: 44, paddingVertical: 8 } : grow ? { flexGrow: 1, flexShrink: 1, minWidth: 84 } : { flexShrink: 1, minWidth: 140 }]}
+  return <TextField accessibilityLabel={msg('library.search')} accessibilityHint={count}
+    placeholder={count ? msg('library.searchWithCount', { count }) : msg('library.search')} placeholderTextColor={look.ui.inkSecondary} value={search} onChangeText={setSearch}
+    entryRef={link.ref} nextFocusLeft={link.nextFocusLeft} nextFocusRight={link.nextFocusRight}
+    frameStyle={[look.box({ ...control, width: grow ? 'auto' : host.viewport.width >= 1200 || Platform.isTV ? '220px' : '180px' }),
+      grow ? { flexGrow: 1, flexShrink: 1, minWidth: 84 } : { flexShrink: 1, minWidth: 140 },
+      compact && { paddingHorizontal: 8 },
+      fullRow && { flexBasis: '100%', height: 'auto', minHeight: 44, paddingVertical: 8 }]}
     style={[look.text(controlText), Platform.OS === 'web' && { fontSize: 16 }]} />;
 }
 
@@ -212,17 +236,17 @@ function anchorOf(view: { measureInWindow?(callback: (x: number, y: number, widt
 }
 
 /** Search, Filters, Sort and optional A–Z Jump for browsing, and the quiet count. */
-function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
-  ctx: WidgetProps['ctx']; compact: boolean; grow: boolean; labels: Record<string, Record<string, string>>; onLabels(field: string, values: Record<string, string>): void;
+function BrowseControls({ ctx, presentation, grow, labels, onLabels }: {
+  ctx: WidgetProps['ctx']; presentation: ReturnType<typeof toolbarPresentation>; grow: boolean;
+  labels: Record<string, Record<string, string>>; onLabels(field: string, values: Record<string, string>): void;
 }) {
   const host = useHost();
   const look = useLook();
   const page = host.env.library;
   const model = page?.model;
   const [open, setOpen] = useState<Open>();
-  const [searchOpen, setSearchOpen] = useState(false);
+  const compact = presentation.layout === 'phone';
   const largeText = shouldReflowLibraryToolbar(useWindowDimensions().fontScale);
-  const iconSearch = compact && (host.viewport.width < 360 || largeText);
   const filtersButton = useRef<ComponentRef<typeof Button>>(null);
   const sortButton = useRef<ComponentRef<typeof Button>>(null);
   const layout = useContext(RouteLayout);
@@ -243,18 +267,21 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const filtersLabel = active ? msg('library.filtersActive', { count: active }) : msg('library.filters');
   const jumpBuckets = page?.jumpBuckets;
   const activeJump = activeJumpBucket(jumpBuckets, page?.jumpStart);
-  const countLabel = !!total && <Text accessibilityLiveRegion="polite" numberOfLines={largeText ? undefined : 1} ellipsizeMode="tail"
-    style={[look.text({ color: '$ui.inkSecondary', 'font-size': compact ? '13px' : '$ui.controlFontSize', 'font-weight': '500' }), { flexShrink: 1, minWidth: 0 }, !largeText && { marginLeft: 4 }]}>{total}</Text>;
+  const countLabel = presentation.count === 'label' && !!total && <Text accessibilityLiveRegion="polite" numberOfLines={largeText ? undefined : 1} ellipsizeMode="tail"
+    style={[look.text({ color: '$ui.inkSecondary', 'font-size': '$ui.controlFontSize', 'font-weight': '500' }), { flexShrink: 1, minWidth: 0 }, !largeText && { marginLeft: 4 }]}>{total}</Text>;
+  const showJumpInSort = presentation.jump === 'sort' && !!jumpBuckets?.length;
+  const openJump = (anchor?: Anchor) => {
+    jumpFocus.cancel();
+    setOpen({ panel: 'jump', anchor });
+  };
   return <View style={{ gap: 8, minWidth: 0, flexShrink: grow ? 1 : 0, flexGrow: grow ? 1 : 0 }}>
-    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }, largeText && { flexWrap: 'wrap' }]}>
-    {iconSearch && model.canSearch
-      ? <Button testID="library-search-toggle" chain={{ key: 'search', rank: CHAIN.search }} icon="search" iconOnly label={msg('library.search')} expanded={searchOpen} onPress={() => setSearchOpen(value => !value)} />
-      : <LibrarySearch grow={grow} />}
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: compact ? 6 : 8, minWidth: 0 }, largeText && { flexWrap: 'wrap' }]}>
+    <LibrarySearch grow={grow || compact} compact={compact} count={presentation.count === 'search' ? total : undefined} fullRow={compact && largeText} />
     {hasFilterControls(model, locked) && <Button ref={filtersButton} chain={{ key: 'filters', rank: CHAIN.filters }} testID="library-filters" icon="filter" iconOnly={compact} label={msg('library.filters')} accessibilityLabel={filtersLabel}
       badge={active || undefined} selected={active > 0} expanded={open?.panel === 'filters'} onPress={() => anchorOf(filtersButton.current as never, anchor => setOpen({ panel: 'filters', anchor }))} />}
-    {model.sorts.length > 1 && <Button ref={sortButton} chain={{ key: 'sort', rank: CHAIN.sort }} testID="library-sort" icon="sort" iconOnly={compact} label={sortLabel} accessibilityLabel={msg('library.sortSummary', { sort: sort?.label ?? '', direction })}
+    {(model.sorts.length > 1 || showJumpInSort) && <Button ref={sortButton} chain={{ key: 'sort', rank: CHAIN.sort }} testID="library-sort" icon="sort" iconOnly={compact} label={sortLabel} accessibilityLabel={msg('library.sortSummary', { sort: sort?.label ?? '', direction })}
       expanded={open?.panel === 'sort'} onPress={() => anchorOf(sortButton.current as never, anchor => setOpen({ panel: 'sort', anchor }))} />}
-    {!!jumpBuckets?.length && (lettersShown
+    {presentation.jump === 'toolbar' && !!jumpBuckets?.length && (lettersShown
       // The strip shows every letter: Jump keeps its slot, unseen, so the toolbar never rewraps
       // (and the cards never move) when the strip switches between all letters and a subset.
       ? <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
@@ -264,29 +291,33 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
       : <Button ref={jumpButton} chain={{ key: 'jump', rank: CHAIN.jump }} testID="library-jump" label={activeJump ? activeJump.label : msg('library.jump')}
         accessibilityLabel={activeJump ? msg('library.jumpActive', { letter: activeJump.label }) : msg('library.jumpLabel')}
         selected={!!activeJump} expanded={open?.panel === 'jump'}
-        onPress={() => { jumpFocus.cancel(); anchorOf(jumpButton.current as never, anchor => setOpen({ panel: 'jump', anchor })); }} />)}
+        onPress={() => anchorOf(jumpButton.current as never, openJump)} />)}
     {!largeText && countLabel}
     </View>
     {largeText && countLabel}
-    {iconSearch && searchOpen && <LibrarySearch expanded />}
     {open?.panel === 'filters' && <FiltersPanel ctx={ctx} anchor={open.anchor} labels={labels} onLabels={onLabels} onClose={() => setOpen(undefined)} />}
-    {open?.panel === 'sort' && <SortPanel anchor={open.anchor} onClose={() => setOpen(undefined)} />}
+    {open?.panel === 'sort' && <SortPanel anchor={open.anchor} onClose={() => setOpen(undefined)}
+      onJump={showJumpInSort ? () => openJump(open.anchor) : undefined} />}
     {open?.panel === 'jump' && <JumpPanel anchor={open.anchor} onClose={() => setOpen(undefined)} onJump={jumpFocus.focusAfterJump} />}
   </View>;
 }
 
 /** The filters in force, each removable, and Clear all; nothing while none are. */
-function ActiveChips({ labels }: { labels: Record<string, Record<string, string>> }) {
+function ActiveChips({ labels, compact }: { labels: Record<string, Record<string, string>>; compact: boolean }) {
   const host = useHost();
   const page = host.env.library;
   const active = activeFilters(page?.model, labels, lockedFacet(page));
   if (!active.length) return null;
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityLabel={msg('library.activeFilters')}
-    style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 3 }}>
-    {active.map((filter, index) => <Button key={filter.key} chain={{ key: `chip:${filter.key}`, rank: CHAIN.chips + index }} label={filter.label} trailing="close" selected accessibilityLabel={msg('library.removeFilter', { label: filter.label })}
+  const row = { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 3 } as const;
+  const chips = <>
+    {active.map((filter, index) => <Button key={filter.key} chain={{ key: `chip:${filter.key}`, rank: CHAIN.chips + index }} label={filter.label} trailing="close" wrapLabel={compact} selected accessibilityLabel={msg('library.removeFilter', { label: filter.label })}
       onPress={() => host.dispatch('libraryFilter', filter.arg)} />)}
     {active.length > 1 && <Button chain={{ key: 'chips:clear', rank: CHAIN.chips + active.length }} label={msg('library.clearFilters')} quiet onPress={() => host.dispatch('libraryFilter', clearFiltersArg(page?.model, lockedFacet(page)))} />}
-  </ScrollView>;
+  </>;
+  return compact
+    ? <View accessibilityLabel={msg('library.activeFilters')} style={[row, { flexWrap: 'wrap' }]}>{chips}</View>
+    : <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityLabel={msg('library.activeFilters')}
+      style={{ minWidth: 0 }} contentContainerStyle={row}>{chips}</ScrollView>;
 }
 
 export function LibraryToolbar(props: WidgetProps) {
@@ -301,7 +332,8 @@ export function LibraryToolbar(props: WidgetProps) {
   const [labels, addLabels] = useFacetLabels();
   const chain = useToolbarChain();
   const tabsInShell = host.env.small && shellHasLibraryTabs(host.doc.document.slots?.shell);
-  const layout = toolbarLayout(host.viewport.width, Platform.isTV);
+  const presentation = toolbarPresentation(host.viewport.width, Platform.isTV);
+  const { layout } = presentation;
   const largeText = shouldReflowLibraryToolbar(useWindowDimensions().fontScale);
   const browse = (page?.view ?? 'library') === 'library';
   const tab = page?.model?.tabs?.find(candidate => candidate.id === page?.tabId);
@@ -324,7 +356,7 @@ export function LibraryToolbar(props: WidgetProps) {
       </View>
     </View></ToolbarChainProvider>;
   }
-  const controls = (grow: boolean) => <BrowseControls key={`${page?.model?.id}:${page?.tabId}`} ctx={props.ctx} compact={layout === 'phone'} grow={grow} labels={labels} onLabels={addLabels} />;
+  const controls = (grow: boolean) => <BrowseControls key={`${page?.model?.id}:${page?.tabId}`} ctx={props.ctx} presentation={presentation} grow={grow} labels={labels} onLabels={addLabels} />;
   // Browsing: one row where the width allows, the tabs taking what the controls leave and
   // scrolling inside it; otherwise the tabs over the controls. Chips only while filters are in force.
   return <ToolbarChainProvider value={chain}><View ref={toolbar} onLayout={route?.scrolled} collapsable={false}
@@ -338,7 +370,7 @@ export function LibraryToolbar(props: WidgetProps) {
         <View style={{ flexDirection: 'row', minWidth: 0 }}>{lead}</View>
         <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0 }}>{controls(true)}</View>
       </>}
-    <ActiveChips labels={labels} />
+    <ActiveChips labels={labels} compact={layout === 'phone'} />
   </View></ToolbarChainProvider>;
 }
 
@@ -378,8 +410,9 @@ export function LibraryFacets(props: Partial<WidgetProps> = {}) {
   const host = useHost();
   const [labels, addLabels] = useFacetLabels();
   if (!host.env.library?.model?.canSearch) return null;
+  const presentation = toolbarPresentation(host.viewport.width, Platform.isTV);
   return <View style={{ gap: 6, minWidth: 0 }}>
-    <BrowseControls ctx={props.ctx ?? ({} as WidgetProps['ctx'])} compact={toolbarLayout(host.viewport.width, Platform.isTV) === 'phone'} grow={false} labels={labels} onLabels={addLabels} />
-    <ActiveChips labels={labels} />
+    <BrowseControls ctx={props.ctx ?? ({} as WidgetProps['ctx'])} presentation={presentation} grow={false} labels={labels} onLabels={addLabels} />
+    <ActiveChips labels={labels} compact={presentation.layout === 'phone'} />
   </View>;
 }

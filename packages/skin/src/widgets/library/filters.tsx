@@ -365,7 +365,7 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
 }
 
 /** The sorts a library offers, and the direction when the sort in force has two. */
-export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): void }) {
+export function SortPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClose(): void; onJump?(): void }) {
   const host = useHost();
   const model = host.env.library?.model;
   if (!model) return null;
@@ -380,6 +380,7 @@ export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): voi
         <Button wrapLabel role="radio" label={msg('library.ascending')} selected={model.direction === 'asc'} onPress={() => host.dispatch('librarySortFlip', 'asc')} />
         <Button wrapLabel role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => host.dispatch('librarySortFlip', 'desc')} />
       </Section>}
+      {onJump && <Button testID="library-jump-from-sort" wrapLabel label={msg('library.jumpLabel')} onPress={onJump} />}
     </PanelList>
   </Panel>;
 }
