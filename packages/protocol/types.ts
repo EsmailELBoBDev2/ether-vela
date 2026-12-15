@@ -592,8 +592,9 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
   /** Reason supplied by the server for a terminal session. */ endReason?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
-  /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness | number;
+  /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness;
   audioDefaults?: AudioShaping;
+  audioShaping?: AudioShapingReport;
   paths: PlaybackPath[]; selectedPathId: ID; audioTracks: Track[]; subtitleTracks: Track[];
   selectedAudioTrackId?: ID; selectedSubtitleTrackId: ID | null; chapters: Chapter[]; fallback: Fallback;
   /** Also carried by SessionSnapshot.plan and full plan events. */
@@ -664,7 +665,7 @@ export interface PlayerObservation extends Mutation, Generations { sequence: num
   error?: { class: 'source' | 'decoder' | 'transient'; message: string } }
 export interface SessionSnapshot extends PlayingRelease { cursor: Cursor; revision: number; plan: PlaybackPlan;
   /** Server publication does not prove transfer, accepted buffer, or playback progress. */
-  publishedRanges: TimeRange[]; lastObservationSequence?: number; audioShaping?: AudioShapingReport;
+  publishedRanges: TimeRange[]; lastObservationSequence?: number;
   /** The live event on air on a live channel; null when none matches. Also streamed as `event: liveEvent`. */
   liveEvent?: LiveEventRef | null }
 /** The release playing, as a session snapshot or event may also carry it at its top level (PlaybackPlan.playingVersionId). */

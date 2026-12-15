@@ -5,7 +5,7 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -71,6 +71,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const pictureChoice = PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
+  const titleLoudness = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.loudness : undefined);
   const airDate = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.airDate : undefined);
   const settings = useVelaState(state => state.playerSettings);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -661,8 +662,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const routeAvailable = !belongs(snapshot, plan) ||
     (snapshot?.audioShapingAvailable !== false && snapshot?.audioShapingState !== 'unavailable');
   const shapingPaths = vela.playback.audioShapingPaths(plan, routeAvailable);
-  const clientShaping = useMemo(() => audioShapingDSP(shapingFor(shaping, shapingPaths, 'client'), plan?.loudness),
-    [shaping, shapingPaths.nightMode, shapingPaths.dialogueBoost, shapingPaths.loudness, plan?.loudness]);
+  const measuredLoudness = plan?.loudness ?? (plan?.audioDefaults ? undefined : titleLoudness);
+  const clientShaping = useMemo(() => audioShapingDSP(shapingFor(shaping, shapingPaths, 'client'), measuredLoudness),
+    [shaping, shapingPaths.nightMode, shapingPaths.dialogueBoost, shapingPaths.loudness, measuredLoudness]);
   const chooseShaping = useCallback((changes: Partial<AudioShaping>) => {
     const keepPaused = viewerPaused.current || latest.current?.state === 'paused';
     if (vela.playback.setAudioShaping(sessionId, changes, routeAvailable)) resumePaused.current = keepPaused;
@@ -772,8 +774,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         ? nativeDeliveryObservation(event.sessionId, event.observation, delivery.current, Date.now())
         : event.observation;
       const routes = Object.values(shapingPaths);
-      const appliedBy = routes.includes('client') && (!clientShaping || latest.current?.audioShapingState === 'applied')
-        ? 'client' : routes.includes('server') && !routes.includes('client') ? 'server' : undefined;
+      const serverShaping = shapingFor(shaping, shapingPaths, 'server');
+      const clientApplied = belongs(latest.current, plan) && latest.current?.audioShapingState === 'applied';
+      const appliedBy = clientShaping && clientApplied ? 'client'
+        : routes.includes('server') && (shapingActive(serverShaping) || !routes.includes('client')) ? 'server'
+        : routes.includes('client') && !clientShaping ? 'client' : undefined;
       const audioShaping = appliedBy ? { ...AUDIO_SHAPING_OFF, ...shapingFor(shaping, shapingPaths, appliedBy), appliedBy } as const : undefined;
       vela.playback.observe(event.sessionId, audioShaping ? { ...observation, audioShaping } : observation).catch(error => {
         const gone = error instanceof VelaError && (error.status === 404 || error.status === 410);

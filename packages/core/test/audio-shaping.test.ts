@@ -28,3 +28,19 @@ test('only server-owned controls appear in the override, including explicit off 
     nightMode: 'unavailable', dialogueBoost: 'unavailable', loudness: 'unavailable',
   });
 });
+
+test('the local loudness meter uses BS.1770 reference filters and only lifts quiet sources', () => {
+  const meter = audioShapingDSP({ loudness: true })?.loudnessMeter;
+  expect(meter).toBeDefined();
+  const at48k = meter!.coefficients[48000]!;
+  const reference = [
+    [1.53512486, -2.69169619, 1.19839281, -1.69065929, 0.73248077],
+    [1, -2, 1, -1.99004745, 0.99007225],
+  ];
+  reference.forEach((stage, i) => stage.forEach((value, j) => expect(at48k[i]![j]).toBeCloseTo(value, 7)));
+  expect(meter!.coefficients[44100]).not.toEqual(at48k);
+  expect(meter!.absoluteGateLUFS).toBe(-70);
+  expect(meter!.relativeGateDB).toBe(10);
+  expect(meter!.maxGainDB).toBe(18);
+  expect(audioShapingDSP({ loudness: true }, -24)?.loudnessMeter).toBeUndefined();
+});

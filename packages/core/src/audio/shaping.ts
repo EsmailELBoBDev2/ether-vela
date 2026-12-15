@@ -1,4 +1,5 @@
 import type { AudioShaping, AudioShapingCapabilities, Loudness } from '@vela/protocol/types';
+import { LOUDNESS_METER, PROGRAMME_LOUDNESS, loudnessLiftDB } from './programme-loudness';
 
 export const AUDIO_SHAPING_OFF: AudioShaping = { nightMode: false, dialogueBoost: 'off', loudness: false };
 export const AUDIO_SHAPING_ALL: AudioShapingCapabilities = { nightMode: true, dialogueBoost: true, loudness: true };
@@ -34,16 +35,19 @@ export function shapingActive(shaping: Partial<AudioShaping>): boolean {
 export function audioShapingDSP(values: Partial<AudioShaping>, measurement?: Loudness | number) {
   if (!shapingActive(values)) return undefined;
   const measuredLUFS = typeof measurement === 'number' ? measurement : measurement?.lufs;
-  const target = -24;
+
+  const level: { loudnessTargetLUFS?: number; loudnessGainDB?: number; loudnessMeter?: typeof LOUDNESS_METER } = {};
+  if (values.loudness) {
+    level.loudnessTargetLUFS = PROGRAMME_LOUDNESS.targetLUFS;
+    if (typeof measuredLUFS === 'number' && Number.isFinite(measuredLUFS)) level.loudnessGainDB = loudnessLiftDB(measuredLUFS);
+    else level.loudnessMeter = LOUDNESS_METER;
+  }
   return {
     dialogueGainDB: values.dialogueBoost === 'high' ? 8 : values.dialogueBoost === 'low' ? 4 : 0,
     ...(values.nightMode ? { compressor: {
       thresholdDB: -30, ratio: 4, makeupGainDB: 10, attackMilliseconds: 5, releaseMilliseconds: 250, kneeDB: 6,
     } } : {}),
-    ...(values.loudness ? {
-      loudnessTargetLUFS: target,
-      loudnessGainDB: typeof measuredLUFS === 'number' && Number.isFinite(measuredLUFS) ? Math.min(18, Math.max(0, target - measuredLUFS)) : 0,
-    } : {}),
+    ...level,
     limiterDB: -1,
   };
 }

@@ -77,6 +77,18 @@ export interface AudioShapingDSP {
   dialogueGainDB: number;
   loudnessTargetLUFS?: number;
   loudnessGainDB?: number;
+  loudnessMeter?: {
+    targetLUFS: number;
+    maxGainDB: number;
+    adjustmentSeconds: number;
+    absoluteGateLUFS: number;
+    relativeGateDB: number;
+    offsetLUFS: number;
+    windowSeconds: number;
+    stepSeconds: number;
+    surroundWeight: number;
+    coefficients: Record<string, number[][]>;
+  };
   limiterDB: number;
   compressor?: {
     thresholdDB: number;
