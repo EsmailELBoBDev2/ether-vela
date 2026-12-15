@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { defaultPlaybackChoices } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { playbackSkip } from '../src/widgets/player/skip-model';
-import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, readUpNext, READING_INITIAL, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnd, upNextEnded, upNextStart, upNextTimeLeftMs, watchEnd } from '../src/widgets/player/up-next-model';
+import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, readUpNext, READING_INITIAL, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnd, upNextEnded, upNextStart, upNextTimeLeftMs, watchEnd, watchUpNextSeek } from '../src/widgets/player/up-next-model';
 
 const frame = { now: 100, countdownMs: 10_000, available: true, startSource: 'credits' as const, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
@@ -556,9 +556,14 @@ describe('a fallback countdown runs to the end of the title', () => {
   const wired = () => {
     let reading = READING_INITIAL;
     let state = UP_NEXT_INITIAL;
-    return (now: number, endInMs: number, step: { seeks?: number; playing?: boolean; available?: boolean; rate?: number } = {}) => {
-      const { seeks = 0, playing = true, available = true, rate = 1 } = step;
-      reading = readUpNext(reading, { endInMs, rate, end: 180, seeks, playing, available }, now);
+    let seekWatch: ReturnType<typeof watchUpNextSeek> | undefined;
+    return (now: number, endInMs: number, step: { generation?: number; target?: number; waiting?: boolean;
+      playing?: boolean; available?: boolean; rate?: number } = {}) => {
+      const { generation = 0, target = null, waiting = false, playing = true, available = true, rate = 1 } = step;
+      seekWatch = watchUpNextSeek(seekWatch, { sessionId: 'episode', seekGeneration: generation, seekTarget: target,
+        waiting, state: waiting ? 'buffering' : playing ? 'playing' : 'paused' });
+      reading = readUpNext(reading, { endInMs: target === null ? endInMs : null, rate, end: 180,
+        landedSeeks: seekWatch.landed, playing, available }, now);
       state = tickUpNext(state, { ...frame, now, startSource: 'fallback', endIn: reading.endIn, playing, available });
       return state;
     };
@@ -573,33 +578,41 @@ describe('a fallback countdown runs to the end of the title', () => {
       return report;
     };
 
-    test('a seek back to 0.8 s before the end that lands while the seek still settles shows 0.8 s', () => {
-      const report = atZero();
-      // The chrome counts the seek before the player reports where it landed (no seek target on this path).
-      report(10_500, 0, { seeks: 1, available: false });
-      report(10_700, 800, { seeks: 1, available: false });
-      expect(report(11_000, 800, { seeks: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 11_000 });
+    test('old position reports before the seek lands leave the rebase for the real landing', () => {
+      const report = wired();
+      report(0, 10_000);
+      expect(report(10_000, 550).clock.remainingMs).toBe(0);
+      report(10_100, 550, { available: false });
+      report(10_200, 450, { available: false });
+      expect(report(11_600, 450).clock.remainingMs).toBe(0);
+      expect(report(12_200, 800, { generation: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 12_200 });
     });
 
-    test('a seek back whose landing is reported only after the seek settled shows the time left then', () => {
+    test('a local seek rebases when its target clears, even without a new generation', () => {
       const report = atZero();
-      report(10_500, 0, { seeks: 1, available: false });
-      report(11_000, 0, { seeks: 1 });
-      expect(report(11_200, 800, { seeks: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 11_200 });
+      report(10_500, 900, { target: 179.1, available: false, waiting: true, playing: false });
+      report(10_700, 800, { available: false });
+      expect(report(11_000, 800).clock).toMatchObject({ remainingMs: 800, startedAt: 11_000 });
+    });
+
+    test('a new generation stays pending through a buffering report without a target', () => {
+      const report = atZero();
+      report(10_500, 0, { generation: 1, available: false, waiting: true, playing: false });
+      expect(report(11_200, 800, { generation: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 11_200 });
     });
 
     test('paused, a seek back from zero shows the held time left once it lands', () => {
       const report = atZero();
       report(10_400, 0, { playing: false });
-      report(10_500, 0, { seeks: 1, playing: false, available: false });
-      report(10_700, 800, { seeks: 1, playing: false, available: false });
-      expect(report(11_000, 800, { seeks: 1, playing: false }).clock).toMatchObject({ remainingMs: 800, startedAt: null });
+      report(10_500, 800, { target: 179.2, playing: false, available: false });
+      expect(report(11_000, 800, { playing: false }).clock).toMatchObject({ remainingMs: 800, startedAt: null });
     });
 
-    test('a seek whose target the player reports with the count shows the time left at the target', () => {
-      const report = atZero();
-      report(10_500, 800, { seeks: 1, available: false });
-      expect(report(11_000, 800, { seeks: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 11_000 });
+    test('a confirmed seek at the same position rebases immediately', () => {
+      const report = wired();
+      report(0, 10_000);
+      expect(report(10_000, 800).clock.remainingMs).toBe(0);
+      expect(report(10_200, 800, { generation: 1 }).clock).toMatchObject({ remainingMs: 800, startedAt: 10_200 });
     });
   });
 

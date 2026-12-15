@@ -355,13 +355,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const upNextEndSeconds = upNextEnd({ sessionId: state.plan?.sessionId ?? '', duration, engineDuration: view.duration });
   const start = upNextStart(state.plan?.markers, duration, choices.upNextSeconds, upNextEndSeconds);
   const upNextSource = upNextDue(start, state.plan?.markers, view.position);
-  // Explicit seeks: the chrome's own and any the engine reports a target for. Each one, like a change of speed or
-  // end, sets the countdown from the next reading without the tolerance for late reports.
-  const seeks = useRef(0);
-  const lastSeekTarget = useRef<number | null>(null);
-  const seekTarget = snapshot?.seekTarget ?? null;
-  if (seekTarget !== null && seekTarget !== lastSeekTarget.current) seeks.current += 1;
-  lastSeekTarget.current = seekTarget;
   const autoplayEligible = !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
     && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
     && !live.live && !live.archive;
@@ -373,10 +366,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     busy: playbackBusy,
     startSource: upNextSource,
     // A fallback countdown is the time left, read from the position once the card is due.
-    endInMs: upNextTimeLeftMs(upNextSource, upNextEndSeconds, view.position),
+    endInMs: snapshot?.seekTarget != null ? null : upNextTimeLeftMs(upNextSource, upNextEndSeconds, view.position),
     rate: view.speed,
     end: upNextEndSeconds,
-    seeks: seeks.current,
+    landedSeeks: state.landedSeeks,
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
     playing: view.playing && !view.waiting && !server,
     ended,
@@ -441,7 +434,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
     lastStep.current = { seconds, at: Date.now() };
-    seeks.current += 1;
     send({ type: 'seek', seconds });
   };
   const recentStep = () =>

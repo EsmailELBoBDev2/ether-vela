@@ -118,35 +118,38 @@ export interface EndIn {
 export interface UpNextReading {
   key: string;
   endIn: EndIn | null;
-  /** The seek count seen so far, and the count the basis carries (a seek counts once its landing is reported). */
-  seeks: number;
-  landed: number;
-  /** The time left reported before an uncounted seek, and that seek's count. */
-  pending: { from: number | null; seeks: number } | null;
 }
 
-export const READING_INITIAL: UpNextReading = { key: '', endIn: null, seeks: 0, landed: 0, pending: null };
+export const READING_INITIAL: UpNextReading = { key: '', endIn: null };
 
-/** Takes a reading from what the chrome reports. A change of the time left, the rate, the end, playing, the
- * card's availability or the basis starts a new one seen `now`; otherwise the old one stays. The chrome counts a
- * seek when it asks for one, before the player reports where it landed, so a seek enters the basis only with the
- * first report whose time left differs from the one before the seek (at once when the player reports the target
- * with the count): the clock is then set from the landed position, not from the one it left. */
-export function readUpNext(previous: UpNextReading, input: { endInMs: number | null; rate: number; end: number; seeks: number;
+type SeekSnapshot = Pick<Snapshot, 'sessionId' | 'seekGeneration' | 'seekTarget' | 'waiting' | 'state'>;
+
+interface UpNextSeekWatch {
+  sessionId: SeekSnapshot['sessionId'];
+  generation: number;
+  pending: boolean;
+  landed: number;
+}
+
+/** Follow accepted engine reports before chrome pacing can hide a pending seek. A new seek generation
+ * covers server seeks, and a reported target covers device-local seeks that keep that generation. */
+export function watchUpNextSeek(previous: UpNextSeekWatch | undefined, report: SeekSnapshot): UpNextSeekWatch {
+  const landed = previous?.landed ?? 0;
+  const generation = report.seekGeneration;
+  const pending = report.seekTarget !== null || (previous !== undefined && previous.sessionId === report.sessionId &&
+    (previous.pending || generation > previous.generation));
+  const settled = pending && report.seekTarget === null && !report.waiting &&
+    (report.state === 'playing' || report.state === 'paused');
+  return { sessionId: report.sessionId, generation, pending: pending && !settled, landed: landed + Number(settled) };
+}
+
+/** Keep the timestamp while the reading and its timeline basis stay the same. */
+export function readUpNext(previous: UpNextReading, input: { endInMs: number | null; rate: number; end: number; landedSeeks: number;
   playing: boolean; available: boolean }, now: number): UpNextReading {
-  const before = previous.endIn?.ms ?? null;
-  let pending = previous.pending;
-  if (input.seeks !== previous.seeks) pending = { from: pending ? pending.from : before, seeks: input.seeks };
-  let landed = previous.landed;
-  if (pending && input.endInMs !== pending.from) {
-    landed = pending.seeks;
-    pending = null;
-  }
-  const basis = `${input.rate}|${input.end}|${landed}`;
+  const basis = `${input.rate}|${input.end}|${input.landedSeeks}`;
   const key = `${input.endInMs}|${input.rate}|${input.playing}|${input.available}|${basis}`;
-  const state = { seeks: input.seeks, landed, pending };
-  if (previous.key === key) return { ...previous, ...state };
-  return { key, endIn: input.endInMs === null ? null : { ms: input.endInMs, at: now, rate: input.rate, basis }, ...state };
+  if (previous.key === key) return previous;
+  return { key, endIn: input.endInMs === null ? null : { ms: input.endInMs, at: now, rate: input.rate, basis } };
 }
 
 interface Frame {

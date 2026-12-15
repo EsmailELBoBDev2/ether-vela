@@ -12,9 +12,9 @@ interface Options {
   /** For a fallback card: the title's time left at the reported position, and the playback rate. */
   endInMs?: number | null;
   rate?: number;
-  /** The end endInMs is measured to, and the count of explicit seeks so far (see readUpNext). */
+  /** The end endInMs is measured to, and the count of engine-reported seek landings. */
   end?: number;
-  seeks?: number;
+  landedSeeks?: number;
   playing: boolean;
   ended: boolean;
   promptAfter: number;
@@ -30,11 +30,11 @@ export function useUpNext(options: Options) {
     return () => subscription?.remove();
   }, []);
 
-  const { titleId, next, eligible, busy, playing, ended, startSource, endInMs = null, rate = 1, end = 0, seeks = 0, promptAfter, countdownMs } = options;
+  const { titleId, next, eligible, busy, playing, ended, startSource, endInMs = null, rate = 1, end = 0, landedSeeks = 0, promptAfter, countdownMs } = options;
   const available = !!next && eligible && foreground && !busy;
   // When the reported time left was seen, and on which basis (see readUpNext).
   const reading = useRef(READING_INITIAL);
-  reading.current = readUpNext(reading.current, { endInMs, rate, end, seeks, playing, available }, performance.now());
+  reading.current = readUpNext(reading.current, { endInMs, rate, end, landedSeeks, playing, available }, performance.now());
   const endIn = reading.current.endIn;
   const streak = useRef(0);
   const advancingTo = useRef('');
