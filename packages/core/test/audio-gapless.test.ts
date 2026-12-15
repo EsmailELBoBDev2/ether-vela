@@ -37,7 +37,7 @@ async function advance(ms: number): Promise<void> {
 
 const DURATION = 200;
 
-function harness(options: { endsOutgoing?: boolean; omitDuration?: boolean; gapless?: boolean; rejectEnd?: boolean; duration?: number; buffered?: () => number; queued?: boolean; handover?: number; loudness?: Record<string, Loudness> } = {}) {
+function harness(options: { endsOutgoing?: boolean; omitDuration?: boolean; gapless?: boolean; rejectEnd?: boolean; duration?: number; buffered?: () => number; queued?: boolean; handover?: number; loudness?: Record<string, Loudness>; waitForPlan?: (id: string) => Promise<void> | undefined } = {}) {
   const gapless = options.gapless ?? true;
   const duration = options.duration ?? DURATION;
   const starts: string[] = [], stops: string[] = [], loads: string[] = [];
@@ -60,6 +60,8 @@ function harness(options: { endsOutgoing?: boolean; omitDuration?: boolean; gapl
       starts.push(request.titleId);
       requests.push(request);
       const id = `s${starts.length}`;
+      const wait = options.waitForPlan?.(request.titleId);
+      if (wait) await wait;
       if (options.endsOutgoing && starts.length > 1) ended.add(`s${starts.length - 1}`);
       titles.set(id, request.titleId);
       return plan(id, request.titleId);
@@ -148,11 +150,12 @@ test('the lead is twenty seconds, half a short item, never under four; six for s
 
 // A server may keep one session per device and end the playing one when the next is asked for
 // (Ether does): the next plan waits until the engine holds the rest of the playing item.
-test('the next plan waits until the playing item is buffered to its end, or its last five seconds', async () => {
+test('without queued playback the next plan waits until the playing item is buffered to its end, or its last five seconds', async () => {
   let buffered = 150;
   const h = harness({ buffered: () => buffered });
   h.audio.play({ items: tracks('t1', 't2'), index: 0 });
   await settle();
+  expect(h.starts).toEqual(['t1']);
   await h.play(185);
   expect(h.starts).toEqual(['t1']);
   buffered = 199.8;
@@ -167,6 +170,87 @@ test('the next plan waits until the playing item is buffered to its end, or its 
   expect(slow.starts).toEqual(['t1']);
   await slow.play(2);
   expect(slow.starts).toEqual(['t1', 't2']);
+});
+
+test('queued music prepares on the first playing report and preloads only near the end', async () => {
+  const h = harness({ queued: true });
+  h.audio.play({ items: tracks('t1', 't2'), index: 0 });
+  await settle();
+  expect(h.reports).toContainEqual({ sessionId: 's1', state: 'playing', position: 0 });
+  expect(h.starts).toEqual(['t1']);
+  await advance(40);
+  expect(h.starts).toEqual(['t1', 't2']);
+  expect(h.requests[1]?.queued).toBe(true);
+  expect(h.preloads).toEqual([]);
+  await h.play(179);
+  expect(h.starts).toEqual(['t1', 't2']);
+  expect(h.preloads).toEqual([]);
+  await h.play(1);
+  expect(h.held()?.url).toBe('/media/s2');
+  h.audio.seek(30);
+  await settle();
+  expect(h.preloads.at(-1)).toBeNull();
+  expect(h.stops).toEqual([]);
+  expect(h.starts).toEqual(['t1', 't2']);
+});
+
+test('queued music releases and replaces a plan when the upcoming queue changes', async () => {
+  const h = harness({ queued: true });
+  h.audio.play({ items: tracks('t1', 't2', 't3'), index: 0 });
+  await settle();
+  await advance(40);
+  h.audio.move(2, 1);
+  await settle();
+  expect(h.stops).toEqual(['s2']);
+  expect(h.starts).toEqual(['t1', 't2', 't3']);
+  h.audio.remove(1);
+  await settle();
+  expect(h.stops).toEqual(['s2', 's3']);
+  expect(h.starts).toEqual(['t1', 't2', 't3', 't2']);
+  await h.play(10);
+  expect(h.starts).toHaveLength(4);
+});
+
+test('a queue edit waits for an in-flight warm plan before opening its replacement', async () => {
+  let finishPlan!: () => void;
+  const pending = new Promise<void>(resolve => { finishPlan = resolve; });
+  const h = harness({ queued: true, waitForPlan: id => id === 't2' ? pending : undefined });
+  h.audio.play({ items: tracks('t1', 't2', 't3'), index: 0 });
+  await settle();
+  await advance(40);
+  h.audio.remove(1);
+  await settle();
+  expect(h.starts).toEqual(['t1', 't2']);
+  finishPlan();
+  await settle();
+  expect(h.stops).toEqual(['s2']);
+  expect(h.starts).toEqual(['t1', 't2', 't3']);
+});
+
+test('Next adopts the early plan through the normal load path without opening it again', async () => {
+  const h = harness({ queued: true, gapless: false });
+  h.audio.play({ items: tracks('t1', 't2', 't3'), index: 0 });
+  await settle();
+  await advance(40);
+  h.audio.next();
+  await settle();
+  expect(h.box.get().playback.sessionId).toBe('s2');
+  expect(h.loads).toEqual(['/media/s1', '/media/s2']);
+  expect(h.starts).toEqual(['t1', 't2']);
+  await advance(40);
+  expect(h.starts).toEqual(['t1', 't2', 't3']);
+  expect(h.isPlaying()).toBe(true);
+});
+
+test('queued spoken word still waits for its existing near-end lead', async () => {
+  const h = harness({ queued: true });
+  h.audio.play({ items: [track('p1', 'podcast'), track('p2', 'podcast')], index: 0 });
+  await settle();
+  await h.play(179);
+  expect(h.starts).toEqual(['p1']);
+  await h.play(1);
+  expect(h.starts).toEqual(['p1', 'p2']);
+  expect(h.held()?.url).toBe('/media/s2');
 });
 
 test('the playing item reports where it is just before the next plan is asked for', async () => {
@@ -427,7 +511,7 @@ test('short tracks prepare at half their length', async () => {
   expect(h.loads).toEqual(['/media/s1', 'advanced:/media/s2', 'advanced:/media/s3']);
 });
 
-test('a server with queued sessions gets the next plan as queued, twenty seconds out, buffered or not', async () => {
+test('a server with queued sessions gets the next plan as queued even before the outgoing track is buffered', async () => {
   const h = harness({ queued: true, buffered: () => 30 });
   h.audio.play({ items: [track('p1', 'audiobook'), track('p2', 'audiobook')], index: 0 });
   await settle();

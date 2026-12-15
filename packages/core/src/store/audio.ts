@@ -117,7 +117,7 @@ export const AUDIO_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 const OBSERVE_EVERY_MS = 10_000;
 
 /**
- * How long before an item ends the next one's plan is asked for and handed to the engine: twenty
+ * How long before an item ends the next one is handed to the engine: twenty
  * seconds, half of a short item (but at least four seconds); six for spoken word, whose resume point
  * the server keeps (see `lookAhead`).
  */
@@ -133,7 +133,7 @@ export function preloadLead(durationSeconds: number, spoken = false): number {
 export const MAX_SKIPPED = 3;
 /** With this little left the next plan is asked for even if the engine has not buffered to the end. */
 const PRELOAD_LAST_CALL = 5;
-/** A prepared item is given back when the viewer seeks this much further from the end than the lead. */
+/** Drop the engine preload after seeking this much further from the end than the lead. */
 const PRELOAD_RELEASE_MARGIN = 30;
 
 /** The next item, made ready before the current one ends. */
@@ -146,6 +146,7 @@ interface Prepared {
   start: number;
   /** The engine holds it (`preload`). */
   handed: boolean;
+  handing?: object;
   /** Its loudness (the plan's, else the card's), and what was handed: its gain and the crossfade. */
   loudness?: V.Loudness;
   handover?: AudioPreload;
@@ -171,8 +172,12 @@ export class Audio {
   private sequence = 0;
   private lastObservation = 0;
   private lastPatch = 0;
-  /** The next item's plan, asked for ahead of the current item's end (gapless playback). */
+  /** The next item's plan, for a skip or a gapless handover. */
   private prepared: Prepared | undefined;
+  /** Keep queued opens in order, including an open invalidated by an edit while it was in flight. */
+  private openingQueuedPlan = false;
+  /** The playing observation accepted by the server, which activates a previously queued plan. */
+  private playingSession = '';
   /** The playing item's length as its plan gave it (the engine's may refine it: shownDuration). */
   private planned = 0;
   /** The session and next title whose preparation failed: not asked again until either changes. */
@@ -237,7 +242,9 @@ export class Audio {
     void this.continuation(item.id).then(cards => {
       const now = this.state.queue;
       if (!now || !cards.length || current(now)?.id !== item.id) return;
-      this.patch({ queue: appendAutoplay(now, cards, item.name) });
+      const appended = appendAutoplay(now, cards, item.name);
+      if (this.warmsNext()) this.requeue(appended);
+      else this.patch({ queue: appended });
     }).catch(() => undefined);
   }
 
@@ -246,6 +253,7 @@ export class Audio {
     if (!items.length) return;
     const queue = createQueue(items, request.index, { shuffle: request.shuffle, repeat: this.state.queue?.repeat, source: request.source }, this.random);
     this.skipped = 0;
+    if (this.warmsNext()) this.forget();
     this.patch({ queue, error: '', chapters: [] });
     this.pinned = request.picked && !request.shuffle ? this.itemKey() : '';
     void this.load(request.shuffle ? 0 : request.positionSeconds ?? 0);
@@ -409,6 +417,7 @@ export class Audio {
 
   /** A changed queue may change what plays next: the prepared item follows it. */
   private requeue(queue: AudioQueue): void {
+    if (queue !== this.state.queue && this.warmsNext()) this.forget();
     this.patch({ queue });
     this.lookAhead();
   }
@@ -571,9 +580,13 @@ export class Audio {
     return after ? current(after) : undefined;
   }
 
+  private warmsNext(): boolean {
+    return this.playback.queuedPlayback && current(this.state.queue)?.media?.class === 'music';
+  }
+
   /**
-   * Keep the prepared item in step: forget one that no longer plays next (the queue changed, or the
-   * viewer sought far back), and ask for the one that does once the playing item nears its end.
+   * Keep one queued music plan ready as soon as the current track plays. The engine still gets
+   * the next URL near the end so it only buffers the two tracks during the handover window.
    *
    * A server with queued sessions (features.queuedPlayback) opens the next plan beside the playing one,
    * which it keeps until the next is first observed playing. A server without them may keep one session
@@ -588,22 +601,34 @@ export class Audio {
     const remaining = duration > 0 ? duration - position : Infinity;
     this.autoplayNext(remaining);
     const upcoming = this.upcoming();
+    const warm = this.warmsNext();
     const cls = current(this.state.queue)?.media?.class;
     // AutoMix starts a crossfade before the audible end: the plan is asked for that much earlier.
     const tail = this.state.sound.automix.on && this.loudness?.trim ? Math.min(30, Math.max(0, duration - this.loudness.trim.endMs / 1000)) : 0;
     const lead = preloadLead(duration, !this.playback.queuedPlayback && (cls === 'audiobook' || cls === 'podcast')) + (this.state.sound.automix.on ? tail + 12 : 0);
-    if (this.prepared && (this.prepared.id !== upcoming?.id || remaining > lead + PRELOAD_RELEASE_MARGIN)) this.forget();
+    if (this.prepared && (this.prepared.id !== upcoming?.id || (!warm && remaining > lead + PRELOAD_RELEASE_MARGIN))) this.forget();
     // Handed gapless only because the outgoing item was not all in the engine yet (a server without the
     // queued handover): now that it is, AutoMix's crossfade can still be handed.
     const held = this.prepared;
+    if (warm && held) {
+      if (remaining <= lead && (this.state.phase === 'playing' || this.state.phase === 'buffering')) {
+        void this.preload(held);
+      } else if (remaining > lead + PRELOAD_RELEASE_MARGIN) {
+        held.handing = undefined;
+        if (held.handed) this.engine.preload?.(null);
+        held.handed = false;
+        held.handover = undefined;
+      }
+    }
     if (held?.handed && held.handover && !held.handover.crossfade && this.state.sound.automix.on && this.engine.preload && this.bufferedToEnd(duration)) {
       const again = this.handover(held, held.handover.url);
       if (again.crossfade && again.crossfade.at > position + 1) { held.handover = again; this.engine.preload(again); }
     }
-    if (!upcoming || this.prepared || remaining > lead || this.declined === `${this.sessionId}:${upcoming.id}`) return;
+    if (!upcoming || this.prepared || this.declined === `${this.sessionId}:${upcoming.id}`) return;
     if (this.state.phase !== 'playing' && this.state.phase !== 'buffering') return;
+    if (warm ? this.openingQueuedPlan || this.playingSession !== this.sessionId : remaining > lead) return;
     if (!this.playback.queuedPlayback && remaining > PRELOAD_LAST_CALL && !this.bufferedToEnd(duration)) return;
-    void this.prepare(upcoming.id);
+    void this.prepare(upcoming.id, warm);
   }
 
   /** The playing queue item: its place in the play order and its title. */
@@ -614,15 +639,21 @@ export class Audio {
     return (this.engine?.buffered() ?? []).some(range => range.endSeconds >= duration - 0.5);
   }
 
-  private async prepare(id: string): Promise<void> {
+  private async prepare(id: string, warm: boolean): Promise<void> {
     const prepared: Prepared = { id, start: 0, handed: false };
     this.prepared = prepared;
     const sessionId = this.sessionId;
     // Where the playing item is, before a server that ends it on the next request stops listening.
-    this.observe('playing');
+    if (!warm) this.observe('playing');
+    if (warm) this.openingQueuedPlan = true;
     let plan: V.PlaybackPlan | null = null;
     try { plan = await this.playback.prepare(this.target(id)); } catch { /* Loaded at the end instead. */ }
-    if (this.prepared !== prepared) { if (plan) this.playback.release(plan); return; }
+    if (warm) this.openingQueuedPlan = false;
+    if (this.prepared !== prepared) {
+      if (plan) this.playback.release(plan);
+      if (warm && this.warmsNext()) this.lookAhead();
+      return;
+    }
     const url = plan && planURL(plan);
     if (!plan || !url) {
       this.prepared = undefined;
@@ -635,9 +666,18 @@ export class Audio {
     prepared.start = plan.positionSeconds > 0 ? plan.positionSeconds : 0;
     const queue = this.state.queue;
     prepared.loudness = loudnessOf(plan.loudness) ?? current(queue && next(queue, true))?.media?.loudness;
+    if (warm) this.lookAhead();
+    else await this.preload(prepared);
+  }
+
+  private async preload(prepared: Prepared): Promise<void> {
+    if (!prepared.url || prepared.handed || prepared.handing || !this.engine?.preload) return;
+    const handing = {};
+    prepared.handing = handing;
+    const resolved = await this.resolve(prepared.url);
+    if (this.prepared !== prepared || prepared.handing !== handing) return;
+    prepared.handing = undefined;
     if (!this.engine?.preload) return;
-    const resolved = await this.resolve(url);
-    if (this.prepared !== prepared || !this.engine?.preload) return;
     prepared.handover = this.handover(prepared, resolved);
     this.engine.preload(prepared.handover);
     prepared.handed = true;
@@ -739,7 +779,10 @@ export class Audio {
     if (!engine || !this.sessionId || this.engineLoad) return;
     const position = engine.position();
     switch (event) {
-      case 'playing': this.patch({ phase: 'playing', positionSeconds: position }); this.observe('playing'); break;
+      case 'playing':
+        this.patch({ phase: 'playing', positionSeconds: position });
+        this.observe('playing');
+        break;
       case 'paused': if (this.state.phase !== 'ended') { this.patch({ phase: 'paused', positionSeconds: position }); this.observe('paused'); this.held('paused'); } break;
       case 'waiting':
         if (this.state.phase !== 'paused') {
@@ -755,12 +798,13 @@ export class Audio {
       case 'error':
         // With the next item prepared, the playing item's session may have ended under it (a server with
         // one session per device): play on from where it was, on a new session, once.
-        if (this.prepared?.plan && this.retried !== this.itemKey()) {
+        if (!this.warmsNext() && this.prepared?.plan && this.retried !== this.itemKey()) {
           this.retried = this.itemKey();
           this.forget();
           void this.load(position);
           break;
         }
+        if (this.warmsNext()) this.forget();
         this.patch({ phase: 'failed', error: engine.error() || 'Playback failed' });
         break;
       case 'ended': this.ended(); break;
@@ -775,7 +819,10 @@ export class Audio {
       // tick may be a seek landing, so wait for the clock to advance again.
       const previous = this.bufferingPosition;
       this.bufferingPosition = position;
-      if (previous !== undefined && position > previous) this.patch({ phase: 'playing' });
+      if (previous !== undefined && position > previous) {
+        this.patch({ phase: 'playing' });
+        if (this.warmsNext() && this.playingSession !== this.sessionId) this.observe('playing');
+      }
     }
     const now = Date.now();
     const plan = this.box.get().playback.plan;
@@ -824,11 +871,17 @@ export class Audio {
     this.lastObservation = Date.now();
     const sequence = ++this.sequence;
     const position = at ?? this.engine?.position() ?? this.state.positionSeconds;
-    void this.playback.observe(this.sessionId, {
+    const sessionId = this.sessionId;
+    const firstPlaying = state === 'playing' && this.state.phase === 'playing' && this.warmsNext() && this.playingSession !== sessionId;
+    void this.playback.observe(sessionId, {
       idempotencyKey: `audio-${this.sessionId}-${sequence}`,
       sequence, observedAt: new Date().toISOString(), positionSeconds: position, state,
       playableRanges: this.engine?.buffered() ?? [], selectedPathId: plan.selectedPathId,
       sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
+    }).then(ack => {
+      if (!firstPlaying || !ack.accepted || this.sessionId !== sessionId || this.playingSession === sessionId) return;
+      this.playingSession = sessionId;
+      this.lookAhead();
     }).catch(() => undefined);
   }
 
