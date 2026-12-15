@@ -1341,7 +1341,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     // Cache the still artwork and scrims together. Let an offscreen stage release the texture.
-    const cacheHero = liteRender() && heroStage && !env.preview?.heroId && !env.flags.includes(HERO_OFFSCREEN);
+    const cacheHero = liteRender() && heroStage
+      && !selectEnv(env, 'preview', 'hero-cache-preview', preview => !!preview?.heroId)
+      && !selectEnv(env, 'flags', HERO_OFFSCREEN, flags => flags.includes(HERO_OFFSCREEN));
     element = (
       <Frame ref={guide ? (guideRef as never) : trapHero ? (heroGuide as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
         {...(heroStage && liteRender() ? { renderToHardwareTextureAndroid: cacheHero, shouldRasterizeIOS: cacheHero } : {})}

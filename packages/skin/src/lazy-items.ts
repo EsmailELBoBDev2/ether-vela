@@ -6,6 +6,19 @@ export function lazyInitialCount(axis: 'x' | 'y', lite: boolean, laterShelf = fa
   return lite ? (laterShelf ? 1 : 3) : 8;
 }
 
+/** Native focus positions skip items without a stop. The inverse lookup keeps a position tied to
+ * its source slot even when only a prefix of the rail is drawn. */
+export function railFocusSlots(eligible: readonly boolean[]) {
+  const slots: number[] = [];
+  const positions = eligible.map((focusable, slot) => {
+    if (!focusable) return undefined;
+    const position = slots.length;
+    slots.push(slot);
+    return position;
+  });
+  return { slots, positions };
+}
+
 export interface LazySample { count: number; at: number }
 
 /** The items' pitch from the spacer's offset after the drawn items: its movement between two drawn

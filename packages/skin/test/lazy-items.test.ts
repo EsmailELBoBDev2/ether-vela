@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { gridDrawn, lazyBatch, lazyExtent, lazyHomeAhead, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience } from '../src/lazy-items';
+import { gridDrawn, lazyBatch, lazyExtent, lazyHomeAhead, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, scrollAudience } from '../src/lazy-items';
+
+test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
+  const rail = railFocusSlots([true, false, true, true, false, true]);
+  expect(rail.slots).toEqual([0, 2, 3, 5]);
+  expect(rail.positions).toEqual([0, undefined, 1, 2, undefined, 3]);
+  expect(rail.slots[3]).toBe(5);
+});
 
 describe('lazily drawn rows and items', () => {
   test('the lite first commit mounts one shelf with three cards at most', () => {

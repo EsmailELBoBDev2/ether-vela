@@ -1,7 +1,7 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyHomeAhead, lazyInitialCount, lazyNear, lazyPitch, lazyReach, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyHomeAhead, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -74,13 +74,14 @@ function lazyQuiet() {
   return lazyScrolledAt <= cutoff && !viewerPressedSince(cutoff);
 }
 
+type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; laterShelf?: boolean; idleAhead?: boolean };
+
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, idleAhead = false }: {
-  axis: 'x' | 'y'; first: number; batch: number; items?: T[]; draw?: (item: T) => ReactElement;
-  children?: ReactElement[]; wanted?: number; laterShelf?: boolean; idleAhead?: boolean;
+export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, idleAhead = false }: LazyRepeatBudget & {
+  items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
 }) {
   const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
   const length = items?.length ?? children?.length ?? 0;
@@ -207,12 +208,12 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   );
 }
 
-export function HorizontalIntentRepeat({ lazy, items, positions }: {
-  lazy?: { axis: 'x' | 'y'; first: number; batch: number }; items: ReactElement[]; positions: boolean[];
+export function HorizontalIntentRepeat<T>({ lazy, items, draw, positions }: {
+  lazy?: LazyRepeatBudget; items: T[]; draw: (item: T) => ReactElement; positions: boolean[];
 }) {
-  const nativeIndices = positions.flatMap((eligible, index) => eligible ? [index] : []);
-  const current = useRef(nativeIndices);
-  current.current = nativeIndices;
+  const native = railFocusSlots(positions);
+  const current = useRef(native.slots);
+  current.current = native.slots;
   const [wanted, setWanted] = useState(0);
   const focus = useMemo(() => gridIntentFocus({
     axis: 'horizontal',
@@ -225,20 +226,20 @@ export function HorizontalIntentRepeat({ lazy, items, positions }: {
     whenQuiet() {},
   }), []);
   useEffect(() => listenGridKeys(focus), [focus]);
-  const total = nativeIndices.length;
+  const total = native.slots.length;
   useLayoutEffect(() => { focus.shape({ columns: Math.max(1, total), shown: total, total }); }, [focus, total]);
   const values = useRef(new Map<number, GridCellValue>());
-  let index = 0;
-  const cells = items.map((item, slot) => {
-    if (!positions[slot]) return item;
-    const position = index++;
+  const cell = (entry: T, slot: number) => {
+    const item = draw(entry);
+    const position = native.positions[slot];
+    if (position === undefined) return item;
     let value = values.current.get(position);
     if (!value) values.current.set(position, value = { grid: focus, index: position });
     return <View key={item.key} nativeID={`vela-rail-position:${position}:${total}`} collapsable={false} style={{ flexShrink: 0 }}>
       <GridCell.Provider value={value}>{item}</GridCell.Provider>
     </View>;
-  });
-  return lazy ? <LazyRepeat {...lazy} wanted={wanted}>{cells}</LazyRepeat> : <>{cells}</>;
+  };
+  return lazy ? <LazyRepeat {...lazy} wanted={wanted} items={items} draw={cell} /> : <>{items.map(cell)}</>;
 }
 
 const GRID_FIRST = 24;
