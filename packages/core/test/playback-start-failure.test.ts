@@ -270,20 +270,25 @@ test('finalRefusal: a 4xx the server does not allow retrying, never a network fa
 });
 
 const titlePlan = (sessionId: string, state = 'ready') => ({ sessionId, state, titleId: 'movie', positionSeconds: 0, audioTracks: [], subtitleTracks: [], sourceGeneration: 0, seekGeneration: 0 } as unknown as PlaybackPlan);
+const pending = (retry: ProtocolError['retry'] = { allowed: true }, header?: string) => new VelaError({
+  class: 'source', code: 'preparation_pending', message: 'Preparing', retry,
+}, 503, header);
 
-test('a film whose first start is refused as still preparing plays the retry\'s plan', async () => {
-  const { box, playback, requests } = harness([
-    async () => { throw new VelaError({ class: 'transient', code: 'preparation_pending', message: 'Preparing', retry: { allowed: true, afterSeconds: 1 } }, 503, '1'); },
-    async () => titlePlan('s2'),
-  ]);
-  await playback.start({ kind: 'title', id: 'movie' });
-  expect(box.get().playback).toMatchObject({ phase: 'failed', retryAfterSeconds: 1, retryAttempt: 1 });
-  await wait(1150);
-  expect(requests()).toBe(2);
-  // The watch route's player reads its plan from this state, so a plan here is what it loads.
-  expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2', error: '' });
-  expect(box.get().playback.plan?.sessionId).toBe('s2');
-  await playback.stop();
+test('an unhinted preparation_pending start retries after 100 ms while the player stays in Starting', async () => {
+  const clock = manualTimers();
+  try {
+    const { box, playback, requests } = harness([
+      async () => { throw pending(); },
+      async () => titlePlan('s2'),
+    ]);
+    await playback.start({ kind: 'title', id: 'movie' });
+    expect(requests()).toBe(1);
+    expect(box.get().playback).toMatchObject({ phase: 'starting', retryAfterSeconds: 0, error: '' });
+    await clock.run(100);
+    expect(requests()).toBe(2);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2', error: '' });
+    await playback.stop();
+  } finally { clock.restore(); }
 });
 
 test('a start answered with a session that has already ended is asked once more under a new key', async () => {
@@ -344,10 +349,30 @@ test('a recovery the server answers with the session it just stopped (still "rea
   } finally { clock.restore(); }
 });
 
-test('preparation_pending honors the preparation wait and retry budget', () => {
-  const pending = (afterSeconds: number) => new VelaError({ class: 'transient', code: 'preparation_pending',
-    message: 'Preparing', retry: { allowed: true, afterSeconds, maxAttempts: 40 } }, 503);
-  expect([startRetry(pending(2), 10), startRetry(pending(300), 38), startRetry(pending(2), 39)]).toEqual([2, 60, 0]);
+test('preparation_pending honors positive waits without rounding and paces zero hints', () => {
+  expect(startRetry(pending({ allowed: true, afterSeconds: 0.05 }), 0)).toBe(0.05);
+  expect(startRetry(pending({ allowed: true }, '0.75'), 0)).toBe(0.75);
+  expect(startRetry(pending({ allowed: true, afterSeconds: 0.25 }, '1'), 0)).toBe(1);
+  expect(startRetry(pending({ allowed: true, afterSeconds: 0 }, '0'), 0)).toBe(0.1);
+});
+
+test('preparation_pending keeps the attempt and wait caps', () => {
+  expect(startRetry(pending({ allowed: false }), 0)).toBe(0);
+  expect(startRetry(pending(), 1)).toBe(0.1);
+  expect(startRetry(pending(), 2)).toBe(0);
+  expect(startRetry(pending({ allowed: true, maxAttempts: 1 }), 0)).toBe(0);
+  const longWait = pending({ allowed: true, afterSeconds: 300, maxAttempts: 40 });
+  expect(startRetry(longWait, 38)).toBe(60);
+  expect(startRetry(longWait, 39)).toBe(0);
+  const manyAttempts = pending({ allowed: true, maxAttempts: 1000 });
+  expect(startRetry(manyAttempts, 118)).toBe(0.1);
+  expect(startRetry(manyAttempts, 119)).toBe(0);
+});
+
+test('Ether can use all 105 playback preparation attempts with a zero wait hint', () => {
+  const etherPending = pending({ allowed: true, afterSeconds: 0, maxAttempts: 105 });
+  expect(startRetry(etherPending, 103)).toBe(0.1);
+  expect(startRetry(etherPending, 104)).toBe(0);
 });
 
 test('unsupported client build keeps its code and tells the viewer to update the server', () => {

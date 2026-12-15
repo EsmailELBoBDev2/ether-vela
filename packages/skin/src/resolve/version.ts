@@ -12,5 +12,6 @@
  * Renderer 27 adds the shared horizontal gutter on the root sections of standalone plugin pages.
  * Renderer 28 adds continuous paging for plugin source grids.
  * Renderer 29 adds the shared title crew section.
- * Renderer 30 adds localized library.countLabel and collection.countLabel bindings. */
-export const RENDERER_VERSION = 30;
+ * Renderer 30 adds localized library.countLabel and collection.countLabel bindings.
+ * Renderer 31 adds network shelves, collection artwork and the ranked collection hero. */
+export const RENDERER_VERSION = 31;

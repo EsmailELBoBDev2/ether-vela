@@ -31,6 +31,8 @@ export interface VelaPlatform {
   /** What the player plays (`VelaPlayer.capabilities()`); sign-in does not wait for it. */
   media: MediaCapabilities | Promise<MediaCapabilities>;
   markPlayStart?(actionId: string, event: string): void;
+  /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
+  hdrOutput?(): Promise<'sdr' | 'sdrRefused' | 'hdrProven' | 'hdrUnproven' | null>;
   /** Whether the host can read a playback event response incrementally. Defaults to true. */
   streamingPlaybackEvents?: boolean;
   /** Probe the engine used by in-page video when it differs from the main player. */

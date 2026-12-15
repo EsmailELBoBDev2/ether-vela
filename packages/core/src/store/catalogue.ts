@@ -2,6 +2,7 @@
 // and filters, and a collection read page by page. Each is kept by key for the current session
 // and dropped when the session or server changes.
 import type * as V from '../wire';
+import { isEtherNetwork } from '../adapter/ether/network-id';
 import { mediaClass } from '../media';
 import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
@@ -378,7 +379,7 @@ export class Catalogue {
   private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string }>();
   /** Titles on screen whose answer was partial, read again until complete. */
   private readonly reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
-  private readonly pending = new PendingTitles(id => void this.refreshTitle(id));
+  private readonly pending = new PendingTitles((id, signal) => void this.refreshTitle(id, signal, true));
 
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -477,13 +478,13 @@ export class Catalogue {
   }
 
   /** Read a title again in place: no loading state, and a failure keeps the page as drawn. */
-  private async refreshTitle(id: string, signal?: AbortSignal): Promise<void> {
+  private async refreshTitle(id: string, signal?: AbortSignal, fresh = false): Promise<void> {
     const epoch = this.session.epoch;
     let connection: Connection | undefined;
     try {
       connection = await this.session.ready();
       if (signal?.aborted) return;
-      const { model } = await this.detail(connection, id, signal);
+      const { model } = await this.detail(connection, id, signal, fresh);
       if (epoch === this.session.epoch && !signal?.aborted) this.box.update('titles', titles => ({
         ...titles, [id]: ready(preserveSeasonCounts(model, titles[id]?.value)),
       }));
@@ -495,8 +496,9 @@ export class Catalogue {
   }
 
   /** One read of a title's details; a partial answer is followed while the title is on screen. */
-  private async detail(connection: Connection, id: string, signal?: AbortSignal): Promise<{ model: DetailModel; answer: V.TitleDetail }> {
-    const answer = await this.titleDetail(connection, id, signal);
+  private async detail(connection: Connection, id: string, signal?: AbortSignal, fresh = false): Promise<{ model: DetailModel; answer: V.TitleDetail }> {
+    const epoch = this.session.epoch;
+    const answer = await this.titleDetail(connection, id, signal, fresh);
     // Capability decoration is secondary metadata. A temporary describe failure must not discard
     // a complete title answer that is already available.
     const capabilities = await capabilitiesOf(connection.adapter).catch(() => ({ features: this.session.features ?? {} } as V.ServerCapabilities));
@@ -543,7 +545,7 @@ export class Catalogue {
         // Keep any child preview from the detail response when paging is unavailable.
       }
     }
-    this.pending.answered(id, answer);
+    if (!signal?.aborted && epoch === this.session.epoch) this.pending.answered(id, answer);
     return { model, answer };
   }
 
@@ -575,8 +577,8 @@ export class Catalogue {
     }))).filter(row => row.items.length > 0);
   }
 
-  private titleDetail(connection: Connection, id: string, signal?: AbortSignal): Promise<V.TitleDetail> {
-    return this.retrying(() => connection.adapter.detail(id), signal);
+  private titleDetail(connection: Connection, id: string, signal?: AbortSignal, fresh = false): Promise<V.TitleDetail> {
+    return this.retrying(() => connection.adapter.detail(id, fresh), signal);
   }
 
   /** Where the viewer left a title, applied at once to every title page drawn that shows it. */
@@ -903,9 +905,13 @@ export class Catalogue {
         const path = /^\/vela\/v0\/collections\/([^/?#]+)$/.exec(page.seeAll.href);
         if (!path) throw new Error('Invalid collection grid link');
         const images = await connection.images();
+        const network = isEtherNetwork(page.collection.id) ? {
+          logo: entry({ ...page.collection, targetId: id, receiptToken: '', artwork: page.collection.artwork ?? [] },
+            images, this.artWidth()).logo,
+        } : undefined;
         return {
           rows: page.rows.map(row => feedRow({ ...row, purpose: row.purpose ?? 'collection' }, images, this.artWidth())),
-          collection: { name: page.collection.name, summary: page.collection.summary, gridId: decodeURIComponent(path[1]!) },
+          collection: { name: page.collection.name, summary: page.collection.summary, gridId: decodeURIComponent(path[1]!), ...(network ? { network } : {}) },
         };
       });
     }

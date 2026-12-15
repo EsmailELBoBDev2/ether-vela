@@ -552,6 +552,7 @@ export const titleCopy: Node = {
           },
         },
         { type: 'widget', widget: 'titleActions' },
+        { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
       ],
     },
     {

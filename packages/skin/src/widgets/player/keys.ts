@@ -3,14 +3,17 @@
 // separate play, pause, rewind and fast-forward keys do what they say), Back (Menu on tvOS)
 // closes an open menu; directional input wakes hidden controls and otherwise belongs to focus.
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
-import { isTvFormFactor, type FocusMove } from '../../tv-focus';
-import { holdBack } from '../../menu-key';
+import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
+import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
+import type { PlayerRemote } from './player-focus';
+import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } from '../../menu-key';
 import { directionTargetEligible, isDirection } from '../../web-direction';
-import { fromViewer, useRemote } from './remote';
+import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_ROW_DESTINATION } from './info-access';
-import { playerRemotePress, remotePress } from './remote-actions';
+import { PICTURE_TEST_ID, playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import type { PlayerBackAction } from './back-action';
 import { focusPlayerButton } from './button';
 import { STATS_CLOSE } from './stats-overlay';
@@ -34,6 +37,7 @@ export interface Shortcuts {
   seekBack: number;
   seekForward: number;
   seekBy(seconds: number): void;
+  stepBlocked?: boolean;
   volumeBy(delta: number): void;
   toggleMute(): void;
   toggleInfo(): void;
@@ -48,13 +52,21 @@ export interface Shortcuts {
   statsShown?: boolean;
   rowControls?: ReadonlySet<string>;
   unpinStats?(): void;
-  hideControls(): void;
+  /** Back with the controls up; false when Back exits instead (a second, identified press during the
+   * hand-off). `identified`: a completed Menu press of the scoped player (back-holds.ts), so distinct from the first. */
+  hideControls(identified?: boolean): boolean | void;
   /** Live watch takes its own keys first (up and down dial channels); answers whether it took one. */
   liveKey?(key: string): boolean;
   /** A live channel with a rewind window: the side presses step through it as on a film. */
   liveSteps?: boolean;
   /** A standing alert toast takes play/pause for its Watch; answers whether it took the press. */
   alertKey?(): boolean;
+  /** The player is elsewhere now (Up Next, a failure, info, a menu, the route left, ended). */
+  elsewhere?(): boolean;
+  /** The picture is kept through a timeline reveal now. */
+  pictureKept?(): boolean;
+  /** This player's own press facts and Back hand-off window (player-focus.ts). */
+  remote?: PlayerRemote;
 }
 
 function typing(target: EventTarget | null): boolean {
@@ -62,9 +74,14 @@ function typing(target: EventTarget | null): boolean {
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || !!element.isContentEditable);
 }
 
-export function useShortcuts(shortcuts: Shortcuts): void {
+export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTimeline | null>): void {
   const latest = useRef(shortcuts);
   latest.current = shortcuts;
+  const handoff = useRef<StepHandoff | null>(null);
+  const { active, visible, menuOpen, infoOpen, stepBlocked } = shortcuts;
+  useLayoutEffect(() => {
+    if (active === false || !visible || menuOpen || infoOpen || stepBlocked) handoff.current = null;
+  }, [active, visible, menuOpen, infoOpen, stepBlocked]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -283,23 +300,147 @@ export function useShortcuts(shortcuts: Shortcuts): void {
   const holdsBack = shortcuts.backAction !== 'exit';
   useLayoutEffect(() => {
     if (!holdsBack) return;
-    return holdBack(() => {
+    return holdBack(delivery => {
       const s = latest.current;
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction, identified: delivery.identified });
       s.activity?.();
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
         case 'info': s.closeInfo(); return true;
-        case 'controls': s.hideControls(); return true;
+        case 'controls': handoff.current = null; return s.hideControls(delivery.identified) !== false;
         case 'stats': s.unpinStats?.(); return true;
         case 'exit': return false;
       }
     });
   }, [holdsBack]);
 
-  useRemote(event => {
-    if (latest.current.active === false || !playerRemotePress(event)) return;
-    if (fromViewer(event)) latest.current.activity?.();
+  // The Back hand-off's steps (back-steps.ts): a Left or Right begun on a control while the controls hand
+  // focus to the picture is the first step. The steps are taken once the picture was granted and the
+  // controls have hidden (or, ending later, while the picture is kept), each routed as the same press on the
+  // picture: the same seek and timeline reveal a picture step makes. Whether the player may step is read
+  // as it is now (this runs before the chrome's own effects for the same render).
+  const takeBackSteps = () => {
+    const { owner, eligible, ready } = backStepReadiness(latest.current);
+    const steps = latest.current.remote?.steps;
+    if (!owner || !steps) return;
+    for (const direction of steps.takeSteps(eligible, ready)) {
+      const result = routePressFocusEvent(windowStepEvent(direction), latest.current, timeline.current, handoff.current, performance.now());
+      handoff.current = result.handoff;
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back-step', direction, owner: result.owner ?? null });
+    }
+  };
+  // The claim's listener outlives the render that armed it (below).
+  const takeBackStepsRef = useRef(takeBackSteps);
+  takeBackStepsRef.current = takeBackSteps;
+  const { remote } = shortcuts;
+  // In front on a host that reports its presses, this player registers with the scoped-Back host of the
+  // screen it is in (menu-key.ts, back-holds.ts), by its own scope, and arms the Menu claim for that scope:
+  // the presses the claim owns act from their facts (by generation, whatever this player's state by then),
+  // and another player's mounting, blur or teardown leaves them alone. The facts keep coming after this
+  // effect ends, until the disarm is answered.
+  const scopedHost = useScopedBackParent();
+  const hostOpen = useScopedHostOpen(scopedHost);
+  useEffect(() => {
+    // Only while the host is open: a host behind a pushed page or closing takes no Back.
+    if (!scopedHost || !hostOpen || !remote?.waits || active === false) return;
+    const player = scopedHost.player(remote.scope);
+    const { steps } = remote;
+    const disarm = remote.claims?.arm(fact => {
+      // An owned end while listening, its screen taking Menu, opens native's arrow window: a hand-off its act
+      // begins is bound to it, and resolving that hand-off names it.
+      const opened = fact.phase === 'ended' && fact.reason === 'listening' && fact.takesMenu !== false
+        ? { claim: fact.claim ?? 0, id: fact.id } : undefined;
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-claim', id: fact.id, phase: fact.phase, claim: fact.claim ?? 0, reason: fact.reason ?? '', takesMenu: fact.takesMenu ?? null, handOff: latest.current.backAction });
+      if (scopedOwnedFact(player, fact) !== 'none') {
+        if (opened) steps.bind(opened);
+        steps.menuActed(opened);
+      }
+      takeBackStepsRef.current();
+    });
+    return () => {
+      disarm?.();
+      player.release();
+    };
+  }, [active, remote, scopedHost, hostOpen]);
+  useEffect(() => {
+    if (!remote) return;
+    const { steps } = remote;
+    // This player's own facts only (its scope); while it is not in front it feeds nothing.
+    const owns = () => backStepReadiness(latest.current).owner;
+    const facts = remote.onPressFact(fact => {
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-fact', id: fact.id, type: fact.type, phase: fact.phase, origin: fact.origin, pressAt: fact.at, owner: owns() });
+      // React Native's event for an arrow the claim took, identified by its press (and where focus is): a
+      // hand-off press's is consumed, any other goes on as an ordinary key event.
+      if (fact.phase === 'key') {
+        steps.redirected({ eventType: fact.type, eventKeyAction: fact.keyAction, focus: fact.origin }, fact.id);
+        takeBackSteps();
+        return;
+      }
+      if (!owns()) return;
+      // The window opens at the scope's Menu end; the claim's fact for that press may come before or after
+      // it (back-steps.ts takes a hand-off begun first as early).
+      steps.fact(fact, latest.current.backAction === 'controls');
+      takeBackSteps();
+    });
+    // The scope forgets its presses when the app leaves the foreground.
+    const background = remote.onBackground(() => { steps.reset(); });
+    // The shared code ends a hand-off: native's arrow window that Menu press opened closes.
+    const resolve = steps.onResolve(press => remote.claims?.resolve(press.claim, press.id));
+    return () => { facts(); background(); steps.reset(); resolve(); };
+  }, [remote]);
+  // Native claims Left and Right only while a Back here hands focus to the picture (the controls are up and
+  // this player is in front); it releases them when the picture has focus.
+  const handsOff = shortcuts.backAction === 'controls' && active !== false;
+  useEffect(() => {
+    const claims = remote?.claims;
+    if (!claims || !handsOff) return;
+    claims.handOff(PICTURE_TEST_ID);
+    return () => claims.handOff(null);
+  }, [remote, handsOff]);
+  useEffect(() => {
+    if (!visible) takeBackSteps();
+    else remote?.steps.controlsShown();
+  }, [visible]);
+  useEffect(() => {
+    if (remote) playerActiveChanged(remote.steps, active !== false);
+  }, [active, remote]);
+
+  // A Back hand-off press's own key event: its step is the hand-off's (above). A held one the window lets go
+  // comes here then.
+  usePlayerRemote(remote?.steps, event => {
     const actions = latest.current;
+    if (actions.active === false) {
+      if (REMOTE_TRACE && (event.eventType === 'left' || event.eventType === 'right')) {
+        traceRemoteEntry({ src: 'js-router', type: event.eventType, ignored: 'inactive' });
+      }
+      return;
+    }
+    const press = playerRemotePress(event);
+    if (press && fromViewer(event)) actions.activity?.();
+    if (reportsPressFocus()) {
+      const now = performance.now();
+      const target = timeline.current;
+      const pending = handoff.current;
+      // Traced builds see which reveal this press asked for; the reveal itself renders later.
+      let wakeRequest: string | undefined;
+      const routed = REMOTE_TRACE
+        ? { ...actions, wake: (focus?: 'toggle' | 'timeline') => { wakeRequest = focus ?? 'default'; actions.wake(focus); } }
+        : actions;
+      const result = routePressFocusEvent(event, routed, target, pending, now);
+      handoff.current = result.handoff;
+      if (REMOTE_TRACE && (result.owner || event.eventType === 'left' || event.eventType === 'right')) {
+        const handoffRemainingMsBefore = pending ? Math.max(0, pending.until - now) : 0;
+        traceRemoteEntry({
+          src: 'js-router', at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
+          scrubberFocused: target?.focused ?? null, owner: result.owner ?? null,
+          visibleBefore: actions.visible, handoffOpenBefore: handoffRemainingMsBefore > 0, handoffRemainingMsBefore,
+          wakeRequest: wakeRequest ?? null, visibleAfter: actions.visible || wakeRequest !== undefined,
+          handoffAfter: result.handoff !== null, handoffAfterMs: result.handoff ? Math.max(0, result.handoff.until - now) : 0,
+        });
+      }
+      if (result.owner) return;
+    }
+    if (!press) return;
     if (event.mediaSeekRepeat) {
       if (actions.infoOpen || actions.menuOpen || (actions.liveKey && !actions.liveSteps)) return;
       actions.wake('timeline');

@@ -297,7 +297,7 @@ const facts: Node = {
         'flex-wrap': 'wrap',
         'margin-top': '4px',
       },
-      children: [playButton, upNextButton, trailerButton, { type: 'widget', widget: 'titleActions' }],
+      children: [playButton, upNextButton, trailerButton, { type: 'widget', widget: 'titleActions' }, { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] }],
     },
     {
       type: 'box',

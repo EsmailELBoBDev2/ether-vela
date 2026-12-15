@@ -19,7 +19,7 @@ import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { removalIsBack } from '@vela/skin/src/back-holds';
-import { backFromNavigation, nextTitleLabel, useBackHeld, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
+import { backFromNavigation, nextTitleLabel, ScopedBackProvider, useBackHeld, useScopedBack, useScopedBackHost, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
@@ -155,13 +155,22 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const [closing, setClosing] = useState(false);
   // A remote Back dismisses the chrome. The player's explicit Close can leave with chrome showing.
   const backHeld = useBackHeld();
-  // Only a Back is held off: the player's own way out (multiview's replace, a deep link) still leaves.
-  const allowClose = usePreventRemove(focused && backHeld && !closing, ({ data, repeat }) => {
-    if (removalIsBack(data.action)) backFromNavigation();
-    else {
+  // Pushed over a page, this route hosts its player's scoped Back (Apple TV, back-holds.ts): while that player
+  // is in front and reports its presses, its completed Menu presses act, the route prevents its removal
+  // throughout, and it closes itself, once, when a press finds nothing to take it; a removal none of its
+  // presses accounts for acts as a Back of its own. Back outside that scoped path goes to the holds.
+  // App navigation such as opening multiview can leave even while Back is held.
+  const closeRef = useRef<() => void>(() => {});
+  const canGoBack = navigation.canGoBack();
+  const scopedHost = useScopedBackHost(focused && !closing && canGoBack, () => closeRef.current());
+  const scopedBack = useScopedBack(scopedHost);
+  const allowClose = usePreventRemove(focused && (backHeld || scopedBack) && !closing, event => {
+    if (!removalIsBack(event.data.action)) {
       setClosing(true);
-      repeat();
+      event.repeat();
+      return;
     }
+    if (backFromNavigation(event) === 'pass') event.repeat();
   });
 
   const local = session.view.plan?.sessionId.startsWith('local-') === true;
@@ -255,6 +264,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     stop();
     backToOrigin(offline || local ? '/downloads' : '/');
   }, [allowClose, stop, offline, local]);
+  closeRef.current = close;
 
   const openAfterEnd = async (titleId: string, endedSessionId: string) => {
     if (!navigation.isFocused() || store.getState().playback.sessionId !== endedSessionId) return;
@@ -297,13 +307,15 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
-      {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
-        <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
-          <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
-        </View>
-      ) : null}
-    </RouteSurface>
+    <ScopedBackProvider value={scopedHost}>
+      <RouteSurface host={skin} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+        {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
+          <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
+            <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
+          </View>
+        ) : null}
+      </RouteSurface>
+    </ScopedBackProvider>
   );
 }
 
