@@ -10,7 +10,7 @@ export type PictureFit = 'fit' | 'fill';
 
 export const SKIP_MODES = ['button', 'automatic', 'off'] as const;
 export const SEEK_STEP_SECONDS = [5, 10, 15, 30] as const;
-export const UP_NEXT_SECONDS = [5, 10, 20] as const;
+export const UP_NEXT_SECONDS = [5, 10, 20, 30] as const;
 
 export type SkipMode = typeof SKIP_MODES[number];
 export type SeekStepSeconds = typeof SEEK_STEP_SECONDS[number];

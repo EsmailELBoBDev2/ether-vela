@@ -4,12 +4,12 @@ import { defaultPlaybackChoices, storedPlayerSettings } from '../src/store/playe
 test('old and invalid viewer settings get the playback defaults', () => {
   expect(storedPlayerSettings({ picture: 'fill' })).toMatchObject(defaultPlaybackChoices);
   expect(storedPlayerSettings({
-    skipIntro: true, skipCredits: 'sometimes', skipRecap: 'skip', skipPreview: false, seekBack: 20, seekForward: '15', upNextSeconds: 30,
+    skipIntro: true, skipCredits: 'sometimes', skipRecap: 'skip', skipPreview: false, seekBack: 20, seekForward: '15', upNextSeconds: 25,
   })).toMatchObject(defaultPlaybackChoices);
 });
 
 test('independent skip modes and directions round-trip as viewer settings', () => {
-  const choices = { skipIntro: 'automatic', skipCredits: 'off', skipRecap: 'off', skipPreview: 'automatic', seekBack: 15, seekForward: 30, upNextSeconds: 20 };
+  const choices = { skipIntro: 'automatic', skipCredits: 'off', skipRecap: 'off', skipPreview: 'automatic', seekBack: 15, seekForward: 30, upNextSeconds: 30 };
   expect(storedPlayerSettings(JSON.parse(JSON.stringify(storedPlayerSettings(choices))))).toMatchObject(choices);
 });
 

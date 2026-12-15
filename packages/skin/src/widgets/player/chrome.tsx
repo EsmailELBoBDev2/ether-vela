@@ -88,13 +88,12 @@ export function PlayerChrome() {
 
 interface ChromeProps {
   onCaptionInsets?(value: CaptionInsets): void;
-  onUpNextVisible?(visible: boolean): void;
   onCursorHidden?(hidden: boolean): void;
 }
 
-export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets, onUpNextVisible, onCursorHidden }: ChromeProps) {
+export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets, onCursorHidden }: ChromeProps) {
   const state = usePlayerChrome();
-  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} onUpNextVisible={onUpNextVisible} onCursorHidden={onCursorHidden} /> : null;
+  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} onCursorHidden={onCursorHidden} /> : null;
 });
 
 /** What stops playback, in the viewer's words: a start the server refused, or the engine's failure. */
@@ -114,7 +113,7 @@ function waitingLabel(view: PlayerView): string {
   return msg('ui.buildingALittleBreathingRoom');
 }
 
-function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: ChromeProps & { state: PlayerChromeState }) {
+function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { state: PlayerChromeState }) {
   const look = usePlayerLook();
   const vela = useVela();
   const { viewport, pointerEvents } = useHost();
@@ -431,6 +430,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const card = upNext.card;
   const showUpNext = !!card;
+  const [upNextBounds, setUpNextBounds] = useState<CaptionRect | null>(null);
   // Pinned stats stand aside (still pinned) for Info, a menu, Up Next or a failure, and while toasts leave no
   // room for them below; never on a disc's menus.
   const topNotice = !!(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed;
@@ -497,7 +497,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const goNext = useSteady({ play: upNext.manualAdvance }).play;
   const manualNext = useMemo(() => state.nextEpisode ? { ...state.nextEpisode, play: goNext } : null, [state.nextEpisode, goNext]);
   const controlsState = useMemo(() => ({ ...state, nextEpisode: manualNext }), [state, manualNext]);
-  useEffect(() => { onUpNextVisible?.(showUpNext); }, [onUpNextVisible, showUpNext]);
   const dismissUpNext = () => {
     card?.dismiss();
     idle.wake();
@@ -761,7 +760,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const video = { left: shown.left, top: shown.top, right: width - shown.right, bottom: height - shown.bottom };
   const barBottom = height - frame.bottom - surfaces.lift;
   const measuredControlsTop = barReach > 0 ? barBottom - barReach : undefined;
-  const controlsTop = chromeUp && !failed ? measuredControlsTop ?? Infinity : Infinity;
+  const controlsTop = chromeUp && !failed && !showUpNext ? measuredControlsTop ?? Infinity : Infinity;
   const topBarFade = topFade(look);
   const topBarClearance = topBarHeight > topBarFade ? topBarHeight - topBarFade + look.size(8) : 0;
   const topClearance = Math.max(top, topBarClearance);
@@ -828,6 +827,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     portrait ? panelRight - frame.left - look.gutter : look.size(wide ? 420 : 320);
   const panelHeight = menuLayout?.menu === opened ? Math.min(menuHeight, menuLayout.height) : menuHeight;
   const panels: CaptionRect[] = [];
+  if (showUpNext && upNextBounds) panels.push({
+    left: frame.left + upNextBounds.left, right: frame.left + upNextBounds.right,
+    top: frame.top + upNextBounds.top, bottom: frame.top + upNextBounds.bottom,
+  });
+  useLayoutEffect(() => { if (!showUpNext) setUpNextBounds(null); }, [showUpNext]);
   if (hasPanel) panels.push({
     left: panelRight - panelWidth, right: panelRight, bottom: panelBottom, top: panelBottom - panelHeight,
   });
@@ -1122,7 +1126,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       </> : (
         <UpNextCard episode={card.episode} look={look} width={width - frame.left - frame.right} height={height - frame.top - frame.bottom}
           deadline={card.deadline} remainingMs={card.remainingMs} countdownMs={card.countdownMs} waitingForEnd={card.waitingForEnd}
-          prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
+          prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext}
+          onLayout={({ nativeEvent: { layout: { x, y, width, height } } }) => {
+            const bounds = { left: x, top: y, right: x + width, bottom: y + height };
+            setUpNextBounds(previous => sameRect(previous, bounds) ? previous : bounds);
+          }} />
       )}
       </View>
       <SheetModal openedBy={panel?.openedBy ?? lastInput()} label={msg('player.info')}
