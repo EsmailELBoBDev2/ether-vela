@@ -238,7 +238,7 @@ test('credits with a scene after them start Up Next where an episode without cre
   }
 });
 
-test.each([5000, 20_000])('the chosen %d ms countdown survives a pause and resumes with its remaining time', countdownMs => {
+test.each([5000, 20_000, 30_000])('the chosen %d ms countdown survives a pause and resumes with its remaining time', countdownMs => {
   const running = tickUpNext(UP_NEXT_INITIAL, { ...frame, countdownMs });
   const paused = tickUpNext(running, { ...frame, now: 1100, playing: false });
   expect(paused.clock.remainingMs).toBe(countdownMs - 1000);

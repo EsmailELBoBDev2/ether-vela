@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backHolds, SAME_PRESS_MS } from '../src/back-holds';
+import { backHolds, removalIsBack, SAME_PRESS_MS } from '../src/back-holds';
 
 /** tvOS: a Menu press reaches the Back listeners newest first until one takes it. */
 function tvOS() {
@@ -129,4 +129,10 @@ test('the host default runs only after section navigation and exit confirmation 
   expect(taken).toEqual(['confirm', 'Home', 'host']);
   guard();
   expect(press()).toBe(false);
+});
+
+test("a held Back holds off only Back: the app's own replace or navigate away still leaves", () => {
+  for (const type of ['GO_BACK', 'POP']) expect(removalIsBack({ type })).toBe(true);
+  // Multiview's Add from the live bar replaces the watch route; a deep link navigates.
+  for (const type of ['REPLACE', 'NAVIGATE', 'RESET', 'POP_TO_TOP']) expect(removalIsBack({ type })).toBe(false);
 });

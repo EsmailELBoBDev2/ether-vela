@@ -35,7 +35,7 @@ describe('Settings groups', () => {
       'Skip preview: [Button] Automatic Off',
       'Back step: 5 s [10 s] 15 s 30 s',
       'Forward step: 5 s [10 s] 15 s 30 s',
-      'Up Next countdown: 5 s [10 s] 20 s',
+      'Up Next countdown: 5 s [10 s] 20 s 30 s',
       'Show cast when paused: Off [On]',
     ]);
     expect(groups[3]!.rows.map(row => row.current)).toEqual(['off', 'off', 'off']);
@@ -92,6 +92,18 @@ describe('Settings groups', () => {
     // A chosen chip is filled in ink, so a TV marks focus with an outline outside it, not a shadow.
     expect(readFileSync(join(src, '../blocks/sound/controls.tsx'), 'utf8')).toContain('tvFocusOutline(state.focus && !disabled');
   });
+});
+
+test('the player shares the eleven playback rows and their dependencies with Settings', () => {
+  const { box, settings, groups } = store();
+  const player = () => playbackSettingsGroups(box.get().playerSettings, settings, false, 'player').flatMap(group => group.rows);
+  expect(player().map(row => row.id)).toEqual(['streaming-wifi', 'streaming-mobile', 'autoplay', 'still-watching',
+    'skipIntro', 'skipCredits', 'skipRecap', 'skipPreview', 'seekBack', 'seekForward', 'upNextSeconds']);
+  player().find(row => row.id === 'autoplay')!.pick('off');
+  expect(groups()[1]!.rows[0]!.current).toBe('off');
+  expect(player().filter(row => !row.enabled).map(row => row.id)).toEqual(['still-watching', 'upNextSeconds']);
+  groups()[2]!.rows[0]!.pick('automatic');
+  expect(player().find(row => row.id === 'skipIntro')!.current).toBe('automatic');
 });
 
 test('Settings shows the battery note and opt-in choice only after the host reports support', () => {

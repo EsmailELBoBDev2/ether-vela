@@ -80,6 +80,8 @@ interface Placement {
   right?: number;
   /** The channel playing under the toasts (its games need no Watch; over it, Add to multiview). */
   playingChannelId?: string;
+  /** Where the standing toasts are drawn, or null while none stands, for what must stay clear of them. */
+  onBounds?(bounds: { left: number; top: number; right: number; bottom: number } | null): void;
 }
 
 /** The toasts over the player: they stand in for the app's while it is open. */
@@ -107,7 +109,7 @@ const primaryChannel = (value: unknown): string => {
   return typeof watch?.primary?.channelId === 'string' ? watch.primary.channelId : '';
 };
 
-function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred = false, keysBlocked = false }: Placement & { inPlayer?: boolean; deferred?: boolean; keysBlocked?: boolean }) {
+function Stack({ look, top, right, playingChannelId, onBounds, inPlayer = false, deferred = false, keysBlocked = false }: Placement & { inPlayer?: boolean; deferred?: boolean; keysBlocked?: boolean }) {
   const vela = useVela();
   const host = useHost();
   const app = useSurfaceApp();
@@ -140,10 +142,23 @@ function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred 
     return () => { native?.(); release(); };
   }, [keyed?.id, app, vela]);
 
-  if (deferred || !shown.length) return null;
+  const standing = !deferred && shown.length > 0;
+  const bounds = useRef(onBounds);
+  bounds.current = onBounds;
+  useLayoutEffect(() => {
+    if (standing) return;
+    bounds.current?.(null);
+  }, [standing]);
+  useEffect(() => () => bounds.current?.(null), []);
+
+  if (!standing) return null;
   const box = toastBox(look.size, look.small, host.viewport.width, look.gutter);
   return (
     <View pointerEvents="box-none" testID="live-alerts"
+      onLayout={onBounds ? event => {
+        const { x, y, width, height } = event.nativeEvent.layout;
+        onBounds({ left: x, top: y, right: x + width, bottom: y + height });
+      } : undefined}
       nativeID={guidedTvFocus() && !inPlayer && keyed && app ? 'vela-alert-transport' : undefined}
       style={[styles.alertLayer, { top, right: right ?? look.gutter, width: box.width, gap: look.size(10) }]}>
       {shown.map(alert => (

@@ -6,6 +6,7 @@ export const PHONE_PLAY_FACE = 40;
 /** The visible face of a compact control, inside its full touch target. */
 export const COMPACT_FACE = 32;
 export const PHONE_CONTROL_GAP = 4;
+export const PHONE_NEXT_GAP = 12;
 const PHONE_GUTTER = 16;
 const BASE_CONTROLS = 4; // Play, mute, captions, more.
 const STEP_CONTROLS = 2;
@@ -15,16 +16,6 @@ const PHONE_BREAKPOINT = 720;
  * design points on larger screens. */
 export function bottomBarBase(look: { small: boolean; short: boolean; size(px: number): number }): number {
   return look.small ? (look.short ? 6 : 18) : look.size(30);
-}
-
-/** How far the bottom bar rises as it appears. */
-export const BOTTOM_BAR_SLIDE = 18;
-
-/** How far the bottom bar rises as it appears, from `padding` above a bottom inset `inset`: never
- * from inside the inset (its row takes touches as it rises), so by no more than the padding left
- * above it; it then only fades in. With no inset, as before. */
-export function bottomBarSlide(padding: number, inset: number): number {
-  return inset > 0 ? Math.min(BOTTOM_BAR_SLIDE, padding) : BOTTOM_BAR_SLIDE;
 }
 
 /** The bar's padding under its row, inside the controls' frame. On a phone (`small`) a bottom
@@ -51,6 +42,15 @@ export function bottomBarReach(controls: number, padding: number): number {
   return controls > 0 ? controls + padding : 0;
 }
 
+/** Skip and the rectangle it reserves share the same bottom offset in the chrome frame. */
+export function skipPlacement(frame: { width: number; height: number }, gutter: number, lift: number,
+  clearance: number, preview: number, size?: { width: number; height: number } | null) {
+  const offset = lift + clearance + preview;
+  const bottom = frame.height - offset;
+  const right = frame.width - gutter;
+  return { offset, bounds: size ? { left: right - size.width, top: bottom - size.height, right, bottom } : null };
+}
+
 function rowWidth(controls: number, play: number): number {
   return play + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
 }
@@ -62,13 +62,17 @@ export function fitChromeRow(available: number, controlsWidth: number, sliderWid
 }
 
 /** Use the measured controls row, after safe areas and gutters. */
-export function compactChromeRow(available: number, tenFoot = false, play = PHONE_PLAY_WIDTH) {
-  const base = BASE_CONTROLS + Number(tenFoot);
-  const showSteps = available >= rowWidth(base + STEP_CONTROLS, play);
+export function compactChromeRow(available: number, tenFoot = false, play = PHONE_PLAY_WIDTH, phoneNext = false) {
+  const withNext = BASE_CONTROLS + Number(tenFoot) + Number(phoneNext);
+  const separation = phoneNext ? PHONE_NEXT_GAP : 0;
+  const volumeInMore = phoneNext && available < rowWidth(withNext + STEP_CONTROLS, play) + separation;
+  const base = withNext - Number(volumeInMore);
+  const showSteps = available >= rowWidth(base + STEP_CONTROLS, play) + separation;
   return {
     showSteps,
-    wrap: available < rowWidth(base, play),
-    rowWidth: rowWidth(showSteps ? base + STEP_CONTROLS : base, play),
+    volumeInMore,
+    wrap: available < rowWidth(base, play) + separation,
+    rowWidth: rowWidth(showSteps ? base + STEP_CONTROLS : base, play) + separation,
   };
 }
 
@@ -78,13 +82,6 @@ export function compactChromeRow(available: number, tenFoot = false, play = PHON
 export function focusOutline(tv: boolean, size: (px: number) => number, face: number, box: number, inside: boolean) {
   const width = tv ? size(3) : 2;
   return { width, offset: tv ? size(3) : inside && face >= box ? -width : 0 };
-}
-
-/** How far a phone's bottom bar rises as it appears: never from below the screen's edge or the
- * safe line, so by no more than the distance its row's targets end above it (`above`: the padding
- * less the row's sink). Other bars as `bottomBarSlide`. */
-export function phoneBarSlide(phoneRow: boolean, above: number, inset: number): number {
-  return phoneRow ? Math.min(BOTTOM_BAR_SLIDE, Math.max(0, above)) : bottomBarSlide(above, inset);
 }
 
 /** The play toggle's touch target in a phone's row (`phoneRow`: a compact layout on a touch-first
@@ -128,4 +125,15 @@ export function phoneControlLayout(width: number, height: number, touch: boolean
     stackFacts: compact && (windowHeight > windowWidth || controls.wrap),
     short: compact && height < 420,
   };
+}
+
+/** Make room for More by spending spare space between targets first. Keep the
+ * original gaps on a remote row, which already budgeted for More and Info. */
+export function toolbarFit(available: number, targets: number, gaps: number, slider: number, normal: number, remote: boolean) {
+  const added = remote ? 0 : PLAYER_BUTTON_WIDTH + normal;
+  const gapBudget = Math.max(gaps * 2, gaps * normal - added);
+  const fit = fitChromeRow(available, targets + gapBudget, slider);
+  const remaining = available - targets - (fit === 'full' ? slider : 0);
+  const gap = fit === 'overflow' ? Math.round(normal / 2) : Math.min(normal, Math.floor(remaining / gaps));
+  return { fit, gap };
 }

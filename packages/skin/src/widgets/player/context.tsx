@@ -90,6 +90,10 @@ export interface PlayerChromeState {
   latestSnapshot?(): Snapshot | null;
   /** Seek landings observed before clock-only snapshots are paced for chrome. */
   landedSeeks?: number;
+  /** The viewer pinned the performance stats over the picture: kept through auto-hide, source changes and
+   * the next episode, cleared when the watch is left. */
+  statsPinned?: boolean;
+  pinStats?(pinned: boolean): void;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;

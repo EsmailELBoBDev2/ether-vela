@@ -10,6 +10,7 @@ const state = {
   failed: false,
   disc: false,
   controlsVisible: true,
+  statsShown: false,
 };
 
 afterEach(() => setTvHostFacts({ tvFocus: 'none', tvKeyboard: false }));
@@ -28,6 +29,19 @@ describe.each(['system', 'guided', 'none'] as const)('%s focus', tvFocus => {
     expect(watchBackAction({ ...state, controlsVisible: false })).toBe('exit');
     // This device leaves the player on Back (its On launch setting): no hide, so no Back hand-off window.
     expect(watchBackAction({ ...state, backExits: true })).toBe('exit');
+  });
+
+  test('shown pinned stats take one Back after the menu, Info and the controls', () => {
+    const pinned = { ...state, statsShown: true };
+    expect(watchBackAction({ ...pinned, upNext: true })).toBe('menu');
+    expect(watchBackAction({ ...pinned, menuOpen: true })).toBe('menu');
+    expect(watchBackAction({ ...pinned, info: true })).toBe('info');
+    expect(watchBackAction(pinned)).toBe(tv ? 'controls' : 'stats');
+    expect(watchBackAction({ ...pinned, controlsVisible: false })).toBe('stats');
+    expect(watchBackAction({ ...pinned, backExits: true })).toBe('stats');
+    expect(watchBackAction({ ...pinned, routeFocused: false })).toBe('exit');
+    expect(watchBackAction({ ...pinned, failed: true })).toBe('exit');
+    expect(watchBackAction({ ...pinned, disc: true })).toBe('exit');
   });
 
   test('Back leaves failed playback and disc controls', () => {

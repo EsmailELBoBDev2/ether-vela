@@ -1,3 +1,4 @@
+import { openPlayerPreferences } from './settings-controls';
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
 import { waitForVideoPlayback } from './player-ready';
@@ -15,7 +16,7 @@ describe('Quality-cap deterministic release gate', () => {
     await app.open('/vela/watch/title-1-1?positionSeconds=99');
     await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
     await waitForVideoPlayback(browser, screen);
-    await screen.getByTestId('player-quality-button').tap();
+    await openPlayerPreferences(screen);
     const wifi = screen.getByRole('radiogroup', 'On Wi-Fi');
     await expect(wifi).toBeVisible();
     const capped = wifi.getByRole('radio', '720p');
@@ -26,7 +27,7 @@ describe('Quality-cap deterministic release gate', () => {
     await expect(capped).toHaveAttribute('aria-checked', 'true');
     await expect(original).toHaveAttribute('aria-checked', 'false');
     await expect.poll(wifiCap).toBe('720p');
-    await screen.getByTestId('player-quality-button').tap();
+    await screen.getByTestId('player-more-button').tap();
     await screen.getByTestId('player-close').tap();
 
     expect(await browser.evaluate(async () => (await fetch('/__e2e/last-playback', { method: 'DELETE' })).status)).toBe(204);
@@ -54,7 +55,7 @@ describe('Quality-cap deterministic release gate', () => {
     await waitForVideoPlayback(browser, screen, 720);
     await expect(screen.getByTestId('player-quality')).toHaveCount(0);
     await expect(screen.getByTestId('player-output-fact')).toHaveText('720p');
-    await screen.getByTestId('player-quality-button').tap();
+    await openPlayerPreferences(screen);
     await expect(capped).toHaveAttribute('aria-checked', 'true');
     await original.press('Enter');
     await expect(original).toHaveAttribute('aria-checked', 'true');

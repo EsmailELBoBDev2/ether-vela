@@ -2,7 +2,7 @@ import { expect, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 import { runningBrowserPage } from '../muted-browser';
-import { choiceIn as chosen, leaveSettings, openSettings } from './settings-controls';
+import { choiceIn as chosen, leaveSettings, openSettings, openPlayerPreferences } from './settings-controls';
 import { videoState, waitForVideoReady } from './player-ready';
 
 type Capture = { titleId?: string; client?: { maxWidth?: number; maxHeight?: number; maxBitrate?: number } };
@@ -202,14 +202,14 @@ describe('Settings deterministic release gate', () => {
       await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
       await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
       expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 } });
-      await screen.getByTestId('player-quality-button').tap();
+      await openPlayerPreferences(screen);
       await expect(chosen(screen, 'On Wi-Fi', '720p')).toHaveAttribute('aria-checked', 'true');
       expect((await videoState(browser)).hasFrame).toBe(false);
       expect(await stallMedia(browser, 0)).toBe(200);
       // A choice made in the player shows in Settings.
       await chosen(screen, 'On Wi-Fi', '1080p').press('Enter');
       await expect.poll(() => stored(browser, 'viewer-demo')).toEqual({ wifi: '1080p', mobile: '480p' });
-      await screen.getByTestId('player-quality-button').tap();
+      await screen.getByTestId('player-more-button').tap();
       await screen.getByTestId('player-close').tap();
       await openSettings(screen);
       await expectChosen(screen, '1080p', '480p');
