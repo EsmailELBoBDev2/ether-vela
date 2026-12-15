@@ -157,14 +157,15 @@ export class Session {
 
   /** A missing native answer must never delay a play request indefinitely. */
   async playbackHDROutput() {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelTimeout: (() => void) | undefined;
+    const timeout = new Promise<undefined>(resolve => {
+      const timer = setTimeout(resolve, 250);
+      cancelTimeout = () => clearTimeout(timer);
+    });
     try {
-      return await Promise.race([
-        this.hdrOutput(),
-        new Promise<undefined>(resolve => { timer = setTimeout(resolve, 250); }),
-      ]);
+      return await Promise.race([this.hdrOutput(), timeout]);
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      cancelTimeout?.();
     }
   }
 
