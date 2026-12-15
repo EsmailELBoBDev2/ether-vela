@@ -1,4 +1,5 @@
 import { hasAdaptiveRungWarming } from '../adapter/capabilities';
+import { AUDIO_SHAPING_KEYS, audioShapingDefaults, audioShapingRoutes, shapingActive, shapingFor, type AudioShapingRoutes } from '../audio/shaping';
 import type { Downloads } from './downloads';
 import { adaptiveRungs, adaptiveVodPolicy } from '../adaptive-vod';
 import { adaptivePath, playerAdapts } from '../delivery';
@@ -71,6 +72,8 @@ export type OriginalLostResult = 'reopened' | 'version_unavailable' | 'gone' | '
 export interface PlaybackState {
   phase: PlaybackPhase;
   playActionId?: string;
+  audioShaping?: V.AudioShaping;
+  serverAudioShaping?: { values: Partial<V.AudioShaping>; bypassClient: boolean; subtitleTrackId?: string | null };
   target: PlaybackTarget | null;
   /** The plan the player receives (`plan` prop), every media URL validated for its server. */
   plan: V.PlaybackPlan | null;
@@ -98,6 +101,8 @@ export interface PlaybackState {
 export const initialPlayback: PlaybackState = {
   phase: 'idle',
   playActionId: undefined,
+  audioShaping: undefined,
+  serverAudioShaping: undefined,
   target: null,
   plan: null,
   sessionId: '',
@@ -471,7 +476,7 @@ export class Playback {
   }
 
   /** Ask the server for a plan and follow its session. Replaces whatever played before. */
-  async start(target: PlaybackTarget, playActionId?: string): Promise<void> {
+  async start(target: PlaybackTarget, playActionId?: string, shaping?: { values: V.AudioShaping; server: NonNullable<PlaybackState['serverAudioShaping']> }): Promise<void> {
     const mark = playActionId && this.markPlayStart ? (event: string) => this.markPlayStart?.(playActionId, event) : undefined;
     mark?.('start');
     const current = this.box.get().playback;
@@ -492,11 +497,11 @@ export class Playback {
     this.run = run;
     this.sdrTitle = undefined;
     this.watch = { target: watchOf(target), session: '', restarts: 0 };
-    this.patch({ ...initialPlayback, phase: 'starting', target, playActionId });
+    this.patch({ ...initialPlayback, phase: 'starting', target, playActionId, audioShaping: shaping?.values, serverAudioShaping: shaping?.server });
     await stopping;
     mark?.('previous_stop_ready');
     if (this.run !== run) return;
-    if (target.kind === 'title' && !target.audio && this.downloads) {
+    if (!shaping && target.kind === 'title' && !target.audio && this.downloads) {
       try {
         mark?.('download_lookup');
         const plan = await this.downloads.planFor(target.id, {
@@ -523,6 +528,44 @@ export class Playback {
       return;
     }
     await this.request({ run, target, key: `play-${target.kind}-${target.id}-${randomId()}`, mark, playActionId: mark ? playActionId : undefined }, 0, 0);
+  }
+
+  audioShapingPaths(plan: V.PlaybackPlan | null, routeAvailable: boolean): AudioShapingRoutes {
+    const state = this.box.get().playback;
+    if (!plan || state.sessionId !== plan.sessionId || plan.media === 'audio') return audioShapingRoutes(undefined, false);
+    let client: V.AudioShapingCapabilities | undefined;
+    try { client = this.session.client.features?.audioShaping; } catch { /* No player declaration yet. */ }
+    const canRestart = !this.externalId && !!state.target &&
+      (state.target.kind === 'title' || state.target.kind === 'extra') &&
+      !plan.live && !plan.sessionId.startsWith('local-') && this.session.features?.audioShaping?.available === true;
+    return audioShapingRoutes(client, canRestart, routeAvailable && !state.serverAudioShaping?.bypassClient);
+  }
+
+  /** Returns true when the session is being replaced at its current position. */
+  setAudioShaping(sessionId: string, changes: Partial<V.AudioShaping>, routeAvailable: boolean): boolean {
+    const state = this.box.get().playback;
+    const { plan, target } = state;
+    if (!plan || state.sessionId !== sessionId || state.phase !== 'playing') return false;
+    const paths = this.audioShapingPaths(plan, routeAvailable);
+    const previous = state.audioShaping ?? audioShapingDefaults(plan.audioDefaults);
+    const values = audioShapingDefaults({ ...previous, ...shapingFor({ ...previous, ...changes }, paths, 'client'),
+      ...shapingFor({ ...previous, ...changes }, paths, 'server') });
+    const server = shapingFor(values, paths, 'server');
+    const former = state.serverAudioShaping?.values ?? (routeAvailable ? shapingFor(audioShapingDefaults(plan.audioDefaults), paths, 'server') : {});
+    const changed = AUDIO_SHAPING_KEYS.some(key => server[key] !== former[key]);
+    if (changed && (shapingActive(server) || shapingActive(former)) &&
+        (target?.kind === 'title' || target?.kind === 'extra')) {
+      const from = { positionSeconds: this.restartAt() };
+      const restart = target.kind === 'title' ? { ...target, ...from,
+        versionId: plan.selectedVersionId ?? target.versionId, audioTrackId: plan.selectedAudioTrackId ?? target.audioTrackId,
+      } : { ...target, ...from };
+      void this.start(restart, undefined, { values,
+        server: { values: server, bypassClient: !routeAvailable || state.serverAudioShaping?.bypassClient === true, subtitleTrackId: plan.selectedSubtitleTrackId },
+      });
+      return true;
+    }
+    if (AUDIO_SHAPING_KEYS.some(key => values[key] !== previous[key])) this.patch({ audioShaping: values });
+    return false;
   }
 
   /** Follow an existing plan whose owner is responsible for stopping it. */
@@ -630,6 +673,11 @@ export class Playback {
         reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client, idempotencyKey: intent.key });
       } else {
         mark?.('start_request');
+        const shaping = this.box.get().playback.serverAudioShaping;
+        if (shaping?.bypassClient && client.features?.audioShaping) {
+          const { audioShaping: _removed, ...features } = client.features;
+          client = { ...client, features };
+        }
         const recoveryBitrateBps = intent.recoveryBitrateBps;
         const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
@@ -643,6 +691,7 @@ export class Playback {
           client: recoveryBitrateBps === undefined ? client : {
             ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, recoveryBitrateBps),
           },
+          ...(shaping ? { audioShaping: shaping.values, subtitleTrackId: shaping.subtitleTrackId } : {}),
           idempotencyKey: intent.key,
         }, mark, intent.playActionId);
         showIdLookup = lookupShow?.();
@@ -891,7 +940,7 @@ export class Playback {
     const notice = evicted ? msg('catchUp.recoveredLive') : '';
     if (notice) this.liveRecoveryNotice = { sessionId: plan.sessionId, text: notice };
     this.pendingTimeshiftRecovery = timeshiftRecovery;
-    this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
+    this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
     this.snapshot({ sessionId: plan.sessionId, live: null, position: plan.positionSeconds ?? 0, state: 'loading' });
     if (notice) this.clearLiveRecoveryNotice(plan.sessionId, notice);
     this.followSession(run, connection, plan.sessionId);

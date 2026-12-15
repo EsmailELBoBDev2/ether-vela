@@ -1,15 +1,30 @@
 import { mockAdaptiveLadder } from './adaptive-rungs';
 import { cloneJson } from '@vela/protocol/clone-json';
-import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
+import type { AudioShaping, LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
 import { liveWindow, liveFaults, plutoWindow, videoOnlyLive } from './live';
 import { refreshLive } from './catch-up';
 import { imageSubtitleFixture, imageSubtitleTrack } from './image-subtitles';
 import { mseFixture } from './mse';
 import { trickplayOffer } from './trickplay';
+export const audioShapingFixture = process.env.VELA_MOCK_AUDIO_SHAPING === '1';
+const audioShapingDefaults: AudioShaping = { nightMode: false, dialogueBoost: 'low', loudness: false };
+
+export function mockAudioShaping(request: PlaybackRequest): AudioShaping {
+  const client = request.client.features?.audioShaping;
+  const requested = request.audioShaping;
+  const dialogue = requested?.dialogueBoost;
+  return {
+    nightMode: !client?.nightMode && (typeof requested?.nightMode === 'boolean' ? requested.nightMode : audioShapingDefaults.nightMode),
+    dialogueBoost: client?.dialogueBoost ? 'off' : dialogue === 'off' || dialogue === 'low' || dialogue === 'high' ? dialogue : audioShapingDefaults.dialogueBoost,
+    loudness: !client?.loudness && (typeof requested?.loudness === 'boolean' ? requested.loudness : audioShapingDefaults.loudness),
+  };
+}
+
 interface PendingCodecs { neverVerify: boolean; values: Map<string, { videoCodec: string; audioCodec?: string }>; timers: Map<string, ReturnType<typeof setTimeout>> }
 export interface Session { owner: string; mediaToken: string; plan: PlaybackPlan; history: SessionEvent[]; listeners: Map<ReadableStreamDefaultController<Uint8Array>, () => void>; sequence: number; expires: number; pendingCodecs?: PendingCodecs; imageSubtitles?: ReturnType<typeof imageSubtitleFixture>;
   adaptiveWarmAt?: number;
+  audioShaping?: PlayerObservation['audioShaping'];
   handoffEvidence?: { source: number; seek: number; buffering: number };
   originalResumeArmed?: boolean;
   /** The live event on air on a live channel session (Sports A6); undefined for other sessions. */ liveEvent?: LiveEventRef | null;
@@ -331,6 +346,17 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     }
     plan.selectedPathId = pending.pathId;
   }
+  if (audioShapingFixture && !request.channelId && !request.extraId) {
+    plan.audioDefaults = { ...audioShapingDefaults };
+    plan.loudness = -30;
+    const shaping = mockAudioShaping(request);
+    if (converted && (shaping.nightMode || shaping.dialogueBoost !== 'off' || shaping.loudness)) {
+      // Simulate Ether selecting a server audio transcode using the generated fixture.
+      plan.selectedPathId = converted.id;
+      converted.decisionReason = 'Server audio shaping (fixture)';
+      s.audioShaping = { ...shaping, appliedBy: 'server' };
+    }
+  }
   if (faults.serverHandoffObservations > 0 && adaptive && !request.extraId
     && plan.selectedPathId === 'direct' && plan.selectedVersionId === plan.versions?.[0]?.id) {
     plan.serverHandoff = 'pending';
@@ -421,6 +447,7 @@ export function applyCommand(s: Session, cmd: SessionCommand) {
 }
 export function observe(s: Session, o: PlayerObservation) {
   if (o.sequence <= s.sequence) return;
+  if (audioShapingFixture && o.audioShaping) s.audioShaping = o.audioShaping;
   if (o.state === 'paused' && faults.originalResumeHang > 0) s.originalResumeArmed = true;
   s.sequence = o.sequence; s.plan.positionSeconds = o.positionSeconds;
   if (o.audioTrackId !== undefined && s.plan.audioTracks.some(t => t.id === o.audioTrackId)) s.plan.selectedAudioTrackId = o.audioTrackId;

@@ -28,6 +28,13 @@ export interface AudioOutputCapabilities {
   /** Lossless codecs (TrueHD, DTS-HD MA, FLAC, ALAC, PCM) reach the output without loss, bitstream or PCM. */
   lossless: boolean;
 }
+export interface AudioShaping {
+  nightMode: boolean;
+  dialogueBoost: 'off' | 'low' | 'high';
+  loudness: boolean;
+}
+export type AudioShapingCapabilities = { [K in keyof AudioShaping]: boolean };
+
 export interface ClientCapabilities {
   originalPlayback?: OriginalPlaybackCapabilities;
   device: Device; protocolVersions: number[]; containers: string[]; videoCodecs: string[];
@@ -37,7 +44,7 @@ export interface ClientCapabilities {
   maxWidth?: number; maxHeight?: number; maxBitrate?: number;
   /** What the player does beyond playing a path: `adaptiveHLS`, it adapts across a multi-variant HLS master itself
    * (sent only to a server that offers features.adaptiveHLS). `recapPreviewMarkers` opts into recap and preview ranges. */
-  features?: { adaptiveHLS?: boolean; recapPreviewMarkers?: boolean };
+  features?: { adaptiveHLS?: boolean; recapPreviewMarkers?: boolean; audioShaping?: AudioShapingCapabilities };
   /** Ranges the device shows as such: 'hdr10', 'hdr10+', 'hlg', 'dv'. */
   hdr?: string[];
   /** Dolby Vision profiles shown as Dolby Vision, natively or after the client's own conversion ('5', '7',
@@ -154,7 +161,9 @@ export interface ServerCapabilities {
     /** Loudness levelling and AutoMix markers: TitleMedia.loudness and PlaybackPlan.loudness. A sub-flag
      * absent or false means that part is never sent: `album` (albumGainDb/albumPeak), `fades`
      * (trim.fadeInEndMs/fadeOutStartMs). Without the feature a client never levels or crossfades by them. */
-    loudness?: Feature & { album?: boolean; fades?: boolean } };
+    loudness?: Feature & { album?: boolean; fades?: boolean };
+    /** The server can apply per-play audio overrides for clients that cannot shape locally. */
+    audioShaping?: Feature };
   skins: { id: ID; name: string }[]; defaultSkinId: ID;
 }
 export interface NegotiateRequest extends Mutation { client: ClientCapabilities }
@@ -582,7 +591,8 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
   /** Reason supplied by the server for a terminal session. */ endReason?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
-  /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness;
+  /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness | number;
+  audioDefaults?: AudioShaping;
   paths: PlaybackPath[]; selectedPathId: ID; audioTracks: Track[]; subtitleTracks: Track[];
   selectedAudioTrackId?: ID; selectedSubtitleTrackId: ID | null; chapters: Chapter[]; fallback: Fallback;
   /** Also carried by SessionSnapshot.plan and full plan events. */
@@ -622,7 +632,9 @@ export type PlaybackTarget = { titleId: ID; channelId?: never; extraId?: never }
   { extraId: ID; titleId?: never; channelId?: never };
 /** What a play started from, for Recently played (features.playContexts): a title (album, artist), a playlist, or a liked list by role. */
 export interface PlayContext { kind: 'title' | 'playlist' | 'favorites'; id: string }
-export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabilities; positionSeconds?: number; mediaSourceId?: ID; context?: PlayContext;
+export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabilities;
+  /** Only fields the client does not declare it can process. */
+  audioShaping?: Partial<AudioShaping>; positionSeconds?: number; mediaSourceId?: ID; context?: PlayContext;
   versionId?: ID; audioTrackId?: ID; subtitleTrackId?: ID | null; allowTranscode?: boolean; liveMode?: 'adaptive' | 'low-delay';
   /** A live-channel tile of a multiview group (features.multiview). */ multiview?: MultiviewTile;
   /** features.queuedPlayback: the next queued track, opened ahead of time (gapless). It leaves the
@@ -646,6 +658,8 @@ export interface PlayerObservation extends Mutation, Generations { sequence: num
   positionSeconds: number; state: 'playing' | 'paused' | 'buffering' | 'ended'; playableRanges: TimeRange[];
   throughputBps?: number; droppedFrames?: number; totalFrames?: number; selectedPathId: ID;
   audioTrackId?: ID; subtitleTrackId?: ID | null; transferredBytes?: number;
+  /** Informational state. This observation never requests server processing. */
+  audioShaping?: AudioShaping & { appliedBy: 'client' | 'server' };
   error?: { class: 'source' | 'decoder' | 'transient'; message: string } }
 export interface SessionSnapshot extends PlayingRelease { cursor: Cursor; revision: number; plan: PlaybackPlan;
   /** Server publication does not prove transfer, accepted buffer, or playback progress. */

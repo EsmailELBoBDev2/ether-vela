@@ -72,7 +72,24 @@ export interface PlaybackSound {
   volume?: number;
 }
 
+/** Values mapped by core from the per-play controls. Omitted processing stages are bypassed. */
+export interface AudioShapingDSP {
+  dialogueGainDB: number;
+  loudnessTargetLUFS?: number;
+  loudnessGainDB?: number;
+  limiterDB: number;
+  compressor?: {
+    thresholdDB: number;
+    ratio: number;
+    makeupGainDB: number;
+    attackMilliseconds: number;
+    releaseMilliseconds: number;
+    kneeDB: number;
+  };
+}
+
 export interface VelaPlayerProps {
+  audioShaping?: AudioShapingDSP;
   /** Viewer-owned sound settings, applied before starting each new player view. */
   sound?: PlaybackSound;
   captionInsets?: CaptionInsets;

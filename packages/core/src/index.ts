@@ -119,3 +119,5 @@ export { ImageSubtitleFallback, ImageSubtitleSource, PgsSubtitlePlayback, VobSub
 
 export type { SwitchableProfile } from './wire';
 export { adaptiveVod, adaptiveVodPolicy, adaptiveRungs, encoderCanUpgrade, encoderPace, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, type AdaptiveRungFact } from './adaptive-vod';
+
+export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingDSP, shapingFor, type AudioShapingRoutes } from './audio/shaping';

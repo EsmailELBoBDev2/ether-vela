@@ -578,5 +578,6 @@ export function serverFeatures(client: V.ClientCapabilities, features: Partial<V
   if (!client.features) return client;
   const { features: declared, ...rest } = client;
   const adaptiveHLS = declared.adaptiveHLS && features?.adaptiveHLS?.available === true;
-  return adaptiveHLS ? { ...rest, features: { adaptiveHLS: true } } : rest;
+  const audioShaping = declared.audioShaping;
+  return adaptiveHLS || audioShaping ? { ...rest, features: { ...(adaptiveHLS ? { adaptiveHLS: true } : {}), ...(audioShaping ? { audioShaping } : {}) } } : rest;
 }
