@@ -2,6 +2,7 @@
 // and filters, and a collection read page by page. Each is kept by key for the current session
 // and dropped when the session or server changes.
 import type * as V from '../wire';
+import { isEtherNetwork } from '../adapter/ether/network-id';
 import { mediaClass } from '../media';
 import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
@@ -903,9 +904,13 @@ export class Catalogue {
         const path = /^\/vela\/v0\/collections\/([^/?#]+)$/.exec(page.seeAll.href);
         if (!path) throw new Error('Invalid collection grid link');
         const images = await connection.images();
+        const network = isEtherNetwork(page.collection.id) ? {
+          logo: entry({ ...page.collection, targetId: id, receiptToken: '', artwork: page.collection.artwork ?? [] },
+            images, this.artWidth()).logo,
+        } : undefined;
         return {
           rows: page.rows.map(row => feedRow({ ...row, purpose: row.purpose ?? 'collection' }, images, this.artWidth())),
-          collection: { name: page.collection.name, summary: page.collection.summary, gridId: decodeURIComponent(path[1]!) },
+          collection: { name: page.collection.name, summary: page.collection.summary, gridId: decodeURIComponent(path[1]!), ...(network ? { network } : {}) },
         };
       });
     }

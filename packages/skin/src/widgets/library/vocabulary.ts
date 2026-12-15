@@ -105,6 +105,8 @@ export const LIBRARY_VOCABULARY: Record<string, LibraryAccessor> = {
   'opt.of': option(o => o.of),
   'opt.on': (c, e) => (c.opt ? yes(chosen(c.opt, e.library?.model)) : ''),
 
+  'collection.network': (_, e) => yes(!!e.collection?.rowsPage?.network),
+  'collection.logo': (_, e) => e.collection?.rowsPage?.network?.logo ?? '',
   'collection.name': (_, e) => e.collection?.rowsPage?.name ?? e.collection?.model?.name ?? '',
   'collection.summary': (_, e) => e.collection?.rowsPage?.summary ?? '',
   'collection.kindLabel': (_, e) => e.collection?.kind === 'row' ? msg('ui.seeAll') : msg('ui.collection'),

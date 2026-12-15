@@ -355,6 +355,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'hero.genresLine': from('hero', x => x.genres.slice(0, 3).join(', ')),
   'hero.metaLine': from('hero', x => joinMeta([x.yearLabel, ...x.genres.slice(0, 3), x.rating])),
 
+  'row.networks': c => yes(!!c.row?.items.length && c.row.items.every(card => card.network)),
   'row.id': c => c.row?.id ?? '',
   'row.name': c => c.row?.name ?? '',
   'row.presentation': c => c.row?.presentation ?? '',
@@ -667,6 +668,12 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
       return at(items, (card, i) => ({ card, key: `card:${keys[i]}` }));
     }
     case 'home.heroes': return at(e.home?.hero ?? [], hero => ({ hero, heroAct: heroAct(hero.id) }));
+    case 'collection.hero': {
+      const hero = e.collection?.rowsPage?.network
+        ? e.collection.rowsPage.rows.find(row => row.id === 'network-trending' && row.presentation === 'ranked')?.items[0]
+        : undefined;
+      return hero && limit > 0 ? [{ ...c, hero, index: 0 }] : [];
+    }
     case 'home.hero': {
       const hero = e.home?.hero[e.heroIndex];
       return hero ? [{ ...c, hero, heroAct: heroAct(hero.id), index: e.heroIndex }] : [];

@@ -15,6 +15,8 @@ export interface ContextPart { label: string; select: string }
 export interface Card {
   /** Titles that belong to a directory entry when the server knows their count. */
   itemCount?: number;
+  /** A Home network represented by an Ether collection. */
+  network?: true;
   thumbnail?: string;
   thumbnailFit?: V.ArtworkRef['fit'];
   posterFit?: V.ArtworkRef['fit'];
@@ -328,6 +330,7 @@ export interface LibraryExtras {
 }
 
 export interface CollectionRowsModel {
+  network?: { logo: string };
   name: string;
   summary: string;
   gridId: string;
