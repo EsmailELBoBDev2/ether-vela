@@ -13,7 +13,7 @@ import { shellHasLibraryTabs } from './navigation';
 import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
 import { RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
-import { isTvFocus, isTvFormFactor } from '../../tv-focus';
+import { isTvFocus } from '../../tv-focus';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
@@ -309,7 +309,8 @@ export function LibraryToolbar(props: WidgetProps) {
   // The shell already lists the tabs on a phone; an opened collection still needs its way back.
   const lead = tabsInShell && !page?.facetTitle ? null : <LibraryTabs />;
   if (!lead && !hasFilters) return null;
-  const frame = toolbarFrame(isTvFormFactor() ? tenFootUnit(host.viewport.width, host.viewport.height) : 1);
+  // Native TV only: ten-foot web draws its documents unscaled at any viewport, so its frame stays as is.
+  const frame = toolbarFrame(Platform.isTV ? tenFootUnit(host.viewport.width, host.viewport.height) : 1);
   // A collections, people or live tab carries only its search (and live's filters): it shares the
   // tabs' row, the tabs scrolling inside their own strip when space runs short. On a phone the
   // tabs take their own row and the search fills the one under it, live's filters wrapping after
