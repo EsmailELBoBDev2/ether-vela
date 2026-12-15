@@ -22,6 +22,7 @@ const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key
 export class Membership {
   private readonly members = new Map<string, Member>();
   private readonly pageCutoffs = new Map<string, number>();
+  private readonly feedbackCutoffs = new Map<string, number>();
   private readonly removed = new Map<string, number>();
   private readonly stops = new Map<string, Stop>();
   private readonly marks = new Map<string, Mark>();
@@ -102,6 +103,7 @@ export class Membership {
     this.marks.clear();
     this.removed.clear();
     this.pageCutoffs.clear();
+    this.feedbackCutoffs.clear();
   }
 
   retire(oldest: number, now: number, paging: boolean) {
@@ -114,6 +116,7 @@ export class Membership {
     for (const [id, mark] of this.marks) if (mark.at < dependent) this.marks.delete(id);
     for (const [id, at] of this.removed) if (at < oldest) this.removed.delete(id);
     for (const [id, at] of this.pageCutoffs) if (at < oldest) this.pageCutoffs.delete(id);
+    for (const [id, at] of this.feedbackCutoffs) if (at < oldest) this.feedbackCutoffs.delete(id);
   }
 
   restore(id: string, at: number) {
@@ -199,6 +202,11 @@ export class Membership {
     return () => { if (member.card === next) member.card = before; };
   }
 
+  confirmNotInterested(id: string, at: number) {
+    this.feedbackCutoffs.set(id, at);
+    this.forget(id);
+  }
+
   forget(id: string) {
     this.members.delete(id);
   }
@@ -232,8 +240,9 @@ export class Membership {
 
   observePage(rows: Row[], start: number, layout: Row[]) {
     const page = rows.map(row => {
-      if (row.purpose !== 'continue' || !this.pageCutoffs.size) return row;
-      const items = row.items.filter(card => start > (this.pageCutoffs.get(card.id) ?? 0));
+      const cutoffs = row.purpose === 'continue' ? this.pageCutoffs : undefined;
+      if (!cutoffs?.size && !this.feedbackCutoffs.size) return row;
+      const items = row.items.filter(card => start > Math.max(this.feedbackCutoffs.get(card.id) ?? 0, cutoffs?.get(card.id) ?? 0));
       return items.length === row.items.length ? row : { ...row, items };
     });
     this.record(page.filter(row => row.purpose === 'continue'), start, 'page', layout);

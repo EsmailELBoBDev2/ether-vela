@@ -726,7 +726,7 @@ export class Home {
     this.stopped = this.publication;
     this.retire();
     const at = this.confirmed = this.dirty = this.publication;
-    if (change.notInterested) this.membership.forget(id);
+    if (change.notInterested) this.membership.confirmNotInterested(id, at);
     if (change.continueWatching === false || change.played !== undefined) this.membership.confirm(id, change, at);
     const { played, season, continueWatching, ...metadata } = change;
     if (Object.keys(metadata).length) this.membership.metadata(id, metadata);

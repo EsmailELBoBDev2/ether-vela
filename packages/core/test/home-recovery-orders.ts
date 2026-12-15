@@ -491,3 +491,24 @@ for (const scope of ['show', 'season']) for (const played of [true, false]) for 
     }
   }, episode(42));
 }
+
+for (const page of ['Home', 'row']) {
+  const recommendation = row('all', 'recommendation', [other], 'more');
+  const first = page === 'Home' ? home([ordinary()], 'more') : home([recommendation]);
+  order(`accepted Not Interested excludes an older ${page} page`, async f => {
+    const paging = page === 'Home' ? f.home.moreRows() : f.home.rowItems('all');
+    await f.settle();
+    const feedback = await f.write('film', { notInterested: true });
+    feedback.answer.resolve(undefined);
+    expect(await feedback.done).toBe('accepted');
+    const publications: string[][] = [];
+    const unsubscribe = f.box.subscribe(() => publications.push(f.box.get().home.value!.rows.flatMap(r => r.items.map(c => c.id))));
+    const result = row('all', 'recommendation', [film, ['third', 3]]);
+    await f.land(0, page === 'Home' ? { items: [result], continuation: 'exhausted' } : result);
+    await paging;
+    unsubscribe();
+    expect(publications.length).toBeGreaterThan(0);
+    for (const ids of publications) expect(ids).not.toContain('film');
+    expect(f.box.get().home.value!.rows.flatMap(r => r.items.map(c => c.id))).toContain('third');
+  }, first);
+}
