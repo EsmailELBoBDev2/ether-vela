@@ -169,6 +169,21 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
     await letter(page, 'M').waitFor();
     await expect.poll(() => firstCard(page).boundingBox()).toEqual(before);
     expect(await page.getByTestId('library-jump').count()).toBe(0);
+    // The strip's own layers stay in its lane, off the toolbar: with one over the whole route, tvOS
+    // moved Up from the titles past the toolbar and kept Down on it.
+    const overToolbar = await page.evaluate(() => {
+      const toolbar = document.querySelector('[data-testid="library-toolbar"]')!;
+      const bar = toolbar.getBoundingClientRect();
+      const over: string[] = [];
+      for (let node = document.querySelector('[data-testid="library-letter-A"]')?.parentElement; node && !node.contains(toolbar); node = node.parentElement) {
+        const box = node.getBoundingClientRect();
+        if (box.left < bar.right && box.right > bar.left && box.top < bar.bottom && box.bottom > bar.top) {
+          over.push(`${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}x${Math.round(box.height)}`);
+        }
+      }
+      return over;
+    });
+    expect(overToolbar).toEqual([]);
     // Visible from the start, but nothing is highlighted until the remote enters the strip.
     expect(await letter(page, 'M').isVisible()).toBe(true);
     expect(await selected(page).count()).toBe(0);
