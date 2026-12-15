@@ -121,9 +121,8 @@ export function LetterHandle({ space, layout, buckets }: {
     } else if (end.top) layout.scrollToTop?.();
   };
 
-  const body = <>
-    <View testID="library-letter-handle-grip" pointerEvents={shown ? 'auto' : 'none'}
-      onStartShouldSetResponder={() => shown}
+  const grip = <View collapsable={false} testID="library-letter-handle-grip" pointerEvents={shown ? 'box-only' : 'none'}
+      onStartShouldSetResponderCapture={() => shown}
       onResponderTerminationRequest={() => false}
       onResponderGrant={event => {
         const next = handleDrag(buckets, bucket, fraction, track);
@@ -131,6 +130,7 @@ export function LetterHandle({ space, layout, buckets }: {
         // Held now, so the hide timer cannot fire before the drag's state lands.
         showing.hold(true);
         setDrag({ fraction: next.fraction(), bucket: next.bucket() });
+        return true;
       }}
       onResponderMove={event => {
         const current = grab.current;
@@ -144,11 +144,12 @@ export function LetterHandle({ space, layout, buckets }: {
       }}
       onResponderRelease={release}
       onResponderTerminate={cancel}
-      style={[{ position: 'absolute', end: 0, top, width: GRAB.width, height: GRAB.height, alignItems: 'flex-end', justifyContent: 'center' },
-        web ? { touchAction: 'none', userSelect: 'none' } as ViewStyle : null]}>
-      <View style={{ width: PILL.width, height: PILL.height, marginEnd: PILL.edge, borderRadius: PILL.width / 2,
-        backgroundColor: drag ? look.ui.accent : look.ui.inkSecondary }} />
-    </View>
+      style={[{ position: 'absolute', end: 0, top, width: GRAB.width, height: GRAB.height },
+        web ? { touchAction: 'none', userSelect: 'none' } as ViewStyle : null]} />;
+  const body = <>
+    <View style={{ position: 'absolute', end: PILL.edge, top: top + (GRAB.height - PILL.height) / 2,
+      width: PILL.width, height: PILL.height, borderRadius: PILL.width / 2,
+      backgroundColor: drag ? look.ui.accent : look.ui.inkSecondary }} />
     {bucket && <View testID="library-letter-bubble" pointerEvents="none" style={{
       position: 'absolute', end: GRAB.width + BUBBLE.gap, top: top + (GRAB.height - bubble) / 2,
       width: bubble, height: bubble, borderRadius: bubble / 2,
@@ -169,7 +170,9 @@ export function LetterHandle({ space, layout, buckets }: {
     style={{ width: space.width, height: space.height }}>
     {still
       // Reduce Motion: a plain view, shown or hidden in the same frame.
-      ? <View pointerEvents="box-none" style={{ flex: 1, opacity: shown ? 1 : 0 }}>{body}</View>
-      : <Animated.View pointerEvents="box-none" style={[{ flex: 1 }, fade]}>{body}</Animated.View>}
+      ? <View pointerEvents="none" style={{ flex: 1, opacity: shown ? 1 : 0 }}>{body}</View>
+      : <Animated.View pointerEvents="none" style={[{ flex: 1 }, fade]}>{body}</Animated.View>}
+    {/* Keep the native hit target out of the opacity animation so UIKit can hit it as soon as it is shown. */}
+    {grip}
   </View>;
 }
