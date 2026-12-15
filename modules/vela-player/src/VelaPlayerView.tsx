@@ -12,6 +12,7 @@ import type {
   CaptionInsets,
   Command,
   Failure,
+  DisplayRefusal,
   HDROutputState,
   MediaAccess,
   PlaybackPlan,
@@ -59,12 +60,7 @@ interface NativeModule {
 
 export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
 
-interface NativePlayerView {
-  resolveHDRRefusal(id: string, taken: boolean): Promise<void>;
-}
-
 interface NativeViewProps {
-  ref?: React.Ref<NativePlayerView>;
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
@@ -82,14 +78,11 @@ interface NativeViewProps {
   pgsWindow?: VelaPlayerViewProps['pgsWindow'];
   serverError?: Failure | null;
   onSnapshot?: (event: NativeSyntheticEvent<Snapshot>) => void;
-  onError?: (event: NativeSyntheticEvent<Failure>) => void;
+  onError?: (event: NativeSyntheticEvent<Failure & { displayRefusal?: DisplayRefusal }>) => void;
   onObservation?: (event: NativeSyntheticEvent<{ sessionId: string; observation: PlayerObservation }>) => void;
   onCommand?: (event: NativeSyntheticEvent<{ id: number; ok: boolean; failure?: Failure }>) => void;
-  onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand }>) => void;
-  onSessionRefresh?: (event: NativeSyntheticEvent<
-    { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number } |
-    { sessionId: string; refusalId: string; sourceGeneration: number; seekGeneration: number; pathId: string }
-  >) => void;
+  onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }>) => void;
+  onSessionRefresh?: (event: NativeSyntheticEvent<{ sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }>) => void;
   onPictureInPicture?: (event: NativeSyntheticEvent<{ active: boolean; closed: boolean }>) => void;
   style?: StyleProp<ViewStyle>;
 }
@@ -233,7 +226,6 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     // The Apple implementation translates server plans natively; a pre-translated session is the web engine's input.
     throw new Error('VelaPlayerView on Apple platforms takes `plan`, not `session`');
   }
-  const view = useRef<NativePlayerView>(null);
   const version = useSyncExternalStore(subscribeAccess, accessVersion, accessVersion);
   const [request, setRequest] = useState(0);
   const [nativePlan, setNativePlan] = useState<PlaybackPlan>();
@@ -307,23 +299,11 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     pgsWindow: props.pgsWindow,
     serverError: props.serverError ? { ...props.serverError, message: redactMediaError(props.serverError.message) } : null,
     onSnapshot: forward(props.onSnapshot),
-    onError: forward<Failure>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),
+    onError: forward<Failure & { displayRefusal?: DisplayRefusal }>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),
     onObservation: forward(props.onObservation),
     onCommand: forward(props.onCommand),
     onSessionCommand: forward(props.onSessionCommand),
-    ref: view,
-    onSessionRefresh: ({ nativeEvent: event }) => {
-      if (!('refusalId' in event)) {
-        props.onSessionRefresh?.(event);
-        return;
-      }
-      const player = view.current;
-      const { refusalId, sessionId, sourceGeneration, seekGeneration, pathId } = event;
-      void (async () => {
-        const taken = await props.onHDRRefusal?.(sessionId, sourceGeneration, seekGeneration, pathId).catch(() => false);
-        if (player && player === view.current) await player.resolveHDRRefusal(refusalId, taken === true);
-      })();
-    },
+    onSessionRefresh: forward(props.onSessionRefresh),
     onPictureInPicture: forward(props.onPictureInPicture),
     style: props.style,
   });

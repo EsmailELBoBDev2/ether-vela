@@ -41,7 +41,6 @@ final class PlaybackSession {
     private var recoveryLimit: Timer?
     private var plan: VelaPlan?
     private var activeSource = ""
-    private var pendingHDRRefusal: String?
     /// The loaded item's clock against the title's (a server's VOD HLS may start partway into the title):
     /// the engine is given and reports item seconds; everything else here is in title seconds.
     private var timeline = MediaTimeline()
@@ -440,7 +439,6 @@ final class PlaybackSession {
             // HDR10 originals keep the rung: it tone-maps them, and they were declared before this change.
             client.declinesSoftwareEscalation = path.isOriginalFile && path.originalVideo?.dvProfile != nil
                 && declared == .hdrUnproven
-            client.watchesDisplayRefusal = declared.declaresHDR && path.intendsHDRDelivery
             if path.transport == "hls", !(path.original == true) {
                 TVHDROutput.logServerStart(probe: declared, ranges: path.statedRanges, intendsHDR: path.intendsHDRDelivery)
             }
@@ -533,7 +531,6 @@ final class PlaybackSession {
     }
 
     func stop() {
-        pendingHDRRefusal = nil
         report.clearSource()
         state = PlayerState()
         sourceTask?.cancel()
@@ -593,35 +590,23 @@ final class PlaybackSession {
     }
 
     private func event(_ event: PlaybackClient.Event) {
+        var terminalRefusal: [String: Any]?
         switch event {
         case .fileLoaded:
             state.loaded = true
             applyTracks()
             resumeAfterDisplaySwitch()
             updateNowPlaying()
-        case .endFile(let reason, _):
+        case .endFile(let reason, _, let refusal):
             if reason == 0, plan?.streamedOriginalEndedEarly(at: state.position) == true {
                 askForFreshPlan("original ended before its planned duration", originalLost: true, position: state.position)
                 break
             }
-            if reason == 4, !recoverPath() {
+            if reason == 4, !recoverPath(displayRefusal: refusal) {
+                terminalRefusal = refusal
                 state.failure = "AetherEngine could not play any server path"
                 state.failureKind = "decoder"
             }
-        case .displayRejected(let code):
-            #if os(tvOS)
-            if !ambient, tile == nil, !state.hasFrame, let plan, report.hasSource(plan), !activeSource.isEmpty {
-                // Keep this load intact until the controller actually takes the SDR restart.
-                let id = UUID().uuidString
-                pendingHDRRefusal = id
-                TVHDROutput.logRefusal(code: code)
-                onSessionRefresh(["sessionId": plan.sessionId, "refusalId": id, "pathId": plan.selectedPathId,
-                                  "sourceGeneration": plan.sourceGeneration, "seekGeneration": plan.seekGeneration])
-                return
-            }
-            #endif
-            self.event(.endFile(reason: 4, error: -1))
-            return
         case .readRetriesExhausted:
             state.reconnecting = false
             state.failure = "The stream is temporarily unavailable. Please try again."
@@ -657,10 +642,10 @@ final class PlaybackSession {
         case .shutdown:
             break
         }
-        report.publish(state, seekTarget: reportedSeekTarget, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true, displayRefusal: terminalRefusal)
     }
 
-    private func recoverPath() -> Bool {
+    private func recoverPath(displayRefusal: [String: Any]? = nil) -> Bool {
         guard let plan else { return false }
         let position = recoveryPosition ?? (state.loaded ? state.position : plan.positionSeconds)
         guard let command = recovery.next(plan, at: position) else { return false }
@@ -675,15 +660,8 @@ final class PlaybackSession {
             self.state.failureKind = "source"
             self.report.publish(self.state, seekTarget: nil, force: true, planFailure: true)
         }
-        report.sessionCommand(command)
+        report.sessionCommand(command, displayRefusal: displayRefusal)
         return true
-    }
-
-    /// A reply belongs only to the load that asked. A new load clears the pending refusal in stop().
-    func resolveHDRRefusal(_ id: String, taken: Bool) {
-        guard pendingHDRRefusal == id else { return }
-        pendingHDRRefusal = nil
-        if !taken { event(.endFile(reason: 4, error: -1)) }
     }
 
     /// Retire the failed load while waiting for a newer plan.

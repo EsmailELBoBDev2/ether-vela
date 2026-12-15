@@ -116,15 +116,13 @@ export interface VelaPlayerProps {
   onSnapshot?: (snapshot: Snapshot) => void;
   /** Network/source failures reach the host after engine-local read retries are exhausted.
    * The host replaces the server session; engines must accept a different sessionId in plan. */
-  onError?: (failure: Failure) => void;
+  onError?: (failure: Failure & { displayRefusal?: DisplayRefusal }) => void;
   onObservation?: (event: { sessionId: string; observation: PlayerObservation }) => void;
   /** A command finished: done, or refused with the reason (unsupported, no user activation, stale). */
   onCommand?: (event: { id: number; ok: boolean; failure?: Failure }) => void;
   /** The engine needs the server to apply a session command (a seek, track change, path switch or
    * fallback it initiated): the controller sends it with the adapter and answers with a new plan. */
-  onSessionCommand?: (event: { sessionId: string; command: SessionCommand }) => void;
-  /** Apple TV only. Return true if the title is restarting in SDR. Otherwise native path recovery runs. */
-  onHDRRefusal?: (sessionId: string, sourceGeneration: number, seekGeneration: number, pathId: string) => Promise<boolean>;
+  onSessionCommand?: (event: { sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }) => void;
   /** The engine needs a fresh authoritative plan (a stale generation, an expired grant, or a
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
    * the host can read the plan before treating the media as ended or starting a new session. */
@@ -159,6 +157,19 @@ export interface MediaAccess {
   headers(): Promise<Record<string, string>>;
   /** A credentialed URL for one native-element attachment, minted on request and confined to the native attachment. */
   nativeURL?(url: string): Promise<string>;
+}
+
+/** Apple TV reports this alongside a fallback command or terminal decoder error, never to the server. */
+export interface DisplayRefusal {
+  code: number;
+  eligible: boolean;
+  switching: boolean;
+  sessionId: string;
+  revision: number;
+  sourceGeneration: number;
+  seekGeneration: number;
+  pathId: string;
+  hasSource: boolean;
 }
 
 /** Apple TV output behind a declaration: SDR, HDR proven by matching or EDR headroom, or HDR declared unproven. */

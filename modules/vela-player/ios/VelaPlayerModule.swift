@@ -379,12 +379,6 @@ public final class VelaPlayerModule: Module {
 
             OnViewDidUpdateProps { (view: VelaPlayerView) in view.commitProps() }
 
-            #if os(tvOS)
-            AsyncFunction("resolveHDRRefusal") { (view: VelaPlayerView, id: String, taken: Bool) in
-                view.resolveHDRRefusal(id, taken: taken)
-            }
-            #endif
-
             Prop("ambient") { (view: VelaPlayerView, ambient: Bool?) in
                 view.setAmbient(ambient ?? false)
             }

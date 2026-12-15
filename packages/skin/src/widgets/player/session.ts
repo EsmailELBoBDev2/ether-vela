@@ -753,7 +753,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           !matchesWatch(target, vela.getState().playback.target)) return;
       suspend();
     },
-    onHDRRefusal: (id, source, seek, path) => vela.playback.hdrRefused(id, source, seek, path),
     // An expired grant or a stale reply: core re-reads the session's authoritative plan; a gone session starts over.
     onSessionRefresh: event => {
       if (event.sessionId !== sessionId || versionRequest.current) return;

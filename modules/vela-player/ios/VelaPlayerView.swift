@@ -59,7 +59,6 @@ final class VelaPlayerView: ExpoView {
     }
     #endif
     override func layoutSubviews() { super.layoutSubviews(); session.layout() }
-    func resolveHDRRefusal(_ id: String, taken: Bool) { session.resolveHDRRefusal(id, taken: taken) }
     func commitProps() { session.commitProps() }
     func setAmbient(_ value: Bool) { session.setAmbient(value) }
     func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }

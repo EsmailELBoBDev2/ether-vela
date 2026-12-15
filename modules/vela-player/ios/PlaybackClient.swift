@@ -14,14 +14,12 @@ import UIKit
 final class PlaybackClient {
     enum Event {
         case fileLoaded
-        case endFile(reason: Int32, error: Int32)
+        case endFile(reason: Int32, error: Int32, displayRefusal: [String: Any]? = nil)
         case localSeekDone(request: UUID, position: Double)
         case presentation(position: Double, waiting: Bool, seeking: Bool, rendering: Bool, landed: UUID?)
         case refused(status: Int)
         case originalLost(position: Double)
         case readRetriesExhausted
-        /// A server HLS start the display refused (`-11868`, `-11848`) before its first frame.
-        case displayRejected(code: Int)
         case shutdown
     }
     var onProperty: ((String, Any?) -> Void)?
@@ -31,9 +29,6 @@ final class PlaybackClient {
     /// (taken on CoreMedia, LiveJoin and VideoConfiguration failures) would show Dolby Vision through its
     /// own renderer with no display check; declined, such a failure goes to server recovery instead.
     var declinesSoftwareEscalation = false
-    /// tvOS: this server HLS start declared HDR and the server intends HDR on it, so a display refusal of
-    /// its master before the first frame restarts it once in SDR.
-    var watchesDisplayRefusal = false
     private let rendering: PlaybackRendering
     private let preview: Bool
     private let isLive: Bool
@@ -57,9 +52,6 @@ final class PlaybackClient {
     private var readRetryStarted: TimeInterval?
     private var lastRemoteHLSItem: AVPlayerItem?
     private var remoteHLSReadErrors: AnyCancellable?
-    private var remoteHLSItemStatus: NSKeyValueObservation?
-    /// The display refused this load's server HLS before its first frame.
-    private var displayRejection: Int?
     private var loggedRemoteVariant: String?
     private var hlsDolbyVisionProbe: Task<Void, Never>?
     private var hlsDolbyVision: HLSDolbyVision?
@@ -452,8 +444,6 @@ final class PlaybackClient {
             self.hlsDolbyVisionProbe?.cancel()
             self.hlsDolbyVision = nil
             self.remoteHLSReadErrors = nil
-            self.remoteHLSItemStatus = nil
-            self.displayRejection = nil
             self.loggedRemoteVariant = nil
             self.lastRemoteHLSItem = nil
             self.observeHLSCaptions(nil)
@@ -1036,48 +1026,10 @@ final class PlaybackClient {
             .sink { [weak self, weak item] _ in
                 Task { @MainActor in
                     guard let self, let item, item === self.lastRemoteHLSItem else { return }
-                    self.noteRemoteHLSRejection(item)
                     self.noteRemoteHLSReadError(item)
                 }
             }
-        #if os(tvOS)
-        // The engine may never report a refused master on this route: the item fails, with no error log
-        // entry at all. Watched only where a refusal restarts the start in SDR, so other starts keep the
-        // engine's own handling.
-        if watchesDisplayRefusal {
-            remoteHLSItemStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-                Task { @MainActor [weak self, weak item] in
-                    guard let self, let item, item === self.lastRemoteHLSItem else { return }
-                    self.noteRemoteHLSRejection(item)
-                }
-            }
-        }
-        #endif
         noteRemoteHLSReadError(item)
-    }
-
-    /// The display refusal code of a failed server HLS start this load watches, before its first frame and
-    /// only while the display is still HDR-eligible and not switching modes, as the engine requires.
-    private func displayRefusalCode(_ item: AVPlayerItem?) -> Int? {
-        #if os(tvOS)
-        guard watchesDisplayRefusal, remoteHLS, !preview, tile == nil, let item, item.status == .failed,
-              engine?.hasFirstFrameReadyForDisplay != true,
-              let code = TVHDRCapability.displayRejectionCode(
-                item.error as NSError?, errorLogCodes: item.errorLog()?.events.map(\.errorStatusCode) ?? []),
-              TVHDRCapability.refusalRestartsInSDR(
-                declaredHDR: true, intendedHDR: true, presented: false,
-                eligibleNow: AVPlayer.eligibleForHDRPlayback, switching: TVHDROutput.switchingModes)
-        else { return nil }
-        return code
-        #else
-        return nil
-        #endif
-    }
-
-    /// A refusal the engine has not reported (yet): fail the path with it.
-    private func noteRemoteHLSRejection(_ item: AVPlayerItem) {
-        guard !dead, !failed, displayRejection == nil, displayRefusalCode(item) != nil else { return }
-        failPath()
     }
 
     private func noteRemoteHLSReadError(_ item: AVPlayerItem) {
@@ -1112,6 +1064,19 @@ final class PlaybackClient {
         remoteHLSRetryPosition = nil
     }
 
+    private func displayRefusal(_ item: AVPlayerItem?) -> [String: Any]? {
+        #if os(tvOS)
+        guard remoteHLS, !preview, tile == nil, !reportedFirstFrame, engine?.hasFirstFrameReadyForDisplay != true,
+              let item, item.status == .failed,
+              let code = TVHDRCapability.displayRejectionCode(
+                item.error as NSError?, errorLogCodes: item.errorLog()?.events.map(\.errorStatusCode) ?? [])
+        else { return nil }
+        return ["code": code, "eligible": AVPlayer.eligibleForHDRPlayback, "switching": TVHDROutput.switchingModes]
+        #else
+        return nil
+        #endif
+    }
+
     private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
         guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
         defer { if failed { presentationTimer?.invalidate() } }
@@ -1143,13 +1108,6 @@ final class PlaybackClient {
         let event = item?.errorLog()?.events.last
         let itemError = item?.error as NSError?
         let underlyingError = itemError?.userInfo[NSUnderlyingErrorKey] as? NSError
-        // Whichever reports the failure first (the engine, the item's status, its error log), a display
-        // refusal is classified here, before anything else decides the failure. Only a start that qualifies
-        // for the SDR restart has one (`watchesDisplayRefusal`), so only there does it replace a read retry.
-        if displayRejection == nil, let code = displayRefusalCode(item) {
-            displayRejection = code
-            print("[vela-player] remote HLS refused by the display code=\(code)")
-        }
         let typedHTTPCode = failure.flatMap {
             $0.kind == .sourceRateLimited || $0.kind == .sourceRefused ? $0.underlyingCode : nil
         }
@@ -1158,8 +1116,8 @@ final class PlaybackClient {
             mediaHTTPStatus(code: underlyingError?.code, comment: underlyingError?.localizedDescription) ??
             mediaHTTPStatus(code: typedHTTPCode, comment: remoteHLS ? failure?.message : nil)
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
-        let retryRead = displayRejection == nil && (readBudgetExpired || (httpStatus.map(transientMediaHTTPStatus) ??
-            (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0)))))
+        let retryRead = readBudgetExpired || (httpStatus.map(transientMediaHTTPStatus) ??
+            (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0))))
         if retryRead, !readBudgetExpired, let url {
             let now = ProcessInfo.processInfo.systemUptime
             let began = readRetryStarted ?? now
@@ -1188,6 +1146,7 @@ final class PlaybackClient {
                 return
             }
         }
+        let refusal = displayRefusal(item)
         failed = true
         clearRemoteHLSRetry()
         loadTask?.cancel()
@@ -1207,7 +1166,6 @@ final class PlaybackClient {
         hlsDolbyVisionProbe?.cancel()
         hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
-        remoteHLSItemStatus = nil
         lastRemoteHLSItem = nil
         subscriptions.removeAll()
         pictureInPicture?.detach()
@@ -1221,11 +1179,9 @@ final class PlaybackClient {
         rendering.removeSurface()
         if let httpStatus, httpStatus == 401 || httpStatus == 403 {
             onEvent?(.refused(status: httpStatus))
-        } else if let code = displayRejection {
-            onEvent?(.displayRejected(code: code))
         } else {
             print("[vela-player] AetherEngine refused path; requesting server recovery")
-            onEvent?(retryRead ? .readRetriesExhausted : .endFile(reason: 4, error: -1))
+            onEvent?(retryRead ? .readRetriesExhausted : .endFile(reason: 4, error: -1, displayRefusal: refusal))
         }
     }
 
@@ -1537,7 +1493,6 @@ final class PlaybackClient {
         hlsDolbyVisionProbe?.cancel()
         hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
-        remoteHLSItemStatus = nil
         lastRemoteHLSItem = nil
         clearRemoteHLSRetry()
         subscriptions.removeAll()
