@@ -71,14 +71,16 @@ export const QUIET_CLOCK_REDRAW_MS = 10_000;
  * A changing delay or archive picture keeps every second for notices and timed overlays.
  */
 export function clockRedrawMs(watch: { quiet: boolean; live: boolean; liveClock?: boolean; position: number; duration: number | null;
-  markers?: readonly { startSeconds: number; endSeconds: number }[] }): number {
+  markers?: readonly { startSeconds: number; endSeconds: number }[]; rate?: number }): number {
   if (!watch.quiet || watch.liveClock) return CLOCK_REDRAW_MS;
   if (watch.live) return QUIET_CLOCK_REDRAW_MS;
   const reach = QUIET_CLOCK_REDRAW_MS / 1000 + 1;
   const near = (seconds: number) => seconds - watch.position <= reach && watch.position - seconds <= 1;
   const inside = (m: { startSeconds: number; endSeconds: number }) => watch.position >= m.startSeconds - 1 && watch.position <= m.endSeconds + 1;
   if (watch.markers?.some(m => inside(m) || near(m.startSeconds) || near(m.endSeconds))) return CLOCK_REDRAW_MS;
-  if (watch.duration && watch.duration - watch.position <= UP_NEXT_LEAD_MAX_SECONDS + reach) return CLOCK_REDRAW_MS;
+  // A quiet redraw covers more of the title at a faster rate, so the end window widens with it.
+  const endReach = QUIET_CLOCK_REDRAW_MS / 1000 * Math.max(1, watch.rate ?? 1) + 1;
+  if (watch.duration && watch.duration - watch.position <= UP_NEXT_LEAD_MAX_SECONDS + endReach) return CLOCK_REDRAW_MS;
   return QUIET_CLOCK_REDRAW_MS;
 }
 
