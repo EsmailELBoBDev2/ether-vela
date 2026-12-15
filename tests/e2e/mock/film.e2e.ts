@@ -884,7 +884,8 @@ describe('Film deterministic release gate', () => {
     try {
       expect(await admin(browser, 'faults', { creditsBeforeScene: true })).toBe(200);
       // Credits run from 130 to 165 s and a scene follows to the end at 180 s. The card starts the 10 s
-      // countdown before the end, so it reaches zero as the scene ends.
+      // countdown before the end, so it reaches zero as the scene ends. Opening at 150 s leaves 20 s of playback
+      // before the card and 10 s more to the end; each wait allows several times that for a slow runner.
       await recordUpNext(page, browser);
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=150');
       await waitForVideoPlayback(browser, screen);
@@ -903,10 +904,19 @@ describe('Film deterministic release gate', () => {
       // Skip credits through the credits, and no card until the countdown's start in the scene.
       expect(before.some(sample => sample.skip && sample.pos >= 150 && sample.pos < 165)).toBe(true);
       expect(before.filter(sample => sample.card).every(sample => sample.pos >= 169.5)).toBe(true);
-      // The countdown runs to the end of the scene, its seconds only going down.
-      const counted = before.filter(sample => sample.card && sample.secs).map(sample => ({ pos: sample.pos, secs: Number(/\d+/.exec(sample.secs!)![0]) }));
+      // The countdown shows the time left to the end of the scene.
+      const counted = before.filter(sample => sample.card && sample.secs)
+        .map(sample => ({ t: sample.t, pos: sample.pos, secs: Number(/\d+/.exec(sample.secs!)![0]) }));
+      expect(counted.length).toBeGreaterThan(0);
+      for (const entry of counted) expect(Math.abs(entry.secs - (180 - entry.pos))).toBeLessThanOrEqual(2.5);
       expect(counted.some(entry => entry.pos >= 175 && entry.secs <= 5)).toBe(true);
-      for (let i = 1; i < counted.length; i++) expect(counted[i]!.secs).toBeLessThanOrEqual(counted[i - 1]!.secs);
+      // Only when playback kept pace with the clock while the card counted (no stall) do its seconds only go down;
+      // after a stall the count may go up to the real time left, which the model tests cover.
+      const first = counted[0]!;
+      const last = counted.at(-1)!;
+      if ((last.t - first.t) / 1000 - (last.pos - first.pos) < 0.5) {
+        for (let i = 1; i < counted.length; i++) expect(counted[i]!.secs).toBeLessThanOrEqual(counted[i - 1]!.secs);
+      }
     } finally {
       starts.stop();
       // Leaving the page closes the player; each step runs even if an earlier one fails.
