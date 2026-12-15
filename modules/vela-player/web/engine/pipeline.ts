@@ -467,6 +467,10 @@ export class SegmentPipeline {
     let replacement: ArrayBuffer | undefined;
     let openingDeadlineUsed = false;
     let stalled = false;
+    const incompatibleSwitches = new Set<string>();
+    const permitsVodSwitch = (next: Rendition) => next.audioGroupId === rendition.audioGroupId &&
+      (next.mime === rendition.mime || (typeof this.buffer?.changeType === 'function' &&
+        !!next.codec && next.codec === rendition.codec && next.dynamicRange === rendition.dynamicRange));
     // Live sliding manifests are anchored by overlapping sequence, never reset to zero.
     while (!signal.aborted) {
       if (this.pendingLiveSeek !== null) {
@@ -513,9 +517,8 @@ export class SegmentPipeline {
       const playable = this.playable();
       const compatibleRenditions = playable.filter(r => r.mime === rendition.mime && r.audioGroupId === rendition.audioGroupId);
       // A lazy transcode's exact RFC6381 tokens arrive after its init is requested.
-      const switchable = history ? this.ladder.filter(r => compatibleRenditions.includes(r) ||
-        (!codecKnown(r) && !!r.codec && r.codec === rendition.codec &&
-          r.dynamicRange === rendition.dynamicRange && r.audioGroupId === rendition.audioGroupId)) : compatibleRenditions;
+      const switchable = history ? this.ladder.filter(r => !incompatibleSwitches.has(r.id) &&
+        permitsVodSwitch(r) && (!codecKnown(r) || playable.includes(r))) : compatibleRenditions;
       const now = performance.now();
       if (history) {
         const waiting = played && !this.video.paused && this.video.readyState < 3 && bufferAhead(this.video) < 0.1;
@@ -542,23 +545,31 @@ export class SegmentPipeline {
         const bigUpgrade = history && !this.abr.manual &&
           rank.indexOf(choice.bandwidth) - rank.indexOf(rendition.bandwidth) >= adaptiveVod.replaceMinRungs;
         const retained = () => this.video.currentTime + adaptiveVod.retainBufferMs / 1000 * this.video.playbackRate;
+        const prefetchMs = adaptiveVod.unopenedUpgradeBufferMs;
         const boundary = bigUpgrade ? list.segments.find(s =>
-          s.sequence < sequence && s.start >= retained() && s.start < this.video.currentTime + bufferAhead(this.video)) : undefined;
+          s.sequence < sequence && s.start >= retained() + prefetchMs / 1000 * this.video.playbackRate &&
+          s.start < this.video.currentTime + bufferAhead(this.video)) : undefined;
         const refill = boundary && candidate.segments.find(s =>
           s.sequence === boundary.sequence && !s.gap && !s.discontinuity && Math.abs(s.start - boundary.start) < 0.001);
         const forward = candidate.segments.find(s => s.sequence === sequence);
         const entry = anchor && (refill || forward);
         if (entry) {
-          let verified = choice;
+          let verified: Rendition | undefined = choice;
           if (!codecKnown(choice)) {
-            const bytes = await this.bytes(entry.init, signal);
-            verified = await this.verified(choice, signal);
-            preparedInit = { url: entry.init, bytes };
+            try {
+              const bytes = await this.bytes(entry.init, signal);
+              verified = await this.verified(choice, signal);
+              preparedInit = { url: entry.init, bytes };
+            } catch {
+              cancelled(signal);
+              incompatibleSwitches.add(choice.id);
+              verified = undefined;
+            }
           }
-          if (verified.mime === rendition.mime) {
+          if (verified && (history ? permitsVodSwitch(verified) : verified.mime === rendition.mime)) {
             if (refill && refill.start >= retained()) {
               // Fetch both pieces before mutating MSE, so a slow encoder cannot drain the safe buffer.
-              const prefetch = AbortSignal.any([signal, AbortSignal.timeout(2500)]);
+              const prefetch = AbortSignal.any([signal, AbortSignal.timeout(prefetchMs)]);
               const refillInit = preparedInit?.url === refill.init ? preparedInit.bytes
                 : await this.fetchBytes(refill.init, prefetch).catch(() => undefined);
               const bytes = refillInit && await this.fetchBytes(refill.url, prefetch).catch(() => undefined);
@@ -571,6 +582,7 @@ export class SegmentPipeline {
               }
             }
             if (replacement || forward) {
+              if (rendition.mime !== verified.mime) this.buffer.changeType(verified.mime);
               rendition = verified;
               list = candidate;
               if (live) this.published(list);
@@ -641,9 +653,9 @@ export class SegmentPipeline {
       signal.addEventListener('abort', abort, { once: true });
       let abandon: Rendition | undefined;
       let bytes: ArrayBuffer;
-      const lower = [...switchable]
-        .filter(r => r.bandwidth < rendition.bandwidth)
-        .sort((a, b) => a.bandwidth - b.bandwidth)[0];
+      const lowerRenditions = switchable.filter(r => r.bandwidth < rendition.bandwidth)
+        .sort((a, b) => a.bandwidth - b.bandwidth);
+      const lower = lowerRenditions.find(r => !this.abr.needsStartup(r)) ?? lowerRenditions[0];
       const opening = history && first && lower && !openingDeadlineUsed;
       const timeout = setTimeout(() => {
         if (opening) {
@@ -662,7 +674,9 @@ export class SegmentPipeline {
         });
         replacement = undefined;
         const confirmed = this.bandwidth.vod(performance.now()).confirmed;
-        if (confirmed) history?.record(confirmed);
+        if (history) {
+          if (confirmed) history.record(confirmed);
+        }
       } catch (error) {
         cancelled(signal);
         if (!this.streamingAllowed && request.signal.aborted) continue;
@@ -688,7 +702,10 @@ export class SegmentPipeline {
           abandon = await this.verified(abandon, signal);
           preparedInit = { url: entry.init, bytes };
         }
-        if (abandon.mime !== rendition.mime) throw new PlaybackFault('Replacement codec changed', 'source');
+        if (abandon.mime !== rendition.mime) {
+          if (!history || !permitsVodSwitch(abandon)) throw new PlaybackFault('Replacement codec changed', 'source');
+          this.buffer.changeType(abandon.mime);
+        }
         rendition = abandon;
         list = candidate;
         this.current = rendition;
@@ -719,6 +736,7 @@ export class SegmentPipeline {
         (previousCaptionSequence !== undefined && next.sequence !== previousCaptionSequence + 1));
       previousCaptionSequence = next.sequence;
       await this.audio?.fill(next.start, next.start + next.duration, list, signal);
+      if (history) this.abr.loadedVod(rendition, bufferAhead(this.video));
       if (first && live && this.liveWindowStart === null && this.buffer.buffered.length) {
         const offset = this.buffer.buffered.start(0) - next.start;
         list.segments.forEach((s) => {

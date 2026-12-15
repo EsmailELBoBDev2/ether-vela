@@ -10,13 +10,13 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   private data class Sample(val completedMs: Long, val rateBps: Double)
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
-  data class Estimate(val recentBps: Double, val confirmedBps: Double, val sustainedBps: Double)
-  @Volatile private var estimate = Estimate(0.0, 0.0, 0.0)
+  data class Estimate(val latestBps: Double, val confirmedBps: Double, val sustainedBps: Double, val downgradeBps: Double)
+  @Volatile private var estimate = Estimate(0.0, 0.0, 0.0, 0.0)
   @Volatile private var sampledAtMs = 0L
   val upgradeBudgetBps get() = estimate.sustainedBps * policy.bandwidthFraction
 
   @Synchronized fun snapshot(nowMs: Long): Estimate =
-    if (nowMs - sampledAtMs <= policy.upgradeDownloadMs) estimate else Estimate(0.0, 0.0, 0.0)
+    if (nowMs - sampledAtMs <= policy.upgradeDownloadMs) estimate else Estimate(0.0, 0.0, 0.0, 0.0)
 
   @Synchronized fun open(spec: DataSpec): MediaBodyTransfer {
     val openedIn = generation
@@ -46,7 +46,7 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     val sustained = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
       samples.minOf { it.rateBps }
     } else 0.0
-    estimate = Estimate(rate, minOf(previous, rate), sustained)
+    estimate = Estimate(rate, minOf(previous, rate), sustained, if (previous > 0) maxOf(previous, rate) else 0.0)
     sampledAtMs = completedMs
     return estimate.confirmedBps.takeIf { it > 0 }
   }
@@ -55,6 +55,6 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     generation++
     pending.clear()
     samples.clear()
-    estimate = Estimate(0.0, 0.0, 0.0)
+    estimate = Estimate(0.0, 0.0, 0.0, 0.0)
   }
 }
