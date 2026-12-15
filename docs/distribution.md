@@ -340,12 +340,13 @@ template) declares the required-reason APIs: UserDefaults (CA92.1), file timesta
 their own manifests. `NSLocalNetworkUsageDescription` covers servers on the local network. Vela
 does no Bonjour or broadcast discovery, so it declares no Bonjour services.
 
-**LGPL components.** FFmpeg (FFmpegBuild 3.15.0's AetherLib frameworks) and FriBidi 1.0.18
+**LGPL components.** FFmpeg (FFmpegBuild 3.19.3's AetherLib frameworks) and FriBidi 1.0.18
 (`Fribidi.framework`, from `modules/vela-player/ios/ass/build.sh`) ship as separate dynamic
 frameworks inside `Vela.app/Frameworks` (the Mac app keeps them, with `Libass.framework`, in
 `Contents/Resources/native-mac`), so they stay replaceable. Their licence texts and source
-pointers travel in the `VelaPlayerLicenses` bundle. AetherEngine is LGPL-3.0 with an App Store
-exception, built from unmodified 7.70.0 source; see
-`modules/vela-player/ios/AETHER.md`, "Distribution notices". libass, HarfBuzz and FreeType are
+pointers travel in the `VelaPlayerLicenses` bundle. AetherEngine 7.78.0 is LGPL-3.0 with an App Store
+exception. The tvOS build applies the [MetalFX availability patch](../modules/vela-player/ios/aetherengine-tvos-metalfx.patch).
+See the [AetherEngine distribution notices](../modules/vela-player/ios/AETHER.md#distribution-notices) for the corresponding source.
+libass, HarfBuzz and FreeType are
 permissive and linked into `Libass.framework`. An App Store release should also show these
 notices in the app.
