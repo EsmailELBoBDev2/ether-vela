@@ -12,8 +12,11 @@ struct TVHDRCapabilityProbe {
         precondition(state(true, true, true, 1.2) == .hdrProven, "Current EDR proves HDR")
         precondition(state(true, true, true, 1) == .hdrUnproven, "When headroom drops, keep declaring HDR")
         precondition(state(true, true, true, nil) == .hdrUnproven, "Unread current headroom is unknown")
-        precondition(!TVHDROutputState.sdr.declaresHDR && TVHDROutputState.hdrUnproven.declaresHDR
-            && TVHDROutputState.hdrProven.declaresHDR, "Both HDR states declare the display's modes")
+        let modes: Set<String> = ["hdr10", "hdr10+", "dv"]
+        precondition(TVHDROutputState.sdr.declaredModes(modes).isEmpty, "An ineligible output declares no HDR modes")
+        precondition(TVHDROutputState.sdrRefused.declaredModes(modes).isEmpty, "An earlier display refusal suppresses HDR modes")
+        precondition(TVHDROutputState.hdrUnproven.declaredModes(modes) == modes, "An unproven output can try its advertised HDR modes")
+        precondition(TVHDROutputState.hdrProven.declaredModes(modes) == modes, "A proven output keeps its advertised HDR modes")
 
         let screen = NSObject()
         let output = TVHDROutputIdentity(screen: ObjectIdentifier(screen), size: CGSize(width: 3840, height: 2160),
@@ -58,6 +61,7 @@ struct TVHDRCapabilityProbe {
         precondition(!intends("hls", false, "sdr", nil, []), "An SDR target")
         precondition(!intends("hls", false, "hdr10", nil, [hdr, sdr]), "Explicit SDR anywhere wins: AVPlayer could pick that rung")
         precondition(intends("hls", false, nil, "base", [hdr, dv]), "The rendition the server opens with")
+        precondition(intends("hls", false, nil, "base", [hdr, (id: "x", range: nil)]), "The HDR opening rendition can sit beside an unknown range")
         precondition(!intends("hls", false, nil, "base", [hdr, sdr]), "Not beside an SDR rung")
         precondition(intends("hls", false, nil, nil, [hdr, dv]), "Neither stated: every rung HDR")
         precondition(!intends("hls", false, nil, nil, [hdr, (id: "x", range: nil)]), "Neither stated: a rung without a range is unknown")
