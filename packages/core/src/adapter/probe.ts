@@ -1,6 +1,6 @@
 import { serverAddress, type ServerKind } from '../session/servers';
 import { plexHeaders, type PlexDevice } from './plex/auth';
-import { timeoutSignal } from '../protocol/timeout';
+import { fetchBounded, readJsonBody, timeoutSignal } from '../protocol/timeout';
 
 /** What an address answers before any credential is sent. */
 export interface Probe {
@@ -15,18 +15,20 @@ export interface Probe {
 }
 
 const PROBE_MS = 6000;
+const PUBLIC_JSON = { Accept: 'application/json' };
+const publicRead = { redirect: 'error', credentials: 'same-origin' } as const;
 
 /** Public reads with redirects refused, so an address is identified only by what it serves itself. No Vela or server
  * credential is sent; only a same-origin auth proxy's own cookie, which it needs to admit the request at all. */
 async function read(url: string, headers: Record<string, string>): Promise<Record<string, unknown> | undefined> {
   try {
-    const response = await fetch(url, { headers, redirect: 'error', credentials: 'same-origin', signal: timeoutSignal(PROBE_MS) });
-    if (!response.ok) return undefined;
-    const value = await response.json();
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+    return await fetchBounded(url, { ...publicRead, headers }, async (response, onCancel) =>
+      response.ok ? object(await readJsonBody(response, onCancel)) : undefined, PROBE_MS);
   } catch { return undefined; }
 }
 const text = (value: unknown, max = 100) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+  ? value as Record<string, unknown> : undefined;
 
 /** Which candidate addresses to try: an address without a scheme is tried over HTTPS first. */
 function candidates(input: string): string[] {
@@ -52,12 +54,12 @@ export async function probeServer(input: string, device: PlexDevice, pageSecure:
     if (pageSecure && address.origin.startsWith('http:')) { blocked ||= address.origin + (address.basePath === '/' ? '' : address.basePath); continue; }
     const base = address.origin + (address.basePath === '/' ? '' : address.basePath);
     const [jellyfin, plex, vela, silo] = await Promise.all([
-      read(`${base}/System/Info/Public`, { Accept: 'application/json' }),
+      read(`${base}/System/Info/Public`, PUBLIC_JSON),
       address.basePath === '/' ? read(`${address.origin}/identity`, plexHeaders(device)) : Promise.resolve(undefined),
-      address.basePath === '/' ? read(`${address.origin}/vela/v0/capabilities`, { Accept: 'application/json' }) : Promise.resolve(undefined),
+      read(`${address.origin}/vela/v0/capabilities`, PUBLIC_JSON),
       nativeSilo(base),
     ]);
-    const server = (vela?.server ?? undefined) as Record<string, unknown> | undefined;
+    const server = object(vela?.server);
     if (server && vela?.protocolVersion === 0) return { state: ether ? 'found' : 'unsupported', kind: 'ether', name: text(server.name), version: text(server.version, 40), url: address.origin };
     if (silo) return silo;
     if (jellyfin && text(jellyfin.Id) && text(jellyfin.Version)) {
@@ -90,17 +92,18 @@ function plexMachine(machine: unknown): string | undefined {
 
 /** Detect a Vela endpoint without sending this server's credentials. */
 export async function probeEther(origin: string, timeoutMs = 3000): Promise<{ origin: string; id: string; name: string; plexAccountSignIn: boolean } | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const url = new URL(origin);
     if (!['http:', 'https:'].includes(url.protocol)) return null;
-    const response = await fetch(`${url.origin}/vela/v0/capabilities`, { headers: { Accept: 'application/json' }, credentials: 'same-origin', redirect: 'error', signal: controller.signal });
-    if (response.status !== 200 || !/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type') ?? '')) return null;
-    const value = await response.json();
-    if (!value || typeof value !== 'object' || typeof value.protocolVersion !== 'number' || !value.server || typeof value.server.id !== 'string' || !value.server.id || typeof value.server.name !== 'string' || !value.server.name || !value.features || typeof value.features !== 'object' || Array.isArray(value.features)) return null;
-    return { origin: url.origin, id: value.server.id, name: value.server.name, plexAccountSignIn: value.plexAccountSignIn === true };
-  } catch { return null; } finally { clearTimeout(timer); }
+    return await fetchBounded(`${url.origin}/vela/v0/capabilities`, { ...publicRead, headers: PUBLIC_JSON }, async (response, onCancel) => {
+      if (response.status !== 200 || !/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type') ?? '')) return null;
+      const value = object(await readJsonBody(response, onCancel));
+      const server = object(value?.server);
+      if (value?.protocolVersion !== 0 || !server || typeof server.id !== 'string' || !server.id.trim()
+        || typeof server.name !== 'string' || !server.name.trim() || !object(value.features)) return null;
+      return { origin: url.origin, id: server.id, name: server.name, plexAccountSignIn: value.plexAccountSignIn === true };
+    }, timeoutMs);
+  } catch { return null; }
 }
 
 async function nativeSilo(base: string): Promise<Probe | undefined> {
