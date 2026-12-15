@@ -536,7 +536,7 @@ export class Playback {
     let client: V.AudioShapingCapabilities | undefined;
     try { client = this.session.client.features?.audioShaping; } catch { /* No player declaration yet. */ }
     const canRestart = !this.externalId && !!state.target &&
-      (state.target.kind === 'title' || state.target.kind === 'extra' && plan.paths.some(path => path.transport === 'hls')) &&
+      (state.target.kind === 'title' || state.target.kind === 'extra' && plan.paths.some(path => path.id === plan.selectedPathId && path.transport === 'hls')) &&
       !plan.live && !plan.sessionId.startsWith('local-') && this.session.features?.audioShaping?.available === true;
     return audioShapingRoutes(client, canRestart, routeAvailable && !state.serverAudioShaping?.bypassClient);
   }
