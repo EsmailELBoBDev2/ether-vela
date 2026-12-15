@@ -58,7 +58,7 @@ internal class PlaybackFormatFacts {
     val format = video ?: return null
     val codec = AvFormats.videoCodec(format.sampleMimeType, format.codecs) ?: return null
     val transfer = transfer(format.colorInfo?.colorTransfer)
-    val dv = if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) AvFormats.dolbyVision(format.codecs, transfer) else null
+    val dv = AvFormats.dolbyVision(format.codecs, transfer)
     return buildMap {
       put("codec", codec)
       (format.colorInfo?.lumaBitdepth?.takeIf { it != Format.NO_VALUE } ?: AvFormats.videoBitDepth(codec, format.codecs))?.let { put("bitDepth", it) }
@@ -187,7 +187,7 @@ internal class PlaybackFormatFacts {
   }
 
   private fun range(format: Format, transfer: String?): String? =
-    if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) "dv" else baseRange(transfer)
+    if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || AvFormats.dolbyVision(format.codecs, transfer) != null) "dv" else baseRange(transfer)
 
   private fun baseRange(transfer: String?): String? = when (transfer) {
     "pq" -> "hdr10"

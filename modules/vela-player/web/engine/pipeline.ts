@@ -4,14 +4,14 @@ import { PlaybackFault, mutation, appendBuffer } from './buffer';
 export { PlaybackFault } from './buffer';
 import { AdaptiveBitrate, BandwidthEstimator } from './abr';
 import {
-  alignLivePlaylist, defaultHlsVariant, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged,
+  alignLivePlaylist, defaultHlsVariant, hlsDolbyVision, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged,
   shiftPlaylist, hlsCaptions, type HlsCaption, type LivePart, type Playlist,
 } from './hls';
 import { cancelled, delay } from './session';
 import { codecKnown, type LiveSnapshot, type Rendition } from './model';
 import { livePlaylistReloadDelayMs } from './core/source/reload';
 import { finiteTailTarget, gapJump, liveSeekLanding, playableBufferAhead, startupPosition, timeRanges } from './gap-jump';
-import { fragmentCaptions, fragmentStart, initFacts, type InitFacts, type TimedCaptionPairs } from './init-codecs';
+import { fragmentCaptions, fragmentStart, initFacts, mp4DolbyVision, type InitFacts, type TimedCaptionPairs } from './init-codecs';
 import type { MediaFetch } from './media-auth';
 import { MediaHttpError, transientMediaHttpStatus } from './read-retry';
 
@@ -85,6 +85,9 @@ export class SegmentPipeline {
     }
   }
   current?: Rendition;
+  private streamDolbyVision?: ReturnType<typeof hlsDolbyVision>;
+  private initDolbyVision?: ReturnType<typeof mp4DolbyVision>;
+  get dolbyVision() { return this.initDolbyVision ?? this.streamDolbyVision; }
   audioRenditions: AudioRendition[] = [];
   initialAudioTrackId: string | null = null;
   private audio?: AudioBuffer;
@@ -370,6 +373,8 @@ export class SegmentPipeline {
       const base = new URL(rendition.url, document.baseURI).href;
       const variant = defaultHlsVariant(text, base);
       if (variant) {
+        const declaration = text.split(/\r?\n/).find(line => line.trimStart().startsWith('#EXT-X-STREAM-INF:'));
+        this.streamDolbyVision = declaration ? hlsDolbyVision(declaration) : undefined;
         this.captions?.declare(hlsCaptions(text, base, variant));
         // Stay on the default variant when the server owns quality selection.
         rendition = this.stream = { ...rendition, url: variant };
@@ -565,6 +570,7 @@ export class SegmentPipeline {
         if (facts !== undefined) this.timescales = facts?.timescales ?? new Map();
         this.readCaptionInit(bytes, facts);
         await this.append(bytes, signal);
+        this.initDolbyVision = mp4DolbyVision(new Uint8Array(bytes));
         init = next.init;
         preparedInit = undefined;
       }
@@ -779,6 +785,7 @@ export class SegmentPipeline {
         if (init) rendition = this.updateStreamInit(rendition, bytes);
         this.readCaptionInit(bytes);
         await this.append(bytes, signal);
+        this.initDolbyVision = mp4DolbyVision(new Uint8Array(bytes));
         this.readCaptionSamples(bytes, next.start, next.discontinuity ||
           (!!previous && (next.sequence < previous.sequence || next.sequence > previous.sequence + 1 ||
             (next.sequence === previous.sequence && next.index !== previous.index + 1))));

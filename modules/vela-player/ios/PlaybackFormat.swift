@@ -16,10 +16,27 @@ struct DisplayMatch {
 
 @MainActor
 enum PlaybackFormat {
-    static func describe(_ engine: AetherEngine, preferences: PlaybackPreferences, display: DisplayMatch?) -> [String: Any] {
-        [
-            "video": videoSource(engine) as Any? ?? NSNull(),
-            "videoOut": videoOutput(engine, preferences: preferences, display: display) as Any? ?? NSNull(),
+    static func describe(_ engine: AetherEngine, preferences: PlaybackPreferences, display: DisplayMatch?,
+                         hlsDolbyVision: HLSDolbyVision? = nil, hlsDolbyVisionOutput: Bool = false) -> [String: Any] {
+        var video = videoSource(engine)
+        var output = videoOutput(engine, preferences: preferences, display: display)
+        if let dv = hlsDolbyVision {
+            video?["range"] = "dv"
+            video?["dvProfile"] = dv.name
+            video?["dvLevel"] = dv.level
+            if hlsDolbyVisionOutput {
+                output?["range"] = "dv"
+                output?["dvProfile"] = dv.name
+                output?.removeValue(forKey: "dvConversion")
+            } else if dv.compatibility == 1 || dv.compatibility == 4 || dv.compatibility == 2 {
+                output?["range"] = dv.compatibility == 1 ? "hdr10" : dv.compatibility == 4 ? "hlg" : "sdr"
+                output?["dvConversion"] = "base-layer"
+                output?.removeValue(forKey: "dvProfile")
+            }
+        }
+        return [
+            "video": video as Any? ?? NSNull(),
+            "videoOut": output as Any? ?? NSNull(),
             "audio": audioSource(engine) as Any? ?? NSNull(),
             "audioOut": audioOutput(engine, preferences: preferences) as Any? ?? NSNull(),
         ]

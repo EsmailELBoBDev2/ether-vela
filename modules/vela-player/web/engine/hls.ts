@@ -215,3 +215,22 @@ function hlsAttributes(line: string): Map<string, string> {
   }
   return attributes;
 }
+
+
+/** Dolby Vision carried as a compatible enhancement of a HEVC variant. */
+export function hlsDolbyVision(line: string) {
+  const attributes = hlsAttributes(line);
+  if (!attributes.get('CODECS')?.split(',').some(codec => /^(hvc1|hev1)\./i.test(codec.trim()))) return;
+  for (const codec of attributes.get('SUPPLEMENTAL-CODECS')?.split(',') ?? []) {
+    const match = /^(?:dvh1|dvhe)\.(\d{2})\.(\d{2})(?:\/(\w+))?$/i.exec(codec.trim());
+    if (!match || Number(match[1]) === 0) continue;
+    const brand = match[3]?.toLowerCase();
+    const range = attributes.get('VIDEO-RANGE');
+    return {
+      dvProfile: Number(match[1]),
+      dvLevel: Number(match[2]),
+      dvBlSignalCompatibilityId: brand === 'db1p' ? 1 : brand === 'db4h' || brand === 'db4g' ? 4
+        : brand === 'db2g' ? 2 : range === 'PQ' ? 1 : range === 'HLG' ? 4 : range === 'SDR' ? 2 : undefined,
+    };
+  }
+}

@@ -10,6 +10,8 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.FormatHolder
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
@@ -44,6 +46,7 @@ internal class VelaRenderersFactory(
   private val pcmLimit: PcmLimit? = null,
   private val onEncodedSinkError: (() -> Unit)? = null,
   private val onVideoEnded: (Boolean) -> Unit = {},
+  private val preferDolbyVision: Boolean = true,
 ) : DefaultRenderersFactory(context) {
   @Suppress("DEPRECATION")
   override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
@@ -122,7 +125,7 @@ internal class VelaRenderersFactory(
           .setEventHandler(eventHandler)
           .setEventListener(eventListener)
           .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
-        wantsSdr, onVideoColor, onVideoEnded)
+        wantsSdr, onVideoColor, onVideoEnded, preferDolbyVision)
     }
   }
 }
@@ -132,12 +135,28 @@ private class SdrRequestingVideoRenderer(
   private val wantsSdr: (Format) -> Boolean,
   private val onVideoColor: (VideoOutputColor?) -> Unit,
   private val onVideoEnded: (Boolean) -> Unit,
+  private val preferDolbyVision: Boolean,
 ) : MediaCodecVideoRenderer(builder) {
   private var requested = false
 
   override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
     super.render(positionUs, elapsedRealtimeUs)
     onVideoEnded(isEnded)
+  }
+
+  override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+    val sample = formatHolder.format
+    if (preferDolbyVision && sample?.sampleMimeType == MimeTypes.VIDEO_H265) {
+      // HLS merges the manifest ID into the sample but keeps the extractor's HEVC MIME
+      // and codec string. Restore the DV codec from the same rendition for decoder selection.
+      val rendition = sample.id?.let { id -> getStreamFormats().singleOrNull { it.id == id } }
+      val dvCodecs = AvFormats.hevcDolbyVisionCodec(sample.codecs) ?: AvFormats.hevcDolbyVisionCodec(rendition?.codecs)
+      if (dvCodecs != null) {
+        formatHolder.format = sample.buildUpon().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
+          .setCodecs(dvCodecs).setColorInfo(sample.colorInfo ?: rendition?.colorInfo).build()
+      }
+    }
+    return super.onInputFormatChanged(formatHolder)
   }
 
   override fun getMediaFormat(
