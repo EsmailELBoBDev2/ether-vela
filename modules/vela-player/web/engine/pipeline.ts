@@ -465,6 +465,7 @@ export class SegmentPipeline {
     let seekingTo: number | null = null;
     let previousCaptionSequence: number | undefined;
     let replacement: ArrayBuffer | undefined;
+    let replaceThrough = 0;
     let openingDeadlineUsed = false;
     let stalled = false;
     const incompatibleSwitches = new Set<string>();
@@ -529,11 +530,12 @@ export class SegmentPipeline {
         }
         stalled = waiting;
       }
-      const choice = history
-        ? this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now), this.dropRatio, now)
-        : startupBuffered || this.abr.manual
-          ? this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now)
-          : rendition;
+      let choice = rendition;
+      if (history && (sequence >= replaceThrough || this.abr.manual)) {
+        choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now), this.dropRatio, now);
+      } else if (!history && (startupBuffered || this.abr.manual)) {
+        choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
+      }
       if (choice.id !== rendition.id) {
         const candidate = await this.playlist(choice, signal);
         const anchor = candidate.segments.find(s => list.segments.some(old => old.sequence === s.sequence));
@@ -575,7 +577,9 @@ export class SegmentPipeline {
               const bytes = refillInit && await this.fetchBytes(refill.url, prefetch).catch(() => undefined);
               cancelled(signal);
               if (bytes && refillInit && refill.start >= retained()) {
-                await mutation(this.buffer, signal, () => this.buffer!.remove(refill.start, Infinity));
+                // MSE replaces overlapping coded frames as the new fragments arrive.
+                // Leave the existing tail playable until its replacements are appended.
+                replaceThrough = sequence;
                 preparedInit = { url: refill.init, bytes: refillInit };
                 sequence = refill.sequence;
                 replacement = bytes;
@@ -593,7 +597,7 @@ export class SegmentPipeline {
           }
         }
       }
-      if (history && ahead >= target && !replacement && seekingTo === null) {
+      if (history && ahead >= target && sequence >= replaceThrough && !replacement && seekingTo === null) {
         if (!first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
         await delay(250, signal);
         continue;
