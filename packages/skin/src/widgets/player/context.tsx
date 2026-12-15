@@ -51,6 +51,11 @@ export interface NextEpisode {
 }
 
 export interface PlayerChromeState {
+  audioShaping?: {
+    values: import('@vela/protocol/types').AudioShaping;
+    paths: import('@vela/core').AudioShapingRoutes;
+    choose(changes: Partial<import('@vela/protocol/types').AudioShaping>): void;
+  };
   /** The heading: the title, or "Season 1, Episode 2: Name". */
   title: string;
   /** Whether a pushed watch can take Back; another watch may cover it. */

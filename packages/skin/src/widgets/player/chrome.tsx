@@ -153,11 +153,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
     return {
       ...playback,
+      audioShaping: state.audioShaping,
       pip: state.pipSupported ?? playback.pip,
       fullscreen: fullscreen.available || playback.fullscreen,
       fullscreenActive: fullscreen.active,
     };
-  }, [state.plan, snapshot, state.sound, state.restoringVersionCursor, state.pipSupported, fullscreen.available, fullscreen.active]);
+  }, [state.plan, snapshot, state.sound, state.audioShaping, state.restoringVersionCursor, state.pipSupported, fullscreen.available, fullscreen.active]);
   const toggleFullscreen = () => {
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });

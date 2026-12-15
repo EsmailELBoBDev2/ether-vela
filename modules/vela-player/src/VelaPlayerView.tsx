@@ -87,6 +87,7 @@ interface NativeViewProps {
   active?: boolean;
   metadata?: PlayerMetadata;
   command?: Command;
+  audioShaping?: VelaPlayerViewProps['audioShaping'];
   sound?: VelaPlayerViewProps['sound'];
   ambient?: boolean;
   systemMediaControls?: boolean;
@@ -214,7 +215,10 @@ export const VelaPlayer: VelaPlayerModule = {
   // audio player's own files (music and audiobooks) are added for direct play.
   // Media3 and AVPlayer adapt across a multi-variant HLS master themselves (ClientCapabilities.features.adaptiveHLS;
   // core sends it only to a server that offers it).
-  capabilities: async () => ({ ...withAudioPlayback(await nativeModule.capabilities(), Platform.OS), features: { adaptiveHLS: true } }),
+  capabilities: async () => {
+    const native = await nativeModule.capabilities();
+    return { ...withAudioPlayback(native, Platform.OS), features: { ...native.features, adaptiveHLS: true } };
+  },
   onCapabilitiesChanged: apple ? listener => {
     const subscription = nativeModule.addListener?.('onCapabilitiesChanged', listener);
     return () => subscription?.remove();
@@ -343,6 +347,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     active: props.active,
     metadata: props.metadata,
     command: sent.current,
+    audioShaping: props.audioShaping,
     sound: props.sound,
     ambient: props.ambient,
     systemMediaControls: props.systemMediaControls,

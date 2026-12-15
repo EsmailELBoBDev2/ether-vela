@@ -69,6 +69,7 @@ export interface SubtitleLook {
 }
 
 export interface PlayerView {
+  audioShaping?: import('./context').PlayerChromeState['audioShaping'];
   state: Snapshot['state'];
   playing: boolean;
   ended: boolean;

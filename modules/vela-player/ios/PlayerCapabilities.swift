@@ -77,6 +77,9 @@ enum PlayerCapabilities {
             out["dolbyVisionReshape"] = ["5"]
             #endif
         }
+        #if !os(macOS)
+        out["features"] = ["audioShaping": ["nightMode": true, "dialogueBoost": true, "loudness": true]]
+        #endif
         return out
     }
 

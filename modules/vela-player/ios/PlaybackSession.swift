@@ -8,6 +8,7 @@
 // HLS retains (pause, rewind, catch up), whatever path plays it. A refused media request asks for a fresh
 // plan (onSessionRefresh).
 // Before an original's first frame, the display is asked for its dynamic range and frame rate.
+import AetherEngine
 import Foundation
 import QuartzCore
 
@@ -140,6 +141,25 @@ final class PlaybackSession {
 
     func setSound(_ sound: [String: Any]?) { pendingSound = sound }
 
+    private var audioShaping = AudioShaping()
+    private var shapingChanged = false
+
+    func setAudioShaping(_ fields: [String: Any]?) {
+        func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+        let compressor: AudioShaping.Compressor? = (fields?["compressor"] as? [String: Any]).flatMap { value in
+            guard let threshold = number(value["thresholdDB"]), let ratio = number(value["ratio"]),
+                  let makeup = number(value["makeupGainDB"]), let attack = number(value["attackMilliseconds"]),
+                  let release = number(value["releaseMilliseconds"]), let knee = number(value["kneeDB"]) else { return nil }
+            return .init(thresholdDB: threshold, ratio: ratio, makeupGainDB: makeup,
+                         attackMilliseconds: attack, releaseMilliseconds: release, kneeDB: knee)
+        }
+        let next = AudioShaping(dialogueGainDB: number(fields?["dialogueGainDB"]) ?? 0, compressor: compressor,
+                                loudnessTargetLUFS: number(fields?["loudnessTargetLUFS"]))
+        guard next != audioShaping else { return }
+        audioShaping = next
+        shapingChanged = true
+    }
+
     private var pendingCommand: [String: Any]?
     private var pgsWindow: PgsPlaybackWindow?
     private var pgsWindowChanged = false
@@ -162,6 +182,10 @@ final class PlaybackSession {
             hasPendingPlan = false
             let next = pendingPlan; pendingPlan = nil
             applyPlan(next)
+        }
+        if shapingChanged {
+            shapingChanged = false
+            player?.setAudioShaping(audioShaping)
         }
         if pgsWindowChanged {
             pgsWindowChanged = false
@@ -429,6 +453,8 @@ final class PlaybackSession {
                                     prefersOpeningVariant: plan.prefersOpeningVariant(path),
                                     openingHDR10FrameRate: plan.openingHDR10FrameRate(path))
         player = client
+        client.setAudioShaping(audioShaping)
+        report.audioShapingFacts = { [weak client] in client?.audioShapingFacts }
         #if os(tvOS)
         if !ambient, tile == nil {
             // The output state of the latest probe: what the player declares now. The plan's declaration was

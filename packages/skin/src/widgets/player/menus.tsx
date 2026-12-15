@@ -184,11 +184,31 @@ function OutputSettings({ look, view, blocked, send }: Props) {
   );
 }
 
+function AudioShapingRows({ look, view, blocked }: Pick<Props, 'look' | 'view' | 'blocked'>) {
+  const shaping = view.audioShaping;
+  if (!shaping) return null;
+  const { values, paths, choose } = shaping;
+  const options = [
+    { key: 'nightMode', name: msg('player.nightMode'), value: values.nightMode ? 'on' : 'off', next: { nightMode: !values.nightMode } },
+    { key: 'dialogueBoost', name: msg('player.dialogueBoost'), value: values.dialogueBoost,
+      next: { dialogueBoost: values.dialogueBoost === 'off' ? 'low' : values.dialogueBoost === 'low' ? 'high' : 'off' } },
+    { key: 'loudness', name: msg('player.loudnessLevelling'), value: values.loudness ? 'on' : 'off', next: { loudness: !values.loudness } },
+  ] as const;
+  return options.map(({ key, name, value, next }, index) => {
+    const enabled = paths[key] !== 'unavailable';
+    const detail = enabled ? msg(`player.audioShaping.${value}`) : msg('player.audioShaping.unavailable');
+    return <ChoiceRow key={key} testID={`player-audio-shaping-${key}`} look={look} name={name} detail={detail} enabled={!blocked && enabled}
+      selected={enabled && value !== 'off'} focus={!view.audio.length && index === options.findIndex(option => paths[option.key] !== 'unavailable')}
+      onChoose={() => choose(next)} />;
+  });
+}
+
 export function AudioMenu({ look, view, blocked, send }: Props) {
   if (!view.audio.length) {
     return (
       <>
         <ChoiceRow look={look} name={msg('player.audioDefault')} selected enabled={false} onChoose={() => undefined} />
+        <AudioShapingRows look={look} view={view} blocked={blocked} />
         <OutputSettings look={look} view={view} blocked={blocked} send={send} />
       </>
     );
@@ -209,6 +229,7 @@ export function AudioMenu({ look, view, blocked, send }: Props) {
           onChoose={() => { if (view.audioId !== track.id && view.pendingAudioId !== track.id) send({ type: 'audio', trackId: track.id }); }}
         />
       ))}
+      <AudioShapingRows look={look} view={view} blocked={blocked} />
       <OutputSettings look={look} view={view} blocked={blocked} send={send} />
     </>
   );
