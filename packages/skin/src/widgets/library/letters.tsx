@@ -8,9 +8,10 @@ import { LetterFacts, RouteLayout, web } from '../../render-shared';
 import { isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { useFocusedDirectionKeys, useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
+import { LibraryBackContext } from './back';
 import { jumpTo, useJumpFocus, useWindowReset } from './jump';
 import { LetterHandle } from './letter-handle';
-import { bucketAt, currentTitle, fitLetters, heldMoveLock, keepRowInView, letterJumpDebounce, letterFontSize, populatedLetters, stripLengths, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
+import { bucketAt, currentTitle, fitLetters, heldMoveLock, keepRowInView, letterBackOwner, letterJumpDebounce, letterFontSize, populatedLetters, stripLengths, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
 import { HANDLE_SLOP, handleGrab, stripDrag, type HandleTouch } from './letter-drag';
 import { LetterSpace } from './letter-overlay';
 
@@ -62,6 +63,10 @@ function Letters({ space, layout, buckets }: {
   const jumpFocus = useJumpFocus(page, layout);
   const debounce = useMemo(() => letterJumpDebounce(), []);
   const leaving = useRef(false);
+  const region = useContext(LibraryBackContext);
+  // Back on a native TV: the strip's from the moment a letter takes focus (see onFocus).
+  const leaveNow = useRef<() => boolean>(() => false);
+  const back = useMemo(() => letterBackOwner(holdBack, () => leaveNow.current()), []);
   // Focus after a jump found no card: let Left, Back and the traps go so the viewer can leave.
   const [stuck, setStuck] = useState(false);
   const requested = useRef(start);
@@ -190,6 +195,10 @@ function Letters({ space, layout, buckets }: {
     jumpFocus.cancel();
     leaving.current = false;
     if (previous !== bucket) setStuck(false);
+    // Back is the strip's now, before this focus is drawn and before a card's blur settles: the card
+    // lets go of its Back to the tab at once.
+    region?.elsewhere();
+    back.own(previous !== bucket || !stuck);
     if (tv && previous && previous !== bucket) debounce.queue(() => jump(bucket));
   };
   const onBlur = (bucket: LibraryJumpBucket, next?: unknown) => {
@@ -199,6 +208,7 @@ function Letters({ space, layout, buckets }: {
       focus.current = undefined;
       setFocused(undefined);
       debounce.cancel();
+      back.own(false);
     };
     // On the web the blur names where focus goes: out of the strip (to a card, or nowhere) clears the
     // letter at once. Native focus names no next view, and a move to the next letter blurs this one
@@ -219,10 +229,8 @@ function Letters({ space, layout, buckets }: {
     refs.current.get(next.key)?.focus();
   }, [letters, debounce]);
 
-  const leaveRef = useRef(leave);
-  leaveRef.current = leave;
+  leaveNow.current = leave;
   const hasFocus = !!focused && letters.includes(focused);
-  const holding = hasFocus && !stuck;
   // The strip shows wherever it applies but highlights only while the viewer is in it: a focused
   // letter, a pointer over it or a finger on it. The bucket is still tracked for entry.
   const [pointerIn, setPointerIn] = useState(false);
@@ -239,15 +247,21 @@ function Letters({ space, layout, buckets }: {
   // (aria-current); a pointer resting over the strip only lights the tracked letter.
   const engaged = hasFocus || pressing || !!dragged;
   const lights = engaged || pointerIn;
+  // A letter whose jump found no card lets Back go; a letter that keeps focus after that takes it again.
+  useLayoutEffect(() => { if (!web) back.own(!!focus.current && !stuck); }, [back, stuck]);
+  useEffect(() => () => back.own(false), [back]);
+  // The web host sends Back as Escape at the window. The strip listens for as long as it is drawn and
+  // answers from its focused letter, which it knows as soon as the letter takes focus, so the
+  // library's card-to-tab Back (which declines once the card has let go) cannot take it first,
+  // whichever listener the window runs first.
   useLayoutEffect(() => {
-    if (!holding) return;
-    if (!web) return holdBack(() => leaveRef.current());
-    const back = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && leaveRef.current()) event.preventDefault();
+    if (!web) return;
+    const onBack = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && leaveNow.current()) event.preventDefault();
     };
-    window.addEventListener('keydown', back);
-    return () => window.removeEventListener('keydown', back);
-  }, [holding]);
+    window.addEventListener('keydown', onBack);
+    return () => window.removeEventListener('keydown', onBack);
+  }, []);
   // Left leaves; the guide traps it natively. Up, Down and Select move and press natively, Back is holdBack.
   useFocusedDirectionKeys(hasFocus, event => {
     if (event.eventKeyAction === 0 || leaving.current) return;
