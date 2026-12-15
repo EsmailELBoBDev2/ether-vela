@@ -904,7 +904,12 @@ describe('Film deterministic release gate', () => {
       // Skip credits through the credits, and no card while they run.
       expect(before.some(sample => sample.skip && sample.pos >= 150 && sample.pos < 165)).toBe(true);
       expect(before.filter(sample => sample.card).every(sample => sample.pos >= 164.5)).toBe(true);
-      expect(before.some(sample => sample.card && sample.secs)).toBe(true);
+      // Sampling can repeat a tick or miss one. Look for a drop into the last five seconds.
+      const counted = before.flatMap(sample => {
+        const match = sample.card && /^Starts in ([1-9]\d*) s$/.exec(sample.secs ?? '');
+        return match ? [Number(match[1])] : [];
+      });
+      expect(counted.some((later, i) => later <= 5 && counted.slice(0, i).some(earlier => earlier > later))).toBe(true);
       // The count ran out before the end: the card waited without a count, then the end advanced.
       expect(before.some(sample => sample.card && !sample.secs && sample.pos >= 174)).toBe(true);
     } finally {
