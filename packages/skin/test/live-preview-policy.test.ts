@@ -288,15 +288,19 @@ test('rapid guide focus updates the tile immediately, aborts a pending tune and 
   }, () => {}, () => {});
   try {
     value.update({ open: true, order: ['holiday', 'sports', 'chroma'], remembered: '', quiet: false, canPreview: true });
-    value.followSelection('sports', schedule);
+    value.focusSelection('sports');
     expect(pendingSignal?.aborted).toBe(true);
     expect(value.view()).toMatchObject({ channelId: 'sports', state: 'connecting', plan: null });
-    value.followSelection('chroma', schedule);
+    value.focusSelection('chroma');
+    value.followSelection('sports', schedule);
+    expect(settleFocus).toBeUndefined();
     expect(value.view()).toMatchObject({ channelId: 'chroma', state: 'connecting', plan: null });
     first.resolve(plan('late-holiday'));
     await Promise.resolve();
     await Promise.resolve();
     expect(stopped).toEqual(['late-holiday']);
+    expect(tuned).toEqual(['holiday']);
+    value.followSelection('chroma', schedule);
     expect(tuned).toEqual(['holiday']);
     settleFocus?.();
     await Promise.resolve();

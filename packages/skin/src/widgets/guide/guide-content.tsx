@@ -172,8 +172,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const picked = pickHero(listingRows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
-  const previewChannel = visible && !landscape && !expanded && (showGrid || cinematic)
-    ? picked?.channel.id : undefined;
+  const followsPreview = visible && !landscape && !expanded && (showGrid || cinematic);
+  const previewChannel = followsPreview ? picked?.channel.id : undefined;
+  const previewFocus = useCallback((channelId: string) => {
+    if (followsPreview) controller.focusGuideSelection(channelId);
+  }, [controller, followsPreview]);
   useLayoutEffect(() => {
     if (previewChannel) controller.followGuideSelection(previewChannel);
   }, [controller, previewChannel]);
@@ -181,10 +184,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
+    if (followsPreview) controller.followGuideSelection(channel.id);
     setSelected(old => old.channel === channel.id && old.programme === (programme?.id ?? '') &&
       old.snapshot?.at === programme?.at && old.snapshot !== undefined
       ? old : { channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
-  }, []);
+  }, [controller, followsPreview]);
   useEffect(() => {
     if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
     if (grid.current?.selectChannel(view.tunedId)) return;
@@ -433,6 +437,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           grid={grid}
           nowList={nowList}
           onSelect={select}
+          onPreviewFocus={previewFocus}
           onPress={press}
           onWatch={watch}
           onRange={onRange}
@@ -463,6 +468,7 @@ interface BodyProps {
   grid: React.RefObject<GridHandle | null>;
   nowList: React.RefObject<{ toTop(): void } | null>;
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
+  onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
   onRange(from: number, to: number, near?: { from: number; to: number }): void;
@@ -508,6 +514,7 @@ function GuideBody(props: BodyProps) {
         selected={props.selected}
         landing={props.landing}
         onSelect={props.onSelect}
+        onPreviewFocus={props.onPreviewFocus}
         onPress={props.onPress}
         onWatch={props.onWatch}
         onRange={props.onRange}

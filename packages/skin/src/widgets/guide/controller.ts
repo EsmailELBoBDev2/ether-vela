@@ -291,7 +291,13 @@ export class LiveController {
     this.remember(channelId);
   }
 
-  /** Move the preview label with focus, then wait for focus to settle before tuning. */
+  /** Native or React grid focus can commit before the programme details are published. */
+  focusGuideSelection(channelId: string): void {
+    if (this.disposed || !this.surfaces.get('guide')?.previews) return;
+    this.tile.focusSelection(channelId);
+  }
+
+  /** Tune only after the settled guide selection has had time to change again. */
   followGuideSelection(channelId: string): void {
     if (this.disposed || !this.surfaces.get('guide')?.previews) return;
     this.tile.followSelection(channelId, ready => {

@@ -80,6 +80,7 @@ export class Tile {
   private generation = 0;
   private requesting = -1;
   private pendingTune: AbortController | undefined;
+  private awaitingGuideFocus = false;
   private cancelSelection: (() => void) | undefined;
   private held: PlaybackPlan | null = null;
   private playing = false;
@@ -156,7 +157,7 @@ export class Tile {
   update(inputs: TileInputs): void {
     this.inputs = { ...inputs, open: inputs.open || this.fullscreen };
     if (!this.inputs.open) {
-      if (this.cancelSelection) this.drop();
+      if (this.awaitingGuideFocus || this.cancelSelection) this.drop();
       if (this.givenUp || this.chosen || this.manual) this.forget();
       this.resetMute();
     }
@@ -166,7 +167,7 @@ export class Tile {
   private settle(): void {
     // An obsolete tune can still return a session we own. Retire it (or the
     // held preview) before the next start competes for the same broker/tuner.
-    if (this.wanted && !this.held && !this.pendingTune && !this.cancelSelection && this.stopping.size === 0
+    if (this.wanted && !this.held && !this.pendingTune && !this.awaitingGuideFocus && !this.cancelSelection && this.stopping.size === 0
         && this.requesting !== this.generation) this.request();
     if (!this.wanted && (this.held || this.requesting === this.generation)) this.release();
   }
@@ -269,13 +270,24 @@ export class Tile {
     return !!this.held && this.held.sessionId === sessionId && this.fullscreen === (surface === 'watch');
   }
 
-  /** Follow the guide selection without enabling a preview that requires Tune in. */
-  followSelection(channelId: string, schedule?: (ready: () => void) => () => void): void {
+  /** The grid committed a focus move. Retire the old preview while navigation settles. */
+  focusSelection(channelId: string): void {
     if (!this.inputs.open || this.fullscreen || channelId === this.target) return;
-    this.drop();
-    this.chosen = channelId;
-    this.givenUp = false;
-    this.failure = null;
+    this.selectPreview(channelId);
+    this.awaitingGuideFocus = true;
+    this.changed();
+  }
+
+  /** Follow the settled guide selection without requiring the viewer to tune in. */
+  followSelection(channelId: string, schedule?: (ready: () => void) => () => void): void {
+    if (!this.inputs.open || this.fullscreen) return;
+    if (this.awaitingGuideFocus) {
+      if (channelId !== this.target) return;
+      this.awaitingGuideFocus = false;
+    } else {
+      if (channelId === this.target) return;
+      this.selectPreview(channelId);
+    }
     this.cancelSelection = schedule?.(() => {
       this.cancelSelection = undefined;
       this.settle();
@@ -284,11 +296,19 @@ export class Tile {
     this.changed();
   }
 
+  private selectPreview(channelId: string): void {
+    this.drop();
+    this.chosen = channelId;
+    this.givenUp = false;
+    this.failure = null;
+  }
+
   /** An explicit tune from Select, favourites or channel controls. */
   retune(channelId: string, manual = true): void {
     const enabling = manual && !this.manual;
     if (manual) {
       this.manual = true;
+      this.awaitingGuideFocus = false;
       this.cancelSelection?.();
       this.cancelSelection = undefined;
     }
@@ -310,6 +330,7 @@ export class Tile {
 
   tuneIn(): void {
     this.manual = true;
+    this.awaitingGuideFocus = false;
     this.cancelSelection?.();
     this.cancelSelection = undefined;
     this.settle();
@@ -406,6 +427,7 @@ export class Tile {
     this.playing = false;
     this.generation += 1;
     this.pendingTune?.abort();
+    this.awaitingGuideFocus = false;
     this.cancelSelection?.();
     this.cancelSelection = undefined;
     clearTimeout(this.retryTimer);
