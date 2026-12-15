@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.34';
+const version = '1.2.35';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -445,7 +445,6 @@ const titleReady: Node = { type: 'box', when: [{ test: 'env.load', is: 'eq', val
     ] },
     { type: 'box', when: [{ test: 'detail.summary' }], style: { display: 'flex', 'flex-direction': 'column', gap: '12px' }, children: [
       sectionTitle('{s:behindStory}'), { type: 'use', template: 'velaSummary', style: { 'font-size': '17px', 'font-weight': '700', 'line-height': '1.5', color: '$ink-soft' } },
-      { type: 'text', when: [{ test: 'detail.crewLine' }], text: '{detail.crewLine}', style: { 'font-size': '15px', 'font-weight': '700', color: '$ink-soft' } },
     ] },
     { type: 'box', when: [{ test: 'detail.hasCast' }], style: { display: 'flex', 'flex-direction': 'column', gap: '16px' }, children: [
       sectionTitle('{s:cast}'),
@@ -459,6 +458,7 @@ const titleReady: Node = { type: 'box', when: [{ test: 'env.load', is: 'eq', val
         ] } },
       ] },
     ] },
+    { type: 'use', template: 'velaTitleCrew' },
     { type: 'box', when: [{ test: 'detail.hasExtras' }], style: { display: 'flex', 'flex-direction': 'column', gap: '16px' }, children: [
       sectionTitle('{s:extras}'), { type: 'box', style: { display: 'flex', 'flex-direction': 'row', gap: '14px', 'overflow-x': 'auto', 'overflow-y': 'hidden' }, children: [
         { type: 'repeat', over: 'detail.extras', item: { type: 'box', style: { 'flex-shrink': '0' }, children: [
@@ -491,7 +491,7 @@ const title: Node = { type: 'box', style: { position: 'absolute', inset: '0px', 
 
 const calm = { keyframes: 'dissolve', duration: 220 };
 const kids: SkinDocument = {
-  schema: 1, renderer: 25, id: 'kids', name: 'Kids', version, tagline: 'Big bright tiles, three simple ways in, and a grown-ups corner.',
+  schema: 1, renderer: 29, id: 'kids', name: 'Kids', version, tagline: 'Big bright tiles, three simple ways in, and a grown-ups corner.',
   preview: art('preview.jpg'), swatches: ['#FFF8EE', '#1B2550', '#FFC93C', '#3FA9F5', '#FF6B57'],
   // Kids' cream, navy ink and a deep sky accent (readable as text on cream; the sun stays a fill),
   // for the routes it inherits (search, library, collection, sign-in).

@@ -1,5 +1,6 @@
 // The middle of the screen: nothing while playback runs, the spinner while the engine waits
-// (with "Retrying…" and the reason while a refused start is asked again on the server's terms),
+// (with "Retrying…" and the reason while a refused start is asked again on the server's terms, or
+// a plain "Preparing…" while the server prepares the title),
 // and a failure card when playback cannot go on: what happened in the server's or engine's
 // words (all streams in use, a refusal, a decoder failure), with Try again and Close, and on a
 // channel, channel up and down so the viewer can zap away.
@@ -13,7 +14,8 @@ import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { Spinner } from './spinner';
 import { useFocusClaim } from '../common/focus-claim';
-import type { StartFailure } from './context';
+import type { StartFailure, StartRetrying } from './context';
+import { retryingHeading } from './start-failure';
 import type { StatusLayout } from './status-layout';
 
 export interface Failed extends StartFailure {
@@ -28,7 +30,7 @@ interface Props {
   /** What the engine is doing while it waits, for screen readers. */
   waitingLabel: string;
   /** A refused start being asked again: shown in words under the spinner. */
-  retrying?: { seconds: number; message: string; preparing?: boolean } | null;
+  retrying?: StartRetrying | null;
   onRetry(): void;
   chooseVersion?: () => void;
   useOriginal?: () => void;
@@ -57,7 +59,7 @@ export function Status({ look, layout, failed, waiting, waitingLabel, retrying, 
   }
   if (!waiting && !retrying) return null;
   const preparing = retrying?.preparing === true;
-  const heading = preparing ? msg('player.version.retrying', { seconds: retrying.seconds }) : msg('player.retrying');
+  const heading = retrying ? retryingHeading(retrying) : '';
   return (
     <View
       pointerEvents="none"
@@ -73,7 +75,7 @@ export function Status({ look, layout, failed, waiting, waitingLabel, retrying, 
       <Spinner look={look} size={layout.spinnerSize} label={retrying ? heading : waitingLabel} />
       {retrying ? (
         <View accessibilityLiveRegion="polite" testID={preparing ? 'player-preparing' : 'player-retrying'} style={{ alignItems: 'center', gap: look.size(layout.compact ? 4 : 6) }}>
-          <Text style={[look.text(layout.compact ? 15 : 16, 600, look.ink), { textAlign: 'center' }]}>{heading}</Text>
+          <Text testID="player-status-heading" style={[look.text(layout.compact ? 15 : 16, 600, look.ink), { textAlign: 'center' }]}>{heading}</Text>
           {retrying.message ? (
             <Text style={[look.text(13, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(layout.compact ? 18 : 20) }]}>{retrying.message}</Text>
           ) : null}

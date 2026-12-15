@@ -12,6 +12,7 @@ import {
   hasPlexProfileEnrollment, hasPublicDescription, hasQuickConnectSignIn, hasViewerCapabilities,
   hasViewerProfileSwitch, hasWebCodeSignIn, usesPlexAccount, type ViewerCapabilities, type ViewerProfile,
 } from '../adapter/capabilities';
+import { EtherAdapter } from '../adapter/ether';
 import { VelaError } from '../adapter/errors';
 import { refusesSession, serverWait } from '../adapter/ether/transport';
 import { adoptViewer, ServerCredentials, type ServerKind } from '../session/servers';
@@ -53,6 +54,7 @@ export interface QuickCode {
 
 export interface AuthState {
   addingViewer?: boolean;
+  groupPickerRevision?: number;
   phase: AuthPhase;
   serverId: string;
   serverKind: ServerKind | '';
@@ -137,6 +139,50 @@ export class Auth {
     this.session.resetSession();
     await this.resetRefresh;
     this.patch({ addingViewer: false });
+    void this.offerGroupPicker();
+  }
+
+  async groupProfiles(): Promise<V.ProfileChoices | undefined> {
+    if (this.box.get().auth.phase !== 'signed-in') return;
+    const connection = this.session.selected();
+    const epoch = this.session.epoch;
+    if (!(connection.adapter instanceof EtherAdapter)) return;
+    const choices = await connection.adapter.groupProfiles();
+    if (this.session.epoch === epoch && choices?.active.id === this.box.get().auth.viewerId) return choices;
+  }
+
+  private async offerGroupPicker(): Promise<void> {
+    const revision = this.session.epoch;
+    const choices = await this.groupProfiles().catch(() => undefined);
+    if (choices?.switchable.length && this.session.epoch === revision) this.patch({ groupPickerRevision: revision });
+  }
+
+  async activateGroupProfile(profile: V.SwitchableProfile, pin?: string): Promise<'pin' | 'selected'> {
+    const connection = this.session.selected();
+    const { adapter, credentials } = connection;
+    const epoch = this.session.epoch;
+    const current = () => this.session.epoch === epoch && this.session.selected() === connection;
+    if (!(adapter instanceof EtherAdapter) || !(credentials instanceof ServerCredentials) || !credentials.viewerSelection) {
+      throw new Error('Sign in again to switch profiles.');
+    }
+    const selection = credentials.viewerSelection;
+    if (profile.pinRequired && !pin) return 'pin';
+    await this.session.beforeViewerChange?.();
+    try {
+      await adapter.switchGroupProfile(profile.id, pin, this.session.key(), current, tokens => {
+        // The server already retired the source grant. Save the replacement to its slot even
+        // if navigation changed while the request was in flight.
+        const wasCurrent = current();
+        this.session.viewers(connection.record.id).replaceActive(selection, tokens);
+        if (wasCurrent) this.session.resetSession();
+        else this.session.serverSessionChanged(connection.record.id);
+      });
+    } catch (error) {
+      if (error instanceof VelaError && error.detail.code === 'pin_required' && !pin) return 'pin';
+      throw error;
+    }
+    await this.resetRefresh;
+    return 'selected';
   }
 
   savedViewers(): { id: string; name: string; accounts: readonly SavedAccount[]; active: ViewerSelection | null }[] {
@@ -439,6 +485,7 @@ export class Auth {
       if (!redeemed || generation !== this.linkGeneration) return false;
       // The 200 redemption proves this fresh session; option discovery cannot undo it.
       await this.refresh('', 'signed-in');
+      void this.offerGroupPicker();
       return generation === this.linkGeneration;
     } catch (error) {
       if (generation !== this.linkGeneration) return false;

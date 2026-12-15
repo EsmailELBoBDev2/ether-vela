@@ -50,7 +50,11 @@ for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as cons
       let offset = 0;
       if (source === 'Home') {
         await hero.hover();
-        await page.mouse.wheel(0, 160);
+        const scrollDistance = 160;
+        const targetOffset = await homeScroll() + scrollDistance;
+        await page.mouse.wheel(0, scrollDistance);
+        // WebKit can report the scrolled flag while the wheel gesture is still in flight.
+        await expect.poll(homeScroll).toBe(targetOffset);
         await expect(scrolled).toBeVisible();
         offset = await homeScroll();
         expect(offset).toBeGreaterThan(24);

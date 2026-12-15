@@ -41,7 +41,8 @@ export function useToolbarChain(): Chain | null {
       // A field keeps the keys that move its caret or collapse its selection, as the host's own move does.
       if (active instanceof HTMLInputElement
         && textKeepsDirection(event.key, active.selectionStart, active.selectionEnd, active.value.length)) return;
-      // Follow drawn, enabled neighbours. Leave Left to the host when none can take focus.
+      // Follow drawn, enabled neighbours. From the first tab, return to this library's
+      // selected navigation link, which can sit to the right of the tab on a wide header.
       const step = event.key === 'ArrowLeft' ? -1 : 1;
       for (let next = chainNeighbour(order.current, key, step); next !== undefined; next = chainNeighbour(order.current, next, step)) {
         const target = nodes.current.get(next) as HTMLElement | undefined;
@@ -51,7 +52,14 @@ export function useToolbarChain(): Chain | null {
         event.preventDefault();
         return;
       }
-      if (step === 1) event.preventDefault();
+      if (step === -1) {
+        const selected = Array.from(document.querySelectorAll<HTMLElement>(
+          'nav [aria-current="page"], [role="navigation"] [aria-current="page"]',
+        )).find(directionTargetEligible);
+        if (!selected) return;
+        selected.focus();
+      }
+      event.preventDefault();
     };
     window.addEventListener('keydown', onArrow, true);
     return () => window.removeEventListener('keydown', onArrow, true);

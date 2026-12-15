@@ -48,6 +48,31 @@ struct VelaPlan: Decodable {
         paths.first { $0.id == selectedPathId }
     }
 
+    /// The origin promises that the first variant is its opening rendition.
+    func prefersOpeningVariant(_ path: VelaPlanPath) -> Bool {
+        guard !isLive, path.transport == "hls", let url = path.url else { return false }
+        return URLComponents(string: url)?.queryItems?.first { $0.name == "start" }?.value == "opening"
+    }
+
+    /// The HDR10 opening master contains only PQ variants. Its frame rate matches the source.
+    func openingHDR10FrameRate(_ path: VelaPlanPath) -> Double? {
+        guard prefersOpeningVariant(path), let rungs = path.qualities, !rungs.isEmpty,
+              rungs.allSatisfy({ $0.dynamicRange == "hdr10" }) else { return nil }
+        let sourceRate = paths.lazy.filter { $0.sourceId == path.sourceId }
+            .compactMap { $0.originalVideo?.frameRate }
+            .first { $0.isFinite && $0 > 0 }
+        return sourceRate ?? 24
+    }
+
+    /// Only a streamed original can need a new server plan after premature EOF. A download has
+    /// already passed file verification, and the engine's EOF is authoritative for its runtime.
+    func streamedOriginalEndedEarly(at position: Double) -> Bool {
+        guard let path = selectedPath, path.isOriginalFile, let url = path.url,
+              let source = URL(string: url), !source.isFileURL,
+              let duration = durationSeconds, duration > 2 else { return false }
+        return position < duration - 2
+    }
+
     func audioTrack(_ id: String?) -> VelaPlanTrack? {
         audioTracks.first { $0.id == id }
     }
@@ -173,6 +198,7 @@ struct VelaOriginalVideo: Decodable {
 struct VelaRendition: Decodable {
     let id: String?
     let height: Int?
+    let dynamicRange: String?
 }
 
 /// The output a converted path targets (QualityTarget).

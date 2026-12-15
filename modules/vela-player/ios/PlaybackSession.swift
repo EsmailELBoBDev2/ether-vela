@@ -425,7 +425,9 @@ final class PlaybackSession {
         let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient, paused: !wantsPlay,
                                     muted: hasMuteCommand || tile != nil ? report.muted : ambient, aspectFill: videoFill && !ambient && tile == nil,
                                     isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
-                                    tile: tile, lowLatencySeconds: plan.lowLatencySeconds)
+                                    tile: tile, lowLatencySeconds: plan.lowLatencySeconds,
+                                    prefersOpeningVariant: plan.prefersOpeningVariant(path),
+                                    openingHDR10FrameRate: plan.openingHDR10FrameRate(path))
         player = client
         client.setCaptionInsets(captionInsets)
         client.set("volume", double: report.volume * 100)
@@ -568,7 +570,7 @@ final class PlaybackSession {
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
         report.publish(state, seekTarget: reportedSeekTarget,
-                       force: name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
+                       force: name == "ai-upscaling-supported" || name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 
@@ -580,8 +582,7 @@ final class PlaybackSession {
             resumeAfterDisplaySwitch()
             updateNowPlaying()
         case .endFile(let reason, _):
-            if reason == 0, playsOriginal, let duration = plan?.durationSeconds,
-               duration > 2, state.position < duration - 2 {
+            if reason == 0, plan?.streamedOriginalEndedEarly(at: state.position) == true {
                 askForFreshPlan("original ended before its planned duration", originalLost: true, position: state.position)
                 break
             }
@@ -888,10 +889,17 @@ final class PlaybackSession {
             SubtitleAppearance.current = next
         case "outputPreference":
             var next = PlaybackPreferences.current
-            guard let value = command["value"] as? String, next.apply(value) else {
+            guard let value = command["value"] as? String,
+                  !value.hasPrefix("aiUpscaling=") || state.aiUpscalingSupported,
+                  next.apply(value) else {
                 return "Unknown output preference"
             }
             PlaybackPreferences.current = next
+            #if os(iOS) || os(tvOS)
+            if value.hasPrefix("aiUpscaling=") {
+                NotificationCenter.default.post(name: VideoUpscaling.changed, object: nil)
+            }
+            #endif
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {

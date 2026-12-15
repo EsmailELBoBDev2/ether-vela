@@ -18,6 +18,8 @@
 
 /** Per attempt (the first session, then each restart): how long nothing may move before it is a stall. */
 export const QUIET_SECONDS = [10, 20, 40] as const;
+/** A cold adaptive transcode may wait for several fragments and a display mode switch. */
+const ADAPTIVE_TRANSCODE_START_MS = 30_000;
 /**
  * However much keeps trickling in, an attempt that has not played (or reached a viewer's new
  * position) for this long is a stall too: a stream that drips forever never shows a picture.
@@ -39,6 +41,7 @@ export interface StallSample {
   bufferAheadSeconds?: number | null;
   playable?: readonly { start: number; end: number }[] | null;
   throughputBps?: number | null;
+  currentBitrateBps?: number | null;
   /** Grows while the engine gets somewhere loading: bytes received, packets demuxed, startup steps. */
   loadProgress?: number | null;
   preparation?: string | null;
@@ -67,6 +70,8 @@ interface Marks {
   load: number;
   preparation: string | null;
   generations: string;
+  sourceGeneration?: number;
+  bitrate: number | null;
 }
 
 export interface StallWatch {
@@ -82,6 +87,8 @@ export interface StallWatch {
   idle: boolean;
   /** Playback has presented at the current source and seek generations. */
   presented?: boolean;
+  /** When the source began opening, until its first picture. Seeks do not rearm it. */
+  unpresentedSince: number | null;
   /** Last change to the media clock, including advances below the stall progress threshold. */
   tailMoved?: number;
   /** The server says the session's media is still being prepared. */
@@ -107,16 +114,18 @@ export interface StallWatch {
   retriedSource: boolean;
   triedRemux?: boolean;
   lastLoadAt?: number;
+  /** A rendition that presented and advanced before a stall. */
+  workingBitrateBps?: number;
   marks: Marks | null;
 }
 
 export type StallVerdict = 'restart' | 'give-up';
 
 /** A new watch: a session that just started (attempt 0) or a restart's replacement. */
-export function stallWatch(now: number, attempt = 0): StallWatch {
-  return { attempt, heard: now, moved: now, idle: false, serverPreparing: false, playedFrom: null, played: now,
+export function stallWatch(now: number, attempt = 0, workingBitrateBps?: number): StallWatch {
+  return { attempt, heard: now, moved: now, idle: false, unpresentedSince: now, serverPreparing: false, playedFrom: null, played: now,
     eventsLost: null, eventsDown: false, serverMark: null, engineCommands: 0, engineGenerations: null,
-    retriedSource: false, marks: null };
+    retriedSource: false, workingBitrateBps, marks: null };
 }
 
 const WAITING = new Set(['idle', 'loading', 'buffering', 'recovering']);
@@ -181,6 +190,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const ahead = measure(last?.ahead ?? Number.NEGATIVE_INFINITY, sample.bufferAheadSeconds ?? Number.NEGATIVE_INFINITY);
   const load = measure(last?.load ?? Number.NEGATIVE_INFINITY, sample.loadProgress ?? Number.NEGATIVE_INFINITY);
   const generations = `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`;
+  const rate = sample.currentBitrateBps;
   const marks: Marks = {
     state,
     position: sample.position ?? (generations === last?.generations && last.seekTarget === null ? last.position : undefined),
@@ -191,18 +201,27 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     load: load.mark,
     preparation: sample.preparation ?? null,
     generations,
+    sourceGeneration: sample.sourceGeneration ?? last?.sourceGeneration,
+    bitrate: typeof rate === 'number' && Number.isSafeInteger(rate) && rate > 0 ? rate : null,
   };
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
+  const engineSwitch = !!last && marks.generations !== last.generations && marks.generations === watch.engineGenerations;
+  const newSource = !!last && marks.sourceGeneration !== last.sourceGeneration && !engineSwitch;
   const next: StallWatch = {
     ...watch, idle: false, marks, starting: watch.starting ?? WAITING.has(state),
     presented: marks.seekTarget === null && (mediaPresented(sample) ?? (state === 'playing' ||
       (!watch.idle && marks.generations === last?.generations && watch.presented === true))),
+    unpresentedSince: sample.videoPresented === true || sample.audioOnlyOutput === true ||
+      (sample.videoPresented === undefined && state === 'playing') ? null
+      : newSource ? now : watch.unpresentedSince,
     tailMoved: watch.idle || marks.position !== last?.position || marks.generations !== last?.generations ||
       marks.seekTarget !== last?.seekTarget ? now : watch.tailMoved,
     sourceRetryFrom: newSeek || last?.state === 'paused' ? null : watch.sourceRetryFrom,
     retriedSource: newSeek ? false : watch.retriedSource,
     triedRemux: newSeek ? false : watch.triedRemux,
     lastLoadAt: load.grew || (load.mark > 0 && !Number.isFinite(last?.load)) ? now : watch.lastLoadAt,
+    workingBitrateBps: last?.sourceGeneration !== undefined && marks.sourceGeneration !== last.sourceGeneration
+      ? undefined : watch.workingBitrateBps,
     reconnectingSince: state === 'recovering' ? watch.reconnectingSince ?? now : watch.reconnectingSince,
   };
   if (state === 'paused' || state === 'ended' || state === 'failed') {
@@ -214,18 +233,21 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const positionChanged = marks.position !== undefined && last.position !== undefined && Math.abs(marks.position - last.position) > EPSILON;
   // The engine's own path switch or fallback moves the generations, and its new source may start a
   // moment off the old position: neither is a position the viewer asked for, nor progress.
-  if (marks.generations !== last.generations && marks.generations === watch.engineGenerations) return { ...next, playedFrom: null };
+  if (engineSwitch) return { ...next, playedFrom: null };
   const newIntent = marks.generations !== last.generations || newSeek;
-  // Playing forward: real progress. Any other move (a seek honoured, a new generation) is a new
-  // position the viewer asked for, and its own wait starts now.
+  // The engine can report buffering while a presented picture advances. A seek
+  // or a generation change may move the clock without playing any media.
+  const presented = mediaPresented(sample);
+  const playingState = state === 'playing' || (state === 'buffering' && presented === true);
   const advanced = !newIntent && marks.seekTarget === null && last.seekTarget === null
-    && state === 'playing' && positionChanged && marks.position! > last.position!;
+    && playingState && positionChanged && marks.position! > last.position!;
   if (advanced && next.starting) {
     next.starting = false;
     next.played = now;
     if (!watch.eventsDown) next.eventsLost = null;
   }
-  const playing = advanced && last.state === 'playing' && mediaPresented(sample) !== false;
+  const playing = advanced && presented !== false
+    && (last.state === 'playing' || (last.state === 'buffering' && presented === true));
   if (playing) {
     const elapsed = (now - watch.moved) / 1000;
     // A clock jump can be reported without a new generation. Allow playback-rate and sampling
@@ -236,6 +258,9 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     // belongs to that seek or resume, even after the engine clears its seek target.
     const retryFrom = next.sourceRetryFrom === undefined ? undefined
       : continuous ? next.sourceRetryFrom ?? last.position! : null;
+    if (continuous && state === 'playing' && last.state === 'playing' && marks.bitrate !== null && marks.bitrate === last.bitrate) {
+      next.workingBitrateBps = marks.bitrate;
+    }
     return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now, reconnectingSince: undefined,
       sourceRetryFrom: retryFrom != null && marks.position! - retryFrom >= QUIET_SECONDS[0] ? undefined : retryFrom,
       eventsLost: watch.eventsDown ? watch.eventsLost : null };
@@ -315,7 +340,7 @@ export function heardServer(watch: StallWatch, plan: StallPlan, now: number): St
 }
 
 /** When the current attempt is stalled (ms), or null while nothing is due (paused, ended). */
-export function stallDeadline(watch: StallWatch, live = false): number | null {
+export function stallDeadline(watch: StallWatch, live = false, adaptiveTranscode = false): number | null {
   if (watch.idle) return null;
   const quiet = QUIET_SECONDS[Math.min(watch.attempt, QUIET_SECONDS.length - 1)]! * 1000;
   const patience = watch.moved + PATIENCE_SECONDS * 1000;
@@ -323,7 +348,9 @@ export function stallDeadline(watch: StallWatch, live = false): number | null {
   // An engine handling a read failure can spend up to 60 seconds on backoff.
   // Leave one quiet period for the last open while retaining the patience bound.
   const reconnectDeadline = watch.reconnectingSince === undefined ? -Infinity : watch.reconnectingSince + 60_000 + quiet;
-  const deadline = watch.serverPreparing ? patience : Math.min(Math.max(watch.heard + quiet, reconnectDeadline), patience);
+  const openingDeadline = adaptiveTranscode && watch.unpresentedSince !== null
+    ? watch.unpresentedSince + ADAPTIVE_TRANSCODE_START_MS : -Infinity;
+  const deadline = watch.serverPreparing ? patience : Math.min(Math.max(watch.heard + quiet, reconnectDeadline, openingDeadline), patience);
   // A first frame has no playing clock yet. The startup deadline already
   // bounds quiet and preparation, even when the separate event stream is down.
   if (watch.starting || watch.eventsLost === null) return deadline;

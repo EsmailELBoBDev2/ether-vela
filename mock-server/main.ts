@@ -1,8 +1,9 @@
+import { crewCredits, crewProfile } from './crew';
 import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
-import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
+import { applyOfflineWatch, downloadFeature, downloadOptions, downloadReads, issueDownload, prepareDownload, preparedDownload, preparedDownloadStates, serveDownload } from './downloads';
 import { matchesLibrarySearch } from './library-search';
 import { byTitle, JUMP_KEYS, jumpIndex, jumpStart } from './library-jump';
 import { pluginLibraryEntries, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
@@ -251,11 +252,11 @@ const baseVisibleLibraries: V.Library[] = process.env.VELA_MOCK_OLD === '1' ? ba
 }) : baseLibraries;
 const withPluginLibrarySearch = (list: V.Library[]): V.Library[] => gamesFixtureEnabled ? [pluginLibrarySearch, ...list] : list;
 
-interface Grant { id: string; device: V.Device; access: string; refresh: string; expires: number; revoked: boolean; viewer: { id: string; name: string }; client?: V.ClientCapabilities }
+interface Grant { anchor?: string; id: string; device: V.Device; access: string; refresh: string; expires: number; revoked: boolean; viewer: { id: string; name: string }; client?: V.ClientCapabilities }
 const grants = new Map<string, Grant>(), access = new Map<string, Grant>(), refresh = new Map<string, Grant>();
-function issue(device: V.Device, profile: { id: string; name: string } = { id: viewer.id, name: viewer.name }): V.Tokens {
+function issue(device: V.Device, profile: { id: string; name: string } = { id: viewer.id, name: viewer.name }, anchor?: string): V.Tokens {
   if (!device?.id) fail('request', 'device_required', 'A device id is required');
-  const g: Grant = { id: crypto.randomUUID(), device, access: crypto.randomUUID(), refresh: crypto.randomUUID(), expires: Date.now() + 3600000, revoked: false, viewer: profile };
+  const g: Grant = { id: crypto.randomUUID(), device, access: crypto.randomUUID(), refresh: crypto.randomUUID(), expires: Date.now() + 3600000, revoked: false, viewer: profile, anchor };
   grants.set(g.id, g); access.set(g.access, g); refresh.set(g.refresh, g);
   return tokens(g);
 }
@@ -312,9 +313,9 @@ let videoPlaybackTrace: {
   stops: { sessionId: string; sourceGeneration: number }[];
 } | undefined;
 /**
- * The playback start faults (Faults in media.ts), for a start that is not queued: a 503
- * `preparation_pending` while `pending` names a count left, else the viewer's last stopped session
- * shown as `ready`. Undefined when no fault applies.
+ * The playback start faults (Faults in media.ts), for a start that is not queued: a one-shot 503
+ * `network` retry for a video start, a 503 `preparation_pending` while `pending` names a count left,
+ * else the viewer's last stopped session shown as `ready`. Undefined when no fault applies.
  */
 function startFault(g: Grant, body: V.PlaybackRequest, pending: 'audioStartPending' | 'videoStartPending'): V.PlaybackPlan | undefined {
   if (body.queued) return undefined;
@@ -323,6 +324,11 @@ function startFault(g: Grant, body: V.PlaybackRequest, pending: 'audioStartPendi
     const message = ahead > 0 ? `Waiting for the download service (queued at TorBox behind ${ahead} active downloads)…` : 'Finding a source…';
     throw Response.json({ error: { class: 'source', code: 'preparing', message, retry: { allowed: true, afterSeconds: 1, maxAttempts: 40 } } } satisfies V.ErrorResponse,
       { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '1', 'X-Ether-Media-Error': 'preparing' } });
+  }
+  if (pending === 'videoStartPending' && faults.videoStartBusyOnce) {
+    faults.videoStartBusyOnce = false;
+    throw Response.json({ error: { class: 'transient', code: 'network', message: 'The server is busy.', retry: { allowed: true, afterSeconds: 3 } } } satisfies V.ErrorResponse,
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '3' } });
   }
   if (faults[pending] > 0) {
     faults[pending]--;
@@ -780,15 +786,35 @@ function plexSelection(deviceId: string, old?: Grant): V.PlexHomeSelection {
 }
 function currentSession(id: string, g: Grant): Session { const s = sessions.get(id); if (!s || s.owner !== g.id || s.expires <= Date.now()) fail('not-found', 'session_not_found', 'Session not found'); return s; }
 
+const protectedGroupProfile = { id: 'viewer-second', name: 'Second Viewer', initials: 'SV', pinRequired: true };
+const libraryGroupProfile = { id: 'viewer-library', name: 'Library Viewer', initials: 'LV', pinRequired: false };
+const outsiderProfile = { id: 'viewer-outsider', name: 'Outside Viewer', initials: 'OV', pinRequired: false };
+
+function profileChoices(grant: Grant): V.ProfileChoices {
+  const demo = { id: viewer.id, name: viewer.name, initials: 'DV', pinRequired: false };
+  const anchor = grant.anchor ?? grant.viewer.id;
+  const groups = [
+    [demo, protectedGroupProfile],
+    ...(faults.profileGroups > 1 ? [[demo, libraryGroupProfile]] : []),
+  ];
+  const active = [demo, protectedGroupProfile, libraryGroupProfile, outsiderProfile].find(profile => profile.id === grant.viewer.id)
+    ?? { ...grant.viewer, initials: '', pinRequired: false };
+  const switchable = [demo, protectedGroupProfile, libraryGroupProfile].filter(candidate =>
+    candidate.id !== active.id && (candidate.id === anchor || groups.some(group =>
+      [anchor, active.id, candidate.id].every(id => group.some(profile => profile.id === id)))));
+  return { active, switchable };
+}
+
 async function api(req: Request, url: URL, body: any): Promise<Response> {
   const libraries = withPluginLibrarySearch(baseLibraries);
-  const visibleLibraries = baseVisibleLibraries === baseLibraries ? libraries : withPluginLibrarySearch(baseVisibleLibraries);
+  let visibleLibraries = baseVisibleLibraries === baseLibraries ? libraries : withPluginLibrarySearch(baseVisibleLibraries);
   const path = url.pathname.replace(/^\/vela\/v0/, ''), method = req.method;
   if (method === 'GET' && path === '/capabilities') {
     const viewerGrant = req.headers.has('authorization') ? authenticate(req) : undefined;
     const enroll = capabilities.plexHomeProfiles && process.env.VELA_MOCK_PLEX_ENROLL === '1';
     return cached(req, { ...capabilities, ...(enroll ? { plexHomeProfileEnroll: true } : {}),
       features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id),
+        ...(viewerGrant && faults.profileGroups ? { profileSwitching: yes } : {}),
         ...(discMenusEnabled && faults.discHDMVOnly ? { discMenus: { ...discMenusFeature, formats: ['hdmv'] } } : {}) } }, viewerGrant?.id ?? 'public');
   }
   if (method === 'GET' && path === '/appearance') return cached(req, appearance(), 'public');
@@ -829,6 +855,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (method === 'POST' && path === '/auth/sign-in') {
     if (body.password !== 'vela') fail('auth', 'invalid_credentials', 'Invalid sign-in');
     if (body.username === 'demo') return json(issue(body.device));
+    if (faults.profileGroups && body.username === 'outsider') return json(issue(body.device, outsiderProfile));
+    if (faults.profileGroups && body.username === 'second-viewer') fail('policy', 'pin_required', 'Use the profile picker.');
     if (body.username === 'second-viewer') return json(issue(body.device, { id: 'viewer-second', name: 'Second Viewer' }));
     fail('auth', 'invalid_credentials', 'Invalid sign-in');
   }
@@ -867,6 +895,23 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return json({ capabilities, client: body.client });
   }
   const g = authenticate(req);
+  if (path === '/profiles' || path === '/profiles/switch') {
+    if (!faults.profileGroups) fail('not-found', 'not_found', 'Profile switching is unavailable.');
+    const choices = profileChoices(g);
+    if (method === 'GET' && path === '/profiles') return json(choices);
+    if (method === 'POST' && path === '/profiles/switch') {
+      const target = choices.switchable.find(profile => profile.id === body.profileId);
+      if (!target) fail('policy', 'forbidden', 'This profile is unavailable.');
+      if (target.pinRequired && !body.pin) fail('policy', 'pin_required', 'Enter this profile’s PIN.');
+      if (target.pinRequired && body.pin !== '1234') fail('policy', 'pin_incorrect', 'That PIN is incorrect.');
+      const next = issue(g.device, { id: target.id, name: target.name }, g.anchor ?? g.viewer.id);
+      revoke(g);
+      return json(next);
+    }
+  }
+  if (faults.profileGroups && g.viewer.id === protectedGroupProfile.id) {
+    visibleLibraries = visibleLibraries.filter(library => library.kind !== 'shows');
+  }
   if (counterEnabled && path === `/titles/${counterTitle.id}` && method === 'GET') {
     return cached(req, { title: counterTitleFor(g.viewer.id), canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
   }
@@ -1128,6 +1173,18 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     }));
     return cached(req, page(items, url, g, 'person:activity', 1), g.id);
   }
+  const crewPerson = personMatch && process.env.VELA_MOCK_OLD !== '1' ? crewProfile(personMatch[1]!) : undefined;
+  if (method === 'GET' && crewPerson) {
+    if (!personMatch![2]) return cached(req, crewPerson, g.id);
+    const libraryId = url.searchParams.get('libraryId') ?? 'all';
+    if (libraryId !== 'all' && !libraries.some(library => library.id === libraryId)) fail('not-found', 'not_found', 'Library not found');
+    const items: V.RowEntry[] = libraryEntries(libraryId).flatMap(entry => {
+      if (entry.kind !== 'title') return [];
+      const credit = crewCredits(entry.title.id)?.find(person => person.id === crewPerson.id);
+      return credit ? [{ ...entry, role: credit.role, receiptToken: '' }] : [];
+    });
+    return cached(req, page(items, url, g, `person:${crewPerson.id}:${libraryId}`), g.id);
+  }
   if (method === 'GET' && personMatch && process.env.VELA_MOCK_OLD !== '1') {
     const performer = /^performer-(\d+)$/.exec(personMatch[1]!);
     const performerIndex = performer ? Number(performer[1]) : -1;
@@ -1278,7 +1335,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (remintObservation) remintObservation.staleReads++;
     }
     const home = homeRows(g, firstPage, surfaceRows, snapshot);
-    const bootstrap = { viewer, capabilities, defaultSkinId: capabilities.defaultSkinId, heroes, rows: home.items, ...(home.nextCursor ? { nextCursor: home.nextCursor } : {}), ...(navigation ? { navigation } : {}), ...(surfaces ? { surfaces } : {}) } satisfies V.Bootstrap;
+    const bootstrap = { viewer: { ...viewer, ...g.viewer }, capabilities, defaultSkinId: capabilities.defaultSkinId, heroes, rows: home.items, ...(home.nextCursor ? { nextCursor: home.nextCursor } : {}), ...(navigation ? { navigation } : {}), ...(surfaces ? { surfaces } : {}) } satisfies V.Bootstrap;
     if (faults.bootstrapEmpty) return json({ ...bootstrap, heroes: [], rows: [], nextCursor: undefined });
     return stale ? json(bootstrap) : cached(req, bootstrap, `${g.id}:${req.headers.get('x-vela-screen-renderer') ?? ''}:${req.headers.get('x-vela-screen-preview') ?? ''}`);
   }
@@ -1358,7 +1415,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json({ ...next, cleared: true });
     }
   }
-  const titleMatch = /^\/titles\/([^/]+)(?:\/(children|extras|watch|download))?$/.exec(path);
+  const preparedMatch = /^\/downloads\/([^/]+)(\/grant)?$/.exec(path);
+  if (preparedMatch) return preparedDownload(req, preparedMatch[1]!, g.id, g.viewer.id, !!preparedMatch[2]);
+  const titleMatch = /^\/titles\/([^/]+)(?:\/(children|extras|watch|download(?:\/(?:options|prepare))?))?$/.exec(path);
   const previewMatch = /^\/titles\/([^/]+)\/trailer-preview$/.exec(path);
   if (method === 'POST' && previewMatch) {
     const title = allTitles.find(t => t.id === previewMatch[1]);
@@ -1467,12 +1526,16 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       : raw.title.id === 'show-meridian'
         ? [{ name: 'Jules Fox', role: 'Station chief' }]
         : raw.title.id === 'episode-1-3' ? [{ name: 'Nora Pike', role: 'Visitor' }] : raw.cast;
-    const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    const d = { ...raw, crew: crewCredits(title.id) ?? raw.crew, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
     if (faults.watchOrderFixture && method === 'GET' && url.searchParams.get('watchOrderNextUp') === '1') {
       if (title.id === 'episode-1-3') d.nextUp = present(g, allTitles.find(item => item.id === 'title-1-1')!);
       if (title.id === 'episode-1-2') d.nextUp = null;
     }
     if (faults.overlappingHomeProgress && title.id === overlapNextEpisode.showId) d.nextUp = present(g, overlapNextEpisode);
+    if (method === 'GET' && titleMatch[2] === 'download/options') {
+      return json(downloadOptions(d, url.searchParams.get('versionId')));
+    }
+    if (method === 'POST' && titleMatch[2] === 'download/prepare') return prepareDownload(req, g.id, d, body);
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));
     }
@@ -1811,6 +1874,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
           }
           fail('source', 'version_unavailable', 'The requested release is unavailable', {}, 409);
         }
+        if (faults.versionSwitchCapacityOnce) {
+          faults.versionSwitchCapacityOnce = false;
+          fail('capacity', 'playback_capacity', 'No playback stream is free right now.');
+        }
         if (faults.versionSwitchStallMs > 0) {
           await Bun.sleep(faults.versionSwitchStallMs);
           fail('source', 'version_preparing', 'Version is preparing', { retry: { allowed: true, afterSeconds: 2, maxAttempts: 3 } }, 503);
@@ -1989,6 +2056,7 @@ async function dispatch(req: Request): Promise<Response> {
       for (const disconnect of listeners) disconnect();
       return json({ dropped: listeners.length, expired });
     }
+    if (url.pathname === '/__admin/prepared-downloads' && req.method === 'GET') return json(preparedDownloadStates());
     if (url.pathname === '/__admin/download-reads' && process.env.VELA_MOCK_DOWNLOADS === '1') {
       if (req.method === 'DELETE') downloadReads.length = 0;
       if (req.method === 'GET' || req.method === 'DELETE') return json(downloadReads);
@@ -2211,13 +2279,25 @@ async function dispatch(req: Request): Promise<Response> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);
   }
+  // Prepared downloads own the prepare key and mint a fresh artifact ticket on each grant.
+  if ((req.method === 'POST' && (/^\/vela\/v0\/titles\/[^/]+\/download\/prepare$/.test(url.pathname)
+    || /^\/vela\/v0\/downloads\/[^/]+\/grant$/.test(url.pathname)))
+    || (req.method === 'DELETE' && /^\/vela\/v0\/downloads\/[^/]+$/.test(url.pathname))) return api(req, url, body);
   // Plugin-screen mutations may carry the key as Ether's Idempotency-Key header (the header wins).
   const headerKey = req.headers.get('idempotency-key');
+  const switching = req.method === 'POST' && url.pathname === '/vela/v0/profiles/switch';
+  if (switching) {
+    const prior = access.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '');
+    if (!prior || prior.device.id !== req.headers.get('x-vela-device-id')) fail('auth', 'unauthorized', 'Sign in again.');
+    if (!headerKey || headerKey.length > 200 || !body || typeof body.profileId !== 'string' ||
+      (body.pin !== undefined && typeof body.pin !== 'string')) fail('request', 'invalid_request', 'Invalid switch request.');
+    body.idempotencyKey = headerKey;
+  }
   if (headerKey && body && typeof body === 'object' && /^\/vela\/v0\/(screens|surfaces)\//.test(url.pathname)) body.idempotencyKey = headerKey;
   if (!body || typeof body.idempotencyKey !== 'string' || !body.idempotencyKey || body.idempotencyKey.length > 200) fail('request', 'idempotency_required', 'Nonempty idempotencyKey required');
-  if (url.pathname !== '/vela/v0/negotiate' && !/^\/vela\/v0\/auth\/(plex(?:\/profile)?|sign-in|refresh|device(?:\/poll)?|quick-connect(?:\/poll)?|web-code\/redeem)$/.test(url.pathname)) authenticate(req);
+  if (!switching && url.pathname !== '/vela/v0/negotiate' && !/^\/vela\/v0\/auth\/(plex(?:\/profile)?|sign-in|refresh|device(?:\/poll)?|quick-connect(?:\/poll)?|web-code\/redeem)$/.test(url.pathname)) authenticate(req);
   const identity = access.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '')?.id ?? body.device?.id ?? body.client?.device?.id ?? 'anonymous';
-  const key = `${identity}:${req.method}:${url.pathname}:${body.idempotencyKey}`, old = idempotency.get(key);
+  const key = `${switching ? req.headers.get('authorization') : identity}:${req.method}:${url.pathname}:${body.idempotencyKey}`, old = idempotency.get(key);
   if (url.pathname === '/vela/v0/auth/refresh') await abandonedRefresh(key);
   if (old && old.expires > Date.now()) { if (old.body !== raw) fail('conflict', 'idempotency_conflict', 'Key reused with different body'); return (await old.response).clone(); }
   const response = api(req, url, body).catch(e => { if (e instanceof Response) return e; throw e; });
