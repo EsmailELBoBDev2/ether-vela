@@ -21,6 +21,7 @@ import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
 import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
 import type { Focusable } from '../../escape';
+import { viewerInterruptedReturnSince } from '../../route-focus';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
 import { STATS_CLOSE, StatsOverlay } from './stats-overlay';
@@ -137,7 +138,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // Closing the card with its X focused (its own press, Back or Escape) hands focus to the bar's Close while
   // the bar stands; with the controls at rest nothing visible could take it, so focus is left alone.
   const statsCloseFocused = useRef(false);
-  const statsCloseReturn = useRef(false);
+  const statsCloseReturn = useRef<number | null>(null);
   const leaveStats = useRef(() => {});
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info, escapeFirst);
   const view = useMemo(() => {
@@ -467,13 +468,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // The X is gone or display-only now: it no longer holds focus. If the card is only waiting for captions to
   // move, the X takes focus back when it returns.
   if (!statsShown || !chromeUp) {
-    if (statsCloseFocused.current && chromeUp && statsWanted) statsCloseReturn.current = true;
+    if (statsCloseFocused.current && chromeUp && statsWanted) statsCloseReturn.current = Date.now();
     statsCloseFocused.current = false;
   }
-  if (!statsWanted || !chromeUp) statsCloseReturn.current = false;
+  if (!statsWanted || !chromeUp) statsCloseReturn.current = null;
   useEffect(() => {
-    if (!statsShown || !chromeUp || !statsCloseReturn.current) return;
-    statsCloseReturn.current = false;
+    const hiddenAt = statsCloseReturn.current;
+    if (!statsShown || !chromeUp || hiddenAt === null) return;
+    statsCloseReturn.current = null;
+    if (viewerInterruptedReturnSince(hiddenAt)) return;
     const active = globalThis.document?.activeElement;
     // Leave focus that has since moved to another control where it is.
     if (!active || active === globalThis.document.body) focusPlayerButton(STATS_CLOSE);

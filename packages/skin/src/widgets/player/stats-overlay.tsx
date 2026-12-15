@@ -7,12 +7,14 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { msg } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
+import { focusTarget } from '../../escape';
 import { isTvFormFactor } from '../../tv-focus';
 import { PlayerIcon } from './icons';
 import type { PlayerLook } from './look';
 import { performanceRows, pinnedReadings, readingSource, sameReadings, STATS_READ_MS } from './performance';
 
 export const STATS_CLOSE = 'player-stats-close';
+const registerStatsClose = focusTarget(STATS_CLOSE);
 
 export const StatsOverlay = memo(function StatsOverlay({ visible, look, plan, latest, top, controlsUp, onClose, onCloseFocus, onLayout, onFocus }: {
   visible: boolean;
@@ -70,7 +72,7 @@ export const StatsOverlay = memo(function StatsOverlay({ visible, look, plan, la
             controls stand; at rest the card shows its figures and nothing to land on. */}
         {visible && (!tenFoot || controlsUp)
           // Drawn like Playback info's close: a focus fill, no growth, so it never covers a reading or leaves the card.
-          ? <Pressable testID={STATS_CLOSE} accessibilityRole="button" accessibilityLabel={msg('player.stats.close')} onPress={onClose}
+          ? <Pressable ref={registerStatsClose} testID={STATS_CLOSE} accessibilityRole="button" accessibilityLabel={msg('player.stats.close')} onPress={onClose}
               onFocus={() => onCloseFocus?.(true)} onBlur={() => onCloseFocus?.(false)}
               style={({ focused, hovered }: { focused?: boolean; hovered?: boolean }) => ({ width: look.size(44), height: look.size(44), margin: look.size(4), alignItems: 'center',
                 justifyContent: 'center', borderRadius: look.radiusControl, backgroundColor: focused ? look.ink : hovered ? look.controlHover : 'transparent' })}>
