@@ -123,12 +123,12 @@ export interface VelaPlayerProps {
   /** The engine needs the server to apply a session command (a seek, track change, path switch or
    * fallback it initiated): the controller sends it with the adapter and answers with a new plan. */
   onSessionCommand?: (event: { sessionId: string; command: SessionCommand }) => void;
+  /** Apple TV only. Return true if the title is restarting in SDR. Otherwise native path recovery runs. */
+  onHDRRefusal?: (sessionId: string, sourceGeneration: number, seekGeneration: number, pathId: string) => Promise<boolean>;
   /** The engine needs a fresh authoritative plan (a stale generation, an expired grant, or a
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
-   * the host can read the plan before treating the media as ended or starting a new session.
-   * `hdr_refused` (Apple TV): the display refused the session's server HDR stream (of `sourceGeneration`)
-   * before its first frame; the host checks whether this title can restart once in SDR. */
-  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost' | 'hdr_refused'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
+   * the host can read the plan before treating the media as ended or starting a new session. */
+  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
   onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;

@@ -59,7 +59,12 @@ interface NativeModule {
 
 export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
 
+interface NativePlayerView {
+  resolveHDRRefusal(id: string, taken: boolean): Promise<void>;
+}
+
 interface NativeViewProps {
+  ref?: React.Ref<NativePlayerView>;
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
@@ -81,7 +86,10 @@ interface NativeViewProps {
   onObservation?: (event: NativeSyntheticEvent<{ sessionId: string; observation: PlayerObservation }>) => void;
   onCommand?: (event: NativeSyntheticEvent<{ id: number; ok: boolean; failure?: Failure }>) => void;
   onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand }>) => void;
-  onSessionRefresh?: (event: NativeSyntheticEvent<{ sessionId: string; reason?: 'original_lost' | 'hdr_refused'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }>) => void;
+  onSessionRefresh?: (event: NativeSyntheticEvent<
+    { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number } |
+    { sessionId: string; refusalId: string; sourceGeneration: number; seekGeneration: number; pathId: string }
+  >) => void;
   onPictureInPicture?: (event: NativeSyntheticEvent<{ active: boolean; closed: boolean }>) => void;
   style?: StyleProp<ViewStyle>;
 }
@@ -225,6 +233,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     // The Apple implementation translates server plans natively; a pre-translated session is the web engine's input.
     throw new Error('VelaPlayerView on Apple platforms takes `plan`, not `session`');
   }
+  const view = useRef<NativePlayerView>(null);
   const version = useSyncExternalStore(subscribeAccess, accessVersion, accessVersion);
   const [request, setRequest] = useState(0);
   const [nativePlan, setNativePlan] = useState<PlaybackPlan>();
@@ -302,7 +311,19 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     onObservation: forward(props.onObservation),
     onCommand: forward(props.onCommand),
     onSessionCommand: forward(props.onSessionCommand),
-    onSessionRefresh: forward(props.onSessionRefresh),
+    ref: view,
+    onSessionRefresh: ({ nativeEvent: event }) => {
+      if (!('refusalId' in event)) {
+        props.onSessionRefresh?.(event);
+        return;
+      }
+      const player = view.current;
+      const { refusalId, sessionId, sourceGeneration, seekGeneration, pathId } = event;
+      void (async () => {
+        const taken = await props.onHDRRefusal?.(sessionId, sourceGeneration, seekGeneration, pathId).catch(() => false);
+        if (player && player === view.current) await player.resolveHDRRefusal(refusalId, taken === true);
+      })();
+    },
     onPictureInPicture: forward(props.onPictureInPicture),
     style: props.style,
   });

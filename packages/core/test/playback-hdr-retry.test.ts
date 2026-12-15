@@ -38,16 +38,40 @@ async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'hdrUnpro
     clock = end;
   };
   const requests: any[] = [];
+  const trace: string[] = [];
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
   let selected = path;
   const plan = (id: string, positionSeconds = 0) => ({
     sessionId: id, state: 'playing', positionSeconds, audioTracks: [], subtitleTracks: [], sourceGeneration: 0,
-    seekGeneration: 0, selectedPathId: selected.id, paths: [{ readiness: 'ready', url: '/m.m3u8', kind: 'transcode', ...selected }],
+    seekGeneration: 0, selectedPathId: selected.id, paths: [
+      { readiness: 'ready', url: '/m.m3u8', kind: 'transcode', ...selected },
+      { readiness: 'ready', url: '/f.m3u8', kind: 'transcode', id: 'f4k', transport: 'hls', quality: { dynamicRange: 'hdr10' } },
+    ],
   } as unknown as PlaybackPlan);
   const adapter = {
-    startPlayback: async (request: any) => { requests.push(request); return plan(`s${requests.length}`, request.positionSeconds); },
+    startPlayback: async (request: any) => {
+      trace.push(request.client.hdr.length ? 'start HDR' : 'start SDR');
+      requests.push(request);
+      return plan(`s${requests.length}`, request.positionSeconds);
+    },
     sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
     changeTracks: async (id: string) => plan(id),
-    command: async (id: string) => plan(id),
+    switchPath: async (id: string, command: { pathId: string; idempotencyKey: string }) => {
+      trace.push(`${id} switch ${command.pathId}`);
+      if (command.idempotencyKey === 'pending') await waiting;
+      return { ...plan(id), selectedPathId: command.pathId };
+    },
+    titleVersions() {}, clearVersionChoice() {},
+    switchVersion: async (id: string) => {
+      trace.push(`${id} version`);
+      await waiting;
+      return { ...plan(id), selectedVersionId: 'release' };
+    },
+    command: async (id: string, command: { kind: string }) => {
+      trace.push(`${id} ${command.kind}`);
+      return plan(id);
+    },
   };
   let asked = 0;
   const session = {
@@ -65,69 +89,106 @@ async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'hdrUnpro
   const current = () => box.get().playback.sessionId;
   const loading = (extra: Record<string, unknown> = {}) =>
     playback.snapshot({ sessionId: current(), live: null, position: 0, state: 'loading', ...extra } as never);
-  return { playback, box, session, requests, advance, settle, restore, current, loading, plan, asked: () => asked, select: (next: Path) => { selected = next; } };
+  return { playback, box, session, requests, trace, release, advance, settle, restore, current, loading, plan, asked: () => asked, select: (next: Path) => { selected = next; } };
 }
 
 const remoteHDR: Path = { id: 'hls', transport: 'hls', quality: { dynamicRange: 'hdr10' } };
 
-test('only an automatic HDR start on a settled, eligible display can restart once in SDR', async () => {
-  const rows: [condition: string, refusal: string, quiet: string][] = [
-    ['eligible', 'restart SDR', 'restart SDR'],
-    ['switching', 'ordinary', 'ordinary'],
-    ['ineligible', 'ordinary', 'ordinary'],
-    ['fixed quality', 'ordinary', 'ordinary'],
-    ['specific version', 'ordinary', 'ordinary'],
-    ['specific source', 'ordinary', 'ordinary'],
-    ['presented', 'ignored', 'ordinary'],
-    ['SDR declaration', 'ordinary', 'ordinary'],
-    ['unknown delivery', 'ordinary', 'ordinary'],
-    ['SDR delivery', 'ordinary', 'ordinary'],
-    ['proven', 'restart SDR', 'ordinary'],
-    ['second attempt', 'still SDR', 'still SDR'],
-    ['next title', 'restart SDR', 'restart SDR'],
-  ];
-  for (const trigger of ['refusal', 'quiet']) for (const [row, refusal, quiet] of rows) {
-    const label = `${trigger} / ${row}`;
-    const path = row === 'unknown delivery' ? { ...remoteHDR, quality: undefined }
-      : row === 'SDR delivery' ? { ...remoteHDR, quality: { dynamicRange: 'sdr' } } : remoteHDR;
-    let output: 'hdrUnproven' | 'hdrProven' | 'sdr' | null = row === 'proven' ? 'hdrProven' : 'hdrUnproven';
-    const h = await harness(path, () => output, undefined, row === 'SDR declaration' ? withoutHDR(hdrClient) : hdrClient);
-    const fire = async (second = false) => {
-      if (trigger === 'refusal') await h.playback.hdrRefused(h.current(), 0);
-      await h.advance(trigger === 'refusal' ? 2_000 : second ? 22_000 : 12_000);
-    };
-    try {
-      await h.playback.start({ kind: 'title', id: 'film',
-        versionId: row === 'specific version' ? 'release' : undefined,
-        mediaSourceId: row === 'specific source' ? 'source' : undefined });
-      h.loading();
-      if (row === 'second attempt' || row === 'next title') {
-        await fire();
-        expect(h.requests[1].client.hdr, label).toEqual([]);
-        if (row === 'next title') {
-          await h.playback.start({ kind: 'title', id: 'next' });
-          expect(h.requests.at(-1).client.hdr, label).toEqual(hdrClient.hdr);
-        }
-        h.loading();
+// A declined refusal goes straight back to PathRecovery. Its two-path fixture switches to
+// the other transcode once, then exhausts the session. Quiet starts use the ordinary watchdog.
+const cases: [condition: string, refusal: string, quiet: string][] = [
+  ['eligible', 'restart SDR', 'restart SDR'],
+  ['switching', 'path', 'ordinary'],
+  ['ineligible', 'path', 'ordinary'],
+  ['fixed quality', 'path', 'ordinary'],
+  ['pending quality', 'path', 'ordinary'],
+  ['pending version', 'path', 'ordinary'],
+  ['specific version', 'path', 'ordinary'],
+  ['specific source', 'path', 'ordinary'],
+  ['presented', 'path', 'ordinary'],
+  ['later load after presentation', 'path', 'ordinary'],
+  ['SDR declaration', 'path', 'ordinary'],
+  ['unknown delivery', 'path', 'ordinary'],
+  ['SDR delivery', 'path', 'ordinary'],
+  ['proven', 'restart SDR', 'ordinary'],
+  ['second attempt', 'path', 'still SDR'],
+  ['next title', 'restart SDR', 'restart SDR'],
+];
+
+test.each(cases.flatMap(([row, refusal, quiet]) => [
+  { row, trigger: 'refusal', expected: refusal }, { row, trigger: 'quiet', expected: quiet },
+]))('$trigger / $row uses $expected recovery', async ({ row, trigger, expected }) => {
+  const path = row === 'unknown delivery' ? { ...remoteHDR, quality: undefined }
+    : row === 'SDR delivery' ? { ...remoteHDR, quality: { dynamicRange: 'sdr' } } : remoteHDR;
+  let output: 'hdrUnproven' | 'hdrProven' | 'sdr' | null = row === 'proven' ? 'hdrProven' : 'hdrUnproven';
+  const h = await harness(path, () => output, undefined, row === 'SDR declaration' ? withoutHDR(hdrClient) : hdrClient);
+  const pick = (pathId: string, idempotencyKey: string, origin: 'viewer' | 'engine') =>
+    h.playback.command(h.current(), { kind: 'switch', pathId, atSeconds: 0, sourceGeneration: 0, seekGeneration: 0, idempotencyKey }, origin);
+  const refuse = async () => {
+    const plan = h.box.get().playback.plan!;
+    if (await h.playback.hdrRefused(h.current(), plan.sourceGeneration, plan.seekGeneration, plan.selectedPathId)) return;
+    const other = h.box.get().playback.plan?.selectedPathId === 'f4k' ? 'hls' : 'f4k';
+    h.trace.push(`native switch ${other}`);
+    await pick(other, 'fallback', 'engine');
+  };
+  try {
+    await h.playback.start({ kind: 'title', id: 'film',
+      versionId: row === 'specific version' ? 'release' : undefined,
+      mediaSourceId: row === 'specific source' ? 'source' : undefined });
+    h.loading();
+    if (row === 'second attempt' || row === 'next title') {
+      if (trigger === 'refusal') await refuse();
+      await h.advance(trigger === 'refusal' ? 2_000 : 12_000);
+      expect(h.requests[1].client.hdr).toEqual([]);
+      if (row === 'next title') {
+        await h.playback.start({ kind: 'title', id: 'next' });
+        expect(h.requests.at(-1).client.hdr).toEqual(hdrClient.hdr);
       }
-      // Change display facts after the request. A new declaration cannot rewrite that request.
-      if (row === 'switching') output = null;
-      if (row === 'ineligible') output = 'sdr';
-      if (row === 'SDR declaration') h.session.client = hdrClient;
-      if (row === 'fixed quality') h.playback.rememberActiveQuality(h.current(), path.id);
-      if (row === 'presented') h.loading({ state: 'buffering', videoPresented: true, position: 1 });
-      const before = h.requests.length, probes = h.asked();
-      await fire(row === 'second attempt');
-      const request = h.requests[before];
-      const outcome = !request ? 'ignored' : request.client.hdr.length ? 'ordinary' :
-        row === 'second attempt' && h.asked() === probes ? 'still SDR' : 'restart SDR';
-      expect(outcome, label).toBe(trigger === 'refusal' ? refusal : quiet);
-      if (row === 'fixed quality') expect(h.playback.hasFixedQuality, label).toBe(true);
-      if (row === 'specific version') expect(request.versionId, label).toBe('release');
-      if (row === 'specific source') expect(request.mediaSourceId, label).toBe('source');
-      await h.playback.stop();
-    } finally { h.restore(); }
-  }
+      h.loading();
+    }
+    if (row === 'later load after presentation') {
+      h.loading({ state: 'playing', videoPresented: true, position: 1 });
+      h.playback.recover(h.current());
+      await h.advance(3_000);
+      h.loading();
+    }
+    if (row === 'switching') output = null;
+    if (row === 'ineligible') output = 'sdr';
+    if (row === 'SDR declaration') h.session.client = hdrClient;
+    if (row === 'presented') h.loading({ state: 'buffering', videoPresented: true, position: 1 });
+    if (row === 'fixed quality') {
+      await pick('f4k', 'fixed', 'viewer');
+      expect(h.playback.hasFixedQuality).toBe(true);
+      h.loading();
+    }
+    const pending = row === 'pending quality' ? pick('f4k', 'pending', 'viewer')
+      : row === 'pending version' ? h.playback.switchVersion(h.current(), 'release') : undefined;
+    await h.settle();
+    const session = h.current(), before = h.trace.length;
+    if (trigger === 'refusal') await refuse();
+    if (expected === 'path') {
+      const other = row === 'fixed quality' ? 'hls' : 'f4k';
+      const commands = [`native switch ${other}`, `${session} switch ${other}`];
+      expect(h.trace.slice(before)).toEqual(commands);
+      if (row === 'fixed quality') {
+        // This load also fails. Native has no unused paths and reports decoder failure.
+        expect(await h.playback.hdrRefused(session, 0, 0, 'hls')).toBe(false);
+      }
+      await h.advance(3_000);
+      expect(h.trace.slice(before)).toEqual(commands);
+    } else {
+      await h.advance(trigger === 'refusal' ? 2_000 : row === 'second attempt' || row === 'later load after presentation' ? 22_000 : 12_000);
+      const trace = [`${session} stop`, expected === 'ordinary' ? 'start HDR' : 'start SDR'];
+      if (row === 'fixed quality') trace.push(`${h.current()} switch f4k`);
+      expect(h.trace.slice(before)).toEqual(trace);
+      if (row === 'fixed quality') expect(h.playback.hasFixedQuality).toBe(true);
+      if (row === 'specific version') expect(h.requests.at(-1).versionId).toBe('release');
+      if (row === 'specific source') expect(h.requests.at(-1).mediaSourceId).toBe('source');
+    }
+    h.release();
+    await pending;
+    await h.playback.stop();
+  } finally { h.release(); h.restore(); }
 });
 
 test('a stalled HDR server start on an unproven Apple TV output restarts once in SDR, for that title only', async () => {
@@ -321,19 +382,18 @@ test('a display refusal restarts once in SDR; after that it recovers as usual; a
   try {
     await h.playback.start({ kind: 'title', id: 'film', positionSeconds: 42 } as never);
     h.loading();
-    expect(await h.playback.hdrRefused('other')).toBe('ignored');
-    expect(await h.playback.hdrRefused('s1')).toBe('restarted');
+    expect(await h.playback.hdrRefused('other', 0, 0, 'hls')).toBe(false);
+    expect(await h.playback.hdrRefused('s1', 0, 0, 'hls')).toBe(true);
     // The same report again, while that restart is under way: ordinary recovery, which is already running.
-    expect(await h.playback.hdrRefused('s1')).toBe('recovered');
+    expect(await h.playback.hdrRefused('s1', 0, 0, 'hls')).toBe(false);
     await h.advance(1_000);
     expect(h.requests).toHaveLength(2);
     expect(h.requests[1].client.hdr).toEqual([]);
     expect(h.requests[1].positionSeconds).toBe(42);
-    // The replacement refused too: no second SDR restart; it recovers as usual, still declaring SDR.
-    expect(await h.playback.hdrRefused(h.current())).toBe('recovered');
+    // The replacement refused too. Native keeps recovery in this session.
+    expect(await h.playback.hdrRefused(h.current(), 0, 0, 'hls')).toBe(false);
     await h.advance(2_000);
-    expect(h.requests).toHaveLength(3);
-    expect(h.requests[2].client.hdr).toEqual([]);
+    expect(h.requests).toHaveLength(2);
     await h.playback.stop();
   } finally { h.restore(); }
 });
@@ -343,9 +403,9 @@ test('a stale refusal (old source generation, or after the picture appeared) sta
   try {
     await h.playback.start({ kind: 'title', id: 'film' } as never);
     h.loading();
-    expect(await h.playback.hdrRefused('s1', 7)).toBe('ignored');
+    expect(await h.playback.hdrRefused('s1', 7, 0, 'hls')).toBe(false);
     h.playback.snapshot({ sessionId: 's1', live: null, position: 1, state: 'playing', videoPresented: true } as never);
-    expect(await h.playback.hdrRefused('s1', 0)).toBe('ignored');
+    expect(await h.playback.hdrRefused('s1', 0, 0, 'hls')).toBe(false);
     h.playback.snapshot({ sessionId: 's1', live: null, position: 3, state: 'playing', videoPresented: true } as never);
     await h.advance(3_000);
     expect(h.requests).toHaveLength(1);
@@ -358,7 +418,7 @@ test('a refusal on a proven output also restarts once in SDR (the player checked
   try {
     await h.playback.start({ kind: 'title', id: 'film' } as never);
     h.loading();
-    expect(await h.playback.hdrRefused('s1', 0)).toBe('restarted');
+    expect(await h.playback.hdrRefused('s1', 0, 0, 'hls')).toBe(true);
     await h.advance(1_000);
     expect(h.requests[1].client.hdr).toEqual([]);
     await h.playback.stop();
@@ -370,28 +430,29 @@ test('the SDR restart is kept when recovery does not restart, and for the owner 
   try {
     await h.playback.start({ kind: 'channel', id: 'hdr-live' } as never);
     h.loading();
-    // Already recovering: the refusal joins that recovery, so the SDR restart stays available.
+    // A refusal cannot consume the SDR restart while recovery is already under way.
     h.playback.recover('s1');
-    expect(await h.playback.hdrRefused('s1', 0)).toBe('recovered');
+    expect(await h.playback.hdrRefused('s1', 0, 0, 'hls')).toBe(false);
     await h.advance(1_000);
     expect(h.requests).toHaveLength(2);
     expect(h.requests[1].client.hdr).toEqual(hdrClient.hdr);
-    expect(await h.playback.hdrRefused('s2', 0)).toBe('restarted');
+    expect(await h.playback.hdrRefused('s2', 0, 0, 'hls')).toBe(true);
     await h.advance(2_000);
     expect(h.requests).toHaveLength(3);
     expect(h.requests[2].client.hdr).toEqual([]);
     // The live owner hands back this watch's own replacement session: still SDR, no second SDR restart.
     await h.playback.attach({ kind: 'channel', id: 'hdr-live' } as never, h.plan('s3'));
     await h.settle();
-    expect(await h.playback.hdrRefused('s3', 0)).toBe('recovered');
+    expect(await h.playback.hdrRefused('s3', 0, 0, 'hls')).toBe(false);
     await h.advance(4_000);
+    expect(h.requests).toHaveLength(3);
     expect(h.requests.at(-1).client.hdr).toEqual([]);
     // A separate attachment to the same channel is a new playback: HDR again, with its own SDR restart.
     const attached = await h.playback.server.startPlayback({ channelId: 'hdr-live', client: hdrClient, idempotencyKey: 'new' });
     await h.playback.attach({ kind: 'channel', id: 'hdr-live' }, attached as PlaybackPlan);
     await h.settle();
     const before = h.requests.length;
-    expect(await h.playback.hdrRefused(h.current(), 0)).toBe('restarted');
+    expect(await h.playback.hdrRefused(h.current(), 0, 0, 'hls')).toBe(true);
     await h.advance(8_000);
     expect(h.requests.length).toBe(before + 1);
     expect(h.requests.at(-1).client.hdr).toEqual([]);

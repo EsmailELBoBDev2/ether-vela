@@ -41,6 +41,7 @@ final class PlaybackSession {
     private var recoveryLimit: Timer?
     private var plan: VelaPlan?
     private var activeSource = ""
+    private var pendingHDRRefusal: String?
     /// The loaded item's clock against the title's (a server's VOD HLS may start partway into the title):
     /// the engine is given and reports item seconds; everything else here is in title seconds.
     private var timeline = MediaTimeline()
@@ -532,6 +533,7 @@ final class PlaybackSession {
     }
 
     func stop() {
+        pendingHDRRefusal = nil
         report.clearSource()
         state = PlayerState()
         sourceTask?.cancel()
@@ -607,11 +609,19 @@ final class PlaybackSession {
                 state.failureKind = "decoder"
             }
         case .displayRejected(let code):
-            if displayRefusedHDR(code: code) { break }
-            if !recoverPath() {
-                state.failure = "AetherEngine could not play any server path"
-                state.failureKind = "decoder"
+            #if os(tvOS)
+            if !ambient, tile == nil, !state.hasFrame, let plan, report.hasSource(plan), !activeSource.isEmpty {
+                // Keep this load intact until the controller actually takes the SDR restart.
+                let id = UUID().uuidString
+                pendingHDRRefusal = id
+                TVHDROutput.logRefusal(code: code)
+                onSessionRefresh(["sessionId": plan.sessionId, "refusalId": id, "pathId": plan.selectedPathId,
+                                  "sourceGeneration": plan.sourceGeneration, "seekGeneration": plan.seekGeneration])
+                return
             }
+            #endif
+            self.event(.endFile(reason: 4, error: -1))
+            return
         case .readRetriesExhausted:
             state.reconnecting = false
             state.failure = "The stream is temporarily unavailable. Please try again."
@@ -669,23 +679,16 @@ final class PlaybackSession {
         return true
     }
 
-    /// The display refused this server HDR start before its first frame (the client checked the start
-    /// and the display): ask the host for one SDR restart of this playback. Nothing is remembered.
-    private func displayRefusedHDR(code: Int) -> Bool {
-        #if os(tvOS)
-        guard !ambient, tile == nil, !state.hasFrame else { return false }
-        guard askForFreshPlan("display refused the HDR stream (\(code))", hdrRefused: true) else { return false }
-        TVHDROutput.logRefusal(code: code)
-        return true
-        #else
-        return false
-        #endif
+    /// A reply belongs only to the load that asked. A new load clears the pending refusal in stop().
+    func resolveHDRRefusal(_ id: String, taken: Bool) {
+        guard pendingHDRRefusal == id else { return }
+        pendingHDRRefusal = nil
+        if !taken { event(.endFile(reason: 4, error: -1)) }
     }
 
     /// Retire the failed load while waiting for a newer plan.
-    @discardableResult
-    private func askForFreshPlan(_ reason: String, originalLost: Bool = false, hdrRefused: Bool = false, position: Double? = nil) -> Bool {
-        guard let plan, !activeSource.isEmpty else { return false }
+    private func askForFreshPlan(_ reason: String, originalLost: Bool = false, position: Double? = nil) {
+        guard let plan, !activeSource.isEmpty else { return }
         activeSource = ""
         state.loaded = false
         player?.set("pause", flag: true)
@@ -696,14 +699,10 @@ final class PlaybackSession {
             event["reason"] = "original_lost"
             event["positionSeconds"] = position ?? state.position
             event["sourceGeneration"] = plan.sourceGeneration
-        } else if hdrRefused {
-            event["reason"] = "hdr_refused"
-            event["sourceGeneration"] = plan.sourceGeneration
         } else {
             event["refusedRevision"] = plan.revision
         }
         onSessionRefresh(event)
-        return true
     }
 
     private func logOutput() {

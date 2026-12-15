@@ -30,6 +30,16 @@ func originalPlan(url: String) -> VelaPlan {
         precondition(recovery.next(plan(selected: "hls", fallback: "unsupported", paths: available), at: 123) == nil)
         // A new session may try the same path IDs again.
         precondition(recovery.next(plan("new", paths: available), at: 0)?["pathId"] as? String == "hls")
+        // A refused conversion can try the other path once, even when both are transcodes.
+        let conversions = [("hls", "transcode", "ready"), ("f4k", "transcode", "ready")]
+        for (first, other) in [("f4k", "hls"), ("hls", "f4k")] {
+            var retry = PathRecovery()
+            let refused = plan(selected: first, fallback: "unsupported", paths: conversions)
+            let next = retry.next(refused, at: 42)
+            precondition(next?["kind"] as? String == "switch" && next?["pathId"] as? String == other)
+            precondition(next?["atSeconds"] as? Double == 42)
+            precondition(retry.next(plan(selected: other, fallback: "unsupported", paths: conversions), at: 42) == nil)
+        }
         var lazy = PathRecovery()
         precondition(lazy.next(plan(), at: 0)?["kind"] as? String == "prepare-fallback")
         precondition(lazy.next(plan(), at: 0) == nil)

@@ -753,6 +753,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           !matchesWatch(target, vela.getState().playback.target)) return;
       suspend();
     },
+    onHDRRefusal: (id, source, seek, path) => vela.playback.hdrRefused(id, source, seek, path),
     // An expired grant or a stale reply: core re-reads the session's authoritative plan; a gone session starts over.
     onSessionRefresh: event => {
       if (event.sessionId !== sessionId || versionRequest.current) return;
@@ -762,12 +763,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         void vela.playback.originalLost(event.sessionId, held, event.sourceGeneration).then(result => {
           if (result === 'gone') startOver(event.sessionId, held);
         });
-        return;
-      }
-      // Apple TV: the display refused the HDR stream. Core restarts once in SDR, recovers as usual after
-      // that, and ignores a stale report.
-      if (event.reason === 'hdr_refused') {
-        vela.playback.hdrRefused(event.sessionId, event.sourceGeneration);
         return;
       }
       void vela.playback.refresh(event.sessionId, undefined, event.refusedRevision).then(live => {
