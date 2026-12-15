@@ -6,15 +6,12 @@ struct TVHDRCapabilityProbe {
         let state = TVHDRCapability.outputState
 
         // Declaration.
-        precondition(state(false, true, 2, 2) == .sdr, "An ineligible output cannot use HDR")
-        precondition(state(true, nil, nil, nil) == .sdr, "A cold probe needs a key window")
-        precondition(state(true, nil, 2, 2) == .sdr, "Without a key window even headroom waits")
-        precondition(state(true, false, 2, 1) == .hdrProven, "Current EDR proves an HDR output")
-        precondition(state(true, false, 1, 2) == .hdrProven, "Potential EDR above 1 is still positive evidence")
-        precondition(state(true, false, 1, 1) == .hdrUnproven, "Headroom 1.0 with matching off is unknown, not SDR")
-        precondition(state(true, false, nil, nil) == .hdrUnproven, "Unread headroom is unknown, not SDR")
-        precondition(state(true, true, 1, 1) == .hdrUnproven, "Range matching at headroom 1.0 is unknown too (matching may be frame rate only)")
-        precondition(state(true, true, 2, 1) == .hdrProven, "Range matching with headroom is proven")
+        precondition(state(false, true, true, 2) == .sdr, "An ineligible output cannot use HDR")
+        precondition(state(true, false, true, 2) == .sdr, "Without a key window even headroom waits")
+        precondition(state(true, true, false, 2) == .sdr, "No advertised HDR modes means SDR")
+        precondition(state(true, true, true, 1.2) == .hdrProven, "Current EDR proves HDR")
+        precondition(state(true, true, true, 1) == .hdrUnproven, "When headroom drops, keep declaring HDR")
+        precondition(state(true, true, true, nil) == .hdrUnproven, "Unread current headroom is unknown")
         precondition(!TVHDROutputState.sdr.declaresHDR && TVHDROutputState.hdrUnproven.declaresHDR
             && TVHDROutputState.hdrProven.declaresHDR, "Both HDR states declare the display's modes")
 
@@ -26,6 +23,7 @@ struct TVHDRCapabilityProbe {
         precondition(reject(NSError(domain: av, code: -11848), []) == -11848, "-11848 is a display rejection")
         precondition(reject(NSError(domain: av, code: -11800), []) == nil, "Other failures are not")
         precondition(reject(NSError(domain: NSURLErrorDomain, code: -1002), []) == nil, "A filtered master is about the playlist")
+        precondition(reject(NSError(domain: NSURLErrorDomain, code: -11868), []) == nil, "The code must be from AVFoundation")
         precondition(reject(nil, []) == nil, "No error, no rejection")
         precondition(reject(NSError(domain: av, code: -11800, userInfo: [NSUnderlyingErrorKey: NSError(domain: av, code: -11868)]), []) == nil,
                      "Only the item's own code counts, as in the engine")

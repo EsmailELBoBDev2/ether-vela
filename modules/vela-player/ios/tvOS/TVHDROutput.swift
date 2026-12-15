@@ -18,7 +18,8 @@ enum TVHDROutput {
         let matching = window?.avDisplayManager.isDisplayCriteriaMatchingEnabled
         let potential = screen?.potentialEDRHeadroom
         let current = screen?.currentEDRHeadroom
-        let state = TVHDRCapability.outputState(eligible: eligible, matching: matching, current: current, potential: potential)
+        let state = TVHDRCapability.outputState(eligible: eligible, hasWindow: window != nil,
+                                               hasHDRModes: !modes.isEmpty, current: current)
         lastState = state
         let output = state.declaresHDR ? modes : []
         logger.info("""

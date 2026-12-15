@@ -10,21 +10,19 @@ enum TVHDROutputState: String {
 }
 
 enum TVHDRCapability {
-    /// `matching` is nil until a key window exists: wait for a display probe before declaring HDR.
-    /// `isDisplayCriteriaMatchingEnabled` reports Match Frame Rate and Match Dynamic Range together, so it is
-    /// not evidence that the output can switch to HDR. Headroom is positive evidence only: 1.0 does not
-    /// show that the output is in SDR, so it proves nothing either way.
-    static func outputState(eligible: Bool, matching: Bool?, current: CGFloat?, potential: CGFloat?) -> TVHDROutputState {
-        guard eligible, matching != nil else { return .sdr }
-        if (current ?? 1) > 1 || (potential ?? 1) > 1 { return .hdrProven }
-        return .hdrUnproven
+    /// An eligible display with an HDR mode can attempt HDR once its window is available.
+    /// Current EDR above 1 is positive evidence. Potential headroom and the combined
+    /// frame-rate/range matching setting do not describe the active output.
+    static func outputState(eligible: Bool, hasWindow: Bool, hasHDRModes: Bool, current: CGFloat?) -> TVHDROutputState {
+        guard eligible, hasWindow, hasHDRModes else { return .sdr }
+        return (current ?? 1) > 1 ? .hdrProven : .hdrUnproven
     }
 
     /// The code of an AVPlayer item failure that says the display cannot present the stream's master
     /// (`-11868`, `-11848`), as AetherEngine classifies its own masters: the item's top-level code, and never
     /// when CoreMedia's `-12642` (a malformed playlist) appears in the error chain or the item's error log.
     static func displayRejectionCode(_ error: NSError?, errorLogCodes: [Int] = []) -> Int? {
-        guard let error, !errorLogCodes.contains(-12642) else { return nil }
+        guard let error, error.domain == "AVFoundationErrorDomain", !errorLogCodes.contains(-12642) else { return nil }
         var current: NSError? = error
         for _ in 0..<8 {
             guard let value = current else { break }

@@ -1061,7 +1061,7 @@ final class PlaybackClient {
     private func displayRefusalCode(_ item: AVPlayerItem?) -> Int? {
         #if os(tvOS)
         guard watchesDisplayRefusal, remoteHLS, !preview, tile == nil, let item, item.status == .failed,
-              engine?.hasFirstFrameReadyForDisplay != true,
+              !reportedFirstFrame, !frameReadyForCurrentLoad,
               let code = TVHDRCapability.displayRejectionCode(
                 item.error as NSError?, errorLogCodes: item.errorLog()?.events.map(\.errorStatusCode) ?? []),
               TVHDRCapability.refusalRestartsInSDR(
