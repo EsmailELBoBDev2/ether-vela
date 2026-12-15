@@ -20,7 +20,7 @@ export function networkTile(look?: { hover: Style; focus: Style; nameFocus: Styl
         groupFocus: look?.focus ?? { translate: '0px -3px', 'box-shadow': '0px 0px 0px 3px $ui.ink' },
         children: [{
           type: 'image', when: [{ test: 'card.logo' }], src: '{card.logo}', alt: '',
-          style: { width: '100%', height: '100%', 'object-fit': 'contain', padding: '8px', 'box-sizing': 'border-box' },
+          style: { position: 'absolute', top: '12%', left: '9%', width: '82%', height: '76%', 'object-fit': 'contain' },
         }],
       },
       { type: 'text', text: '{card.name}', style: { color: '$ui.ink', 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1' },
