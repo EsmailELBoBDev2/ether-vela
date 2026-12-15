@@ -55,7 +55,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, type FocusMove } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, subscribeFocusMoves, type FocusMove } from '../../tv-focus';
 
 const sameRect = (a: CaptionRect | null | undefined, b: CaptionRect | null) =>
   a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom);
@@ -139,6 +139,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // the bar stands; with the controls at rest nothing visible could take it, so focus is left alone.
   const statsCloseFocused = useRef(false);
   const statsCloseReturn = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!reportsFocusMoves()) return;
+    // Directional moves also arrive on hosts where the native focus engine consumes the key.
+    return subscribeFocusMoves(() => { statsCloseReturn.current = null; });
+  }, []);
   const leaveStats = useRef(() => {});
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info, escapeFirst);
   const view = useMemo(() => {
