@@ -8,7 +8,7 @@ import { ProgrammeSlots } from './navigation';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useLiveContext } from './live';
 import { rowDrawing } from './drawing';
-import { useRecordingMarks } from './recording';
+import { useRowRecordingMarks } from './recording';
 import { Platform, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideProgramme } from '@vela/core';
@@ -69,7 +69,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const onProgrammeBlur = useCallback(() => setFocusedProgramme(undefined), []);
   const near = useMemo(() => guideRowProgrammes(channel.programmes, window, props.selectedProgramme, props.focusTarget, focusedProgramme),
     [channel, props.selectedProgramme, props.focusTarget, focusedProgramme, window]);
-  const marks = useRecordingMarks(observesClock);
+  const marks = useRowRecordingMarks(near, !props.lightweight);
   const drawing = useMemo(() => {
     if (!Drawing) return;
     guideRender('drawing');
@@ -99,6 +99,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
           look={look}
           lightweight={props.lightweight}
           programme={p}
+          recordingMark={marks?.get(p.id)}
           channel={channel}
           scale={scale}
           row={row}

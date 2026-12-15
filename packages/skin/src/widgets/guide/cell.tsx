@@ -10,13 +10,14 @@ import { cellId, labelFollows, programmeFocusFrame } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, Press } from './parts';
 import { useGuideProgrammeFocus, type GuideRowFocus } from './row-focus';
-import { RecordDot, useRecordingMark } from './recording';
+import { RecordDot } from './recording';
 import { recordingMarkLabel, type RecordingMark } from '@vela/core';
 
 export interface CellProps {
   look: GuideLook;
   lightweight: boolean;
   programme: GuideProgramme;
+  recordingMark?: RecordingMark;
   channel: GuideChannel;
   scale: number;
   row: number;
@@ -77,7 +78,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const { programme: p, minute: nowMinute } = useGuideCellClock(props.programme, props.nowMinute);
   const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p);
   // Scheduled or recording: a red dot before the title (features.liveRecording).
-  const mark = useRecordingMark(lightweight || p.ended ? '' : p.id);
+  const mark = p.ended ? undefined : props.recordingMark;
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
   const width = p.span * scale;
@@ -152,6 +153,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
+  && a.recordingMark === b.recordingMark
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.focus === b.focus && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onBlur === b.onBlur && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name
@@ -178,7 +180,7 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
       {replayId === undefined ? null : <View style={{ width: small ? 11 : 12 }} testID={lightweight ? undefined : `replay-${replayId}`}>
         {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}
       </View>}
-      <RecordDot look={look} mark={mark} size={small ? 7 : 8} />
+      {mark ? <RecordDot look={look} mark={mark} size={small ? 7 : 8} /> : null}
       <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
     </View>
     {hasDetails ? <View style={{ height: 20 }}>

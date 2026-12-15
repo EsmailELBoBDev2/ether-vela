@@ -1,17 +1,17 @@
 // Live TV recording in the guide (features.liveRecording): the record dot on a programme, and the
 // header's Record, Record series, Cancel recording (Stop recording while it runs) and Cancel series.
-// Cells subscribe to their own mark, so a change repaints only the programmes it touches.
-import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+// Rows subscribe to their own marks and pass a single mark to each memoized cell.
+import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 import { msg, recordingActions, recordingMark, recordingMarkLabel, type GuideProgramme, type LiveRecordings, type RecordingAction, type RecordingMark, type RecordingsView } from '@vela/core';
 import { controlHeight } from '../../control-height';
 import type { GuideLook } from './look';
 import { Line, Press } from './parts';
+import { recordingMarkSelection } from './recording-marks';
 
 export const RecordingsContext = createContext<LiveRecordings | undefined>(undefined);
 
 const NO_VIEW = (): RecordingsView | undefined => undefined;
-const NO_MARK = (): RecordingMark => '';
 const NO_MARKS = () => undefined;
 const NO_SUBSCRIPTION = () => () => {};
 
@@ -20,21 +20,23 @@ function useRecordingsView(recordings: LiveRecordings | undefined) {
   return useSyncExternalStore(recordings?.subscribe ?? NO_SUBSCRIPTION, read, read);
 }
 
-/** A programme's mark, for a guide cell. */
-export function useRecordingMark(programmeId: string): RecordingMark {
-  const context = useContext(RecordingsContext);
-  const recordings = programmeId ? context : undefined;
-  const read = useCallback((): RecordingMark => recordings?.mark(programmeId) ?? '', [recordings, programmeId]);
-  return useSyncExternalStore(recordings?.subscribeMarks ?? NO_SUBSCRIPTION, recordings ? read : NO_MARK, NO_MARK);
-}
-
-/** Every programme's mark, for a row drawn natively in one piece; changes identity with the recordings. */
-export function useRecordingMarks(enabled = true): (programmeId: string) => RecordingMark {
+/** Subscribe once per row. Marks outside the row retain its existing snapshot. */
+export function useRowRecordingMarks(programmes: readonly GuideProgramme[], enabled: boolean) {
   const context = useContext(RecordingsContext);
   const recordings = enabled ? context : undefined;
-  const marks = useSyncExternalStore(recordings?.subscribeMarks ?? NO_SUBSCRIPTION,
+  const read = useMemo(() => {
+    if (!recordings) return NO_MARKS;
+    const select = recordingMarkSelection(programmes);
+    return () => select(recordings.readMarks());
+  }, [recordings, programmes]);
+  return useSyncExternalStore(recordings?.subscribeMarks ?? NO_SUBSCRIPTION, read, NO_MARKS);
+}
+
+/** The native surface draws its whole viewport in one piece. */
+export function useRecordingMarks() {
+  const recordings = useContext(RecordingsContext);
+  return useSyncExternalStore(recordings?.subscribeMarks ?? NO_SUBSCRIPTION,
     recordings?.readMarks ?? NO_MARKS, NO_MARKS);
-  return useCallback((programmeId: string) => marks?.get(programmeId) ?? '', [marks]);
 }
 
 /** The small record dot: broadcast red while scheduled or recording, muted in conflict. */

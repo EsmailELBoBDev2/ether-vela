@@ -18,7 +18,7 @@ export interface GuideRowDrawingProps {
 /** Only the visible time window plus a margin crosses the native drawing boundary. */
 export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], scale: number, height: number,
   window: { from: number; to: number }, now: number, look: GuideLook, small: boolean,
-  mark: (programmeId: string) => RecordingMark = () => ''): RowDrawing {
+  marks?: ReadonlyMap<string, RecordingMark>): RowDrawing {
   const originX = Math.max(0, window.from) * scale;
   return { channelId: channel.id, originX, width: Math.max(1, window.to * scale - originX), height, radius: look.radiusCell,
     colours: { background: look.page, surface: look.ui.raised, cell: look.cell, live: look.live, liveEdge: look.liveEdge, edge: look.hairline, fill: look.liveFill, accent: look.programmeLiveInk, ink: look.programmeInk, secondary: look.programmeSecondary },
@@ -26,7 +26,7 @@ export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], 
     // A past programme the archive still holds draws like a playable one, its title behind a replay mark;
     // one this viewer is recording, behind a record dot (hollow in conflict).
     cells: programmes.map(p => {
-      const recording = p.ended ? '' : mark(p.id);
+      const recording = p.ended ? undefined : marks?.get(p.id);
       return { id: p.id, x: p.at * scale + 2 - originX, width: Math.max(2, p.span * scale - 4), airing: p.airing,
       elapsed: p.airing ? Math.max(0, Math.min(p.span * scale - 4, (now - p.at) * scale)) : 0,
       title: p.span >= 10 ? `${recording ? (recording === 'conflict' ? '\u25CB ' : '\u25CF ') : ''}${p.replay === 'catchUp' ? `\u21BA ${p.name}` : p.name}` : '', detail: p.span * scale > 110 ? [p.airing ? p.remainingLabel : msg('ui.startEnd', { start: p.startLabel, end: p.endLabel }), p.episode].filter(Boolean).join(' · ') : '',
