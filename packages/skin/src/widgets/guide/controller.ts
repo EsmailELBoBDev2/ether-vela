@@ -291,12 +291,13 @@ export class LiveController {
     this.remember(channelId);
   }
 
-  /** Let the guide selection settle before moving the preview to its channel. */
-  followGuideSelection(channelId: string): () => void {
-    const timer = this.timing.set(() => {
-      if (!this.disposed && this.surfaces.get('guide')?.previews) this.tile.followSelection(channelId);
-    }, HOME_ZAP_WAIT);
-    return () => this.timing.clear(timer);
+  /** Move the preview label with focus, then wait for focus to settle before tuning. */
+  followGuideSelection(channelId: string): void {
+    if (this.disposed || !this.surfaces.get('guide')?.previews) return;
+    this.tile.followSelection(channelId, ready => {
+      const timer = this.timing.set(ready, HOME_ZAP_WAIT);
+      return () => this.timing.clear(timer);
+    });
   }
 
   /** Show the owned live session full screen. */

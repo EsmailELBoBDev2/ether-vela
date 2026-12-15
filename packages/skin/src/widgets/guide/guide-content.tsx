@@ -8,7 +8,7 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
-import { memo, useMemo, useCallback, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
@@ -19,6 +19,7 @@ import { guideBand, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } 
 import { GuideGrid, type GridHandle } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { GuideTile } from './header-tile';
+import type { TileView } from './tile';
 import { GuideHero } from './hero';
 import { useLiveContext, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
@@ -99,18 +100,19 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
     }
     return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
   }
-  return <GuidePage look={look} model={view.guide} view={view} controller={live.controller} {...props} active={active} />;
+  return <GuidePage look={look} model={view.guide} view={view} tile={current.tile} controller={live.controller} {...props} active={active} />;
 }
 
 interface PageProps extends GuideProps {
   look: GuideLook;
   model: GuideModel;
   view: LiveView;
+  tile: TileView;
   controller: LiveController;
   active: boolean;
 }
 
-const GuidePage = memo(function GuidePage({ look, model, view, controller, focus, layout, active, onGridBack }: PageProps) {
+const GuidePage = memo(function GuidePage({ look, model, view, tile, controller, focus, layout, active, onGridBack }: PageProps) {
   const host = useHost();
   const { viewport, env, doc } = host;
   const barBottom = usePageTop(host);
@@ -133,7 +135,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
   const [dayReveal, setDayReveal] = useState(0);
   const grid = useRef<GridHandle>(null);
   const nowList = useRef<{ toTop(): void }>(null);
-  const visible = active && !view.tile.fullscreen;
+  const visible = active && !tile.fullscreen;
   const wasVisible = useRef(visible);
   const returnFromPlayback = useRef<GuidePlaybackPlace | null>(null);
   useEffect(() => {
@@ -172,10 +174,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
   pickedRef.current = picked;
   const previewChannel = visible && !landscape && !expanded && (showGrid || cinematic)
     ? picked?.channel.id : undefined;
-  useEffect(() => {
-    if (previewChannel) return controller.followGuideSelection(previewChannel);
+  useLayoutEffect(() => {
+    if (previewChannel) controller.followGuideSelection(previewChannel);
   }, [controller, previewChannel]);
-  const tunedName = listingRows.find(c => c.id === view.tile.channelId)?.name ?? '';
+  const tunedName = listingRows.find(c => c.id === tile.channelId)?.name ?? '';
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
@@ -293,12 +295,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
           onReplay={archive ? replay : undefined}
         />
       ) : null}
-      {!landscape && view.tile.state !== 'off' ? (
+      {!landscape && tile.state !== 'off' ? (
         <View style={{ position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
           <GuidePreviewPicture>
           <GuideTile
             look={look}
-            tile={view.tile}
+            tile={tile}
             channelName={tunedName}
             height={tileHeight}
             small={small}

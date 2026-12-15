@@ -1,8 +1,9 @@
-import { expect, test } from 'bun:test';
+import { expect, jest, test } from 'bun:test';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import type { Snapshot } from '@vela/player-api';
 import { LiveController } from '../src/widgets/guide/controller';
-import { Tile } from '../src/widgets/guide/tile';
+import { msg } from '@vela/core';
+import { Tile, previewFailureMessage } from '../src/widgets/guide/tile';
 
 const plan = (id: string): PlaybackPlan => ({
   sessionId: id, revision: 1, sourceGeneration: 1, seekGeneration: 1, channelId: 'one', state: 'playing',
@@ -263,5 +264,100 @@ test('a tune that resolves after the preview closes is stopped, and reopening ca
     expect(value.view().plan?.sessionId).toBe('next');
   } finally {
     value.dispose();
+  }
+});
+
+test('rapid guide focus updates the tile immediately, aborts a pending tune and stops its late plan', async () => {
+  const first = Promise.withResolvers<PlaybackPlan>();
+  const tuned: string[] = [], stopped: string[] = [];
+  let pendingSignal: AbortSignal | undefined;
+  let settleFocus: (() => void) | undefined;
+  const schedule = (ready: () => void) => {
+    settleFocus = ready;
+    return () => { settleFocus = undefined; };
+  };
+  const value = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+    tune: (id, signal) => {
+      tuned.push(id);
+      if (id === 'holiday') { pendingSignal = signal; return first.promise; }
+      return Promise.resolve({ ...plan(id), channelId: id });
+    },
+    stop: async owner => { stopped.push(owner.sessionId); },
+  }, () => {}, () => {});
+  try {
+    value.update({ open: true, order: ['holiday', 'sports', 'chroma'], remembered: '', quiet: false, canPreview: true });
+    value.followSelection('sports', schedule);
+    expect(pendingSignal?.aborted).toBe(true);
+    expect(value.view()).toMatchObject({ channelId: 'sports', state: 'connecting', plan: null });
+    value.followSelection('chroma', schedule);
+    expect(value.view()).toMatchObject({ channelId: 'chroma', state: 'connecting', plan: null });
+    first.resolve(plan('late-holiday'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stopped).toEqual(['late-holiday']);
+    expect(tuned).toEqual(['holiday']);
+    settleFocus?.();
+    await Promise.resolve();
+    expect(tuned).toEqual(['holiday', 'chroma']);
+    expect(value.view().plan?.channelId).toBe('chroma');
+  } finally { value.dispose(); }
+});
+
+test('a cancelled HTTP tune clears without showing a channel failure', async () => {
+  const value = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+    tune: (id, signal) => id === 'one' ? new Promise((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }) : Promise.resolve({ ...plan(id), channelId: id }),
+    stop: async () => {},
+  }, () => {}, () => {});
+  try {
+    value.update({ open: true, order: ['one', 'two'], remembered: '', quiet: false, canPreview: true });
+    value.followSelection('two');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(value.view()).toMatchObject({ channelId: 'two', failure: null, plan: { sessionId: 'two' } });
+  } finally { value.dispose(); }
+});
+
+test('the failure action distinguishes an exhausted stop from an unavailable channel', async () => {
+  jest.useFakeTimers();
+  let stopFails = true;
+  const value = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+    tune: async id => {
+      if (id === 'offline') throw new Error('Tune refused');
+      return plan(id);
+    },
+    stop: async () => { if (stopFails) throw new Error('Stop unconfirmed'); },
+  }, () => {}, () => {});
+  const inputs = { open: true, order: ['one'], remembered: '', quiet: false, canPreview: true };
+  try {
+    value.update(inputs);
+    await Promise.resolve();
+    value.followSelection('offline');
+    await Promise.resolve();
+    for (const wait of [1000, 3000, 8000]) {
+      jest.advanceTimersByTime(wait);
+      await Promise.resolve();
+    }
+    expect(value.view().state).toBe('stuck');
+    expect(msg(previewFailureMessage(value.view().state)!)).toBe('Preview didn’t close.');
+    stopFails = false;
+    value.retryStop();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(value.view().state).toBe('unavailable');
+    expect(msg(previewFailureMessage(value.view().state)!)).toBe('This channel can’t be previewed.');
+    value.followSelection('chroma');
+    expect(value.view()).toMatchObject({ channelId: 'chroma', failure: null });
+    expect(previewFailureMessage(value.view().state)).toBeNull();
+  } finally {
+    value.dispose();
+    jest.useRealTimers();
   }
 });

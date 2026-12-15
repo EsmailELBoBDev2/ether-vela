@@ -11,6 +11,12 @@ import { previewFailure } from './diagnostics';
 export type TileState = 'off' | 'tune-in' | 'connecting' | 'playing' | 'unavailable' | 'stuck';
 export type TileSurface = 'preview' | 'watch';
 
+export function previewFailureMessage(state: TileState) {
+  if (state === 'stuck') return 'live.previewStuck';
+  if (state === 'unavailable') return 'live.previewUnavailable';
+  return null;
+}
+
 export interface TileView {
   state: TileState;
   presented?: boolean;
@@ -73,7 +79,8 @@ export class Tile {
   private givenUp = false;
   private generation = 0;
   private requesting = -1;
-  private tuning = false;
+  private pendingTune: AbortController | undefined;
+  private cancelSelection: (() => void) | undefined;
   private held: PlaybackPlan | null = null;
   private playing = false;
   private presentedSession: string | null = null;
@@ -130,9 +137,9 @@ export class Tile {
   }
 
   private state(): TileState {
-    if (!this.held && [...this.stopping.values()].some(s => s.failed && s.tries >= STOP_RETRIES.length)) return 'stuck';
     if (this.target === '' || !this.inputs.canPreview || (!this.inputs.open && !this.fullscreen) || (this.mode === 'off' && !this.fullscreen)) return 'off';
     if (!this.allowed) return 'tune-in';
+    if (!this.held && [...this.stopping.values()].some(s => s.failed && s.tries >= STOP_RETRIES.length)) return 'stuck';
     if (this.givenUp) return 'unavailable';
     return this.held && this.playing ? 'playing' : 'connecting';
   }
@@ -149,6 +156,7 @@ export class Tile {
   update(inputs: TileInputs): void {
     this.inputs = { ...inputs, open: inputs.open || this.fullscreen };
     if (!this.inputs.open) {
+      if (this.cancelSelection) this.drop();
       if (this.givenUp || this.chosen || this.manual) this.forget();
       this.resetMute();
     }
@@ -158,7 +166,7 @@ export class Tile {
   private settle(): void {
     // An obsolete tune can still return a session we own. Retire it (or the
     // held preview) before the next start competes for the same broker/tuner.
-    if (this.wanted && !this.held && !this.tuning && this.stopping.size === 0
+    if (this.wanted && !this.held && !this.pendingTune && !this.cancelSelection && this.stopping.size === 0
         && this.requesting !== this.generation) this.request();
     if (!this.wanted && (this.held || this.requesting === this.generation)) this.release();
   }
@@ -167,10 +175,11 @@ export class Tile {
     const generation = this.generation;
     const channelId = this.target;
     this.requesting = generation;
-    this.tuning = true;
-    this.source.tune(channelId).then(
+    const request = new AbortController();
+    this.pendingTune = request;
+    this.source.tune(channelId, request.signal).then(
       plan => {
-        this.tuning = false;
+        this.pendingTune = undefined;
         if (generation !== this.generation || !this.wanted || channelId !== this.target) {
           this.stop(plan);
           return;
@@ -184,9 +193,9 @@ export class Tile {
         this.changed();
       },
       error => {
-        this.tuning = false;
-        previewFailure('tune', error);
+        this.pendingTune = undefined;
         if (generation !== this.generation) { this.settle(); return; }
+        previewFailure('tune', error);
         if (cancelledTune(error) && !this.askedAgain && this.wanted && channelId === this.target) {
           this.askedAgain = true;
           this.request();
@@ -261,19 +270,34 @@ export class Tile {
   }
 
   /** Follow the guide selection without enabling a preview that requires Tune in. */
-  followSelection(channelId: string): void {
-    if (this.inputs.open && !this.fullscreen && channelId !== this.target) this.retune(channelId, false);
+  followSelection(channelId: string, schedule?: (ready: () => void) => () => void): void {
+    if (!this.inputs.open || this.fullscreen || channelId === this.target) return;
+    this.drop();
+    this.chosen = channelId;
+    this.givenUp = false;
+    this.failure = null;
+    this.cancelSelection = schedule?.(() => {
+      this.cancelSelection = undefined;
+      this.settle();
+    });
+    this.settle();
+    this.changed();
   }
 
   /** An explicit tune from Select, favourites or channel controls. */
   retune(channelId: string, manual = true): void {
     const enabling = manual && !this.manual;
-    if (manual) this.manual = true;
+    if (manual) {
+      this.manual = true;
+      this.cancelSelection?.();
+      this.cancelSelection = undefined;
+    }
     if (channelId === this.target && !this.givenUp) {
       // Focusing the automatic candidate is still an explicit choice. A later playback
       // failure must not silently switch the preview to another channel.
       this.chosen = channelId;
       if (enabling) this.tuneIn();
+      else this.settle();
       return;
     }
     this.drop();
@@ -286,6 +310,8 @@ export class Tile {
 
   tuneIn(): void {
     this.manual = true;
+    this.cancelSelection?.();
+    this.cancelSelection = undefined;
     this.settle();
     this.changed();
   }
@@ -379,6 +405,9 @@ export class Tile {
     this.presentedSession = null;
     this.playing = false;
     this.generation += 1;
+    this.pendingTune?.abort();
+    this.cancelSelection?.();
+    this.cancelSelection = undefined;
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     this.retries = 0;
