@@ -93,6 +93,7 @@ private class ShapingStage(
   private val frame = FloatArray(channels)
   private var prior: ShapingSettings? = null
   private var dsp: AudioShapingDsp? = null
+  private var meter: ProgrammeLoudness? = null
   private var frames = 0
   private var inputPeak = 0f
   private var outputPeak = 0f
@@ -102,8 +103,11 @@ private class ShapingStage(
   fun process(input: ByteBuffer, output: ByteBuffer, floating: Boolean): Boolean {
     val requested = control.requested
     if (requested != prior) {
+      if (prior?.meter != requested?.meter) {
+        meter = requested?.meter?.let { ProgrammeLoudness(it, rate, frame.size) }
+      }
       prior = requested
-      dsp = requested?.let { AudioShapingDsp(it, rate, center) }
+      dsp = requested?.let { AudioShapingDsp(it, rate, center, meter) }
       frames = 0
       inputPeak = 0f
       outputPeak = 0f

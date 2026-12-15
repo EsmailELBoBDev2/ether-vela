@@ -1,6 +1,8 @@
 package app.ether.vela.player
 
 import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.sin
 
 private fun near(actual: Float, expected: Float, within: Float = 0.0001f) {
   check(abs(actual - expected) < within) { "expected $expected, got $actual" }
@@ -36,4 +38,24 @@ fun main() {
   frame[0] = shapingLinear(-50.0)
   dsp.process(frame)
   check(frame[0] < shapingLinear(-40.0))
+
+  val level = LevelMeterSettings(-24.0, 18.0, 3.0, -70.0, 10.0, -0.691, 0.4, 0.1, 1.41,
+    mapOf(48000 to listOf(listOf(1.53512486, -2.69169619, 1.19839281, -1.69065929, 0.73248077),
+      listOf(1.0, -2.0, 1.0, -1.99004745, 0.99007225))))
+  val meter = ProgrammeLoudness(level, 48000, 1)
+  repeat(48000) { near(meter.gain(frame.also { it[0] = 0f }), 1f) }
+  check(meter.integratedLUFS == null)
+  var lift = 1f
+  repeat(48000 * 20) { index ->
+    frame[0] = (0.014125 * sin(2 * PI * 1000 * index / 48000)).toFloat()
+    lift = meter.gain(frame)
+  }
+  check(meter.integratedLUFS!! in -40.5..-39.5)
+  check(lift in shapingLinear(15.0)..shapingLinear(17.0))
+
+  val loud = ProgrammeLoudness(level, 48000, 1)
+  repeat(48000 * 3) { index ->
+    frame[0] = (0.4 * sin(2 * PI * 1000 * index / 48000)).toFloat()
+    near(loud.gain(frame), 1f)
+  }
 }

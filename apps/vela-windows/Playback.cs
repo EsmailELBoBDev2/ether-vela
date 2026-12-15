@@ -41,6 +41,8 @@ internal sealed class Playback : IDisposable
     AudioShaping? audioShaping;
     string? audioFilters;
     bool shapingUnavailable;
+    DateTime lastLevelAt;
+    double levelGainDB;
     string AudioShapingState => shapingUnavailable ? "unavailable" : audioShaping == null || audioFilters == null ? "off" : "applied";
     string appliedAudio = "", appliedSubtitle = "", matchedSource = "";
     // Live timeshift: when the plan arrived (a Start over edge grows from then), the behind-live verdict held
@@ -448,13 +450,43 @@ internal sealed class Playback : IDisposable
     {
         var filters = audioShaping?.Filters(channels, layout) ?? "";
         if (filters == audioFilters || shapingUnavailable) return;
-        if (mpv.TrySet("af", filters)) audioFilters = filters;
+        if (mpv.TrySet("af", filters))
+        {
+            audioFilters = filters;
+            lastLevelAt = DateTime.UtcNow;
+            levelGainDB = 0;
+        }
         else
         {
             shapingUnavailable = true;
             mpv.TrySet("af", "");
             mpv.TrySet("audio-spdif", Spdif(settings, endpoint));
             audioFilters = null;
+        }
+    }
+
+    void UpdateLocalLoudness()
+    {
+        if (audioShaping?.Meter is not { } meter || shapingUnavailable) return;
+        var now = DateTime.UtcNow;
+        var seconds = (now - lastLevelAt).TotalSeconds;
+        if (seconds < 0.25) return;
+        lastLevelAt = now;
+        var metadata = mpv.Node("af-metadata/vela-meter");
+        if (metadata is not JsonElement values ||
+            !double.TryParse(Str(values, "lavfi.r128.I"), NumberStyles.Float, CultureInfo.InvariantCulture, out var measured) ||
+            !double.IsFinite(measured) || measured <= meter.Gate) return;
+        var target = Math.Clamp(meter.Target - measured, 0, meter.MaxGain);
+        var next = levelGainDB + (target - levelGainDB) * (1 - Math.Exp(-Math.Min(seconds, 0.5) / meter.AdjustmentSeconds));
+        if (Math.Abs(next - levelGainDB) < 0.005) return;
+        try
+        {
+            mpv.Command("af-command", "vela-level", "volume", Format(Math.Pow(10, next / 20)));
+            levelGainDB = next;
+        }
+        catch (InvalidOperationException)
+        {
+            // The meter can publish one final frame while mpv reconfigures the selected audio.
         }
     }
 
@@ -563,7 +595,10 @@ internal sealed class Playback : IDisposable
             }
             ApplyTrack("audio", Str(plan, "selectedAudioTrackId"));
             if (audioShaping != null && mpv.Node("audio-params") is JsonElement audio)
+            {
                 ApplyAudioShaping((int)Num(audio, "channel-count"), Str(audio, "channels"));
+                UpdateLocalLoudness();
+            }
             ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
             double position = Read("time-pos") + offset;
             double? ahead = Maybe("demuxer-cache-duration");

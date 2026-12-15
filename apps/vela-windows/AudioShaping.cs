@@ -4,8 +4,9 @@ using System.Text.Json;
 namespace Vela.Windows;
 
 /// <summary>Translates core's playback parameters to libavfilter for the native mpv player.</summary>
-internal sealed record AudioShaping(double Dialogue, double Loudness, double Ceiling, AudioShaping.Compressor? Night)
+internal sealed record AudioShaping(double Dialogue, double Loudness, double Ceiling, AudioShaping.Compressor? Night, AudioShaping.LoudnessMeter? Meter)
 {
+    internal sealed record LoudnessMeter(double Target, double MaxGain, double AdjustmentSeconds, double Gate);
     internal sealed record Compressor(double Threshold, double Ratio, double Knee, double Makeup, double Attack, double Release);
 
     internal static AudioShaping? Read(JsonElement value)
@@ -17,7 +18,10 @@ internal sealed record AudioShaping(double Dialogue, double Loudness, double Cei
             ? new Compressor(Number(compressor, "thresholdDB"), Number(compressor, "ratio"), Number(compressor, "kneeDB"),
                 Number(compressor, "makeupGainDB"), Number(compressor, "attackMilliseconds"), Number(compressor, "releaseMilliseconds"))
             : null;
-        return new(Number(value, "dialogueGainDB"), Number(value, "loudnessGainDB"), Number(value, "limiterDB"), night);
+        var meter = value.TryGetProperty("loudnessMeter", out var raw) && raw.ValueKind == JsonValueKind.Object
+            ? new LoudnessMeter(Number(raw, "targetLUFS"), Number(raw, "maxGainDB"), Number(raw, "adjustmentSeconds"), Number(raw, "absoluteGateLUFS"))
+            : null;
+        return new(Number(value, "dialogueGainDB"), Number(value, "loudnessGainDB"), Number(value, "limiterDB"), night, meter);
     }
 
     internal string Filters(int channels, string? layout)
@@ -50,7 +54,8 @@ internal sealed record AudioShaping(double Dialogue, double Loudness, double Cei
                 $":release={Number(night.Release)}:link=maximum:detection=peak");
         }
         stages.Add($"alimiter=limit={Number(Linear(Ceiling))}:level=0:latency=1");
-        return "lavfi=[" + string.Join(',', stages) + "]";
+        var shaping = "lavfi=[" + string.Join(',', stages) + "]";
+        return Meter == null ? shaping : "@vela-meter:lavfi=[ebur128=metadata=1:framelog=quiet],@vela-level:lavfi=[volume=1]," + shaping;
     }
 
     static double Linear(double db) => Math.Pow(10, db / 20);
