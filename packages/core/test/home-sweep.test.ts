@@ -85,7 +85,6 @@ function harness(first: Bootstrap) {
     for (let turn = 0; turn < 200 && quiet < 2; turn++) {
       const reads = gates.length, state = box.get().home;
       for (let tick = 0; tick < 20; tick++) await Promise.resolve();
-      await Promise.resolve();
       quiet = reads === gates.length && state === box.get().home ? quiet + 1 : 0;
     }
   };
@@ -778,8 +777,6 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
   /** Stopped titles drawn on their shelf at the last check. */
   let drawnBefore = new Set<string>();
   const reconcileOf = (owner?: string) => owner && /^[A-Z]$/.test(owner) && fixture.stops[`s${owner}`] ? fixture.stops[`s${owner}`] : undefined;
-  /** The start of the newest read drawn: an adopted layout, or a reconcile or shelf answer that does not lag. */
-  let newest = -1;
   const lagging = (answer: unknown, only?: Stop) => listed(answer).all.some(title => [...stopped].some(([id, stop]) =>
     id === title.id && (!only || only.id === id) && Math.abs((title.watch?.positionSeconds ?? 0) - stop.place) > 15));
   /** Whether a full read's answer is adopted as the layout (the reference's own rule): a load unless superseded
@@ -800,10 +797,9 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
     for (const [id] of stopped) if (titles.progress.some(title => title.id === id)) confirmed.add(id);
     if (ok && full && adopted(gate, answer)) {
       pageApplied = false;
-      layout = newest = Math.max(newest, gate.step);
+      layout = gate.step;
       landed.at(-1)!.adopted = true;
     }
-    else if (ok && gate.kind !== 'page' && gate.kind !== 'rowpage' && gate.owner !== 'V' && !lagging(answer)) newest = Math.max(newest, gate.step);
     f.answer(gate, ok ? answer : answer ?? new Error('no answer'));
   };
   /** Answers every read nobody holds with what the server says now. */
@@ -988,6 +984,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
   const revisionBefore = f.box.get().home.progressRevision;
   f.at.step = order.length;
   await drain(true);
+  for (const [index, state] of publications.splice(0).entries()) check(`drain publication ${index}`, revisionBefore, state);
   check('after every read answered', revisionBefore);
   const state = f.box.get().home;
   const rows = state.value?.rows ?? [];
@@ -1036,11 +1033,27 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
   return collected;
 }
 
+// Keep every family in the small bound. Sample without replacement and
+// always retain the refusal order that exposed the transient empty shelf.
+function schedules(fixture: Fixture[]) {
+  let seed = 190;
+  return fixture.flatMap(item => {
+    const all = orders(item.ops);
+    for (let n = all.length; n > 1; n--) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const j = seed % n;
+      [all[n - 1], all[j]] = [all[j]!, all[n - 1]!];
+    }
+    return all.filter((order, i) => FULL || i < 24 || order.join(' ') === 'sA H sB Hr L Lr rB rA')
+      .map(order => ({ fixture: item, order }));
+  });
+}
+
 async function sweep(list: Fixture[]) {
 
   const failures: Failure[] = [];
   let count = 0;
-  for (const fixture of list) for (const order of orders(fixture.ops).filter((_, i, all) => FULL || i % Math.ceil(all.length / 36) === 0 || all[i]!.join(" ") === "sA H sB Hr L Lr rB rA")) {
+  for (const { fixture, order } of schedules(list)) {
     count++;
     const found = await run(fixture, order);
     if (REPORT) for (const error of found) console.log(JSON.stringify(error));
@@ -1074,10 +1087,9 @@ for (const { family, fixtures: list } of fixtures()) {
     const result = await sweep(list).finally(() => { globalThis.setTimeout = schedule; });
     if (REPORT) console.log(report(family, result));
     expect(result.count).toBeGreaterThan(0);
-    expect(result.failures.map(failure => `${failure.cause} | ${failure.fixture} | ${failure.order.join(' ')} | ${failure.detail}`)).toEqual([]);
+    expect(result.failures.map(failure => `seed 190 | ${failure.cause} | ${failure.fixture} | ${failure.order.join(' ')} | ${failure.at} | ${failure.detail}`)).toEqual([]);
   };
-  const check = family === 'overlapping changes' ? test.todo : test;
-  check(`Home order sweep: ${family}`, body, 60_000);
+  test(`Home order sweep: ${family}`, body, 60_000);
 }
 
 // An independent model for overlapping writes and reads. The server keeps its
@@ -1219,7 +1231,7 @@ test('Home changes reach replace only through the Home boundary', async () => {
   expect(() => f.box.update('home', () => initialHome)).toThrow('outside Home');
 });
 
-test.todo('pending show and season marks cover episodes and resume actions until refusal', async () => {
+test('pending show and season marks cover episodes and resume actions until refusal', async () => {
   for (const id of ['show', 'season']) for (const played of [true, false]) {
     const episode = { ...title('episode', 42), kind: 'episode', showId: 'show', seasonNumber: 2, episodeNumber: 1 };
     const shelf = row('continue', 'continue', [['episode', 42], ['other', 9]]);
@@ -1262,4 +1274,103 @@ test('first hidden library retains the token, session reset discards it', async 
   f.answer(f.gates.at(-1)!, data);
   await load;
   expect(ids()).toEqual(['film', 'other']);
+});
+
+test('a partial shelf answer never withdraws the unread shelf', async () => {
+  for (const missing of ['continue', 'next-up']) for (const reverse of [false, true]) {
+    const first = row('continue', 'continue', [['film', 10]], 'continue-more');
+    const f = harness(home([first, nextUp(12), ordinary()]));
+    await f.home.ensure();
+    const other = f.box.get().home.value!.rows[2];
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const work = f.home.reconcile(stop);
+    await f.settle();
+    expect(f.gates.length).toBe(2);
+    const seen: unknown[] = [];
+    f.box.subscribe(() => {
+      const rows = f.box.get().home.value!.rows;
+      seen.push([rows[2] === other, ...rows.map(r => [r.id, r.nextCursor, r.items[0]?.progressSeconds])]);
+    });
+    for (const gate of reverse ? [...f.gates].reverse() : f.gates) {
+      f.answer(gate, gate.id === missing ? new Error('failed') : gate.id === 'next-up' ? nextUp(12)
+        : row('continue', 'continue', [['film', 42]], 'continue-more'));
+    }
+    await f.settle();
+    if (missing === 'continue') {
+      expect(f.gates[2]?.kind).toBe('ambient');
+      f.answer(f.gates[2]!, new Error('failed'));
+    }
+    await work;
+    expect(f.gates.length).toBe(missing === 'continue' ? 3 : 2);
+    for (const state of seen) expect(state).toEqual([true, ['continue', 'continue-more', 42], ['next-up', '', 12], ['ordinary', '', 0]]);
+    expect(f.box.get().home.value!.rows[0]!.items[0]!.progressSeconds).toBe(42);
+  }
+});
+
+test('an expired row page cannot append or release a retry on the same cursor', async () => {
+  const schedule = globalThis.setTimeout;
+  try {
+    for (const failed of [true, false]) {
+      const f = harness(home([row('continue', 'continue', [['film', 42]], 'same'), ordinary()]));
+      await f.home.ensure();
+      let expire: (() => void) | undefined;
+      globalThis.setTimeout = ((fn: () => void, ms: number) => {
+        if (ms === 180_000) expire = fn;
+        return schedule(fn, ms);
+      }) as typeof setTimeout;
+      const old = f.home.rowItems('continue');
+      await f.settle();
+      expect(expire).toBeDefined();
+      expire!();
+      await old;
+      const retry = f.home.rowItems('continue');
+      await f.settle();
+      f.answer(f.gates[0]!, failed ? new Error('late') : row('continue', 'continue', [['late', 20]]));
+      await f.settle();
+      expect(f.box.get().home.rowsLoading).toEqual(['continue']);
+      f.answer(f.gates[1]!, row('continue', 'continue', [['fresh', 9]], 'next'));
+      await retry;
+      const shelf = f.box.get().home.value!.rows[0]!;
+      expect([shelf.nextCursor, ...shelf.items.map(c => c.id)]).toEqual(['next', 'film', 'fresh']);
+    }
+  } finally {
+    globalThis.setTimeout = schedule;
+  }
+});
+
+test('both page levels preserve row order, card positions and cursor ownership at every publication', async () => {
+  for (const order of orders({ P: [], R: [], Pr: ['P'], Rr: ['R'] })) {
+    const f = harness(home([ordinary(), row('continue', 'continue', [['film', 42]], 'items')], 'rows'));
+    await f.home.ensure();
+    const untouched = f.box.get().home.value!.rows[0];
+    const diffs: string[] = [];
+    let page = false, items = false, at = 0;
+    const compare = () => {
+      const value = f.box.get().home.value!;
+      const got = [value.rows[0] === untouched, value.nextCursor, ...value.rows.map(r =>
+        [r.id, r.nextCursor, ...r.items.map(c => [c.id, c.progressSeconds])])];
+      const want = [true, page ? 'more' : 'rows', ['ordinary', '', ['ordinary', 0]],
+        ['continue', items ? 'next' : 'items', ['film', 42], ...(items ? [['other', 9]] : [])],
+        ...(page ? [['latest', '', ['latest', 0]]] : [])];
+      if (JSON.stringify(got) !== JSON.stringify(want)) diffs.push(`${order.join(' ')} publication ${at}: ${JSON.stringify(got)} vs ${JSON.stringify(want)}`);
+      at++;
+    };
+    f.box.subscribe(compare);
+    for (const step of order) {
+      if (step === 'P') void f.home.moreRows();
+      if (step === 'R') void f.home.rowItems('continue');
+      if (step === 'Pr') {
+        page = true;
+        f.answer(f.gates.find(g => g.kind === 'page')!, { items: [latest()], continuation: 'more', nextCursor: 'more' });
+      }
+      if (step === 'Rr') {
+        items = true;
+        f.answer(f.gates.find(g => g.kind === 'rowpage')!, row('continue', 'continue', [['other', 9]], 'next'));
+      }
+      await f.settle();
+      compare();
+    }
+    expect(diffs).toEqual([]);
+  }
 });

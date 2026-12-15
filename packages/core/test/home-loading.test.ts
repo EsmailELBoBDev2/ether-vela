@@ -729,7 +729,12 @@ function interleaving(reconcileSpacingMs = 0, clock = { now: 0 }, first: Bootstr
   const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setTimeout(resolve, 0)); };
   /** Whether a read of `kind` beyond the first `count` was asked. */
   const askedBeyond = (kind: keyof typeof gates, count: number) => gates[kind].length > count;
-  return { box, home, session, progress, asked, askedOrDone, reset, settle, askedBeyond, clock };
+  const requested = async (kind: keyof typeof gates, n = 0) => {
+    for (let step = 0; !gates[kind][n] && step < 100; step++) await Promise.resolve();
+    if (!gates[kind][n]) throw new Error(`Missing ${kind} request ${n}`);
+    return gates[kind][n]!.answer;
+  };
+  return { box, home, session, progress, asked, requested, askedOrDone, reset, settle, askedBeyond, clock };
 }
 
 test('a stop shown before an older ambient Home read lands stays, whether or not its reconcile has published', async () => {
@@ -2412,7 +2417,7 @@ test('a stop during relocation supersedes the load failure', async () => {
  * A Catalogue on this Home, wired as the app wires the two (the Home read a confirmed change also
  * asks for is left out). Each watch change it sends waits for the test to answer it.
  */
-function catalogueOn(f: ReturnType<typeof interleaving>) {
+function catalogueOn(f: ReturnType<typeof interleaving>, schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>) {
   const sent: { id: string; answer: ReturnType<typeof Promise.withResolvers<undefined>> }[] = [];
   f.box.replace({ ...f.box.get(), titles: {}, related: {}, rows: {}, library: {}, collections: {}, auth: {},
     search: { query: '', generation: 0, fast: { items: [] }, descriptive: { items: [] }, ai: { items: [] } } } as unknown as VelaState);
@@ -2424,10 +2429,10 @@ function catalogueOn(f: ReturnType<typeof interleaving>) {
       return answer.promise;
     },
   };
-  const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } } as unknown as Session;
+  const session = { get epoch() { return f.session.epoch; }, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } } as unknown as Session;
   const catalogue = new Catalogue(f.box, session, () => 640, {}, (id, change) => {
     if (id && change) f.home.changed(id, change);
-  }, false, undefined, f.home);
+  }, false, undefined, f.home, schedule);
   /** Removes a title from Continue; resolves once the server was asked. */
   const remove = async (id: string) => {
     const before = sent.length;
@@ -2931,20 +2936,20 @@ for (const path of ['page', 'load', 'overtaken own reconcile', 'whole reconcile'
     const both = continuingHome(['film', 42], ['other', 9]);
     if (path === 'page') {
       const work = f.home.moreRows();
-      (await f.asked('page')).resolve(pageWith(['film', 42], ['other', 9]));
+      (await f.requested('page')).resolve(pageWith(['film', 42], ['other', 9]));
       await work;
     } else if (path === 'load') {
       const work = f.home.load();
-      (await f.asked('load')).resolve(both);
+      (await f.requested('load')).resolve(both);
       await work;
     } else {
       const stop = { titleId: 'film', positionSeconds: 42, finished: false };
       f.home.watched(stop);
       const work = f.home.reconcile(stop);
-      const read = await f.asked('ambient');
+      const read = await f.requested('ambient');
       if (path === 'overtaken own reconcile') {
         const load = f.home.load();
-        (await f.asked('load')).resolve(continuingHome(['other', 9]));
+        (await f.requested('load')).resolve(continuingHome(['other', 9]));
         await load;
       }
       read.resolve(both);
@@ -2966,23 +2971,63 @@ test('a refusal restores both unsettled stops through a later load at every publ
     return f.home.reconcile(value);
   };
   const first = stop('film', 42);
-  const a = await f.asked('ambient');
+  const a = await f.requested('ambient');
   const removal = await catalogueOn(f).remove('film');
   const second = stop('second', 55);
-  const b = await f.asked('ambient', 1);
+  const b = await f.requested('ambient', 1);
   removal.answer.reject(new Error('refused'));
   expect(await removal.done).toBe('rejected');
   const both = continuingHome(['second', 55], ['film', 42]);
-  (await f.asked('ambient', 2)).resolve(both);
+  (await f.requested('ambient', 2)).resolve(both);
   for (let turn = 0; turn < 100 && !onContinue(f.box.get().home.value!.rows).length; turn++) await Promise.resolve();
   const seen: unknown[] = [];
   f.box.subscribe(() => seen.push(onContinue(f.box.get().home.value!.rows)));
   const load = f.home.load();
-  (await f.asked('load')).resolve(newerHome());
+  (await f.requested('load')).resolve(newerHome());
   await load;
   b.resolve(both);
   a.resolve(continuingHome(['film', 42]));
   await Promise.all([first, second]);
   expect(seen.length).toBeGreaterThan(0);
   for (const state of seen) expect(state).toEqual([['second', 55], ['film', 42]]);
+});
+
+test('a write deadline reports failure and a late acceptance cannot release a newer removal or cross a reset', async () => {
+  for (const reset of [false, true]) {
+    const f = interleaving();
+    await f.home.ensure();
+    const deadlines: (() => void)[] = [];
+    const catalogue = catalogueOn(f, (fn, ms) => {
+      expect(ms).toBe(20_000);
+      deadlines.push(fn);
+      return deadlines.length as unknown as ReturnType<typeof setTimeout>;
+    });
+    const first = await catalogue.remove('film');
+    deadlines[0]!();
+    expect(await first.done).toBe('rejected');
+    const recovery = await f.requested('ambient');
+    expect(onContinue(f.box.get().home.value!.rows)).toEqual([]);
+    recovery.resolve(continuingHome(['film', 35], ['other', 9]));
+    for (let step = 0; step < 100 && !onContinue(f.box.get().home.value!.rows).length; step++) await Promise.resolve();
+    expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 35], ['other', 9]]);
+    if (reset) {
+      f.reset();
+      const load = f.home.load();
+      (await f.requested('load')).resolve(continuingHome(['film', 12]));
+      await load;
+    }
+    const newer = await catalogue.remove('film');
+    let writes = 0;
+    const unsubscribe = f.box.subscribe(() => { writes++; });
+    first.answer.resolve(undefined);
+    for (let step = 0; step < 20; step++) await Promise.resolve();
+    unsubscribe();
+    expect(writes).toBe(0);
+    expect(f.askedBeyond('ambient', 1)).toBe(false);
+    expect(onContinue(f.box.get().home.value!.rows)).toEqual(reset ? [] : [['other', 9]]);
+    newer.answer.reject(new Error('refused'));
+    expect(await newer.done).toBe('rejected');
+    expect(onContinue(f.box.get().home.value!.rows)[0]).toEqual(['film', reset ? 12 : 35]);
+    (await f.requested('ambient', 1)).resolve(continuingHome(['film', 35]));
+  }
 });
