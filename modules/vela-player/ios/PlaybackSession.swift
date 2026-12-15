@@ -425,7 +425,9 @@ final class PlaybackSession {
         let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient, paused: !wantsPlay,
                                     muted: hasMuteCommand || tile != nil ? report.muted : ambient, aspectFill: videoFill && !ambient && tile == nil,
                                     isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
-                                    tile: tile, lowLatencySeconds: plan.lowLatencySeconds)
+                                    tile: tile, lowLatencySeconds: plan.lowLatencySeconds,
+                                    prefersOpeningVariant: plan.prefersOpeningVariant(path),
+                                    openingHDR10FrameRate: plan.openingHDR10FrameRate(path))
         player = client
         client.setCaptionInsets(captionInsets)
         client.set("volume", double: report.volume * 100)
@@ -893,9 +895,11 @@ final class PlaybackSession {
                 return "Unknown output preference"
             }
             PlaybackPreferences.current = next
+            #if os(iOS) || os(tvOS)
             if value.hasPrefix("aiUpscaling=") {
                 NotificationCenter.default.post(name: VideoUpscaling.changed, object: nil)
             }
+            #endif
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {

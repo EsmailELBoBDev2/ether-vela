@@ -2748,9 +2748,12 @@ export class Playback {
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
   private armWatchdog(sessionId: string): void {
+    const deadlineFor = (watch: StallWatch, plan: V.PlaybackPlan | null) =>
+      stallDeadline(watch, !!plan?.live, !!adaptiveVodPolicy(plan) &&
+        plan?.paths.find(path => path.id === plan.selectedPathId)?.kind === 'transcode');
     const plan = this.box.get().playback.plan;
     const tail = this.stall ? this.tailReportAt(this.stall, plan) : null;
-    const deadline = tail ?? (this.stall ? stallDeadline(this.stall, !!plan?.live) : null);
+    const deadline = tail ?? (this.stall ? deadlineFor(this.stall, plan) : null);
     if (this.watchdog && deadline === this.watchdogAt) return;
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;
@@ -2776,7 +2779,7 @@ export class Playback {
         this.reportTailEnd(plan, stall.marks!.position!);
         return;
       }
-      const due = stallDeadline(stall, !!plan.live);
+      const due = deadlineFor(stall, plan);
       if (due === null || now < due) { this.armWatchdog(sessionId); return; }
       const retry = this.retrySource;
       const path = plan.paths?.find(path => path.id === plan.selectedPathId);

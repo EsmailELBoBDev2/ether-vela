@@ -1312,7 +1312,8 @@ test('webOS keeps focus in navigation when More disappears on resize', async ({ 
   });
   await expect(screen.getByTestId('nav-more')).toBeFocused();
   expect(await more.getAttribute('data-vela-nav-destination')).toBe('more');
-  await page.setViewportSize({ width: 1920, height: 1080 });
+  // The mock catalog has enough destinations to overflow even at 1080p.
+  await page.setViewportSize({ width: 2560, height: 1080 });
   await more.waitFor({ state: 'hidden' });
   const revealed = (await inline()).find(id => !previouslyShown.includes(id));
   expect(revealed).toBeTruthy();
@@ -1342,6 +1343,15 @@ test('webOS 1080p hands off between the pointer and D-pad across the TV routes',
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await page.setViewportSize({ width: 1920, height: 1080 });
+  // Keep this fixture's shelf list small enough to fit at 1080p. The resize test
+  // exercises overflow separately with the full catalog.
+  await page.route(/\/vela\/v0\/libraries(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const data = await response.json() as ProtocolPage<Library>;
+    const items = data.items.filter(library => library.id === 'movies' || library.id === 'shows' || library.kind === 'live');
+    await route.fulfill({ response, json: { ...data, items, total: items.length, nextCursor: undefined } });
+  });
   await signInRemote(page);
   await waitForLaunchDismissal(screen);
 

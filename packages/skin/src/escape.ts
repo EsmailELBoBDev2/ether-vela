@@ -43,7 +43,7 @@ const openers = new Map<string, Focusable>();
  * opener of the route on top). A row that refreshes while a route is over it (Continue Watching
  * after playback) draws its cards anew; the opener is then found again by what it does. */
 const mounted = new Map<Focusable, string>();
-interface Pressed { target: Focusable; does: string }
+interface Pressed { target: Focusable; does: string; focusId?: string }
 let lastPressed: Pressed | null = null;
 const Level = createContext(0);
 let registered = 0;
@@ -113,8 +113,8 @@ export function focusPressDoing(does: readonly string[]): boolean {
 }
 
 /** Remember the button pressed last: a route it opens returns focus to it when it closes. */
-export function notePress(button: Focusable | null, does: string): void {
-  lastPressed = button ? { target: button, does } : null;
+export function notePress(button: Focusable | null, does: string, focusId?: string): void {
+  lastPressed = button ? { target: button, does, focusId } : null;
   pressedAt = Date.now();
 }
 
@@ -140,7 +140,7 @@ export function leaveButton(target: Focusable): void {
   requestAnimationFrame(() => {
     const next = successor(pressed, mounted, document.activeElement, document.body);
     if (!next) return;
-    if (lastPressed === pressed) lastPressed = { target: next, does: pressed.does };
+    if (lastPressed === pressed) lastPressed = { ...pressed, target: next };
     (next as { focus?(options?: { preventScroll?: boolean }): void }).focus?.({ preventScroll: true });
   });
 }
@@ -175,7 +175,9 @@ export function useReturnFocus(focused: boolean): void {
       // While a web TV route resumes, its opener can redraw with the updated watch state.
       // Fill the gap if focus drops to the body, while respecting input or focus already placed.
       if (webTV && (viewerScrolledSince(returned) || retry && document.activeElement !== document.body)) return;
-      const target = returnFocusTarget(pressed, mounted);
+      // A detail Play button can redraw with new progress while the same action is also
+      // mounted in the covered Home hero. Restore the named detail button when it returns.
+      const target = webTV && pressed.focusId ? targets.get(pressed.focusId)?.view : returnFocusTarget(pressed, mounted);
       if (!target) return;
       focusOn(target);
       if (seasonReturn) {
