@@ -6,6 +6,8 @@ import UIKit
 @MainActor
 enum TVHDROutput {
     private static let logger = Logger(subsystem: "app.ether.vela", category: "HDRCapabilities")
+    nonisolated static let refusalChanged = Notification.Name("VelaTVHDRRefusalChanged")
+    private static var refusals = TVHDRRefusalMemory()
 
     /// The state behind the last declaration.
     private(set) static var lastState = TVHDROutputState.sdr
@@ -18,8 +20,9 @@ enum TVHDROutput {
         let matching = window?.avDisplayManager.isDisplayCriteriaMatchingEnabled
         let potential = screen?.potentialEDRHeadroom
         let current = screen?.currentEDRHeadroom
-        let state = TVHDRCapability.outputState(eligible: eligible, hasWindow: window != nil,
-                                               hasHDRModes: !modes.isEmpty, current: current)
+        let probed = TVHDRCapability.outputState(eligible: eligible, hasWindow: window != nil,
+                                                hasHDRModes: !modes.isEmpty, current: current)
+        let state = refusals.state(probed, output: identity(window: window, modes: modes))
         lastState = state
         let output = state.declaresHDR ? modes : []
         logger.info("""
@@ -32,6 +35,8 @@ enum TVHDROutput {
             """)
         return output
     }
+
+    static func changed() { refusals.reset() }
 
     /// Whether the display is switching modes now, as the engine checks before it trusts a refusal.
     static var switchingModes: Bool {
@@ -47,11 +52,23 @@ enum TVHDROutput {
     /// A server HDR start the display refused, restarting once in SDR.
     static func logRefusal(code: Int) {
         logger.info("hdrRefusal code=\(code) restart=sdr")
+        if let output = identity(window: keyWindow, modes: AVPlayer.availableHDRModes) {
+            refusals.remember(code: code, state: lastState, output: output)
+            let previous = lastState
+            _ = modes()
+            if previous != lastState { NotificationCenter.default.post(name: refusalChanged, object: nil) }
+        }
     }
 
     /// The variant AVPlayer is playing from a server HLS master, whenever its size or video format changes.
     static func logRemoteVariant(format: String, height: Int) {
         logger.info("remoteVariant videoFormat=\(format, privacy: .public) height=\(height) state=\(lastState.rawValue, privacy: .public)")
+    }
+
+    private static func identity(window: UIWindow?, modes: AVPlayer.HDRMode) -> TVHDROutputIdentity? {
+        guard let window, let screen = window.windowScene?.screen else { return nil }
+        return TVHDROutputIdentity(screen: ObjectIdentifier(screen), size: screen.currentMode?.size,
+                                   matching: window.avDisplayManager.isDisplayCriteriaMatchingEnabled, modes: modes.rawValue)
     }
 
     private static var keyWindow: UIWindow? {

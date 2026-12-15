@@ -9,6 +9,35 @@ enum TVHDROutputState: String {
     var declaresHDR: Bool { self != .sdr }
 }
 
+struct TVHDROutputIdentity: Equatable {
+    let screen: ObjectIdentifier
+    let size: CGSize?
+    let matching: Bool
+    let modes: Int
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.screen == rhs.screen && lhs.matching == rhs.matching && lhs.modes == rhs.modes &&
+            lhs.size?.width == rhs.size?.width && lhs.size?.height == rhs.size?.height
+    }
+}
+
+struct TVHDRRefusalMemory {
+    private var refusedOutput: TVHDROutputIdentity?
+
+    mutating func remember(code: Int, state: TVHDROutputState, output: TVHDROutputIdentity) {
+        if code == -11868 && state == .hdrUnproven { refusedOutput = output }
+    }
+
+    mutating func state(_ probed: TVHDROutputState, output: TVHDROutputIdentity?) -> TVHDROutputState {
+        guard let output else { return probed }
+        // A proven HDR signal or changed output supersedes the refusal.
+        if refusedOutput != output || probed == .hdrProven { reset() }
+        return refusedOutput == nil ? probed : .sdr
+    }
+
+    mutating func reset() { refusedOutput = nil }
+}
+
 enum TVHDRCapability {
     /// An eligible display with an HDR mode can attempt HDR once its window is available.
     /// Current EDR above 1 is positive evidence. Potential headroom and the combined

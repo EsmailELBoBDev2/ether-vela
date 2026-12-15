@@ -1,10 +1,20 @@
 import { expect, test } from 'bun:test';
 import { present } from '../src/widgets/player/present';
-import { failedVersionSwitch, selectedRecoveryVersion, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from '../src/widgets/player/version-switch';
+import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from '../src/widgets/player/version-switch';
 
 const plan = { sessionId: 'watch', sourceGeneration: 3, seekGeneration: 3, positionSeconds: 240,
   selectedVersionId: 'auto', playingVersionId: '1080p-release' };
 const playing = { ...plan, seekTarget: null, waiting: false, position: 242, state: 'playing' } as const;
+
+test('a pending version can hand its first-frame HDR refusal to recovery only after its source was admitted', () => {
+  const origin = versionSwitchOrigin(plan, playing, false);
+  const replacement = { ...plan, selectedVersionId: '4k', sourceGeneration: 4, seekGeneration: 4 };
+  expect(versionCanRecoverInSDR(origin, replacement, '4k')).toBe(true);
+  expect(versionCanRecoverInSDR(origin, plan, '4k')).toBe(false);
+  expect(versionCanRecoverInSDR(origin, { ...replacement, sourceGeneration: 3 }, '4k')).toBe(false);
+  expect(versionCanRecoverInSDR(origin, { ...replacement, sessionId: 'another' }, '4k')).toBe(false);
+  expect(versionCanRecoverInSDR(origin, { ...replacement, sourceFailure: 'version_unavailable' }, '4k')).toBe(false);
+});
 
 test('an accepted request settles only after the selected release is ready on the current generations', () => {
   const replacement = { ...plan, selectedVersionId: '4k', sourceGeneration: 4, seekGeneration: 4 };

@@ -3,7 +3,7 @@ import { Playback, initialPlayback, intendsHDRDelivery, withoutHDR } from '../sr
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { ClientCapabilities, PlaybackPlan } from '../src/wire';
+import type { ClientCapabilities, PlaybackPlan, SessionCommand } from '../src/wire';
 
 type Path = {
   id: string; transport: 'file' | 'hls'; original?: boolean; adaptive?: boolean; quality?: { dynamicRange?: string };
@@ -38,6 +38,7 @@ async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'hdrUnpro
     clock = end;
   };
   const requests: any[] = [];
+  const stops: { sessionId: string; generation: number }[] = [];
   let selected = path, sourceGeneration = 0;
   let sdrReplacement: Path | undefined;
   const plan = (id: string, positionSeconds = 0) => ({
@@ -52,13 +53,17 @@ async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'hdrUnpro
     },
     sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
     changeTracks: async (id: string) => plan(id),
-    command: async (id: string) => plan(id),
+    command: async (id: string, command: SessionCommand) => {
+      if (command.kind === 'stop') stops.push({ sessionId: id, generation: command.sourceGeneration });
+      return plan(id);
+    },
   };
   let asked = 0;
   const session = {
     epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {},
     key: () => 'key', client: hdrClient,
     get reportsHDROutput() { return output() !== undefined; },
+    hdrOutputState: async () => output(),
     hdrUnproven: async () => { asked++; return probe ? probe() : output() === 'hdrUnproven'; },
   };
   const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
@@ -68,7 +73,7 @@ async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'hdrUnpro
   const loading = (extra: Record<string, unknown> = {}) =>
     playback.snapshot({ sessionId: current(), live: null, position: 0, state: 'loading', ...extra } as never);
   return {
-    playback, box, requests, advance, settle, restore, current, loading, plan, asked: () => asked,
+    playback, box, requests, stops, advance, settle, restore, current, loading, plan, asked: () => asked,
     select: (next: Path, generation = sourceGeneration) => { selected = next; sourceGeneration = generation; },
     replaceInSDR: (next: Path) => { sdrReplacement = next; },
   };
@@ -250,16 +255,20 @@ test('a presented title that stalls later recovers as usual', async () => {
 });
 
 test('a display refusal restarts once in SDR; after that it recovers as usual; another session is ignored', async () => {
-  const h = await harness(remoteHDR, () => 'sdr');
+  const h = await harness(remoteHDR, () => 'hdrUnproven');
   try {
     await h.playback.start({ kind: 'title', id: 'film', positionSeconds: 42 } as never);
     h.loading();
     expect(h.playback.hdrRefused('other')).toBe('ignored');
     expect(h.playback.hdrRefused('s1')).toBe('restarted');
+    await h.settle();
+    expect(h.stops).toEqual([{ sessionId: 's1', generation: 0 }]);
+    expect(h.requests).toHaveLength(1);
     // A duplicate for the already retired plan must not start another recovery.
     expect(h.playback.hdrRefused('s1')).toBe('ignored');
     await h.advance(1_000);
     expect(h.requests).toHaveLength(2);
+    expect(h.stops).toHaveLength(1);
     expect(h.requests[1].client.hdr).toEqual([]);
     expect(h.requests[1].positionSeconds).toBe(42);
     // The replacement refused too: no second SDR restart; it recovers as usual, still declaring SDR.
@@ -379,6 +388,47 @@ test.each(['refused', 'quiet'] as const)('a %s HDR source after a rendition swit
     expect(h.requests[1].client.hdr).toEqual([]);
     expect(h.box.get().playback.phase).toBe('playing');
     expect(h.box.get().playback.plan?.selectedPathId).toBe('sdr');
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('the admitted version can release its hold and immediately retire the HDR source before rolling back in SDR', async () => {
+  const h = await harness({ id: 'original', transport: 'file', original: true }, () => 'hdrUnproven');
+  try {
+    await h.playback.start({ kind: 'title', id: 'film' } as never);
+    h.playback.snapshot({ sessionId: 's1', live: null, position: 2, state: 'playing', videoPresented: true } as never);
+    const controller = new AbortController();
+    h.playback.holdVersionRecovery('s1', controller.signal, plan => {
+      if (plan.sourceGeneration !== 1) return undefined;
+      controller.abort();
+      return { rollbackVersion: 'previous-sdr-release' };
+    });
+    expect(h.playback.hdrRefused('s1', 0)).toBe('ignored');
+    h.select({ ...remoteHDR, adaptive: true }, 1);
+    await h.advance(5_000);
+    expect(h.playback.hdrRefused('s1', 0)).toBe('ignored');
+    expect(h.playback.hdrRefused('s1', 1)).toBe('restarted');
+    await h.settle();
+    expect(h.stops).toEqual([{ sessionId: 's1', generation: 1 }]);
+    expect(h.requests).toHaveLength(1);
+    h.replaceInSDR({ id: 'sdr', transport: 'file', original: true });
+    await h.advance(1_000);
+    expect(h.requests[1]).toMatchObject({ versionId: 'previous-sdr-release', client: { hdr: [] } });
+    expect(h.box.get().playback.phase).toBe('playing');
+    expect(h.stops).toHaveLength(1);
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('a remembered Apple TV refusal suppresses HDR on a different title before the capabilities refresh arrives', async () => {
+  let output: 'sdr' | 'hdrUnproven' = 'sdr';
+  const h = await harness(remoteHDR, () => output);
+  try {
+    await h.playback.start({ kind: 'title', id: 'film' } as never);
+    expect(h.requests[0].client.hdr).toEqual([]);
+    output = 'hdrUnproven';
+    await h.playback.start({ kind: 'title', id: 'next' } as never);
+    expect(h.requests[1].client.hdr).toEqual(hdrClient.hdr);
     await h.playback.stop();
   } finally { h.restore(); }
 });

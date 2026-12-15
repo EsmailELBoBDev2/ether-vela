@@ -19,7 +19,7 @@ import { ownedStartFailure, startFailure, startRetrying } from './start-failure'
 import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
-import { failedVersionSwitch, selectedRecoveryVersion, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
+import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { seekBurst } from './seek-burst';
 
 const SEEK_BURST_MS = 90;
@@ -446,7 +446,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     const token = ++versionAttempt.current;
     const request = new AbortController();
     versionRequest.current = request;
-    vela.playback.holdVersionRecovery(sessionId, request.signal);
     const deadline = Date.now() + VERSION_SWITCH_LIMIT_MS;
     const commandAtStart = nextId.current;
     automated.current = null;
@@ -463,6 +462,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       setPendingVersionId(undefined);
       setVersionMessage('');
     };
+    vela.playback.holdVersionRecovery(sessionId, request.signal, current => {
+      if (!versionCanRecoverInSDR(origin, current, versionId)) return undefined;
+      const recovery = versionPictureReady(starting, outgoing) ? { rollbackVersion: origin.versionId ?? null } : {};
+      resumePaused.current = viewerPaused.current;
+      finish();
+      return recovery;
+    });
     const fail = (code?: string, reason?: string, explanation?: string) => {
       const paused = nextId.current === commandAtStart ? origin.paused : viewerPaused.current;
       const rollback = failedVersionSwitch(origin, vela.getState().playback.plan, latest.current,
@@ -755,19 +761,18 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     },
     // An expired grant or a stale reply: core re-reads the session's authoritative plan; a gone session starts over.
     onSessionRefresh: event => {
-      if (event.sessionId !== sessionId || versionRequest.current) return;
+      if (event.sessionId !== sessionId) return;
+      if (event.reason === 'hdr_refused') {
+        vela.playback.hdrRefused(event.sessionId, event.sourceGeneration);
+        return;
+      }
+      if (versionRequest.current) return;
       if (event.reason === 'original_lost') {
         const held = Number.isFinite(event.positionSeconds) ? Math.max(0, event.positionSeconds!) : position.current;
         position.current = held;
         void vela.playback.originalLost(event.sessionId, held, event.sourceGeneration).then(result => {
           if (result === 'gone') startOver(event.sessionId, held);
         });
-        return;
-      }
-      // Apple TV: the display refused the HDR stream. Core restarts once in SDR, recovers as usual after
-      // that, and ignores a stale report.
-      if (event.reason === 'hdr_refused') {
-        vela.playback.hdrRefused(event.sessionId, event.sourceGeneration);
         return;
       }
       void vela.playback.refresh(event.sessionId, undefined, event.refusedRevision).then(live => {

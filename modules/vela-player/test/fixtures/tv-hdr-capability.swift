@@ -15,6 +15,23 @@ struct TVHDRCapabilityProbe {
         precondition(!TVHDROutputState.sdr.declaresHDR && TVHDROutputState.hdrUnproven.declaresHDR
             && TVHDROutputState.hdrProven.declaresHDR, "Both HDR states declare the display's modes")
 
+        let screen = NSObject()
+        let output = TVHDROutputIdentity(screen: ObjectIdentifier(screen), size: CGSize(width: 3840, height: 2160),
+                                         matching: false, modes: 1)
+        let changed = TVHDROutputIdentity(screen: output.screen, size: output.size, matching: true, modes: 1)
+        var remembered = TVHDRRefusalMemory()
+        remembered.remember(code: -11848, state: .hdrUnproven, output: output)
+        precondition(remembered.state(.hdrUnproven, output: output) == .hdrUnproven, "An incompatible asset does not prove an output refusal")
+        remembered.remember(code: -11868, state: .hdrUnproven, output: output)
+        precondition(remembered.state(.sdr, output: nil) == .sdr, "A probe without a window remains SDR")
+        precondition(remembered.state(.hdrUnproven, output: output) == .sdr, "The same output uses SDR for subsequent titles")
+        precondition(remembered.state(.hdrUnproven, output: changed) == .hdrUnproven, "A changed output can try HDR again")
+        remembered.remember(code: -11868, state: .hdrUnproven, output: output)
+        precondition(remembered.state(.hdrProven, output: output) == .hdrProven, "Current HDR evidence supersedes the old refusal")
+        remembered.remember(code: -11868, state: .hdrUnproven, output: output)
+        remembered.reset()
+        precondition(remembered.state(.hdrUnproven, output: output) == .hdrUnproven, "A display mode change clears the refusal even at the same resolution")
+
         // Display rejection codes, as the engine classifies its masters.
         let reject = TVHDRCapability.displayRejectionCode
         let av = "AVFoundationErrorDomain"

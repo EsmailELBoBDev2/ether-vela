@@ -134,10 +134,18 @@ public final class VelaPlayerModule: Module {
         notifications += [
             UIWindow.didBecomeKeyNotification, .AVPlayerAvailableHDRModesDidChange,
             .AVDisplayManagerModeSwitchEnd, .AVDisplayManagerModeSwitchSettingsChanged,
+            UIScreen.modeDidChangeNotification, TVHDROutput.refusalChanged,
         ]
         #endif
         displayObservers = notifications.map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                #if os(tvOS)
+                if notification.name == .AVDisplayManagerModeSwitchEnd ||
+                    notification.name == .AVDisplayManagerModeSwitchSettingsChanged ||
+                    notification.name == UIScreen.modeDidChangeNotification {
+                    MainActor.assumeIsolated { TVHDROutput.changed() }
+                }
+                #endif
                 self?.sendEvent("onCapabilitiesChanged", [:])
             }
         }
@@ -353,7 +361,10 @@ public final class VelaPlayerModule: Module {
         #if os(tvOS)
         // The Apple TV output state behind the last declaration (sdr, hdrProven or hdrUnproven).
         AsyncFunction("hdrOutputState") { () -> String in
-            MainActor.assumeIsolated { TVHDROutput.lastState.rawValue }
+            MainActor.assumeIsolated {
+                _ = TVHDROutput.modes()
+                return TVHDROutput.lastState.rawValue
+            }
         }.runOnQueue(.main)
         #endif
 
