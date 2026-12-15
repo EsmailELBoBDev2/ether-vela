@@ -20,6 +20,7 @@ export interface Mark {
   at: number;
   played: boolean;
   season?: Change['season'];
+  protectedIds?: ReadonlySet<string>;
 }
 
 export const later = (a?: string, b?: string) => Date.parse(a ?? '') > Date.parse(b ?? '');
@@ -66,17 +67,11 @@ export function affected(card: Card, id: string, change: Change): boolean {
     (card.seasonNumber > 0 || !change.played);
 }
 
-function latest(card: Card, marks: ReadonlyMap<string, Mark>, seasons: ReadonlyMap<string, Mark>) {
-  let mark = marks.get(card.id);
-  const take = (other?: Mark) => { if (other && (!mark || other.at > mark.at)) mark = other; };
-  if (card.showId) take(marks.get(card.showId));
-  if (card.kind === 'episode') {
-    if (card.seasonId) take(marks.get(card.seasonId));
-    // By number only without a season id; Specials (0) only for unwatched, which cannot mark a wrong episode watched.
-    else if (card.showId && card.seasonNumber !== undefined) {
-      const other = seasons.get(JSON.stringify([card.showId, card.seasonNumber]));
-      if (other && (card.seasonNumber > 0 || other.played === false)) take(other);
-    }
+// Match the same scope for pending projections, exclusions and progress.
+export function latest(card: Card, marks: ReadonlyMap<string, Mark>) {
+  let mark: Mark | undefined;
+  for (const [id, candidate] of marks) {
+    if ((!mark || candidate.at > mark.at) && !candidate.protectedIds?.has(card.id) && affected(card, id, candidate)) mark = candidate;
   }
   return mark;
 }
@@ -92,21 +87,19 @@ function apply(card: Card, value: Place, reset: boolean) {
 }
 
 export function project(model: HomeModel, start: number, stops: ReadonlyMap<string, Stop>,
-  places: Map<string, Place>, marks: ReadonlyMap<string, Mark>, removed: ReadonlyMap<string, number>) {
+  places: Map<string, Place>, marks: ReadonlyMap<string, Mark>, removed: ReadonlyMap<string, number>,
+  listed?: (card: Card, mark: Mark) => boolean) {
   if (!places.size && !marks.size && !removed.size) return model;
-  const seasons = new Map<string, Mark>();
-  for (const mark of marks.values()) {
-    const season = mark.season;
-    if (!season?.showId || season.seasonNumber === undefined) continue;
-    const key = JSON.stringify([season.showId, season.seasonNumber]);
-    if ((seasons.get(key)?.at ?? 0) < mark.at) seasons.set(key, mark);
-  }
   const targets = new Map<string, Card>();
   const reset = new Set<string>();
+  const excluded = new Set<string>();
   const values = new Map(places);
   function draw(card: Card) {
-    const mark = latest(card, marks, seasons);
+    const mark = latest(card, marks);
     const id = card.id;
+    if (mark && listed?.(card, mark)) return card;
+    // A later stop can own the position. Only a later listing can admit the card.
+    if (mark && mark.at > start) excluded.add(id);
     if (mark && mark.at > (stops.get(id)?.at ?? 0)) {
       if (mark.at <= start) return card;
       reset.add(id);
@@ -121,7 +114,7 @@ export function project(model: HomeModel, start: number, stops: ReadonlyMap<stri
   const hero = model.hero.map(draw);
   const rows = model.rows.map(row => {
     let items = row.items.map(draw);
-    if (row.purpose === 'continue') items = items.filter(({ id }) => !reset.has(id) &&
+    if (row.purpose === 'continue') items = items.filter(({ id }) => !excluded.has(id) &&
       (removed.get(id) ?? 0) <= start);
     return items.length === row.items.length && items.every((item, i) => item === row.items[i]) ? row : { ...row, items };
   });

@@ -1,7 +1,14 @@
 import { changeCardWatch, type Change } from './watch-state';
 import type { Card, HomeModel, Row } from '../models';
 import { matchRows } from '../discovery/progress';
-import { affected, project, type Mark, type Stop } from './home-progress';
+import { affected, latest, project, type Mark, type Stop } from './home-progress';
+
+export interface Write {
+  id: string;
+  change: Change;
+  at: number;
+  targets: Set<string>;
+}
 
 type Source = 'full' | 'shelf' | 'page' | 'batch';
 type Shelf = Omit<Row, 'items'>;
@@ -13,6 +20,7 @@ interface Member {
   seenAt: number;
   source: Source;
   restoredAt: number;
+  restoredBy: number;
 }
 
 const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key;
@@ -21,12 +29,14 @@ const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key
  * evidence only. The ledger owns positions and the lifetime of each stop. */
 export class Membership {
   private readonly members = new Map<string, Member>();
+  private readonly pendingProjection = new Map<string, Mark>();
   readonly removed = new Map<string, number>();
 
   constructor(private readonly stops: Map<string, Stop>, private readonly marks: Map<string, Mark>) {}
 
   clear() {
     this.members.clear();
+    this.pendingProjection.clear();
     this.removed.clear();
   }
 
@@ -36,24 +46,63 @@ export class Membership {
     return ids;
   }
 
-  restore(id: string, at: number, change: Change, held: (card: Card) => boolean) {
+  restore(write: Write, at: number, held: (card: Card) => boolean) {
     for (const member of this.members.values()) {
-      if (affected(member.card, id, change) && !held(member.card)) member.restoredAt = at;
+      if (!affected(member.card, write.id, write.change) || held(member.card)) continue;
+      member.restoredBy = Math.max(member.restoredBy, write.at);
+      member.restoredAt = at;
     }
   }
 
-  confirm(id: string, change: Change, at: number, rows: Row[] = []) {
-    const listed = new Set(rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.map(card => card.id)));
-    if (!listed.has(id)) this.remove(id, at);
+  private exclusion(card: Card) {
+    return Math.max(this.removed.get(card.id) ?? 0, latest(card, this.marks)?.at ?? 0);
+  }
+
+  /** Compare against the original write even if its read started later.
+   * A newer choice protects its own card, even within a wider mark. */
+  protectedIds(write: Write, rows: Row[]) {
+    const ids = this.targets(write.id, write.change);
+    for (const id of write.targets) ids.add(id);
+    for (const row of rows) for (const card of row.items) {
+      if (affected(card, write.id, write.change)) ids.add(card.id);
+    }
+    for (const id of ids) {
+      const stop = this.stops.get(id);
+      if (stop && !stop.settled && stop.at > write.at) continue;
+      if ((this.members.get(id)?.restoredBy ?? 0) > write.at) continue;
+      ids.delete(id);
+    }
+    return ids;
+  }
+
+  /** Keep the scope even when no matching card is known. The covering
+   * answer itself can provide a positive observation at the same generation. */
+  confirm(write: Write, at: number, rows: Row[] = [], restricted = false) {
+    const { id, change } = write;
+    const protectedIds = write.at < at ? this.protectedIds(write, rows) : undefined;
+    if (protectedIds?.has(id)) return;
+    const listed = new Set<string>();
+    for (const row of rows) if (row.purpose === 'continue') {
+      for (const card of row.items) if (affected(card, id, change)) listed.add(card.id);
+    }
+    if (change.played !== undefined) {
+      if ((this.marks.get(id)?.at ?? 0) > at) return;
+      if (restricted) for (const key of listed) protectedIds?.add(key);
+      // An older page can be the first thing to identify a stopped title
+      // as an episode of this show. Keep the stop's priority in that case too.
+      if (protectedIds) for (const [key, stop] of this.stops) {
+        if (!stop.settled && stop.at > write.at) protectedIds.add(key);
+      }
+      const mark = { at, played: change.played, season: change.season, protectedIds };
+      this.marks.set(id, mark);
+      this.pendingProjection.set(id, mark);
+    } else if (!listed.has(id)) {
+      this.removed.set(id, Math.max(at, this.removed.get(id) ?? 0));
+    }
     for (const [key, member] of this.members) {
-      if (!listed.has(key) && affected(member.card, id, change)) this.remove(key, at);
+      if (!listed.has(key) && member.seenAt < this.exclusion(member.card)) this.members.delete(key);
     }
-  }
-
-  remove(id: string, at: number) {
-    if ((this.members.get(id)?.seenAt ?? 0) > at || (this.removed.get(id) ?? 0) > at) return;
-    this.members.delete(id);
-    this.removed.set(id, at);
+    return listed;
   }
 
   /** Use a retained card's place before the page can overwrite its record. */
@@ -86,12 +135,18 @@ export class Membership {
   /** Undo and adopted tails can reinsert an old card without any new server evidence.
    * Remove it from the base too, before the last reader releases the exclusion. */
   exclude(model: HomeModel): HomeModel {
-    if (!this.removed.size) return model;
+    // Apply confirmed marks to the retained layout too. A covering read
+    // can settle a write without winning layout or supplying a new hero.
+    if (this.pendingProjection.size) {
+      model = project(model, 0, this.stops, new Map(), this.pendingProjection, new Map(),
+        (card, mark) => (this.members.get(card.id)?.seenAt ?? 0) >= mark.at);
+      this.pendingProjection.clear();
+    }
+    if (!this.removed.size && !this.marks.size) return model;
     let changed = false;
     const rows = model.rows.map(row => {
       if (row.purpose !== 'continue') return row;
-      const items = row.items.filter(({ id }) => !this.removed.has(id) ||
-        (this.members.get(id)?.seenAt ?? 0) > this.removed.get(id)!);
+      const items = row.items.filter(card => (this.members.get(card.id)?.seenAt ?? 0) >= this.exclusion(card));
       if (items.length === row.items.length) return row;
       changed = true;
       return { ...row, items };
@@ -105,24 +160,6 @@ export class Membership {
     const before = member.card;
     const next = member.card = changeCardWatch(before, id, change);
     return () => { if (member.card === next) member.card = before; };
-  }
-
-  filter(before: HomeModel, after: HomeModel) {
-    const filtered = new Map<string, Member>();
-    const left = new Set(after.rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.map(card => card.id)));
-    for (const row of before.rows) if (row.purpose === 'continue') {
-      for (const { id } of row.items) if (!left.has(id)) {
-        const member = this.members.get(id);
-        if (member) filtered.set(id, member);
-        this.members.delete(id);
-      }
-    }
-    return (model: HomeModel) => {
-      for (const row of model.rows) if (row.purpose === 'continue') for (const { id } of row.items) {
-        const member = filtered.get(id);
-        if (member && !this.members.has(id) && member.seenAt > (this.removed.get(id) ?? 0)) this.members.set(id, member);
-      }
-    };
   }
 
   forget(id: string) {
@@ -140,11 +177,12 @@ export class Membership {
         if (batch && !batch.has(id) || listed.has(id)) return;
         listed.add(id);
         const previous = this.members.get(id);
-        if (start < (previous?.seenAt ?? 0) || start < (this.removed.get(id) ?? 0)) return;
+        if (start < (previous?.seenAt ?? 0) || start < this.exclusion(card)) return;
         const stop = this.stops.get(id);
         if (source === 'batch' && (!stop || stop.origin.finished || stop.winner.finished ||
           stop.winner !== stop.origin && !stop.winner.positionSeconds && !!stop.origin.positionSeconds)) return;
-        this.members.set(id, { shelf, row, index, card, seenAt: start, source, restoredAt: previous?.restoredAt ?? 0 });
+        this.members.set(id, { shelf, row, index, card, seenAt: start, source,
+          restoredAt: previous?.restoredAt ?? 0, restoredBy: previous?.restoredBy ?? 0 });
       });
     }
     if (source === 'page') return;

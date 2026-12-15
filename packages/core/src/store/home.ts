@@ -9,7 +9,7 @@ import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
 import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/models';
 import { adoptHome, homeWatched, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
-import { Membership } from './home-membership';
+import { Membership, type Write } from './home-membership';
 import { affected, decide, later, observations, place, project, type Mark, type Stop } from './home-progress';
 import { homeWatch, watchUndo, type Change } from './watch-state';
 import type { Card, Destination, HomeModel, Row } from '../models';
@@ -94,11 +94,7 @@ export function homePresentation(load: Load, hasValue: boolean, elapsedMs: numbe
 // within the request. The adapter need not support cancellation.
 export const WATCH_WRITE_MS = 20_000;
 
-interface Operation {
-  id: string;
-  change: Change;
-  at: number;
-  targets: Set<string>;
+interface Operation extends Write {
   recovery?: { start: number; controller: AbortController };
 }
 
@@ -127,6 +123,7 @@ export class Home {
   private readonly membership = new Membership(this.ledger, this.marks);
   private readonly held = (card: Card) => {
     for (const { id, change } of this.removals) if (affected(card, id, change)) return true;
+    for (const feedback of this.rollbacks) if (feedback.id === card.id) return true;
     return false;
   };
   private base?: HomeState;
@@ -187,16 +184,13 @@ export class Home {
   }
 
   private drawn?: HomeState;
-  private readonly rollbacks = new Set<{ id: string }>();
+  private readonly rollbacks = new Set<Write>();
 
   private commit(change: (home: HomeState) => HomeState, state = this.box.get(), compareProgress = false): void {
     let base = change(this.base && state.home === this.drawn ? this.base : state.home);
     const allowed = base.value && this.membership.exclude(base.value);
     if (allowed !== base.value) base = { ...base, value: allowed };
-    let value = base.value && this.membership.draw(base.value, card => {
-      for (const op of this.removals) if (op.change.played === undefined && op.id === card.id) return true;
-      return false;
-    });
+    let value = base.value && this.membership.draw(base.value, this.held);
     if (value && this.removals.size) {
       const pending = new Map<string, Mark>();
       for (const { id, at, change: { played, season } } of this.removals) {
@@ -217,32 +211,32 @@ export class Home {
   operation(id: string, change: Change, next: VelaState) {
     const release = change.continueWatching === false || change.played !== undefined ? this.hold(id, change) : undefined;
     const before = next.home === this.drawn && this.base ? this.base : next.home;
-    const after = before.value && !release ? { ...before, value: homeWatch(before.value, id, change) } : before;
+    const rollback = change.notInterested && !release ? this.write(id, change) : undefined;
+    let after = before;
+    if (before.value && !release) {
+      const value = homeWatch(before.value, id, change);
+      // Continue membership survives feedback until settlement. Its visibility
+      // comes from the hold, so undo never has to reinsert a filtered array.
+      if (rollback) value.rows = value.rows.map((row, i) => row.purpose === 'continue' ? before.value!.rows[i]! : row);
+      after = { ...before, value };
+    }
     const undo = watchUndo(before, after);
-    const rollback = change.notInterested && !release ? { id } : undefined;
-    let undoFilter: ((model: HomeModel) => void) | undefined;
     let undoMember: (() => void) | undefined;
     return {
       bounded: !!release,
       acceptedLate: release?.acceptedLate,
       publish: () => {
-        if (rollback && before.value && after.value) {
-          this.rollbacks.add(rollback);
-          undoFilter = this.membership.filter(before.value, after.value);
-        }
-        if (!release) undoMember = this.membership.metadata(id, change);
+        if (rollback) this.rollbacks.add(rollback);
+        if (!release && !rollback) undoMember = this.membership.metadata(id, change);
         this.commit(() => after, next);
       },
       settle: (refused: boolean, state: VelaState, expired = false) => {
         if (rollback) this.rollbacks.delete(rollback);
         if (release) release.settle(refused, state, expired);
         else if (refused) {
+          if (rollback) this.membership.restore(rollback, ++this.publication, this.held);
           undoMember?.();
-          this.commit(home => {
-            const next = undo ? undo(home) as HomeState : home;
-            if (next.value) undoFilter?.(next.value);
-            return next;
-          }, state);
+          this.commit(home => undo ? undo(home) as HomeState : home, state);
         }
       },
     };
@@ -603,8 +597,7 @@ export class Home {
     if (controller.signal.aborted) return;
     this.commit(home => {
       if (!home.value) return home;
-      this.cover(fresh.rows, generation);
-      if (late && !this.overlaps(late, true)) this.membership.confirm(late.id, late.change, generation, fresh.rows);
+      this.cover(fresh.rows, generation, late);
       const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
       this.layout = generation;
       this.retire();
@@ -630,12 +623,16 @@ export class Home {
   private readonly removals = new Set<Operation>();
   private readOwed = false;
 
+  private write(id: string, change: Change, at = ++this.publication): Write {
+    return { id, change, at, targets: this.membership.targets(id, change) };
+  }
+
   private overlaps(token: Operation, newerOnly = false) {
     // A show or season can gain an episode after the mark starts. Also
     // remember the original targets if an intervening answer removed them.
     const targets = this.membership.targets(token.id, token.change);
     for (const id of token.targets) targets.add(id);
-    for (const other of this.removals) {
+    for (const other of [...this.removals, ...this.rollbacks]) {
       if (other === token || newerOnly && other.at <= token.at) continue;
       const current = this.membership.targets(other.id, other.change);
       for (const id of targets) if (other.targets.has(id) || current.has(id)) return true;
@@ -645,7 +642,7 @@ export class Home {
 
   private hold(id: string, change: Change) {
     const epoch = this.session.epoch;
-    const token: Operation = { id, change, at: ++this.publication, targets: this.membership.targets(id, change) };
+    const token: Operation = this.write(id, change);
     this.removals.add(token);
     const acceptedLate = () => {
       if (epoch === this.session.epoch && !this.overlaps(token, true)) void this.recover(token, true);
@@ -659,7 +656,7 @@ export class Home {
         return;
       }
       this.removals.delete(token);
-      if (refused) this.membership.restore(id, ++this.publication, change, this.held);
+      if (refused) this.membership.restore(token, ++this.publication, this.held);
       this.commit(home => home, state);
       if (refused && change.continueWatching === false && !this.overlaps(token)) {
         this.readOwed = true;
@@ -671,41 +668,50 @@ export class Home {
 
   /** The first full answer started after a deadline owns that decision, even
    * if it can no longer replace the layout. Neither pages nor shelf reads qualify. */
-  private cover(rows: Row[], start: number) {
+  private cover(rows: Row[], start: number, repair?: Operation) {
     const listed = new Set<string>();
-    let settled = false;
+    const answers = new Set<Operation>();
     for (const token of this.removals) {
       const recovery = token.recovery;
       if (!recovery || recovery.start > start) continue;
-      settled = true;
       this.removals.delete(token);
       if (recovery.start !== start) recovery.controller.abort();
-      this.membership.confirm(token.id, token.change, start, rows);
-      for (const row of rows) if (row.purpose === 'continue') for (const card of row.items) {
-        if (affected(card, token.id, token.change)) listed.add(card.id);
-      }
+      answers.add(token);
+    }
+    if (repair) answers.add(repair);
+    for (const token of answers) {
+      const restricted = token === repair && this.confirmed > token.at;
+      const positive = this.membership.confirm(token, start, rows, restricted);
+      if (positive && !restricted) for (const id of positive) listed.add(id);
     }
     if (listed.size) this.membership.observe(rows, start, 'page', this.held, rows, listed);
-    return settled;
+    return answers.size > 0;
   }
 
   /** Recovery and a late acceptance each get one write budget. A late
    * acceptance has no hold of its own and cannot restore anything on failure. */
   private async recover(token: Operation, late = false) {
-    this.revoke();
+    if (!late) this.revoke();
     const ticket = this.begin(new AbortController(), WATCH_WRITE_MS);
     if (!late) token.recovery = { start: ticket.start, controller: ticket.controller };
     try {
       const connection = await ticket.wait(this.session.ready());
       const { home, capabilities } = await ticket.wait(this.readFresh(connection, ticket.signal, true));
       if (!ticket.current() || ticket.signal.aborted || late && this.overlaps(token, true)) return;
+      if (this.confirmed > token.at || this.membership.protectedIds(token, home.rows).size) {
+        // A newer decision bars layout replacement. Even after its exclusion
+        // retires, a delayed repair cannot supply a replacement listing.
+        this.cover(home.rows, ticket.start, token);
+        this.commit(home => home);
+        return;
+      }
       this.publishRefresh(connection, ticket.controller, ticket.start, home, capabilities, false, late ? token : undefined);
     } catch {
       // The action already reported failure. An unanswered hold is released below.
     } finally {
       ticket.end();
       if (!late && this.removals.delete(token)) {
-        this.membership.restore(token.id, ++this.publication, token.change, this.held);
+        this.membership.restore(token, ++this.publication, this.held);
         this.commit(home => home);
       }
     }
@@ -765,14 +771,14 @@ export class Home {
     this.stopped = this.publication;
     this.retire();
     const at = this.confirmed = this.dirty = this.publication;
-    if (change.played !== undefined) this.marks.set(id, { at, played: change.played, season: change.season });
-    if (change.continueWatching === false || change.played !== undefined) this.membership.confirm(id, change, at);
+    if (change.notInterested) this.membership.forget(id);
+    if (change.continueWatching === false || change.played !== undefined) this.membership.confirm(this.write(id, change, at), at);
     const { played, season, continueWatching, ...metadata } = change;
     if (Object.keys(metadata).length) this.membership.metadata(id, metadata);
     this.commit(home => {
       if (!home.value) return home;
       const base = Object.keys(metadata).length ? homeWatch(home.value, id, metadata) : home.value;
-      return { ...home, value: project(base, at - 1, this.ledger, new Map(), this.marks, this.membership.removed) };
+      return { ...home, value: base };
     });
   }
 
@@ -786,9 +792,7 @@ export class Home {
     }
     for (const id of this.shownStops.keys()) if (!this.ledger.has(id)) this.shownStops.delete(id);
     for (const [id, mark] of this.marks) if (mark.at < dependent) this.marks.delete(id);
-    for (const [id, at] of this.membership.removed) {
-      if (at < oldest && ![...this.rollbacks].some(undo => undo.id === id)) this.membership.removed.delete(id);
-    }
+    for (const [id, at] of this.membership.removed) if (at < oldest) this.membership.removed.delete(id);
   }
 
   // Select from the raw response, then project onto the assembled layout exactly once.
