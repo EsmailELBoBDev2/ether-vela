@@ -25,6 +25,7 @@ import type {
   Interactions,
   LibraryDuplicates,
   LibraryLive,
+  LiveRecordings,
   LiveTv,
   Multiview,
   PlaylistImports,
@@ -91,7 +92,7 @@ const DESCRIBE_REUSE_MS = 5000;
 export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
   AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, EventStream, Appearance, Versions,
-  Multiview, TileReplan, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
+  Multiview, TileReplan, LiveRecordings, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
   private lineupBatchLimit: number | undefined;
@@ -970,12 +971,14 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.ClearVersionChoiceResponse>('DELETE', `/titles/${segment(id)}/versions/choice`, request);
   }
 
-  startPlayback(request: V.PlaybackRequest, mark?: (event: string) => void, playActionId?: string) {
+  startPlayback(request: V.PlaybackRequest, mark?: (event: string) => void, playActionId?: string, signal?: AbortSignal) {
     const archive = request.channelId && (request.programmeId !== undefined || request.startAt !== undefined);
     const client = withRecapPreviewMarkers(request.client);
+    // A disconnect before the response asks Ether to cancel the open. Once accepted,
+    // keep the session ID readable so the caller can explicitly stop a superseded plan.
     return this.http.request<V.PlaybackPlan | V.PlaybackPreparing>('POST', '/playback',
       { ...request, client, ...(archive ? { kind: 'channel' } : {}) },
-      { mark, ...(playActionId ? { headers: { 'X-Ether-Perf-Tag': playActionId } } : {}) });
+      { mark, signal, finishResponse: true, ...(playActionId ? { headers: { 'X-Ether-Perf-Tag': playActionId } } : {}) });
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {
@@ -1153,6 +1156,29 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   endMultiview(groupId: string, request: V.Mutation) {
     return this.http.request<unknown>('DELETE', `/multiview/${segment(groupId)}`, request);
+  }
+
+  liveRecordings(window: V.LiveRecordingsQuery, signal?: AbortSignal) {
+    // This viewer's own schedule changes under them: always a fresh read.
+    return this.http.request<V.LiveRecordingsResponse>('GET', `/live/recordings${query({ from: window.from, until: window.until })}`, undefined, { signal });
+  }
+
+  recordProgramme(request: V.LiveRecordRequest) {
+    return this.http.request<V.LiveRecordResult>('POST', '/live/recordings', request);
+  }
+
+  createRecordingRule(request: V.LiveRecordRuleRequest) {
+    return this.http.request<V.LiveRecordRuleResult>('POST', '/live/recording-rules', request);
+  }
+
+  cancelRecording(id: string, request: V.Mutation, bodyless = false) {
+    return this.http.request<V.Ack>('DELETE', `/live/recordings/${segment(id)}`, bodyless ? undefined : request,
+      { headers: { 'Idempotency-Key': request.idempotencyKey } });
+  }
+
+  cancelRecordingRule(id: string, request: V.Mutation, bodyless = false) {
+    return this.http.request<V.Ack>('DELETE', `/live/recording-rules/${segment(id)}`, bodyless ? undefined : request,
+      { headers: { 'Idempotency-Key': request.idempotencyKey } });
   }
 
   /** A stop command for a page being unloaded, sent with the last request's credentials. */

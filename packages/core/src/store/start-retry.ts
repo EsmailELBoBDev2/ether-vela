@@ -19,6 +19,8 @@ const MAX_WAIT_SECONDS = 60;
  * attempt waits what the server asked (no more than MAX_WAIT_SECONDS) rather than ending the start.
  */
 const MAX_PREPARING_ATTEMPTS = 120;
+/** Ether holds the start while preparing. Pace unhinted retries even if a server answers instantly. */
+const UNHINTED_PENDING_WAIT_SECONDS = 0.1;
 
 /** Whether a refused start is the server still preparing the title, a wait rather than a failure. */
 export function stillPreparing(error: unknown): boolean {
@@ -33,15 +35,18 @@ export function startRetry(error: unknown, retries: number): number {
   if (!(error instanceof VelaError) || error.detail.code === 'title_unreleased') return 0;
   const retry = error.detail.retry;
   if (retry?.allowed !== true) return 0;
-  const header = Number(error.retryAfter ?? NaN);
+  const header = Number(error.retryAfter);
   const hint = Number.isFinite(retry.afterSeconds) ? Math.max(0, retry.afterSeconds!) : 0;
+  const wait = Math.max(hint, Number.isFinite(header) ? header : 0);
   if (stillPreparing(error)) {
-    const asked = Math.ceil(Math.max(1, hint, Number.isFinite(header) ? header : 0));
+    const asked = error.detail.code === 'preparation_pending'
+      ? wait || UNHINTED_PENDING_WAIT_SECONDS
+      : Math.ceil(Math.max(1, wait));
     const allowed = Number.isFinite(retry.maxAttempts) ? Math.min(MAX_PREPARING_ATTEMPTS, Math.floor(retry.maxAttempts!)) : DEFAULT_ATTEMPTS;
     return retries < Math.max(0, allowed - 1) ? Math.min(asked, MAX_WAIT_SECONDS) : 0;
   }
   const minimum = error.detail.code === 'catchup_unavailable' ? 30 : 1;
-  const seconds = Math.ceil(Math.max(2 ** Math.min(retries, 5), hint, Number.isFinite(header) ? header : 0, minimum));
+  const seconds = Math.ceil(Math.max(2 ** Math.min(retries, 5), wait, minimum));
   const attempts = Number.isFinite(retry.maxAttempts) ? Math.floor(retry.maxAttempts!) : DEFAULT_ATTEMPTS;
   const limit = Math.max(0, Math.min(MAX_ATTEMPTS, attempts) - 1);
   return seconds <= MAX_WAIT_SECONDS && retries < limit ? seconds : 0;

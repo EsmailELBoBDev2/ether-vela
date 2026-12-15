@@ -80,6 +80,11 @@ parameters.
 | GET | /live/stream | topic (repeated), since, tz, alerts=1 (query) | SSE `records` StreamRecords, `source` StreamSource, `alert` AlertFrame, `heartbeat` (25 s) |
 | POST | /multiview | MultiviewRequest | MultiviewGroup (features.multiview) |
 | DELETE | /multiview/:groupId | Mutation | Ack or 204 |
+| GET | /live/recordings | LiveRecordingsQuery (query) | LiveRecordingsResponse (features.liveRecording) |
+| POST | /live/recordings | LiveRecordRequest | LiveRecordResult (features.liveRecording) |
+| POST | /live/recording-rules | LiveRecordRuleRequest | LiveRecordRuleResult (liveRecording v2 with rules) |
+| DELETE | /live/recordings/:id | Mutation | Ack (features.liveRecording) |
+| DELETE | /live/recording-rules/:id | Mutation | Ack (features.liveRecording) |
 
 Plugin screens and surfaces are in [screen.ts](screen.ts) (docs/plugin-screens.md); multiview and
 the session's live event are in [live-events.ts](live-events.ts). Bootstrap `navigation` lists
@@ -89,6 +94,29 @@ A live-channel session's snapshot carries `liveEvent` (`{id, feed}` or null) and
 stream sends `event: liveEvent` with `{liveEvent}` when the programme on air changes. A
 multiview tile past an IPTV provider's connection cap is refused with HTTP 409
 `provider_connection_cap` (class `capacity`, `details: {provider, max, inUse}`).
+
+Live TV recording requires `features.liveRecording.available`. Older servers can omit this
+capability, and available servers can report `dvr_off` or `not_allowed` for this viewer.
+`GET /live/recordings?from=&until=` returns overlapping recordings and the accessible series
+rules for a window of at most seven days. `POST /live/recordings` with
+`{idempotencyKey, programmeId}` returns `{recording}`. With `series:true` it returns `{rule}`
+and the airing appears once the server plans it.
+
+With `version >= 2` and `rules:true`, create series via `POST /live/recording-rules`
+with `{idempotencyKey, programmeId}`. It returns `{rule, recording}` for a planned airing,
+or `{rule, outcome}` with `already_recorded`, `cancelled` or `not_selected`. Guide rows
+and bulk guide window rows can carry `seriesEligible`, independent of episode metadata.
+
+`DELETE /live/recordings/:id` cancels a scheduled airing or stops a running one, keeping
+what was recorded. `DELETE /live/recording-rules/:id` removes a rule and its future airings.
+With `version >= 2` and `bodylessDelete:true`, send `Idempotency-Key` and an empty body.
+For legacy servers, send `{idempotencyKey}` in JSON. Retries reuse the key for the same
+action. Successful deletes and matching replays return Ack. For v2, a repeat with a new key
+can also succeed for a known removed resource within the viewer's access.
+
+Errors include 403 `feature_unavailable`, 404 `not_found` for unknown or inaccessible IDs,
+409 `recording_elsewhere`, and 400 `invalid_window`, `invalid_request`, or
+`recording_refused`. The v2 rule route uses 400 `programme_ended` for an ended airing.
 
 Plugin levels (`features.pluginLevels`): with `tabRows`, `GET /libraries/:id/rows?tab=<id>`
 answers any `recommended` tab's own shelves (no tab, or the first recommended tab, is the

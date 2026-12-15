@@ -354,8 +354,10 @@ changed and the temporary Fall lab pin was removed.
 
 ## Distribution notices
 
-AetherEngine: LGPL-3.0 with App Store exception, unmodified source:
-https://github.com/superuser404notfound/AetherEngine/tree/7.78.0 .
+AetherEngine is LGPL-3.0 with an App Store exception. The corresponding source is
+[AetherEngine 7.78.0](https://github.com/superuser404notfound/AetherEngine/tree/7.78.0).
+The tvOS build also applies Vela's [MetalFX availability patch](aetherengine-tvos-metalfx.patch)
+to that pin. It changes the MetalFX guards to tvOS 27.2 to match the Xcode 27.3 SDK.
 FFmpegBuild 3.19.3: dynamic LGPL FFmpeg provider and dependency notices:
 https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3 .
 LibDovi and Anime4K: MIT. The VelaPlayerLicenses resource bundle carries their

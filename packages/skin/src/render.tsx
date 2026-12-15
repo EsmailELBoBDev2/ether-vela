@@ -379,7 +379,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
   usePager(readsPager(node) ? ctx.row?.id : undefined);
-  const { env, nativeGridIntent } = useHost();
+  const { env, doc, nativeGridIntent } = useHost();
   const loadingLibraryNav = useContext(LoadingLibraryNav);
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
@@ -422,7 +422,9 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
       // Plugin rows supply their own surface in place of the skin's row template.
       if (c.row?.surface && SurfaceRow) return <SurfaceRow key={key} id={c.row.id} surface={c.row.surface} />;
       const context = c.row && c.row !== ctx.row ? { ...c, rowVisibleCount: visibleRowItems(node.item, c, env) } : c;
-      return <SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />;
+      const item = node.over === 'row.items' && env.route === 'home' && c.card?.network
+        ? doc.networkTile ?? node.item : node.item;
+      return <SkinNode key={key} node={item} ctx={context} hero={node.over === 'home.hero'} />;
     };
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
     const lazy = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;

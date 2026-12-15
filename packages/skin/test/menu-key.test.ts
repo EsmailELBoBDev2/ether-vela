@@ -14,8 +14,33 @@ function tvOS() {
     cancel: () => {},
   });
   const press = () => { for (const handler of [...listeners].reverse()) if (handler()) return true; return false; };
-  return { holds, press, menuKey, wait: (ms: number) => { clock += ms; } };
+  return { holds, press, menuKey, listeners, wait: (ms: number) => { clock += ms; } };
 }
+
+test('overlays opened after navigation subscribed take Back one at a time', () => {
+  const { holds, press, listeners, menuKey } = tvOS();
+  const dismissed: string[] = [];
+  holds.hold(() => { dismissed.push('section'); return true; }, { fallback: true });
+  listeners.add(() => { dismissed.push('navigation'); return true; });
+  const closeProfile = holds.hold(() => {
+    dismissed.push('profile');
+    closeProfile();
+    return true;
+  });
+  const closePicker = holds.hold(() => {
+    dismissed.push('picker');
+    closePicker();
+    return true;
+  });
+
+  expect(press()).toBe(true);
+  expect(dismissed).toEqual(['picker']);
+  expect(press()).toBe(true);
+  expect(dismissed).toEqual(['picker', 'profile']);
+  expect(press()).toBe(true);
+  expect(dismissed).toEqual(['picker', 'profile', 'section']);
+  expect(menuKey).toEqual([true]);
+});
 
 test('a fallback hold takes Menu only when nothing else open holds it, whatever order they were made in', () => {
   const { holds, press, menuKey, wait } = tvOS();

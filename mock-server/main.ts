@@ -2,6 +2,7 @@ import { crewCredits, crewProfile } from './crew';
 import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
+import { liveRecordingFeature, liveRecordingRoute } from './live-recording';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadOptions, downloadReads, issueDownload, prepareDownload, preparedDownload, preparedDownloadStates, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
@@ -93,9 +94,12 @@ const fixtureGuide = (from: number, until: number, ids: string[]) => {
     }
   }
   if (faults.guideFirstChannelGap) programmes = programmes.filter(p => p.channelId !== 'channel-1');
-  return programmes.map(p => flagProgramme(faults.guideProgrammeArtwork
-    ? { ...p, artwork: [artwork('guide-preview', 'still')] }
-    : p, channelById.get(p.channelId)));
+  const recordingV2 = (liveRecordingFeature()?.version ?? 0) >= 2;
+  return programmes.map(p => flagProgramme({
+    ...p,
+    ...(faults.guideProgrammeArtwork ? { artwork: [artwork('guide-preview', 'still')] } : {}),
+    ...(recordingV2 ? { seriesEligible: p.seriesEligible ?? !p.genres?.some(genre => /^(movie|movies|film)$/i.test(genre.trim())) } : {}),
+  }, channelById.get(p.channelId)));
 };
 setWatchProgramme((channelId, eventStart) => {
   const channel = channelById.get(channelId);
@@ -108,6 +112,14 @@ const gapChannels = new Set((process.env.VELA_MOCK_GUIDE_GAPS ?? '').split(','))
 const gapHour = Math.floor(Date.now() / 3600000) * 3600000;
 const guide = (from: number, until: number, ids: string[]) => fixtureGuide(from, until, ids).filter(programme =>
   !gapChannels.has(programme.channelId) || Date.parse(programme.end) <= gapHour - 3 * 3600000 || Date.parse(programme.start) >= gapHour + 5 * 3600000);
+
+/** A guide programme by id: fixture ids end in the channel and the start (`channel-1:1767225600000`). */
+function guideProgramme(id: string): V.Programme | undefined {
+  const parts = /^(?:catchup:)?(.+):(\d+)$/.exec(id);
+  if (!parts) return undefined;
+  const start = Number(parts[2]);
+  return guide(start, start + 60000, [parts[1]!]).find(programme => programme.id === id);
+}
 
 const port = Number(process.env.PORT ?? 7777), origin = process.env.DEV_ORIGIN ?? 'http://localhost:3000';
 // VELA_MOCK_LONG_HEROES=1: featured titles with names long enough to take two lines in the hero.
@@ -153,6 +165,8 @@ const mediaEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_
 // Sports: its plugin screens and surfaces (screens.ts) and multiview.
 if (sportsEnabled) Object.assign(capabilities.features, { multiview: { available: true, maxTiles: 4 } });
 Object.assign(capabilities.features, catchUpFeature());
+const liveRecording = liveRecordingFeature();
+if (liveRecording) capabilities.features.liveRecording = liveRecording;
 if (mediaEnabled) Object.assign(capabilities.features, {
   mediaClasses: { available: true, classes: ['video', 'music', 'book', 'audiobook', 'podcast', 'photo'] },
   reading: { available: true, formats: ['epub', 'pdf', 'cbz'] },
@@ -584,6 +598,31 @@ const squareCollections: V.Row = {
     };
   }),
 };
+const networkCards = [
+  { name: 'Harbor TV', logo: 'network-harbor', color: '#243b67' },
+  { name: 'Summit Channel', logo: 'network-summit', color: '#492751' },
+  { name: 'Daybreak', logo: 'network-daybreak' },
+].map(({ name, logo, color }, index): Extract<V.RowEntry, { targetId: string }> => {
+  const id = '0000000000000001' + (6_850_000_000_000_000 + index).toString(16).padStart(16, '0');
+  return { id, kind: 'collection', targetId: id, name, receiptToken: '',
+    artwork: [{ id: logo, tag: logo, kind: 'logo', color, sizes: [{ width: 640, height: 240, url: `/vela/v0/artwork/${logo}?kind=logo&width=640` }] }] };
+});
+const networks: V.Row = {
+  id: 'home-networks', name: 'Networks', purpose: 'collection', role: 'collection', card: 'poster',
+  receiptToken: '', continuation: 'exhausted', items: networkCards,
+};
+function networkPage(g: Grant, card: typeof networkCards[number]): V.CollectionPage {
+  const source = rows.find(row => row.id === 'row-2')!;
+  const ranked = boundRow(g, source).items.filter(item => item.kind === 'title')
+    .slice(networkCards.indexOf(card), networkCards.indexOf(card) + 8).map(item => ({ ...item, receiptToken: '' }));
+  return {
+    collection: { id: card.id, kind: 'collection', name: card.name, summary: '', artwork: card.artwork },
+    rows: [{ id: 'network-trending', name: `Trending on ${card.name}`, presentation: 'ranked', role: 'movie',
+      items: ranked, receiptToken: '', continuation: 'exhausted' }],
+    seeAll: { href: `/vela/v0/collections/${card.id}` },
+  };
+}
+
 function watchlistRows(): V.Row[] {
   const items = allTitles.filter(title => title.watch?.watchlisted)
     .sort((a, b) => (watchlistedAt.get(b.id) ?? 0) - (watchlistedAt.get(a.id) ?? 0))
@@ -592,7 +631,7 @@ function watchlistRows(): V.Row[] {
 }
 const watchlistedAt = new Map<string, number>();
 let watchlistOrder = 0;
-function homeScope(g: Grant) { return `${viewer.policyRevision}:${mac(JSON.stringify([featuredTitles.map(t => t.id), progressRows(), rows, mediaHomeRows(g), squareCollections]))}`; }
+function homeScope(g: Grant) { return `${viewer.policyRevision}:${mac(JSON.stringify([featuredTitles.map(t => t.id), progressRows(), rows, mediaHomeRows(g), squareCollections, networks]))}`; }
 function homeRow(g: Grant, row: V.Row, url: URL): V.Row {
   const source = row.purpose === 'continue' ? { ...row, items: row.items.filter(item => item.kind !== 'title' || !removedContinue.has(item.title.id)) } : row;
   const bound = boundRow(g, source);
@@ -637,7 +676,7 @@ const labHomeRows: V.Row[] = [
 /** Home's page in order: progress rows, media rows, the catalogue's rows, and a plugin's surface
  * row where the page places it (after Top 10), as Ether lists them. */
 function homeRows(g: Grant, url: URL, surfaces: V.SurfaceRow[] = [], snapshot = rowSnapshot): V.Page<V.Row | V.SurfaceRow> {
-  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...discRows, ...rows, squareCollections, ...onNowRows];
+  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...discRows, ...rows, squareCollections, ...onNowRows, networks];
   const top = ordered.findIndex(row => row.id === 'row-top10');
   ordered.splice(top + 1, 0, ...surfaces);
   const result = page(labPreset ? [...discRows, ...labHomeRows] : ordered, url, g, `home-rows:${homeScope(g)}:${surfaces.map(row => row.id).join(',')}`, labPreset ? 5 : 2);
@@ -658,6 +697,44 @@ function coldTitle(id: string): boolean {
   coldServed.add(id);
   return true;
 }
+// Opt-in title detail responses for the plugin guide release regression and lab checks.
+const titleGuideReadyAt = new Map<string, number>();
+
+function titleGuideFixtureMode(mode: number, titleId: string, grantId: string): number {
+  if (titleId === 'title-1-1') return mode === 6 ? 2 : mode;
+  if (mode !== 6 || titleId !== 'title-1-2') return 0;
+  // A second title lets a lab device open the warm sheet, then visit a cold title in the same session.
+  const now = Date.now();
+  const readyAt = titleGuideReadyAt.get(grantId) ?? now + 3000;
+  titleGuideReadyAt.set(grantId, readyAt);
+  return now < readyAt ? 1 : 2;
+}
+
+function mockTitleGuide(mode: number): Pick<V.TitleDetail, 'titleDetails' | 'titleDetailsPending' | 'refreshAfterMs'> {
+  if (mode === 1) return { titleDetailsPending: true, refreshAfterMs: 800 };
+  if (mode === 3) return {};
+  const prefix = 'fixture-key-'.repeat(4);
+  const first = { text: 'The pilot returns.', spoiler: true };
+  const second = { text: 'The antenna is destroyed.', spoiler: true };
+  return {
+    ...(mode === 5 ? { titleDetailsPending: true, refreshAfterMs: 1600 } : {}),
+    titleDetails: [{
+      key: prefix + 'first', title: 'Mock plugin guide', updatedAt: '2026-12-14T12:00:00Z',
+      categories: [
+        { key: 'severity', name: 'Language', severity: 'Mild' },
+        { key: prefix + 'story', name: 'Story', items: [
+          { text: 'A long plain description of the launch and the events leading up to it. '.repeat(3) },
+          ...(mode === 4 ? [second, { text: 'The signal is a decoy.', spoiler: true }] : [first, second]),
+        ] },
+        { key: prefix + 'action', name: 'Action', items: [{ text: 'A loud launch.' }] },
+      ],
+    }, {
+      key: prefix + 'second', title: 'Second mock plugin guide',
+      categories: [{ key: 'severity', name: 'Sound', severity: 'Quiet' }],
+    }],
+  };
+}
+
 const partial = (data: unknown) => Response.json(data, { headers: { 'Cache-Control': 'private, no-store', ETag: `W/"partial-${Date.now()}"` } });
 interface Pairing { device: V.Device; code: string; expires: number; approved: boolean; result?: V.Tokens }
 const devices = new Map<string, Pairing>(), quick = new Map<string, Pairing>(), webCodes = new Map<string, number>();
@@ -1337,6 +1414,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (method === 'GET' && collectionPageMatch) {
     const row = rows.find(candidate => candidate.id === decodeURIComponent(collectionPageMatch[1]!));
     const origin = url.searchParams.get('row');
+    const network = networkCards.find(card => card.id === collectionPageMatch[1]);
+    if (network && origin === networks.id) return cached(req, networkPage(g, network), g.id);
     if (process.env.VELA_MOCK_COLLECTION_PAGES !== '1' || row?.id !== 'row-2'
       || origin !== squareCollections.id) {
       fail('not-found', 'collection_page_not_found', 'Collection page not found');
@@ -1356,6 +1435,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   }
   const collectionMatch = /^\/collections\/([^/]+)$/.exec(path);
   if (method === 'GET' && collectionMatch) {
+    const card = networkCards.find(card => card.id === collectionMatch[1]);
+    if (card) {
+      const layout = networkPage(g, card);
+      return cached(req, { collection: layout.collection,
+        ...page(layout.rows[0]!.items, url, g, `collection:${card.id}`) }, g.id);
+    }
     const row = rows.find(r => r.id === collectionMatch[1]);
     if (!row) fail('not-found', 'collection_not_found', 'Collection not found');
     return cached(req, { collection: { id: row.id, kind: 'collection', name: row.name, artwork: [] }, ...page(boundRow(g, row).items, url, g, `collection:${row.id}`) } satisfies V.CollectionContents, g.id);
@@ -1363,7 +1448,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   const rowMatch = /^\/rows\/([^/]+)$/.exec(path);
   if (method === 'GET' && rowMatch) {
     const id = decodeURIComponent(rowMatch[1]!);
-    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...discRows, ...rows, squareCollections, ...onNowRows, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
+    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...discRows, ...rows, squareCollections, ...onNowRows, networks, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
     const response = cached(req, minted(homeRow(g, r, url)), `${g.id}:${rowSnapshot}`);
     if (remintObservation?.staleReads && remintObservation.oldRowId.startsWith(r.id + '~')) {
       remintObservation.recovered = true;
@@ -1534,6 +1619,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       viewer.policyRevision = `mock-${++viewerRevision}`;
       return json({ accepted: true, watch: present(g, t).watch } satisfies V.WatchResponse);
     }
+    if (method === 'GET' && !titleMatch[2] && faults.titleGuideFixture) {
+      const mode = titleGuideFixtureMode(faults.titleGuideFixture, d.title.id, g.id);
+      if (mode) {
+        const answer = { ...servedExtras(d), ...mockTitleGuide(mode) };
+        return answer.titleDetailsPending ? partial(answer) : cached(req, answer, g.id);
+      }
+    }
     if (method === 'GET' && !titleMatch[2] && coldTitle(d.title.id)) return partial({ ...d, extras: [], pending: ['extras'], refreshAfterMs: 2000 });
     if (method === 'GET' && titleMatch[2] !== 'download') return cached(req, titleMatch[2] === 'children' ? page(d.seasons ?? d.episodes ?? [], url, g, d.title.id) : titleMatch[2] === 'extras' ? { items: servedExtras(d).extras } : servedExtras(d), g.id);
   }
@@ -1607,6 +1699,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (sportsEnabled && method === 'DELETE' && multiviewMatch) {
     endGroup(g.id, decodeURIComponent(multiviewMatch[1]!), fail, id => { const s = sessions.get(id); if (s && s.plan.state !== 'ended') applyCommand(s, { kind: 'stop', idempotencyKey: 'multiview-end', sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration }); });
     return json({ accepted: true });
+  }
+  const recordingAnswer = liveRecordingRoute(method, path, url, body, g.viewer.id, fail, guideProgramme,
+    (channelId, from, until) => guide(from, until, [channelId]));
+  if (recordingAnswer) {
+    return path === '/live/recordings' && method === 'GET'
+      ? Response.json(recordingAnswer, { headers: { 'Cache-Control': 'private, no-store' } })
+      : json(recordingAnswer);
   }
   if (method === 'GET' && path === '/live/channels') {
     const lineup = faults.noLiveChannels ? [] : channels;
@@ -2238,8 +2337,15 @@ async function dispatch(req: Request): Promise<Response> {
   if (packFile) return packFile;
   if (!url.pathname.startsWith('/vela/v0/')) fail('not-found', 'endpoint_not_found', 'Endpoint not found');
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PATCH' && req.method !== 'PUT') return api(req, url, undefined);
+  const recordingDelete = req.method === 'DELETE' && /^\/vela\/v0\/live\/(recordings|recording-rules)\/[^/]+$/.test(url.pathname);
+  const recordingMutation = recordingDelete || (req.method === 'POST' &&
+    (url.pathname === '/vela/v0/live/recordings' || url.pathname === '/vela/v0/live/recording-rules'));
+  if (recordingMutation) {
+    authenticate(req);
+    if (!liveRecordingFeature()?.available) fail('policy', 'feature_unavailable', 'Live TV recording is unavailable');
+  }
   let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); if (!raw && req.method === 'DELETE' && /^\/vela\/v0\/disc-sessions\/[^/]+$/.test(url.pathname)) return api(req, url, undefined);
-    body = JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
+    body = !raw && recordingDelete && liveRecordingFeature()?.bodylessDelete ? {} : JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
   if (url.pathname === `/vela/v0/titles/${counterTitle.id}/launch` && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
@@ -2259,9 +2365,9 @@ async function dispatch(req: Request): Promise<Response> {
       (body.pin !== undefined && typeof body.pin !== 'string')) fail('request', 'invalid_request', 'Invalid switch request.');
     body.idempotencyKey = headerKey;
   }
-  if (headerKey && body && typeof body === 'object' && /^\/vela\/v0\/(screens|surfaces)\//.test(url.pathname)) body.idempotencyKey = headerKey;
+  if (headerKey && body && typeof body === 'object' && (recordingMutation || /^\/vela\/v0\/(screens|surfaces)\//.test(url.pathname))) body.idempotencyKey = headerKey;
   if (!body || typeof body.idempotencyKey !== 'string' || !body.idempotencyKey || body.idempotencyKey.length > 200) fail('request', 'idempotency_required', 'Nonempty idempotencyKey required');
-  if (!switching && url.pathname !== '/vela/v0/negotiate' && !/^\/vela\/v0\/auth\/(plex(?:\/profile)?|sign-in|refresh|device(?:\/poll)?|quick-connect(?:\/poll)?|web-code\/redeem)$/.test(url.pathname)) authenticate(req);
+  if (!switching && !recordingMutation && url.pathname !== '/vela/v0/negotiate' && !/^\/vela\/v0\/auth\/(plex(?:\/profile)?|sign-in|refresh|device(?:\/poll)?|quick-connect(?:\/poll)?|web-code\/redeem)$/.test(url.pathname)) authenticate(req);
   const identity = access.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '')?.id ?? body.device?.id ?? body.client?.device?.id ?? 'anonymous';
   const key = `${switching ? req.headers.get('authorization') : identity}:${req.method}:${url.pathname}:${body.idempotencyKey}`, old = idempotency.get(key);
   if (url.pathname === '/vela/v0/auth/refresh') await abandonedRefresh(key);

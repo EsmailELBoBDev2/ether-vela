@@ -15,7 +15,7 @@ import type { LiveController } from './controller';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press } from './parts';
 import { TilePicture } from './picture';
-import type { TileView } from './tile';
+import { previewFailureMessage, type TileView } from './tile';
 
 interface TileProps {
   look: GuideLook;
@@ -86,10 +86,11 @@ function TileAction({
   reserveRight,
 }: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'> & { reserveRight: number }) {
   const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
-  if (tile.state === 'stuck' || tile.state === 'unavailable') {
+  const failureMessage = previewFailureMessage(tile.state);
+  if (failureMessage) {
     return (
       <Press
-        label={msg('live.previewStuck')}
+        label={msg(failureMessage)}
         onPress={() => controller.retryPreview()}
         style={({ hovered, focused }) => [
           StyleSheet.absoluteFill,
@@ -98,7 +99,7 @@ function TileAction({
         ]}
       >
         <Line look={look} size={12} color={look.previewInk} lines={2} style={{ textAlign: 'center' }}>
-          {msg('live.previewStuck')}
+          {msg(failureMessage)}
         </Line>
         <Line look={look} size={12} color={look.previewInk} weight={650}>
           {msg('ui.tryAgain')}

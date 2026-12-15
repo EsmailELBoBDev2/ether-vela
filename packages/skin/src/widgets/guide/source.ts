@@ -6,14 +6,14 @@ import type * as V from '@vela/protocol/types';
 
 export interface LiveSource extends GuideApi {
   /** A playback plan for a channel. The app adds its device and client capabilities. */
-  tune(channelId: string): Promise<V.PlaybackPlan>;
+  tune(channelId: string, signal?: AbortSignal): Promise<V.PlaybackPlan>;
   /** Ends the plan's session at the server. Resolves only once the server confirmed it. */
   stop(plan: V.PlaybackPlan): Promise<void>;
 }
 
 /** The adapter operations a LiveSource is made of (core's ServerAdapter and LiveTv shapes). */
 export interface LiveAdapter extends GuideApi {
-  startPlayback(request: V.PlaybackRequest): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
+  startPlayback(request: V.PlaybackRequest, signal?: AbortSignal): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
   command(
     sessionId: string,
     command: Extract<V.SessionCommand, { kind: 'seek' | 'pause' | 'resume' | 'stop' }>,
@@ -29,8 +29,8 @@ export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): 
     guideLineup: adapter.guideLineup?.bind(adapter),
     guide: query => adapter.guide(query),
     guideWindow: adapter.guideWindow?.bind(adapter),
-    async tune(channelId) {
-      const answer = await adapter.startPlayback({ channelId, client, idempotencyKey: key('tune') });
+    async tune(channelId, signal) {
+      const answer = await adapter.startPlayback({ channelId, client, idempotencyKey: key('tune') }, signal);
       if ('state' in answer && answer.state === 'preparing')
         throw new Error(`Channel ${channelId} is not ready to play`);
       return answer as V.PlaybackPlan;

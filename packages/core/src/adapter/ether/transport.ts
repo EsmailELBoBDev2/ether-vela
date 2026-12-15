@@ -27,6 +27,8 @@ export interface RequestOptions {
   /** A request completing a challenge may require the same bearer that opened it. */
   boundTokens?: V.Tokens;
   signal?: AbortSignal;
+  /** Keep an accepted mutation’s response readable so its owner can clean up. */
+  finishResponse?: boolean;
   keepalive?: boolean;
   mark?: (event: string) => void;
   /** Extra request headers (X-Vela-Screen-Renderer). */
@@ -112,7 +114,8 @@ export class EtherTransport {
     const key = cacheable ? this.cacheKey(tokens, identity) : '';
     const cached = cacheable && !fresh ? this.cache.get(key) ?? (persistent ? persistentRead(key) : undefined) : undefined;
     if (cached && !this.cache.has(key)) this.cache.set(key, cached);
-    const send = (token: Token, useCache = true) => {
+    const send = async (token: Token, useCache = true) => {
+      signal?.throwIfAborted();
       const headers: Record<string, string> = fresh ? uncached(options.headers) : { ...options.headers };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (cached && useCache) headers['If-None-Match'] = cached.etag;
@@ -120,7 +123,15 @@ export class EtherTransport {
       if (options.keepalive) init.keepalive = true;
       if (fresh) init.cache = 'no-store';
       if (body !== undefined) init.body = JSON.stringify(body);
-      return this.fetchBound(`/vela/v0${path}`, init, token, options.mark);
+      if (!options.finishResponse || !signal) return this.fetchBound(`/vela/v0${path}`, init, token, options.mark);
+      const request = new AbortController();
+      const abort = () => request.abort();
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        return await this.fetchBound(`/vela/v0${path}`, { ...init, signal: request.signal }, token, options.mark);
+      } finally {
+        signal.removeEventListener('abort', abort);
+      }
     };
     let response = await send(tokens);
     // A native response reads its status and headers from the platform on every access: once each.
@@ -138,7 +149,7 @@ export class EtherTransport {
     // A mutation may answer with no body (favourites, multiview ends).
     if (status === 204) return undefined as T;
     const value = await response.json() as T;
-    signal?.throwIfAborted();
+    if (!options.finishResponse) signal?.throwIfAborted();
     if (!cacheable) return value;
     const headers = response.headers;
     const etag = headers.get('etag');

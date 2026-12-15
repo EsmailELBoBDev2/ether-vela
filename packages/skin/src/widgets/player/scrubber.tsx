@@ -10,16 +10,19 @@
 import type { TrickplayFrame } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
+import { reportsPressFocus } from '../../tv-focus';
 import type { PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { bubbleLeft, scrubPreviewClearance, scrubberReach, timecode, type PlayerView } from './present';
-import { pressed, useRemote } from './remote';
+import { usePlayerRemote } from './remote';
+import { SCRUBBER_TEST_ID, scrubberRemoteAction, type RemoteTimeline } from './remote-actions';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
-import { useFocusClaim } from '../common/focus-claim';
+import { PlayerRemoteContext, useTimelineFocus } from './player-focus';
 
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
@@ -34,6 +37,10 @@ interface Props {
   seekBack: number;
   seekForward: number;
   disabled: boolean;
+  routeFocused?: boolean;
+  remoteTimeline: RefObject<RemoteTimeline | null>;
+  /** The timeline gained or lost focus. */
+  onFocusChange?(focused: boolean): void;
   liveScrubSeek?: boolean;
   onSeek(seconds: number): void;
   /** Dragging or stepping: the chrome stays up meanwhile. */
@@ -48,9 +55,12 @@ interface Props {
   live?: { label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
-  const claim = useFocusClaim(preferred);
+  // Its focus at a reveal: one entry, which decides how the host focuses it (player-focus.ts).
+  const remoteState = useContext(PlayerRemoteContext);
+  const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
+  const focus = useTimelineFocus(pressRef as never, !!preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
@@ -63,6 +73,12 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   const repeat = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const stepTarget = useRef<number | null>(null);
   const duration = view.duration;
+  const usesPressFocus = reportsPressFocus();
+  const remoteDisabled = disabled || (usesPressFocus && routeFocused === false);
+  const stopRepeat = useCallback(() => {
+    clearInterval(repeat.current);
+    repeat.current = undefined;
+  }, []);
 
   // Let go of a released target once the engine is there (or has had its chance).
   useEffect(() => {
@@ -75,9 +91,11 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   useEffect(() => () => {
     gesture.current = null;
     clearTimeout(settle.current);
-    clearInterval(repeat.current);
-  }, []);
-  useEffect(() => { if (!focused || disabled) { clearInterval(repeat.current); repeat.current = undefined; } }, [focused, disabled]);
+    stopRepeat();
+  }, [stopRepeat]);
+  useEffect(() => {
+    if (remoteDisabled || (!usesPressFocus && !focused)) stopRepeat();
+  }, [focused, remoteDisabled, stopRepeat, usesPressFocus]);
 
   const commit = (seconds: number, alreadySent = false) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
@@ -176,24 +194,28 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
     settle.current = setTimeout(() => commit(next), SETTLE_MS);
   };
 
-  useRemote(event => {
-    if (!focused || disabled) return;
-    if (event.eventType === 'longLeft' || event.eventType === 'longRight') {
-      const direction: -1 | 1 = event.eventType === 'longRight' ? 1 : -1;
-      if (Number(event.eventKeyAction) === 0) {
+  useLayoutEffect(() => {
+    if (!usesPressFocus) return;
+    const target = { focused, disabled: remoteDisabled || duration <= 0, step };
+    remoteTimeline.current = target;
+    return () => {
+      if (remoteTimeline.current === target) remoteTimeline.current = null;
+    };
+  });
+
+  // A Back hand-off press (back-steps.ts) steps through the hand-off: held, it does not repeat here.
+  usePlayerRemote(remoteState?.steps, event => {
+    const action = scrubberRemoteAction(event, focused, remoteDisabled);
+    switch (action?.type) {
+      case 'step': step(action.direction); break;
+      case 'repeat':
         if (!repeat.current) {
-          step(direction);
-          repeat.current = setInterval(() => step(direction), 150);
+          step(action.direction);
+          repeat.current = setInterval(() => step(action.direction), 150);
         }
-      } else {
-        clearInterval(repeat.current);
-        repeat.current = undefined;
-      }
-      return;
+        break;
+      case 'stop': stopRepeat(); break;
     }
-    if (event.eventType !== 'left' && event.eventType !== 'right') return;
-    if (!pressed(event)) return;
-    step(event.eventType === 'right' ? 1 : -1);
   });
 
   const shown = target ?? held?.seconds ?? view.position;
@@ -285,11 +307,20 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
         }
         disabled={disabled || duration <= 0}
         focusable={(look.tv || Platform.OS === 'web') && !disabled && duration > 0}
-        testID="player-scrub"
-        hasTVPreferredFocus={claim}
+        testID={SCRUBBER_TEST_ID}
+        ref={pressRef}
+        hasTVPreferredFocus={focus.hasTVPreferredFocus}
+        onLayout={focus.onLayout}
         {...(Platform.OS === 'web' ? { dataSet: { velaFocus: 'timeline' } } : {})}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: true });
+          setFocused(true);
+          onFocusChange?.(true);
+        }}
         onBlur={() => {
+          if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: false });
+          onFocusChange?.(false);
+          if (usesPressFocus) stopRepeat();
           setFocused(false);
           if (stepTarget.current !== null) commit(stepTarget.current);
         }}

@@ -355,6 +355,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'hero.genresLine': from('hero', x => x.genres.slice(0, 3).join(', ')),
   'hero.metaLine': from('hero', x => joinMeta([x.yearLabel, ...x.genres.slice(0, 3), x.rating])),
 
+  'row.networks': c => yes(!!c.row?.items.length && c.row.items.every(card => card.network)),
   'row.id': c => c.row?.id ?? '',
   'row.name': c => c.row?.name ?? '',
   'row.presentation': c => c.row?.presentation ?? '',
@@ -617,6 +618,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.hasCast': detail(d => yes(d.castPeople.length > 0), 'false'),
   'detail.hasExtras': detail(d => yes(d.extras.length > 0), 'false'),
   'detail.hasMediaFacts': detail(d => yes(d.mediaFacts.length > 0), 'false'),
+  'detail.hasTitleGuide': detail(d => yes((d.titleGuides?.length ?? 0) > 0), 'false'),
   'detail.hasRelated': detail(d => yes(d.related.length > 0), 'false'),
   'detail.selectedSeason': (_, e) => selectedSeason(e.detail, e.season),
   ...SEARCH_VOCABULARY,
@@ -667,6 +669,12 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
       return at(items, (card, i) => ({ card, key: `card:${keys[i]}` }));
     }
     case 'home.heroes': return at(e.home?.hero ?? [], hero => ({ hero, heroAct: heroAct(hero.id) }));
+    case 'collection.hero': {
+      const hero = e.collection?.rowsPage?.network
+        ? e.collection.rowsPage.rows.find(row => row.id === 'network-trending' && row.presentation === 'ranked')?.items[0]
+        : undefined;
+      return hero && limit > 0 ? [{ ...c, hero, index: 0 }] : [];
+    }
     case 'home.hero': {
       const hero = e.home?.hero[e.heroIndex];
       return hero ? [{ ...c, hero, heroAct: heroAct(hero.id), index: e.heroIndex }] : [];

@@ -2,12 +2,12 @@
 // contract (packages/player-api). Props are typed objects; events carry the shapes of
 // modules/vela-player/web/engine/model.ts. Media credentials go to the native side through VelaPlayer only.
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
-import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { liveStart } from './live-start';
 import { redactMediaError } from './media-error';
 import { nativeAudioCapabilities, withAudioPlayback } from './audio';
 import { Platform } from 'react-native';
-import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
+import type { NativeSyntheticEvent, StyleProp, ViewProps, ViewStyle } from 'react-native';
 import type {
   CaptionInsets,
   Command,
@@ -36,8 +36,16 @@ interface NativeMediaAccess {
 
 interface NativeModule {
   liveScrubSeek?: boolean;
+  reportsPressFocus?: boolean;
   reportsFocusMoves?: boolean;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
+  traceRemote?(): Promise<void>;
+  remoteTraceClock?(): number;
+  requestFocus?(target: string, scope?: string): Promise<'granted' | 'declined'>;
+  armPressClaims?(scope: string, request: number): Promise<void>;
+  disarmPressClaims?(scope: string, request: number): Promise<void>;
+  arrowHandOff?(scope: string, picture: string): Promise<void>;
+  arrowResolved?(scope: string, claim: number, id: number): Promise<void>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   hdrOutputState?(): Promise<HDROutputState | null>;
   markPlayStart?(actionId: string, event: string): void;
@@ -56,9 +64,20 @@ interface NativeModule {
   addListener?(event: 'onCapabilitiesChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onNetwork', listener: (event: { metered?: boolean }) => void): { remove(): void };
   addListener?(event: 'onFocusMove', listener: (move: PlayerFocusMove) => void): { remove(): void };
+  addListener?(event: 'onPressFact', listener: (fact: PlayerPressFact) => void): { remove(): void };
 }
 
 export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
+/** A remote press that began inside the player's press scope (Apple TV), one per phase. */
+export type PlayerPressFact = {
+  id: number;
+  type: string;
+  phase: 'began' | 'ended' | 'cancelled' | 'reset' | 'interrupted' | 'armed' | 'unarmed' | 'disarmed';
+  origin: string;
+  at: number;
+  scope?: string;
+  claim?: number;
+};
 
 interface NativeViewProps {
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
@@ -90,13 +109,48 @@ interface NativeViewProps {
 const nativeModule = requireNativeModule<NativeModule>('VelaPlayer');
 const NativeView = requireNativeViewManager<NativeViewProps>('VelaPlayer');
 const apple = Platform.OS === 'ios';
+/** Apple TV: the native view that notes each remote press beginning inside it (TVPressScope.swift), for
+ * the player to wrap its picture and controls in. Other hosts have none. */
+export const PlayerPressScope: ComponentType<ViewProps & { scope?: string }> | undefined = apple && Platform.isTV
+  ? requireNativeViewManager<ViewProps & { scope?: string }>('VelaPlayer', 'TVPressScope') : undefined;
 export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
+export const reportsPlayerPressFocus = () => nativeModule.reportsPressFocus === true;
 export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === true;
+
+/** Apple TV: asks focus for the player control `target` (its testID) inside the press scope whose token is
+ * `scope`. Declined while a press that began inside that scope is down; rejects when no such control is
+ * mounted there. Hosts without it grant. */
+export const requestPlayerFocus = (target: string, scope?: string): Promise<'granted' | 'declined'> =>
+  nativeModule.requestFocus ? nativeModule.requestFocus(target, scope) : Promise.resolve('granted');
+
+/** Apple TV: Menu presses the watch screen's player owns (TVPressClaim.swift). `arm` asks for a generation
+ * for the press scope with token `scope`, answered on the press facts (type `claim`, id `request`: `armed`
+ * with its generation, or `unarmed`); `disarm` ends it (answered `disarmed`). Hosts without it have none. */
+export const playerPressClaims = nativeModule.armPressClaims && nativeModule.disarmPressClaims
+  ? {
+    arm: (scope: string, request: number) => { void nativeModule.armPressClaims?.(scope, request); },
+    disarm: (scope: string, request: number) => { void nativeModule.disarmPressClaims?.(scope, request); },
+    handOff: (scope: string, picture: string | null) => { void nativeModule.arrowHandOff?.(scope, picture ?? ''); },
+    resolveHandOff: (scope: string, claim: number, id: number) => { void nativeModule.arrowResolved?.(scope, claim, id); },
+  }
+  : undefined;
+
+/** Apple TV: each phase of every press that began inside the player's press scope. */
+export function onPlayerPressFact(listener: (fact: PlayerPressFact) => void): () => void {
+  const subscription = nativeModule.addListener?.('onPressFact', listener);
+  return () => subscription?.remove();
+}
 
 export function onPlayerFocusMove(listener: (move: PlayerFocusMove) => void): () => void {
   const subscription = nativeModule.addListener?.('onFocusMove', listener);
   return () => subscription?.remove();
 }
+
+/** Lab builds with the remote trace on: the Apple TV host logs its presses, recognizers, focus updates
+ * and published remote events as `[vela-player-remote]` lines. Other hosts do nothing. */
+export const traceRemote = (): void => { void nativeModule.traceRemote?.(); };
+/** The native trace's clock in ms (Apple TV: system uptime, as UIPress timestamps), or undefined. */
+export const remoteTraceClock = (): number | undefined => nativeModule.remoteTraceClock?.();
 
 /** UI display-link intervals for opt-in benchmarks; missed opportunities are not GPU measurements. */
 export const sampleUIFrames = (enabled: boolean): Promise<Record<string, number> | undefined> =>

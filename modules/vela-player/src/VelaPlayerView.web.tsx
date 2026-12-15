@@ -16,7 +16,7 @@ import { createWebPreview } from '../web/preview';
 import { isWindowsHost, setWindowsMediaAccess, windowsCapabilities } from './windows/bridge';
 import { createWindowsPlayerHost } from './windows/host';
 import { playbackEngine, playbackSurface, type PlaybackSurface } from './playback-surface';
-import type { PlayerFocusMove } from './VelaPlayerView';
+import type { PlayerFocusMove, PlayerPressFact } from './VelaPlayerView';
 export { onVideoBeneathPage } from './windows/host';
 
 export const VelaPlayer: VelaPlayerModule = {
@@ -160,13 +160,21 @@ export type { VelaPlayerViewProps, MediaAccess };
 
 /** The web player owns no system media key; the page hears its keys itself. */
 export const claimPlayPause = (_onPress: () => void): (() => void) => () => {};
+export const reportsPlayerPressFocus = (): boolean => false;
 export const reportsPlayerFocusMoves = (): boolean => false;
 export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
+export const PlayerPressScope = undefined;
+export const requestPlayerFocus = async (_target: string, _scope?: string): Promise<'granted' | 'declined'> => 'granted';
+export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
+export const playerPressClaims = undefined;
 
 /** A browser's picture-in-picture keeps the page in the foreground: nothing to report. */
 export const pictureInPicture = (): boolean => false;
 
 export const deviceProfile = (): Record<string, unknown> | null => null;
+
+export const traceRemote = (): void => {};
+export const remoteTraceClock = (): number | undefined => undefined;
 
 export const sampleUIFrames = async (_enabled: boolean): Promise<Record<string, number> | undefined> => undefined;
 
