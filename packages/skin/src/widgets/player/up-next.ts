@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { NextEpisode } from './context';
-import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, type EndIn, type UpNextStart, type UpNextState } from './up-next-model';
+import { dismissUpNext, playbackActivity, readUpNext, READING_INITIAL, tickUpNext, UP_NEXT_INITIAL, type UpNextStart, type UpNextState } from './up-next-model';
 
 interface Options {
   titleId: string;
@@ -12,8 +12,9 @@ interface Options {
   /** For a fallback card: the title's time left at the reported position, and the playback rate. */
   endInMs?: number | null;
   rate?: number;
-  /** The rate, the end and the count of explicit seeks behind endInMs (see EndIn). */
-  basis?: string;
+  /** The end endInMs is measured to, and the count of explicit seeks so far (see readUpNext). */
+  end?: number;
+  seeks?: number;
   playing: boolean;
   ended: boolean;
   promptAfter: number;
@@ -29,14 +30,11 @@ export function useUpNext(options: Options) {
     return () => subscription?.remove();
   }, []);
 
-  const { titleId, next, eligible, busy, playing, ended, startSource, endInMs = null, rate = 1, basis, promptAfter, countdownMs } = options;
+  const { titleId, next, eligible, busy, playing, ended, startSource, endInMs = null, rate = 1, end = 0, seeks = 0, promptAfter, countdownMs } = options;
   const available = !!next && eligible && foreground && !busy;
-  // When the reported time left was seen. A pause, a busy timeline or a rate change starts a new reading too.
-  const reading = useRef<{ key: string; endIn: EndIn | null }>({ key: '', endIn: null });
-  const readingKey = `${endInMs}|${rate}|${playing}|${available}|${basis}`;
-  if (reading.current.key !== readingKey) {
-    reading.current = { key: readingKey, endIn: endInMs === null ? null : { ms: endInMs, at: performance.now(), rate, basis } };
-  }
+  // When the reported time left was seen, and on which basis (see readUpNext).
+  const reading = useRef(READING_INITIAL);
+  reading.current = readUpNext(reading.current, { endInMs, rate, end, seeks, playing, available }, performance.now());
   const endIn = reading.current.endIn;
   const streak = useRef(0);
   const advancingTo = useRef('');

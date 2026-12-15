@@ -360,7 +360,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     // A fallback countdown is the time left, read from the position once the card is due.
     endInMs: upNextTimeLeftMs(upNextSource, upNextEndSeconds, view.position),
     rate: view.speed,
-    basis: `${view.speed}|${upNextEndSeconds}|${seeks.current}`,
+    end: upNextEndSeconds,
+    seeks: seeks.current,
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
     playing: view.playing && !view.waiting && !server,
     ended,

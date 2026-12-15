@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { defaultPlaybackChoices } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { playbackSkip } from '../src/widgets/player/skip-model';
-import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnd, upNextEnded, upNextStart, upNextTimeLeftMs, watchEnd } from '../src/widgets/player/up-next-model';
+import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, readUpNext, READING_INITIAL, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnd, upNextEnded, upNextStart, upNextTimeLeftMs, watchEnd } from '../src/widgets/player/up-next-model';
 
 const frame = { now: 100, countdownMs: 10_000, available: true, startSource: 'credits' as const, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
@@ -551,18 +551,34 @@ describe('a fallback countdown runs to the end of the title', () => {
     });
   });
 
+  /** The chrome and the hook in their real order: each report becomes a reading (kept, with the time it was
+   * first seen, while nothing in it changes), then the model ticks on it. Time left 10 s at 0 ms. */
+  const wired = () => {
+    let reading = READING_INITIAL;
+    let state = UP_NEXT_INITIAL;
+    return (now: number, endInMs: number, step: { seeks?: number; playing?: boolean; available?: boolean; rate?: number } = {}) => {
+      const { seeks = 0, playing = true, available = true, rate = 1 } = step;
+      reading = readUpNext(reading, { endInMs, rate, end: 180, seeks, playing, available }, now);
+      state = tickUpNext(state, { ...frame, now, startSource: 'fallback', endIn: reading.endIn, playing, available });
+      return state;
+    };
+  };
+
   describe('through a stall (apart from uninterrupted playback, where the seconds only go down)', () => {
-    /** Reports every second for 10 s of title; the picture stops for 3 s after 3 s, so the end comes at 13 s. */
+    /** Reports every second for 10 s of title; the picture stops for 3 s after 3 s, so the end comes at 13 s.
+     * During the stall the reports repeat the same position, so the reading keeps the time it was first seen. */
     const stalled = (waiting: boolean) => {
-      let state = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
+      const report = wired();
+      let state = report(0, 10_000);
       const seen: number[] = [];
       for (let wall = 1000; wall <= 14_000; wall += 1000) {
         const left = Math.max(0, 10_000 - (wall <= 3000 ? wall : wall <= 6000 ? 3000 : wall - 3000));
         const inStall = wall > 3000 && wall <= 6000;
-        state = tickUpNext(state, fallback(left, wall, 1, { playing: !(waiting && inStall) }));
+        state = report(wall, left, { playing: !(waiting && inStall) });
         for (let t = wall; t < wall + 1000; t += 50) seen.push(shown(state, t));
       }
-      return { state, seen, rises: seen.filter((value, i) => i > 0 && value > seen[i - 1]!).length };
+      const rise = seen.findIndex((value, i) => i > 0 && value > seen[i - 1]!);
+      return { state, seen, rises: seen.filter((value, i) => i > 0 && value > seen[i - 1]!).length, riseAt: rise < 0 ? null : 1000 + rise * 50 };
     };
 
     test('a stall the player reports as waiting holds the count at the time left, then it goes on down', () => {
@@ -574,9 +590,12 @@ describe('a fallback countdown runs to the end of the title', () => {
       expect(Math.abs((seen.indexOf(0) + 20) * 50 - 13_000)).toBeLessThanOrEqual(1050);
     });
 
-    test('a stall nobody reports lets the count run on, then raises it once to the real time left', () => {
-      const { seen, rises, state } = stalled(false);
+    test('a stall nobody reports lets the count run on, then raises it once when the picture moves again', () => {
+      const { seen, rises, riseAt, state } = stalled(false);
       expect(rises).toBe(1);
+      // The repeated position starts no new reading, so the count goes on falling through the stall; the first
+      // report that moves (7 s) shows the real time left.
+      expect(riseAt).toBe(7000);
       const top = seen.findIndex((value, i) => i > 0 && value > seen[i - 1]!);
       for (let i = top + 1; i < seen.length; i++) expect(seen[i]!).toBeLessThanOrEqual(seen[i - 1]!);
       expect(state.clock).toMatchObject({ remainingMs: 0, startedAt: null });

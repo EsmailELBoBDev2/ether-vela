@@ -114,6 +114,24 @@ export interface EndIn {
   basis?: string;
 }
 
+/** The hook's reading of the time left: kept, with the time it was first seen, while nothing in it changes. */
+export interface UpNextReading {
+  key: string;
+  endIn: EndIn | null;
+}
+
+export const READING_INITIAL: UpNextReading = { key: '', endIn: null };
+
+/** Takes a reading from what the chrome reports. A change of the time left, the rate, the end, playing, the
+ * card's availability or the seek count starts a new one seen `now`; otherwise the old one stays. */
+export function readUpNext(previous: UpNextReading, input: { endInMs: number | null; rate: number; end: number; seeks: number;
+  playing: boolean; available: boolean }, now: number): UpNextReading {
+  const basis = `${input.rate}|${input.end}|${input.seeks}`;
+  const key = `${input.endInMs}|${input.rate}|${input.playing}|${input.available}|${basis}`;
+  if (previous.key === key) return previous;
+  return { key, endIn: input.endInMs === null ? null : { ms: input.endInMs, at: now, rate: input.rate, basis } };
+}
+
 interface Frame {
   now: number;
   countdownMs: number;
