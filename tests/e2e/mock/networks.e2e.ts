@@ -64,7 +64,11 @@ for (const skin of ['Default', 'Late Night'] as const) {
         await expect(first).toBeVisible();
         await app.open('/vela/');
         await reachHomeCollection(browser, first);
-        await heading.scrollIntoView();
+        await first.scrollIntoView();
+        await expect.poll(() => browser.evaluate(id => {
+          const rect = document.querySelector(`[data-testid="title-${id}"]`)?.getBoundingClientRect();
+          return !!rect && rect.top >= 0 && rect.bottom <= window.innerHeight;
+        }, harbor)).toBe(true);
         await app.screenshot('latenight-network-row-390');
       }
     } catch (error) {
