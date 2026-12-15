@@ -2,11 +2,12 @@
 // build may pin its Ether server), the Keychain/Keystore, this device, and what the native player
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
+import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import Constants from 'expo-constants';
 import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, VelaPlayer, velaDownloads } from '@vela/player';
-import { isTvFormFactor, noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { isTvFormFactor, noteInput, reportFocusMove, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { notePreviewActivity } from '../preview-activity';
@@ -34,6 +35,8 @@ export function setTvKeyboardPreference(enabled: boolean): void {
 setBackdropBlurSupported(Platform.OS === 'ios');
 const tvFacts: TvHostFacts = {
   tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
+  libraryPressScope: Platform.isTV && Platform.OS === 'ios' && requireOptionalNativeModule('VelaLibraryPress')
+    ? requireNativeViewManager<LibraryPressScopeProps>('VelaLibraryPress') : undefined,
   modalFocus: 'window',
   focusMoves: androidTv || playerFocusMoves,
   tvKeyboard: androidTv && storedTvKeyboard(),

@@ -35,14 +35,20 @@ test('an intent grid resolves Left and Right against its own layout direction fo
   expect(reserve).toContain('"backward" -> index % columns > 0');
   // Exit: the forward step from a row's end in either direction; a right-to-left grid is not refused.
   const exit = body(source, 'isVelaIntentEnd');
-  expect(exit).toContain('if (velaGridStep(grid, type) != "forward") return false');
+  expect(exit).toContain('velaGridStep(grid, type) != "forward") return false');
   expect(exit).not.toContain('LAYOUT_DIRECTION_RTL');
-  // The press reports the direction it was reserved in, and only a fresh press is the exit.
+  // The host reserves the edge on repeats too, and forwards the press facts to the shared rule.
   const reported = source.slice(source.indexOf('if (gridIntent && grid != null && velaGridRtl(grid)'), source.indexOf('putBoolean("gridRtl", true)') + 30);
   expect(reported).toContain('?.startsWith("vela-grid-intent:") == true');
   // A rail still reserves Left and Right by the key, so it never reports the grid's direction.
   const rail = body(source, 'isVelaIntentKey');
   expect(rail.slice(rail.indexOf('vela-rail-position'), rail.indexOf('vela-grid-intent'))).toContain('"left" -> index > 0');
-  expect(source).toContain('if (gridEnd && event.repeatCount == 0) putBoolean("gridExit", true)');
+  expect(source).toContain('if (gridEnd) putBoolean("gridExit", true)');
+  const facts = body(source, 'velaDirectionFact');
+  expect(facts).toContain('val key = event.deviceId to event.keyCode');
+  expect(facts).toContain('VelaDirectionPress(++velaDirectionPressId, origin)');
+  expect(facts).toContain('event.isCanceled -> "cancelled"');
+  expect(facts).toContain('down -> "repeat"');
+  expect(facts).toContain('else -> "ended"');
   expect(source).toContain('if (gridHeld || gridIntent || gridEnd) return true');
 });

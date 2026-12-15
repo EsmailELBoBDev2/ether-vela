@@ -1,3 +1,4 @@
+import { entersLetterStrip } from './widgets/library/jump-model';
 import { rowOf, type GridCard, type GridFocus, type GridKey, type GridShape, type GridTarget } from './grid-focus';
 import { latestFocusFrame } from './focus-frame';
 
@@ -233,7 +234,7 @@ export function gridIntentFocus(options: {
       if (event.eventKeyAction !== 0) return false;
       const from = event.focusTag === undefined ? undefined : tags.get(event.focusTag) ?? recentTags.get(event.focusTag);
       if (event.gridExit) {
-        if (from === undefined) return false;
+        if (from === undefined || !event.directionPress || !entersLetterStrip(event.directionPress)) return false;
         repeatDirection = undefined;
         pending = null;
         return options.exit?.() ?? false;

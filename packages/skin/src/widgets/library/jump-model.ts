@@ -318,85 +318,19 @@ export function handleShowing(show: (shown: boolean) => void, later = setTimeout
   };
 }
 
-/** How long a card that just took focus keeps the letters closed when no release is heard (a swipe
- * on the touch surface): past the system's 0.5 s hold, so a held arrow has reported its long press
- * by then. JS hears no press-began on tvOS (a tap reports only its release, a hold only its long
- * press at 0.5 s and its end), so this one timer stands in for "the press that moved focus is
- * still down". */
-export const HELD_MOVE_MS = 700;
+export interface LibraryDirectionPress {
+  id: number;
+  phase: 'began' | 'repeat' | 'ended' | 'cancelled';
+  direction: 'up' | 'down' | 'left' | 'right';
+  origin?: { index: number; columns: number; total: number; rtl: boolean };
+}
 
-/** How close a card's focus must follow another card's blur to count as the focus engine moving
- * between cards (one native focus update), not code placing focus. */
-export const CARD_STEP_MS = 100;
-
-/** tvOS's focus engine moves focus again and again while an arrow is held, and reports nothing to
- * the app until the press ends or, at 0.5 s, turns long. So a card that took focus by a move from
- * another card closes the letters until that press is over: any key's release, or HELD_MOVE_MS
- * with no long press. Focus placed on a card by code (from the letters, a jump, a restore) does
- * not close them, and leaving the app opens them. A fresh press from the row's last card enters;
- * a held one stops at the card. */
-export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout, cancelTimer = clearTimeout, now = () => Date.now()) {
-  let locked = false;
-  let long = false;
-  let left = -Infinity;
-  // A release heard before any card moved for its press (the release can reach JS before the
-  // card's focus): it belongs to the next card move only, and only within CARD_STEP_MS.
-  let pendingRelease = -Infinity;
-  // A card moved since the last release: that release belonged to this move's press.
-  let movedSinceRelease = false;
-  let onCard = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const set = (next: boolean) => {
-    if (next === locked) return;
-    locked = next;
-    lock(next);
-  };
-  const cancel = () => {
-    if (timer !== undefined) cancelTimer(timer);
-    timer = undefined;
-  };
-  const open = () => {
-    cancel();
-    long = false;
-    set(false);
-  };
-  return {
-    /** A library card lost focus. */
-    left() {
-      left = now();
-      onCard = false;
-    },
-    /** A library card took focus. */
-    moved() {
-      onCard = true;
-      const stepped = now() - left <= CARD_STEP_MS;
-      const ended = now() - pendingRelease <= CARD_STEP_MS;
-      pendingRelease = -Infinity;
-      // Placed by code (no card just blurred), or reached by a press whose release JS already
-      // heard: nothing is held.
-      if (!stepped || ended) return open();
-      movedSinceRelease = true;
-      set(true);
-      if (long) return;
-      cancel();
-      timer = later(() => { timer = undefined; if (!long) set(false); }, HELD_MOVE_MS);
-    },
-    key(event: { eventType?: string; eventKeyAction?: number }) {
-      if (/^long(Up|Down|Left|Right)$/.test(event.eventType ?? '') && event.eventKeyAction === 0) {
-        long = true;
-        cancel();
-        // A hold on a card closes the letters by itself, whatever the moves before it looked like.
-        if (onCard) set(true);
-      } else if (event.eventKeyAction === 1) {
-        pendingRelease = movedSinceRelease ? -Infinity : now();
-        movedSinceRelease = false;
-        open();
-      }
-    },
-    /** The app left the foreground, or the strip went away: whatever press was down is over. */
-    interrupt: open,
-    cancel,
-  };
+/** Only a fresh press with its own origin at the trailing edge can enter. */
+export function entersLetterStrip({ phase, direction, origin }: LibraryDirectionPress): boolean {
+  if (phase !== 'began' || !origin || direction !== (origin.rtl ? 'left' : 'right')) return false;
+  const { index, columns, total } = origin;
+  return columns > 0 && index >= 0 && index < total
+    && (index + 1 === total || (index + 1) % columns === 0);
 }
 
 /** Whether the phone handle's grip is on screen for the route's scroll indicator: from the moment it

@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handlePresence, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, snapToPixel, spreadLetters, stripLengths, stripReplacesJump, HELD_MOVE_MS, heldMoveLock, populatedLetters, tenFootLane, tenFootRows, tenFootUnit, CARD_STEP_MS, keepRowInView } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handlePresence, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, snapToPixel, spreadLetters, stripLengths, stripReplacesJump, entersLetterStrip, type LibraryDirectionPress, populatedLetters, tenFootLane, tenFootRows, tenFootUnit, keepRowInView } from '../src/widgets/library/jump-model';
 import { bucketAtFraction, handleDrag, handleGrab } from '../src/widgets/library/letter-drag';
 import type { LibraryPage } from '../src/widgets/library/model';
 
@@ -815,136 +815,40 @@ describe('phone letter handle', () => {
   });
 });
 
-describe('held arrow on tvOS', () => {
-  const clock = () => {
-    let now = 0;
-    const timers = new Map<number, { at: number; run: () => void }>();
-    let id = 0;
-    return {
-      now: () => now,
-      later: ((run: () => void, ms: number) => { timers.set(++id, { at: now + ms, run }); return id; }) as unknown as typeof setTimeout,
-      cancel: ((handle: number) => { timers.delete(handle); }) as unknown as typeof clearTimeout,
-      tick(ms: number) {
-        now += ms;
-        for (const [key, timer] of [...timers]) if (timer.at <= now) { timers.delete(key); timer.run(); }
-      },
-    };
-  };
-  const right = (eventKeyAction: number) => ({ eventType: 'right', eventKeyAction });
-  const longRight = (eventKeyAction: number) => ({ eventType: 'longRight', eventKeyAction });
-  const setup = () => {
-    const time = clock();
-    const seen: boolean[] = [];
-    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel, time.now);
-    /** The focus engine moves from one card to the next: blur, then focus in the same update. */
-    const step = () => { lock.left(); lock.moved(); };
-    return { time, seen, lock, step };
-  };
+describe('native directional press entry', () => {
+  const origin = (index: number, rtl = false) => ({ index, columns: 5, total: 13, rtl });
+  const right = (id: number, phase: LibraryDirectionPress['phase'], index: number): LibraryDirectionPress =>
+    ({ id, phase, direction: 'right', origin: origin(index) });
 
-  test('a held Right closes the letters from its first move until it is let go, however long', () => {
-    const { time, seen, lock, step } = setup();
-    step(); // second-to-last card -> last card, the press still down
-    time.tick(500); // the first repeat would come now; the long press is reported with it
-    lock.key(longRight(0));
-    time.tick(3000);
-    step(); // a mid-row hold keeps moving cards
-    time.tick(30_000); // no timer opens a hold, however long
-    expect(seen).toEqual([true]);
-    lock.key(longRight(1));
-    expect(seen).toEqual([true, false]);
+  test('holding from the previous card stops on the last card until a fresh press', () => {
+    expect(entersLetterStrip(right(1, 'began', 3))).toBe(false);
+    expect(entersLetterStrip(right(1, 'repeat', 3))).toBe(false);
+    expect(entersLetterStrip(right(1, 'ended', 3))).toBe(false);
+    expect(entersLetterStrip(right(2, 'began', 4))).toBe(true);
   });
 
-  test('a fresh press after the release enters: the press that reached the last card has ended', () => {
-    const { time, seen, lock, step } = setup();
-    step();
-    time.tick(90);
-    lock.key(right(1));
-    expect(seen).toEqual([true, false]);
+  test('an unrelated release or cancellation cannot admit a held repeat', () => {
+    const events: LibraryDirectionPress[] = [
+      right(1, 'began', 3),
+      { ...right(2, 'began', 3), direction: 'down' },
+      { ...right(2, 'ended', 3), direction: 'down' },
+      right(1, 'repeat', 4),
+      right(1, 'cancelled', 4),
+      right(3, 'began', 4),
+    ];
+    expect(events.filter(entersLetterStrip).map(event => event.id)).toEqual([3]);
   });
 
-  test('a card focused by code does not close the letters, so a quick fresh Right still enters', () => {
-    const { time, seen, lock } = setup();
-    lock.moved(); // focus placed on the last card from the letters or by a jump: no card blurred
-    lock.key(right(1)); // a fresh Right 200 ms later, released
-    time.tick(200);
-    expect(seen).toEqual([]);
-    // A card blurred long before does not count either.
-    lock.left();
-    time.tick(CARD_STEP_MS + 1);
-    lock.moved();
-    expect(seen).toEqual([]);
+  test('a swipe to the edge needs no release or delay before the next fresh press', () => {
+    expect(entersLetterStrip({ ...right(1, 'began', 4), origin: undefined })).toBe(false);
+    expect(entersLetterStrip(right(2, 'began', 4))).toBe(true);
   });
 
-  test('any release opens, so a long press whose end was missed is undone by the next key', () => {
-    const { time, seen, lock, step } = setup();
-    step();
-    lock.key(longRight(0));
-    // the long press's own end is lost; the next ordinary press's release opens
-    lock.key(right(1));
-    expect(seen).toEqual([true, false]);
-    time.tick(CARD_STEP_MS + 1);
-    step();
-    lock.key(longRight(0));
-    lock.key({ eventType: 'menu', eventKeyAction: 1 });
-    expect(seen).toEqual([true, false, true, false]);
-  });
-
-  test('a tap whose release JS hears before the card focus does not close the letters', () => {
-    const { time, seen, lock, step } = setup();
-    lock.key(right(1)); // the release first
-    time.tick(10);
-    step(); // then the focus update of that same tap
-    expect(seen).toEqual([]);
-    // A later held press is still caught.
-    time.tick(CARD_STEP_MS + 1);
-    step();
-    expect(seen).toEqual([true]);
-  });
-
-  test('a tap then a hold begun within 100 ms: the hold still closes the letters', () => {
-    const { time, seen, lock, step } = setup();
-    step(); // the tap moves to the second-to-last card
-    time.tick(80);
-    lock.key(right(1)); // its release, after the move: it belongs to that move
-    time.tick(40);
-    step(); // a new press, held, moves to the last card
-    expect(seen).toEqual([true, false, true]);
-    time.tick(400);
-    lock.key(longRight(0));
-    time.tick(3000);
-    expect(seen).toEqual([true, false, true]);
-    lock.key(longRight(1));
-    expect(seen).toEqual([true, false, true, false]);
-  });
-
-  test('a long press on a card closes the letters even when its move did not', () => {
-    const { seen, lock } = setup();
-    lock.moved(); // focus placed by code: open
-    lock.key(longRight(0)); // a hold starts on that card
-    expect(seen).toEqual([true]);
-    lock.key(longRight(1));
-    expect(seen).toEqual([true, false]);
-    // A hold in the letters (no card focused) does not close them.
-    lock.left();
-    lock.key(longRight(0));
-    expect(seen).toEqual([true, false]);
-  });
-
-  test('leaving the app opens the letters', () => {
-    const { seen, lock, step } = setup();
-    step();
-    lock.key(longRight(0));
-    lock.interrupt();
-    expect(seen).toEqual([true, false]);
-  });
-
-  test('a move with no release heard and no long press (a swipe) opens after a short wait', () => {
-    const { time, seen, step } = setup();
-    step();
-    time.tick(HELD_MOVE_MS - 1);
-    expect(seen).toEqual([true]);
-    time.tick(1);
-    expect(seen).toEqual([true, false]);
+  test('a short final row and the mirrored trailing edge both accept fresh presses', () => {
+    expect(entersLetterStrip(right(1, 'began', 12))).toBe(true);
+    const mirrored = { ...right(2, 'began', 4), origin: origin(4, true) };
+    expect(entersLetterStrip(mirrored)).toBe(false);
+    expect(entersLetterStrip({ ...mirrored, direction: 'left' })).toBe(true);
   });
 });
 

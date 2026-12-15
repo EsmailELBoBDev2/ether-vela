@@ -18,7 +18,7 @@ import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { useFocusStyles } from './focus';
 import { RouteFocusContext, useRouteFocus } from './route-focus';
-import { guidedTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { guidedTvFocus, libraryPressScope, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { TitleVersionsScope } from './widgets/title-actions';
 import { Arrive, MOTION } from './presence';
 import { fill, holds, type RNode, type RPress } from './resolve';
@@ -37,6 +37,7 @@ import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repea
 import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
 import { CompactHeroCopy, FullWidthSection, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions, ShellBacking } from './render-shared';
 import { LetterOverlay, useLetterFacts } from './widgets/library/letter-overlay';
+import { entersLetterStrip } from './widgets/library/jump-model';
 import { useJumpFocus } from './widgets/library/jump';
 import { shouldReflowTitleActions } from './restart-action';
 
@@ -230,7 +231,8 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       <Host.Provider value={host}><LoadingLibraryNav.Provider value><SkinNode node={host.doc.libraryViews} ctx={ROOT_CONTEXT} /></LoadingLibraryNav.Provider></Host.Provider>
     </View>
   ) : null;
-  const letters = host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
+  const PressScope = host.env.route === 'library' ? libraryPressScope() : undefined;
+  const letters = (!systemTvFocus() || PressScope) && host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
     && host.env.library?.letterStrip && letterMode && host.doc.libraryLetters;
   const content = (
     <>
@@ -266,6 +268,10 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       {failedLibrary ? null : libraryNav}
     </>
   );
+  if (PressScope) return <PressScope style={{ flex: 1 }} enabled={!!letters}
+    onDirectionPress={({ nativeEvent }) => {
+      if (letters && entersLetterStrip(nativeEvent)) layout.enterLetters?.();
+    }}>{content}</PressScope>;
   return detailRoute(host, node)
     ? <PaintBoundary>{content}</PaintBoundary>
     : <View style={{ flex: 1 }}>{content}</View>;

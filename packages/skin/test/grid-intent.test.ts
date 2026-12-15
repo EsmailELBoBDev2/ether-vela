@@ -167,15 +167,19 @@ test('a fresh end-ward press reported as the row exit goes to the letters, and o
   grid.shape({ columns: 6, shown: 24, total: 200, more: true });
   grid.register(5, { requestTVFocus: () => {} }, 6);
   grid.focused(5);
-  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6 })).toBe(true);
+  const event = {
+    eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6,
+    directionPress: { id: 1, phase: 'began', direction: 'right', origin: { index: 5, columns: 6, total: 200, rtl: false } },
+  } as const;
+  expect(grid.key(event)).toBe(true);
   expect(exits).toBe(1);
   expect(grid.pending).toBeNull();
-  // Another grid's card, and the release, are not this grid's exit.
-  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 99 })).toBe(false);
-  expect(grid.key({ eventType: 'right', eventKeyAction: 1, gridExit: true, focusTag: 6 })).toBe(false);
+  expect(grid.key({ ...event, focusTag: 99 })).toBe(false);
+  expect(grid.key({ ...event, eventKeyAction: 1, directionPress: { ...event.directionPress, phase: 'ended' } })).toBe(false);
+  expect(grid.key({ ...event, directionPress: { ...event.directionPress, phase: 'repeat' } })).toBe(false);
   expect(exits).toBe(1);
   enters = false;
-  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6 })).toBe(false);
+  expect(grid.key(event)).toBe(false);
 });
 
 test('a first-card request draws an undrawn card before focusing it, and waits for the grid', () => {
@@ -367,11 +371,11 @@ test('the Jump panel does not pull back a viewer who moved on', () => {
 /** The Android TV key bridge's reservation and exit for an intent grid (apps/vela/plugins/android-tv-keys.js:
  * isVelaIntentKey, isVelaIntentEnd and velaGridStep), as the key event it sends. Left and Right resolve
  * against the grid's layout direction; a press it keeps for the letters is the exit only when fresh, and
- * a repeat there is consumed with neither flag. */
+ * a repeat there is consumed and reported as such. */
 function bridge(rtl: boolean, columns: number, total: number, strip: boolean) {
   // `anchored`: the card still waits for the focus the grid requested (velaIntentAnchor), which keeps
   // every direction reserved.
-  return (type: string, index: number, repeatCount = 0, anchored = false) => {
+  return (type: 'left' | 'right' | 'up' | 'down', index: number, repeatCount = 0, anchored = false) => {
     const step = type === 'left' ? (rtl ? 'forward' : 'backward') : type === 'right' ? (rtl ? 'backward' : 'forward') : type;
     const within = step === 'up' ? index >= columns
       : step === 'down' ? Math.floor(index / columns) < Math.floor((total - 1) / columns)
@@ -383,7 +387,10 @@ function bridge(rtl: boolean, columns: number, total: number, strip: boolean) {
     return {
       eventType: type, eventKeyAction: 0, repeatCount, focusTag: index + 1,
       ...(reserved ? { gridIntent: true } : {}), ...(reserved && rtl ? { gridRtl: true } : {}),
-      ...(end && repeatCount === 0 ? { gridExit: true } : {}),
+      ...(end ? { gridExit: true, directionPress: {
+        id: 1, phase: repeatCount === 0 ? 'began' as const : 'repeat' as const,
+        direction: type, origin: { index, columns, total, rtl },
+      } } : {}),
     };
   };
 }

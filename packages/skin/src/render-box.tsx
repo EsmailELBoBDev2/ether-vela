@@ -574,7 +574,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const openingMoved = useRef(false);
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
-  const libraryCards = systemTV && ctx.card && env.route === 'library' ? use(RouteLayout) : null;
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
@@ -1261,7 +1260,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           } : undefined);
           if (ownFocusPaint) ownFocusPaint.value = visible;
           set('focus', visible);
-          libraryCards?.cardFocused?.();
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
@@ -1285,7 +1283,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           if (!homeCard && reveal && target) reveal(target, false, !gridCell?.immediate);
         }}
         onBlur={() => {
-          libraryCards?.cardLeft?.();
           if (buttonRef.current && homeOwner) homeOwner.blur(buttonRef.current);
           else clearFocus();
           libraryCard?.blur();

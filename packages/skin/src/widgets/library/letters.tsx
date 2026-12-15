@@ -1,17 +1,18 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ContextType } from 'react';
-import { AppState, I18nManager, PixelRatio, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import { I18nManager, PixelRatio, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { msg, number, plural, type LibraryJumpBucket } from '@vela/core';
+import { hasOpenEscapeScope } from '../../escape';
 import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
 import { holdBack } from '../../menu-key';
 import { LetterFacts, RouteLayout, web } from '../../render-shared';
-import { isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
-import { useFocusedDirectionKeys, useFocusedTVKeys } from '../../tv-keys';
+import { isTvFocus, isTvFormFactor } from '../../tv-focus';
+import { useFocusedDirectionKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { LibraryBackContext } from './back';
 import { jumpTo, useJumpFocus, useWindowReset } from './jump';
 import { LetterHandle } from './letter-handle';
-import { bucketAt, currentTitle, fitLetters, heldMoveLock, keepRowInView, letterBackOwner, letterJumpDebounce, letterFontSize, populatedLetters, stripLengths, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
+import { bucketAt, currentTitle, fitLetters, keepRowInView, letterBackOwner, letterJumpDebounce, letterFontSize, populatedLetters, stripLengths, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
 import { HANDLE_SLOP, handleGrab, stripDrag, type HandleTouch } from './letter-drag';
 import { LetterSpace } from './letter-overlay';
 
@@ -146,26 +147,6 @@ function Letters({ space, layout, buckets }: {
     };
   }, [layout, entry, letters]);
 
-  // tvOS: a held arrow's repeats never enter the letters; a fresh press from the last card does.
-  const systemTV = tv && systemTvFocus();
-  const [repeating, setRepeating] = useState(false);
-  const held = useMemo(() => heldMoveLock(setRepeating), []);
-  useLayoutEffect(() => {
-    if (!systemTV) return;
-    const moved = () => held.moved();
-    const left = () => held.left();
-    layout.cardFocused = moved;
-    layout.cardLeft = left;
-    const app = AppState.addEventListener('change', state => { if (state !== 'active') held.interrupt(); });
-    return () => {
-      if (layout.cardFocused === moved) layout.cardFocused = undefined;
-      if (layout.cardLeft === left) layout.cardLeft = undefined;
-      app.remove();
-      held.cancel();
-    };
-  }, [layout, held, systemTV]);
-  useFocusedTVKeys(systemTV, event => held.key(event));
-
   // A ten-foot strip sits in one scroll view whether its letters fit or not, so a change between
   // the two never remounts the letters. It keeps the focused letter, or else the current one,
   // wholly in view, and its offset inside what the letters now span.
@@ -266,10 +247,10 @@ function Letters({ space, layout, buckets }: {
   useLayoutEffect(() => {
     if (!web) return;
     const onBack = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && leaveNow.current()) event.preventDefault();
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !hasOpenEscapeScope() && leaveNow.current()) event.preventDefault();
     };
-    window.addEventListener('keydown', onBack);
-    return () => window.removeEventListener('keydown', onBack);
+    window.addEventListener('keydown', onBack, true);
+    return () => window.removeEventListener('keydown', onBack, true);
   }, []);
   // Left leaves; the guide traps it natively. Up, Down and Select move and press natively, Back is holdBack.
   useFocusedDirectionKeys(hasFocus, event => {
@@ -400,7 +381,7 @@ function Letters({ space, layout, buckets }: {
     ? <View {...dragging} style={web ? { touchAction: 'none', userSelect: 'none' } as ViewStyle : undefined}>{list}</View>
     : list;
 
-  if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []} focusable={repeating ? false : undefined}
+  if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []} testID="vela-library-letter-strip"
     trapFocusLeft={!stuck} trapFocusRight={!stuck} trapFocusUp={!stuck} trapFocusDown={!stuck} style={{ height: space.height }}>{list}</TVFocusGuideView>;
   if (web) return <nav aria-label={label} onKeyDown={keyDown}
     onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)}>{column}</nav>;

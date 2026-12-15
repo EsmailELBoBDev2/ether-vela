@@ -7,7 +7,7 @@ import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
 import { DeviceEventEmitter, Dimensions, I18nManager, Platform, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { markSearchRenderEvent } from './widgets/search/paint';
-import { guidedTvFocus } from './tv-focus';
+import { guidedTvFocus, systemTvFocus } from './tv-focus';
 import { type Effects } from './translate';
 import { liteRender } from './device-tier';
 import { RouteLayout, RowScroll } from './render-shared';
@@ -435,6 +435,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
     alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', rowGap, columnGap: gap,
     height: positioned ? Math.max(0, totalRows * pitch - gapPoints) : undefined,
   } as ViewStyle;
+  const reportPressOrigin = letters && systemTvFocus();
   const indices = positioned
     ? gridIntentIndices(window, count, items.length)
     : Array.from({ length: shown }, (_, index) => index);
@@ -472,6 +473,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
         return <GridSlot key={item.key} width={cell} item={item}
           value={focus ? cellValue(focus, index) : undefined}
           nativeID={intent ? `${GRID_POSITION}:${index}` : undefined}
+          pressOrigin={reportPressOrigin ? `vela-library-position:${index}:${count}:${items.length}` : undefined}
           top={positioned ? rowOf(index, count) * pitch : undefined}
           start={positioned ? (index % count) * (cell + gap) : undefined}
           onLayout={index === 0 ? firstLayout : undefined} />;
@@ -483,12 +485,12 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
 }
 
 /** Stable slots let a one-row advance mount a row without re-binding the retained controls. */
-const GridSlot = memo(function GridSlot({ item, value, width, nativeID, top, start, onLayout }: {
-  item: ReactElement; value?: GridCellValue; width: number; nativeID?: string;
+const GridSlot = memo(function GridSlot({ item, value, width, nativeID, pressOrigin, top, start, onLayout }: {
+  item: ReactElement; value?: GridCellValue; width: number; nativeID?: string; pressOrigin?: string;
   top?: number; start?: number; onLayout?: (event: LayoutChangeEvent) => void;
 }) {
   return <View style={{ position: top === undefined ? undefined : 'absolute', top, start, width }}
-    nativeID={nativeID} collapsable={nativeID ? false : undefined} onLayout={onLayout}>
+    nativeID={nativeID} testID={pressOrigin} collapsable={nativeID || pressOrigin ? false : undefined} onLayout={onLayout}>
     {value ? <GridCell.Provider value={value}>{item}</GridCell.Provider> : item}
   </View>;
 });
