@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { orders, harness, home, ordinary, row, wiredCatalogue, type Place } from './home-harness';
+import { title, orders, harness, home, ordinary, row, wiredCatalogue, type Place } from './home-harness';
 import type { Bootstrap } from '../src/wire';
 import type { Change } from '../src/store/watch-state';
 import type { Membership } from '../src/store/home-membership';
@@ -450,4 +450,31 @@ for (const scope of ['show', 'season']) {
     expect(f.ids()).toEqual(['film', 'other']);
     expect(f.rows()[0]?.items[0]?.progressSeconds).toBe(60);
   }, home([first]));
+}
+
+for (const scope of ['show', 'season']) {
+  const show = { ...title('show', 0), kind: 'show' };
+  const first = { ...home([episodeShelf()]), heroes: [{ title: show, reason: 'resume',
+    action: { kind: 'resume', titleId: 'film' }, receiptToken: '' }] } as unknown as Bootstrap;
+  order('pending ' + scope + ' mark clears show Resume targeting Continue only', async f => {
+    const action = () => f.box.get().home.value!.heroActions[0]!;
+    expect([action().targetId, action().action]).toEqual(['film', 'resume']);
+    const mark = await f.write(scope, { played: true });
+    expect(f.ids()).toEqual(['other']);
+    expect([action().action, action().progress]).toEqual(['play', 0]);
+    mark.answer.reject(new Error('refused'));
+    await f.settle();
+    expect(action().action).toBe('resume');
+  }, first);
+}
+
+for (const scope of ['show', 'film']) {
+  order(scope + ' recovery preserves an unplayed hero without a Continue card', async f => {
+    await f.write(scope, { played: true });
+    await f.tick();
+    await f.land(0, { ...snapshot(false), heroes: episodeHome().heroes });
+    const model = f.box.get().home.value!;
+    expect(f.ids()).toEqual(['other']);
+    expect([model.hero[0]?.played, model.hero[0]?.progressSeconds, model.heroActions[0]?.action]).toEqual([false, 42, 'resume']);
+  }, episodeHome());
 }

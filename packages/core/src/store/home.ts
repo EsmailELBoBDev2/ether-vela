@@ -121,8 +121,10 @@ export class Home {
   private dirty = 0;
   private readonly marks = new Map<string, Mark>();
   private readonly membership = new Membership(this.ledger, this.marks);
-  private readonly held = (card: Card) => {
-    for (const { id, change } of this.removals) if (affected(card, id, change)) return true;
+  private readonly held = (card: Card, includePlayed = true) => {
+    for (const { id, change } of this.removals) {
+      if ((includePlayed || change.played === undefined) && affected(card, id, change)) return true;
+    }
     for (const feedback of this.rollbacks) if (feedback.id === card.id) return true;
     return false;
   };
@@ -190,7 +192,8 @@ export class Home {
     let base = change(this.base && state.home === this.drawn ? this.base : state.home);
     const allowed = base.value && this.membership.exclude(base.value);
     if (allowed !== base.value) base = { ...base, value: allowed };
-    let value = base.value && this.membership.draw(base.value, this.held);
+    // Project played marks while Continue still has the episode a show hero resumes.
+    let value = base.value && this.membership.draw(base.value, card => this.held(card, false));
     if (value && this.removals.size) {
       const pending = new Map<string, Mark>();
       for (const { id, at, change: { played, season } } of this.removals) {
@@ -794,7 +797,8 @@ export class Home {
       }
       places.set(id, next);
     }
-    return project(model, start, this.ledger, places, this.marks, this.membership.removed);
+    const value = project(model, start, this.ledger, places, this.marks, this.membership.removed);
+    return this.membership.projectRetained(value, incoming);
   }
 
   /**

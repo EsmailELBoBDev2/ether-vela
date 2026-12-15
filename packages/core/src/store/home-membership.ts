@@ -113,16 +113,19 @@ export class Membership {
     return rows;
   }
 
-  /** Undo and adopted tails can reinsert an old card without any new server evidence.
-   * Remove it from the base too, before the last reader releases the exclusion. */
+  /** A covering read may keep the old hero or lose the layout entirely.
+   * Apply its mark only to retained cards. A fresh hero supplies its own state. */
+  projectRetained(model: HomeModel, incoming?: ReadonlyMap<string, Card>) {
+    if (!this.pendingProjection.size) return model;
+    const value = project(model, 0, this.stops, new Map(), this.pendingProjection, new Map(),
+      (card, mark) => incoming?.has(card.id) || (this.members.get(card.id)?.seenAt ?? 0) >= mark.at);
+    this.pendingProjection.clear();
+    return value;
+  }
+
+  /** Remove excluded cards from the base before the last reader releases the exclusion. */
   exclude(model: HomeModel): HomeModel {
-    // Apply confirmed marks to the retained layout too. A covering read
-    // can settle a write without winning layout or supplying a new hero.
-    if (this.pendingProjection.size) {
-      model = project(model, 0, this.stops, new Map(), this.pendingProjection, new Map(),
-        (card, mark) => (this.members.get(card.id)?.seenAt ?? 0) >= mark.at);
-      this.pendingProjection.clear();
-    }
+    model = this.projectRetained(model);
     if (!this.removed.size && !this.marks.size) return model;
     let changed = false;
     const rows = model.rows.map(row => {
