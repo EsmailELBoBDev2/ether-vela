@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test';
+import { hlsDolbyVision } from '../web/engine/hls';
+import { mp4DolbyVision } from '../web/engine/init-codecs';
+
 import { dolbyVisionRoute } from '../web/engine/core/dolby-vision';
 import {
   audioSourceFormat,
@@ -201,4 +204,37 @@ test('interlaced video is reported deinterlaced only on the package route that d
   expect(interlaced.interlaced).toBe(true);
   expect(videoOutputFormat(interlaced, { kind: 'none' }, { decoder: 'software', decoderName: 'WebGPU mpeg2 package', deinterlaces: true }, false).deinterlaced).toBe(true);
   expect(videoOutputFormat(interlaced, { kind: 'none' }, { decoder: 'hardware', decoderName: 'WebCodecs' }, false).deinterlaced).toBe(false);
+});
+
+test('an HEVC compatible Dolby Vision HLS variant reports DV in and the HDR10 base out', () => {
+  const facts = hlsDolbyVision('#EXT-X-STREAM-INF:CODECS="hvc1.2.4.L153,mp4a.40.2",SUPPLEMENTAL-CODECS="dvh1.08.06/db1p",VIDEO-RANGE=PQ');
+  expect(facts).toEqual({ dvProfile: 8, dvLevel: 6, dvBlSignalCompatibilityId: 1 });
+  const route = dolbyVisionRoute(facts!);
+  const source = videoSourceFormat(video(), facts, route);
+  expect(source).toMatchObject({ range: 'dv', dvProfile: '8.1', dvLevel: 6 });
+  expect(videoOutputFormat(source, route, null, true)).toMatchObject({ range: 'hdr10', dvConversion: 'base-layer' });
+  expect(hlsDolbyVision('#EXT-X-STREAM-INF:CODECS="avc1.640028",SUPPLEMENTAL-CODECS="dvh1.08.06/db1p"')).toBeUndefined();
+});
+
+test('dvvC and dvcC identify DV under the HEVC video sample entry', () => {
+  const box = (type: string, ...payload: Uint8Array[]) => {
+    const bytes = new Uint8Array(8 + payload.reduce((size, part) => size + part.length, 0));
+    new DataView(bytes.buffer).setUint32(0, bytes.length);
+    bytes.set(new TextEncoder().encode(type), 4);
+    let offset = 8;
+    for (const part of payload) {
+      bytes.set(part, offset);
+      offset += part.length;
+    }
+    return bytes;
+  };
+  for (const type of ['dvvC', 'dvcC']) {
+    const record = box(type, Uint8Array.of(1, 0, 16, 49, 16));
+    const sample = box('hvc1', new Uint8Array(78), record);
+    const stsd = box('stsd', Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 1), sample);
+    const init = ['stbl', 'minf', 'mdia', 'trak', 'moov'].reduce((payload, type) => box(type, payload), stsd);
+    expect(mp4DolbyVision(init)).toEqual({ dvProfile: 8, dvLevel: 6, dvBlSignalCompatibilityId: 1 });
+    expect(mp4DolbyVision(init.subarray(0, -1))).toBeUndefined();
+    expect(mp4DolbyVision(box('mdat', record))).toBeUndefined();
+  }
 });

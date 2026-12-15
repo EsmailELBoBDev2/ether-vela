@@ -144,6 +144,13 @@ fun main() {
   check(AvFormats.dolbyVision("dvh1.08.09", "hlg") == ("8.4" to 9))
   check(AvFormats.dolbyVision("dvhe.05.06", null) == ("5" to 6))
   check(AvFormats.dolbyVision("hvc1.2.4.L153", "pq") == null)
+  val supplemental = "mp4a.40.2,dvh1.08.06/db1p"
+  check(AvFormats.hevcDolbyVisionCodec(supplemental) == "dvh1.08.06")
+  check(AvFormats.hevcDolbyVisionCodec("hvc1.2.4.L153") == null)
+  format.video = Format(sampleMimeType = "video/hevc", codecs = supplemental, colorInfo = ColorInfo(C.COLOR_TRANSFER_ST2084))
+  format.videoColor = VideoOutputColor(C.COLOR_TRANSFER_ST2084, nativeDolbyVision = false, requestedSdr = false)
+  format.displayHdr = { listOf("hdr10") }
+  check(range("video") == "dv" && range("videoOut") == "hdr10")
   check(AvFormats.videoBitDepth("hevc", "hvc1.2.4.L153.B0") == 10)
   check(AvFormats.videoBitDepth("hevc", "hev1.1.6.L93.B0") == 8)
   check(AvFormats.videoBitDepth("vp9", "vp09.02.10.10") == 10)

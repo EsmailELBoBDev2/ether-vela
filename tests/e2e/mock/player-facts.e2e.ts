@@ -21,6 +21,8 @@ const shortTitleFacts: NativeFacts = {
 };
 
 async function installNativeFacts(page: Page, initial: NativeFacts | null) {
+  // The watch navigation loads this bridge. Keep the signed-in page alive
+  // while the test saves its fixture state and configures the title response.
   await page.addInitScript(value => {
     const matchMedia = window.matchMedia.bind(window);
     window.matchMedia = query => {
@@ -60,7 +62,6 @@ async function installNativeFacts(page: Page, initial: NativeFacts | null) {
       },
     });
   }, initial);
-  await page.reload();
 }
 
 async function setup(app: App, browser: Browser, screen: Screen, tenFoot: boolean, pathId: string, title?: string, nativeFacts?: NativeFacts | null) {

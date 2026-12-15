@@ -86,13 +86,18 @@ internal object AvFormats {
     else -> null
   }
 
+  fun hevcDolbyVisionCodec(codecs: String?): String? =
+    codecs?.split(',')?.asSequence()?.map { it.trim().substringBefore('/') }
+      ?.firstOrNull { it.matches(Regex("(?:dvhe|dvh1)\\.0[78]\\.\\d{2}", RegexOption.IGNORE_CASE)) }
+
   /**
    * Dolby Vision profile and level from an RFC 6381 codec string ("dvhe.07.06", "dvh1.08.09", "dav1.10.06").
    * Profile 8 and 10 are named by their base layer's transfer: 8.1/10.1 over PQ, 8.4/10.4 over HLG, 8.2 over SDR.
    */
   fun dolbyVision(codecs: String?, transfer: String?): Pair<String, Int?>? {
-    val parts = codecs?.split('.') ?: return null
-    if (parts.size < 2 || parts[0].lowercase() !in setOf("dvhe", "dvh1", "dvav", "dva1", "dav1")) return null
+    val parts = codecs?.split(',')?.asSequence()?.map { it.trim().substringBefore('/').split('.') }
+      ?.firstOrNull { it.first().lowercase() in setOf("dvhe", "dvh1", "dvav", "dva1", "dav1") } ?: return null
+    if (parts.size < 2) return null
     val profile = parts[1].toIntOrNull() ?: return null
     val level = parts.getOrNull(2)?.toIntOrNull()
     val name = when (profile) {

@@ -48,6 +48,8 @@ final class PlaybackClient {
     private var readRetryStarted: TimeInterval?
     private var lastRemoteHLSItem: AVPlayerItem?
     private var remoteHLSReadErrors: AnyCancellable?
+    private var hlsDolbyVisionProbe: Task<Void, Never>?
+    private var hlsDolbyVision: HLSDolbyVision?
     private var captionDiscovery: Task<Void, Never>?
     private var captionSelectionObservation: AnyCancellable?
     private var captionItem: AVPlayerItem?
@@ -265,13 +267,17 @@ final class PlaybackClient {
 
     private func readHLSCaptionDeclarations() async -> [String: HLSCaptionDeclaration] {
         guard let url else { return [:] }
+        return HLSCaptionDeclaration.parse(await Self.readHLSMaster(url))
+    }
+
+    private static func readHLSMaster(_ url: URL) async -> String {
         let request = ScopedMediaRequest(url: url, access: nil, offset: nil, count: 512 * 1024,
                                          followsCrossOriginRedirects: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     let body = (try? request.run()).flatMap { String(data: $0.data, encoding: .utf8) } ?? ""
-                    continuation.resume(returning: HLSCaptionDeclaration.parse(body))
+                    continuation.resume(returning: body)
                 }
             }
         } onCancel: {
@@ -430,6 +436,8 @@ final class PlaybackClient {
             guard let self, !self.dead else { return }
             self.liveRateObservation = nil
             self.liveItemObservation = nil
+            self.hlsDolbyVisionProbe?.cancel()
+            self.hlsDolbyVision = nil
             self.remoteHLSReadErrors = nil
             self.lastRemoteHLSItem = nil
             self.observeHLSCaptions(nil)
@@ -783,7 +791,17 @@ final class PlaybackClient {
         let activeUpscaling: Bool? = nil
         let upscalingDiagnostics: String? = nil
         #endif
-        var format = PlaybackFormat.describe(engine, preferences: preferences, display: rendering.displayMatch())
+        let dv = engine.videoRoute == .remoteBypass ? hlsDolbyVision : nil
+        let dvOutput = dv.map { supportsHLSDolbyVision($0) }
+        if fullScreen, tile == nil {
+            rendering.matchHLSDolbyVision(frameRate: engine.sourceVideoFrameRate ?? openingHDR10FrameRate ?? 24,
+                                           compatibleBase: dv?.compatibility == 1 ? dvOutput.map { !$0 } : nil)
+        }
+        if let dv, let dvOutput, dvOutput || dv.compatibility == 1 {
+            publishVideoParams(engine, format: dvOutput ? .dolbyVision : .hdr10)
+        }
+        var format = PlaybackFormat.describe(engine, preferences: preferences, display: rendering.displayMatch(),
+                                             hlsDolbyVision: dv, hlsDolbyVisionOutput: dvOutput == true)
         if let activeUpscaling, format["videoOut"] is [String: Any] || engine.nativePlayerLayer != nil {
             var output = format["videoOut"] as? [String: Any] ?? [:]
             output["aiUpscalingActive"] = activeUpscaling
@@ -842,7 +860,9 @@ final class PlaybackClient {
             }
         }
         if format == .dolbyVision { params["dovi"] = true }
-        emit("video-params", params)
+        if NSDictionary(dictionary: params) != properties["video-params"] as? NSDictionary {
+            emit("video-params", params)
+        }
     }
 
     private func logCacheStatus(_ status: SessionCacheStatus, force: Bool = false) {
@@ -939,7 +959,61 @@ final class PlaybackClient {
         }
         rendering.drawCaptions(engine: engine, offset: subtitleOffset)
     }
+    private func supportsHLSDolbyVision(_ facts: HLSDolbyVision) -> Bool {
+        #if os(iOS) || os(tvOS)
+        guard preferences.dolbyVision == .auto else { return false }
+        #if os(iOS)
+        if facts.profile == 8 && facts.compatibility == 1 {
+            guard #available(iOS 27, *) else { return false }
+        }
+        #endif
+        return AVPlayer.eligibleForHDRPlayback && AVPlayer.availableHDRModes.contains(.dolbyVision)
+        #else
+        return false
+        #endif
+    }
+
+    private func observeHLSDolbyVision(_ item: AVPlayerItem) {
+        hlsDolbyVisionProbe?.cancel()
+        hlsDolbyVision = nil
+        guard !preview, tile == nil, headers.isEmpty, let url else { return }
+        hlsDolbyVisionProbe = Task { @MainActor [weak self, weak item] in
+            guard let item else { return }
+            async let manifest = Self.readHLSMaster(url)
+            if item.status == .unknown {
+                for await status in item.publisher(for: \.status).values where status != .unknown { break }
+            }
+            guard !Task.isCancelled, item.status == .readyToPlay else { return }
+            let master = await manifest
+            var previousURI: String?
+            var first = true
+            while !Task.isCancelled {
+                do {
+                    guard let self, !self.dead, !self.failed, self.lastRemoteHLSItem === item else { return }
+                    let uri = item.accessLog()?.events.last?.uri
+                    if first || uri != previousURI {
+                        var evidence: HLSDolbyVision?
+                        for track in item.tracks where track.isEnabled && track.assetTrack?.mediaType == .video {
+                            guard let assetTrack = track.assetTrack else { continue }
+                            let descriptions = (try? await assetTrack.load(.formatDescriptions)) ?? []
+                            evidence = descriptions.lazy.compactMap { HLSDolbyVision(description: $0) }.first
+                            if evidence != nil { break }
+                        }
+                        guard !Task.isCancelled, self.lastRemoteHLSItem === item else { return }
+                        self.hlsDolbyVision = evidence ?? HLSDolbyVision.declared(in: master, base: url, active: uri.flatMap { URL(string: $0) })
+                        self.publishFormat(force: true)
+                        previousURI = uri
+                        // A remote video track can appear after readyToPlay.
+                        first = !item.tracks.contains { $0.assetTrack?.mediaType == .video }
+                    }
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     private func observeRemoteHLSItem(_ item: AVPlayerItem) {
+        observeHLSDolbyVision(item)
         lastRemoteHLSItem = item
         remoteHLSReadErrors = NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: item)
             .sink { [weak self, weak item] _ in
@@ -1068,6 +1142,8 @@ final class PlaybackClient {
         if retainPausedPicture { freezePicture() }
         liveRateObservation = nil
         liveItemObservation = nil
+        hlsDolbyVisionProbe?.cancel()
+        hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
         lastRemoteHLSItem = nil
         subscriptions.removeAll()
@@ -1384,6 +1460,8 @@ final class PlaybackClient {
         loadTask = nil
         liveRateObservation = nil
         liveItemObservation = nil
+        hlsDolbyVisionProbe?.cancel()
+        hlsDolbyVisionProbe = nil
         remoteHLSReadErrors = nil
         lastRemoteHLSItem = nil
         clearRemoteHLSRetry()

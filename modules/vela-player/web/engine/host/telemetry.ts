@@ -76,13 +76,14 @@ export function snapshotHost(context: HostContext): Snapshot {
     );
   const bitrate = rendition?.bandwidth ?? context.media.source?.quality?.bitrate;
   const currentBitrateBps = bitrate && Number.isFinite(bitrate) && bitrate > 0 ? bitrate : null;
+  const dolbyVision = context.media.nativeDolbyVision || !!context.media.pipeline?.dolbyVision;
   const video = !bound ? null : readout ? (readout.video ?? null)
     : (context.surface.video.videoWidth > 0
       ? {
           width: context.surface.video.videoWidth,
           height: context.surface.video.videoHeight,
-          codec: rendition?.codec ?? '',
-          dynamicRange: rendition?.dynamicRange ?? null,
+          codec: rendition?.codec || (dolbyVision ? 'hevc' : ''),
+          dynamicRange: dolbyVision ? 'dv' : rendition?.dynamicRange ?? null,
         }
       : null);
   const ahead = context.media.runtime

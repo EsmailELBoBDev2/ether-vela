@@ -112,6 +112,7 @@ export class LiveController {
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private ambientAllowed = true;
   private visible = true;
   private quiet = false;
   private canPreview = false;
@@ -178,6 +179,12 @@ export class LiveController {
   /** The app is in the foreground (the tab is visible). */
   setVisible(visible: boolean): void {
     this.visible = visible;
+    this.sync();
+  }
+
+  /** Only the ambient tile follows viewer idleness. The guide and full-screen watch stay open. */
+  setAmbientAllowed(allowed: boolean): void {
+    this.ambientAllowed = allowed;
     this.sync();
   }
 
@@ -649,7 +656,7 @@ export class LiveController {
   private updateTile(): void {
     const ambient = (this.surfaces.get('guide')?.previews ?? 0) > 0 || (this.surfaces.get('home')?.previews ?? 0) > 0;
     this.tile.update({
-      open: ambient && this.visible && this.load === 'ready',
+      open: ambient && this.ambientAllowed && this.visible && this.load === 'ready',
       order: this.guide?.tuneOrder ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,

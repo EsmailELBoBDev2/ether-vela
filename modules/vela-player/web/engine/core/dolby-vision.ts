@@ -9,6 +9,7 @@ export type DolbyVisionRoute =
 
 export interface DolbyVisionFacts {
   dvProfile?: number;
+  dvLevel?: number;
   dvBlSignalCompatibilityId?: number;
   colorTransfer?: string;
 }

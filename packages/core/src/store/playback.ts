@@ -194,6 +194,7 @@ interface VersionSwitch { sessionId: string; sourceGeneration: number; versionId
 const STOPPED_REMEMBERED = 32;
 
 const MAX_PREPARATIONS = 30;
+const RECOVERY_BACKOFF_SECONDS = [1, 2, 4, 8, 15, 15, 15, 15];
 const POLL_SECONDS = 5;
 /**
  * A session's events stream that drops while its media plays on is followed again after these
@@ -1159,6 +1160,8 @@ export class Playback {
     if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
     const run = this.run;
     const current = this.box.get().playback;
+    // This is the session lifecycle phase. Pause, buffering and seeks are transport state.
+    if (current.phase === 'idle' || current.phase === 'ended' || current.phase === 'failed') return;
     const goLive = this.goLiveInFlight;
     if (goLive?.sessionId === sessionId) {
       void goLive.result.then(accepted => {
@@ -1172,7 +1175,7 @@ export class Playback {
     }
     // Only an established session is recovered: a start that never reached one (no session id)
     // already ended in its own failed or retrying state.
-    if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return;
+    if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target) return;
     // Only the disc program can issue a new playback plan for this part of the disc.
     if (this.discOwned || (endedPlan && !this.watch?.presented)) {
       this.giveUp(true, '', endedPlan);
@@ -1226,7 +1229,11 @@ export class Playback {
 
   private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned, stallReport?: Promise<V.Ack | undefined>): void {
     if (this.run !== intent.run || !this.recovering || this.timer !== undefined) return;
-    const wait = [1, 2, 4, 8, 15][Math.min(this.recoveryAttempt++, 4)]!;
+    const wait = RECOVERY_BACKOFF_SECONDS[this.recoveryAttempt++];
+    if (wait === undefined) {
+      this.giveUp();
+      return;
+    }
     const seconds = old?.live ? Math.min(wait, 2) : wait;
     this.timer = setTimeout(async () => {
       this.timer = undefined;

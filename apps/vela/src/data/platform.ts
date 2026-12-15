@@ -10,6 +10,7 @@ import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocus
 import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
+import { notePreviewActivity } from '../preview-activity';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
@@ -67,7 +68,9 @@ else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
 noteInput(Platform.isTV ? 'remote' : 'touch');
 if (Platform.isTV) {
   const noteRemote = ({ eventType }: { eventType: string }) => {
-    if (eventType !== 'focus' && eventType !== 'blur') noteInput('remote');
+    if (eventType === 'focus' || eventType === 'blur') return;
+    noteInput('remote');
+    notePreviewActivity();
   };
   if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
   else TVEventHandler.addListener(noteRemote);
@@ -90,10 +93,13 @@ export const captureNativePointer: ViewProps['onPointerDownCapture'] = event => 
   const input = pointerType === 'touch' ? 'touch' : 'pointer';
   pointerPressedAt = input === 'pointer' ? event.timeStamp : undefined;
   noteInput(input);
+  notePreviewActivity();
 };
 // The native touch stream also carries mouse taps when pointer events are disabled.
 export const noteNativeTouch: ViewProps['onTouchStartCapture'] = event => {
-  if (event.timeStamp !== pointerPressedAt) noteInput('touch');
+  if (event.timeStamp === pointerPressedAt) return;
+  noteInput('touch');
+  notePreviewActivity();
 };
 
 // Hermes has no Web Crypto; core's IDs and idempotency keys need getRandomValues.

@@ -122,3 +122,14 @@ test('the fMP4 media parser rejects master, encrypted, byte-range and TS playlis
   // A key of METHOD=NONE is clear media.
   expect(parsePlaylist(media('#EXT-X-KEY:METHOD=NONE', '#EXT-X-MAP:URI="a.mp4"', '#EXTINF:4,', '0.m4s'), base).segments).toHaveLength(1);
 });
+
+test('native HLS keeps a compatible DV declaration and leaves mixed ABR ladders ambiguous', async () => {
+  const dolby = '#EXTM3U\n#EXT-X-STREAM-INF:CODECS="hvc1.2.4.L153",SUPPLEMENTAL-CODECS="dvh1.08.06/db1p"\ndv.m3u8\n';
+  const signal = new AbortController().signal;
+  expect(await nativeMediaPlaylist(auto, signal, 0, async () => new Response(dolby))).toEqual({
+    url: auto, duration: null, dolbyVision: { dvProfile: 8, dvLevel: 6, dvBlSignalCompatibilityId: 1 },
+  });
+  const mixed = dolby + '#EXT-X-STREAM-INF:CODECS="hvc1.2.4.L153",VIDEO-RANGE=PQ\nbase.m3u8\n';
+  expect(await nativeMediaPlaylist(auto, signal, 0, async () => new Response(mixed), true))
+    .toEqual({ url: auto, duration: null });
+});

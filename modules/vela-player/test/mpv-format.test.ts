@@ -49,6 +49,16 @@ describe('mpvPlaybackFormat video', () => {
     expect(format?.videoOut).toMatchObject({ range: 'sdr', dvConversion: 'reshaped', toneMapped: true, rangeMatch: 'unsupported' });
   });
 
+  test('Dolby Vision mapping identifies the input even without track profile metadata', () => {
+    const format = mpvPlaybackFormat({
+      videoTrack: hevc,
+      'video-params': { gamma: 'pq', colormatrix: 'dolbyvision' },
+      'video-target-params': { gamma: 'pq' },
+    }, null);
+    expect(format?.video?.range).toBe('dv');
+    expect(format?.videoOut?.range).toBe('hdr10');
+  });
+
   test('unknown facts stay absent rather than guessed', () => {
     const format = mpvPlaybackFormat({ videoTrack: { codec: 'vc1' } }, null);
     expect(format?.video).toEqual({ codec: 'vc1' });
