@@ -48,6 +48,7 @@ function mockTarget(browser: Parameters<typeof mutedBrowser>[0], port: number) {
           VELA_MOCK_DELAYED_SCORE: '1',
           VELA_MOCK_GUIDE_SCALE: process.env.VELA_MOCK_GUIDE_SCALE ?? '',
           VELA_MOCK_LIVE_LINEUP_BATCH: process.env.VELA_MOCK_LIVE_LINEUP_BATCH ?? '',
+          VELA_MOCK_LIVE_RECORDING: process.env.VELA_MOCK_LIVE_RECORDING ?? '',
           VELA_E2E_STATIC_ROOT: staticRoot ?? '',
           VELA_E2E_BUN: process.env.VELA_E2E_BUN ?? 'bun',
           // Linux WebKit's GStreamer can deadlock while flushing the muxed live ladder.
