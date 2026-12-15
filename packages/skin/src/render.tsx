@@ -414,7 +414,6 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
     // Cast and Extras are already mounted. Let their native focus engine move
     // directly between controls instead of routing each move through JS.
     const rail = horizontal && nativeGridIntent && node.over === 'row.items';
-    const positions: boolean[] = [];
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
     const contexts = items(node, ctx, env).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
     const draw = (c: Ctx) => {
@@ -427,15 +426,18 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
       return <SkinNode key={key} node={item} ctx={context} hero={node.over === 'home.hero'} />;
     };
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
-    const lazy = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
-    if (lazy && !rail && node.over !== 'detail.related') return <LazyRepeat {...lazy} items={contexts} draw={draw}
-      idleAhead={env.route === 'home' && liteRender() && (node.over === 'home.rows' || node.over === 'row.items')}
-      laterShelf={node.over === 'row.items' && !!ctx.row && ctx.index > 0} />;
-    const drawn = contexts.map(draw);
+    const repeat = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
+    const lazy = repeat && {
+      ...repeat,
+      idleAhead: env.route === 'home' && liteRender() && (node.over === 'home.rows' || node.over === 'row.items'),
+      laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
+    };
     if (rail) {
-      for (const c of contexts) positions.push(railFocusable(node.item, c, env));
-      return <HorizontalIntentRepeat lazy={lazy} items={drawn} positions={positions} />;
+      const positions = contexts.map(context => railFocusable(node.item, context, env));
+      return <HorizontalIntentRepeat lazy={lazy} items={contexts} draw={draw} positions={positions} />;
     }
+    if (lazy && node.over !== 'detail.related') return <LazyRepeat {...lazy} items={contexts} draw={draw} />;
+    const drawn = contexts.map(draw);
     const TitlePanels = node.over === 'detail.related' ? surfaceSlots?.titlePanels : undefined;
     const title = TitlePanels ? env.detail?.title[0] : undefined;
     if (TitlePanels && title) drawn.push(<TitlePanels key="surface-title-panels" id={title.id} kind={title.kind} />);
