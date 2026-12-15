@@ -57,6 +57,8 @@ export async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'h
     sessionId: id, revision: 1, state: 'playing', positionSeconds, audioTracks: [], subtitleTracks: [], sourceGeneration: 0,
     seekGeneration: 0, selectedPathId: path.id, paths: [
       { readiness: 'ready', url: '/m.m3u8', kind: 'transcode', ...path },
+      { readiness: 'ready', url: '/auto.m3u8', kind: 'transcode', id: 'auto', transport: 'hls' },
+      { readiness: 'ready', url: '/a.m3u8', kind: 'transcode', id: 'adaptive', transport: 'hls', adaptive: true, quality: { dynamicRange: 'hdr10' } },
       { readiness: 'ready', url: '/f.m3u8', kind: 'transcode', id: 'f4k', transport: 'hls', quality: { dynamicRange: 'hdr10' } },
     ],
   } as unknown as PlaybackPlan);
@@ -70,7 +72,8 @@ export async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'h
     sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
     changeTracks: async (id: string) => plan(id),
     switchPath: async (id: string, command: { pathId: string; idempotencyKey: string }) => {
-      if (command.idempotencyKey === 'pending') await waiting;
+      if (command.idempotencyKey === 'pending' || command.idempotencyKey === 'superseded') await waiting;
+      if (command.idempotencyKey === 'reject' || command.idempotencyKey === 'superseded') throw new Error('Path refused');
       return { ...plan(id), selectedPathId: command.pathId };
     },
     titleVersions() {}, clearVersionChoice() {},

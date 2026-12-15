@@ -245,9 +245,13 @@ export function intendsHDRDelivery(path: V.PlaybackPath | undefined): boolean {
   return ranges.length > 0 && ranges.every(range => range !== undefined && HDR_RANGES.includes(range));
 }
 
+function declaresHDR(client: V.ClientCapabilities): boolean {
+  return !!client?.hdr?.length || !!client?.dolbyVisionProfiles?.length;
+}
+
 /** A video declaration without HDR, as an Apple TV declares on an SDR output. */
 export function withoutHDR(client: V.ClientCapabilities): V.ClientCapabilities {
-  if (!client.hdr?.length && !client.dolbyVisionProfiles?.length) return client;
+  if (!declaresHDR(client)) return client;
   return {
     ...client, hdr: [], dolbyVisionProfiles: [],
     ...(client.videoCodecs.includes('hevc') ? { dolbyVisionReshape: client.dolbyVisionReshape ?? ['5'] } : {}),
@@ -329,7 +333,7 @@ export class Playback {
   private localTracks = false;
   private fixedQuality?: FixedQuality;
   private qualitySwitch = 0;
-  private pendingFixedQuality?: string;
+  private pendingQualitySession?: string;
   private readonly pathSwitches = new Set<{ sessionId: string }>();
   private audio: string | undefined;
   private subtitle: string | null | undefined;
@@ -1453,13 +1457,10 @@ export class Playback {
     return result;
   }
 
-  /** Cover the interval from a quality pick in the menu until the engine and server answer. */
-  pendingQuality(sessionId: string, renditionId?: string): void {
-    const plan = this.box.get().playback.plan;
-    if (plan?.sessionId !== sessionId) return;
-    const pathId = renditionId?.replace(/^path:/, '');
-    this.pendingFixedQuality = pathId && pathId !== 'auto' && !plan.paths.find(path => path.id === pathId)?.adaptive
-      ? sessionId : undefined;
+  /** Every menu selection waits for the engine, including an adaptive path. Only null hands it control. */
+  pendingQuality(sessionId: string, renditionId: string | null): void {
+    if (this.box.get().playback.plan?.sessionId !== sessionId) return;
+    this.pendingQualitySession = renditionId === null ? undefined : sessionId;
   }
 
   /** The engine can accept a pick of the active path without sending a switch. */
@@ -1532,7 +1533,11 @@ export class Playback {
       command.kind === 'switch' && 'pathId' in command ? at.paths?.find(path => path.id === command.pathId) : undefined;
     const qualitySwitch = qualityPath ? ++this.qualitySwitch : undefined;
     const switching = command.kind === 'switch' && at ? { sessionId } : undefined;
-    if (switching) this.pathSwitches.add(switching);
+    if (switching) {
+      this.pathSwitches.add(switching);
+      // This switch now covers the pick through its reply. A later dispatch owns its own wait.
+      if (origin === 'viewer' && this.pendingQualitySession === sessionId) this.pendingQualitySession = undefined;
+    }
     const run = this.run;
     // A stale track command is retried at the generations of a fresh read that proves
     // the session still plays the same file and version. Retry only the kinds still
@@ -2840,7 +2845,7 @@ export class Playback {
     const target = this.box.get().playback.target;
     return this.session.reportsHDROutput && !!this.watch && this.watch.session === plan.sessionId &&
       this.sdrTitle !== this.watch.target && !this.watch.presented && !this.discOwned &&
-      this.goLiveInFlight?.sessionId !== plan.sessionId && !this.fixedQuality && this.pendingFixedQuality !== plan.sessionId &&
+      this.goLiveInFlight?.sessionId !== plan.sessionId && !this.fixedQuality && this.pendingQualitySession !== plan.sessionId &&
       !Array.from(this.pathSwitches).some(s => s.sessionId === plan.sessionId) &&
       !this.switches.some(s => s.sessionId === plan.sessionId && s.inFlight) &&
       !(this.versionRecovery?.sessionId === plan.sessionId && !this.versionRecovery.signal.aborted) &&
@@ -3070,7 +3075,7 @@ export class Playback {
     this.liveTransportIntent = undefined;
     this.localTracks = false;
     this.fixedQuality = undefined;
-    this.pendingFixedQuality = undefined;
+    this.pendingQualitySession = undefined;
     this.pathSwitches.clear();
     this.audio = undefined;
     this.subtitle = undefined;
@@ -3242,7 +3247,7 @@ export class Playback {
 
   /** A session this client opened, held until its stop is answered (`held`). */
   private hold(adapter: ServerAdapter, plan: V.PlaybackPlan, client: V.ClientCapabilities, owner?: { connection: Connection; viewer: string }): void {
-    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: !!client?.hdr?.length, owner });
+    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: declaresHDR(client), owner });
   }
 
   private releaseDuration(plan: V.PlaybackPlan): number | undefined {

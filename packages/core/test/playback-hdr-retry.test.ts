@@ -12,20 +12,24 @@ const cases = [
   'eligible', 'switching', 'ineligible', 'fixed quality', 'pending quality', 'pending version',
   'dispatched quality', 'dispatched version', 'specific version', 'specific source', 'presented',
   'later load after presentation', 'SDR declaration', 'unknown delivery', 'SDR delivery', 'proven',
-  'second attempt', 'next title',
+  'second attempt', 'next title', 'fixed path named auto', 'adaptive pick', 'rejected pick',
+  'superseded pick', 'accepted adaptive pick', 'return to Automatic', 'DV profiles only',
 ];
 
 test.each(cases.flatMap(row => ['adaptive', 'decoder', 'quiet'].map(trigger => ({ row, trigger }))))(
   '$trigger / $row', async ({ row, trigger }) => {
   const adaptive = trigger === 'adaptive';
   const quiet = trigger === 'quiet';
-  const take = ['eligible', 'next title'].includes(row) || (row === 'proven' && !quiet);
-  const path = { ...remoteHDR, adaptive, quality: row === 'unknown delivery' ? undefined :
+  const take = ['eligible', 'next title', 'rejected pick', 'accepted adaptive pick', 'return to Automatic', 'DV profiles only'].includes(row) ||
+    (row === 'proven' && !quiet);
+  const path = { ...remoteHDR, adaptive: adaptive || row === 'accepted adaptive pick', quality: row === 'unknown delivery' ? undefined :
     row === 'SDR delivery' ? { dynamicRange: 'sdr' } : remoteHDR.quality };
   const output = row === 'proven' ? 'hdrProven' : row === 'switching' ? null : row === 'ineligible' ? 'sdr' : 'hdrUnproven';
-  const h = await harness(path, () => output, undefined, row === 'SDR declaration' ? withoutHDR(hdrClient) : hdrClient);
-  const pick = (idempotencyKey: string) => h.playback.command(h.current(), {
-    kind: 'switch', pathId: 'f4k', atSeconds: 0, sourceGeneration: 0, seekGeneration: 0, idempotencyKey,
+  const client = row === 'DV profiles only' ? { ...hdrClient, hdr: [] }
+    : row === 'SDR declaration' ? withoutHDR(hdrClient) : hdrClient;
+  const h = await harness(path, () => output, undefined, client);
+  const pick = (idempotencyKey: string, pathId = 'f4k') => h.playback.command(h.current(), {
+    kind: 'switch', pathId, atSeconds: 0, sourceGeneration: 0, seekGeneration: 0, idempotencyKey,
   }, 'viewer');
   const fire = async (expected: boolean) => {
     const plan = h.box.get().playback.plan!;
@@ -37,7 +41,7 @@ test.each(cases.flatMap(row => ['adaptive', 'decoder', 'quiet'].map(trigger => (
       h.loading({ state: 'failed', failure: { kind: 'decoder' } });
       expect(h.playback.recoverDecoder(fact)).toBe(expected);
     }
-    await h.advance(quiet ? 22_000 : 2_000);
+    await h.advance(!quiet ? 2_000 : row === 'accepted adaptive pick' ? 32_000 : 22_000);
   };
   const hold = new AbortController();
   try {
@@ -63,9 +67,32 @@ test.each(cases.flatMap(row => ['adaptive', 'decoder', 'quiet'].map(trigger => (
     if (row === 'SDR declaration') h.session.client = hdrClient;
     if (row === 'presented') h.loading({ state: 'buffering', videoPresented: true, position: 1 });
     if (row === 'fixed quality') {
+      h.playback.pendingQuality(h.current(), 'path:f4k');
       await pick('fixed');
       expect(h.playback.hasFixedQuality).toBe(true);
       h.loading();
+    }
+    if (row === 'fixed path named auto') h.playback.pendingQuality(h.current(), 'path:auto');
+    if (row === 'adaptive pick' || row === 'accepted adaptive pick') {
+      h.playback.pendingQuality(h.current(), 'path:adaptive');
+      if (row === 'accepted adaptive pick') {
+        expect(await pick('accepted', 'adaptive')).toBe(true);
+        expect(h.box.get().playback.plan?.selectedPathId).toBe('adaptive');
+        expect(h.playback.hasFixedQuality).toBe(false);
+        h.loading();
+      }
+    }
+    if (row === 'return to Automatic') {
+      h.playback.pendingQuality(h.current(), 'path:f4k');
+      h.playback.pendingQuality(h.current(), null);
+    }
+    if (row === 'rejected pick' || row === 'superseded pick') {
+      h.playback.pendingQuality(h.current(), 'path:f4k');
+      const first = pick(row === 'rejected pick' ? 'reject' : 'superseded');
+      await h.settle();
+      if (row === 'superseded pick') h.playback.pendingQuality(h.current(), 'path:adaptive');
+      h.release();
+      expect(await first).toBe(false);
     }
     if (row === 'dispatched quality') h.playback.pendingQuality(h.current(), 'path:f4k');
     if (row === 'dispatched version') h.playback.holdVersionRecovery(h.current(), hold.signal);
@@ -78,6 +105,7 @@ test.each(cases.flatMap(row => ['adaptive', 'decoder', 'quiet'].map(trigger => (
     expect(h.requests.length).toBe(before + Number(restart));
     if (restart) {
       expect(h.requests.at(-1).client.hdr).toEqual(take || row === 'second attempt' ? [] : hdrClient.hdr);
+      if (row === 'DV profiles only') expect(h.requests.at(-1).client.dolbyVisionProfiles).toEqual([]);
       if (row === 'fixed quality') expect(h.playback.hasFixedQuality).toBe(true);
       if (row === 'specific version') expect(h.requests.at(-1).versionId).toBe('release');
       if (row === 'specific source') expect(h.requests.at(-1).mediaSourceId).toBe('source');
