@@ -661,23 +661,21 @@ function coldTitle(id: string): boolean {
 // Opt-in title detail responses for the plugin guide release regression.
 function mockTitleGuide(mode: number): Pick<V.TitleDetail, 'titleDetails' | 'titleDetailsPending' | 'refreshAfterMs'> {
   if (mode === 1) return { titleDetailsPending: true, refreshAfterMs: 800 };
-  if (mode === 3) return { titleDetailsPending: false };
+  if (mode === 3) return {};
   const prefix = 'fixture-key-'.repeat(4);
   const first = { text: 'The pilot returns.', spoiler: true };
   const second = { text: 'The antenna is destroyed.', spoiler: true };
   return {
-    ...(mode === 6 ? { titleDetailsPending: true, refreshAfterMs: 1600 } : {}),
+    ...(mode === 5 ? { titleDetailsPending: true, refreshAfterMs: 1600 } : {}),
     titleDetails: [{
       key: prefix + 'first', title: 'Mock plugin guide', updatedAt: '2026-12-14T12:00:00Z',
       categories: [
         { key: 'severity', name: 'Language', severity: 'Mild' },
-        ...(mode === 5 ? [] : [
-          { key: prefix + 'story', name: 'Story', items: [
-            { text: 'A long plain description of the launch and the events leading up to it. '.repeat(3) },
-            ...(mode === 4 ? [second, { text: 'The signal is a decoy.', spoiler: true }] : [first, second]),
-          ] },
-          { key: prefix + 'action', name: 'Action', items: [{ text: 'A loud launch.' }] },
-        ]),
+        { key: prefix + 'story', name: 'Story', items: [
+          { text: 'A long plain description of the launch and the events leading up to it. '.repeat(3) },
+          ...(mode === 4 ? [second, { text: 'The signal is a decoy.', spoiler: true }] : [first, second]),
+        ] },
+        { key: prefix + 'action', name: 'Action', items: [{ text: 'A loud launch.' }] },
       ],
     }, {
       key: prefix + 'second', title: 'Second mock plugin guide',
@@ -1563,7 +1561,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json({ accepted: true, watch: present(g, t).watch } satisfies V.WatchResponse);
     }
     if (method === 'GET' && !titleMatch[2] && d.title.id === 'title-1-1' && faults.titleGuideFixture) {
-      return partial({ ...servedExtras(d), ...mockTitleGuide(faults.titleGuideFixture) });
+      const answer = { ...servedExtras(d), ...mockTitleGuide(faults.titleGuideFixture) };
+      return answer.titleDetailsPending ? partial(answer) : cached(req, answer, g.id);
     }
     if (method === 'GET' && !titleMatch[2] && coldTitle(d.title.id)) return partial({ ...d, extras: [], pending: ['extras'], refreshAfterMs: 2000 });
     if (method === 'GET' && titleMatch[2] !== 'download') return cached(req, titleMatch[2] === 'children' ? page(d.seasons ?? d.episodes ?? [], url, g, d.title.id) : titleMatch[2] === 'extras' ? { items: servedExtras(d).extras } : servedExtras(d), g.id);

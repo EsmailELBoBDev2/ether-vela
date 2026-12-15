@@ -95,7 +95,7 @@ test('a cold plugin lookup settles on the visible title, and a refresh keeps new
   try {
     await Promise.all([detailResponse(page, true), app.open(path)]);
     await expect(screen.getByTestId(action)).toHaveCount(0);
-    await fixture(page, 6);
+    await fixture(page, 5);
     const button = screen.getByTestId(action);
     await expect(button).toBeVisible();
     await button.tap();
@@ -126,10 +126,9 @@ test('a cold lookup that settles empty leaves the action absent and stops refres
     await Promise.all([detailResponse(page, true), card.click()]);
     await expect.poll(() => new URL(page.url()).pathname).toBe(path);
     await expect(screen.getByTestId('detail-play')).toBeVisible();
-    const empty = page.waitForResponse(async response => new URL(response.url()).pathname === detailPath
-      && response.ok() && (await response.json()).titleDetailsPending === false);
-    await fixture(page, 3);
-    const settled = await (await empty).json();
+    const [empty] = await Promise.all([detailResponse(page, false), fixture(page, 3)]);
+    const settled = await empty.json();
+    expect(settled.titleDetailsPending).toBeUndefined();
     expect(settled.titleDetails).toBeUndefined();
     await expect(screen.getByTestId(action)).toHaveCount(0);
     const count = reads.length;
