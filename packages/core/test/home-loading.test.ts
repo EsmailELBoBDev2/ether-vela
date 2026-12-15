@@ -2432,7 +2432,7 @@ function catalogueOn(f: ReturnType<typeof interleaving>) {
   const remove = async (id: string) => {
     const before = sent.length;
     const done = catalogue.setTitleWatch(id, { continueWatching: false }).then(() => 'accepted', () => 'rejected');
-    while (sent.length === before) await new Promise(resolve => setTimeout(resolve, 0));
+    for (let step = 0; sent.length === before && step < 100; step++) await Promise.resolve();
     return { done, answer: sent[before]!.answer };
   };
   /** Marks a title played. */
@@ -2440,8 +2440,7 @@ function catalogueOn(f: ReturnType<typeof interleaving>) {
   return { remove, mark, sent };
 }
 
-// A newer load answering after the batch it overlapped is out of scope here: this order fails on main too.
-test.skip('PR 168 review: a load started during two first stops keeps both after the batch answers', async () => {
+test.failing('PR 168 review: a load started during two first stops keeps both after the batch answers', async () => {
   const f = interleaving(0, { now: 0 }, progressBootstrap());
   await f.home.ensure();
   const a = { titleId: 'film', positionSeconds: 42, finished: false };
@@ -2921,4 +2920,69 @@ test('the Home read after a refused removal does not bring back a title whose ow
   (await f.asked('ambient', 2)).resolve(continuingHome(['film', 42], ['after', 9], ['third', 5]));
   await f.settle();
   expect(onContinue(f.box.get().home.value!.rows)).toEqual([['film', 42], ['after', 9], ['third', 5]]);
+});
+for (const path of ['page', 'load', 'overtaken own reconcile', 'whole reconcile'] as const) {
+  test.failing(`a pending removal holds through ${path}`, async () => {
+    const f = interleaving(0, { now: 0 }, { ...newerHome(), nextCursor: 'more' });
+    await f.home.ensure();
+    const removal = await catalogueOn(f).remove('film');
+    const seen: string[][] = [];
+    f.box.subscribe(() => seen.push(onContinue(f.box.get().home.value!.rows).map(([id]) => id)));
+    const both = continuingHome(['film', 42], ['other', 9]);
+    if (path === 'page') {
+      const work = f.home.moreRows();
+      (await f.asked('page')).resolve(pageWith(['film', 42], ['other', 9]));
+      await work;
+    } else if (path === 'load') {
+      const work = f.home.load();
+      (await f.asked('load')).resolve(both);
+      await work;
+    } else {
+      const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+      f.home.watched(stop);
+      const work = f.home.reconcile(stop);
+      const read = await f.asked('ambient');
+      if (path === 'overtaken own reconcile') {
+        const load = f.home.load();
+        (await f.asked('load')).resolve(continuingHome(['other', 9]));
+        await load;
+      }
+      read.resolve(both);
+      await work;
+    }
+    removal.answer.resolve(undefined);
+    await removal.done;
+    expect(seen.filter(ids => ids.includes('film'))).toEqual([]);
+    expect(seen.at(-1)).toEqual(['other']);
+  });
+}
+
+test.failing('a refusal restores both unsettled stops through a later load at every publication', async () => {
+  const f = interleaving(0, { now: 0 }, newerHome());
+  await f.home.ensure();
+  const stop = (titleId: string, positionSeconds: number) => {
+    const value = { titleId, positionSeconds, finished: false };
+    f.home.watched(value);
+    return f.home.reconcile(value);
+  };
+  const first = stop('film', 42);
+  const a = await f.asked('ambient');
+  const removal = await catalogueOn(f).remove('film');
+  const second = stop('second', 55);
+  const b = await f.asked('ambient', 1);
+  removal.answer.reject(new Error('refused'));
+  expect(await removal.done).toBe('rejected');
+  const both = continuingHome(['second', 55], ['film', 42]);
+  (await f.asked('ambient', 2)).resolve(both);
+  for (let turn = 0; turn < 100 && !onContinue(f.box.get().home.value!.rows).length; turn++) await Promise.resolve();
+  const seen: unknown[] = [];
+  f.box.subscribe(() => seen.push(onContinue(f.box.get().home.value!.rows)));
+  const load = f.home.load();
+  (await f.asked('load')).resolve(newerHome());
+  await load;
+  b.resolve(both);
+  a.resolve(continuingHome(['film', 42]));
+  await Promise.all([first, second]);
+  expect(seen.length).toBeGreaterThan(0);
+  for (const state of seen) expect(state).toEqual([['second', 55], ['film', 42]]);
 });
