@@ -188,6 +188,10 @@ export interface Extra {
   embed?: TrailerEmbed & { fallback: boolean };
 }
 
+export interface TitleGuideItem { text: string; spoiler: boolean }
+export interface TitleGuideCategory { key: string; name: string; severity: string; items: TitleGuideItem[] }
+export interface TitleGuide { key: string; title: string; summary: string; source: string; updatedAt: string; categories: TitleGuideCategory[] }
+
 export interface DetailModel {
   /** A video plugin hierarchy presented as browseable child items. */
   pluginContainer?: boolean;
@@ -203,6 +207,8 @@ export interface DetailModel {
   themeMusicExpiresAt: number;
   related: Row[];
   mediaFacts: string[];
+  /** Plugin title detail sections, bounded and cleaned for display. */
+  titleGuides?: TitleGuide[];
   resumePosition: string;
   crew: string[];
   crewPeople: Person[];

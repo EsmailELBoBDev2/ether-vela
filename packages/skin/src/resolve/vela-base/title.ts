@@ -507,6 +507,7 @@ export const band: Node = {
               ],
             },
             { type: 'widget', widget: 'titleActions' },
+            { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
             pendingStatus('detail.trailerPending', '{t:jellytwin.trailer}'),
           ],
         },

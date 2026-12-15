@@ -617,6 +617,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.hasCast': detail(d => yes(d.castPeople.length > 0), 'false'),
   'detail.hasExtras': detail(d => yes(d.extras.length > 0), 'false'),
   'detail.hasMediaFacts': detail(d => yes(d.mediaFacts.length > 0), 'false'),
+  'detail.hasTitleGuide': detail(d => yes((d.titleGuides?.length ?? 0) > 0), 'false'),
   'detail.hasRelated': detail(d => yes(d.related.length > 0), 'false'),
   'detail.selectedSeason': (_, e) => selectedSeason(e.detail, e.season),
   ...SEARCH_VOCABULARY,
