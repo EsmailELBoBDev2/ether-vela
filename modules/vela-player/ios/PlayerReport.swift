@@ -120,13 +120,6 @@ final class PlayerReport {
         fact["sourceGeneration"] = plan.sourceGeneration
         fact["seekGeneration"] = plan.seekGeneration
         fact["hasSource"] = hasSource(plan)
-        #if os(tvOS)
-        if fact["hasSource"] as? Bool == true, fact["eligible"] as? Bool == true,
-           fact["switching"] as? Bool == false, plan.selectedPath?.intendsHDRDelivery == true,
-           let code = fact["code"] as? Int {
-            TVHDROutput.logRefusal(code: code)
-        }
-        #endif
         return fact
     }
 

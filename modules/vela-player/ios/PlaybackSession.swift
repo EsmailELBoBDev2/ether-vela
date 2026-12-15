@@ -603,10 +603,19 @@ final class PlaybackSession {
                 askForFreshPlan("original ended before its planned duration", originalLost: true, position: state.position)
                 break
             }
-            if reason == 4, !recoverPath(displayRefusal: refusal) {
-                terminalRefusal = refusal
-                state.failure = "AetherEngine could not play any server path"
-                state.failureKind = "decoder"
+            if reason == 4 {
+                #if os(tvOS)
+                if let refusal, let plan, report.hasSource(plan), plan.selectedPath?.intendsHDRDelivery == true,
+                   refusal["eligible"] as? Bool == true, refusal["switching"] as? Bool == false,
+                   let code = refusal["code"] as? Int {
+                    TVHDROutput.logRefusal(code: code)
+                }
+                #endif
+                if !recoverPath(displayRefusal: refusal) {
+                    terminalRefusal = refusal
+                    state.failure = "AetherEngine could not play any server path"
+                    state.failureKind = "decoder"
+                }
             }
         case .readRetriesExhausted:
             state.reconnecting = false
