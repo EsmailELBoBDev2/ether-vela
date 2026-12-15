@@ -12,6 +12,8 @@ interface Options {
   /** For a fallback card: the title's time left at the reported position, and the playback rate. */
   endInMs?: number | null;
   rate?: number;
+  /** The rate, the end and the count of explicit seeks behind endInMs (see EndIn). */
+  basis?: string;
   playing: boolean;
   ended: boolean;
   promptAfter: number;
@@ -27,13 +29,13 @@ export function useUpNext(options: Options) {
     return () => subscription?.remove();
   }, []);
 
-  const { titleId, next, eligible, busy, playing, ended, startSource, endInMs = null, rate = 1, promptAfter, countdownMs } = options;
+  const { titleId, next, eligible, busy, playing, ended, startSource, endInMs = null, rate = 1, basis, promptAfter, countdownMs } = options;
   const available = !!next && eligible && foreground && !busy;
   // When the reported time left was seen. A pause, a busy timeline or a rate change starts a new reading too.
   const reading = useRef<{ key: string; endIn: EndIn | null }>({ key: '', endIn: null });
-  const readingKey = `${endInMs}|${rate}|${playing}|${available}`;
+  const readingKey = `${endInMs}|${rate}|${playing}|${available}|${basis}`;
   if (reading.current.key !== readingKey) {
-    reading.current = { key: readingKey, endIn: endInMs === null ? null : { ms: endInMs, at: performance.now(), rate } };
+    reading.current = { key: readingKey, endIn: endInMs === null ? null : { ms: endInMs, at: performance.now(), rate, basis } };
   }
   const endIn = reading.current.endIn;
   const streak = useRef(0);

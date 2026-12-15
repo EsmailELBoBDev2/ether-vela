@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { defaultPlaybackChoices } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { playbackSkip } from '../src/widgets/player/skip-model';
-import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnd, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
+import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextDue, upNextEnd, upNextEnded, upNextStart, upNextTimeLeftMs, watchEnd } from '../src/widgets/player/up-next-model';
 
 const frame = { now: 100, countdownMs: 10_000, available: true, startSource: 'credits' as const, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
@@ -505,6 +505,85 @@ describe('a fallback countdown runs to the end of the title', () => {
     expect(tickUpNext(zero, fallback(3000, 14_000)).clock).toEqual({ durationMs: 10_000, remainingMs: 3000, startedAt: 14_000 });
   });
 
+  describe('an explicit seek, a speed change or a duration change sets the clock from the report', () => {
+    /** A report on a timeline basis (speed, duration and seek count). */
+    const on = (basis: string, ms: number, now: number, rate = 1, extra: Partial<typeof frame> = {}) =>
+      ({ ...fallback(ms, now, rate, extra), endIn: { ms, at: now, rate, basis } });
+
+    test('1x to 0.75x with 2.4 s of the title left: the count becomes 3.2 s', () => {
+      const running = tickUpNext(UP_NEXT_INITIAL, on('1|180|0', 10_000, 0));
+      const late = tickUpNext(running, on('1|180|0', 2400, 7600));
+      expect(late).toBe(running);
+      const slower = tickUpNext(late, on('0.75|180|0', 2400, 7600, 0.75));
+      expect(slower.clock).toEqual({ durationMs: 10_000, remainingMs: 3200, startedAt: 7600, basis: '0.75|180|0' });
+      // Paused, the change moves the held count the same way.
+      const paused = tickUpNext(running, on('1|180|0', 2400, 7600, 1, { playing: false }));
+      expect(tickUpNext(paused, on('0.75|180|0', 2400, 8000, 0.75, { playing: false })).clock)
+        .toEqual({ durationMs: 10_000, remainingMs: 3200, startedAt: null, basis: '0.75|180|0' });
+    });
+
+    test('a seek back from zero to 0.8 s before the end shows 0.8 s again, playing or paused', () => {
+      const running = tickUpNext(UP_NEXT_INITIAL, on('1|180|0', 10_000, 0));
+      const zero = tickUpNext(running, on('1|180|0', 0, 10_000));
+      expect(zero.clock).toMatchObject({ remainingMs: 0, startedAt: null });
+      expect(tickUpNext(zero, on('1|180|1', 800, 11_000)).clock)
+        .toEqual({ durationMs: 10_000, remainingMs: 800, startedAt: 11_000, basis: '1|180|1' });
+      expect(tickUpNext(zero, on('1|180|1', 800, 11_000, 1, { playing: false })).clock)
+        .toEqual({ durationMs: 10_000, remainingMs: 800, startedAt: null, basis: '1|180|1' });
+    });
+
+    test('a small seek inside the count sets it exactly, forward or back', () => {
+      const running = tickUpNext(UP_NEXT_INITIAL, on('1|180|0', 10_000, 0));
+      expect(tickUpNext(running, on('1|180|1', 6500, 3000)).clock).toMatchObject({ remainingMs: 6500, startedAt: 3000 });
+      expect(tickUpNext(running, on('1|180|1', 7900, 3000)).clock).toMatchObject({ remainingMs: 7900, startedAt: 3000 });
+    });
+
+    test('a duration change sets the count from the new end', () => {
+      const running = tickUpNext(UP_NEXT_INITIAL, on('1|180|0', 10_000, 0));
+      expect(tickUpNext(running, on('1|180.6|0', 8600, 2000)).clock).toMatchObject({ remainingMs: 8600, startedAt: 2000 });
+    });
+
+    test('on one basis, ordinary reports keep the tolerance', () => {
+      const running = tickUpNext(UP_NEXT_INITIAL, on('1|180|0', 10_000, 0));
+      expect(tickUpNext(running, on('1|180|0', 8800, 2000))).toBe(running);
+      const zero = tickUpNext(running, on('1|180|0', 0, 10_000));
+      expect(tickUpNext(zero, on('1|180|0', 900, 10_200))).toBe(zero);
+    });
+  });
+
+  describe('through a stall (apart from uninterrupted playback, where the seconds only go down)', () => {
+    /** Reports every second for 10 s of title; the picture stops for 3 s after 3 s, so the end comes at 13 s. */
+    const stalled = (waiting: boolean) => {
+      let state = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
+      const seen: number[] = [];
+      for (let wall = 1000; wall <= 14_000; wall += 1000) {
+        const left = Math.max(0, 10_000 - (wall <= 3000 ? wall : wall <= 6000 ? 3000 : wall - 3000));
+        const inStall = wall > 3000 && wall <= 6000;
+        state = tickUpNext(state, fallback(left, wall, 1, { playing: !(waiting && inStall) }));
+        for (let t = wall; t < wall + 1000; t += 50) seen.push(shown(state, t));
+      }
+      return { state, seen, rises: seen.filter((value, i) => i > 0 && value > seen[i - 1]!).length };
+    };
+
+    test('a stall the player reports as waiting holds the count at the time left, then it goes on down', () => {
+      const { seen, rises, state } = stalled(true);
+      expect(rises).toBe(0);
+      expect(seen.slice(60, 120).every(value => value === 7)).toBe(true);
+      expect(state.clock).toMatchObject({ remainingMs: 0, startedAt: null });
+      // Zero within a report of the real end at 13 s.
+      expect(Math.abs((seen.indexOf(0) + 20) * 50 - 13_000)).toBeLessThanOrEqual(1050);
+    });
+
+    test('a stall nobody reports lets the count run on, then raises it once to the real time left', () => {
+      const { seen, rises, state } = stalled(false);
+      expect(rises).toBe(1);
+      const top = seen.findIndex((value, i) => i > 0 && value > seen[i - 1]!);
+      for (let i = top + 1; i < seen.length; i++) expect(seen[i]!).toBeLessThanOrEqual(seen[i - 1]!);
+      expect(state.clock).toMatchObject({ remainingMs: 0, startedAt: null });
+      expect(Math.abs((seen.indexOf(0) + 20) * 50 - 13_000)).toBeLessThanOrEqual(1050);
+    });
+  });
+
   test('the end advances whether it comes a little before or after zero', () => {
     const running = tickUpNext(UP_NEXT_INITIAL, fallback(10_000, 0));
     expect(tickUpNext(running, fallback(300, 9800, 1, { playing: false, ended: true })).phase).toBe('advance');
@@ -581,5 +660,16 @@ describe('a downloaded file whose own end differs from its catalogue runtime', (
   test('with no runtime the local duration alone places the card', () => {
     expect(upNextStart(undefined, 0, 20, upNextEnd({ sessionId: 'local-a', duration: 0, engineDuration: 100 })))
       .toEqual({ seconds: 80, source: 'fallback' });
+  });
+});
+
+describe('one end for the card and its count', () => {
+  test('the time left is measured to the same end as the start: a local file\'s own end', () => {
+    const end = upNextEnd({ sessionId: 'local-a', duration: 180, engineDuration: 169 });
+    expect(upNextTimeLeftMs('fallback', end, 165)).toBe(4000);
+    expect(upNextTimeLeftMs('fallback', upNextEnd({ sessionId: 'session-1', duration: 180, engineDuration: 60 }), 170)).toBe(10_000);
+    expect(upNextTimeLeftMs('fallback', end, 170)).toBe(0);
+    expect(upNextTimeLeftMs('credits', end, 165)).toBeNull();
+    expect(upNextTimeLeftMs(null, end, 165)).toBeNull();
   });
 });

@@ -46,7 +46,7 @@ import { SkipButton } from './skip';
 import { playbackSkip } from './skip-model';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
-import { END_WATCH_INITIAL, endReturnTitle, upNextDue, upNextEnd, upNextEnded, upNextStart, watchEnd } from './up-next-model';
+import { END_WATCH_INITIAL, endReturnTitle, upNextDue, upNextEnd, upNextEnded, upNextStart, upNextTimeLeftMs, watchEnd } from './up-next-model';
 import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
@@ -336,9 +336,17 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
   const ended = upNextEnded(watch, state.sessionCompleted === true);
   const choices = state.playbackChoices ?? defaultPlaybackChoices;
-  const start = upNextStart(state.plan?.markers, duration, choices.upNextSeconds,
-    upNextEnd({ sessionId: state.plan?.sessionId ?? '', duration, engineDuration: view.duration }));
+  // One end for a card without tail credits: where it starts and the time it counts down.
+  const upNextEndSeconds = upNextEnd({ sessionId: state.plan?.sessionId ?? '', duration, engineDuration: view.duration });
+  const start = upNextStart(state.plan?.markers, duration, choices.upNextSeconds, upNextEndSeconds);
   const upNextSource = upNextDue(start, state.plan?.markers, view.position);
+  // Explicit seeks: the chrome's own and any the engine reports a target for. Each one, like a change of speed or
+  // end, sets the countdown from the next reading without the tolerance for late reports.
+  const seeks = useRef(0);
+  const lastSeekTarget = useRef<number | null>(null);
+  const seekTarget = snapshot?.seekTarget ?? null;
+  if (seekTarget !== null && seekTarget !== lastSeekTarget.current) seeks.current += 1;
+  lastSeekTarget.current = seekTarget;
   const autoplayEligible = !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
     && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
     && !live.live && !live.archive;
@@ -350,8 +358,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     busy: playbackBusy,
     startSource: upNextSource,
     // A fallback countdown is the time left, read from the position once the card is due.
-    endInMs: upNextSource === 'fallback' ? (duration - view.position) * 1000 : null,
+    endInMs: upNextTimeLeftMs(upNextSource, upNextEndSeconds, view.position),
     rate: view.speed,
+    basis: `${view.speed}|${upNextEndSeconds}|${seeks.current}`,
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
     playing: view.playing && !view.waiting && !server,
     ended,
@@ -416,6 +425,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
     lastStep.current = { seconds, at: Date.now() };
+    seeks.current += 1;
     send({ type: 'seek', seconds });
   };
   const recentStep = () =>
