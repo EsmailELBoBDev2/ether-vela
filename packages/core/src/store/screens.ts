@@ -55,6 +55,7 @@ const RESHOW_GRACE_MS = 2000;
 const KEEP_HIDDEN = 6;
 const SETTLE_MS = 120;
 const MAX_ALERTS = 5;
+const RECENT_ALERT_IDS = 50;
 const MIN_REFRESH_S = 60;
 const MAX_SOURCES = 16;
 /** The open pages are read again for fresh topics at most this often after the stream ends or is refused. */
@@ -102,7 +103,9 @@ export class Screens {
   private seq = 0;
   private order = 0;
   private alertFollowers = 0;
+  private readonly recentAlerts = new Set<string>();
   private controller: AbortController | undefined;
+  private alertStream: AbortController | undefined;
   private connected = '';
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
@@ -908,9 +911,15 @@ export class Screens {
     const query = this.query();
     const key = connectionKey(query);
     if (key === this.connected && this.controller) return;
+    if (emptyQuery(query) || !this.available() || this.box.get().screens.preview?.expired) {
+      this.disconnect();
+      return;
+    }
+    // Keep receiving alerts on the established stream until its replacement can deliver them.
+    // Unlike records and sources, alerts have no `since` replay after a topic change.
+    if (!query.alerts) this.stopAlertStream();
     if (this.refused !== undefined) return;
-    this.disconnect();
-    if (emptyQuery(query) || !this.available() || this.box.get().screens.preview?.expired) return;
+    if (this.controller !== this.alertStream) this.controller?.abort();
     this.connected = key;
     const controller = new AbortController();
     this.controller = controller;
@@ -919,59 +928,83 @@ export class Screens {
     void this.run(controller);
   }
 
+  private stopAlertStream(): void {
+    const stream = this.alertStream;
+    this.alertStream = undefined;
+    stream?.abort();
+  }
+
   private disconnect(): void {
-    this.controller?.abort();
+    const controller = this.controller;
     this.controller = undefined;
     this.connected = '';
+    this.stopAlertStream();
+    if (controller && !controller.signal.aborted) controller.abort();
     if (this.box.get().screens.stream !== 'idle') this.set('stream', () => 'idle');
   }
 
   /** One connection, reopened with backoff (since = the pages' revs then) until its topics change. */
   private async run(controller: AbortController): Promise<void> {
     const epoch = this.session.epoch;
-    while (!controller.signal.aborted && epoch === this.session.epoch) {
-      if (this.failures) {
-        this.set('stream', () => 'retrying');
-        await sleep(this.backoff(this.failures), controller.signal);
-        if (controller.signal.aborted || epoch !== this.session.epoch) return;
-      }
-      this.set('stream', () => this.failures ? 'retrying' : 'connecting');
-      try {
-        const api = await this.api();
-        const query = this.query();
-        if (emptyQuery(query)) return;
-        await api.streamScreens(query, event => {
-          if (controller.signal.aborted) return;
-          if (this.box.get().screens.stream !== 'open') this.set('stream', () => 'open');
-          this.failures = 0;
-          this.receive(event.event, event.data);
-        }, controller.signal);
-        // Ether ends the stream when a topic's page is no longer visible to the viewer: read the
-        // open pages again (fresh topics, or their failure) and reopen.
-        if (controller.signal.aborted) return;
-        this.renewPages();
-        this.failures = Math.max(this.failures, 1);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        if (previewExpired(error)) { this.expirePreview(); return; }
-        this.failures++;
-        const status = (error as { status?: number })?.status;
-        const code = (error as { detail?: { code?: string } })?.detail?.code;
-        if (status === 400 && code === 'invalid_topic') {
-          // A topic Ether did not issue (or bound to another viewer): the pages once more for fresh ones, then back off.
+    const current = () => this.controller === controller && !controller.signal.aborted && epoch === this.session.epoch;
+    try {
+      while (current()) {
+        if (this.failures) {
+          this.set('stream', () => 'retrying');
+          await sleep(this.backoff(this.failures), controller.signal);
+          if (!current()) return;
+        }
+        this.set('stream', () => this.failures ? 'retrying' : 'connecting');
+        try {
+          const api = await this.api();
+          if (!current()) return;
+          const query = this.query();
+          if (emptyQuery(query)) return;
+          await api.streamScreens(query, event => {
+            if (event.event === 'alert') {
+              if (!this.alertFollowers || this.alertStream !== controller ||
+                  controller.signal.aborted || epoch !== this.session.epoch) return;
+            } else if (!current()) return;
+            if (current()) {
+              if (this.box.get().screens.stream !== 'open') this.set('stream', () => 'open');
+              this.failures = 0;
+            }
+            this.receive(event.event, event.data);
+          }, controller.signal, () => {
+            if (!current() || !query.alerts || !this.alertFollowers || this.alertStream === controller) return;
+            this.stopAlertStream();
+            this.alertStream = controller;
+          });
+          // Ether ends the stream when a topic's page is no longer visible to the viewer: read the
+          // open pages again (fresh topics, or their failure) and reopen.
+          if (!current()) return;
           this.renewPages();
-        } else if (status === 400) {
-          // Any other 400 (invalid_request, too_many_topics) is a client bug, never transient: say so and stop
-          // following until a page is opened again or its params change.
-          console.warn(`Vela: /live/stream refused (${code ?? 'invalid_request'}); not following it until a page opens`);
-          this.refused = this.connected;
-          if (this.controller === controller) { this.controller = undefined; this.connected = ''; }
-          this.set('stream', () => 'idle');
-          return;
-        } else if (status === 404 || status === 410) {
-          this.renewPages();
+          this.failures = Math.max(this.failures, 1);
+        } catch (error) {
+          if (!current()) return;
+          if (previewExpired(error)) { this.expirePreview(); return; }
+          this.failures++;
+          const status = (error as { status?: number })?.status;
+          const code = (error as { detail?: { code?: string } })?.detail?.code;
+          if (status === 400 && code === 'invalid_topic') {
+            // Read the pages for fresh topics, then back off.
+            this.renewPages();
+          } else if (status === 400) {
+            // A client bug: stop following until a page opens again or its params change.
+            console.warn(`Vela: /live/stream refused (${code ?? 'invalid_request'}); not following it until a page opens`);
+            this.refused = this.connected;
+            return;
+          } else if (status === 404 || status === 410) {
+            this.renewPages();
+          }
+        } finally {
+          // A finished transport relinquishes alert delivery even if it was already retiring.
+          if (this.alertStream === controller) this.alertStream = undefined;
         }
       }
+    } finally {
+      // Every terminal exit of the current run also closes any transport it was replacing.
+      if (this.controller === controller) this.disconnect();
     }
   }
 
@@ -1019,6 +1052,9 @@ export class Screens {
       this.readDependents(key, entry, [frame.source]);
     } else if (message.kind === 'alert') {
       const alert = message.alert;
+      if (this.recentAlerts.has(alert.id)) return;
+      this.recentAlerts.add(alert.id);
+      if (this.recentAlerts.size > RECENT_ALERT_IDS) this.recentAlerts.delete(this.recentAlerts.values().next().value!);
       this.set('alerts', alerts => alerts.some(known => known.id === alert.id) ? alerts : [...alerts, alert].slice(-MAX_ALERTS));
     }
   }
@@ -1028,6 +1064,7 @@ export class Screens {
   /** Another viewer or server: nothing read stays. Pages still on show read again under the new session. */
   private reset(): void {
     this.disconnect();
+    this.recentAlerts.clear();
     this.refused = undefined;
     for (const entry of this.entries.values()) {
       if (entry.timer) clearInterval(entry.timer);

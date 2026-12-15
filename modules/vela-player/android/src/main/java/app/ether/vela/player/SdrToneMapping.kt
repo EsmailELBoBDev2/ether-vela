@@ -10,6 +10,8 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.FormatHolder
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
@@ -33,14 +35,18 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 internal class VelaRenderersFactory(
   context: Context,
   private val wantsSdr: (Format) -> Boolean,
-  private val onToneMapped: (Boolean) -> Unit,
+  private val onVideoColor: (VideoOutputColor?) -> Unit,
   private val subtitleDelay: SubtitleDelay? = null,
   private val decodeAll: Boolean = false,
   /** Whether the route may take a bitstream now (AudioRoute.takesBitstream): asked at each track selection. */
   private val takesBitstream: () -> Boolean = { true },
+  private val preferPcm: (String) -> Boolean = { false },
+  private val onAudioSinkBuilt: (AudioSink) -> Unit = {},
   /** Decoded PCM shaped for a low-RAM device or an unknown sink (PcmFit.kt), or null. */
   private val pcmLimit: PcmLimit? = null,
   private val onEncodedSinkError: (() -> Unit)? = null,
+  private val onVideoEnded: (Boolean) -> Unit = {},
+  private val preferDolbyVision: Boolean = true,
 ) : DefaultRenderersFactory(context) {
   @Suppress("DEPRECATION")
   override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
@@ -61,7 +67,7 @@ internal class VelaRenderersFactory(
     }.build()
     val provider = object : ForwardingAudioOutputProvider(tracks) {
       override fun getFormatSupport(formatConfig: AudioOutputProvider.FormatConfig): AudioOutputProvider.FormatSupport =
-        if (formatConfig.format.sampleMimeType != MimeTypes.AUDIO_RAW && (decodeAll || !takesBitstream())) AudioOutputProvider.FormatSupport.UNSUPPORTED
+        if (formatConfig.format.sampleMimeType?.let { it != MimeTypes.AUDIO_RAW && (decodeAll || preferPcm(it) || !takesBitstream()) } == true) AudioOutputProvider.FormatSupport.UNSUPPORTED
         else super.getFormatSupport(formatConfig)
 
       // A bitstream for the receiver plays at 1×: never ask its AudioTrack for another speed.
@@ -76,6 +82,7 @@ internal class VelaRenderersFactory(
       .setAudioOutputProvider(provider)
       .apply { pcmLimit?.let { setAudioProcessors(it.processors()) } }
       .build()
+    onAudioSinkBuilt(sink)
     val reportError = onEncodedSinkError ?: return sink
     return object : ForwardingAudioSink(sink) {
       override fun setListener(listener: AudioSink.Listener) {
@@ -118,7 +125,7 @@ internal class VelaRenderersFactory(
           .setEventHandler(eventHandler)
           .setEventListener(eventListener)
           .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
-        wantsSdr, onToneMapped)
+        wantsSdr, onVideoColor, onVideoEnded, preferDolbyVision)
     }
   }
 }
@@ -126,9 +133,31 @@ internal class VelaRenderersFactory(
 private class SdrRequestingVideoRenderer(
   builder: Builder,
   private val wantsSdr: (Format) -> Boolean,
-  private val onToneMapped: (Boolean) -> Unit,
+  private val onVideoColor: (VideoOutputColor?) -> Unit,
+  private val onVideoEnded: (Boolean) -> Unit,
+  private val preferDolbyVision: Boolean,
 ) : MediaCodecVideoRenderer(builder) {
   private var requested = false
+
+  override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+    super.render(positionUs, elapsedRealtimeUs)
+    onVideoEnded(isEnded)
+  }
+
+  override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+    val sample = formatHolder.format
+    if (preferDolbyVision && sample?.sampleMimeType == MimeTypes.VIDEO_H265) {
+      // HLS merges the manifest ID into the sample but keeps the extractor's HEVC MIME
+      // and codec string. Restore the DV codec from the same rendition for decoder selection.
+      val rendition = sample.id?.let { id -> getStreamFormats().singleOrNull { it.id == id } }
+      val dvCodecs = AvFormats.hevcDolbyVisionCodec(sample.codecs) ?: AvFormats.hevcDolbyVisionCodec(rendition?.codecs)
+      if (dvCodecs != null) {
+        formatHolder.format = sample.buildUpon().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
+          .setCodecs(dvCodecs).setColorInfo(sample.colorInfo ?: rendition?.colorInfo).build()
+      }
+    }
+    return super.onInputFormatChanged(formatHolder)
+  }
 
   override fun getMediaFormat(
     format: Format,
@@ -148,8 +177,11 @@ private class SdrRequestingVideoRenderer(
 
   override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
     super.onOutputFormatChanged(format, mediaFormat)
-    if (!requested || mediaFormat == null) return
-    onToneMapped(mediaFormat.containsKey(MediaFormat.KEY_COLOR_TRANSFER) &&
-      mediaFormat.getInteger(MediaFormat.KEY_COLOR_TRANSFER) == MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+    onVideoColor(mediaFormat?.let {
+      val transfer = if (it.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) it.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
+      // Media3's canonical MIME also covers platform codec aliases.
+      val nativeDolbyVision = getCodecInfo()?.mimeType == MimeTypes.VIDEO_DOLBY_VISION
+      VideoOutputColor(transfer, nativeDolbyVision, requested)
+    })
   }
 }

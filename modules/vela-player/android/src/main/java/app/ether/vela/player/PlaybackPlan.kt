@@ -2,7 +2,37 @@
 // the `plan` prop (React Native passes JSON numbers as Double).
 package app.ether.vela.player
 
-import java.time.Instant
+import java.time.OffsetDateTime
+
+internal data class AdaptiveVodPolicy(
+  val resumeMs: List<Int>,
+  val smoothPlaybackMs: Long,
+  val upgradeDownloadMs: Long,
+  val upgradeBufferMs: Long,
+  val holdAfterStallMs: Long,
+  val bandwidthFraction: Double,
+  val abandonAfterDurationMultiple: Double,
+  val coldStartMinMs: Double,
+  val coldStartTargetMultiple: Double,
+) {
+  companion object {
+    fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
+      val policy = plan.map("adaptiveVod") ?: return null
+      val resume = (policy["resumeMs"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }
+        ?.takeIf { it.isNotEmpty() } ?: return null
+      return AdaptiveVodPolicy(
+        resume, policy.number("smoothPlaybackMs")?.toLong() ?: return null,
+        policy.number("upgradeDownloadMs")?.toLong() ?: return null,
+        policy.number("upgradeBufferMs")?.toLong() ?: return null,
+        policy.number("holdAfterStallMs")?.toLong() ?: return null,
+        policy.number("bandwidthFraction") ?: return null,
+        policy.number("abandonAfterDurationMultiple") ?: return null,
+        policy.number("coldStartMinMs")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+        policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+      )
+    }
+  }
+}
 
 internal class PlaybackPlan(
   val sessionId: String,
@@ -26,11 +56,19 @@ internal class PlaybackPlan(
   val selectedVersionId: String? = null,
   val timeshiftClock: TimeshiftClock? = null,
   val timeshiftRecoveryAtMs: Double? = null,
-  val lowLatencyEdgeSeconds: Double? = null,
+  val usesDefaultLiveStart: Boolean = false,
+  val joinsLiveEdge: Boolean = false,
+  val audioOnly: Boolean = false,
+  val playActionId: String? = null,
+  val adaptiveVod: AdaptiveVodPolicy? = null,
 ) {
   /** Start over: a live (EVENT) playlist that begins at the programme's start; it is joined at the plan position. */
   val startOver: Boolean
     get() = live && liveMode == "startOver"
+
+  /** A confirmed edge join also applies when Start over already loaded this session. */
+  fun positionForLoad(firstLiveLoad: Boolean): Double? =
+    positionSeconds.takeUnless { joinsLiveEdge || (firstLiveLoad && usesDefaultLiveStart) }
 
   val selectedPath: PlanPath?
     get() = paths.firstOrNull { it.id == selectedPathId }
@@ -60,10 +98,14 @@ internal class PlaybackPlan(
         live?.text("mode") == "low-delay" && it.text("latencyProfile") == "low"
       }?.number("targetLatencySeconds")?.takeIf { it.isFinite() && it > 0 }
       return PlaybackPlan(
+        audioOnly = value.text("media") == "audio",
+        playActionId = PlayStartLog.id(value.text("playActionId")),
+        adaptiveVod = AdaptiveVodPolicy.from(value),
         live = value.text("channelId") != null || live != null,
         liveMode = live?.text("mode"),
         lowLatencySeconds = lowLatencySeconds,
-        lowLatencyEdgeSeconds = live?.number("liveEdgeSeconds")?.takeIf { lowLatencySeconds != null && it.isFinite() },
+        usesDefaultLiveStart = value["usesDefaultLiveStart"] == true,
+        joinsLiveEdge = value["joinsLiveEdge"] == true,
         timeshiftClock = live?.timeshiftClock(),
         timeshiftRecoveryAtMs = value.number("timeshiftRecoveryAtMs")?.takeIf { it.isFinite() },
         sessionId = value.text("sessionId") ?: return null,
@@ -165,8 +207,10 @@ internal class PlanTrack(
 
   val isWindowedSubtitle: Boolean get() = isExternal && externalFormat == "webvtt-window"
 
+  val isImageWindow: Boolean get() = isExternal && deliveryFormat == "pgs"
+
   val canRenderExternal: Boolean
-    get() = isExternal && externalFormat?.lowercase() !in listOf("vobsub", "dvd_subtitle", "pgs", "hdmv_pgs_subtitle")
+    get() = isExternal && externalFormat?.lowercase() !in listOf("vobsub", "dvdsub", "dvd_subtitle", "pgs", "hdmv_pgs_subtitle")
 
   /** MergingMediaPeriod prefixes each source's Format.id with its child index. External
    * subtitle sources start at 1; source 0 is the original file and must not match by suffix. */
@@ -240,7 +284,8 @@ private fun Map<String, Any?>.timeshiftClock(): TimeshiftClock? {
   val edge = number("liveEdgeSeconds")?.takeIf { it.isFinite() } ?: return null
   val start = number("windowStartSeconds")?.takeIf { it.isFinite() } ?: return null
   val at = text("edgeAt") ?: return null
-  val atMs = runCatching { Instant.parse(at).toEpochMilli() }.getOrNull() ?: return null
+  // The desugared Instant parser only accepts Z. Parse the offset before converting to an instant.
+  val atMs = runCatching { OffsetDateTime.parse(at).toInstant().toEpochMilli() }.getOrNull() ?: return null
   return TimeshiftClock(edge, atMs, start)
 }
 

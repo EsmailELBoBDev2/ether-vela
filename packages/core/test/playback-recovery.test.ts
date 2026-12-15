@@ -55,8 +55,8 @@ test('session recovery coalesces, backs off, resumes VOD, waits for auth and can
     // Engines also restore local choices when the server does not implement track commands.
     adapter.changeTracks = async () => { throw new Error('Track commands unavailable'); };
     // Playing on for a while proves the session healthy: its restarts start over.
-    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 125, state: 'playing' });
-    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 136, state: 'playing' });
+    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 125, state: 'playing', videoPresented: true });
+    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 136, state: 'playing', videoPresented: true });
     playback.recover(box.get().playback.sessionId);
     await tick(1000);
     expect(box.get().playback.plan?.selectedAudioTrackId).toBe('fr');
@@ -87,6 +87,19 @@ test('session recovery coalesces, backs off, resumes VOD, waits for auth and can
     expect(stops).toContain(liveId);
     expect(requests.length).toBe(before);
     await playback.stop();
+
+    // A gateway or broken connection during recovery never gets an unlimited start budget.
+    await playback.start({ kind: 'title', id: 'movie' });
+    const failedSession = box.get().playback.sessionId;
+    offline = true;
+    const beforeRecovery = requests.length;
+    playback.recover(failedSession);
+    for (const delay of [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000]) await tick(delay);
+    expect(requests).toHaveLength(beforeRecovery + 8);
+    expect(new Set(requests.slice(beforeRecovery).map(request => request.idempotencyKey)).size).toBe(1);
+    expect(box.get().playback.phase).toBe('failed');
+    expect(box.get().playback.retryAfterSeconds).toBe(0);
+    expect(timers.size).toBe(0);
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 });
 

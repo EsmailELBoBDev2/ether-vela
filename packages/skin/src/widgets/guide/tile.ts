@@ -3,7 +3,7 @@
 // order, keeps that channel selected if it cannot play, and
 // owns the current session. Full watch shares that session without a server retune.
 import type { Command, Snapshot } from '@vela/player-api';
-import { startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
+import { audioClockProgress, type AudioClock, startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
 import type { LivePreviewMode, PlaybackPlan } from '@vela/protocol/types';
 import type { LiveSource } from './source';
 import { previewFailure } from './diagnostics';
@@ -13,8 +13,11 @@ export type TileSurface = 'preview' | 'watch';
 
 export interface TileView {
   state: TileState;
+  presented?: boolean;
   channelId: string;
   muted: boolean;
+  /** The viewer's mute choice, if they used the preview's mute control. */
+  viewerMuted?: boolean;
   fullscreen: boolean;
   /** The session to draw, while connecting or playing. */
   plan: PlaybackPlan | null;
@@ -26,9 +29,9 @@ export interface TileView {
   retrying: { seconds: number; message: string } | null;
 }
 
-/** Fullscreen claims the tile before a fresh tune has a plan or an explicit mute command. */
+/** Carry a viewer choice even when Select opens a channel whose tune is still pending. */
 export function initialWatchMute(tile: TileView | null): boolean | undefined {
-  return tile && (tile.fullscreen || tile.plan || tile.command) ? tile.muted : undefined;
+  return tile?.fullscreen ? tile.viewerMuted : undefined;
 }
 
 /** What the tile is allowed to want right now, decided by the controller. */
@@ -73,7 +76,9 @@ export class Tile {
   private tuning = false;
   private held: PlaybackPlan | null = null;
   private playing = false;
-  private muted = true;
+  private presentedSession: string | null = null;
+  private audioClock?: AudioClock;
+  private viewerMuted?: boolean;
   private commandId = 0;
   private command: Command | null = null;
   private fullscreen = false;
@@ -112,8 +117,10 @@ export class Tile {
   view(): TileView {
     return {
       state: this.state(),
+      presented: !!this.held && this.presentedSession === this.held.sessionId,
       channelId: this.target,
-      muted: this.muted,
+      muted: this.viewerMuted ?? true,
+      viewerMuted: this.viewerMuted,
       fullscreen: this.fullscreen,
       plan: this.wanted ? this.held : null,
       command: this.command,
@@ -141,7 +148,10 @@ export class Tile {
   /** Re-decide after the controller's inputs changed: tune when wanted, release when not. */
   update(inputs: TileInputs): void {
     this.inputs = { ...inputs, open: inputs.open || this.fullscreen };
-    if (!inputs.open && !this.fullscreen && (this.givenUp || this.chosen || this.manual)) this.forget();
+    if (!this.inputs.open) {
+      if (this.givenUp || this.chosen || this.manual) this.forget();
+      this.resetMute();
+    }
     this.settle();
   }
 
@@ -228,8 +238,19 @@ export class Tile {
       this.fail(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
       return false;
     }
-    const playing = snapshot.state === 'playing' && !snapshot.waiting && snapshot.totalFrames !== 0;
-    if (playing === this.playing) return false;
+    const audio = this.held?.media === 'audio' || snapshot.audioOnlyOutput;
+    const running = snapshot.state === 'playing' && !snapshot.waiting;
+    const { clock, advanced } = audioClockProgress(this.audioClock, audio && running ? snapshot : {});
+    this.audioClock = clock;
+    const presented = (snapshot.videoPresented === true || advanced) && snapshot.sessionId !== this.presentedSession;
+    if (presented) this.presentedSession = snapshot.sessionId;
+    // A host can present video before (or without) updating its frame statistics.
+    const videoReady = snapshot.videoPresented ?? (snapshot.totalFrames !== 0);
+    const playing = running && (audio ? this.presentedSession === snapshot.sessionId : videoReady);
+    if (playing === this.playing) {
+      if (presented) this.changed();
+      return false;
+    }
     this.playing = playing;
     this.changed();
     return playing;
@@ -270,9 +291,9 @@ export class Tile {
   }
 
   toggleMute(): void {
-    this.muted = !this.muted;
+    this.viewerMuted = !(this.viewerMuted ?? true);
     this.commandId += 1;
-    this.command = { id: this.commandId, type: 'mute', muted: this.muted };
+    this.command = { id: this.commandId, type: 'mute', muted: this.viewerMuted };
     this.changed();
   }
 
@@ -283,7 +304,10 @@ export class Tile {
   }
 
   enterWatch(channelId: string): void {
-    if (!this.fullscreen) this.playing = false;
+    if (!this.fullscreen) {
+      this.playing = false;
+      this.audioClock = undefined;
+    }
     this.fullscreen = true;
     this.inputs = { ...this.inputs, open: true };
     this.retune(channelId);
@@ -292,13 +316,20 @@ export class Tile {
   }
 
   leaveWatch(): void {
-    if (this.fullscreen) this.playing = false;
+    if (this.fullscreen) {
+      this.playing = false;
+      this.audioClock = undefined;
+    }
     this.fullscreen = false;
     this.changed();
   }
 
   updatePlan(plan: PlaybackPlan): void {
     if (this.held?.sessionId === plan.sessionId || (this.fullscreen && plan.channelId === this.target)) {
+      if (this.held?.sessionId !== plan.sessionId) {
+        this.audioClock = undefined;
+        this.playing = false;
+      }
       this.held = plan;
       this.givenUp = false;
       this.failure = null;
@@ -332,7 +363,11 @@ export class Tile {
 
   private release(): void {
     this.drop();
-    this.muted = true;
+    this.resetMute();
+  }
+
+  private resetMute(): void {
+    this.viewerMuted = undefined;
     this.command = null;
   }
 
@@ -340,6 +375,8 @@ export class Tile {
   private drop(): void {
     if (this.held) this.stop(this.held);
     this.held = null;
+    this.audioClock = undefined;
+    this.presentedSession = null;
     this.playing = false;
     this.generation += 1;
     clearTimeout(this.retryTimer);

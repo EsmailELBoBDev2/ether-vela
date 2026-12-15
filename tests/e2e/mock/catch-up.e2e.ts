@@ -3,8 +3,34 @@ import { describe, test } from '@e2e-dev/web';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { guide } from '@vela/protocol/fixtures/catalogue';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
+
+const playbackRoute = /\/vela\/v0\/playback$/;
+
+async function holdTune(page: ReturnType<typeof runningBrowserPage>, channel: string, checkStarting: () => Promise<void>) {
+  const release = Promise.withResolvers<void>();
+  const pending: Promise<void>[] = [];
+  const intercept: Parameters<typeof page.route>[1] = route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON()?.channelId !== channel) return route.fallback();
+    const forwarded = release.promise.then(() => route.fallback());
+    pending.push(forwarded);
+    return forwarded;
+  };
+  await page.route(playbackRoute, intercept);
+  try {
+    await checkStarting();
+  } finally {
+    release.resolve();
+    try {
+      await Promise.all(pending);
+    } finally {
+      await page.unroute(playbackRoute, intercept);
+    }
+  }
+}
 
 async function guideFixture(page: ReturnType<typeof runningBrowserPage>, gap: boolean) {
   const programmeStart = Math.floor(Date.now() / 60_000) - 30;
@@ -31,12 +57,19 @@ describe('Live TV catch-up release gate', () => {
     });
     const reset = await guideFixture(page, false);
     try {
-      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await app.open('/vela/live');
+      await waitForLaunchDismissal(screen);
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       const picture = screen.getByTestId('live-preview-playing');
       await expect(picture).toBeVisible({ timeout: 25_000 });
       expect(starts).toEqual(['channel-1']);
       const previewMute = screen.getByRole('button', 'Unmute preview');
       await expect(previewMute).toBeVisible({ timeout: 25_000 });
+      const watchBounds = await page.getByTestId('guide-tile').boundingBox();
+      const muteBounds = await page.getByTestId('guide-preview-mute').boundingBox();
+      expect(watchBounds).not.toBeNull();
+      expect(muteBounds).not.toBeNull();
+      expect(watchBounds!.x + watchBounds!.width).toBeLessThanOrEqual(muteBounds!.x + 1);
       await previewMute.tap();
       await screen.getByRole('button', 'Mute preview').tap();
       await expect(previewMute).toBeVisible();
@@ -104,97 +137,122 @@ describe('Live TV catch-up release gate', () => {
     }
   });
 
-  test('Select opens a different channel muted and Back restores its programme and focus', async ({ app, browser, screen }) => {
-    await signInMockViewer(app, screen);
-    const page = runningBrowserPage(new URL(await browser.url()).origin);
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    const starts: string[] = [];
-    page.on('request', request => {
-      if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
-      const channel = request.postDataJSON()?.channelId;
-      if (typeof channel === 'string') starts.push(channel);
+  for (const [name, explicitMute] of [
+    ['Select carries an explicit preview mute to another channel and Back restores focus', true],
+    ['Select opens another channel unmuted from a default-muted preview', false],
+  ] as const) {
+    test(name, async ({ app, browser, screen }) => {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      // Model a browser that presents the preview but still reports zero frame statistics.
+      await page.addInitScript(() => {
+        const quality = HTMLVideoElement.prototype.getVideoPlaybackQuality;
+        HTMLVideoElement.prototype.getVideoPlaybackQuality = function () {
+          const root = this.getRootNode();
+          if (root instanceof ShadowRoot && root.host.closest('[data-testid="live-preview-picture"]')) {
+            return { creationTime: performance.now(), corruptedVideoFrames: 0, droppedVideoFrames: 0, totalVideoFrames: 0 };
+          }
+          return quality.call(this);
+        };
+      });
+      const starts: string[] = [];
+      page.on('request', request => {
+        if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
+        const channel = request.postDataJSON()?.channelId;
+        if (typeof channel === 'string') starts.push(channel);
+      });
+      await app.open('/vela/live');
+      await waitForLaunchDismissal(screen);
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
+      await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
+      await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
+      if (explicitMute) {
+        await screen.getByRole('button', 'Unmute preview').tap();
+        await screen.getByRole('button', 'Mute preview').tap();
+        await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
+      }
+      // The previous on-demand watch left the browser's sound preference muted.
+      await page.evaluate(() => {
+        localStorage.setItem('vela.player.muted', 'true');
+        localStorage.setItem('vela.player.volume', '0');
+        Reflect.set(globalThis, Symbol.for('vela.e2e.reportMediaMute'), true);
+      });
+      expect(starts).toEqual(['channel-1']);
+      try {
+        const channel = 'channel-3';
+        const now = Date.now();
+        const programme = guide(now, now + 1, [channel])[0]!;
+        const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
+        const mute = screen.getByTestId('player-mute');
+        const label = explicitMute ? 'Unmute' : 'Mute';
+        await holdTune(page, channel, async () => {
+          await cell.press('Enter');
+          await expect.poll(() => starts).toEqual(['channel-1', channel]);
+          await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
+          await expect(mute).toHaveAttribute('aria-label', label);
+          await app.screenshot(explicitMute ? 'guide-other-channel-muted-starting' : 'guide-other-channel-unmuted-starting');
+        });
+        const scrubber = page.getByTestId('player-scrub');
+        await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
+        await expect(screen.getByTestId('player-scrub')).toBeEnabled();
+        const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
+        const start = await position();
+        await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
+        await expect.poll(async () => (await videoState(browser)).muted).toBe(explicitMute);
+        expect((await videoState(browser)).volume).toBe(1);
+        await browser.mouse.move(720, 440);
+        await expect(mute).toHaveAttribute('aria-label', label);
+        expect(await page.evaluate(() => localStorage.getItem('vela.player.muted'))).toBe('true');
+        expect(await page.evaluate(() => localStorage.getItem('vela.player.volume'))).toBe('0');
+        await screen.getByTestId('player-close').tap();
+        await expect(screen.getByTestId('watch-stage')).toBeHidden();
+        const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+        await expect.poll(() => heading.innerText()).toBe(programme.name);
+        await expect.poll(() => cell.evaluate(node => node === document.activeElement)).toBe(true);
+        expect(starts).toEqual(['channel-1', channel]);
+      } finally {
+        await app.open('/vela/');
+      }
     });
-    const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
-    }).then(reply => reply.ok), ms);
-    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
-    await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
-    await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
-    expect(starts).toEqual(['channel-1']);
-    expect(await delayTune(8_000)).toBe(true);
-    try {
-      const channel = 'channel-3';
-      const now = Date.now();
-      const programme = guide(now, now + 1, [channel])[0]!;
-      const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
-      await cell.press('Enter');
-      await expect.poll(() => starts).toEqual(['channel-1', channel]);
-      await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
-      const mute = screen.getByTestId('player-mute');
-      // A retrying attribute assertion could pass after the muted browser reports its first frame.
-      expect(await page.getByTestId('player-mute').getAttribute('aria-label')).toBe('Unmute');
-      await app.screenshot('guide-other-channel-muted-starting');
-      const scrubber = page.getByTestId('player-scrub');
-      await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
-      await expect(screen.getByTestId('player-scrub')).toBeEnabled();
-      const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
-      const start = await position();
-      await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
-      await browser.mouse.move(720, 440);
-      await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-      await screen.getByTestId('player-close').tap();
-      await expect(screen.getByTestId('watch-stage')).toBeHidden();
-      const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
-      await expect.poll(() => heading.innerText()).toBe(programme.name);
-      await expect.poll(() => cell.evaluate(node => node === document.activeElement)).toBe(true);
-      expect(starts).toEqual(['channel-1', channel]);
-    } finally {
-      await app.open('/vela/');
-      expect(await delayTune(0)).toBe(true);
-    }
-  });
+  }
 
   test('mute stays visible while Next and Previous channel are starting', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/watch/channel-1?kind=channel');
     await waitForVideoPlayback(browser, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const playbackRoute = /\/vela\/v0\/playback$/;
-    const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
-    }).then(reply => reply.ok), ms);
     const mute = screen.getByTestId('player-mute');
     const status = screen.getByTestId('player-status');
     await browser.mouse.move(720, 440);
     // The muted browser fixture starts muted without a viewer command.
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-    expect(await delayTune(8_000)).toBe(true);
     try {
       for (const [button, channel, name] of [
         ['player-channel-down', 'channel-2', 'next'],
         ['player-channel-up', 'channel-1', 'previous'],
       ] as const) {
-        if (name === 'previous') {
-          await mute.tap();
-          await expect(mute).toHaveAttribute('aria-label', 'Mute');
-          await mute.tap();
-          await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-        }
-        const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
-          && request.method() === 'POST' && request.postDataJSON().channelId === channel);
-        await browser.mouse.move(730, 450);
-        await screen.getByTestId(button).tap();
-        await starting;
-        await expect(status).toBeVisible();
-        await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
-        await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-        await app.screenshot(`live-mute-${name}-starting`);
+        await mute.tap();
+        await expect(mute).toHaveAttribute('aria-label', 'Mute');
+        if (name === 'next') await mute.tap();
+        const label = name === 'next' ? 'Unmute' : 'Mute';
+        await expect(mute).toHaveAttribute('aria-label', label);
+        await holdTune(page, channel, async () => {
+          const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
+            && request.method() === 'POST' && request.postDataJSON().channelId === channel);
+          await browser.mouse.move(730, 450);
+          await screen.getByTestId(button).tap();
+          await starting;
+          await expect(status).toBeVisible();
+          await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
+          await expect(mute).toHaveAttribute('aria-label', label);
+          await app.screenshot(`live-mute-${name}-starting`);
+        });
         await waitForVideoPlayback(browser, screen);
         await browser.mouse.move(720, 440);
-        await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        await expect(mute).toHaveAttribute('aria-label', label);
       }
     } finally {
-      expect(await delayTune(0)).toBe(true);
       await app.open('/vela/');
     }
   });

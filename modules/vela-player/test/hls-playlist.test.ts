@@ -1,7 +1,62 @@
 import { expect, test } from 'bun:test';
 import { defaultHlsVariant, parsePlaylist } from '../web/engine/hls';
+import { nativeMediaPlaylist } from '../web/engine/native-hls';
+import { masterRenditions, readAdaptiveMaster } from '../web/engine/adaptive-master';
 
 const base = 'http://192.168.68.65:32550/sessions/media/S/G/live/index.m3u8';
+
+const auto = new URL('../master.m3u8?start=opening&maxBitrate=40000000&tag=a%20b&tag=a+b', base).href;
+const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,VIDEO-RANGE=PQ\n720/index.m3u8?tag=a%2Bb\n' +
+  '#EXT-X-STREAM-INF:BANDWIDTH=29000000,VIDEO-RANGE=PQ\n2160/index.m3u8\n';
+
+test('native adaptive HLS keeps the exact master URL and lets native ABR select its media playlist', async () => {
+  const fetched: string[] = [];
+  const attached = await nativeMediaPlaylist(auto, new AbortController().signal, 0, async input => {
+    fetched.push(String(input));
+    return new Response(master);
+  }, true);
+  expect(fetched).toEqual([auto]);
+  expect(attached).toEqual({ url: auto, duration: null });
+});
+
+test('a single HDR master remains attached so native HLS sees its declared range', async () => {
+  const hdr = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=29000000,CODECS="hvc1.2.4.L153.90",VIDEO-RANGE=PQ\n2160/index.m3u8\n';
+  expect(await nativeMediaPlaylist(auto, new AbortController().signal, 0, async () => new Response(hdr)))
+    .toEqual({ url: auto, duration: null });
+});
+
+test('browser-managed ABR honours the master query, order and eligibility without pinning the first rung', async () => {
+  const fetched: string[] = [];
+  const variants = await readAdaptiveMaster(auto, new AbortController().signal, async input => {
+    fetched.push(String(input));
+    return new Response(master);
+  });
+  const offers = ['2160', '1080-sdr', '720'].map(id => ({
+    id, url: new URL(id + '/index.m3u8', auto).href, bandwidth: 10_000_000, mime: 'video/mp4',
+  }));
+  expect(fetched).toEqual([auto]);
+  expect(masterRenditions(variants, offers).map(({ id, url }) => [id, url])).toEqual([
+    ['720', new URL('720/index.m3u8?tag=a%2Bb', auto).href],
+    ['2160', new URL('2160/index.m3u8', auto).href],
+  ]);
+});
+
+test('native HLS preserves a single-variant caption master without enabling ABR', async () => {
+  const variant = new URL('v/index.m3u8', base).href;
+  const caption = '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",INSTREAM-ID="CC1"';
+  const oneRung = `#EXTM3U\n${caption}\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,CLOSED-CAPTIONS="cc"\nv/index.m3u8\n`;
+  const attach = (master: string) => nativeMediaPlaylist(base, new AbortController().signal, 0, async input => {
+    const url = String(input);
+    const response = new Response(url === base ? master : '#EXTM3U\n#EXTINF:4,\nseg.m4s\n#EXT-X-ENDLIST\n');
+    Object.defineProperty(response, 'url', { value: url });
+    return response;
+  });
+  expect(await attach(oneRung)).toEqual({ url: base, duration: null });
+  expect(await attach(oneRung + '#EXT-X-STREAM-INF:BANDWIDTH=900000,CLOSED-CAPTIONS="cc"\nother.m3u8\n'))
+    .toEqual({ url: variant, duration: 4 });
+  await expect(attach(oneRung.replace('v/index.m3u8', 'https://different.example/index.m3u8')))
+    .rejects.toThrow('HLS variant outside broker origin');
+});
 
 test("Ether's live playlist (a discontinuity sequence, a start offset, programme dates) is the pipeline's", () => {
   const list = parsePlaylist(
@@ -66,4 +121,15 @@ test('the fMP4 media parser rejects master, encrypted, byte-range and TS playlis
   expect(() => parsePlaylist(media('#EXTINF:4,', '0.ts'), base)).toThrow();
   // A key of METHOD=NONE is clear media.
   expect(parsePlaylist(media('#EXT-X-KEY:METHOD=NONE', '#EXT-X-MAP:URI="a.mp4"', '#EXTINF:4,', '0.m4s'), base).segments).toHaveLength(1);
+});
+
+test('native HLS keeps a compatible DV declaration and leaves mixed ABR ladders ambiguous', async () => {
+  const dolby = '#EXTM3U\n#EXT-X-STREAM-INF:CODECS="hvc1.2.4.L153",SUPPLEMENTAL-CODECS="dvh1.08.06/db1p"\ndv.m3u8\n';
+  const signal = new AbortController().signal;
+  expect(await nativeMediaPlaylist(auto, signal, 0, async () => new Response(dolby))).toEqual({
+    url: auto, duration: null, dolbyVision: { dvProfile: 8, dvLevel: 6, dvBlSignalCompatibilityId: 1 },
+  });
+  const mixed = dolby + '#EXT-X-STREAM-INF:CODECS="hvc1.2.4.L153",VIDEO-RANGE=PQ\nbase.m3u8\n';
+  expect(await nativeMediaPlaylist(auto, signal, 0, async () => new Response(mixed), true))
+    .toEqual({ url: auto, duration: null });
 });

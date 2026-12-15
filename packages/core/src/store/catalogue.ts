@@ -11,12 +11,12 @@ import { hasTitleManagement } from '../adapter/capabilities';
 import { hasClientAppLaunch, hasSeasonEpisodes, hasLibraryLevels, type LibraryLevels } from '../adapter/capabilities';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
-import { hasDiscMenus } from '../adapter/capabilities';
+import { hasDiscMenus, supportsDiscMenu } from '../adapter/capabilities';
 import { hasLibraryFacets, hasLibraryJumpIndex, supportsLibraryBrowse, hasLibraryLive, hasLibraryRecommendations, hasPersonFilmography, hasVersions } from '../adapter/capabilities';
 import { personDates } from '../discovery/person-date';
 import { adoptRows } from '../discovery/progress';
 import { artworkURL, type Images } from '../discovery/artwork';
-import { detailModel, entry, feedRow, knownPlaybackDuration, libraryLiveCard, withDateDisplay } from '../discovery/models';
+import { detailModel, entry, feedRow, knownPlaybackDuration, libraryLiveCard, pluginVideoItem, withDateDisplay, withPluginChildren } from '../discovery/models';
 import { detailCard, detailWatched, recorded, type Watched } from '../discovery/progress';
 import type { Card, Choice, CollectionModel, CollectionRowsModel, DetailModel, LibraryJumpBucket, LibraryLiveModel, LibraryModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
@@ -136,8 +136,14 @@ export class Catalogue {
   async titleVersions(id: string, signal?: AbortSignal): Promise<V.TitleVersions | null> {
     const { adapter } = await this.session.ready();
     const capabilities = await capabilitiesOf(adapter);
-    return capabilities.features.versions?.available === true && hasVersions(adapter)
-      ? this.retrying(() => adapter.titleVersions(id), signal) : null;
+    if (capabilities.features.versions?.available !== true || !hasVersions(adapter)) return null;
+    const answer = await this.retrying(() => adapter.titleVersions(id), signal);
+    const feature = capabilities.features.discMenus;
+    const canOpenDisc = hasDiscMenus(adapter, feature);
+    return { ...answer, versions: answer.versions.map(version =>
+      version.disc && !(canOpenDisc && supportsDiscMenu(feature, version.disc))
+        ? { ...version, disc: undefined }
+        : version) };
   }
   async clearVersionChoice(id: string, scope: 'all' | 'title' | 'show' = 'all'): Promise<V.ClearVersionChoiceResponse> {
     const api = (await this.session.ready()).adapter;
@@ -148,7 +154,7 @@ export class Catalogue {
     const api = (await this.session.ready()).adapter;
     return hasTitleManagement(api) ? api.titleActions(id) : null;
   }
-  async setTitleWatch(id: string, change: Omit<V.WatchRequest, 'idempotencyKey'>) {
+  async setTitleWatch(id: string, change: Omit<V.WatchRequest, 'idempotencyKey'>, title?: Pick<Card, 'kind' | 'showId' | 'seasonNumber'>) {
     const epoch = this.session.epoch;
     const api = (await this.session.ready()).adapter;
     this.session.check?.(epoch, 'watch action');
@@ -162,7 +168,8 @@ export class Catalogue {
         throw new Error(msg('cardMenu.actionFailed'));
       }
     }
-    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, change);
+    const optimisticChange = title?.kind === 'season' && change.played === false ? { ...change, season: title } : change;
+    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange);
     this.box.replace(next);
     try {
       const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
@@ -185,7 +192,7 @@ export class Catalogue {
           for (const [key, part] of held) {
             const value = part.value as PageRows | null | undefined;
             if (!key.startsWith('rows\u0000') || !value) continue;
-            next.set(key, { ...part, value: { ...value, rows: value.rows.map(row => watchRow(row, id, change)) } });
+            next.set(key, { ...part, value: { ...value, rows: value.rows.map(row => watchRow(row, id, optimisticChange)) } });
           }
           return next;
         });
@@ -468,7 +475,7 @@ export class Catalogue {
     const capabilities = await capabilitiesOf(connection.adapter).catch(() => ({ features: this.session.features ?? {} } as V.ServerCapabilities));
     const images = await connection.images();
     const features = capabilities.features;
-    const model = detailModel(
+    let model = detailModel(
       { ...answer, title: this.titleWithPlaybackDuration(answer.title),
         episodes: answer.episodes?.map(title => this.titleWithPlaybackDuration(title)),
         nextUp: answer.nextUp ? this.titleWithPlaybackDuration(answer.nextUp) : answer.nextUp },
@@ -479,8 +486,8 @@ export class Catalogue {
       hasPersonFilmography(connection.adapter),
       trailerEmbedAllowed(this.platformEmbedsTrailers, features.trailerEmbed),
     );
-    if (answer.title.disc && answer.title.disc.menus !== 'none' &&
-      hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
+    if (hasDiscMenus(connection.adapter, features.discMenus) &&
+      supportsDiscMenu(features.discMenus, answer.title.disc)) model.canOpenDiscMenu = true;
     if (answer.title.clientLaunch !== undefined) {
       const action = hasClientAppLaunch(connection.adapter)
         ? clientLaunchTitleAction(answer.title.clientLaunch, this.platformLaunchesApps)
@@ -489,19 +496,24 @@ export class Catalogue {
       model.playTarget = model.canPlay ? `${id}|app` : '';
       if (action === 'unavailable') model.clientLaunchUnavailable = true;
     }
-    if (hasLibraryLevels(connection.adapter) && answer.title.libraryId && answer.title.level) {
+    const { libraryId, level } = answer.title;
+    const cardKind = model.title[0]?.kind;
+    const videoSeries = !model.pluginContainer && (cardKind === 'show' || cardKind === 'season');
+    if (!videoSeries && hasLibraryLevels(connection.adapter) && (model.pluginContainer || (libraryId && level))) {
+      const adapter = connection.adapter;
+      const levels = libraryId && level ? await adapter.libraryLevels(libraryId).catch(() => []) : [];
+      const children = levels.filter(child => child.parent === level);
       try {
-        const levels = await connection.adapter.libraryLevels(answer.title.libraryId);
-        const children = levels.filter(level => level.parent === answer.title.level);
-        if (children.length) {
-          model.related = await this.childRows(connection.adapter, id, answer.title.libraryId, children, images, signal);
-          model.seasons = [];
-          model.episodes = [];
-          model.pending = model.pending.filter(section => section !== 'seasons' && section !== 'episodes');
+        const groups = children.length ? children
+          : model.pluginContainer ? [{ label: msg('media.ui.titles') }] : [];
+        if (groups.length) {
+          const videoContainer = !model.title[0]?.media;
+          const rows = await this.childRows(adapter, id, libraryId, groups, images, videoContainer, signal);
+          if (rows.length) model = withPluginChildren(model, rows, videoContainer);
         }
       } catch {
         signal?.throwIfAborted();
-        // The standard detail answer remains usable if plugin children fail to load.
+        // Keep any child preview from the detail response when paging is unavailable.
       }
     }
     this.pending.answered(id, answer);
@@ -509,7 +521,8 @@ export class Catalogue {
   }
 
   private async childRows(
-    adapter: LibraryLevels, id: string, library: string, levels: V.LibraryLevel[], images: Images, signal?: AbortSignal,
+    adapter: LibraryLevels, id: string, library: string | undefined, levels: { key?: string; label: string }[],
+    images: Images, videoContainer: boolean, signal?: AbortSignal,
   ): Promise<Row[]> {
     return (await Promise.all(levels.map(async level => {
       const items = new Map<string, V.RowEntry>();
@@ -517,14 +530,19 @@ export class Catalogue {
       let cursor: string | undefined;
       for (let page = 0; page < 100; page++) {
         const result = await adapter.children(id, cursor, 100, undefined, signal, false, level.key);
-        for (const title of result.items) items.set(title.id, { id: title.id, kind: 'title', title, receiptToken: '' });
+        for (const title of result.items) items.set(title.id, {
+          id: title.id, kind: 'title',
+          title: videoContainer ? pluginVideoItem(title) : title,
+          receiptToken: '',
+        });
+        if (result.pending?.some(part => part === 'seasons' || part === 'episodes')) throw new Error('Plugin children are still loading');
         if (result.continuation !== 'more') break;
         if (!result.nextCursor || seen.has(result.nextCursor)) throw new Error('Invalid title children continuation');
         cursor = result.nextCursor;
         seen.add(cursor);
       }
       return feedRow({
-        id: `${id}:${level.key}`, library, name: level.label, purpose: 'recommendation',
+        id: `${id}:${level.key ?? 'items'}`, library, name: level.label, purpose: 'recommendation',
         continuation: 'exhausted', receiptToken: '', items: [...items.values()],
       }, images, this.artWidth());
     }))).filter(row => row.items.length > 0);

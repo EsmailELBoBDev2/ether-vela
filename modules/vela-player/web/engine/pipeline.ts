@@ -4,19 +4,25 @@ import { PlaybackFault, mutation, appendBuffer } from './buffer';
 export { PlaybackFault } from './buffer';
 import { AdaptiveBitrate, BandwidthEstimator } from './abr';
 import {
-  alignLivePlaylist, defaultHlsVariant, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged,
-  shiftPlaylist, type LivePart, type Playlist,
+  alignLivePlaylist, defaultHlsVariant, hlsDolbyVision, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged,
+  shiftPlaylist, hlsCaptions, type HlsCaption, type LivePart, type Playlist,
 } from './hls';
 import { cancelled, delay } from './session';
 import { codecKnown, type LiveSnapshot, type Rendition } from './model';
 import { livePlaylistReloadDelayMs } from './core/source/reload';
 import { finiteTailTarget, gapJump, liveSeekLanding, playableBufferAhead, startupPosition, timeRanges } from './gap-jump';
-import { fragmentStart, initFacts } from './init-codecs';
+import { fragmentCaptions, fragmentStart, initFacts, mp4DolbyVision, type InitFacts, type TimedCaptionPairs } from './init-codecs';
 import type { MediaFetch } from './media-auth';
 import { MediaHttpError, transientMediaHttpStatus } from './read-retry';
 
 /** The rendition id of a source's own media playlist, when its plan offers no quality ladder. */
 export const STREAM_RENDITION = 'stream';
+
+interface CaptionInput {
+  declare(tracks: HlsCaption[]): void;
+  discontinuity(time: number): void;
+  samples(samples: TimedCaptionPairs[]): void;
+}
 
 type MediaSourceClass = typeof MediaSource;
 export function mediaSourceClass(): MediaSourceClass | undefined {
@@ -39,6 +45,7 @@ export class SegmentPipeline {
   /** The default stream when the plan offers no ladder. Its codecs come from its init. */
   private stream?: Rendition;
   private timescales = new Map<number, number>();
+  private captionVideo?: InitFacts['captionVideo'];
   updateRenditions(ladder: Rendition[]) {
     this.ladder = !ladder.length && this.stream ? [this.stream] : [...ladder];
   }
@@ -78,6 +85,9 @@ export class SegmentPipeline {
     }
   }
   current?: Rendition;
+  private streamDolbyVision?: ReturnType<typeof hlsDolbyVision>;
+  private initDolbyVision?: ReturnType<typeof mp4DolbyVision>;
+  get dolbyVision() { return this.initDolbyVision ?? this.streamDolbyVision; }
   audioRenditions: AudioRendition[] = [];
   initialAudioTrackId: string | null = null;
   private audio?: AudioBuffer;
@@ -98,6 +108,7 @@ export class SegmentPipeline {
   partHoldBack: number | null = null;
   startLiveAtEdge = true;
   startupPositionPending = false;
+  initialPositionPlaced = false;
   private pendingLiveSeek: number | null = null;
 
   seekLive(position: number): boolean {
@@ -154,6 +165,7 @@ export class SegmentPipeline {
     private onRendition: (r: Rendition) => void,
     private refreshPlan: () => void,
     private readonly fetcher: MediaFetch = (...args) => fetch(...args),
+    private readonly captions?: CaptionInput,
   ) {}
   dispose() {
     this.audio?.dispose();
@@ -261,6 +273,23 @@ export class SegmentPipeline {
   private append(bytes: ArrayBuffer, signal: AbortSignal) {
     return appendBuffer(this.buffer!, bytes, this.video, signal);
   }
+  private readCaptionInit(bytes: ArrayBuffer, known?: InitFacts | null) {
+    if (!this.captions) return;
+    try {
+      this.captionVideo = (known === undefined ? initFacts(bytes) : known)?.captionVideo;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      this.captionVideo = undefined;
+    }
+  }
+  private readCaptionSamples(bytes: ArrayBuffer, start: number, discontinuity: boolean) {
+    if (!this.captions || !this.captionVideo) return;
+    const offset = this.buffer?.timestampOffset ?? 0;
+    const samples = fragmentCaptions(bytes, this.captionVideo, offset);
+    if (discontinuity)
+      this.captions.discontinuity((fragmentStart(bytes, this.timescales) ?? start - offset) + offset);
+    this.captions.samples(samples);
+  }
   /** The MIME type of a stream init, which MSE must take; the init's timescales are kept for its fragments. */
   private streamMime(bytes: ArrayBuffer) {
     const facts = initFacts(bytes);
@@ -344,6 +373,9 @@ export class SegmentPipeline {
       const base = new URL(rendition.url, document.baseURI).href;
       const variant = defaultHlsVariant(text, base);
       if (variant) {
+        const declaration = text.split(/\r?\n/).find(line => line.trimStart().startsWith('#EXT-X-STREAM-INF:'));
+        this.streamDolbyVision = declaration ? hlsDolbyVision(declaration) : undefined;
+        this.captions?.declare(hlsCaptions(text, base, variant));
         // Stay on the default variant when the server owns quality selection.
         rendition = this.stream = { ...rendition, url: variant };
         this.ladder = [rendition];
@@ -352,6 +384,14 @@ export class SegmentPipeline {
         list = parsePlaylist(text, base);
       }
     } else {
+      if (this.captions && streamUrl && rendition.url !== streamUrl) {
+        void this.bytes(streamUrl, signal).then(bytes => {
+          if (!signal.aborted) {
+            const base = new URL(streamUrl, document.baseURI).href;
+            this.captions?.declare(hlsCaptions(new TextDecoder().decode(bytes), base, rendition.url));
+          }
+        }).catch(() => {});
+      }
       list = await this.playlist(rendition, signal);
     }
     if (shifted)
@@ -411,6 +451,7 @@ export class SegmentPipeline {
       played = false,
       playlistAdvanced = true;
     let seekingTo: number | null = null;
+    let previousCaptionSequence: number | undefined;
     // Live sliding manifests are anchored by overlapping sequence, never reset to zero.
     while (!signal.aborted) {
       if (this.pendingLiveSeek !== null) {
@@ -525,8 +566,11 @@ export class SegmentPipeline {
         const bytes = preparedInit?.url === next.init ? preparedInit.bytes : await this.bytes(next.init, signal);
         // A stream's encoder can change under it, so read the new map's codecs.
         if (this.stream && init) rendition = this.updateStreamInit(rendition, bytes);
-        if (!this.stream || shifted) this.timescales = initFacts(bytes)?.timescales ?? new Map();
+        const facts = !this.stream || shifted ? initFacts(bytes) : undefined;
+        if (facts !== undefined) this.timescales = facts?.timescales ?? new Map();
+        this.readCaptionInit(bytes, facts);
         await this.append(bytes, signal);
+        this.initDolbyVision = mp4DolbyVision(new Uint8Array(bytes));
         init = next.init;
         preparedInit = undefined;
       }
@@ -601,6 +645,9 @@ export class SegmentPipeline {
         this.buffer.timestampOffset = next.start - start;
       }
       await this.append(bytes, signal);
+      this.readCaptionSamples(bytes, next.start, next.discontinuity ||
+        (previousCaptionSequence !== undefined && next.sequence !== previousCaptionSequence + 1));
+      previousCaptionSequence = next.sequence;
       await this.audio?.fill(next.start, next.start + next.duration, list, signal);
       if (first && live && this.liveWindowStart === null && this.buffer.buffered.length) {
         const offset = this.buffer.buffered.start(0) - next.start;
@@ -638,9 +685,9 @@ export class SegmentPipeline {
         if (this.video.currentTime !== start) this.video.currentTime = start;
         first = false;
       }
-      if (!first && positioned) {
-        positioned();
-        positioned = undefined;
+      if (!first && !this.initialPositionPlaced) {
+        this.initialPositionPlaced = true;
+        positioned?.();
       }
       sequence++;
       const retain = live ? 15 : 30;
@@ -675,6 +722,7 @@ export class SegmentPipeline {
       if (!landing) return false;
       if (this.video.currentTime !== landing.position) this.video.currentTime = landing.position;
       playingPosition = null;
+      this.initialPositionPlaced = true;
       positioned?.();
       positioned = undefined;
       return true;
@@ -735,7 +783,12 @@ export class SegmentPipeline {
       if (next.init !== init) {
         const bytes = preparedInit?.url === next.init ? preparedInit.bytes : await this.bytes(next.init, signal);
         if (init) rendition = this.updateStreamInit(rendition, bytes);
+        this.readCaptionInit(bytes);
         await this.append(bytes, signal);
+        this.initDolbyVision = mp4DolbyVision(new Uint8Array(bytes));
+        this.readCaptionSamples(bytes, next.start, next.discontinuity ||
+          (!!previous && (next.sequence < previous.sequence || next.sequence > previous.sequence + 1 ||
+            (next.sequence === previous.sequence && next.index !== previous.index + 1))));
         init = next.init;
         preparedInit = undefined;
       }

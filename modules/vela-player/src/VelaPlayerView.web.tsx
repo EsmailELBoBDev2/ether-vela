@@ -9,16 +9,21 @@ import type { Failure, MediaAccess, VelaPlayerModule, VelaPlayerProps, VelaPlaye
 import { playerAssetBase } from '../web/asset-base';
 import { audioCapabilities } from '../web/audio-capabilities';
 import { playerCapabilities } from '../web/capabilities';
+import { pipHostSupport } from '../web/engine/host/platform';
 import { currentMediaAccess, onMediaAccessChange, setMediaAccess } from '../web/media-access';
 import { createWebPreview } from '../web/preview';
 
 import { isWindowsHost, setWindowsMediaAccess, windowsCapabilities } from './windows/bridge';
 import { createWindowsPlayerHost } from './windows/host';
 import { playbackEngine, playbackSurface, type PlaybackSurface } from './playback-surface';
+import type { PlayerFocusMove } from './VelaPlayerView';
 export { onVideoBeneathPage } from './windows/host';
 
 export const VelaPlayer: VelaPlayerModule = {
   setMediaAccess(access) { setWindowsMediaAccess(access); setMediaAccess(access); },
+  pipSupported: props => videoEngine(playbackSurface(props)) === browserVideo &&
+    typeof HTMLVideoElement !== 'undefined'
+    ? pipHostSupport(HTMLVideoElement.prototype, document.pictureInPictureEnabled) : undefined,
   capabilities: () => videoEngine('watch').capabilities(),
   embeddedCapabilities: () => videoEngine('embedded').capabilities(),
   // Music plays in the page's own audio engine on every desktop host too, never in the native video
@@ -155,6 +160,8 @@ export type { VelaPlayerViewProps, MediaAccess };
 
 /** The web player owns no system media key; the page hears its keys itself. */
 export const claimPlayPause = (_onPress: () => void): (() => void) => () => {};
+export const reportsPlayerFocusMoves = (): boolean => false;
+export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
 
 /** A browser's picture-in-picture keeps the page in the foreground: nothing to report. */
 export const pictureInPicture = (): boolean => false;

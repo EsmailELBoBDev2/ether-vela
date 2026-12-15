@@ -170,7 +170,7 @@ test('failures and stalls share one count per watch, whichever session each land
   } finally { console.warn = warn; }
 });
 
-test('a restart the server itself refuses ends in its words; one it cannot answer is waited out', async () => {
+test('a restart the server itself refuses ends in its words; a transient failure can recover within its retry budget', async () => {
   const warn = console.warn;
   console.warn = () => {};
   try {
@@ -188,12 +188,13 @@ test('a restart the server itself refuses ends in its words; one it cannot answe
       expect(started).toEqual(['s1']);
       await playback.stop();
     });
-    // A gateway in the way or the server restarting (a bodiless 503): the restart keeps asking.
+    // A gateway or a restarting server (a bodiless 503) gets a chance to recover.
     await withHarness(async ({ refuse, playback, box, started, advance }) => {
       await playback.start(channel);
       refuse(new VelaError({ class: 'transient', code: 'http_error', message: 'Server returned 503', retry: { allowed: false } }, 503));
       playback.recover('s1');
-      await advance(60 * S);
+      // Clear the outage before the eight-attempt live retry budget runs out.
+      await advance(6 * S);
       expect(box.get().playback.phase).toBe('preparing');
       refuse(undefined);
       await advance(20 * S);
@@ -202,6 +203,56 @@ test('a restart the server itself refuses ends in its words; one it cannot answe
       await playback.stop();
     });
   } finally { console.warn = warn; }
+});
+
+test.each([
+  ['buffering', undefined],
+  ['buffering during a seek', 120],
+] as const)('an established watch can recover while %s', async (_state, seekTarget) => {
+  await withHarness(async ({ playback, box, refuse, started, advance }) => {
+    await playback.start(channel);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'buffering', position: 42, seekTarget });
+    expect(box.get().playback.phase).toBe('playing');
+
+    refuse(new VelaError({ class: 'transient', code: 'http_error', message: 'Server returned 503', retry: { allowed: false } }, 503));
+    playback.recover('s1', 'media network failure');
+    await advance(S);
+    expect(box.get().playback.phase).toBe('preparing');
+    expect(started).toEqual(['s1']);
+
+    refuse(undefined);
+    await advance(2 * S);
+    expect(started).toEqual(['s1', 's2']);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2' });
+    await playback.stop();
+  });
+});
+
+test('resuming a paused watch can recover an expired session', async () => {
+  await withHarness(async ({ playback, box, expire, started, advance }) => {
+    await playback.start({ kind: 'title', id: 'film' });
+    const paused = { sessionId: 's1', live: null, state: 'paused', position: 42, videoPresented: true } as const;
+    playback.snapshot(paused);
+    await advance(60 * S);
+    expect(started).toEqual(['s1']);
+    expect(box.get().playback.phase).toBe('playing');
+
+    expire('s1');
+    playback.snapshot({ ...paused, state: 'buffering' });
+    // The watch route reads the plan when the resumed player's grant is rejected.
+    const refreshed = await playback.refresh('s1');
+    expect(refreshed).toBe(false);
+    if (!refreshed) playback.recover('s1');
+    await advance(2 * S);
+
+    expect(started).toEqual(['s1', 's2']);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2', target: { positionSeconds: 42 } });
+    await playback.stop();
+  }, plan => {
+    delete plan.live;
+    delete plan.channelId;
+    plan.titleId = 'film';
+  });
 });
 
 const startOver: PlaybackTarget = { kind: 'programme', id: 'airing', channelId: 'news', from: 'start' };
@@ -219,7 +270,7 @@ test.each(watches)('%s recovers from a stall and an expiry an hour apart, then s
     await advance(15 * S);
     expect(box.get().playback.sessionId).toBe('s1');
     for (let second = 0; second <= 3600; second++) {
-      playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: second });
+      playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, position: second });
       await advance(S);
     }
     expect(started).toEqual(['s1']);
@@ -232,6 +283,7 @@ test.each(watches)('%s recovers from a stall and an expiry an hour apart, then s
       await advance(9 * S);
       expect(box.get().playback.sessionId).toBe(replacement);
       expect(box.get().playback.phase).toBe('playing');
+      playback.snapshot({ sessionId: replacement, live: null, state: 'playing', videoPresented: true, position: 1 });
     }
     expire('s3');
     await advance(9 * S);
@@ -258,9 +310,11 @@ test('Go live restores a Start over watch’s budget after a stall and an expiry
     await playback.start(startOver);
     await advance(15 * S);
     expect(box.get().playback.sessionId).toBe('s2');
+    playback.snapshot({ sessionId: 's2', live: null, state: 'playing', videoPresented: true, position: 1 });
     expire('s2');
     await advance(9 * S);
     expect(box.get().playback.sessionId).toBe('s3');
+    playback.snapshot({ sessionId: 's3', live: null, state: 'playing', videoPresented: true, position: 1 });
 
     expect(box.get().playback.plan?.live?.mode).toBe('startOver');
     expect(await playback.liveTransport('s3', { kind: 'goLive' })).toBe(true);
@@ -274,6 +328,52 @@ test('Go live restores a Start over watch’s budget after a stall and an expiry
     plan.live = { mode: 'startOver', windowStartSeconds: 0, liveEdgeSeconds: 7200 };
     plan.catchUp = { channelId: 'news', startAt: '2026-11-25T00:00:00Z' };
     delete plan.channelId;
+  });
+});
+
+test.each([
+  ['Start Over', startOver, { mode: 'startOver', windowStartSeconds: 0, liveEdgeSeconds: 7200 }],
+  ['catch-up', watches[0]![1], undefined],
+  ['live timeshift', channel, { mode: 'adaptive', timeshift: { maxMinutes: 120 }, windowStartSeconds: 0,
+    liveEdgeSeconds: 7200, edgeAt: '2026-11-25T02:00:00Z' }],
+] as const)('%s recovery retries a stale seek and keeps playing at 90 seconds', async (kind, target, live) => {
+  const attempts: SessionCommand[] = [];
+  await withHarness(async ({ playback, box, started, stops, advance }) => {
+    await playback.start(target);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, position: 90,
+      sourceGeneration: 0, seekGeneration: 0 });
+    playback.recover('s1');
+    await advance(2 * S);
+
+    expect(attempts).toMatchObject([
+      { kind: 'seek', positionSeconds: 90, sourceGeneration: 0, seekGeneration: 0 },
+      { kind: 'seek', positionSeconds: 90, sourceGeneration: 2, seekGeneration: 3 },
+    ]);
+    expect(attempts[1]!.idempotencyKey).not.toBe(attempts[0]!.idempotencyKey);
+    expect(started).toEqual(['s1', 's2']);
+    expect(stops).not.toContain('s2');
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2',
+      plan: { positionSeconds: 90, sourceGeneration: 2, seekGeneration: 4 } });
+    expect(box.get().playback.plan?.live).toEqual(live);
+    await playback.stop();
+  }, plan => {
+    plan.live = live;
+    if (kind !== 'live timeshift') {
+      plan.catchUp = { channelId: 'news', startAt: '2026-11-25T00:00:00Z' };
+      delete plan.channelId;
+    }
+  }, {
+    command(plan, command) {
+      if (command.kind !== 'seek' || plan.sessionId !== 's2') return;
+      attempts.push(command);
+      if (attempts.length === 1) {
+        const currentGenerations = { sourceGeneration: 2, seekGeneration: 3 };
+        Object.assign(plan, currentGenerations);
+        throw new VelaError({ class: 'conflict', code: 'stale_generation', message: 'Stale generation',
+          retry: { allowed: false }, currentGenerations }, 409);
+      }
+      Object.assign(plan, { positionSeconds: command.positionSeconds, seekGeneration: 4 });
+    },
   });
 });
 

@@ -15,6 +15,7 @@ import { fieldKeyboardKind } from './field-keyboard';
 import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
 import { FieldEntry } from './field-entry';
 import { fillFieldEditor, splitFieldStyle } from './field-entry-layout';
+import { useSheetEntryFocus } from './sheet-modal';
 
 type Input = ComponentRef<typeof TextInput>;
 
@@ -27,9 +28,14 @@ type FieldProps = TextInputProps & {
   frameStyle?: StyleProp<ViewStyle>;
   /** This screen supplies its own keyboard opener or is itself a keyboard editor. */
   keyboardManaged?: boolean;
+  /** This editor is the sheet's designated initial focus target. */
+  initialSheetFocus?: boolean;
+  /** Receives the view D-pad focus lands on: the entry around the editor where there is one, else
+   * the editor. Its nextFocus links (TV) are the field's. */
+  entryRef?(node: unknown): void;
 };
 
-export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, ...props }, ref) {
+export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, initialSheetFocus = false, entryRef, ...props }, ref) {
   useFocusStyles();
   const reveal = useRevealKeyboardField();
   const input = useRef<Input | null>(null);
@@ -37,6 +43,9 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const [editorFocused, setEditorFocused] = useState(false);
   const [entryFocused, setEntryFocused] = useState(false);
   const ownKeyboard = useOwnTvKeyboard();
+  const entry = useSheetEntryFocus(initialSheetFocus, true);
+  const focusable = entry.focusable ?? props.focusable;
+  const entryBlocked = entry.focusable === false;
   const fallback = ownKeyboard && !keyboardManaged && props.editable !== false && !!props.onChangeText;
   // A native editor by itself may be skipped by the D-pad focus engine.
   const selectToEdit = !keyboardManaged && guidedTvFocus() && props.editable !== false && props.focusable !== false;
@@ -49,10 +58,15 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   useEffect(() => () => clearTimeout(submitTimer.current), []);
   const attach = useCallback((node: Input | null) => {
     input.current = node;
+    if (!wrapped) entryRef?.(node);
     if (fallback) return;
     if (typeof ref === 'function') ref(node);
     else if (ref) ref.current = node;
-  }, [fallback, ref]);
+  }, [fallback, wrapped, entryRef, ref]);
+  const attachEntry = useCallback((node: ComponentRef<typeof Pressable> | null) => {
+    opener.current = node;
+    entryRef?.(node);
+  }, [entryRef]);
   useImperativeHandle(fallback ? ref : null, () => {
     const editor = input.current!;
     return new Proxy(editor, {
@@ -80,12 +94,14 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
   const bounds = focusBounds ?? frame;
   const field = <NativeField {...props}
-    hasTVPreferredFocus={!wrapped && props.hasTVPreferredFocus}
-    focusable={fallback ? false : props.focusable}
-    showSoftInputOnFocus={fallback ? false : props.showSoftInputOnFocus}
+    hasTVPreferredFocus={!entryBlocked && !wrapped && props.hasTVPreferredFocus}
+    focusable={fallback ? false : focusable}
+    editable={entryBlocked ? false : props.editable}
+    showSoftInputOnFocus={fallback || entryBlocked ? false : props.showSoftInputOnFocus}
     accessible={fallback ? false : props.accessible}
     testID={fallback ? undefined : props.testID}
     onFocus={event => {
+      entry.onEntryFocus?.();
       if (framed || wrapped) setEditorFocused(true);
       props.onFocus?.(event);
       if (input.current) reveal?.(input.current, bounds.current);
@@ -100,8 +116,8 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
       (framed || wrapped) && fillFieldEditor]} ref={attach} />;
   if (wrapped) {
     const label = props.accessibilityLabel ?? props.placeholder ?? msg('ui.velaSearchKeyboard');
-    const painted = <FieldEntry ref={opener} fill={framed} accessibilityRole="button" accessibilityLabel={label}
-      testID={fallback ? props.testID : undefined} hasTVPreferredFocus={props.hasTVPreferredFocus}
+    const painted = <FieldEntry ref={attachEntry} fill={framed} nextFocusLeft={props.nextFocusLeft} nextFocusRight={props.nextFocusRight} accessibilityRole="button" accessibilityLabel={label}
+      testID={fallback ? props.testID : undefined} focusable={entryBlocked ? false : undefined} hasTVPreferredFocus={!entryBlocked && props.hasTVPreferredFocus}
       onPress={fallback ? () => setTyping(true) : () => input.current?.focus()}
       onFocus={event => { setEntryFocused(true); props.onFocus?.(event as never); }}
       onBlur={event => { setEntryFocused(false); props.onBlur?.(event as never); }}

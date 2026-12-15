@@ -12,6 +12,8 @@ export type CommandInput = WithoutId<Command>;
 
 /** Why playback could not start: all streams in use (capacity), a refusal, or no server. */
 export interface StartFailure {
+  starting?: boolean;
+  serverNeedsUpdating?: boolean;
   streamingCap?: boolean;
   unreleased?: boolean;
   versionUnavailable?: boolean;
@@ -53,12 +55,16 @@ export interface PlayerChromeState {
   title: string;
   /** Whether a pushed watch can take Back; another watch may cover it. */
   routeFocused?: boolean;
+  backExits?: boolean;
   cast?: { people: readonly Person[]; openPerson?(person: Person): void };
   /** The playback host supports low-cost seeks during a VOD drag. */
   liveScrubSeek?: boolean;
+  /** Host PiP support before the first media snapshot. */
+  pipSupported?: boolean;
   /** What the route asked to play (absent for a host that only has a plan). */
   target?: ChromeTarget;
   plan: PlaybackPlan | null;
+  sessionCompleted?: boolean;
   snapshot: Snapshot | null;
   /** The watch's sound intent remains available while the next player's snapshot is pending. */
   sound?: PlaybackSound;
@@ -78,7 +84,6 @@ export interface PlayerChromeState {
   versionMessage: string;
   restoringVersionCursor?: { position: number; duration?: number };
   /** Increments when an explicitly pinned original disappears; the chrome opens version choices. */
-  offerVersions?: number;
   /** The chrome rests out of sight (no bars, menu or info card): the clock need not be drawn every second. */
   chromeQuiet?(quiet: boolean): void;
   /** The engine's latest report, drawn or not: a chrome coming back up shows the clock as it is now. */
@@ -102,8 +107,11 @@ export interface PlayerChromeState {
   useAutomatic?(): void;
   /** Counts a live channel's returns to the foreground that should play at the edge again (0 until one). */
   returnedLive?: number;
-  /** The scrub thumbnail (trickplay) for a position, once a session offers them and its sheet is here. */
-  thumbnail?(seconds: number): TrickplayFrame | null;
+  /** The timeline reads and follows trickplay sheets while a preview is visible. */
+  thumbnail?: {
+    frame(seconds: number): TrickplayFrame | null;
+    subscribe(listener: () => void): () => void;
+  };
   /** This device's streaming cap on each network and whether the network is metered now; a change
    * applies from the next start. */
   streaming?: { settings: StreamingSettings; metered: boolean; set(next: Partial<StreamingSettings>): void };

@@ -58,6 +58,13 @@ export interface CaptionInsets {
   right: number;
   top: number;
   bottom: number;
+  /** Unobstructed plain text sizing override in view points for portrait Fill. */
+  textHeight?: number;
+  /** Minimum default-size text in view points on compact portrait phones. */
+  textMinimum?: number;
+  /** Proportional caption canvas centered on the player, in view points. */
+  authoredWidth?: number;
+  authoredHeight?: number;
 }
 
 export interface PlaybackSound {
@@ -73,6 +80,7 @@ export interface VelaPlayerProps {
   session?: PlaybackSession;
   /** A server plan, translated by the implementation; used instead of `session`. */
   plan?: PlaybackPlan;
+  playActionId?: string;
   /** The latest command. Each id is consumed once; an id at or below the last consumed one is ignored. */
   command?: Command;
   /** A muted preview (hero or live tile): no observations, no fullscreen or picture-in-picture. */
@@ -100,6 +108,9 @@ export interface VelaPlayerProps {
    * with bars; it changes while playing. Captions keep to the part that shows. Ambient views, previews
    * and tiles ignore it; so do implementations without the choice (the web). */
   videoFill?: boolean;
+  /** Encoded PGS display sets on the title clock, for the host's existing bitmap decoder. */
+  pgsWindow?: PgsPlaybackWindow;
+  vobSubWindow?: VobSubPlaybackWindow;
   /** Emit position/state throughout playback, including buffering and pause. The shared host
    * watches progress for session recovery; paused/ended states disable its stall deadline. */
   onSnapshot?: (snapshot: Snapshot) => void;
@@ -121,6 +132,22 @@ export interface VelaPlayerProps {
   onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
 }
 
+export interface ImageSubtitleWindowScope {
+  sessionId: string;
+  sourceGeneration: number;
+  trackId: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface PgsPlaybackWindow extends ImageSubtitleWindowScope {
+  displays: { titleMs: number; segments: string }[];
+}
+
+export interface VobSubPlaybackWindow extends ImageSubtitleWindowScope {
+  documents: { index: number; matroska: string; timestampOffsetMs: number }[];
+}
+
 /** Media credentials for one server. Only the trusted playback controller holds this; it never
  * reaches props, snapshots, errors, logs or skin documents. */
 export interface MediaAccess {
@@ -137,6 +164,9 @@ export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVe
 
 /** The imperative side every implementation exports as `VelaPlayer`. */
 export interface VelaPlayerModule {
+  markPlayStart?(actionId: string, event: string): void;
+  /** Synchronous host support, available before Watch receives a media snapshot. */
+  pipSupported?(props: Pick<VelaPlayerProps, 'ambient' | 'tile' | 'systemMediaControls'>): boolean | undefined;
   setMediaAccess(access: MediaAccess | null): void;
   /** The host's current playback capabilities. The controller adds the device and protocol versions. */
   capabilities(): Promise<PlayerCapabilities>;
@@ -144,6 +174,9 @@ export interface VelaPlayerModule {
   embeddedCapabilities?(): Promise<PlayerCapabilities>;
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
+  /** The current item's Apple scaler preference. Null means the item has no supported input. */
+  videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
+  onVideoUpscalingChanged?(listener: () => void): () => void;
   /** What the app's audio engine plays (music, audiobooks, podcasts), for their playback requests: the
    * page's own engine in browsers and the desktop shells, the native audio player on devices. Never the
    * video player's list. */

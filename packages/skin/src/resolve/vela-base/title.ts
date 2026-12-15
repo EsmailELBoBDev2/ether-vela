@@ -1,10 +1,11 @@
 import { titleRatings } from '@vela/protocol/fixtures/skins/title-ratings';
 import type { BoxNode, Node, Style } from '@vela/protocol/skin';
 import { controlHeightRows } from '../../control-height';
-import { card, playedBadge, seasonPoster } from './cards';
+import { card, gridCard, playedBadge, seasonPoster, titleGrid } from './cards';
 import {
   bone,
   cardRadius,
+  detailMetadataSize,
   display,
   enter,
   eyebrow,
@@ -88,12 +89,15 @@ export const episodeContext: Node = {
   children: [contextLinks('detail.contextParts')],
 };
 
-// A phone card shows one compact line of context. The card itself opens the title.
+// The TV card is one D-pad stop. Its context is a label, like the compact phone caption.
+const cardContextHasLinks = [{ ...small, not: true }, { test: 'env.isTV', not: true }];
 export const cardContext: Node = {
-  type: 'box', style: { position: 'relative', 'z-index': '1', 'font-size': '12px', color: '$ui.inkSecondary' },
+  type: 'box', when: [{ test: 'card.hasContext' }],
+  style: { position: 'relative', 'z-index': '1', 'font-size': '12px', color: '$ui.inkSecondary' },
   children: [
-    { ...contextLinks('card.contextParts'), when: [{ ...small, not: true }] },
-    { type: 'text', when: [small, { test: 'card.hasContext' }], text: '{card.contextLine}', style: { 'line-clamp': '1' } },
+    { ...contextLinks('card.contextParts'), when: cardContextHasLinks },
+    { type: 'text', when: [{ test: 'env.isTV' }, { ...small, not: true }], text: '{card.contextLine}', style: { 'line-clamp': '2' } },
+    { type: 'text', when: [small], text: '{card.contextLine}', style: { 'line-clamp': '1' } },
   ],
 };
 
@@ -222,6 +226,7 @@ const detailPlay: Node = {
         {
           type: 'box',
           when: [{ test: 'detail.hasResume' }],
+          testId: 'detail-resume-progress',
           small: { display: 'none' },
           style: {
             width: '44px',
@@ -259,6 +264,14 @@ const clientResume: Node = {
     },
     { type: 'text', text: '{detail.clientResumeLabel}', style: { color: '$ui.inkSecondary', 'font-size': '14px' } },
   ],
+};
+
+const titleActionRow: Style = {
+  display: 'flex',
+  'flex-direction': 'row',
+  'align-items': 'center',
+  'flex-wrap': 'wrap',
+  gap: '12px',
 };
 
 export const band: Node = {
@@ -463,22 +476,18 @@ export const band: Node = {
           type: 'text',
           text: '{detail.factsLine}',
           motion: enter(260),
-          style: { 'font-size': '14px', color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
+          style: { 'font-size': `${detailMetadataSize}px`, color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
         },
         ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), { ...compactTitle, not: true }] })),
         {
           type: 'box',
           motion: enter(400),
           style: {
-            display: 'flex',
-            'flex-direction': 'row',
-            gap: '12px',
-            'align-items': 'center',
-            'flex-wrap': 'wrap',
+            ...titleActionRow,
             'margin-top': '10px',
           },
           // On phones Play spans the row, including Restart when present. The other actions wrap below.
-          small: { 'margin-top': '6px', 'flex-wrap': 'wrap', gap: '10px 8px' },
+          small: { 'margin-top': '6px', gap: '10px 8px' },
           states: [{ when: [compactTitle], style: { 'margin-top': '0px' } }],
           children: [
             detailPlay,
@@ -752,8 +761,17 @@ const seasonHeader: Node = {
           ...summary,
           style: { ...summary.style, color: '$ui.inkSecondary', 'font-size': '15px', 'line-height': '1.55', 'max-width': '46rem' },
         },
-        { ...detailPlay, style: { ...detailPlay.style, 'align-self': 'flex-start' } },
-        clientLaunchUnavailable,
+        {
+          type: 'box',
+          style: titleActionRow,
+          small: { gap: '10px 8px' },
+          children: [
+            detailPlay,
+            clientLaunchUnavailable,
+            { type: 'widget', widget: 'titleActions', when: [{ ...shortLandscape, not: true }] },
+            { type: 'widget', widget: 'titleActions', when: [shortLandscape, { test: 'detail.hasEpisodes', not: true }] },
+          ],
+        },
         clientRestart,
         clientResume,
       ],
@@ -778,6 +796,7 @@ export const episodes: Node = {
         'flex-wrap': 'wrap',
         gap: '16px',
       },
+      states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { 'align-items': 'center' } }],
       children: [
         {
           type: 'text',
@@ -787,6 +806,7 @@ export const episodes: Node = {
           style: { ...display, 'font-size': '38px' },
           small: { 'font-size': '30px' },
         },
+        { type: 'widget', widget: 'titleActions', when: [shortLandscape, is('detail.kind', 'season')] },
       ],
     },
     // The episodes sit flush (each row draws its own padding and rule).
@@ -926,131 +946,54 @@ export const extras: Node = {
   ],
 };
 
-// The cast: round portraits (or initials) with names and roles.
+const personRail = (over: 'detail.cast' | 'detail.crewCards', when?: Node['when']): Node => ({
+  type: 'box',
+  style: {
+    display: 'flex',
+    'flex-direction': 'row',
+    gap: '20px',
+    'overflow-x': 'auto',
+    'overflow-y': 'hidden',
+    'scrollbar-width': 'none',
+    'mask-image': 'linear-gradient(90deg, black 0%, black 94%, transparent 100%)',
+    ...side,
+    'padding-top': '4px',
+    'padding-bottom': '8px',
+  },
+  small: { gap: '14px', ...sideSmall },
+  when,
+  children: [{ type: 'repeat', over, item: { type: 'use', template: 'velaCastPerson' } }],
+});
+
+const peopleHeading = (heading: 'featuring' | 'behindTheStory'): Node => ({
+  type: 'box',
+  style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', ...side },
+  small: { ...sideSmall },
+  children: [sectionHeading(heading)],
+});
+
 export const cast: Node = {
   type: 'box',
-  when: [{ test: 'env.load', is: 'eq', value: 'ready' }, { test: 'detail.hasCast' }],
+  when: [ready, { test: 'detail.hasCast' }],
   motion: enter(560),
   style: { display: 'flex', 'flex-direction': 'column', gap: '16px' },
-  children: [
-    {
-      type: 'box',
-      style: {
-        display: 'flex',
-        'flex-direction': 'row',
-        'align-items': 'center',
-        'justify-content': 'space-between',
-        ...side,
-      },
-      small: { ...sideSmall },
-      children: [sectionHeading('featuring')],
-    },
-    {
-      type: 'box',
-      style: {
-        display: 'flex',
-        'flex-direction': 'row',
-        gap: '20px',
-        'overflow-x': 'auto',
-        'overflow-y': 'hidden',
-        'scrollbar-width': 'none',
-        'mask-image': 'linear-gradient(90deg, black 0%, black 94%, transparent 100%)',
-        ...side,
-        'padding-top': '4px',
-        'padding-bottom': '8px',
-      },
-      small: { gap: '14px', ...sideSmall },
-      children: [
-        {
-          type: 'repeat',
-          over: 'detail.cast',
-          item: {
-            type: 'box',
-            press: { action: 'person', arg: '{person.name}' }, label: '{person.name}',
-            focus: { 'box-shadow': focusRing },
-            style: {
-              display: 'flex',
-              'flex-direction': 'column',
-              width: '112px',
-              'flex-shrink': '0',
-              gap: '8px',
-              'align-items': 'center',
-              'text-align': 'center',
-            },
-            small: { width: '84px' },
-            children: [
-              {
-                type: 'box',
-                style: {
-                  position: 'relative',
-                  display: 'flex',
-                  'align-items': 'center',
-                  'justify-content': 'center',
-                  width: '100px',
-                  height: '100px',
-                  'border-radius': '$ui.radiusControl',
-                  'overflow-x': 'hidden',
-                  'overflow-y': 'hidden',
-                  'background-image': placeholder(135),
-                  'box-shadow': '0px 0px 0px 1px $ui.glassEdgeStrong, 0px 12px 28px -14px $ui.shadow',
-                },
-                small: { width: '76px', height: '76px' },
-                children: [
-                  {
-                    type: 'image',
-                    when: [{ test: 'person.portrait' }],
-                    src: '{person.portrait}',
-                    alt: '',
-                    fade: true,
-                    style: {
-                      position: 'absolute',
-                      inset: '0px',
-                      width: '100%',
-                      height: '100%',
-                      'object-fit': 'cover',
-                      transition: 'opacity 420ms cubic-bezier(0.16, 1, 0.3, 1)',
-                    },
-                  },
-                  {
-                    type: 'text',
-                    when: [{ test: 'person.portrait', not: true }],
-                    text: '{person.initials}',
-                    style: { ...display, 'font-size': '36px', color: '$ui.inkSecondary' },
-                    small: { 'font-size': '28px' },
-                  },
-                ],
-              },
-              {
-                type: 'text',
-                text: '{person.name}',
-                style: { 'font-size': '13px', 'font-weight': '600', 'line-clamp': '2', color: '$ui.ink' },
-              },
-              {
-                type: 'text',
-                when: [{ test: 'person.role' }],
-                text: '{person.role}',
-                style: { 'font-size': '12px', color: '$ui.inkQuiet', 'line-clamp': '2' },
-              },
-            ],
-          },
-        },
-      ],
-    },
-  ],
+  children: [peopleHeading('featuring'), personRail('detail.cast')],
 };
 
 export const crew: Node = {
   type: 'box',
-  when: [{ test: 'env.load', is: 'eq', value: 'ready' }, { test: 'detail.crewLine' }],
+  when: [ready, { test: 'detail.hasCrew' }],
   motion: enter(580),
-  style: { display: 'flex', 'flex-direction': 'column', gap: '12px', ...side },
-  small: { ...sideSmall },
+  style: { display: 'flex', 'flex-direction': 'column', gap: '16px' },
   children: [
-    sectionHeading('behindTheStory'),
+    peopleHeading('behindTheStory'),
+    personRail('detail.crewCards', [{ test: 'detail.hasCrewCards' }]),
     {
       type: 'text',
-      text: '{detail.crewLine}',
-      style: { 'font-size': '15px', color: '$ui.inkSecondary', 'line-height': '1.7', 'max-width': '48rem' },
+      when: [{ test: 'detail.unlinkedCrewLine' }],
+      text: '{detail.unlinkedCrewLine}',
+      style: { ...side, 'font-size': '15px', color: '$ui.inkSecondary', 'line-height': '1.7' },
+      small: { ...sideSmall },
     },
   ],
 };
@@ -1058,12 +1001,25 @@ export const crew: Node = {
 export const related: Node = {
   type: 'repeat',
   over: 'detail.related',
-  when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
+  when: [ready, { test: 'detail.pluginContainer', not: true }],
   item: { type: 'use', template: 'velaRelatedRow', motion: enter(600) },
+};
+
+const pluginItems: Node = {
+  type: 'repeat', over: 'detail.pluginItems', when: [ready, { test: 'detail.pluginContainer' }],
+  item: {
+    type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '14px' },
+    children: [
+      { type: 'text', role: 'heading', level: 2, text: '{row.name}', style: { ...eyebrow, ...side }, small: { ...sideSmall } },
+      { ...titleGrid, testId: 'plugin-container-items',
+        children: [{ type: 'repeat', over: 'row.items', item: gridCard }] } as Node,
+    ],
+  },
 };
 
 export const detailSections: Node[] = [
   { ...band, when: [ready, { ...is('detail.kind', 'season'), not: true }] },
+  pluginItems,
   seasonHeader,
   pendingSection('detail.seasonsPending', '{t:ui.seasons}'),
   seasons,
@@ -1075,7 +1031,7 @@ export const detailSections: Node[] = [
   pendingSection('detail.extrasPending', '{t:ui.extras}'),
   extras,
   cast,
-  crew,
+  { type: 'use', template: 'velaTitleCrew' },
   related,
 ];
 
@@ -1213,7 +1169,7 @@ margin: '4vh 4%',
     'padding-bottom': '72px',
   },
   small: { gap: '36px', position: 'relative' },
-  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '16px' } }],
+  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '8px' } }],
   children: [
     titleLoading,
     failure('{env.loadMessage}'),

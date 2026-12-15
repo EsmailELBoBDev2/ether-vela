@@ -4,13 +4,14 @@ import { FocusPressable as Pressable } from '../../focus';
 import { focusStyle } from '../../focus-style';
 import { BlurView } from 'expo-blur';
 import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { segmentColors } from './segment-colors';
 import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
+import { useModalClose } from '../common/use-modal-close';
 import { useFocusClaim } from '../common/focus-claim';
 
 const LARGE_MENU_TEXT_SCALE = 1.5;
@@ -34,6 +35,7 @@ export function MenuPanel({
   children,
   anchorRef,
   onClose,
+  onDismissed,
   onPanelLayout,
 }: {
   look: PlayerLook;
@@ -43,6 +45,7 @@ export function MenuPanel({
   children: ReactNode;
   anchorRef: RefObject<ComponentRef<typeof View> | null>;
   onClose(): void;
+  onDismissed?(): void;
   onPanelLayout?(width: number, height: number): void;
 }) {
   const { viewport } = useHost();
@@ -122,10 +125,12 @@ export function MenuPanel({
       </FocusTrap>
     </View>
   );
-  if (!native) return panel;
+  const visible = !onDismissed && (!native || anchor !== null);
+  const finishClose = useModalClose(!onDismissed, visible, onDismissed);
+  if (!native) return visible ? panel : null;
   // A native modal owns Menu/Back at the presented controller/dialog. A JS-only overlay
   // cannot stop tvOS's native stack from receiving that same Menu press and popping the film.
-  return <Modal visible={anchor !== null} transparent animationType="none" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+  return <Modal visible={visible} onDismiss={onDismissed ? finishClose : undefined} transparent animationType="none" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessible={false} focusable={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       {panel}
@@ -168,14 +173,15 @@ interface Choice {
   /** The engine is switching to it. */
   pending?: boolean;
   enabled: boolean;
-  onChoose(): void;
+  preservePointerFocus?: boolean;
+  onChoose(event: GestureResponderEvent): void;
   testID?: string;
   /** Takes TV focus when shown though not selected (the first row of a menu's new page). */
   focus?: boolean;
 }
 
 /** One choice: a check on the active item (a spinner while the engine switches), its name and one muted detail. */
-export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, focus: preferred }: Choice) {
+export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, preservePointerFocus, focus: preferred }: Choice) {
   const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
   const claim = useFocusClaim(enabled && (selected || preferred));
   const [hover, setHover] = useState(false);
@@ -209,6 +215,7 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
       disabled={!enabled}
       hasTVPreferredFocus={claim}
       testID={testID}
+      onPointerDown={preservePointerFocus && typeof document !== 'undefined' ? event => event.preventDefault() : undefined}
       onPress={onChoose}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
@@ -254,6 +261,22 @@ interface VersionChoice extends Omit<Choice, 'detail'> {
   unavailable?: boolean;
 }
 
+export function FactChip({ look, label, lit, compact, onLayout, testID }: {
+  look: PlayerLook;
+  label: string;
+  lit?: boolean;
+  compact?: boolean;
+  onLayout?(event: LayoutChangeEvent): void;
+  testID?: string;
+}) {
+  const ink = lit ? look.inkInverse : look.inkQuiet;
+  return <Text onLayout={onLayout} testID={testID} style={[compact ? look.factText(ink) : look.text(10, 600, ink), {
+    paddingHorizontal: look.size(6), paddingVertical: compact ? 0 : look.size(2), borderRadius: look.size(6),
+    backgroundColor: lit ? 'transparent' : look.control, maxWidth: compact ? undefined : '100%',
+    flexShrink: compact ? 0 : undefined,
+  }]}>{label}</Text>;
+}
+
 /** A source version gets the horizontal room it deserves: name first, compact facts below. */
 export function VersionChoiceRow({ look, name, chips, stereoLabel, status, selected, pending, enabled, unavailable, onChoose, testID, focus: preferred }: VersionChoice) {
   const claim = useFocusClaim(selected || preferred);
@@ -288,10 +311,7 @@ export function VersionChoiceRow({ look, name, chips, stereoLabel, status, selec
       <View style={{ flex: 1, minWidth: 0, gap: look.size(6) }}>
         <Text style={[look.text(14, selected ? 650 : 550, ink), { flexShrink: 1 }]}>{name}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: look.size(5) }}>
-          {chips.map(chip => <Text key={chip} style={[look.text(10, 600, lit ? look.inkInverse : look.inkQuiet), {
-            paddingHorizontal: look.size(6), paddingVertical: look.size(2), borderRadius: look.size(6),
-            backgroundColor: lit ? 'transparent' : look.control, maxWidth: '100%',
-          }]}>{chip}</Text>)}
+          {chips.map(chip => <FactChip key={chip} look={look} label={chip} lit={lit} />)}
           {status ? <Text style={[look.text(11, 400, lit ? look.inkInverse : look.inkQuiet), { flexShrink: 1 }]}>{status}</Text> : null}
         </View>
       </View>

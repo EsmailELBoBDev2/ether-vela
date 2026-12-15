@@ -37,20 +37,29 @@ export async function probeOriginalFixture(name: string): Promise<Pick<typeof or
 const originalTypes: Record<string, string> = { mkv: 'video/x-matroska', webm: 'video/webm', mp4: 'video/mp4', mov: 'video/quicktime' };
 export const originalFixtureName = /^[\w.()-]+\.(mkv|webm|mp4|mov)$/;
 export interface Faults {
+  imageSubtitleWindows: boolean;
+  subtitleWindowFailures: number;
   audioLanguageVersions: boolean;
   limit4kDelivery: boolean;
   failVersionSwitchOnce: boolean;
   keepVersionOnSwitchOnce: boolean;
   versionSwitchStallMs: number;
+  versionSwitchUnavailableOnce: number;
+  /** The next version switch is refused 503 `playback_capacity` (class `capacity`, retry allowed after three seconds). */
+  versionSwitchCapacityOnce: boolean;
+  versionRestartUnavailableOnce: boolean;
   liveTuneDelayMs: number;
+  audioOnlyChannel: boolean;
   videoStartDelayOnceMs: number;
   bootstrapDelayMs: number;
   discCreateDelayMs: number;
   discStreamPlaylist503s: number;
   discCreateTimeouts: number;
   discViewerLimit: boolean;
+  discJavaUnavailable: boolean;
   discPointerUnsupported: boolean;
   discCapacityFailures: number;
+  discHDMVOnly: boolean;
   discPrepareDelayMs: number;
   discIndexStepMs: number;
   discPrepareTimeouts: number;
@@ -61,10 +70,14 @@ export interface Faults {
   ignoreRemuxSwitch: boolean;
   unindexedMkv: boolean;
   originalLost409: number;
+  originalLostAfterSeek: boolean;
   originalLostTruncate: number;
   originalRangeDelayMs: number;
   originalResumeHang: number;
   downloadTruncate: number;
+  transcodedDownloads: boolean;
+  downloadPrepareFailure: boolean;
+  downloadPrepareHold: boolean;
   originalLostVersionUnavailable: boolean;
   /** Session refresh (POST /auth/refresh) fails for this many seconds from when it is set (main.ts). */
   refreshFailSeconds: number;
@@ -85,12 +98,17 @@ export interface Faults {
    */
   audioStartPending: number;
   videoStartPending: number;
+  endVideoAtStart: number;
+  endVideoOnTerminalSeek: boolean;
+  unsupportedClientBuild: boolean;
   /**
    * The next this many video playback starts are answered 503 `preparing` (class `source`, retry
    * after a second, forty attempts) with a download-queue position counting down, as Ether answers a
    * title whose source it is still finding or downloading (W464); each refusal counts one down.
    */
   videoStartPreparing: number;
+  /** The next video playback start is refused 503 `network` (class `transient`, retry allowed after three seconds), a retry that is not the server preparing. */
+  videoStartBusyOnce: boolean;
   /** The next this many bootstrap reads return row ids from the preceding feed snapshot. */
   bootstrapStaleReads: number;
   /** The next this many bootstrap reads are refused while the feed is rebuilt. */
@@ -98,6 +116,7 @@ export interface Faults {
   libraryBrowseFailures: number;
   deleteFixtureCollection: boolean;
   bootstrapEmpty: boolean;
+  markHomeTrailerPicture: boolean;
   catchUpFixture: boolean;
   /** Local midnight as an epoch minute for the deterministic two-channel schedule. */
   guideMidnightEpochMinute: number;
@@ -112,15 +131,19 @@ export interface Faults {
   screenDocumentDelayMs: number;
   noLiveLibrary: boolean;
   tallTitleHeader: boolean;
+  plexHomeProfiles: boolean;
+  profileGroups: number;
   overlappingHomeProgress: boolean;
+  watchOrderFixture: boolean;
   typeAheadSearch: boolean;
   typeAheadUpdateDelayMs: number;
 }
-export const faults: Faults = { audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, liveTuneDelayMs: 0, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discPointerUnsupported: false, discCapacityFailures: 0, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, overlappingHomeProgress: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
+export const faults: Faults = { imageSubtitleWindows: false, subtitleWindowFailures: 0, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discJavaUnavailable: false, discPointerUnsupported: false, discCapacityFailures: 0, discHDMVOnly: false, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, transcodedDownloads: process.env.VELA_MOCK_TRANSCODED_DOWNLOADS === '1', downloadPrepareFailure: false, downloadPrepareHold: false, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, markHomeTrailerPicture: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, plexHomeProfiles: false, profileGroups: Number(process.env.VELA_MOCK_PROFILE_GROUPS) || 0, overlappingHomeProgress: false, watchOrderFixture: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250, versionSwitchCapacityOnce: false, videoStartBusyOnce: false };
 let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;
 export async function serveMedia(req: Request, resource: string, truncateOriginal = false, etag?: string): Promise<Response> {
+  if (resource.startsWith('cea/')) return serveCaptionFixture(req, resource.slice(4));
   if (faults.rangeFailSeconds !== rangeFailureSetting) {
     rangeFailureSetting = faults.rangeFailSeconds;
     rangeFailureUntil = Date.now() + rangeFailureSetting * 1000;
@@ -128,6 +151,10 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   if (req.headers.has('range') && rangeFailureSetting > 0 && Date.now() < rangeFailureUntil)
     return new Response('Injected temporary range failure', { status: 503 });
   if (resource === 'subtitles/window.vtt') {
+    if (req.method === 'GET' && faults.subtitleWindowFailures > 0) {
+      faults.subtitleWindowFailures--;
+      return new Response('Injected subtitle window unavailable', { status: 503 });
+    }
     const query = new URL(req.url).searchParams;
     const cursor = query.get('from_ms') ?? '';
     const from = Number(cursor);
@@ -135,14 +162,15 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
       return new Response('Invalid subtitle window', { status: 400 });
     const cues = [
       { start: 62_000, end: 65_000, vtt: '00:01:02.000 --> 00:01:05.000\nVela offset HLS subtitle.' },
-      { start: 89_000, end: 96_000, vtt: '00:01:29.000 --> 00:01:36.000\nVela subtitle across a seek.' },
+      { start: 89_000, end: 116_000, vtt: '00:01:29.000 --> 00:01:56.000 line:0%\nVela subtitle across a seek.' },
       { start: 194_000, end: 198_000, vtt: '00:03:14.000 --> 00:03:18.000\nVela subtitle in a later window.' },
     ];
-    const selected = cues.filter(cue => cue.end > from && cue.start < from + 120_000);
+    const complete = from + 120_000 >= 198_000;
+    const selected = complete ? cues : cues.filter(cue => cue.end > from && cue.start < from + 120_000);
     const body = `WEBVTT\n\n${selected.map(cue => cue.vtt).join('\n\n')}\n`;
     return new Response(req.method === 'HEAD' ? null : body, { headers: {
       'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-store',
-      'X-Ether-Subtitle-Complete': from + 120_000 >= 198_000 ? '1' : '0',
+      'X-Ether-Subtitle-Complete': complete ? '1' : '0',
     } });
   }
   if (resource === 'version-subtitles.vtt') {
@@ -174,7 +202,7 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   }
   const original = /^original\/(.+)$/.exec(resource)?.[1];
   if (original !== undefined && !originalFixtureName.test(original)) return new Response('Not found', { status: 404 });
-  if (original === undefined && !/^(master\.m3u8|mse-master\.m3u8|ts-master\.m3u8|direct\.(?:mp4|mkv)|direct-unindexed\.mkv|download\.mp4|universal-avc\.mp4|subtitles\.vtt|(?:v(?:360|540|720)|video(?:360|540|720)|a_(?:en|es))\/(?:index\.m3u8|init\.mp4|seg-\d+\.m4s)|ts(?:360|540|720)\/(?:index\.m3u8|seg-\d+\.ts))$/.test(resource)) return new Response('Not found', { status: 404 });
+  if (original === undefined && !/^(master\.m3u8|mse-master\.m3u8|ts-master\.m3u8|direct\.(?:mp4|mkv)|direct-unindexed\.mkv|download\.mp4|universal-avc\.mp4|subtitles\.vtt|(?:v(?:360|540|720)|video(?:360|540|720)|pluto360|a_(?:en|es))\/(?:index\.m3u8|init\.mp4|seg-\d+\.m4s)|ts(?:360|540|720)\/(?:index\.m3u8|seg-\d+\.ts))$/.test(resource)) return new Response('Not found', { status: 404 });
   const file = Bun.file(original ? join(formatsRoot, original) : join(mediaRoot, resource));
   if (original && !await file.exists()) return new Response('Not found', { status: 404 });
   if (!await file.exists()) return Response.json({ error: 'media_not_generated', message: 'Run bun mock-server/scripts/make-media.ts' }, { status: 503 });
@@ -235,4 +263,33 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
     }, cancel() { cancelled = true; },
   });
   return new Response(body, { status, headers });
+}
+
+async function serveCaptionFixture(req: Request, resource: string): Promise<Response> {
+  if (resource === 'master.m3u8') return new Response(
+    '#EXTM3U\n#EXT-X-VERSION:7\n' +
+    '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",LANGUAGE="en",INSTREAM-ID="CC1"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=330000,CODECS="avc1.4d400d,mp4a.40.2",CLOSED-CAPTIONS="cc"\nindex.m3u8\n',
+    { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } },
+  );
+  if (resource === 'index.m3u8') return new Response(
+    '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:9\n#EXT-X-MAP:URI="init.mp4"\n' +
+    '#EXTINF:8.042667,\npart-0.m4s\n#EXT-X-ENDLIST\n',
+    { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } },
+  );
+  if (resource !== 'init.mp4' && resource !== 'part-0.m4s')
+    return new Response('Unknown caption fixture resource', { status: 404 });
+  const file = Bun.file(new URL('../modules/vela-player/test/fixtures/fragmented-cea-avc.mp4', import.meta.url));
+  const view = new DataView(await file.arrayBuffer());
+  let mediaStart = 0;
+  while (mediaStart + 8 <= view.byteLength) {
+    if (view.getUint32(mediaStart + 4) === 0x6d6f6f66) break; // moof
+    const size = view.getUint32(mediaStart);
+    if (size < 8) return new Response('Invalid caption fixture', { status: 500 });
+    mediaStart += size;
+  }
+  const part = resource === 'init.mp4' ? file.slice(0, mediaStart) : file.slice(mediaStart);
+  return new Response(req.method === 'HEAD' ? null : part, {
+    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(part.size) },
+  });
 }

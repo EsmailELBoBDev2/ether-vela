@@ -13,7 +13,7 @@ const epoch = Date.now() - (timeshiftMinutes ? 20 * 60_000 : 60_000);
  * relay starting from its backlog published it (Ether, November 2026: 5 s). A player that parks at
  * the playlist's time sits in front of a hole it never fills.
  */
-export const liveFaults = { gapEvery: 0, delayEvery: 0, delayMs: 8000, mediaLeadSeconds: 0, rewindSegments: 0 };
+export const liveFaults = { gapEvery: 0, delayEvery: 0, delayMs: 8000, mediaLeadSeconds: 0, rewindSegments: 0, pluto: 0 };
 /** The newest published segment's sequence number. */
 export const edgeSequence = (now = Date.now()) => Math.floor((now - epoch) / 4000);
 /** The segment carrying a wall-clock instant (negative before the broadcast began: the archive). */
@@ -78,6 +78,7 @@ async function serveArchive(req: Request, startSeq: number, endSeq: number | nul
 }
 
 export async function serveLive(req: Request, resource: string): Promise<Response> {
+  if (resource.startsWith('pluto/')) return servePluto(req, resource.slice('pluto/'.length));
   const archive = /^archive\/(-?\d+)\/(-?\d+|open)\/(.+)$/.exec(resource);
   if (archive) return serveArchive(req, Number(archive[1]), archive[2] === 'open' ? null : Number(archive[2]), archive[3]!);
   if (resource === 'master.m3u8') {
@@ -113,4 +114,50 @@ export async function serveLive(req: Request, resource: string): Promise<Respons
     return new Response(req.method === 'HEAD' ? null : bytes, { headers: { 'Content-Type': 'video/iso.segment', 'Cache-Control': 'no-store', 'Content-Length': String(bytes.byteLength) } });
   }
   return serveMedia(req, liveFile(resource));
+}
+
+const PLUTO_SEGMENT_SECONDS = 5;
+const PLUTO_SEGMENTS_PER_PERIOD = 3;
+
+function plutoEdge() {
+  return Math.floor((Date.now() - epoch) / (PLUTO_SEGMENT_SECONDS * 1000));
+}
+
+export function plutoWindow() {
+  const edge = plutoEdge();
+  const first = Math.max(0, edge - 6);
+  return {
+    mode: 'adaptive' as const, windowStartSeconds: first * PLUTO_SEGMENT_SECONDS,
+    liveEdgeSeconds: edge * PLUTO_SEGMENT_SECONDS, maxDriftSeconds: 45,
+    anchor: { mediaSequence: first, windowStartSeconds: first * PLUTO_SEGMENT_SECONDS },
+  };
+}
+
+/** Five-second GOPs with an HLS discontinuity at each loop boundary. */
+export async function servePluto(req: Request, resource: string): Promise<Response> {
+  if (resource === 'index.m3u8') {
+    const { anchor: { mediaSequence: first }, liveEdgeSeconds, windowStartSeconds } = plutoWindow();
+    const edge = liveEdgeSeconds / PLUTO_SEGMENT_SECONDS;
+    const lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS',
+      '#EXT-X-TARGETDURATION:5', `#EXT-X-MEDIA-SEQUENCE:${first}`,
+      `#EXT-X-DISCONTINUITY-SEQUENCE:${Math.floor(first / PLUTO_SEGMENTS_PER_PERIOD)}`,
+      '#EXT-X-MAP:URI="init.mp4"'];
+    for (let seq = first; seq < edge; seq++) {
+      if (seq > first && seq % PLUTO_SEGMENTS_PER_PERIOD === 0) lines.push('#EXT-X-DISCONTINUITY');
+      lines.push('#EXTINF:5.000,', `segment-${seq}.m4s`);
+    }
+    return new Response(lines.join('\n') + '\n', { headers: {
+      ...headers, 'X-Ether-Live-Media-Sequence': String(first), 'X-Ether-Live-Window-Start': String(windowStartSeconds),
+    } });
+  }
+  if (resource === 'init.mp4') return serveMedia(req, 'pluto360/init.mp4');
+  const seq = Number(/^segment-(\d+)\.m4s$/.exec(resource)?.[1]);
+  if (!Number.isSafeInteger(seq) || seq >= plutoEdge()) return new Response('Not published', { status: 404 });
+  const period = Math.floor(seq / PLUTO_SEGMENTS_PER_PERIOD);
+  const segment = `seg-${String(seq % PLUTO_SEGMENTS_PER_PERIOD).padStart(3, '0')}.m4s`;
+  const bytes = await rebaseFragment(join(mediaRoot, 'pluto360/init.mp4'), join(mediaRoot, 'pluto360', segment),
+    period * PLUTO_SEGMENTS_PER_PERIOD * PLUTO_SEGMENT_SECONDS);
+  return new Response(req.method === 'HEAD' ? null : bytes, {
+    headers: { 'Content-Type': 'video/iso.segment', 'Cache-Control': 'no-store', 'Content-Length': String(bytes.byteLength) },
+  });
 }

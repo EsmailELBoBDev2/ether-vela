@@ -8,11 +8,13 @@ struct PlayerState {
 
     var loaded = false
     var hasFrame = false
+    var audioOnlyOutput = false
     var position: Double = 0
     var duration: Double?
     var paused = true
     var pausedForCache = false
     var seeking = false
+    var rendering = false
     var endReached = false
     /// Seconds of media read ahead of the position.
     var cacheAhead: Double?
@@ -21,9 +23,12 @@ struct PlayerState {
     /// Grows while loading gets somewhere (PlaybackClient.loadProgress).
     var loadProgress: Int64?
     var droppedFrames: Int64?
+    var aiUpscalingSupported = false
     var tracks: [[String: Any]] = []
+    var hlsCaptions: [[String: Any]] = []
     var audioId: Int64?
     var subtitleId: Int64?
+    var subtitleError: String?
     var videoParams: [String: Any] = [:]
     var hlsVariant: HLSVariant?
     var frameRate: Double?
@@ -50,6 +55,7 @@ struct PlayerState {
         if endReached && atEnd {
             return .ended
         }
+        if rendering { return .playing }
         if pausedForCache || seeking {
             return .buffering
         }
@@ -68,6 +74,7 @@ struct PlayerState {
     /// Applies one observed property's new value.
     mutating func update(_ name: String, _ value: Any?) {
         switch name {
+        case "audio-only-output": audioOnlyOutput = value as? Bool == true
         case "video-pts": hasFrame = value is Double
         case "time-pos": position = value as? Double ?? position
         case "duration": duration = value as? Double
@@ -77,10 +84,13 @@ struct PlayerState {
         case "eof-reached": endReached = value as? Bool ?? false
         case "demuxer-cache-time": cacheAhead = (value as? Double).map { max(0, $0 - position) }
         case "cache-speed": cacheSpeed = value as? Int64
+        case "ai-upscaling-supported": aiUpscalingSupported = value as? Bool == true
         case "frame-drop-count": droppedFrames = value as? Int64
         case "track-list": tracks = value as? [[String: Any]] ?? []
+        case "hls-captions": hlsCaptions = value as? [[String: Any]] ?? []
         case "aid": audioId = value as? Int64
         case "sid": subtitleId = value as? Int64
+        case "subtitle-error": subtitleError = value as? String
         case "video-params": videoParams = value as? [String: Any] ?? [:]
         case "hls-variant": hlsVariant = value as? HLSVariant
         case "container-fps": frameRate = value as? Double
@@ -128,10 +138,31 @@ struct PlayerState {
 
 }
 
+struct HLSVideoSize: Equatable {
+    let width: Int64
+    let height: Int64
+
+    init?(_ size: CGSize) {
+        // A thumbnail-sized transient surface is not an HLS playback raster.
+        guard size.width.isFinite, size.height.isFinite, size.width >= 16, size.height >= 16,
+              let width = Int64(exactly: size.width.rounded()),
+              let height = Int64(exactly: size.height.rounded()) else { return nil }
+        self.width = width
+        self.height = height
+    }
+}
+
 struct HLSVariant: Equatable {
-    let width: Int64?
-    let height: Int64?
+    let picture: HLSVideoSize?
     let bitrate: Double?
+    var source: HLSVideoSize? = nil
+
+    enum DemuxedRoute { case software, loopback }
+
+    static func demuxed(route: DemuxedRoute, display: CGSize?, presentation: CGSize?, probe: CGSize) -> Self {
+        let picture = route == .software ? display : presentation
+        return Self(picture: picture.flatMap(HLSVideoSize.init), bitrate: nil, source: HLSVideoSize(probe))
+    }
 }
 
 /// A live stream's retained window as the engine reports it, on the same axis as `time-pos`.
@@ -202,6 +233,147 @@ struct AudioReloadCursor {
     }
 }
 
+struct PresentationOutput {
+    static func audioOnly(audioRoute: Bool, background: Bool, engineAudio: Bool,
+                          remoteAudio: Bool, remoteVideo: Bool) -> Bool {
+        audioRoute || (remoteAudio && !remoteVideo) || (background && (engineAudio || remoteAudio))
+    }
+}
+
+/// An engine ticket can finish explicitly or through resumed presentation after its seek gate falls.
+struct LocalSeekLanding {
+    enum LoadPhase {
+        case loading
+        case correctingAudio
+        case loaded
+
+        var acceptsSeek: Bool { self != .loading }
+    }
+
+    enum Ending {
+        case landed(ticket: UInt64, position: Double)
+        case interrupted(ticket: UInt64)
+        case rejected(ticket: UInt64, target: Double)
+        case reloaded(position: Double)
+        case presented(request: UUID, position: Double)
+    }
+
+    let request: UUID
+    let target: Double
+    private(set) var departure: Double
+    private enum Submission {
+        case queued
+        case sent
+        case deferred(UInt64)
+        case active(UInt64)
+
+        var ticket: UInt64? {
+            switch self {
+            case .deferred(let id), .active(let id): return id
+            case .queued, .sent: return nil
+            }
+        }
+    }
+
+    private var submission = Submission.queued
+    private var previousPicture: Double?
+    private var previousPosition: Double?
+
+    init(request: UUID, target: Double, departure: Double) {
+        self.request = request
+        self.target = target
+        self.departure = departure
+    }
+
+    var queued: Bool {
+        if case .queued = submission { return true }
+        return false
+    }
+
+    /// A queued request accepted for an upcoming load can be built into its initial position.
+    /// If the load cannot place the initial cursor, keep the request queued for dispatch after opening.
+    static func openingPosition(_ pending: Self?, at start: Double, adoptingQueuedSeek: Bool,
+                                supportsInitialPosition: Bool) -> Double? {
+        guard adoptingQueuedSeek, let pending, pending.queued else { return start }
+        return supportsInitialPosition ? pending.target : nil
+    }
+
+    mutating func takeTarget(request: UUID, ready: Bool) -> Double? {
+        guard request == self.request, ready, queued else { return nil }
+        submission = .sent
+        return target
+    }
+
+    mutating func began(ticket: UInt64, deferred: Bool = false) {
+        guard case .sent = submission else { return }
+        submission = deferred ? .deferred(ticket) : .active(ticket)
+    }
+
+    /// The deferred placeholder closes just before the engine starts the same request.
+    /// A superseded active ticket, in contrast, has lost ownership of that request.
+    mutating func superseded(ticket: UInt64) -> Bool {
+        switch submission {
+        case .deferred(let id) where id == ticket:
+            submission = .sent
+            return false
+        case .active(let id) where id == ticket:
+            return true
+        default:
+            return false
+        }
+    }
+
+    mutating func stalled(ticket: UInt64) {
+        guard submission.ticket == ticket else { return }
+        // AVPlayer may still settle this ticket. Require fresh presentation evidence.
+        previousPicture = nil
+        previousPosition = nil
+    }
+
+    /// Consumes only the request that owns the ending. The session also checks the request UUID.
+    static func finish(_ pending: inout Self?, _ ending: Ending) -> (request: UUID, position: Double)? {
+        guard let seek = pending else { return nil }
+        let position: Double
+        switch ending {
+        case .landed(let ticket, let rendered):
+            guard seek.submission.ticket == ticket else { return nil }
+            position = rendered
+        case .interrupted(let ticket):
+            guard seek.submission.ticket == ticket else { return nil }
+            position = seek.departure
+        case .rejected(let ticket, let target):
+            if case .queued = seek.submission { return nil }
+            guard seek.submission.ticket == ticket || (seek.submission.ticket == nil && seek.target == target) else { return nil }
+            position = seek.departure
+        case .reloaded(let start):
+            position = start
+        case .presented(let request, let rendered):
+            guard seek.request == request else { return nil }
+            position = rendered
+        }
+        pending = nil
+        return (seek.request, position.isFinite ? position : seek.departure)
+    }
+
+    mutating func observe(seeking: Bool, picture: Double?, position: Double, rendering: Bool = false) -> Double? {
+        if rendering, position.isFinite { departure = position }
+        guard case .active = submission, !seeking, let picture, picture.isFinite, position.isFinite else {
+            previousPicture = nil
+            previousPosition = nil
+            return nil
+        }
+        defer {
+            previousPicture = picture
+            previousPosition = position
+        }
+        // A single jump can be a clock re-anchor. Require the picture and the reported playhead
+        // to move together so a clock parked at the optimistic target cannot become a retry point.
+        guard let previousPicture, let previousPosition,
+              picture > previousPicture, position > previousPosition else { return nil }
+        return position
+    }
+}
+
 /// Whether what the engine calls playing is moving on screen, and the position to report. The engine's
 /// clock is not proof: the software route's synchronizer keeps its rate through a starved queue, so the
 /// clock runs on over a frozen picture (a 40 kbit/s start reported 12 s → 67 s over a picture stuck at
@@ -229,27 +401,88 @@ struct PresentationProgress {
         var framesExpected: Bool
         /// The newest video frame decoded for the current run (source axis), or nil before the first.
         var newestFrame: Double?
+        /// The renderer's picture on the source axis. This clock can advance even while
+        /// the transport clock is pinned at a seek target.
+        var renderedSourceClock: Double? = nil
+        var rendererPlaying = false
     }
 
     private var lastClock: Double?
+    private var sourceToDisplay: Double?
+    private var clockPair: (transport: Double, rendered: Double)?
+    private var lastRendered: (position: Double, at: Double)?
+    private var renderedAdvanced = false
     private var clockMovedAt: Double?
     /// Where this run's clock started, for a picture that has not shown a first frame yet.
     private var startClock: Double?
     /// The position last reported.
     private(set) var position: Double?
 
-    /// A new source or a reload: nothing is known about its picture. A reload keeps the position it
-    /// reports until its picture moves.
-    mutating func reset(keepingPosition: Bool = false) {
-        let kept = keepingPosition ? position : nil
+    /// Forget the previous source's presentation history and seed the new cursor.
+    mutating func restart(at position: Double?) {
         self = Self()
-        position = kept
+        self.position = position
     }
 
-    /// Starved, and the position to report: where the picture is, never ahead of it and never back.
-    mutating func observe(_ reading: Reading) -> (starved: Bool, position: Double) {
+    /// Position and wait state must come from the same sample. A transport target is never
+    /// a renderer timestamp. Learn the axis offset while both clocks are settled.
+    mutating func observe(_ reading: Reading) -> (starved: Bool, position: Double, rendering: Bool) {
+        let pending = reading.waiting || reading.seeking
+        let rendered = reading.renderedSourceClock.flatMap { $0.isFinite ? $0 : nil }
+        if sourceToDisplay == nil {
+            if !pending, reading.rendererPlaying, let rendered, reading.clock.isFinite {
+                if let clockPair {
+                    let transportAdvance = reading.clock - clockPair.transport
+                    let renderedAdvance = rendered - clockPair.rendered
+                    // These fields publish separately. An optimistic startup cursor paired
+                    // with an outgoing frame must not set the offset for the whole load.
+                    if transportAdvance > 0.01, renderedAdvance > 0.01,
+                       abs(transportAdvance - renderedAdvance) < 0.125 {
+                        sourceToDisplay = reading.clock - rendered
+                    }
+                }
+                clockPair = (reading.clock, rendered)
+            } else {
+                clockPair = nil
+            }
+        }
+        let realPosition = rendered.flatMap { source in sourceToDisplay.map { max(0, source + $0) } }
+        var advancing = false
+        if let realPosition, reading.rendererPlaying {
+            if let lastRendered {
+                let elapsed = reading.now - lastRendered.at
+                let advance = realPosition - lastRendered.position
+                // Leave the mark in place for duplicate samples, so they cannot hide a
+                // running renderer. A discontinuity alone never proves playback resumed.
+                advancing = elapsed > 0 && elapsed < Self.stillSeconds && advance > 0.01
+                    && advance <= 0.5 + 4 * elapsed
+                if abs(advance) > 0.01 {
+                    self.lastRendered = (realPosition, reading.now)
+                    renderedAdvanced = advancing
+                } else {
+                    advancing = renderedAdvanced && elapsed < 0.5
+                }
+            } else {
+                lastRendered = (realPosition, reading.now)
+            }
+        } else {
+            lastRendered = nil
+            renderedAdvanced = false
+        }
+        if let realPosition, advancing {
+            position = realPosition
+            lastClock = realPosition
+            clockMovedAt = reading.now
+            return (false, realPosition, true)
+        }
+        // A loopback renderer can move onto a different part of the file in one step.
+        // Hold the published cursor until the next sample proves movement there.
+        if sourceToDisplay != nil, let position,
+           pending || realPosition.map({ abs($0 - reading.clock) > Self.frameSlack }) == true {
+            return (true, position, false)
+        }
         let clock = reading.clock
-        guard clock.isFinite else { return (reading.waiting, position ?? 0) }
+        guard clock.isFinite else { return (reading.waiting, position ?? 0, false) }
         defer { lastClock = clock }
         if !reading.playing || reading.seeking {
             // Paused, ended or seeking: the clock is the position (a seek's target), and the next
@@ -257,7 +490,7 @@ struct PresentationProgress {
             clockMovedAt = reading.now
             startClock = nil
             position = clock
-            return (reading.waiting && reading.playing, clock)
+            return (reading.waiting && reading.playing, clock, false)
         }
         if lastClock == nil || abs(clock - (lastClock ?? clock)) > 0.01 || clockMovedAt == nil { clockMovedAt = reading.now }
         if startClock == nil { startClock = reading.sourceClock }
@@ -278,11 +511,39 @@ struct PresentationProgress {
         let starved = reading.waiting || still || frozen
         guard starved else {
             position = clock
-            return (false, clock)
+            return (false, clock, false)
         }
         let held = position ?? picture ?? clock
         let next = max(held, min(picture ?? held, clock))
         position = next
-        return (true, next)
+        return (true, next, false)
+    }
+}
+
+/// What the server hears about a video load whose first frame is not presented yet. A running player without a
+/// picture reports buffering, so the server's start time ends at the picture, and the picture's arrival is
+/// reported at once instead of at the next due observation. It follows the frame, not the phase: a startup
+/// stall, or a first observation sent while buffering, still leaves the picture's arrival to report.
+struct FirstFrameReport {
+    /// An observation went out while the load awaited its first frame.
+    private(set) var sentWithoutFrame = false
+
+    /// The state to send instead of the phase's own: buffering while playing without a picture.
+    static func state(_ phase: PlayerState.Phase, awaitingFrame: Bool) -> String? {
+        phase == .playing && awaitingFrame ? "buffering" : nil
+    }
+
+    /// The picture appeared, and is playing, since an observation sent without it.
+    func presented(_ phase: PlayerState.Phase, awaitingFrame: Bool) -> Bool {
+        sentWithoutFrame && phase == .playing && !awaitingFrame
+    }
+
+    mutating func sent(_ phase: PlayerState.Phase, awaitingFrame: Bool) {
+        sentWithoutFrame = awaitingFrame && phase != .ended && phase != .failed
+    }
+
+    /// A new session: nothing it sent concerns the previous load.
+    mutating func reset() {
+        sentWithoutFrame = false
     }
 }

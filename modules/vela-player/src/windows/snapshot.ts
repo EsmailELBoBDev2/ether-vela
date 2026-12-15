@@ -6,19 +6,22 @@ import { mpvPlaybackFormat, type HostOutputFacts, type MpvFacts } from './mpv-fo
 export function windowsSnapshot(value: unknown, props: VelaPlayerProps, subtitles?: SubtitlePreferences): Snapshot {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Snapshot> & { mpv?: MpvFacts; output?: HostOutputFacts };
   const plan = props.plan;
-  const path = plan?.paths.find(path => path.id === plan.selectedPathId);
   const number = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   const nullable = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
   const states: Snapshot['state'][] = ['idle', 'loading', 'playing', 'paused', 'buffering', 'recovering', 'ended', 'failed'];
   const state = states.includes(raw.state!) ? raw.state! : 'loading';
+  const strategy = raw.strategy === 'direct' || raw.strategy === 'remux' || raw.strategy === 'transcode'
+    ? raw.strategy : null;
   const audioTracks = raw.audioTracks ?? plan?.audioTracks.map(track => ({ ...track, label: track.name })) ?? [];
   const subtitleTracks = raw.subtitleTracks ?? plan?.subtitleTracks.map(track => ({ ...track, label: track.name })) ?? [];
   const position = Math.max(0, number(raw.position, plan?.positionSeconds ?? 0));
   const bufferAheadSeconds = nullable(raw.bufferAheadSeconds);
   return {
     sessionId: plan?.sessionId ?? null, sourceGeneration: plan?.sourceGeneration ?? 0,
+    // Linux and older native hosts may omit the fact. Keep that distinct from waiting for a frame.
     seekGeneration: plan?.seekGeneration ?? 0, state,
-    sourceId: plan?.selectedPathId ?? null, strategy: path?.kind ?? null, backend: raw.backend ?? 'file',
+    videoPresented: typeof raw.videoPresented === 'boolean' ? raw.videoPresented : undefined,
+    sourceId: plan?.selectedPathId ?? null, strategy, backend: raw.backend ?? 'file',
     renditionId: null, qualityIds: [], capabilities: { pip: raw.capabilities?.pip === true, fullscreen: true, audioSwitch: raw.capabilities?.audioSwitch ?? audioTracks.length > 1 },
     lockedQuality: null, audioTracks, subtitleTracks, renditions: [], video: raw.video ?? null, diagnostics: raw.diagnostics,
     currentBitrateBps: null, requiredBandwidthBps: null, bufferAheadSeconds, throughputHistory: [],

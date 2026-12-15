@@ -19,6 +19,8 @@ import { profileSearchImage } from './widgets/search/paint';
 import { WidgetInteractionContext, useHost } from './host';
 import { SYMBOLS, viewBoxAspect } from './icons';
 import { focusStyle } from './focus-style';
+import { InsetFocusRing } from './focus-ring';
+import { supportsOutsetFocusShadow } from './tv-focus';
 import { useRouteFocusContext } from './route-focus';
 import { selectViewport } from './host-source';
 import { WIDGETS } from './widgets';
@@ -27,7 +29,7 @@ import { viewerAvatarFor } from './viewer-avatar';
 import { ViewerAvatar } from './widgets/common/viewer-avatar';
 import { animation } from './motion';
 import { needsAnimatedFrame } from './animated-frame';
-import { CompactHeroCopy } from './render-shared';
+import { CompactHeroCopy, FullWidthSection } from './render-shared';
 import { fill, holds, type RNode } from './resolve';
 import { textStyle, type Css } from './translate';
 import { VOCABULARY, type Ctx } from './vocabulary';
@@ -36,7 +38,7 @@ import { screenImageSrc } from './screen/scope';
 import { pointerPolicy } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { rowLinkAvailable } from './row-link-available';
-import { Direction, GroupReporter, IDLE, Inherited, InstantContent, PaintBoundary, PointerInheritance, PressLabelContent, ShellHeader, SurfaceSlots, a11yProps, boxTranslation, filled, focusLook, frameFor, readsActivity, rowsFor, shrinkFor, split, stableRadiusFor, textTranslation, translatedBox, type Interaction, type RenderNode, useChangeMotion, useGroupLook, web } from './render-shared';
+import { Direction, GroupReporter, IDLE, Inherited, InstantContent, Measuring, PaintBoundary, PointerInheritance, PressLabelContent, ShellHeader, SurfaceSlots, a11yProps, boxTranslation, filled, focusLook, frameFor, readsActivity, rowsFor, shrinkFor, split, stableRadiusFor, textTranslation, translatedBox, type Interaction, type RenderNode, useChangeMotion, useGroupLook, web } from './render-shared';
 
 const AText = Animated.Text;
 
@@ -86,7 +88,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
-  const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
+  const presentation = labelContent && !node.role ? { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
   const lines = { maxFontSizeMultiplier: heroControl ? Math.min(text.maxFontSizeMultiplier ?? 2, 2) : text.maxFontSizeMultiplier,
     numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
   if (node.summary && (env.route === 'title' || env.route === 'person')) {
@@ -265,6 +267,7 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
   const host = useHost();
   const { style, text, fx } = useLeafStyle(node, ctx);
   const header = node.slot === 'children' ? use(ShellHeader) : null;
+  const sides = useContext(FullWidthSection) ? host.viewport.sides : undefined;
   const active = header ? use(ScreenActive) : true;
   const inner = node.inner ? translatedBox(split(filled(node.inner, ctx, host.env, false)).own, host.viewport, text.fontSize).style : undefined;
   const Frame = frameFor(node);
@@ -296,7 +299,8 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
   return (
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
-      <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined]}>
+      <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined,
+        sides && { marginLeft: -sides.left, marginRight: -sides.right }]}>
         {header ? <PageHeaderBottom.Provider value={pageTop}>
           <PaintBoundary top={coveredTop}>{box}</PaintBoundary>
         </PageHeaderBottom.Provider> : box}
@@ -326,20 +330,25 @@ export function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>
   const { style, text, fx } = useLeafStyle(node, ctx, ui);
   const host = useHost();
   const { still } = host.env;
+  const measuring = useContext(Measuring);
   const Part = WIDGETS[node.widget];
   const Frame = frameFor(node);
   if (fx.hidden || !Part) return null;
+  // An observer measures its parent without inserting a box into the card's layout.
+  if (node.widget === 'observe') return measuring ? null : <Part params={node.params} ctx={ctx} />;
   // A row's end card with nothing to open draws nothing, not an empty styled frame.
   if (node.widget === 'rowLink' && node.params?.end === 'true' && !rowLinkAvailable(ctx.row, host.openRow, ctx.rowVisibleCount, node.params.limit)) return null;
   // A focused drop-down always shows it: in its document's focus look, else the shared ring (as a
   // press box without a look of its own), since the widget draws no focus of its own.
-  const ring = ui.focus && RINGED_WIDGETS.has(node.widget) && !focusLook(node) ? focusStyle(style.transform, still) : undefined;
+  const showFocus = ui.focus && RINGED_WIDGETS.has(node.widget);
+  const insetRing = showFocus && !supportsOutsetFocusShadow();
+  const ring = showFocus && !insetRing && !focusLook(node) ? focusStyle(style.transform, still) : undefined;
   const selectHeight = node.widget === 'select' && typeof style.height === 'number'
     ? { ...controlHeight(Math.max(style.height, Number(style.minHeight) || 0)), height: undefined } : undefined;
   return (
     <Inherited.Provider value={text}>
       <WidgetInteractionContext.Provider value={interaction}>
-        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} /></Frame>
+        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} />{insetRing && <InsetFocusRing corners={style as ViewStyle} />}</Frame>
       </WidgetInteractionContext.Provider>
     </Inherited.Provider>
   );

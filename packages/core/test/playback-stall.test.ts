@@ -4,7 +4,8 @@ import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { PlaybackPlan, PlayerObservation } from '../src/wire';
+import type { PlaybackPlan, PlayerObservation, SessionCommand } from '../src/wire';
+import { VelaError } from '../src/adapter/errors';
 
 const S = 1000;
 /** Feed samples one second apart from `from`, returning the watch and the clock after the last. */
@@ -84,6 +85,25 @@ test('a session that shows nothing at all is stalled after the attempt\'s quiet 
   expect(stallVerdict({ attempt: 0 })).toBe('restart');
   expect(stallVerdict({ attempt: 1 })).toBe('restart');
   expect(stallVerdict({ attempt: 2 })).toBe('give-up');
+});
+
+test('the adaptive startup window belongs to a new source and ends on its first picture', () => {
+  const original = heardEngine(stallWatch(0), { state: 'playing', sourceGeneration: 1, videoPresented: true }, 0);
+  const opening = { state: 'buffering', sourceGeneration: 2, seekGeneration: 0, videoPresented: false, audioPresented: true };
+  const switched = heardEngine(original, opening, 5 * S);
+  expect(stallDeadline(switched, false, true)).toBe(35 * S);
+  expect(stallDeadline(switched)).toBe(15 * S);
+
+  const seek = heardEngine(switched, { ...opening, seekGeneration: 1, seekTarget: 30 }, 8 * S);
+  expect(stallDeadline(seek, false, true)).toBe(35 * S);
+
+  const playing = heardEngine(switched, { ...opening, state: 'playing', videoPresented: true }, 18 * S);
+  const frozen = heardEngine(playing, opening, 19 * S);
+  expect(stallDeadline(frozen, false, true)).toBe(29 * S);
+
+  const recovered = engineCommandAnswered(switched, { sourceGeneration: 3, seekGeneration: 0 });
+  const reopened = heardEngine(recovered, { ...opening, sourceGeneration: 3 }, 12 * S);
+  expect(stallDeadline(reopened, false, true)).toBe(35 * S);
 });
 
 test('a slow start keeps waiting while its buffer grows, bytes arrive or the decoder moves through preparation', () => {
@@ -231,9 +251,9 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number }, run: (h: {
-  playback: Playback; box: StateBox<VelaState>; advance: (ms: number) => Promise<void>; now: () => number;
-  requests: string[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
+async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean }, run: (h: {
+  playback: Playback; box: StateBox<VelaState>; advance: (ms: number, blocked?: boolean) => Promise<void>; now: () => number;
+  requests: string[]; bitrateCaps: (number | undefined)[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
@@ -243,35 +263,55 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
   Date.now = () => clock;
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   /** Advance the clock by `ms`, firing every timer that comes due on the way. */
-  const advance = async (ms: number) => {
+  const advance = async (ms: number, blocked = false) => {
     const end = clock + ms;
+    if (blocked) clock = end;
     for (;;) {
       const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
       if (!due) break;
-      timers.delete(due[0]); clock = due[1].at; await due[1].fire(); await settle();
+      timers.delete(due[0]); clock = Math.max(clock, due[1].at); await due[1].fire(); await settle();
     }
     clock = end;
   };
   try {
     const requests: string[] = [], stops: string[] = [], switches: string[] = [];
     const observations: PlayerObservation[] = [];
-    const switchTargets: number[] = [];
+    const bitrateCaps: (number | undefined)[] = [];
+    const switchTargets: number[] = [], startPositions: number[] = [];
+    const path = options.transcode || options.adaptive ? { id: 'transcode', kind: 'transcode', transport: 'hls', adaptive: options.adaptive }
+      : { id: 'direct', original: true, transport: 'file', sourceId: 'source' };
     const remuxed = new Set<string>();
     const ended = new Set<string>();
+    let seekGeneration = 0;
     let sessions = 0;
     const revisions = new Map<string, number>();
     const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: ended.has(id) ? 'ended' : 'playing',
       titleId: 'allen', durationSeconds: options.duration, positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
-      sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration: 0,
-      selectedPathId: remuxed.has(id) ? 'remux' : 'direct',
-      paths: [{ id: 'direct', original: true, transport: 'file', sourceId: 'source' },
+      sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration,
+      selectedPathId: remuxed.has(id) ? 'remux' : path.id,
+      paths: [path,
         ...(options.remuxSource ? [{ id: 'remux', kind: 'remux', transport: 'hls', readiness: 'on-demand', sourceId: options.remuxSource }] : [])] } as unknown as PlaybackPlan);
     const adapter = {
-      startPlayback: async () => { requests.push(`s${++sessions}`); return plan(requests.at(-1)!); },
+      startPlayback: async (request: { positionSeconds?: number; client: { maxBitrate?: number } }) => {
+        bitrateCaps.push(request.client.maxBitrate);
+        startPositions.push(request.positionSeconds ?? 0);
+        requests.push(`s${++sessions}`);
+        return plan(requests.at(-1)!);
+      },
       // A server echoing the player (as Ether and the mock do): each observation a new revision, and
       // its "buffering" the plan's "recovering".
       sessionSnapshot: async (id: string) => ({ plan: options.echo ? { ...plan(id), revision: 100 + clock, state: 'recovering' } : plan(id) }),
-      command: async (id: string, c: any) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
+      command: async (id: string, command: SessionCommand) => {
+        if (command.kind === 'stop') stops.push(id);
+        if (command.kind === 'seek' && options.seekConflict) {
+          seekGeneration++;
+          if (seekGeneration === 1) throw new VelaError({ class: 'conflict', code: 'stale_generation',
+            message: 'Generation changed', retry: { allowed: false },
+            currentGenerations: { sourceGeneration: 0, seekGeneration } }, 409);
+          return { ...plan(id), positionSeconds: command.positionSeconds };
+        }
+        return plan(id);
+      },
       switchPath: async (id: string, command: { pathId: string; atSeconds: number }) => {
         switches.push(id);
         switchTargets.push(command.atSeconds);
@@ -287,17 +327,59 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
         return { accepted: true };
       },
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: { maxBitrate: options.maxBitrate } };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-    await run({ playback, box, advance, now: () => clock, requests, stops, switches, switchTargets, observations });
+    await run({ playback, box, advance, now: () => clock, requests, bitrateCaps, startPositions, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
+
+test('an Auto stall restart carries a proven rendition cap, and an explicit start uses the viewer cap', async () => {
+  await withPlayback({ adaptive: true, maxBitrate: 4_000_000 }, async ({ playback, advance, requests, bitrateCaps }) => {
+    const target = { kind: 'title', id: 'allen' } as const;
+    await playback.start(target);
+    const sample = { sessionId: 's1', live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, state: 'playing', position: 2468, currentBitrateBps: 800_000 });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'playing', position: 2469, currentBitrateBps: 800_000 });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'buffering', position: 2469, currentBitrateBps: 3_359_000 });
+    await advance(11 * S);
+    expect(requests).toEqual(['s1', 's2']);
+    expect(bitrateCaps).toEqual([4_000_000, 800_000]);
+    playback.snapshot({ ...sample, sessionId: 's2', state: 'buffering', position: 2469 });
+    await advance(21 * S);
+    expect(requests).toEqual(['s1', 's2', 's3']);
+    expect(bitrateCaps.at(-1)).toBe(800_000);
+    await playback.start(target);
+    expect(bitrateCaps.at(-1)).toBe(4_000_000);
+    await playback.stop();
+  });
+});
+
+test('a cold adaptive transcode can present after the ordinary quiet deadline', async () => {
+  await withPlayback({ adaptive: true }, async ({ playback, advance, requests, stops }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, state: 'buffering', position: 2468, videoPresented: false });
+    await advance(14 * S);
+    expect(requests).toEqual(['s1']);
+    expect(stops).toEqual([]);
+    playback.snapshot({ ...sample, state: 'playing', position: 2468, videoPresented: true });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'playing', position: 2469, videoPresented: true });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'buffering', position: 2469, videoPresented: false });
+    await advance(11 * S);
+    expect(requests).toEqual(['s1', 's2']);
+    await playback.stop();
+  });
+});
 
 test('the watchdog reports a tail stall as ended once and leaves source recovery untouched', async () => {
   await withPlayback({ duration: 2470, remuxSource: 'source' }, async ({ playback, box, advance, requests, stops, switches, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0 };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0 };
     let reopens = 0;
     playback.onSourceRetry('s1', () => { reopens++; });
     playback.snapshot({ ...sample, state: 'playing', position: 2468 });
@@ -319,7 +401,7 @@ test('the watchdog reports a tail stall as ended once and leaves source recovery
 test.each(['engine', 'watchdog'])('a failed synthetic end can be completed by the %s', async finisher => {
   await withPlayback({ duration: 2470, endFailures: 1 }, async ({ playback, box, advance, observations }) => {
     await playback.start({ kind: 'title', id: 'allen' });
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
     await advance(0);
     expect(observations).toHaveLength(1);
     expect(box.get().playback.phase).toBe('playing');
@@ -336,7 +418,7 @@ test.each(['engine', 'watchdog'])('a failed synthetic end can be completed by th
 test('a persistent end report failure returns to ordinary stall recovery', async () => {
   await withPlayback({ duration: 2470, endFailures: 2 }, async ({ playback, advance, observations, requests }) => {
     await playback.start({ kind: 'title', id: 'allen' });
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
     await advance(11 * S);
     expect(observations.map(observation => observation.state)).toEqual(['ended', 'ended', 'buffering']);
     expect(requests).toEqual(['s1', 's2']);
@@ -361,13 +443,13 @@ test('an explicit start replaces a recovery in backoff', async () => {
 test('the watchdog ends a clock overrun only at the active source and seek generations', async () => {
   await withPlayback({ duration: 2470 }, async ({ playback, advance, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 1, seekGeneration: 0, position: 2471.2 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, sourceGeneration: 1, seekGeneration: 0, position: 2471.2 });
     await advance(0);
     expect(observations).toEqual([]);
   });
   await withPlayback({ duration: 2470 }, async ({ playback, box, advance, requests, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0, state: 'playing' };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0, state: 'playing' };
     playback.snapshot({ ...sample, position: 2471.2, seekTarget: 2469.9 });
     await advance(0);
     expect(observations).toEqual([]);
@@ -481,10 +563,87 @@ test('steady playback after a seek ends its eligibility for an in-place reopen',
   expect(retryStalledSource(watch, now + 10 * S)).toBeUndefined();
 });
 
+test('a version switch releases a watchdog that expired while the outgoing stream was stuck', async () => {
+  await withPlayback({}, async ({ playback, advance, requests }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    playback.snapshot({ sessionId: 's1', live: null, position: 2468, state: 'buffering' });
+    const switchRequest = new AbortController();
+    playback.holdVersionRecovery('s1', switchRequest.signal);
+    await advance(11 * S);
+    expect(requests).toEqual(['s1']);
+
+    switchRequest.abort();
+    await advance(S);
+    expect(requests).toEqual(['s1', 's2']);
+    await playback.stop();
+  });
+});
+
+test.each([535, 555])('rendered progress after a local seek to %s prevents a source reopen', async target => {
+  await withPlayback({}, async ({ playback, advance, requests }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 545 });
+    const sample = { sessionId: 's1', live: null, state: 'playing' as const, videoPresented: true,
+      sourceGeneration: 0, seekGeneration: 0, position: 545 };
+    let reopens = 0;
+    playback.onSourceRetry('s1', () => { reopens++; });
+    playback.snapshot(sample);
+    playback.snapshot({ ...sample, state: 'buffering', seekTarget: target });
+    for (let seconds = 1; seconds <= 13; seconds++) {
+      await advance(S);
+      playback.snapshot({ ...sample, position: 370 + seconds });
+    }
+    expect(reopens).toBe(0);
+    expect(requests).toEqual(['s1']);
+    await playback.stop();
+  });
+});
+
+test.each([true, false])('a late watchdog allows a fresh post-seek report (moving: %s)', async moving => {
+  await withPlayback({}, async ({ playback, advance, requests }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    const sample = { sessionId: 's1', live: null, state: 'playing' as const, videoPresented: true,
+      sourceGeneration: 0, seekGeneration: 1, position: 160 };
+    let reopens = 0;
+    playback.onSourceRetry('s1', () => { reopens++; });
+    playback.snapshot({ ...sample, seekGeneration: 0, position: 2468 });
+    playback.snapshot({ ...sample, state: 'buffering', seekTarget: 160 });
+    playback.snapshot(sample);
+    // Queued timer runs before the latest player observation on resuming JS.
+    await advance(13 * S, true);
+    expect(reopens).toBe(0);
+    if (moving) playback.snapshot({ ...sample, position: 173 });
+    await advance(2 * S);
+    expect(reopens).toBe(moving ? 0 : 1);
+    expect(requests).toEqual(['s1']);
+    await playback.stop();
+  });
+});
+
+test.each([false, true])('a late watchdog keeps a playing transcode from restarting at its pre-block position (seek retried: %s)', async seekConflict => {
+  await withPlayback({ transcode: true, seekConflict }, async ({ playback, advance, startPositions }) => {
+    const initialPosition = 2468;
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: initialPosition });
+    const sample = { sessionId: 's1', live: null, state: 'playing' as const, videoPresented: true,
+      sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, position: initialPosition });
+    if (seekConflict) expect(await playback.command('s1', {
+      kind: 'seek', sourceGeneration: 0, seekGeneration: 0, positionSeconds: 160, idempotencyKey: 'seek',
+    })).toBe(true);
+    const seekGeneration = seekConflict ? 2 : 1;
+    playback.snapshot({ ...sample, seekGeneration, position: 160 });
+    // Playback continues while JS is blocked. Its newest clock arrives after the timer.
+    await advance(13 * S, true);
+    playback.snapshot({ ...sample, seekGeneration, position: 173 });
+    await advance(2 * S);
+    expect(startPositions).toEqual([initialPosition]);
+    await playback.stop();
+  });
+});
+
 test('a silent original resume reopens in place before Stop, then reports the reason if still stalled', async () => {
   await withPlayback({}, async ({ playback, advance, requests, stops, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    const sample = { sessionId: 's1', live: null, position: 2468, loadProgress: 1024 };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, position: 2468, loadProgress: 1024 };
     let reopens = 0;
     const detach = playback.onSourceRetry('s1', () => { reopens++; });
     playback.snapshot({ ...sample, state: 'paused' });
@@ -508,7 +667,7 @@ test('a silent original resume reopens in place before Stop, then reports the re
 test.each(['source', 'different-source'])('a stalled far seek retries once and only switches to a same-source remux (%s)', async remuxSource => {
   await withPlayback({ remuxSource }, async ({ playback, box, advance, requests, stops, switchTargets }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 10 });
-    const sample = { sessionId: 's1', live: null, position: 10, sourceGeneration: 0, seekGeneration: 0 };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, position: 10, sourceGeneration: 0, seekGeneration: 0 };
     let reopens = 0;
     playback.onSourceRetry('s1', () => { reopens++; });
     playback.snapshot({ ...sample, state: 'playing' });
@@ -663,4 +822,34 @@ test('live recovery can replace frozen media once the events stream is back', ()
   watch = eventsBack(watch);
   expect(stallDeadline(watch, true)).toBe(10 * S);
   expect(stallDeadline(watch)).toBe(71 * S);
+});
+
+test('an advancing clock before a first frame cannot restore a replacement’s budget', () => {
+  const samples = Array.from({ length: 15 }, (_, position) => ({
+    state: 'playing', position, videoPresented: false,
+  }));
+  expect(feed(samples, stallWatch(0, 2)).watch.attempt).toBe(2);
+});
+
+test('audio presentation replenishes the restart budget without a video frame', () => {
+  const { watch } = feed(Array.from({ length: 61 }, (_, position) =>
+    ({ state: 'playing', position, videoPresented: false, audioPresented: true })), stallWatch(0, 1));
+  expect(watch.attempt).toBe(0);
+  expect(watch.presented).toBe(true);
+});
+
+test('presented live playback keeps the events watchdog fed through buffering and a clock jump', () => {
+  const sample = (position: number, videoPresented = true): StallSample => ({
+    state: 'buffering', position, videoPresented, sourceGeneration: 1, seekGeneration: 0,
+  });
+  let watch = heardEngine(stallWatch(0), sample(10, false), 0);
+  watch = heardEngine(watch, sample(11), 1_000);
+  expect(watch.starting).toBe(false);
+  watch = eventsLost(watch, 2_000);
+  watch = heardEngine(watch, sample(30), 5_000);
+  expect(watch.played).toBe(5_000);
+  watch = heardEngine(watch, sample(31), 12_000);
+  expect(stallDeadline(watch, true)).toBe(22_000);
+  watch = heardEngine(watch, sample(31), 15_000);
+  expect(stallDeadline(watch, true)).toBe(22_000);
 });

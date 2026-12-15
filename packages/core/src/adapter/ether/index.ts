@@ -1,3 +1,4 @@
+import { wait, withReadRetry } from '../../store/read-retry';
 import { parseClientLaunch } from '../../client-launch';
 import { queryString } from '../../query-string';
 import { decadeValues, facetPage, yearValues, selectedYears, yearRange, yearRangeFacet } from '../library-facets';
@@ -66,6 +67,24 @@ const PUBLIC_CACHED = { auth: false, cacheable: true };
 
 /** How long a title page waits for the first person-page probe before it is drawn without credit links. */
 const PERSON_PROBE_WAIT_MS = 1500;
+
+type Successor = Pick<V.Title, 'id' | 'name'> & { kind: 'movie' | 'episode' } & Partial<V.Title>;
+
+// A minimal successor may omit presentation fields. Only an actual JSON null ends the order.
+function playableSuccessor(value: unknown): Successor | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const title = value as Partial<V.Title>;
+  if ((title.kind !== 'movie' && title.kind !== 'episode') ||
+    typeof title.id !== 'string' || !title.id.trim() || typeof title.name !== 'string' || !title.name.trim() ||
+    (title.summary !== undefined && typeof title.summary !== 'string') ||
+    (title.artwork !== undefined && (!Array.isArray(title.artwork) || title.artwork.some(art =>
+      !art || !Array.isArray(art.sizes) || art.sizes.some(size => !size || typeof size.url !== 'string')))) ||
+    (title.genres !== undefined && (!Array.isArray(title.genres) || title.genres.some(genre => typeof genre !== 'string'))) ||
+    (title.watch !== undefined && (!title.watch || typeof title.watch.played !== 'boolean' ||
+      !Number.isFinite(title.watch.positionSeconds) || title.watch.positionSeconds < 0))) return undefined;
+  return { ...title, id: title.id, kind: title.kind, name: title.name };
+}
 
 /** Ether speaks the v0 protocol natively, so it offers every capability Vela knows. */
 const DESCRIBE_REUSE_MS = 5000;
@@ -259,6 +278,31 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.GrantPoll>('POST', '/auth/quick-connect/poll', request, PUBLIC);
   }
 
+  async groupProfiles(): Promise<V.ProfileChoices | undefined> {
+    if ((await this.viewerCapabilities()).features.profileSwitching?.available !== true) return;
+    return this.http.request('GET', '/profiles', undefined, FRESH);
+  }
+
+  switchGroupProfile(profileId: string, pin: string | undefined, key: string,
+    current: () => boolean, save: (tokens: V.Tokens) => void): Promise<void> {
+    return this.http.replaceSession(async () => {
+      const boundTokens = await this.credentials.get();
+      if (!boundTokens || !current()) throw new Error('The active viewer changed.');
+      const request = () => this.http.request<V.Tokens>('POST', '/profiles/switch', { profileId, pin },
+        { boundTokens, retryAuth: false, headers: { 'Idempotency-Key': key } });
+      let tokens: V.Tokens;
+      try {
+        tokens = await request();
+      } catch (error) {
+        // A lost response can be replayed with the original bearer, body and key.
+        if (error instanceof VelaError && error.status < 500) throw error;
+        tokens = await request();
+      }
+      if (tokens.viewer.id !== profileId) throw new Error('The server returned a different viewer.');
+      save(tokens);
+    });
+  }
+
   private plexEnrollment?: { selectionToken: string; tokens: V.Tokens };
 
   async startPlexProfileSwitch(request: V.PlexHomeChallengeRequest): Promise<V.PlexHomeSelection> {
@@ -291,6 +335,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   // The server and its look
 
+  private watchOrderAvailable?: boolean;
+
   private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
     this.guideWindowLimits = capabilities.liveGuideWindow;
     const batch = capabilities.features?.liveLineupBatch;
@@ -311,6 +357,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       answer.catch(() => { if (this.description === entry) this.description = undefined; });
     }
     const answer = await this.description.answer;
+    this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
     this.applyLiveCapabilities(answer);
     return answer;
   }
@@ -321,6 +368,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
+    this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
     this.applyLiveCapabilities(answer);
     return answer;
   }
@@ -343,7 +391,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const feedback = capabilities.features.notInterested;
     const actions = detail.title.presentation?.viewerActions;
     const allows = (action: V.TitleViewerAction) => !Array.isArray(actions) || actions.includes(action);
+    const series = detail.title.kind === 'show' || detail.title.kind === 'season';
+    const hasEpisodeProgress = series && [...detail.episodes ?? [], ...detail.seasons ?? [], detail.nextUp]
+      .some(item => item?.watch?.played || (item?.watch?.positionSeconds ?? 0) > 0);
     return {
+      hasEpisodeProgress,
       watched: allows('watched'), favorite: allows('favorite'), watchlist: allows('watchlist'),
       removeFromContinue: allows('resume') && capabilities.features.removeFromContinue?.available === true,
       notInterested: allows('rating') && feedback?.available === true,
@@ -365,14 +417,57 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return capabilities.features.downloads?.enabled === true;
   }
 
+  async downloadOptions(id: string, versionId: string | undefined, client: V.ClientCapabilities): Promise<V.DownloadOptions | null> {
+    const { features } = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
+    if (!features.downloads?.enabled || features.downloads.transcoded?.available !== true) return null;
+    await this.declareClient({ client, idempotencyKey: randomId() });
+    const query = versionId ? `?versionId=${encodeURIComponent(versionId)}` : '';
+    return this.http.request('GET', `/titles/${segment(id)}/download/options${query}`, undefined, { fresh: true });
+  }
+
+  private async prepareDownload(id: string, options: ResolveDownloadOptions & { prepare: NonNullable<ResolveDownloadOptions['prepare']> }) {
+    const { signal, qualityId, onProgress } = options.prepare;
+    const tokens = await this.credentials.get();
+    if (!tokens) throw new Error('Sign in required');
+    const request = { versionId: options.versionId, qualityId };
+    const headers = { 'Idempotency-Key': options.idempotencyKey ?? randomId() };
+    signal.throwIfAborted();
+    // Learn the job ID even if Cancel is pressed while the server accepts the request.
+    let job = await withReadRetry(() => this.http.request<V.PreparedDownload>(
+      'POST', `/titles/${segment(id)}/download/prepare`, request, { headers, boundTokens: tokens },
+    ));
+    if (!job?.id) throw new Error('The server did not return a download job');
+    const path = `/downloads/${segment(job.id)}`;
+    options.prepare.onCreated(async () => {
+      if (job.state === 'failed' || job.state === 'cancelled') return;
+      await this.http.request('DELETE', path, {}, { boundTokens: tokens, retryAuth: false });
+    });
+    while (['queued', 'preparing', 'encoding', 'finalizing'].includes(job.state)) {
+      const percent = job.progress === null || !Number.isFinite(job.progress) ? null
+        : Math.floor(100 * Math.max(0, Math.min(1, job.progress)));
+      onProgress(percent);
+      await wait(1000 * Math.max(1, Math.min(30, job.pollAfterSeconds || 3)), signal);
+      job = await withReadRetry(() =>
+        this.http.request<V.PreparedDownload>('GET', path, undefined, { fresh: true, signal }), { signal });
+    }
+    signal.throwIfAborted();
+    if (job.state !== 'ready') throw new Error(job.error?.message || 'The server could not prepare this download');
+    return job.id;
+  }
+
   async resolveDownload(id: string, options?: ResolveDownloadOptions): Promise<DownloadResolution> {
     const { title } = await this.detail(id);
+    const preparedJobId = options?.prepare
+      ? await this.prepareDownload(id, { ...options, prepare: options.prepare })
+      : options?.preparedJobId;
     const request: V.DownloadRequest = {
       idempotencyKey: options?.idempotencyKey ?? randomId(),
       ...(options?.versionId ? { versionId: options.versionId } : {}),
       ...(options?.client ? { client: withRecapPreviewMarkers(options.client) } : {}),
     };
-    const answer = await this.http.request<Partial<V.DownloadGrant> & { filename?: string }>('POST', `/titles/${segment(id)}/download`, request)
+    const answer = await (preparedJobId
+      ? this.http.request<Partial<V.DownloadGrant> & { filename?: string }>('POST', `/downloads/${segment(preparedJobId)}/grant`, {}, { signal: options?.prepare?.signal })
+      : this.http.request<Partial<V.DownloadGrant> & { filename?: string }>('POST', `/titles/${segment(id)}/download`, request))
       .catch(error => { throw downloadRefusal(error); });
     if (!answer || typeof answer.url !== 'string' || typeof answer.mimeType !== 'string') {
       throw new Error('The server answered the download request with an incomplete grant');
@@ -395,7 +490,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const origin = new URL(this.origin).origin;
     const url = new URL(grant.url, origin);
     if (url.origin !== origin || url.username || url.password || !/^\/vela\/v0\/download\/[^/]+$/.test(url.pathname)) {
-      throw new Error('Invalid original download URL');
+      throw new Error('Invalid download URL');
     }
     if (typeof grant.etag !== 'string' || !grant.etag.trim() || !Number.isFinite(Date.parse(grant.expiresAt))) {
       throw new Error('The download grant has no valid file identity or expiration');
@@ -414,6 +509,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const poster = title.artwork.find(art => art.kind === 'poster')?.sizes[0]?.url;
     return {
       ...grant,
+      preparedJobId,
       title,
       url: url.href,
       versionId: options?.versionId,
@@ -744,6 +840,23 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     } while (!signal?.aborted);
   }
 
+  async watchOrderNextUp(id: string): Promise<V.Title | null | undefined> {
+    if (this.watchOrderAvailable === undefined) await this.describe();
+    if (!this.watchOrderAvailable) return undefined;
+    const answer = await this.http.request<{ nextUp?: unknown }>('GET', `/titles/${segment(id)}?watchOrderNextUp=1`, undefined, CACHED);
+    const next = playableSuccessor(answer.nextUp);
+    if (!next || next.id === id) return next === null ? null : undefined;
+    if (next.artwork === undefined || next.summary === undefined || next.watch === undefined) {
+      const detail = await this.detail(next.id).catch(() => undefined);
+      const title = playableSuccessor(detail?.title);
+      if (title?.id === next.id && title.kind === next.kind) {
+        return { ...next, ...title, summary: title.summary ?? next.summary ?? '', artwork: title.artwork ?? next.artwork ?? [],
+          genres: title.genres ?? next.genres ?? [] };
+      }
+    }
+    return { ...next, summary: next.summary ?? '', artwork: next.artwork ?? [], genres: next.genres ?? [] };
+  }
+
   async detail(id: string, fresh = false) {
     let data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}`, undefined, { ...CACHED, fresh });
     // The detail endpoint can include only the first 50 episodes.
@@ -781,8 +894,16 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.TrailerPreviewResponse>('GET', `/titles/${segment(titleId)}/trailer-preview`);
   }
 
-  sendInteractions(request: V.InteractionsRequest) {
-    return this.http.request<V.Ack>('POST', '/interactions', request);
+  async sendInteractions(request: V.InteractionsRequest, options?: { signal?: AbortSignal; unloading?: boolean }): Promise<V.Ack> {
+    if (options?.unloading) {
+      const outgoing = this.http.unloadRequest('/interactions', request);
+      if (!outgoing) throw new Error('No active session for interactions');
+      const { url, ...init } = outgoing;
+      const response = await fetch(url, { ...init, keepalive: true, redirect: 'error' });
+      if (!response.ok) throw new Error(`Interaction delivery failed: ${response.status}`);
+      return { accepted: true };
+    }
+    return this.http.request<V.Ack>('POST', '/interactions', request, { signal: options?.signal, keepalive: true });
   }
 
   // Search
@@ -850,11 +971,12 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.ClearVersionChoiceResponse>('DELETE', `/titles/${segment(id)}/versions/choice`, request);
   }
 
-  startPlayback(request: V.PlaybackRequest) {
+  startPlayback(request: V.PlaybackRequest, mark?: (event: string) => void, playActionId?: string) {
     const archive = request.channelId && (request.programmeId !== undefined || request.startAt !== undefined);
     const client = withRecapPreviewMarkers(request.client);
     return this.http.request<V.PlaybackPlan | V.PlaybackPreparing>('POST', '/playback',
-      { ...request, client, ...(archive ? { kind: 'channel' } : {}) });
+      { ...request, client, ...(archive ? { kind: 'channel' } : {}) },
+      { mark, ...(playActionId ? { headers: { 'X-Ether-Perf-Tag': playActionId } } : {}) });
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {
@@ -1021,8 +1143,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     await this.http.request<unknown>('PUT', `/surfaces/${segment(id)}/setting`, { enabled, idempotencyKey: mutation.idempotencyKey }, { headers: { ...this.screenHeaders, 'Idempotency-Key': mutation.idempotencyKey } });
   }
 
-  streamScreens(live: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal): Promise<void> {
-    return this.http.stream(`/live/stream${streamSearch(live)}`, this.screenHeaders, onEvent, signal);
+  streamScreens(live: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
+    return this.http.stream(`/live/stream${streamSearch(live)}`, this.screenHeaders, onEvent, signal, onActivity);
   }
 
 

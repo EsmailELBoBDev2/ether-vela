@@ -20,7 +20,7 @@ internal sealed class Playback : IDisposable
         string Path, string? Attachment, FirstFrameWatchdog Watchdog);
     internal Opening? FirstFrame => Volatile.Read(ref firstFrame);
     Opening? firstFrame;
-    bool waitingForFrame, fileStarted, seekFailed;
+    bool waitingForFrame, seekFailed, playbackRestarted, videoPresented;
     volatile bool abandoned;
     AudioEndpointInfo endpoint;
     Uri? origin;
@@ -28,6 +28,7 @@ internal sealed class Playback : IDisposable
     Dictionary<string, string> mediaHeaders = new();
     JsonElement plan;
     string source = "", seek = "", phase = "idle", subtitleAppearance = "";
+    readonly MpvLoad load = new();
     string? attachmentKey;
     long lastCommand = -1;
     double offset, captionLift;
@@ -38,7 +39,6 @@ internal sealed class Playback : IDisposable
     double? pendingSeek, earliestEnd, vodSeekTarget;
     double lastPosition;
     string appliedAudio = "", appliedSubtitle = "", matchedSource = "";
-    object? facts, output;
     // Live timeshift: when the plan arrived (a Start over edge grows from then), the behind-live verdict held
     // between snapshots, and a local live seek in flight (on the axis of the reported position).
     DateTime planReceivedAt, liveSeekAt;
@@ -177,6 +177,13 @@ internal sealed class Playback : IDisposable
             if (Str(plan,"sessionId") != Str(next,"sessionId") || Num(plan,"revision") != Num(next,"revision")) planReceivedAt = DateTime.UtcNow;
             plan = next.Clone();
             var path = SelectedPath();
+            if (Str(path, "readiness") != "ready" || Str(path, "url") is not string pathUrl)
+            {
+                if (source.Length != 0) Stop();
+                lastPosition = Num(plan, "positionSeconds");
+                ReportWaiting();
+                return;
+            }
             string key = $"{Str(plan,"sessionId")}:{Str(path,"id")}:{Num(plan,"sourceGeneration")}";
             string seekKey = $"{key}:{Num(plan,"seekGeneration")}";
             var nextAttachment = Str(props, "attachmentKey");
@@ -189,6 +196,7 @@ internal sealed class Playback : IDisposable
             bool opening = retry || source != key || attachmentKey != nextAttachment;
             if (opening)
             {
+                load.Clear();
                 FirstFrame?.Watchdog.Finished();
                 Volatile.Write(ref firstFrame, null);
                 CloseMediaProxy();
@@ -197,7 +205,7 @@ internal sealed class Playback : IDisposable
                 // The receiver may have been switched or replaced since the last title.
                 endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
                 mpv.TrySet("audio-spdif", Spdif(settings, endpoint));
-                source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = ""; facts = null;
+                source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = "";
                 // The server probed the original: switch the display before the first frame. A transcode's
                 // range may differ from the original's, so it waits for the decoded stream.
                 if (Get(path, "original").ValueKind == JsonValueKind.True) MatchDisplay(OriginalFrameRate(path), OriginalHdr(path));
@@ -207,18 +215,17 @@ internal sealed class Playback : IDisposable
                     ? new(live, Num(plan, "seekGeneration") > 0 ? Num(plan, "positionSeconds") : null) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
-                var pathUrl = Str(path, "url") ?? throw new InvalidOperationException();
                 var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
                     && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
-                waitingForFrame = fileStarted = seekFailed = false;
-                while (mpv.NextEvent(out _) != 0) { }
+                waitingForFrame = seekFailed = playbackRestarted = videoPresented = false;
+                while (mpv.NextEvent(out _, out _) != 0) { }
                 if (watchdog != null)
                 {
                     Volatile.Write(ref firstFrame, new Opening(Str(plan, "sessionId") ?? "", Num(plan, "sourceGeneration"),
                         Str(path, "id") ?? "", nextAttachment, watchdog));
                 }
                 var url = Url(pathUrl, liveStartup, watchdog);
-                mpv.Command(LiveTimeline.LoadCommand(url, plan, start, offset));
+                load.Begin(mpv.LoadFile(LiveTimeline.LoadCommand(url, plan, start, offset)), Str(path, "kind"));
                 // keep-open pauses mpv at EOF. Replacing that file must restore the viewer's intent.
                 mpv.TrySet("pause", controls.Paused ? "yes" : "no");
             }
@@ -320,7 +327,8 @@ internal sealed class Playback : IDisposable
         string raw = appearance.GetRawText();
         if (raw == subtitleAppearance) return;
         subtitleAppearance = raw;
-        mpv.TrySet("sub-scale", Str(appearance, "subtitleSize") switch { "small" => "0.8", "large" => "1.25", "xl" => "1.5", _ => "1" });
+        captionFontFactor = Str(appearance, "subtitleSize") switch { "small" => 0.8, "large" => 1.25, "xl" => 1.5, _ => 1 };
+        ApplyCaptionSize();
         mpv.TrySet("sub-color", Str(appearance, "subtitleColor") == "yellow" ? "#FFFFE14D" : "#FFFFFFFF");
         subtitlePosition = Str(appearance, "subtitlePosition") == "raised" ? 88 : 100;
         ApplyCaptionLift();
@@ -333,12 +341,19 @@ internal sealed class Playback : IDisposable
         if (Get(appearance, "offsetSeconds").ValueKind == JsonValueKind.Number) mpv.TrySet("sub-delay", Format(Num(appearance, "offsetSeconds")));
     }
 
+    double captionFontFactor = 1, captionTextScale = 1;
+
+    void ApplyCaptionSize() => mpv.TrySet("sub-font-size", Format(Math.Clamp(38 * captionFontFactor * captionTextScale, 1, 900)));
+
     void ApplyCaptionLift() => mpv.TrySet("sub-pos", Format(Math.Min(subtitlePosition, 100 - captionLift)));
 
     public void SetCaptionInsets(JsonElement layout)
     {
         captionLift = Math.Clamp(Num(layout, "lift"), 0, 100);
+        captionTextScale = Get(layout, "textScale").ValueKind == JsonValueKind.Number ? Math.Clamp(Num(layout, "textScale"), 0, 1) : 1;
+        ApplyCaptionSize();
         ApplyCaptionLift();
+        mpv.TrySet("sub-margin-y", Format(Math.Clamp(Num(layout, "verticalMargin"), 34, 720)));
         mpv.TrySet("sub-margin-x", Format(Math.Clamp(Math.Round(Num(layout, "margin")), 19, 4096)));
         mpv.TrySet("sub-align-x", Str(layout, "align") switch { "left" => "left", "right" => "right", _ => "center" });
     }
@@ -418,7 +433,7 @@ internal sealed class Playback : IDisposable
     /// (modules/vela-player/src/windows/mpv-format.ts maps it). Read once a second.</summary>
     void Describe()
     {
-        if ((DateTime.UtcNow - described).TotalSeconds < 1 && facts != null) return;
+        if ((DateTime.UtcNow - described).TotalSeconds < 1 && load.Facts != null) return;
         described = DateTime.UtcNow;
         var videoTrack = mpv.Node("current-tracks/video");
         var videoParams = mpv.Node("video-params");
@@ -428,7 +443,7 @@ internal sealed class Playback : IDisposable
         MatchDisplay(fps, hdr);
         var audioOut = mpv.Node("audio-out-params");
         bool passthrough = audioOut is JsonElement ao && Str(ao, "format")?.StartsWith("spdif-", StringComparison.Ordinal) == true;
-        facts = new Dictionary<string, object?>
+        load.Facts = new Dictionary<string, object?>
         {
             ["videoTrack"] = videoTrack, ["audioTrack"] = mpv.Node("current-tracks/audio"),
             ["video-params"] = videoParams, ["video-target-params"] = mpv.Node("video-target-params"),
@@ -443,7 +458,7 @@ internal sealed class Playback : IDisposable
             : DisplayMatch.Multiple(mode.RefreshRate, fps.Value) > 0 ? "matched" : display.FrameRateState == "unsupported" ? "unsupported" : "unmatched";
         string? rangeMatch = !settings.MatchDynamicRange ? "off" : mode == null || hdr == null ? null
             : !mode.HdrSupported ? "unsupported" : mode.HdrOn == hdr ? "matched" : "unmatched";
-        output = new Dictionary<string, object?>
+        load.Output = new Dictionary<string, object?>
         {
             ["display"] = mode == null ? null : new { width = mode.Width, height = mode.Height, refreshRate = mode.RefreshRate, hdr = mode.HdrOn },
             ["frameRateMatch"] = frameRateMatch,
@@ -459,13 +474,20 @@ internal sealed class Playback : IDisposable
         if (disposed || abandoned || source.Length == 0) return;
         try {
             var opening = FirstFrame;
-            for (int kind; (kind = mpv.NextEvent(out bool failed)) != 0;)
+            for (int kind; (kind = mpv.NextEvent(out var entry, out bool failed)) != 0;)
             {
-                if (kind == Mpv.StartFile) waitingForFrame = fileStarted = true;
-                if (failed && fileStarted)
+                if (kind == Mpv.StartFile)
+                {
+                    waitingForFrame = load.Start(entry);
+                    playbackRestarted = videoPresented = false;
+                }
+                if (kind == Mpv.EndFile && !load.Matches(entry)) continue;
+                if (kind == Mpv.FileLoaded) load.Opened();
+                if (load.Started && kind == Mpv.PlaybackRestart) playbackRestarted = true;
+                if (failed && load.Started)
                 {
                     if (vodSeekTarget == null) { Fail("The media read failed.", recoverable: true, position: lastPosition); return; }
-                    seekFailed = true;
+                    MarkSeekFailed();
                 }
                 if (waitingForFrame && kind is Mpv.PlaybackRestart or Mpv.EndFile)
                 {
@@ -473,7 +495,11 @@ internal sealed class Playback : IDisposable
                     waitingForFrame = false;
                 }
             }
-            if (seekFailed || !fileStarted || opening?.Watchdog.Pending == true || mpv.Property("time-pos") == null)
+            // mpv can emit PlaybackRestart when a video track reaches EOF with no frame.
+            // The interlace flag exists only when the video output has a current frame.
+            bool hasFrame = playbackRestarted && mpv.Property("video-frame-info/interlaced") != null;
+            if (hasFrame) videoPresented = true;
+            if (seekFailed || !load.Started || opening?.Watchdog.Pending == true || mpv.Property("time-pos") == null)
             {
                 ReportWaiting();
                 return;
@@ -502,13 +528,12 @@ internal sealed class Playback : IDisposable
             {
                 pendingSeek = null;
                 try { mpv.Command("seek", Format(target), "absolute+exact"); }
-                catch (InvalidOperationException) when (vodSeekTarget != null) { seekFailed = true; }
+                catch (InvalidOperationException) when (vodSeekTarget != null) { MarkSeekFailed(); }
                 ReportWaiting();
                 return;
             }
             ApplyTrack("audio", Str(plan, "selectedAudioTrackId"));
             ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
-            Describe();
             double position=Read("time-pos")+offset, ahead=Read("demuxer-cache-duration");
             bool eof = mpv.Property("eof-reached") == "yes";
             bool buffering = mpv.Property("paused-for-cache") == "yes";
@@ -528,6 +553,7 @@ internal sealed class Playback : IDisposable
                 Fail("The stream ended before the title finished.", recoverable: true, position: position);
                 return;
             }
+            Describe();
             string state=eof ? "ended" : buffering ? "buffering" : mpv.Property("pause")=="yes" ? "paused" : "playing";
             Awake(state == "playing" || state == "buffering");
             Dictionary<string, object?>? live = null;
@@ -542,8 +568,10 @@ internal sealed class Playback : IDisposable
             // Keep the plan's title clock until mpv can describe the whole title.
             double duration = Read("duration") + offset;
             double? trustedDuration = live == null && duration > 0 && duration >= (earliestEnd ?? 0) ? duration : null;
+            var video = hasFrame ? load.PresentedVideo(hasFrame, mpv.Node("video-out-params"), mpv.Property("video-format")) : null;
+            var (_, facts, output) = load.ConfirmedFacts;
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                state,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
                 speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
@@ -552,10 +580,18 @@ internal sealed class Playback : IDisposable
             }
         } catch { Fail(); }
     }
+    void MarkSeekFailed()
+    {
+        seekFailed = true;
+        load.Failed();
+    }
+
     void ReportWaiting()
     {
+        var (video, facts, output) = load.ConfirmedFacts;
         emit("snapshot", new { sessionId = Str(plan, "sessionId"), sourceGeneration = Num(plan, "sourceGeneration"),
             seekGeneration = Num(plan, "seekGeneration"), state = vodSeekTarget == null ? "loading" : "buffering",
+            strategy = load.Strategy, video, videoPresented = video != null, mpv = facts, output,
             position = lastPosition, seekTarget = vodSeekTarget, loadProgress = seekFailed ? null : proxy?.MediaBytes,
             muted = controls.Muted, volume = controls.Volume });
     }
@@ -575,7 +611,7 @@ internal sealed class Playback : IDisposable
             seekGeneration = Num(plan, "seekGeneration"), state = "failed", position = at,
             failure = new { message, kind = "source", recoverable } });
     }
-    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";attachmentKey=null;seek="";phase="idle";vodSeekTarget=null;pendingSeek=null;seekFailed=false;matchedSource="";facts=null;RestoreDisplay();Awake(false); }
+    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";load.Clear();attachmentKey=null;seek="";phase="idle";vodSeekTarget=null;pendingSeek=null;seekFailed=false;matchedSource="";RestoreDisplay();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
     // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);

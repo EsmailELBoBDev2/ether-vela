@@ -2,11 +2,14 @@
 // clock, the timeline, the choosable tracks, qualities, speeds and chapters, and the playback
 // facts for the info card. Pure: no React, no clock. A value the engine has not reported stays
 // empty rather than estimated.
-import { languageLabel, msg, number, playingRelease, second } from '@vela/core';
+import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, localeContext, msg, number, playingRelease, second } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
 import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { selectedVersion, sizeChip } from '../versions';
+import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
 import { formatLines, type FormatLines } from './format';
+
+export { belongs } from './bar-facts';
 
 type Path = PlaybackPlan['paths'][number];
 type Range = VideoInfo['dynamicRange'];
@@ -119,11 +122,13 @@ export interface PlayerView {
   chapters: ChapterMark[];
   source?: PlaybackSourceInfo;
   stats: PlayerStats;
+  facts: BarFacts;
   /** Source → output video and audio, from the engine's format facts. */
   format: FormatLines;
   /** The delivery choices the engine honours (audio menu), in order, with their current values. */
   output: { name: string; value: string }[];
   pip: boolean;
+  pipReady: boolean;
   fullscreen: boolean;
   fullscreenActive: boolean;
   /** The engine's own failure, in words ("" while it plays). */
@@ -148,7 +153,7 @@ export function timecode(total: number): string {
   return hours > 0 ? `${plain(hours)}:${two(minutes)}:${two(seconds)}` : `${plain(minutes)}:${two(seconds)}`;
 }
 
-function rate(bps: number | null | undefined): string {
+export function rate(bps: number | null | undefined): string {
   if (bps == null || !Number.isFinite(bps) || bps <= 0) return '';
   return `${number(bps / 1e6, { maximumFractionDigits: 1 })} Mbps`;
 }
@@ -184,6 +189,7 @@ function codecName(codec: string | undefined): string {
 export interface PlaybackSourceInfo {
   label: string;
   releaseName: string;
+  sourceOrigin?: string;
   details: string;
   delivery: string;
 }
@@ -202,7 +208,9 @@ export function playbackSourceInfo(
   const version = selectedVersion(plan.versions, versionId ?? undefined);
   const label = plan.playingLabel?.trim() || version?.label.trim() || '';
   const releaseName = selectedPath?.releaseName?.trim() || version?.releaseName?.trim() || '';
-  if (!version && !label && !releaseName) return undefined;
+  const origin = plan.sourceOrigin?.trim();
+  const sourceOrigin = origin && origin !== releaseName && origin !== label ? origin : undefined;
+  if (!version && !label && !releaseName && !sourceOrigin) return undefined;
 
   const original = path?.originalVideo;
   const originalFacts = original && videoInfo(original);
@@ -234,7 +242,7 @@ export function playbackSourceInfo(
   } else if (path?.kind === 'direct' && (path.original ?? path.transport === 'file')) {
     delivery = msg('player.info.originalFile');
   }
-  return { label, releaseName: releaseName === label ? '' : releaseName, details, delivery };
+  return { label, releaseName: releaseName === label ? '' : releaseName, ...(sourceOrigin ? { sourceOrigin } : {}), details, delivery };
 }
 
 /** A track from the plan (named) or the engine (labelled). */
@@ -248,6 +256,7 @@ interface AnyTrack {
   forced?: boolean;
   default?: boolean;
   hearingImpaired?: boolean;
+  captionService?: number;
   delivery?: { kind: string; format?: string };
 }
 
@@ -299,6 +308,9 @@ const SUBTITLE_FORMATS: Record<string, string> = {
   ass: 'ASS', ssa: 'ASS', 'text/x-ssa': 'ASS',
   pgs: 'PGS', sup: 'PGS', hdmv_pgs_subtitle: 'PGS', 'application/pgs': 'PGS',
   vtt: 'WebVTT', webvtt: 'WebVTT', 'webvtt-window': 'WebVTT', 'text/vtt': 'WebVTT', 'application/x-mp4-vtt': 'WebVTT',
+  eia_608: 'CEA-608', 'cea-608': 'CEA-608', 'application/cea-608': 'CEA-608', 'application/x-mp4-cea-608': 'CEA-608',
+  eia_708: 'CEA-708', 'cea-708': 'CEA-708', 'application/cea-708': 'CEA-708',
+  'closed-captions': 'CC',
 };
 
 function subtitleFormat(codec: string | undefined): string {
@@ -315,13 +327,19 @@ function trackOption(track: AnyTrack, subtitle: boolean): TrackOption {
   const restated = new Set([language, language && languageLabel(language)].filter(Boolean).map(word => word.toLowerCase()));
   const onlyRestates = (part: string) => part.split(/\s+/).every(word =>
     !word || restated.has(word.toLowerCase()) || !!subtitleFormat(word) || /^(application|audio|text|video)\//i.test(word));
-  const name = subtitle
+  const named = subtitle
     ? title.split(/\s*·\s*/).filter(part => !onlyRestates(part)).join(' · ')
     : title;
+  const service = track.captionService;
+  const caption = subtitle && ['CEA-608', 'CEA-708', 'CC'].includes(format);
+  const name = caption
+    ? (language && (!named || /^(CC|SERVICE)\s*\d*$/i.test(named)) ? languageLabel(language) : named)
+      || (service && service > 0 && format !== 'CC' ? `${format === 'CEA-608' ? 'CC' : 'SERVICE'}${service}` : 'CC')
+    : named;
   const parts = [
     name,
     subtitle && language ? languageLabel(language) : language,
-    subtitle ? format : (track.codec ?? '').toUpperCase(),
+    subtitle ? (name === format ? '' : format) : (track.codec ?? '').toUpperCase(),
     track.channels ? `${track.channels} ch` : '',
     track.forced ? 'Forced' : '',
     track.hearingImpaired ? 'SDH' : '',
@@ -349,7 +367,7 @@ function stats(snapshot: Snapshot | null): PlayerStats {
     headroom: throughput && required ? throughput / required : 0,
     history: peak ? samples.map(v => v / peak) : [],
     buffer: ahead == null ? '' : second(ahead, 1),
-    resolution: resolutionOf(video),
+    resolution: resolutionClass(video),
     video: [codecName(video?.codec), rangeName(video?.dynamicRange ?? undefined)].filter(Boolean).join(' · '),
     delivery: snapshot?.strategy
       ? msg(snapshot.strategy === 'direct' ? 'data.statsDirect' : 'data.statsConverted')
@@ -566,10 +584,9 @@ function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, s
   const release = playingRelease(plan);
   const original = path.originalVideo ?? siblings(plan, path).find(candidate => candidate.originalVideo)?.originalVideo;
   const originalSize = original?.width && original.height
-    ? resolutionOf({ width: original.width, height: original.height }) : '';
+    ? resolutionClass({ width: original.width, height: original.height }) : '';
   const requested = version?.resolution || labelResolution(version?.label ?? '') || labelResolution(release?.label ?? '') || originalSize;
-  const delivered = video.width >= 3800 ? '4K' : video.width >= 2500 ? '1440p'
-    : video.width >= 1900 ? '1080p' : resolutionOf(video);
+  const delivered = resolutionClass(video);
   if (sourceHeight(delivered) >= sourceHeight(requested) || widthIs(video.width, requested)) return '';
   const sizes = { resolution: delivered, requested };
   if (path.kind === 'direct') return msg('player.quality.playingLowerSource', sizes);
@@ -636,14 +653,10 @@ function widthIs(width: number, named: string): boolean {
   return decoded === named1080 || (decoded === 'SD' && ['576p', '480p', 'SD'].includes(named1080));
 }
 
-function playingQuality(snapshot: Snapshot | null, s: PlayerStats, path: Path | undefined, release: string): string {
-  // Playing a release as it is, the badge names it as its label does when the picture is that
-  // release's size: a 1920×800 scope picture is the "1080p" release the menus name, not "800p".
-  // A lower rung of the release's ladder keeps its own size.
-  const named = playsRelease(path) ? labelResolution(release) : '';
-  const width = snapshot?.video?.width ?? 0;
-  if (named && (!width || widthIs(width, named))) return [named, s.bitrate].filter(Boolean).join(' · ');
+function playingQuality(snapshot: Snapshot | null, s: Pick<PlayerStats, 'resolution' | 'bitrate'>, path: Path | undefined, release: string): string {
   if (s.resolution) return [s.resolution, s.bitrate].filter(Boolean).join(' · ');
+  const named = playsRelease(path) ? labelResolution(release) : '';
+  if (named) return [named, s.bitrate].filter(Boolean).join(' · ');
   const picked = path?.qualities.find(q => q.id === snapshot?.renditionId) ?? path?.quality;
   if (picked) return `${number(picked.height, { useGrouping: false })}p`;
   if (path?.id === 'primary' || path?.kind === 'direct') return msg('data.original');
@@ -654,17 +667,6 @@ function playingQuality(snapshot: Snapshot | null, s: PlayerStats, path: Path | 
 function lockedQuality(snapshot: Snapshot | null, path: Path | undefined): string {
   const fixedPath = path && !adapts(path) && (path.original || (!path.qualities.length && (path.id === 'primary' || path.quality)));
   return fixedPath ? `path:${path.id}` : (snapshot?.lockedQuality ?? '');
-}
-
-/** A snapshot belongs to the plan when it names its session and generations. */
-export function belongs(snapshot: Snapshot | null, plan: PlaybackPlan | null): snapshot is Snapshot {
-  return (
-    !!snapshot &&
-    !!plan &&
-    snapshot.sessionId === plan.sessionId &&
-    snapshot.sourceGeneration === plan.sourceGeneration &&
-    snapshot.seekGeneration === plan.seekGeneration
-  );
 }
 
 export function qualityRowState(view: PlayerView, option: QualityOption, blocked: boolean, pendingId?: string) {
@@ -735,8 +737,24 @@ export function settlePick(pick: PendingPick, kind: 'audio' | 'subtitle', snapsh
 
 /** Where Try again or a return to the foreground starts the session again: the last reported position, a zero
  * only when the player presented it (a zero reported while loading is a reset clock, so the start point stands). */
-export function restartAt(position: number, presented: boolean): number | undefined {
-  return position > 0 || presented ? position : undefined;
+export function restartAt(position: number, presented: boolean, initialPosition?: number): number | undefined {
+  return position > 0 || presented ? position : initialPosition;
+}
+
+/** The interrupted attempt can hold a newer seek than the last picture. */
+export function manualRetryPosition(
+  playback: Pick<PlaybackState, 'target' | 'errorCode' | 'plan'>,
+  target: Pick<PlaybackTarget, 'kind' | 'id'>,
+  position: number,
+  presented: boolean,
+  hasReport: boolean,
+): number | undefined {
+  const attempted = playback.target;
+  const held = hasResumePosition(attempted) && attempted.kind === target.kind && attempted.id === target.id
+    ? attempted.positionSeconds : undefined;
+  if (playback.errorCode === 'session_ended' || playback.errorCode === 'session_not_found') return held;
+  const useHeld = playback.errorCode === 'playback_interrupted' || (!playback.plan && !hasReport);
+  return useHeld && held !== undefined ? held : restartAt(position, presented, held);
 }
 
 /** Whether the position a report leaves was presented: a playing or paused report says so; a recovering,
@@ -744,7 +762,7 @@ export function restartAt(position: number, presented: boolean): number | undefi
  * retrying its read there, then failing); any other report (the player loading, buffering or idle) or a new
  * generation does not. */
 export function presentedAfter(presented: boolean, last: Snapshot | null, next: Snapshot): boolean {
-  if (next.state === 'playing' || next.state === 'paused') return true;
+  if (next.state === 'playing' || next.state === 'paused') return next.videoPresented === true;
   return presented && (next.state === 'recovering' || next.state === 'failed' || next.state === 'ended') && !!last && last.sessionId === next.sessionId &&
     last.sourceGeneration === next.sourceGeneration && last.seekGeneration === next.seekGeneration && last.position === next.position;
 }
@@ -759,12 +777,13 @@ export function qualityReached(id: string, snapshot: Snapshot | null, plan: Play
 /** The last answer for the same arguments (by identity). The chrome redraws its view every second for the
  * clock; the session keeps a report's facts (tracks, renditions, format) the same objects while they do not
  * change (snapshot-pace.ts withClock), so the menus' rows are not worked out again each time. */
-function lastFor<A extends unknown[], R>(make: (...args: A) => R): (...args: A) => R {
-  let last: { args: A; value: R } | null = null;
+function lastFor<A extends unknown[], R>(make: (...args: A) => R, key = (...args: A): readonly unknown[] => args): (...args: A) => R {
+  let last: { key: readonly unknown[]; value: R } | null = null;
   return (...args: A) => {
-    if (last && last.args.length === args.length && last.args.every((arg, i) => Object.is(arg, args[i]))) return last.value;
+    const next = key(...args);
+    if (last && last.key.length === next.length && last.key.every((value, i) => Object.is(value, next[i]))) return last.value;
     const value = make(...args);
-    last = { args, value };
+    last = { key: next, value };
     return value;
   };
 }
@@ -773,6 +792,11 @@ const subtitleOptions = lastFor((planned: AnyTrack[], observed: AnyTrack[]) => t
 const qualityOptions = lastFor((plan: PlaybackPlan | null, path: Path | undefined, renditions: Snapshot['renditions'] | undefined,
   unplayable: Snapshot['unplayablePaths'], pinsRenditions: boolean, video: Snapshot['video']) =>
   qualities(plan, path, { renditions: renditions ?? [], unplayablePaths: unplayable, video }, pinsRenditions));
+// Native and web reports can recreate their video and format objects while these facts stay the same.
+const barFactsOf = lastFor(barFacts, (plan, snapshot) => [
+  localeContext(), plan, snapshot?.strategy, snapshot?.video?.width, snapshot?.video?.height,
+  snapshot?.format?.videoOut?.range, snapshot?.format?.audioOut?.immersive,
+]);
 const formatOf = lastFor((format: Snapshot['format']) => formatLines(format));
 const chapterMarks = lastFor((chapters: PlaybackPlan['chapters'] | undefined, duration: number): ChapterMark[] => (chapters ?? []).map(c => ({
   id: c.id,
@@ -809,26 +833,29 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     || snapshot?.backend?.startsWith('media3-') === true;
   const auto = automatic(plan, path, rendition, snapshot?.renditions?.length ?? 0);
   const activeRung = native && path && adapts(path) && snapshot ? adaptiveRung(path, snapshot) : undefined;
-  const facts = activeRung ? { ...decoded, resolution: resolutionOf(activeRung) } : decoded;
   const reportedQualityId = activeRung?.id ?? (snapshot?.renditions?.some(q => q.id === snapshot.renditionId) || path?.qualities.some(q => q.id === snapshot?.renditionId)
     ? snapshot!.renditionId! : path ? `path:${path.id}` : '');
   let rows = qualityOptions(plan, path, snapshot?.renditions, snapshot?.unplayablePaths, !native, native ? snapshot?.video ?? null : null);
   let qualityId = reportedQualityId;
-  const quality = activeRung ? [facts.resolution, facts.bitrate].filter(Boolean).join(' · ')
-    : playingQuality(snapshot, facts, path, playing?.label ?? '');
+  // Quality names exact rasters so the selection still matches the server's offered rungs.
+  const video = snapshot?.video;
+  const qualityRaster = video && video.width > 0 && video.height > 0
+    ? resolutionOf({ width: Math.max(video.width, video.height), height: Math.min(video.width, video.height) }) : '';
+  const playingResolution = decoded.resolution || resolutionClass(activeRung);
+  const quality = playingQuality(snapshot, { resolution: playingResolution, bitrate: decoded.bitrate }, path, playing?.label ?? '');
   const cap = rate(pathCap(path));
   const currentQuality = [quality, cap ? `≤ ${cap}` : ''].filter(Boolean).join(' · ');
-  if (native && path?.kind === 'transcode' && !adapts(path) && facts.resolution) {
+  if (native && path?.kind === 'transcode' && !adapts(path) && qualityRaster) {
     const selected = rows.find(row => row.aliases.includes(reportedQualityId));
     const advertised = path.quality ?? path.qualities.find(rung => rung.id === snapshot?.renditionId);
     // Decoded width also recognizes scope content whose height is smaller than its nominal rung.
-    if (!selected || (selected.resolution !== facts.resolution && advertised?.width !== snapshot?.video?.width)) {
-      const actual = rows.find(row => !row.original && row.resolution === facts.resolution);
+    if (!selected || (selected.resolution !== qualityRaster && advertised?.width !== snapshot?.video?.width)) {
+      const actual = rows.find(row => !row.original && row.resolution === qualityRaster);
       if (actual) qualityId = actual.id;
       else {
         qualityId = 'current-output';
-        rows = [...rows, { id: qualityId, aliases: [qualityId], resolution: facts.resolution, traits: facts.video,
-          rate: facts.bitrate, needs: '', disabledReason: '', original: false }];
+        rows = [...rows, { id: qualityId, aliases: [qualityId], resolution: decoded.resolution, traits: decoded.video,
+          rate: decoded.bitrate, needs: '', disabledReason: '', original: false }];
       }
     }
   }
@@ -878,11 +905,13 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     playingLabel: playing?.label ?? '',
     playingVersionId: playing ? playing.versionId : undefined,
     chapters: chapterMarks(plan?.chapters, duration),
-    source: playbackSourceInfo(plan, path, facts, reportedQualityId),
-    stats: facts,
+    source: playbackSourceInfo(plan, path, decoded, snapshot?.renditionId ?? undefined),
+    stats: decoded,
+    facts: barFactsOf(plan, snapshot),
     format: formatOf(snapshot?.format),
     output: outputChoices(snapshot?.outputPreferencesAvailable, snapshot?.outputPreferences),
     pip: snapshot?.capabilities.pip ?? false,
+    pipReady: snapshot?.capabilities.pipReady ?? snapshot?.capabilities.pip ?? false,
     fullscreen: snapshot?.capabilities.fullscreen ?? false,
     fullscreenActive: false,
     reason: snapshot?.failure?.message ?? '',
@@ -900,6 +929,15 @@ export function automatic(plan: PlaybackPlan | null, path: Path | undefined, pin
   const adaptive = adapts(path) ? path : plan?.paths.find(p => adapts(p) && (p.readiness === 'ready' || p.readiness === 'on-demand')
     && (!p.sourceId || !path?.sourceId || p.sourceId === path.sourceId));
   return adaptive ? { offered: true, id: `path:${adaptive.id}` } : { offered: false, id: null };
+}
+
+export function scrubPreviewClearance(offset: number, labelHeight: number, frameHeight: number, gap: number): number {
+  return offset + labelHeight + (frameHeight > 0 ? frameHeight + gap : 0);
+}
+
+/** Keep the transport and cast/Skip siblings in stable stacking order while TV focus can enter the bar. */
+export function raiseTransportLayer(tenFoot: boolean, bottomBarVisible: boolean, scrubClearance: number): boolean {
+  return bottomBarVisible && (tenFoot || scrubClearance > 0);
 }
 
 /** Where the bubble's left edge sits: centred on the target, clamped to the timeline. */

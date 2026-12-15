@@ -64,6 +64,7 @@ final class VelaPlayerView: ExpoView {
     func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }
     func setTile(_ value: Int?) { session.setTile(value) }
     func setCaptionInsets(_ value: [String: Any]?) { session.setCaptionInsets(value) }
+    func setPgsWindow(_ value: [String: Any]?) { session.setPgsWindow(value) }
     func setVideoFill(_ value: Bool) { session.setVideoFill(value) }
     func setSeekSteps(_ map: [String: Any]?) { session.setSeekSteps(map) }
     func setMetadata(_ map: [String: Any]?) { session.setMetadata(map) }

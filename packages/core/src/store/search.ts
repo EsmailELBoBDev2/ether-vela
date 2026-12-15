@@ -18,6 +18,7 @@ import { card } from '../discovery/models';
 import { liveSearch } from '../live/search';
 import { randomId } from '../protocol/id';
 import type { Card } from '../models';
+import { LIVE_TV_DESTINATION_ID, manageableLibraries, offersLiveTv } from './library-orders';
 import { resultKey, resultViewer, searchDeadline, searchServer, searchServers, SearchTimeout, type SearchSection } from './multi-search';
 import { searchList, wantsDescription } from './search-list';
 import { mergeSearchUpdates, typeAheadCard, type SearchSource, type SearchUpdates } from './search-updates';
@@ -83,6 +84,15 @@ export const initialSearch: SearchState = {
 const PAUSE_MS = 600;
 /** Limit the rate of title requests during rapid input. The first request starts immediately. */
 export const SEARCH_INTERVAL_MS = 160;
+
+let lastTypeAheadGeneration = 0;
+
+// Ether remembers the latest generation for a viewer and device after the app exits.
+// Start above earlier visits and keep advancing when edits share a timestamp.
+function nextTypeAheadGeneration(): number {
+  lastTypeAheadGeneration = Math.max(Date.now(), lastTypeAheadGeneration + 1);
+  return lastTypeAheadGeneration;
+}
 const MAX_SEARCH_ART_WIDTH = 2560;
 /** A unified server that keeps reporting slower lookups pending is asked again at most this often
  * per query; its last answer then stands. */
@@ -104,6 +114,7 @@ export class Search {
   /** The generation a unified-search server answers (its pages and re-asks stay in `auto` mode). */
   private unifiedFor = 0;
   private typeAheadFor = 0;
+  private typeAheadGeneration = 0;
   private submitRequested = false;
   private submitted = false;
   private updates: SearchUpdates = { sources: [], deliveries: new Set() };
@@ -141,6 +152,25 @@ export class Search {
       this.scope = randomId();
       this.write(() => initialSearch);
     });
+    if (slice === 'search') {
+      let { home, libraries } = box.get();
+      box.subscribe(() => {
+        const state = box.get();
+        if (state.home === home && state.libraries === libraries) return;
+        // Home clears these slices before Search resets. Only reconcile against a settled read.
+        if (state.auth.phase !== 'signed-in' || state.auth.revision !== session.epoch
+          || state.home.load !== 'ready' || !state.home.value || state.home.liveChannels === 'checking') return;
+        const selected = state.search.library;
+        // Home alone can rule out the synthetic Live TV scope. Other changes need a fresh lineup
+        // of libraries, so keep the selection through an idle, in-flight or failed libraries read.
+        const liveGone = selected === LIVE_TV_DESTINATION_ID && !offersLiveTv(state.home);
+        if (selected && !liveGone && (state.libraries.load !== 'ready' || !state.libraries.value)) return;
+        ({ home, libraries } = state);
+        if (selected && this.options(state.search).library !== selected) {
+          this.setQuery(state.search.query, true);
+        }
+      });
+    }
     session.onServerSessionChange?.(id => {
       this.cache.clear();
       this.sectionCache.clear();
@@ -255,7 +285,8 @@ export class Search {
     this.stopTimers();
     this.controller.abort();
     this.controller = new AbortController();
-    const caps = this.session.searchCapabilities;
+    const { searchLibraries, searchKinds, searchSorts } = this.session.searchCapabilities ?? previous;
+    const caps = { searchLibraries, searchKinds, searchSorts };
     const options = this.options(previous, caps);
     const text = query.trim();
     this.confirmed = false;
@@ -303,7 +334,8 @@ export class Search {
     // A lane the server does not offer says so at once; one it offers waits for typing to pause
     // and for the list to need it.
     const unified = this.offersUnified();
-    const descriptive = !unified && this.offersDescriptive();
+    const liveOnly = this.liveLibrary(options.library);
+    const descriptive = !liveOnly && !unified && this.offersDescriptive();
     const scope = this.cacheScope(options);
     const cached = this.cache.get(this.cacheKey(scope, text));
     const previousList = searchList(previous);
@@ -325,6 +357,7 @@ export class Search {
       ai: emptyLane,
     }), 'input');
     this.enqueue(() => this.fast(text, generation), immediate);
+    if (liveOnly) return;
     // Armed even when no description search is offered yet: the server's features may only be
     // known once the first page is asked (a search opened before home has loaded).
     this.pause = setTimeout(() => {
@@ -353,7 +386,8 @@ export class Search {
   }
 
   private submitTypeAhead(query: string, generation: number): void {
-    if (this.typeAheadFor !== generation || this.submitted || this.box.get()[this.slice].fast.status !== 'ready') return;
+    const state = this.box.get()[this.slice];
+    if (this.typeAheadFor !== generation || this.submitted || state.fast.status !== 'ready' || this.liveLibrary(state.library)) return;
     this.submitted = true;
     this.enqueue(() => this.fast(query, generation, undefined, 'submit'), true);
   }
@@ -429,12 +463,23 @@ export class Search {
     if (wantsDescription(query, state.fast)) void this.descriptive(query, generation);
   }
 
-  /** Accept only advertised options, including a direction valid for the selected sort. */
-  private options(value: V.SearchOptions, caps = this.session.searchCapabilities): V.SearchOptions {
-    const library = this.scoped ?? value.library;
+  private liveLibrary(library: string | undefined): boolean {
+    return this.slice === 'search' && !!library &&
+      manageableLibraries(this.box.get()).some(item => item.id === library && item.kind === 'live');
+  }
+
+  /** Accept advertised options and the local guide destination. */
+  private options(value: V.SearchOptions, caps = this.session.searchCapabilities ?? this.box.get()[this.slice]): V.SearchOptions {
+    const selected = this.scoped ?? value.library;
+    const state = this.box.get();
+    const libraries = selected && caps?.searchLibraries
+      ? this.slice === 'search' ? manageableLibraries(state) : state.libraries.value
+      : undefined;
+    const library = libraries?.find(item => item.id === selected)
+      ?? (selected === LIVE_TV_DESTINATION_ID ? libraries?.find(item => item.kind === 'live') : undefined);
     const sort = caps?.searchSorts?.find(s => s.id === value.sort) ?? caps?.searchSorts?.[0];
     return {
-      ...(caps?.searchLibraries && this.box.get().libraries.value?.some(l => l.id === library) ? { library } : {}),
+      ...(library ? { library: library.id } : {}),
       ...(sort ? { sort: sort.id, ...(sort.directions.length ? { direction: sort.directions.includes(value.direction!) ? value.direction : sort.directions[0] } : {}) } : {}),
       ...(caps?.searchKinds?.some(k => (typeof k === 'string' ? k : k.id) === value.kind) ? { kind: value.kind } : {}),
     };
@@ -479,7 +524,8 @@ export class Search {
     const typeAhead = feature?.available === true && feature.version === 1 && hasTypeAheadSearch(api);
     this.typeAheadFor = typeAhead ? generation : 0;
     const unified = !typeAhead && !!features?.unifiedSearch?.available && hasUnifiedSearch(api);
-    const describes = !typeAhead && !unified && !!features?.descriptiveSearch.available && hasDescriptiveSearch(api);
+    const describes = !typeAhead && !unified && !this.liveLibrary(this.box.get()[this.slice].library)
+      && !!features?.descriptiveSearch.available && hasDescriptiveSearch(api);
     this.unifiedFor = unified ? generation : 0;
     const status = this.box.get()[this.slice].descriptive.status;
     if (status === 'idle' || status === 'unavailable') this.patch('descriptive', { status: describes ? 'idle' : 'unavailable' });
@@ -533,16 +579,20 @@ export class Search {
       const asked = this.box.get()[this.slice];
       const options = this.options(asked, this.session.searchCapabilities ?? asked);
       if (this.box.get()[this.slice].library !== options.library) this.write(search => ({ ...search, library: options.library }));
+      const liveOnly = this.liveLibrary(options.library);
       // A first page is asked once per generation; asking again (a pending answer) is a new request.
       const idempotencyKey = cursor || phase !== 'initial' ? this.session.key() : `search-${this.scope}-${generation}`;
-      const request = { ...options, query, generation, cursor, idempotencyKey };
+      // Live hits are returned alongside an unscoped fast page, independently of its title filters.
+      const request = { ...(liveOnly ? {} : options), query, generation, cursor, idempotencyKey };
       const trace = (event: string, fields?: Record<string, number | string | boolean>) => markSearchTiming(asked.startedAt, generation, event, fields);
       if (this.typeAheadFor === generation && hasTypeAheadSearch(api)) {
         const intent = phase === 'submit' || (cursor && this.submitted) ? 'submitted' : 'typing';
+        if (phase === 'initial' && !cursor) this.typeAheadGeneration = nextTypeAheadGeneration();
+        const wireGeneration = this.typeAheadGeneration;
         trace('send', { phase, mode: 'typeahead' });
-        const result = await api.searchTypeAhead({ ...request, intent }, signal);
+        const result = await api.searchTypeAhead({ ...request, generation: wireGeneration, intent }, signal);
         trace('response', { count: result.items.length, pending: !!result.updates });
-        if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
+        if (signal.aborted || !this.current(generation) || result.generation !== wireGeneration) return;
         const images = await connection.images();
         if (signal.aborted || !this.current(generation)) return;
         const date = this.dateDisplay(options.library);
@@ -550,18 +600,20 @@ export class Search {
         if (phase !== 'submit') {
           const live = liveSearch(result.live, images, Date.now());
           this.write(state => {
-            const items = reconcileResults(state.fast.items, result.items.map(project), !!cursor);
+            const items = reconcileResults(state.fast.items, liveOnly ? [] : result.items.map(project), !!cursor);
             this.updates = mergeSearchUpdates(this.updates, items, [], project);
             return {
               ...state,
               typeAhead: true,
+              ...(liveOnly ? { refreshing: false } : {}),
               cachedEmpty: items.length || live.liveChannels.length || live.liveProgrammes.length ? undefined : state.cachedEmpty,
-              match: result.match ?? (cursor ? state.match : items.length ? 'title' : 'none'),
+              match: liveOnly ? undefined : result.match ?? (cursor ? state.match : items.length ? 'title' : 'none'),
               sources: state.sources && this.updates.sources,
-              fast: { ...state.fast, ...live, status: 'ready', items, nextCursor: result.nextCursor, loadingMore: false, error: '' },
+              fast: { ...state.fast, ...live, status: 'ready', items, nextCursor: liveOnly ? undefined : result.nextCursor, loadingMore: false, error: '' },
             };
           });
-          if (!cursor && this.submitRequested) this.submitTypeAhead(query, generation);
+          if (liveOnly) this.remember(query);
+          else if (!cursor && this.submitRequested) this.submitTypeAhead(query, generation);
         } else if (result.updates?.sources.length) {
           this.updates = { deliveries: new Set(), sources: result.updates.sources.map(source => ({ ...source, state: 'loading', items: [] })) };
           this.write(state => ({ ...state, cachedEmpty: undefined, sources: this.updates.sources }));
@@ -570,21 +622,21 @@ export class Search {
         return;
       }
       trace('send', { phase, mode: unified ? 'auto' : 'fast' });
-      const result = await (unified && hasUnifiedSearch(api) ? api.searchAuto(request, signal) : api.search(request, signal));
+      const result = await (unified && !liveOnly && hasUnifiedSearch(api) ? api.searchAuto(request, signal) : api.search(request, signal));
       trace('response', { count: result.items.length, pending: result.state === 'pending', retrySeconds: result.retry?.afterSeconds ?? 0 });
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const images = await connection.images();
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const live = liveSearch(result.live, images, Date.now());
       const dateDisplay = this.dateDisplay(options.library);
-      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
+      const items = liveOnly ? [] : result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
       trace('projected', { count: items.length });
-      if (unified && !cursor) return this.ranked(query, generation, result, items, live);
+      if (unified && !liveOnly && !cursor) return this.ranked(query, generation, result, items, live);
       this.write(state => ({
         ...state,
         refreshing: false,
         cachedEmpty: undefined,
-        fast: { status: 'ready', items: reconcileResults(state.fast.items, items, !!cursor), nextCursor: result.nextCursor, loadingMore: false, error: '', ...live },
+        fast: { status: 'ready', items: reconcileResults(state.fast.items, items, !!cursor), nextCursor: liveOnly ? undefined : result.nextCursor, loadingMore: false, error: '', ...live },
       }));
       if (!cursor) {
         this.describeIfWanted(query, generation);
@@ -639,7 +691,7 @@ export class Search {
       }
       if (signal.aborted || !this.current(generation)) return;
       const state = this.box.get()[this.slice];
-      const matching = answer?.generation === generation ? answer : undefined;
+      const matching = answer?.generation === this.typeAheadGeneration ? answer : undefined;
       const terminal = !matching || matching.terminal;
       this.updates = mergeSearchUpdates(this.updates, state.fast.items, matching?.batches ?? [], project, terminal);
       if (terminal || this.updates.sources !== state.sources) this.write(current => ({

@@ -51,6 +51,7 @@ internal class PlayerController(
     report.pictureInPicture = { ownsDisplay && engine != null && state.loaded && host.pictureInPictureSupported }
   }
   private var engine: PlaybackEngine? = null
+  private var foreground = true
   private val recovery = PathRecovery()
   private var tunneledPlayback = TunneledPlaybackRecovery()
   private var recovering = false
@@ -73,28 +74,38 @@ internal class PlayerController(
   private var awaitingDisplayFacts = false
   private val displaySwitch = DisplaySwitchAudioMonitor(context, main)
   private var loggedOutput = false
-  /** A muted preview: no display matching, no screen-on, no observations. */
+  /** A preview: no display matching, no screen-on, no observations. */
   var ambient = false
     set(value) {
       if (value && !field) clearPlaybackDisplay()
       if (value) MediaSessionHub.release(this)
       field = value
       report.ambient = value
-      // Props arrive in any order: a view that became ambient after it started goes quiet.
-      engine?.volume(if (value || report.muted) 0f else report.volume.toFloat())
+      updateDefaultMute()
     }
 
   /** One tile of a multiview grid: muted until a mute command, never the display's mode. */
   var tile: Int? = null
     set(value) {
-      if (value != null && field == null) {
-        if (!muteCommanded) report.muted = true
-        clearPlaybackDisplay()
-      }
+      if (value != null && field == null) clearPlaybackDisplay()
       if (value != null) MediaSessionHub.release(this)
       field = value
+      updateDefaultMute()
     }
   private var muteCommanded = false
+
+  private fun updateDefaultMute() {
+    if (muteCommanded) return
+    val muted = ambient || tile != null
+    if (muted == report.muted) return
+    report.muted = muted
+    applyOutputVolume()
+  }
+
+  private fun applyOutputVolume() {
+    engine?.volume(if (report.muted) 0f else report.volume.toFloat())
+  }
+
   /** Whether this view may set the display's mode: full watch only, never a preview or a tile. */
   private val ownsDisplay: Boolean get() = !ambient && tile == null
 
@@ -175,12 +186,15 @@ internal class PlayerController(
         return
       }
     }
-    plan = next
     if (previous?.sessionId != next.sessionId) {
+      stop()
+      pendingSeek = null
+      pendingLiveStart = null
       tunneledPlayback = TunneledPlaybackRecovery()
       recovering = false
       if (previous != null) wantsPlay = true
     }
+    plan = next
     report.adopt(next, newSession = previous?.sessionId != next.sessionId)
     if (recovering && recovery.awaitsFallback(next)) {
       val command = recovery.next(next, state.position)
@@ -189,21 +203,22 @@ internal class PlayerController(
       recovering = false
       state.failure = "No playable server path is available"
       state.failureKind = "source"
-      report.publish(state, null, force = true)
+      report.publish(state, null, force = true, planFailure = true)
       return
     }
     val path = next.selectedPath ?: return
     val source = next.sourceKey(path)
-    val sameFile = previous?.sessionId == next.sessionId && path.isOriginalFile &&
+    val sameFile = previous != null && report.hasSource(previous) && path.isOriginalFile &&
       previous?.selectedPath?.isOriginalFile == true &&
       (previous?.selectedPath?.url == path.url || (path.sourceId != null && previous?.selectedPath?.sourceId == path.sourceId && previous?.selectedPath?.timelineId == path.timelineId)) && previous?.selectedPath?.id == path.id
     val tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId || previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
     // A fresh media URL can carry a replacement grant for the same source.
-    val sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+    val sameLoad = source == activeSource && report.hasSource(next)
     if (sameLoad || (activeSource.isNotEmpty() && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration)) {
       activeSource = source
+      report.bindSource(next, path)
       if (previous != null && next.seekGeneration != previous.seekGeneration) {
-        seekConfirmed(next.positionSeconds)
+        seekConfirmed(next.positionSeconds, toLiveEdge = next.joinsLiveEdge)
       }
       // A subtitle the server just added (searched for and downloaded): Media3 takes a sidecar only
       // when the item is prepared, so the same media is prepared again where it plays, with it.
@@ -225,17 +240,10 @@ internal class PlayerController(
       report.publish(state, pendingSeek, force = true)
       return
     }
-    // An initial live join uses the manifest's safe start offset rather than zero
-    // (the oldest segment). Later recovery/reloads must keep explicit positions. A start-over
-    // plan's playlist begins at the programme's start, where it is joined (its plan position).
     val firstJoin = next.live && startedLiveSession != next.sessionId
     val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin }
-    val liveEdge = next.timeshiftClock?.edgeSeconds ?: next.lowLatencyEdgeSeconds
-    val initialLiveJoin = firstJoin && !next.startOver && recoveryAtMs == null &&
-      ((liveEdge != null && (next.positionSeconds <= 0.0 || next.positionSeconds == liveEdge)) ||
-        (next.seekGeneration == 0 && next.positionSeconds <= 0.0))
     if (next.live) startedLiveSession = next.sessionId
-    start(next, path, url, source, if (initialLiveJoin) null else next.positionSeconds,
+    start(next, path, url, source, next.positionForLoad(firstJoin),
       recoveryAtMs = recoveryAtMs)
     if (firstJoin && next.startOver) pendingLiveStart = next.positionSeconds
   }
@@ -244,8 +252,12 @@ internal class PlayerController(
     val message = failure?.text("message") ?: return
     state.failure = message
     state.failureKind = failure.text("kind") ?: "source"
+    activeSource = ""
+    readRetry?.let { main.removeCallbacks(it) }
+    readRetry = null
     engine?.play(false)
-    report.publish(state, null, force = true)
+    engine?.stopPlayback()
+    report.publish(state, null, force = true, planFailure = true)
   }
 
   fun setSound(sound: Map<String, Any?>) {
@@ -257,7 +269,7 @@ internal class PlayerController(
     if (nextMuted == report.muted && nextVolume == report.volume) return
     report.muted = nextMuted
     report.volume = nextVolume
-    engine?.volume(if (ambient || nextMuted) 0f else nextVolume.toFloat())
+    applyOutputVolume()
     report.publish(state, pendingSeek, force = true)
   }
 
@@ -294,12 +306,19 @@ internal class PlayerController(
     engine?.attach(null)
   }
 
-  /** The app went to the background: playback pauses (the viewer resumes it). */
-  fun enterBackground() {
-    if (!ambient && engine != null) {
+  /** Keep picture-in-picture running, but stop tracking its startup once the activity leaves. */
+  fun enterBackground(keepPlaying: Boolean = false) {
+    foreground = false
+    engine?.setForeground(false)
+    if (!keepPlaying && !ambient && engine != null) {
       wantsPlay = false
       engine?.play(false)
     }
+  }
+
+  fun enterForeground() {
+    foreground = true
+    engine?.setForeground(true)
   }
 
   fun release() {
@@ -327,10 +346,13 @@ internal class PlayerController(
     pendingLiveStart = null
     awaitSeek(null)
     loggedOutput = false
-    report.pathId = path.id
+    report.bindSource(plan, path)
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
     val client = Media3Engine(context, ambient, plan.live, tile != null, output,
-      lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active, tunneledPlayback = tunneledPlayback)
+      lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
+      tunneledPlayback = tunneledPlayback, canRejectVideoTrial = {
+        !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
+      })
     client.onNoisyPause = { if (engine === client) wantsPlay = false }
     engine = client
     state = client.state
@@ -351,8 +373,7 @@ internal class PlayerController(
         // A live window slides under a seek; once playback settles again the seek has landed.
         if (this.plan?.live == true && state.loaded && !state.pausedForCache) pendingSeek = null
         startOverPlacement()
-        val plannedDuration = plan.durationSeconds
-        if (path.isOriginalFile && state.phase == PlayerState.Phase.ENDED && originalEndedEarly(state.position, plannedDuration)) {
+        if (state.phase == PlayerState.Phase.ENDED && streamedOriginalEndedEarly(path, url, state.position, plan.durationSeconds)) {
           askForFreshPlan("original ended before its planned duration", true)
           return@change
         }
@@ -398,7 +419,8 @@ internal class PlayerController(
     host.surface?.let { client.attach(it) }
     if (path.isOriginalFile) client.state.format.declaredFrameRate = path.originalFrameRate
     if (ownsDisplay) preferPlaybackDisplay()
-    client.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
+    applyOutputVolume()
+    client.setForeground(foreground)
     client.play(wantsPlay)
     client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
     if (ownsDisplay && systemMediaControls) MediaSessionHub.claim(context, this)
@@ -433,6 +455,8 @@ internal class PlayerController(
   }
 
   private fun stop() {
+    report.clearSource()
+    state = PlayerState()
     readRetry?.let { main.removeCallbacks(it) }
     readRetry = null
     awaitSeek(null)
@@ -493,6 +517,13 @@ internal class PlayerController(
     Log.i("vela-media3", "video $video $codec range ${state.dynamicRange}; display ${host.describeDisplay()}")
   }
 
+  private var pgsWindow: PgsPlaybackWindow? = null
+
+  fun setPgsWindow(window: PgsPlaybackWindow?) {
+    pgsWindow = window
+    applyTracks()
+  }
+
   /** Selects the plan's chosen audio and subtitle streams by their source stream index. */
   private fun applyTracks() {
     val plan = plan ?: return
@@ -500,28 +531,41 @@ internal class PlayerController(
     val subtitle = plan.subtitleTrack(report.subtitleTrackId)
     val window = subtitle?.takeIf { it.isWindowedSubtitle }?.externalUrl?.let(MediaAccessStore::resolve)
     engine?.windowedSubtitle(window)
+    val image = pgsWindow?.takeIf {
+      subtitle?.isImageWindow == true && it.trackId == subtitle.id &&
+        it.sessionId == plan.sessionId && it.sourceGeneration == plan.sourceGeneration
+    }
+    engine?.imageSubtitle(subtitle?.isImageWindow == true, image)
+    if (subtitle?.isImageWindow == true) engine?.select("sub", null)
     if (state.tracks.isEmpty() || !localSubtitleSelection(path.isOriginalFile, subtitle, report.subtitleClientOnly)) return
     val audioIndex = plan.audioTrack(report.audioTrackId)?.streamIndex
     val audioId = audioIndex?.let { state.trackId("audio", it) }
     if (path.isOriginalFile && audioId != null && state.audioId != audioId) {
       engine?.select("audio", audioId)
     }
-    if (window != null) return
-    val subtitleId = subtitle?.let { localSubtitleId(it.id) }
+    if (window != null || subtitle?.isImageWindow == true) return
+    val subtitleId = report.subtitleTrackId?.let { id ->
+      if (subtitle != null) localSubtitleId(id) else discoveredSubtitleEngineId(id)
+    }
     if (subtitleId != null) {
       if (state.subtitleId != subtitleId) {
         engine?.select("sub", subtitleId)
       }
-    } else if (subtitle == null && report.subtitleTrackId?.startsWith("mpv-sub-") != true) {
+    } else if (subtitle == null) {
       engine?.select("sub", null)
     }
   }
 
   /** The plan moved the clock (a new seek generation). A seek engine already made locally needs no second one;
    * a seek the server applied is made now, at the plan's position. */
-  private fun seekConfirmed(position: Double) {
+  private fun seekConfirmed(position: Double, toLiveEdge: Boolean) {
     val awaited = awaitedSeek
     awaitSeek(null)
+    if (toLiveEdge) {
+      pendingSeek = null
+      engine?.seekToDefaultPosition()
+      return
+    }
     val target = pendingSeek
     if (awaited == null && target != null && abs(target - position) < 1.5) {
       return
@@ -597,12 +641,12 @@ internal class PlayerController(
       "volume" -> {
         val value = command.number("value") ?: return "volume needs a value"
         report.volume = max(0.0, min(1.0, value))
-        engine?.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
+        applyOutputVolume()
       }
       "mute" -> {
         muteCommanded = true
         report.muted = command["muted"] as? Boolean ?: !report.muted
-        engine?.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
+        applyOutputVolume()
       }
       "audio" -> return selectAudio(command.text("trackId"))
       "subtitle" -> return selectSubtitle(command.text("trackId"))
@@ -690,18 +734,24 @@ internal class PlayerController(
   private fun localSubtitleId(id: String): Long? =
     state.tracks.firstOrNull { it["type"] == "sub" && it["plan-id"] == id }?.get("id") as? Long
 
+  private fun discoveredSubtitleEngineId(id: String): Long? =
+    state.tracks.firstOrNull { it.discoveredSubtitleId(playsOriginal) == id }?.get("id") as? Long
+
   private fun selectSubtitle(id: String?): String? {
     if (id == report.subtitleTrackId) return null
-    val local = id?.takeIf { it.startsWith("mpv-sub-") }?.removePrefix("mpv-sub-")?.toLongOrNull()
-    if (local != null && playsOriginal && state.tracks.any { it["type"] == "sub" && it["id"] == local }) {
+    val local = id?.let(::discoveredSubtitleEngineId)
+    if (local != null) {
       report.subtitleTrackId = id
       report.subtitleClientOnly = true
+      engine?.imageSubtitle(false, null)
+      engine?.windowedSubtitle(null)
       engine?.select("sub", local)
       report.publish(state, pendingSeek, force = true)
       return null
     }
     if (id == null) {
-      if (!localSubtitleSelection(playsOriginal, plan?.subtitleTrack(report.subtitleTrackId), report.subtitleClientOnly)) {
+      val previous = plan?.subtitleTrack(report.subtitleTrackId)
+      if (previous?.isImageWindow == true || !localSubtitleSelection(playsOriginal, previous, report.subtitleClientOnly)) {
         report.sessionCommand(mapOf("kind" to "tracks", "subtitleTrackId" to null))
         return null
       }
@@ -767,7 +817,7 @@ internal class PlayerController(
   }
 
   /** The selected ASS/SSA track drawn by libass at the playing position (PlaybackEngine.renderAss). */
-  fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int = engine?.renderAss(bitmap, force) ?: -1
+  fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int = engine?.renderAss(bitmap, topEdge, minimumTextPixels, force) ?: -1
 
   /** Replays the plan as if it had just arrived. */
   private fun retry() {

@@ -1,12 +1,14 @@
 // Contexts, style translation and shared primitives used by the node renderers.
+import type { homeFocusOwner, preferredFocusDestination } from './home-focus-owner';
+import type { Focusable } from './escape';
 import { createHeaderPaint } from './shell-header';
 import type { ComponentType } from 'react';
-import { createContext, use, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { Viewport } from './css';
-import { GroupContext, HostContext, InheritedContext, measure, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
-import { hasGroupLook } from './focus-style';
+import { GroupContext, HostContext, InheritedContext, measure, useGroupState, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
+import { groupLookMask } from './focus-style';
 import { type HomeFocus } from './tv-reveal';
 import { memoizeViewportStyle } from './viewport-style';
 import { animation } from './motion';
@@ -29,13 +31,14 @@ export const Host = HostContext;
 export const Inherited = InheritedContext;
 
 export const Group = GroupContext;
+export const ShellBacking = createContext<string | undefined>(undefined);
 
 type ReportGroupInteraction = (kind: 'hover' | 'focus', on: boolean) => void;
 
 export const GroupReporter = createContext<ReportGroupInteraction | null>(null);
 
 export function useGroupLook(node?: RNode): GroupState | null {
-  return node && hasGroupLook(node) ? use(Group) : null;
+  return useGroupState(node ? groupLookMask(node) : 0);
 }
 
 /** The direction of the parent's flex layout (native shrinking follows it; see shrinkFor). */
@@ -130,6 +133,12 @@ export const ShellHeader = createContext<{
   paint: ReturnType<typeof createHeaderPaint>;
 } | null>(null);
 
+export const HomeFocusOwner = createContext<ReturnType<typeof homeFocusOwner<object, object>> | null>(null);
+export const HomeHeaderControl = createContext<ReturnType<typeof preferredFocusDestination<Focusable>> | null>(null);
+export const HomeHeaderDestination = createContext<Focusable | undefined>(undefined);
+export const HomeEntryControl = createContext<ReturnType<typeof preferredFocusDestination<number>> | null>(null);
+export const HomeEntryDestination = createContext<number | undefined>(undefined);
+
 export const InHeader = createContext(false);
 
 /** Inside the hidden copy that measures a navigation row: boxes draw their layout only. */
@@ -140,6 +149,9 @@ export const AView = Animated.View;
 export const frameFor = (node: RNode) => web || needsAnimatedFrame(node) ? AView : View;
 
 export const web = Platform.OS === 'web';
+
+// The section body occupies the window even when the shell's controls sit inside side insets.
+export const FullWidthSection = createContext(false);
 
 /** Clip a layer in its own stacking context. An inset moves only the paint edge, so
  * covering a route keeps the same scroll viewport and focus coordinates for Back. */
@@ -312,9 +324,11 @@ export function a11yProps(node: RNode, c: Ctx, e: Env) {
   };
   const current = node.a11y?.current ? holds(node.a11y.current, c, e) : undefined;
   const pressed = node.a11y?.pressed ? holds(node.a11y.pressed, c, e) : undefined;
+  const webRole: 'status' | 'navigation' | 'dialog' | undefined =
+    web && (node.role === 'status' || node.role === 'navigation' || node.role === 'dialog') ? node.role : undefined;
   return {
     accessibilityRole: role,
-    role: web && node.role === 'status' ? ('status' as const) : web && node.role === 'navigation' ? ('navigation' as const) : undefined,
+    role: webRole,
     accessibilityLiveRegion: node.role === 'status' && (web || Platform.OS === 'android')
       ? ('polite' as const) : undefined,
     accessibilityLabel: label || undefined,

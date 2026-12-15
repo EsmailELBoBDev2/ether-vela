@@ -1,3 +1,6 @@
+import { decodedVideoFrame } from '../first-video-frame';
+import { playbackMark } from '../timing';
+import { releaseSeekPicture } from './seek-picture';
 import { MediaHttpError } from '../read-retry';
 import { type Generation } from '../session';
 import { PlaybackFault } from '../pipeline';
@@ -8,6 +11,7 @@ import { recoverPlayback } from './recovery';
 import { emitHostEvent, publishHostState } from './events';
 import { readPosition } from './position';
 import { originalEndedEarly, originalLostResponse } from '../original-lost';
+import { applyNativeCaptions } from './native-captions';
 export function detachMedia(context: HostContext) {
   for (const remove of context.lifecycle.listeners) remove();
   context.lifecycle.listeners = [];
@@ -15,6 +19,40 @@ export function detachMedia(context: HostContext) {
 export function bindMedia(context: HostContext, token: Generation) {
   const { video } = context.surface;
   detachMedia(context);
+  const sameMedia = () => !token.signal.aborted && context.media.backend !== 'webgpu' &&
+    !context.media.runtime && !context.lifecycle.disposed;
+  const captionsChanged = () => {
+    if (!sameMedia() || context.media.backend !== 'native-hls') return;
+    applyNativeCaptions(context);
+    publishHostState(context, true);
+  };
+  const textTracks = video.textTracks;
+  if (textTracks) {
+    for (const name of ['addtrack', 'removetrack', 'change'] as const) {
+      textTracks.addEventListener(name, captionsChanged);
+      context.lifecycle.listeners.push(() => textTracks.removeEventListener(name, captionsChanged));
+    }
+  }
+  const firstFrame = () => {
+    if (!sameMedia() || context.watchdog.frameSeen) return;
+    context.watchdog.frameSeen = true;
+    releaseSeekPicture(context);
+    playbackMark('first-frame', context.media.backend === 'mse' ? 'mse' : 'native');
+    publishHostState(context, true);
+  };
+  if (!context.watchdog.frameSeen) {
+    const callback = video.requestVideoFrameCallback?.(firstFrame);
+    if (callback !== undefined) context.lifecycle.listeners.push(() => video.cancelVideoFrameCallback(callback));
+  }
+  const fallback = decodedVideoFrame();
+  for (const name of ['loadeddata', 'timeupdate', 'seeking', 'seeked'] as const) {
+    const listener = () => {
+      if (!sameMedia() || context.watchdog.frameSeen) return;
+      if (fallback(name, video)) firstFrame();
+    };
+    video.addEventListener(name, listener);
+    context.lifecycle.listeners.push(() => video.removeEventListener(name, listener));
+  }
   let waitingPosition: number | undefined;
   const playing = () => {
     waitingPosition = undefined;

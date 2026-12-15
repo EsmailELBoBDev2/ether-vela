@@ -1,4 +1,5 @@
 // What a full-screen watch does when the app leaves the foreground.
+import type { PlaybackPhase } from '@vela/core';
 import { restartAt } from './present';
 
 export function backgroundCheckpoint(position: number, presented: boolean, paused: boolean) {
@@ -12,7 +13,8 @@ export function backgroundCheckpoint(position: number, presented: boolean, pause
  * without running JavaScript, and a paused iPhone app is suspended too, so those stop. A browser tab in the
  * background keeps playing, so the web keeps its session.
  */
-export function stopsInBackground(platform: { os: string; tv: boolean }, paused: boolean): boolean {
+export function stopsInBackground(platform: { os: string; tv: boolean }, paused: boolean, phase: PlaybackPhase): boolean {
+  if (phase === 'failed' || phase === 'ended') return false;
   if (platform.os === 'web') return false;
   if (platform.os === 'ios' && !platform.tv) return paused;
   return true;

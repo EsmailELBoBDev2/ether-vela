@@ -115,6 +115,7 @@ export class UniversalRuntime implements OriginalBackend {
           callbacks,
           options.retry?.video,
           this.dolbyVision.kind === 'base-layer' && this.dolbyVision.dualLayer === true,
+          options.captions,
         )),
       options.mediaRequests,
     );
@@ -200,7 +201,7 @@ export class UniversalRuntime implements OriginalBackend {
     const track = state.tracks.find((track) => track.kind === 'video');
     return {
       readAheadSeconds: state.readAheadSeconds,
-      video: track ? videoInfo({ ...track, colorTransfer: track.color.transfer ?? undefined }) : null,
+      video: track ? videoInfo({ ...track, dvProfile: this.core.hlsDolbyVision?.dvProfile ?? (!this.media?.hls ? this.media?.video.dvProfile : undefined), colorTransfer: track.color.transfer ?? undefined }) : null,
       bufferAheadSeconds: state.bufferAheadSeconds,
       throughputBps: state.throughputBps,
       throughputHistory: state.throughputHistory,
@@ -224,11 +225,20 @@ export class UniversalRuntime implements OriginalBackend {
       (track): track is AudioTrack => track.kind === 'audio' && track.id === state.audioTrackId,
     );
     if (!video && !audio) return null;
-    const probed = this.media?.hls ? undefined : this.media?.video;
-    const source = video ? videoSourceFormat(video, probed, this.dolbyVision) : null;
+    const hls = this.core.hlsDolbyVision;
+    const probed = this.media?.hls ? hls : this.media?.video;
+    const transfer: string | undefined = video?.color.transfer ?? undefined;
+    const compatibility = transfer === 'pq' || transfer === 'smpte2084' ? 1
+      : transfer === 'hlg' || transfer === 'arib-std-b67' ? 4 : undefined;
+    const route = hls ? dolbyVisionRoute({
+      ...hls,
+      dvBlSignalCompatibilityId: hls.dvBlSignalCompatibilityId ?? compatibility,
+      colorTransfer: transfer,
+    }) : this.dolbyVision;
+    const source = video ? videoSourceFormat(video, probed, route) : null;
     return {
       video: source,
-      videoOut: source ? videoOutputFormat(source, this.dolbyVision, this.videoRouter?.route ?? null, false) : null,
+      videoOut: source ? videoOutputFormat(source, route, this.videoRouter?.route ?? null, false) : null,
       audio: audio ? audioSourceFormat(audio, this.audioOutput?.sourceObjects?.() ?? 0) : null,
       audioOut: audio ? (this.audioOutput?.describe?.() ?? null) : null,
     };

@@ -63,6 +63,10 @@ export class PlaybackCore {
   get byteReader() {
     return readByteReader(this.context);
   }
+  get hlsDolbyVision() {
+    const source = this.context.session.source;
+    return source?.kind === 'hls' ? source.segments.dolbyVision : undefined;
+  }
   get startupPending() {
     return isCoreStartupPending(this.context);
   }

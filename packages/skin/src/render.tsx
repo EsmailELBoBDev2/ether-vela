@@ -1,4 +1,6 @@
 // Select the renderer for each node and compose document routes and their host providers.
+import { homeFocusOwner, preferredFocusDestination } from './home-focus-owner';
+import type { Focusable } from './escape';
 import { SearchField } from './widgets/search/search-field';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
@@ -9,7 +11,7 @@ import { routeLoading } from './route-loading';
 import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
-import { createHeaderPaint, hasHomeHero, shellHeader } from './shell-header';
+import { createHeaderPaint, hasHomeHero, sameShellGeometry, shellHeader } from './shell-header';
 import { memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
@@ -27,13 +29,13 @@ import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
 import { plainBox } from './plain-box';
 import { liteRender } from './device-tier';
-import { hasNavFit, initialNavOverflow, sameOverflow } from './nav-fit';
+import { hasNavFit, initialNavOverflow, listenForOverflowFocus, sameOverflow } from './nav-fit';
 import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, plainBoxes, screenPress, scrollListeners, type RouteLayoutValue, uiOf } from './render-shared';
-import { CompactHeroCopy, ReflowTitleActions } from './render-shared';
+import { CompactHeroCopy, FullWidthSection, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions, ShellBacking } from './render-shared';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -48,7 +50,11 @@ const HOME_SLOW_NODE: Extract<RNode, { kind: 'widget' }> = {
   kind: 'widget', widget: 'homeSlow', params: {}, when: [], base: { style: {} }, states: [], group: false, order: 0,
 };
 
-export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; node: RNode; /** The root binding context (a screen's). */ ctx?: Ctx }) {
+export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = false, backingColor }: {
+  host: SkinHost; node: RNode; fullWidthSection?: boolean; ctx?: Ctx;
+  /** Solid color the host's navigator draws behind this shell. */
+  backingColor?: string;
+}) {
   useFocusStyles();
   useEffect(() => {
     if (host.doc.unsupported.length) console.warn(`${host.doc.name}: rows outside the React Native style matrix: ${host.doc.unsupported.join(', ')}`);
@@ -64,8 +70,14 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
     if (!out) return old?.shell === node ? undefined : old;
     return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
   }), [node]);
-  const shell = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env, systemTvFocus()) : null,
+  useEffect(() => {
+    if (Platform.OS === 'web' && host.env.isTV && hasFit) return listenForOverflowFocus(document);
+  }, [hasFit, host.env.isTV]);
+  const resolvedShell = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env, systemTvFocus()) : null,
     [host.doc.shell, node, ctx, host.env]);
+  const committedShell = useRef(resolvedShell);
+  const shell = sameShellGeometry(committedShell.current, resolvedShell) ? committedShell.current : resolvedShell;
+  useLayoutEffect(() => { committedShell.current = shell; }, [shell]);
   const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0, overlayBottom: 0 });
   const reportHeader = useCallback((y: number, height: number, overlapsHome: boolean, overlay: boolean) => {
     const bottom = y + height;
@@ -78,6 +90,11 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
     && host.env.query === '' && !host.env.flags.includes('search-focused');
   const [paint] = useState(createHeaderPaint);
+  const [homeFocus] = useState(homeFocusOwner<object, object>);
+  const [homeHeader, setHomeHeader] = useState<Focusable>();
+  const [registerHomeHeader] = useState(() => preferredFocusDestination(setHomeHeader));
+  const [homeEntry, setHomeEntry] = useState<number>();
+  const [registerHomeEntry] = useState(() => preferredFocusDestination(setHomeEntry));
   const header = useMemo(() => shell?.headers.length
     ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,
   [shell, layout, reportHeader, hero, paint]);
@@ -85,7 +102,23 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   return (
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>
-        <ShellHeader.Provider value={header}><SkinNode node={node} ctx={ctx} /></ShellHeader.Provider>
+        <FullWidthSection.Provider value={fullWidthSection}>
+          <ShellHeader.Provider value={header}>
+            <HomeFocusOwner.Provider value={host.env.route === 'home' ? homeFocus : null}>
+              <HomeHeaderControl.Provider value={registerHomeHeader}>
+                <HomeHeaderDestination.Provider value={homeHeader}>
+                  <HomeEntryControl.Provider value={registerHomeEntry}>
+                    <HomeEntryDestination.Provider value={homeEntry}>
+                      <ShellBacking.Provider value={backingColor}>
+                        <SkinNode node={node} ctx={ctx} />
+                      </ShellBacking.Provider>
+                    </HomeEntryDestination.Provider>
+                  </HomeEntryControl.Provider>
+                </HomeHeaderDestination.Provider>
+              </HomeHeaderControl.Provider>
+            </HomeFocusOwner.Provider>
+          </ShellHeader.Provider>
+        </FullWidthSection.Provider>
       </NavFit.Provider>
     </TrackedHost>
   );
@@ -394,6 +427,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
     const lazy = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     if (lazy && !rail && node.over !== 'detail.related') return <LazyRepeat {...lazy} items={contexts} draw={draw}
+      idleAhead={env.route === 'home' && liteRender() && (node.over === 'home.rows' || node.over === 'row.items')}
       laterShelf={node.over === 'row.items' && !!ctx.row && ctx.index > 0} />;
     const drawn = contexts.map(draw);
     if (rail) {

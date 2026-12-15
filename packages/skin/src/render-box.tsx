@@ -1,3 +1,5 @@
+import { ImpressionClips } from './widgets/common/impression-viewport';
+import { groupLookStore } from './group-look';
 import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
@@ -12,9 +14,10 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, restartPlaybackArg, secondaryPlayAction } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
+import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widgets/library/back';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
@@ -22,28 +25,33 @@ import { pageViewport, usePageTopForRows } from './page-header';
 import { clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
-import { HERO_RAIL_FOCUSED } from './hero-rotation';
+import { HERO_OFFSCREEN, HERO_RAIL_FOCUSED } from './hero-rotation';
+import { sameOpaqueFill } from './fill-policy';
 import type { ComponentRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
-import Animated, { makeMutable, type SharedValue } from 'react-native-reanimated';
+import Animated, { makeMutable } from 'react-native-reanimated';
 import type { Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
-import { TrackedHost, useHost, type GroupState, type SkinHost } from './host';
+import { TrackedHost, useHost, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
-import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type PaintStyle } from './focus-pressable';
+import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
+import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
-import { guidedTvFocus, isTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
-import { useFocusedTVKeys } from './tv-keys';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { useTVKeyOwner } from './tv-keys';
+import { SectionBodyFocus } from './focus-boundary';
+import { entersSectionBody, sectionDownDestination } from './section-navigation';
+import { directionTargetEligible } from './web-direction';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
 import { animation } from './motion';
-import { HeroInteraction, bindAndroidHeroButton, useBoxHero } from './render-hero';
-import { heroButtonRank } from './hero-focus';
+import { HeroInteraction, HomeHeroUp, bindAndroidHeroButton, focusHeroAction, useBoxHero } from './render-hero';
+import { heroButtonRank, requestHeroThroughGuide } from './hero-focus';
 import { fill, holds, type RNode } from './resolve';
 import type { Css } from './translate';
 import { itemKey as vocabularyKey, type Card, type Ctx, type Env } from './vocabulary';
@@ -54,15 +62,16 @@ import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } fr
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
-import { fitKey, measureCopy, navOverflow, type FitItem } from './nav-fit';
-import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
+import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
+import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, viewerScrolledSince, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
+const NO_LIBRARY: LibraryTopState = { status: false };
 
 const subscribeNothing = () => NOTHING;
 
@@ -139,39 +148,37 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const host = useHost();
   const measuringHost = useMemo(() => ({ ...host, env: { ...host.env, navMeasuring: true, navOut: NAV_MEASURING_OUT } }), [host]);
   const copy = useMemo(() => measureCopy(node), [node]);
-  const room = useRef(0);
-  const row = useRef(0);
-  const items = useRef(new Map<string, FitItem>());
+  const [layout] = useState(navFitMeasurements);
   const frame = useRef<number | null>(null);
+  const reportFit = useRef(report);
   const update = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
-      // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
-      if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
-      report(navOverflow(room.current, row.current, measured));
+      const out = layout.overflow();
+      if (out !== undefined) reportFit.current(out);
     });
-  }, [report]);
-  useEffect(() => {
+  }, [layout]);
+  // A new resolved shell can reuse cells at the same size, which will not fire onLayout again.
+  useLayoutEffect(() => {
+    reportFit.current = report;
     update();
+  }, [report, update]);
+  useEffect(() => {
     return () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
-      report(undefined);
     };
-  }, [report, update]);
+  }, []);
   const measure = useMemo<FitMeasure>(() => ({
-    row(width) { row.current = width; update(); },
-    item(key, item) {
-      if (item) items.current.set(key, item); else items.current.delete(key);
-      update();
-    },
-  }), [update]);
+    row(width) { layout.row(width); update(); },
+    expect(cells, columnGap) { layout.expect(cells, columnGap); update(); },
+    item(id, width) { layout.item(id, width); update(); },
+  }), [layout, update]);
   return (
     <View collapsable={false} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, overflow: 'hidden', opacity: 0 }}
-      onLayout={event => { room.current = event.nativeEvent.layout.width; update(); }}>
+      onLayout={event => { layout.room(event.nativeEvent.layout.width); update(); }}>
       <View style={{ position: 'absolute', left: 0, top: 0, width: 10000, flexDirection: 'row', alignItems: 'flex-start' }}>
         {/* A tracked host: the copy's nodes draw again only for what they read, not for every flag
             and turn of the hero (each change redrew the whole navigation's copy). */}
@@ -196,26 +203,43 @@ function drawnPress(node: RNode, c: Ctx, e: Env): { action: string; arg: string 
   return undefined;
 }
 
-interface FitMeasure { row(width: number): void; item(key: string, item: FitItem | null): void }
+interface FitMeasure {
+  row(width: number): void;
+  expect(cells: readonly NavFitCell[], gap: number): void;
+  item(id: string, width: number): void;
+}
 
-/** One item of the measuring copy, reporting its extent (and leaving the count when it goes). */
-function FitCell({ id, fit, measure, children }: { id: string; fit: string | null; measure: FitMeasure; children: ReactNode }) {
-  useEffect(() => () => measure.item(id, null), [id, measure]);
+type FitCellProps = { id: string; fit: string | null; measure: FitMeasure; children: ReactNode };
+
+function FitRow({ style, cells, measure }: { style: ViewStyle; cells: ReactElement<FitCellProps>[]; measure: FitMeasure }) {
+  useLayoutEffect(() => {
+    // A non-numeric gap is already included in the natural row width. Keep that space reserved.
+    const gap = typeof style.columnGap === 'number' ? style.columnGap : 0;
+    measure.expect(cells.map(({ props }) => ({ id: props.id, key: props.fit })), gap);
+  }, [measure, cells, style.columnGap]);
+  return <View style={style} onLayout={event => measure.row(event.nativeEvent.layout.width)}>{cells}</View>;
+}
+
+/** One item of the measuring copy, reporting its extent. FitRow owns cell membership. */
+function FitCell({ id, measure, children }: FitCellProps) {
   return (
-    <View onLayout={event => { const { x, width } = event.nativeEvent.layout; measure.item(id, { key: fit, x, width }); }}>
+    <View onLayout={event => measure.item(id, event.nativeEvent.layout.width)}>
       {children}
     </View>
   );
 }
 
 function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontSize: number,
-  ui: Interaction, group: GroupState | null, disabled: boolean, focus: SharedValue<boolean | null>): FocusPaint {
+  ui: Interaction, disabled: boolean, paint: GroupPaintState): FocusPaint {
   const variant = (on: boolean): PaintStyle => {
-    const { own } = split(rowsFor(node, ctx, env, ui, { hover: group?.hover ?? false, focus: on }, disabled));
+    const { own } = split(rowsFor(node, ctx, env, ui, { hover: paint.hover, focus: on }, disabled));
     const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
-    return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
+    return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1,
+      outlineColor: style.outlineColor, outlineOffset: style.outlineOffset,
+      outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth ?? 0,
+      transform: style.transform ?? [] };
   };
-  return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, childFocused: group?.childFocused, hideFocus: group?.hideFocus };
+  return { focus: paint.focus, idle: variant(false), selected: variant(true), childFocused: paint.childFocused, hideFocus: paint.hideFocus };
 }
 
 function detailLabel(env: Env): string {
@@ -306,6 +330,10 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
     : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  const backing = node === host.doc.shell && liteRender() && host.env.route === 'home' ? use(ShellBacking) : undefined;
+  if (backing && !fx.backdropBlur && !fx.mask && !fx.radialMask && sameOpaqueFill(style.backgroundColor, backing)) {
+    style = { ...style, backgroundColor: undefined };
+  }
   if (headerTop !== undefined) {
     const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
     const clearance = headerTopClearance(headerTop, style.top, padding);
@@ -350,8 +378,10 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
-  const parentGroup = useGroupLook(node);
   const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
+  // The native worklet owns visual focus. Subscribe to React focus only when it changes layout or text.
+  const group = useGroupLook(focusPaint ? undefined : node);
+  const parentGroup = focusPaint ? { hover: focusPaint.hover, focus: false } : group;
   const band = useContext(Band);
   const labelContent = useContext(PressLabelContent);
   const reflowTitle = useContext(ReflowTitleActions);
@@ -368,10 +398,14 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const { text, fx, style } = useBoxLayout(node, rows, host);
   const pointer = useBoxPointer(node, style);
   if (fx.hidden) return null;
-  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
+  // An absolute decoration with no content or hit target can wait until its paint becomes visible.
+  if (liteRender() && !focusPaint && style.opacity === 0 && style.position === 'absolute'
+    && pointer.style.pointerEvents === 'none' && !node.children.length && !node.testId && !node.id && !node.a11y && !node.role) return null;
+  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, disabled, focusPaint) : null;
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
-  const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env) };
+  const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env),
+    ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
     {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
@@ -443,13 +477,23 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const titleChrome = env.route === 'title' && titleControl ? use(TitleChromeLayout) : undefined;
   const [cardMenu, setCardMenu] = useState<{ anchor: CardMenuAnchor; mode: CardMenuOpenMode } | null>(null);
   const { swipe, inHero, ownTVHero, tvHero, buttonCarry } = useBoxHero(host, hero);
+  const inHeader = useContext(InHeader);
   const parentGroup = useGroupLook(node);
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
-  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press);
+  // Both sides of the header-to-hero handoff use ordinary focus and blur events.
+  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press && !inHeader && !inHero);
   const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
+  const groupStoreRef = useRef<ReturnType<typeof groupLookStore>>(null);
+  const groupStore = node.group ? (groupStoreRef.current ??= groupLookStore()) : null;
+  const nativeFocused = useRef(false);
   const scrollRef = useRef<Scroller>(null);
+  const parentImpressionClip = useContext(ImpressionClips);
+  const impressionClip = useMemo(() => ({
+    node: () => scrollRef.current?.getNativeScrollRef?.(),
+    parent: parentImpressionClip,
+  }), [parentImpressionClip]);
   const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
   const rowScrollRef = useRef<ScrollListeners | null>(null);
   const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
@@ -458,6 +502,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const buttonRef = useRef<Focusable | null>(null);
   const suppressPress = useRef(false);
   const guideRef = useRef<Focusable | null>(null);
+  const heroGuide = useRef<ComponentRef<typeof TVFocusGuideView> & Focusable>(null);
   const releaseButton = useRef<(() => void) | undefined>(undefined);
   const band = useContext(Band);
   // A section the remote reaches though it presses nothing: below a scroll's last control, or one
@@ -472,7 +517,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const reveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
   const offsetY = useRef(0);
-  const inHeader = useContext(InHeader);
   const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
   const header = route || hero || node.role === 'navigation' || canFocusHome ? use(ShellHeader) : null;
   const mainHeader = header?.headers.includes(node) === true;
@@ -540,6 +584,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
+  const libraryCard = useLibraryCard(!!cardPrimary);
   const library = ctx.dest && env.canManageLibraries && ctx.dest.kind !== 'screen' && ctx.dest.kind !== 'calendar'
     && ((node.press?.action === 'library' && cardArg === ctx.dest.id)
       || (node.press?.action === 'live' && ctx.dest.kind === 'live')) ? ctx.dest : undefined;
@@ -566,12 +611,16 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const tvMenuOpen = Platform.isTV && cardMenu !== null && hasContextMenu;
   // The TV modal can take focus in a separate window without blurring the opener.
   const cardUi = tvMenuOpen ? { hover: false, focus: false, active: false } : ui;
-  useFocusedTVKeys(cardUi.focus && hasContextMenu, event => {
+  const setKeyOwner = useTVKeyOwner(hasContextMenu && !tvMenuOpen, event => {
     if (!hasContextMenu) return;
     // Android TV's Menu key opens the card's menu; tvOS's Menu is Back (it reaches here while anything
     // holds Back, a section's root included), so there only a long select does.
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
+  // Cards with an artwork-owned ring and no independent button look already paint focus natively.
+  const paintsOwnFocus = node.base.style.outline === 'none' && !node.controlStates
+    && !node.base.focus && !node.base.hover && node.states.every(({ layer }) => !layer.focus && !layer.hover);
+  const nativeCardFocus = !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
@@ -605,8 +654,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (drawScrim) rows['text-shadow'] ??= luminance(page) > 0.5
     ? '0px 1px 3px rgba(255, 255, 255, 0.85)' : '0px 1px 3px rgba(0, 0, 0, 0.85)';
   if (inHeader && node.press) {
-    rows['min-width'] = `max(44, 44px, ${rows['min-width'] ?? '0px'})`;
-    rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
+    // A focus fill needs a concrete idle color so the transition clears it on blur.
+    rows['background-color'] ??= 'transparent';
+    // Keep the visible TV tab and its focus fill at the document's scale on every canvas.
+    const minimum = env.isTV ? '44px' : '44, 44px';
+    rows['min-width'] = `max(${minimum}, ${rows['min-width'] ?? '0px'})`;
+    rows['min-height'] = `max(${minimum}, ${rows['min-height'] ?? '0px'})`;
   }
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
@@ -641,12 +694,23 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
   const childFocused = groupUi.focus && !ui.focus;
-  const groupValue = tvMenuOpen ? MENU_GROUP : childFocused && ownFocusPaint
-    ? { ...groupUi, childFocused: true } : groupUi;
+  useLayoutEffect(() => {
+    groupStore?.publish(!tvMenuOpen && groupUi.hover,
+      !tvMenuOpen && (groupUi.focus || (nativeCardFocus && nativeFocused.current)));
+  }, [groupStore, groupUi, tvMenuOpen, nativeCardFocus]);
+  const groupPaint = useMemo(() => ownFocusPaint ? {
+    focus: ownFocusPaint, hover: groupUi.hover && !tvMenuOpen, childFocused, hideFocus: tvMenuOpen,
+  } : null, [ownFocusPaint, groupUi.hover, childFocused, tvMenuOpen]);
   const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
-    setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
-    if (kind !== 'active') reportGroup?.(kind, on);
+    if (kind === 'focus') setKeyOwner(on);
+    if (kind === 'focus' && nativeCardFocus) {
+      nativeFocused.current = on;
+      groupStore?.publish(!tvMenuOpen && groupUi.hover, !tvMenuOpen && (on || groupUi.focus));
+    } else {
+      setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
+      if (kind !== 'active') reportGroup?.(kind, on);
+    }
     if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
@@ -655,6 +719,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // A route can clip its own frame and delegate scrolling to an inner region.
   const modalRoot = route && detailRoute(host, node);
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
+  const homeSides = (route || hero || mainHeader) && env.route === 'home' && use(FullWidthSection)
+    ? selectViewport(host, 'home-sides', viewport => viewport.sides) : undefined;
   const routeScroll = !!route && !clipsModal;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
@@ -678,6 +744,26 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     return () => { cancelAnimationFrame(frame); clearTimeout(settled); clearTimeout(lateContent); };
   }, [openingAtTop, env.entry, env.load]);
 
+  // A library starts its results at the top once the answer to a changed query settles (filters, sort,
+  // search, view, or a link changed in place), so the heading and the first titles show together; and
+  // on the change into its empty or failed state. Under the pinned toolbar the route's scroll view is
+  // shorter than the screen, but natively the page keeps a full screen's height, so when a grid
+  // scrolled far down shrinks its offset is pulled back only to that end: the pinned area's height
+  // down, with the heading above the view and a single remaining card under the toolbar (431 pt on
+  // the Apple TV simulator). A sort chosen again, which leaves the query as it was, starts them at the
+  // top too. Focus moves, Back to the tab, further pages, a letter jump and a refresh
+  // of the same query keep the offset (opening-scroll.ts libraryTop).
+  const librarySettledNow = routeScroll && env.route === 'library' ? librarySettled(env) : NO_LIBRARY;
+  const libraryWas = useRef(librarySettledNow);
+  useLayoutEffect(() => {
+    const { next, top } = libraryTop(libraryWas.current, librarySettledNow);
+    libraryWas.current = next;
+    if (!top) return;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
+    // A fresh object each render: its fields are what can change.
+  }, [librarySettledNow.key, librarySettledNow.status, librarySettledNow.ask]);
+
   useEffect(() => {
     if (!node.pager || !fx.scrollX || !rowId) return;
     const view = scrollRef.current;
@@ -694,15 +780,39 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     return () => { if (frame) cancelAnimationFrame(frame); pagers.delete(rowId); };
   }, [node.pager, fx.scrollX, rowId, pagerWidth]);
 
+  const homeOwner = host.nativeFocusPaint && node.press ? use(HomeFocusOwner) : null;
+  const homeNav = isTvFocus() && env.route === 'home' && node.press?.action === 'home'
+    && selectable(node) && (inHeader || !routeFocus) && !unfocusable && !disabled;
+  const reportHomeNav = homeNav ? use(HomeHeaderControl) : null;
+  const homeNavPriority = node.testId === 'nav-home' ? 2 : 1;
+  useLayoutEffect(() => {
+    if (!reportHomeNav || fx.hidden || !buttonRef.current) return;
+    return reportHomeNav(buttonRef.current, homeNavPriority);
+  }, [reportHomeNav, fx.hidden, homeNavPriority]);
+
   if (fx.hidden) return null;
 
   // A focused control always shows it, but in its document's own focus look where it has one (a
   // card's lift, a button's fill): the shared ring is only for controls the document left without.
   // A stop the document marks (an About line) is a line of text: its ring goes around it.
-  const focusRing = cardUi.focus && (!!node.press || stop) && !focusLook(node) ? focusStyle(style.transform, env.still, !node.press && marked) : undefined;
+  const showFocus = cardUi.focus && (!!node.press || stop);
+  const around = !node.press && marked;
+  // A group can opt out on its target when its child paints the focus indicator.
+  const groupDrawsRing = node.group && node.base.style.outline === 'none';
+  const insetRing = showFocus && !around && !groupDrawsRing && !supportsOutsetFocusShadow();
+  const defaultFocus = showFocus && !focusLook(node)
+    ? focusStyle(style.transform, env.still, around) : undefined;
+  const focusRing = insetRing && defaultFocus
+    ? { opacity: defaultFocus.opacity, transform: defaultFocus.transform ?? style.transform }
+    : defaultFocus;
   const vertical = !!route || (!!fx.scrollY && !fx.scrollX);
   const stops = Platform.isTV && vertical ? readingStops(node) : undefined;
+  // On TV a library's sticky toolbar is drawn above the route's scroll view, not in it: focus in the
+  // toolbar can then never scroll the titles (Android scrolled a stuck header's laid-out place into
+  // view, the route's top, and the grid drew nothing there).
+  const pinIndex = routeScroll && isTvFormFactor() ? node.children.findIndex(child => pinnedToolbar(child, ctx, env)) : -1;
   const children = node.children.map((child, i) => {
+    if (i === pinIndex) return null;
     if (overHero && headerFill(child)) return null;
     if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} /></InHeader.Provider>;
     if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>;
@@ -746,7 +856,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (measuring) {
     // The measuring copy: layout only (no button, name, hover or motion). Its root draws each item,
     // a repeat's one by one, in a cell that reports the item's extent.
-    const cell = (child: RNode, c: Ctx, id: string) => (
+    const cell = (child: RNode, c: Ctx, id: string): ReactElement<FitCellProps> => (
       <FitCell key={id} id={id} fit={fitKey(child, drawnPress(child, c, env), c.dest?.id)} measure={measure!}>
         <SkinNode node={child} ctx={c} />
       </FitCell>
@@ -754,27 +864,30 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const cells = measure ? node.children.flatMap((child, i) => child.kind === 'repeat'
       ? items(child, ctx, env).filter(c => holds(child.when, c, env) && holds(child.item.when, c, env))
         .map(c => cell(child.item, c, `${i}:${itemKey(child, c, env)}`))
-      : holds(child.when, ctx, env) ? [cell(child, ctx, String(i))] : []) : children;
+      : holds(child.when, ctx, env) ? [cell(child, ctx, String(i))] : []) : [];
     return (
       <Inherited.Provider value={text}>
         <Direction.Provider value={String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column'}>
-          <View style={style as ViewStyle} onLayout={measure ? event => measure.row(event.nativeEvent.layout.width) : undefined}>
-            {cells}
-          </View>
+          {measure ? <FitRow style={style} cells={cells} measure={measure} /> : <View style={style}>{children}</View>}
         </Direction.Provider>
       </Inherited.Provider>
     );
   }
   if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (node.profileMenu) content = <ProfileMenuTextLayout>{content}</ProfileMenuTextLayout>;
-  if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
+  if (hero) content = (
+    <HeroInteraction.Provider value={ownTVHero ?? true}>
+      {content}
+      {ownTVHero && env.route === 'home' && focusableWithin(node) ? <HomeHeroUp group={ownTVHero} /> : null}
+    </HeroInteraction.Provider>
+  );
   const scrimTail = 32;
   const scrimBarHeight = header?.height || 80;
   const layers = (
     <>
       {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.88), navColour(0.8), navColour(0)]}
         locations={[0, scrimBarHeight / (scrimBarHeight + scrimTail), 1]}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -scrimTail }} /> : null}
+        style={{ position: 'absolute', top: 0, left: -(homeSides?.left ?? 0), right: -(homeSides?.right ?? 0), bottom: -scrimTail }} /> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
       {fx.backgroundUrl ? <BackgroundImage src={fx.backgroundUrl} /> : null}
     </>
@@ -797,12 +910,21 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // a TV cannot afford across a home of masked rows (Basement was killed at 1.6 GB): on TV other
   // masks are left out and the box draws with hard edges.
   const masked = !filled && !Platform.isTV && !!(fx.mask || fx.radialMask);
+  // Expand the decorative stage together with its mask and veils. The surrounding
+  // scrolling content, including the hero copy, still lays out in the safe width.
+  const heroStage = hero && drawn.position === 'absolute'
+    && node.children.some(child => child.kind === 'widget' && child.widget === 'heroArtwork');
+  if (homeSides && heroStage && drawn.left === 0 && drawn.right === 0) {
+    drawn.left = -homeSides.left;
+    drawn.right = -homeSides.right;
+  }
   const [geometry, inner] = masked ? partition(drawn, GEOMETRY) : [{}, drawn];
   const boxStyleFinal = masked ? { ...inner, flexGrow: 1 } : drawn;
   const dialog = web && modalRoot
     ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': detailLabel(env) || 'Details' }
     : {};
   const a11y = a11yProps(node, ctx, env);
+  const directionScope = web && (node.profileMenu || overflowNavMenu) ? { velaDirectionScope: '' } : {};
   const hitEdge = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => {
     const value = boxStyleFinal[`border${side}Width`] ?? boxStyleFinal.borderWidth;
     return typeof value === 'number' ? -value : 0;
@@ -819,10 +941,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (routeScroll || fx.scrollX || fx.scrollY) {
     const horizontal = !route && !!fx.scrollX && !fx.scrollY;
     const [contentStyle, scrollerStyle] = scrollStyles(boxStyleFinal, !!route, web);
+    if (route && homeSides) {
+      contentStyle.marginLeft = homeSides.left;
+      contentStyle.marginRight = homeSides.right;
+    }
     const guided = scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
-    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i] : []));
+    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (i !== pinIndex && child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i > pinIndex && pinIndex >= 0 ? i - 1 : i] : []));
     const previewRow = horizontal && env.route === 'home' && !!ctx.row?.previewOnFocus && !liteRender();
     const onPagerScroll = (node.pager || previewRow) && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -891,7 +1017,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
     const scroller = (
-      <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
+      <AScroll ref={scrollRef as never} horizontal={horizontal} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         // Let the search clear button receive taps while the keyboard is open.
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
@@ -900,11 +1026,21 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
-        {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})} {...a11y} {...dialog}>
+        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}>
         {content}
       </AScroll>
     );
     element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
+    if (pinIndex >= 0) {
+      element = (
+        <View style={[ROUTE_SCROLL, outerStyle as ViewStyle]}>
+          <View style={PINNED}>
+            <PinnedLibraryStrip.Provider value><SkinNode node={node.children[pinIndex]!} ctx={ctx} /></PinnedLibraryStrip.Provider>
+          </View>
+          <BelowPinnedToolbar.Provider value>{element}</BelowPinnedToolbar.Provider>
+        </View>
+      );
+    }
     if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
     else if (guided === 'scope') {
       const Guide = AGuide as typeof AView;
@@ -914,6 +1050,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         </Guide>
       );
     }
+    // Preserve the scroller's sticky header children and the row guide's styled child.
+    if (!web) element = <ImpressionClips.Provider value={impressionClip}>{element}</ImpressionClips.Provider>;
   } else {
     // A press box is the schema's full-size transparent button over its content: the button takes
     // focus (keyboard, tvOS focus engine, D-pad) and carries the label; the box keeps its motion.
@@ -921,11 +1059,22 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const press = node.press;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    const registerHomeEntry = heroButton && env.route === 'home' && routeActive ? use(HomeEntryControl) : null;
     const openingHero = heroButton && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
     // A static Home hero is already in its final position at the first native layout.
     const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
       && press?.action === 'play' && node.testId === 'hero-primary' && use(ScreenActive);
+    const clearFocus = () => {
+      set('focus', false);
+      if (ownFocusPaint) ownFocusPaint.value = false;
+      if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.releaseRowFocus();
+      if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
+      if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
+    };
     const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
+    const detailTitle = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
+      ? env.detail?.title[0]?.id : undefined;
+    const detailPlayFocusId = detailTitle ? `detail-play:${detailTitle}` : undefined;
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
       // Native React can call the returned cleanup instead. Both paths must release registrations.
@@ -933,11 +1082,19 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       if (!target) return;
       buttonRef.current = target;
       const heroRank = heroButton ? heroButtonRank(press!.action, fill(press!.arg, ctx, env)) : -1;
-      if (heroRank >= 0) buttonCarry?.add(target, heroRank);
+      const heroHandle = registerHomeEntry && heroRank < 2 ? findNodeHandle(target as HostInstance) : null;
+      const unregisterHomeEntry = heroHandle == null ? undefined : registerHomeEntry?.(heroHandle, 2 - heroRank);
+      const requestHero = heroRank >= 0 && tvHero ? () => {
+        if (buttonRef.current !== target) return;
+        if (!requestHeroThroughGuide(heroGuide.current, findNodeHandle(target as HostInstance))) target.requestTVFocus?.();
+      } : undefined;
+      if (requestHero && tvHero) {
+        tvHero.focus.add(target, heroRank);
+        tvHero.requests.set(target, requestHero);
+      }
       const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
-      const unfocusPrimary = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
-        ? focusTarget(`detail-play:${env.detail?.title[0]?.id}`)(target) : undefined;
+      const unfocusPrimary = detailPlayFocusId ? focusTarget(detailPlayFocusId)(target) : undefined;
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
       const contextTarget = web && hasContextMenu ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
@@ -949,7 +1106,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const ungrid = gridCell && (cardPrimary || searchCard) && focusable && !disabled
         ? gridCell.grid.register(gridCell.index, target, findNodeHandle(target as HostInstance) ?? null) : undefined;
       if (press && !disabled && !unfocusable && node.directionalFocus !== false && selectable(node)) {
-        routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play');
+        routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play', requestHero);
       }
       // A reading stop is the route's first focus when nothing else offers itself first (a final game's panels).
       else if (!press && stop && ctx.screen) routeFocus?.offer(target, 'stop');
@@ -959,8 +1116,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         buttonRef.current = null;
         // When the focused action disappears outside a directional turn, restore the primary action.
         unbindAndroidHero?.();
-        if (heroRank >= 0 && buttonCarry?.remove(target) && tvHero?.pending === undefined) {
-          requestAnimationFrame(() => buttonCarry.take()?.requestTVFocus?.());
+        unregisterHomeEntry?.();
+        if (requestHero && tvHero) {
+          tvHero.requests.delete(target);
+          if (tvHero.focus.remove(target) && tvHero.pending === undefined) {
+            requestAnimationFrame(() => focusHeroAction(tvHero, tvHero.focus.take()));
+          }
         }
         unregister?.();
         unfocusPrimary?.();
@@ -974,6 +1135,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       return release;
     };
     const pressArg = press ? fill(press.arg, ctx, env) : '';
+    const navDestination = web && inHeader && press
+      ? (press.action === 'only' && pressArg === 'more' ? 'more' : fitKey(node, { action: press.action, arg: pressArg }, ctx.dest?.id))
+      : null;
     // The hero pager: a segment per featured title (one tab stop on the web), and its controls,
     // which hold the rotation while keyboard focus is on them.
     const heroSegment = web && isHeroSegment(press?.action, pressArg, ctx.index, !!ctx.hero);
@@ -989,7 +1153,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const arg = pressArg;
       const focus = press.focus ? fill(press.focus, ctx, env) : '';
       noteOpener(press.action, arg, buttonRef.current);
-      notePress(buttonRef.current, `${press.action}:${arg}`);
+      notePress(buttonRef.current, `${press.action}:${arg}`, detailPlayFocusId);
       focusPressed(buttonRef.current);
       // Pausing or playing the slideshow clears the hold its keyboard focus placed, so play takes
       // effect while focus stays on the control.
@@ -1003,13 +1167,45 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const toggledFlag = press?.action === 'toggle' && press.arg ? fill(press.arg, ctx, env) : '';
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
+    // A floating header can overlap the body, so geometry alone cannot find a way in.
+    const entersBody = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg);
+    const sectionBody = entersBody ? use(SectionBodyFocus) : undefined;
+    const homeEntry = entersBody && env.route === 'home' ? use(HomeEntryDestination) : undefined;
+    const homeScrolled = entersBody && env.route === 'home'
+      && selectEnv(env, 'flags', 'flag:keep-page-scrolled', flags => flags.includes('keep-page-scrolled'));
+    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeScrolled);
+    const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
+    const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (
       <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}
         pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
-        {...(web ? { dataSet: { velaFocus: 'frame', ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
+        nextFocusDown={nextFocusDown} nextFocusUp={nextFocusUp}
+        {...(web ? { dataSet: {
+          velaFocus: 'frame',
+          ...(node.brand ? { velaPointerOnly: '' } : {}),
+          ...(navDestination ? { velaNavDestination: navDestination } : {}),
+          ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}),
+          ...(libraryCard && env.route === 'library' && (env.library?.layout ?? 'grid') === 'grid' ? { velaLibraryGridCard: '' } : {}),
+          ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}),
+        }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
+          const modifiers = event as unknown as KeyboardEvent;
+          if (key === 'ArrowDown' && entersBody && env.route === 'home' && isTvFormFactor() && !homeScrolled
+            && !event.defaultPrevented && !modifiers.isComposing && !modifiers.shiftKey
+            && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey) {
+            const primary = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="hero-primary"]')).find(control => {
+              const { top, bottom } = control.getBoundingClientRect();
+              return top >= 0 && bottom <= window.innerHeight && directionTargetEligible(control);
+            });
+            if (primary) {
+              event.preventDefault();
+              event.stopPropagation();
+              primary.focus({ preventScroll: true });
+              return;
+            }
+          }
           if (heroAction && (key === 'ArrowLeft' || key === 'ArrowRight')) {
             event.preventDefault(); event.stopPropagation();
             const count = env.home?.hero.length ?? 0;
@@ -1041,6 +1237,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
+          const target = buttonRef.current;
+          if (target && homeOwner) homeOwner.focus(target, clearFocus, tvHero ?? undefined, tvHero ? () => {
+            tvHero.pending = undefined;
+            tvHero.focus.leave();
+          } : undefined);
+          if (ownFocusPaint) ownFocusPaint.value = visible;
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
@@ -1049,11 +1251,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
             header.paint.setRowFocused(shelfFocused);
             if (host.nativeFocusPaint) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
-          if (guidedTV) {
-            if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
-              parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
-            } else leaveHomeCard();
-          }
+          const { card, row } = ctx;
+          const homeCard = guidedTV && parentHomeFocus && card && row && target;
+          if (homeCard) parentHomeFocus.focus(drawnAs(row), card.id, homeCard, reveal ?? undefined);
+          else if (guidedTV) leaveHomeCard();
           if (heroButton && buttonRef.current) {
             buttonCarry?.focused(buttonRef.current, true);
             openingHero?.revealHomeSecondary();
@@ -1062,14 +1263,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
-          if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
+          libraryCard?.focus(buttonRef.current);
+          if (!homeCard && reveal && target) reveal(target, false, !gridCell?.immediate);
         }}
         onBlur={() => {
-          set('focus', false);
-          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
-          if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
+          if (buttonRef.current && homeOwner) homeOwner.blur(buttonRef.current);
+          else clearFocus();
+          libraryCard?.blur();
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
-          if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
         }}
         onPointerDown={event => {
           set('focus', false);
@@ -1123,38 +1324,39 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // each time: Android dropped focus as it moved, the row's focus guide gave it back, and focus
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
+    // Cache the still artwork and scrims together. Let an offscreen stage release the texture.
+    const cacheHero = liteRender() && heroStage && !env.preview?.heroId && !env.flags.includes(HERO_OFFSCREEN);
     element = (
-      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : trapHero ? (heroGuide as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
+        {...(heroStage && liteRender() ? { renderToHardwareTextureAndroid: cacheHero, shouldRasterizeIOS: cacheHero } : {})}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
           if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
         } } : {})} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
         {...(press ? { nativeID: a11y.nativeID } : a11y)} {...dialog} {...stopProps}
+        {...(web && (node.profileMenu || overflowNavMenu) ? { dataSet: directionScope } : {})}
         {...(focusFrame ? { collapsable: false } : {})}>
         {paintBackground(boxStyleFinal.backgroundImage, boxStyleFinal as ViewStyle)}
         {layers}
         {previewLayout ? <CardPreviewLayout.Provider value={previewLayout}>{content}</CardPreviewLayout.Provider> : content}
         {button}
         {stopButton}
+        {insetRing && <InsetFocusRing corners={style} />}
       </Frame>
     );
   }
   if (node.press?.action === 'play') {
     const arg = fill(node.press.arg, ctx, env);
-    const id = arg.split('|')[0];
-    const resumable = (ctx.heroAct?.targetId === id && ctx.heroAct.progress > 0)
-      || (ctx.card?.id === id && ctx.card.progressSeconds > 0)
-      || (env.detail?.title[0]?.id === id && env.detail.resumeSeconds > 0);
-    if (resumable && arg.split('|')[3] === undefined) {
-      const [titleId, source = '', audio = ''] = arg.split('|');
+    const restartArg = restartPlaybackArg(arg, ctx, env.detail);
+    if (restartArg) {
       // On a phone the hero and an episode row have no room for the word: Resume fills the row
       // beside Restart's labelled mark. A title page whose play action spans the phone's width (the
       // Vela base's compact scale) does the same; one drawn at its own width stacks Resume and a
       // labelled Restart full width, as that document laid them out.
-      const page = env.small && !ctx.heroAct && id === env.detail?.title[0]?.id;
+      const page = env.small && !ctx.heroAct && !ctx.card && !!env.detail;
       const pair = !reflowAction && page && style.width === '100%';
-      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), `${titleId}|${source}|${audio}|0`, msg('ui.restart'), !reflowAction && env.small && (!page || pair));
+      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair));
       const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
       const stack = reflowAction || page && !pair;
       element = resumeLayout
@@ -1188,12 +1390,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const ownBand = Platform.isTV && (vertical || node.id === 'vela-library-alternative');
   if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
   let provided: ReactNode = routeReveal ? <RevealContext.Provider value={routeReveal}>{element}</RevealContext.Provider> : element;
+  if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}>{provided}</SectionBodyFocus.Provider>;
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
   if (node.group) provided = (
     <GroupReporter.Provider value={report}>
-      <Group.Provider value={groupValue}><GroupFocusPaint.Provider value={ownFocusPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
+      <Group.Provider value={groupStore}><GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
     </GroupReporter.Provider>
   );
   const drawnBox = (
@@ -1226,7 +1429,10 @@ function tvGuide(node: Extract<RNode, { kind: 'box' }>, env: Env, band: boolean,
   // Coming down from the centred scope should enter a search group at its first card on
   // Android TV, even when the group's sparse grid ends well to the left of the scope.
   const searchGrid = guidedTvFocus() && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
-  const region = searchGrid || node.role === 'navigation' || (band && systemTvFocus() && focusableWithin(node));
+  // A wrapper around all shelves is taller than the viewport. Giving it a destination
+  // lets its remembered child compete with the hero and the individual shelf guides.
+  const homeShelves = env.route === 'home' && node.children.some(child => child.kind === 'repeat' && child.over === 'home.rows');
+  const region = searchGrid || node.role === 'navigation' || (band && !homeShelves && systemTvFocus() && focusableWithin(node));
   if (!scope && !region) return undefined;
   // Flags are read only by a scope: a flag change redraws scopes, not every region.
   const trap = scope && selectEnv(env, 'flags', `scope:${node.escape!.join(',')}`, flags => scopeOpen(node.escape!, flags));
@@ -1259,11 +1465,15 @@ export function focusableWithin(node: RNode): boolean {
   return found;
 }
 
+const readingStopIndices = new WeakMap<RNode, ReadonlySet<number>>();
+
 /** The sections of a vertical scroll (by index) after its last focusable one: the remote moves
  * from control to control, so content below the last control (a cast list without actions, the
  * end of a synopsis) could never be scrolled to. On TV each such section in flow takes focus as a
  * reading stop and wears the focus ring; it does nothing when selected. */
-function readingStops(node: Extract<RNode, { kind: 'box' }>): Set<number> {
+function readingStops(node: Extract<RNode, { kind: 'box' }>): ReadonlySet<number> {
+  const cached = readingStopIndices.get(node);
+  if (cached) return cached;
   let last = -1;
   node.children.forEach((child, i) => {
     if (focusableWithin(child)) last = i;
@@ -1272,6 +1482,7 @@ function readingStops(node: Extract<RNode, { kind: 'box' }>): Set<number> {
   node.children.forEach((child, i) => {
     if (i > last && child.kind === 'box' && !child.hidden && child.base.style.position !== 'absolute') stops.add(i);
   });
+  readingStopIndices.set(node, stops);
   return stops;
 }
 
@@ -1313,10 +1524,19 @@ const ROUTE_SCROLL: ViewStyle = { flex: 1 };
 
 const BOX_SCROLL: ViewStyle = { flexGrow: 0 };
 
+// Above the titles, so a focused tab's ring or lift is not drawn under them.
+const PINNED: ViewStyle = { zIndex: 1 };
+
+/** A route's sticky toolbar holding the library's views (tabs, search, filters, sort), as the
+ * library page documents draw it. */
+function pinnedToolbar(child: RNode, ctx: Ctx, env: Env): boolean {
+  return child.kind === 'box' && child.base.style.position === 'sticky' && holds(child.when, ctx, env)
+    && child.children.some(inner => inner.id === 'vela-library-views');
+}
+
 // The guaranteed ring is drawn inside the frame; web focus-visible overrides the button too.
 const NO_RING = (web ? { outlineStyle: 'none', outlineWidth: 0 } : { outlineWidth: 0 }) as ViewStyle;
 
-const MENU_GROUP: GroupState = { hover: false, focus: false, hideFocus: true };
 
 /** Move a row's pager by a page: max(200, width - 2 x inset - peek). */
 export function page(rowId: string, direction: 1 | -1, inset = 0, peek = 0): void {

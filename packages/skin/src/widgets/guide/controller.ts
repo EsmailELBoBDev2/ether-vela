@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { sameGuideClockDay } from '@vela/core';
+import { launchDestination, sameGuideClockDay, type LaunchSettings } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { advanceGuideClock, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { LiveSource } from './source';
@@ -116,6 +116,7 @@ export class LiveController {
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private ambientAllowed = true;
   private visible = true;
   private quiet = false;
   private canPreview = false;
@@ -142,7 +143,9 @@ export class LiveController {
     this.watchZap = new Zap(
       WATCH_ZAP_WAIT,
       () => this.channels(),
-      id => { this.tile.enterWatch(id); this.watchNow(id, true); },
+      // The focused watch route enters the new channel after navigation commits.
+      // Keep its current session alive if the navigation is delayed or dropped.
+      id => this.watchNow(id, true),
       () => { this.scheduleFetch(); this.emit(); },
     );
     this.current = this.compose();
@@ -183,6 +186,12 @@ export class LiveController {
   /** The app is in the foreground (the tab is visible). */
   setVisible(visible: boolean): void {
     this.visible = visible;
+    this.sync();
+  }
+
+  /** Only the ambient tile follows viewer idleness. The guide and full-screen watch stay open. */
+  setAmbientAllowed(allowed: boolean): void {
+    this.ambientAllowed = allowed;
     this.sync();
   }
 
@@ -356,8 +365,10 @@ export class LiveController {
     this.tile.tuneIn();
   }
 
-  tileSnapshot(snapshot: Snapshot, surface: TileSurface): void {
-    if (this.tile.snapshot(snapshot, surface)) this.remember(this.tile.target);
+  tileSnapshot(snapshot: Snapshot, surface: TileSurface): boolean {
+    const playing = this.tile.snapshot(snapshot, surface);
+    if (playing) this.remember(this.tile.target);
+    return playing;
   }
 
   /** Live watch's Try again: the channel is asked for afresh, whether the server refused it or the engine failed. */
@@ -416,6 +427,10 @@ export class LiveController {
 
   private channels(): GuideChannel[] {
     return this.guide ? guideClockRows(this.guide) : [];
+  }
+
+  launchDestination(settings: LaunchSettings) {
+    return launchDestination(settings, this.options.source, () => this.options.memory.get(this.rememberKey));
   }
 
   private get rememberKey(): string {
@@ -493,7 +508,12 @@ export class LiveController {
       const retained = shift === 0 && advanced.size === this.blocks.size ? this.guide : null;
       this.blocks.clear(); for (const [day, block] of advanced) this.blocks.set(day, block);
       this.day = Math.max(this.firstArchiveDay, this.day - shift);
-      this.firstDay = Math.min(...advanced.keys()); this.lastDay = Math.max(...advanced.keys());
+      // The viewport can request a neighbouring day before the coalesced read
+      // starts. Reopening or ticking within the same day must keep that request.
+      if (shift !== 0) {
+        this.firstDay = Math.min(...advanced.keys());
+        this.lastDay = Math.max(...advanced.keys());
+      }
       const selected = this.blocks.get(this.day);
       this.guide = retained && selected
         ? timelineClock(retained, selected, this.blocks.get(0), this.now)
@@ -657,7 +677,7 @@ export class LiveController {
   private updateTile(): void {
     const ambient = (this.surfaces.get('guide')?.previews ?? 0) > 0 || (this.surfaces.get('home')?.previews ?? 0) > 0;
     this.tile.update({
-      open: ambient && this.visible && this.load === 'ready',
+      open: ambient && this.ambientAllowed && this.visible && this.load === 'ready',
       order: this.guide?.tuneOrder ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,

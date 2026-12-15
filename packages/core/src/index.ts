@@ -33,6 +33,8 @@ export { personSectionLabels, libraryKey, type CollectionPage, type LibraryQuery
 export type { LiveChannelResult, LiveProgrammeResult, SearchLane, SearchState } from './store/search';
 export { currentSearchTrace, markSearchInput, markSearchTiming, searchProfileEnabled, searchTimingEnabled } from './store/search-timing';
 export { namesTitle, normalizeQuery, readsAsDescription, searchList, wantsDescription, type SearchList } from './store/search-list';
+export { hasResumePosition } from './store/playback';
+export { audioClockProgress, type AudioClock } from './store/stall';
 export type { MediaAccessGrant, PlaybackPhase, PlaybackState, PlaybackTarget } from './store/playback';
 export { sendKeepalive, stopSessionsOnPageHide } from './store/unload';
 export { hasUnloadStop, type UnloadRequest, type UnloadStop } from './adapter/capabilities';
@@ -46,7 +48,7 @@ export { playingRelease, withPlaying } from './store/playing-release';
 export { commandOrigin, type CommandOrigin } from './store/command-failure';
 export { isUnreleased, releaseLabel, unreleasedMessage } from './release-date';
 export { startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
-export type { WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
+export type { DownloadOptions, WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
 export type { LiveState, LiveTvAccess } from './store/live';
 export { backoffMs } from './live/events';
 export { liveEventRef } from './protocol/events';
@@ -64,6 +66,7 @@ export type { PreviewContext, PreviewState } from './store/previews';
 export type { PlaylistsState } from './store/playlists';
 export type { ReceiptKind } from './store/receipts';
 export type { AppearanceModel, DocEntryModel } from './appearance';
+export { launchDestination, readLaunchSettings, saveLaunchSettings, type LaunchSettings } from './live/launch';
 export type { GuideApi, GuideChannel, GuideModel, GuideProgramme } from './live/guide';
 export type { SecretStore } from './session';
 export { cachedSecretStore } from './session/cached-store';
@@ -112,3 +115,7 @@ export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } fr
 
 export { clientLaunchOrigin, clientLaunchRetryRequest } from './client-launch';
 export type { ClientLaunch, ClientLaunchAction } from './wire';
+export { ImageSubtitleFallback, ImageSubtitleSource, PgsSubtitlePlayback, VobSubSubtitlePlayback } from './protocol/image-subtitles';
+
+export type { SwitchableProfile } from './wire';
+export { adaptiveVodPolicy } from './adaptive-vod';

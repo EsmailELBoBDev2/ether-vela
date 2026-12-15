@@ -68,6 +68,19 @@ test('a tile signals presentation once, even while the engine keeps sending its 
   }
 });
 
+test('a live preview uses the first presented picture even when frame counts lag', async () => {
+  const { value } = await tile('auto');
+  const sample = { state: 'playing', sessionId: 'session-1', waiting: false, totalFrames: 12 } as Snapshot;
+  try {
+    expect(value.snapshot({ ...sample, videoPresented: false }, 'preview')).toBe(false);
+    expect(value.view().state).toBe('connecting');
+    expect(value.snapshot({ ...sample, totalFrames: 0, videoPresented: true }, 'preview')).toBe(true);
+    expect(value.view().state).toBe('playing');
+  } finally {
+    value.dispose();
+  }
+});
+
 test('the preview prefers a remembered channel only while it is in the lineup', async () => {
   const { value } = await tile('on-click');
   const inputs = { open: true, order: ['one', 'two'], remembered: 'two', quiet: false, canPreview: true };
@@ -138,6 +151,88 @@ test('a listings-only guide has no ambient tune and releases a preview or full w
     controller.leaveWatch('one');
     expect(stopped).toEqual(['session-1', 'session-2']);
     expect(controller.view().tile.state).toBe('off');
+  } finally {
+    close();
+    controller.dispose();
+  }
+});
+
+test('an idle guide releases its ambient tune and leaves fullscreen playback alone', async () => {
+  const tuned: string[] = [], stopped: string[] = [];
+  const controller = new LiveController({
+    scope: 'idle-guide', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '101', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async id => { tuned.push(id); return plan(`session-${tuned.length}`); },
+      stop: async value => { stopped.push(value.sessionId); },
+    },
+  });
+  controller.setCanPreview(true);
+  const close = controller.open('guide');
+  try {
+    for (let i = 0; i < 20 && !controller.view().tile.plan; i++) await Bun.sleep(10);
+    expect(controller.view().tile.plan?.sessionId).toBe('session-1');
+    controller.setAmbientAllowed(false);
+    expect(stopped).toEqual(['session-1']);
+    expect(controller.view().tile.plan).toBeNull();
+    expect(controller.view().load).toBe('ready');
+    await Bun.sleep(0);
+    expect(tuned).toEqual(['one']);
+
+    controller.setAmbientAllowed(true);
+    await Bun.sleep(0);
+    expect(controller.view().tile.plan?.sessionId).toBe('session-2');
+    controller.enterWatch('one');
+    controller.setAmbientAllowed(false);
+    expect(controller.view().tile).toMatchObject({ fullscreen: true, plan: { sessionId: 'session-2' } });
+    expect(stopped).toEqual(['session-1']);
+  } finally {
+    close();
+    controller.dispose();
+  }
+});
+
+test('a channel zap leaves the current watch alone until the new route enters', async () => {
+  const tuned: string[] = [];
+  const stopped: string[] = [];
+  const requested: Array<{ id: string; replace: boolean }> = [];
+  const controller = new LiveController({
+    scope: 'watch-zap', memory: { get: () => null, set: () => {} },
+    openWatch: (id, replace) => requested.push({ id, replace }),
+    source: {
+      channels: async () => ({
+        items: ['one', 'two'].map((id, index) => ({
+          id, name: id, number: String(index + 1), kind: 'tv', favorite: false, artwork: [],
+        })),
+        continuation: 'exhausted',
+      }),
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async id => { tuned.push(id); return { ...plan(id), channelId: id }; },
+      stop: async value => { stopped.push(value.sessionId); },
+    },
+  });
+  controller.setCanPreview(true);
+  const close = controller.open('watch');
+  try {
+    for (let i = 0; i < 20 && controller.view().load !== 'ready'; i++) await Bun.sleep(10);
+    expect(controller.view().guide?.channels.map(channel => channel.id)).toEqual(['one', 'two']);
+    controller.enterWatch('one');
+    await Bun.sleep(0);
+    expect(controller.view().tile.plan?.sessionId).toBe('one');
+
+    controller.zapWatch(1, 'one');
+    controller.commitWatchZap();
+    expect(requested).toEqual([{ id: 'two', replace: true }]);
+    expect(controller.view().tile.plan?.sessionId).toBe('one');
+    expect(tuned).toEqual(['one']);
+    expect(stopped).toEqual([]);
+
+    controller.enterWatch('two');
+    await Bun.sleep(0);
+    expect(controller.view().tile.plan?.sessionId).toBe('two');
+    expect(tuned).toEqual(['one', 'two']);
+    expect(stopped).toEqual(['one']);
   } finally {
     close();
     controller.dispose();

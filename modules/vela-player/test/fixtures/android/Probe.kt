@@ -7,21 +7,42 @@ import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
 
-private fun plan(selected: String = "original", session: String = "one", fallback: String = "idle", alternate: Boolean = true) = PlaybackPlan.from(mapOf(
+private fun plan(selected: String = "original", session: String = "one", fallback: String = "idle", alternate: Boolean = true, alternateKind: String = "transcode") = PlaybackPlan.from(mapOf(
   "sessionId" to session, "revision" to 1, "sourceGeneration" to 2, "seekGeneration" to 3,
   "selectedPathId" to selected, "fallback" to mapOf("state" to fallback),
   "paths" to (listOf(mapOf("id" to "original", "kind" to "direct", "transport" to "file", "readiness" to "ready")) +
-    if (alternate) listOf(mapOf("id" to "converted", "kind" to "transcode", "transport" to "hls", "readiness" to "on-demand")) else emptyList())
+    if (alternate) listOf(mapOf("id" to "converted", "kind" to alternateKind, "transport" to "hls", "readiness" to "on-demand")) else emptyList())
 ))!!
 
-fun main() {
+fun main(args: Array<String>) {
+  if (args.contentEquals(arrayOf("imageSubtitleWindowFormats"))) {
+    imageSubtitleWindowFormats.forEach(::println)
+    return
+  }
+  if (args.isNotEmpty()) {
+    args.forEach { row ->
+      val (hasTracks, hasVideo, support, expectsVideo) = row.split(',')
+      println(missingPlayableVideo(hasTracks.toBooleanStrict(), hasVideo.toBooleanStrict(),
+        VideoSupport.valueOf(support), expectsVideo.toBooleanStrict()))
+    }
+    return
+  }
+  mediaButtonStarts()
+  adaptiveVodAbandon()
+  check(originalDemuxContainers.containsAll(listOf("mkv", "mp4")))
+  check(originalDemuxContainers.none { it in setOf("mpegts", "m2ts") })
+
   check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
   check(!usesFfmpegFlac("audio/flac", false) { false })
   check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
   check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
 
+  videoCapabilityRecovery()
+  rollingLiveVideoTrial()
+  softwareVideoTrial()
   audioSinkRecovery()
   tunneledPlaybackRecovery()
+  tunneledStartupRecovery()
 
   val subtitle = SubtitleWindowClock(60_500_000)
   check(subtitle.fromMillis(2_500_700, null) == 63_000L)
@@ -48,13 +69,41 @@ fun main() {
     "edgeAt" to java.time.Instant.ofEpochMilli(clock.edgeAtMs).toString())
   check(PlaybackPlan.from(liveClockPlan + ("live" to clockFields))?.timeshiftClock == clock)
   check(PlaybackPlan.from(liveClockPlan + ("live" to (clockFields + ("mode" to "startOver"))))?.timeshiftClock == null)
+  for ((timestamp, expectedMs) in listOf(
+    "1970-01-01T00:00:00Z" to 0L,
+    "1970-01-01T00:00:00.123456789Z" to 123L,
+    "1969-12-31T23:30:00.123456789-00:30" to 123L,
+    "1970-01-01T05:30:00.123456789+05:30" to 123L,
+    "1969-12-31T19:59:59.999999999-04:00" to -1L,
+    "1969-12-31T23:59:59.1Z" to -900L,
+    "2025-02-29T00:00:00Z" to null,
+    "2024-02-29T00:00:00" to null,
+    "2024-02-29T00:00:00+19:00" to null,
+  )) {
+    val parsed = PlaybackPlan.from(liveClockPlan + ("live" to (clockFields + ("edgeAt" to timestamp))))?.timeshiftClock
+    check(parsed?.edgeAtMs == expectedMs) { "Unexpected live edge for $timestamp: $parsed" }
+  }
   val lowDelayPlan = liveClockPlan + mapOf(
     "live" to mapOf("mode" to "low-delay", "liveEdgeSeconds" to 1200.0),
     "livePolicy" to mapOf("latencyProfile" to "low", "targetLatencySeconds" to 0.5),
     "positionSeconds" to 1200.0,
   )
-  check(PlaybackPlan.from(lowDelayPlan)?.lowLatencyEdgeSeconds == 1200.0)
-  check(PlaybackPlan.from(lowDelayPlan - "livePolicy")?.lowLatencyEdgeSeconds == null)
+  check(PlaybackPlan.from(lowDelayPlan)?.lowLatencySeconds == 0.5)
+  check(PlaybackPlan.from(lowDelayPlan - "livePolicy")?.lowLatencySeconds == null)
+  val defaultStart = lowDelayPlan + ("usesDefaultLiveStart" to true)
+  val initial = PlaybackPlan.from(defaultStart)!!
+  check(initial.usesDefaultLiveStart)
+  check(!PlaybackPlan.from(lowDelayPlan)!!.usesDefaultLiveStart)
+  check(!PlaybackPlan.from(lowDelayPlan + ("usesDefaultLiveStart" to "true"))!!.usesDefaultLiveStart)
+  check(initial.positionForLoad(firstLiveLoad = true) == null)
+  check(initial.positionForLoad(firstLiveLoad = false) == 1200.0)
+  val startOver = PlaybackPlan.from(lowDelayPlan + ("live" to mapOf("mode" to "startOver")) +
+    ("positionSeconds" to 0.0))!!
+  check(startOver.positionForLoad(firstLiveLoad = true) == 0.0)
+  val goLive = PlaybackPlan.from(defaultStart + ("joinsLiveEdge" to true) +
+    ("sourceGeneration" to 2) + ("seekGeneration" to 2))!!
+  check(goLive.sessionId == startOver.sessionId)
+  check(goLive.positionForLoad(firstLiveLoad = false) == null)
 
   for (preview in listOf(false, true)) for (live in listOf(false, true)) {
     val policy = playbackBuffering(preview, live)
@@ -127,19 +176,18 @@ fun main() {
   check(maximumVideoSize(listOf(sdrDecoder, hdrDecoder)) == (3840 to 2160))
   check(maximumVideoSize(emptyList()) == null)
   check((hdrDecoder.snapshot["profiles"] as List<*>).isNotEmpty())
-  check(missingSupportedVideo(true, false, false, true))
-  check(missingSupportedVideo(true, true, false, false))
-  check(!missingSupportedVideo(false, false, false, true))
-  check(!missingSupportedVideo(true, true, true, true))
-  check(!missingSupportedVideo(true, false, false, false))
-  check(localMedia("file") && localMedia("content"))
-  check(!localMedia("https") && !localMedia("http") && !localMedia(null))
+  check(!missingPlayableVideo(true, true, VideoSupport.EXCEEDS_CAPABILITIES, true))
   check(originalLostResponse(409, "original_lost"))
   check(!originalLostResponse(409, "other"))
   check(!originalLostResponse(410, "original_lost"))
-  check(originalEndedEarly(120.0, 300.0))
-  check(!originalEndedEarly(299.5, 300.0))
-  check(!originalEndedEarly(120.0, null))
+  val originalPath = vod(3, 0.0, "file", original = true).selectedPath!!
+  val download = Uri.parse("file:///downloads/short.mp4")
+  val stream = Uri.parse("https://example.test/media/short.mp4")
+  check(!streamedOriginalEndedEarly(originalPath, download, 169.0, 180.0))
+  check(streamedOriginalEndedEarly(originalPath, stream, 169.0, 180.0))
+  check(!streamedOriginalEndedEarly(originalPath, stream, 179.5, 180.0))
+  check(!streamedOriginalEndedEarly(originalPath, stream, 169.0, null))
+  check(!streamedOriginalEndedEarly(vod(3, 0.0).selectedPath!!, stream, 169.0, 180.0))
   check(PlanPath.from(mapOf("id" to "file", "kind" to "direct", "transport" to "file", "readiness" to "ready", "originalVideo" to mapOf("codec" to "ffv1")))!!.expectsVideo)
   listOf(503, 429, 2000, 2001, 2002).forEach { check(transientMediaFailure(it)) }
   listOf(3001, 4005, 403).forEach { check(!transientMediaFailure(it)) }
@@ -454,4 +502,269 @@ private fun tunneledPlaybackRecovery() {
   // The same session stays untunneled when a seek or a source change creates a new engine.
   check(!recovery.enabled(eligible = true, speed = 1f))
   check(TunneledPlaybackRecovery().enabled(eligible = true, speed = 1f))
+}
+
+private fun tunneledStartupRecovery() {
+  val ac3 = TunneledAudio("audio/ac3", passthrough = true)
+  val ac3Pcm = ac3.copy(passthrough = false)
+  val eac3 = TunneledAudio("audio/eac3", passthrough = false)
+  val aac = TunneledAudio("audio/mp4a-latm", passthrough = false)
+  val initial = TunneledStartupPolicy.restore(null, "v1", emptyMap(), emptyList())
+  fun next(policy: TunneledStartupPolicy, vararg interrupted: TunneledAudio) =
+    TunneledStartupPolicy.restore("v1", "v1", policy.counts, interrupted.toList())
+
+  val oneAac = next(initial, aac, aac) // Multiple markers left by one process death count once.
+  check(oneAac.canTunnel(aac) && oneAac.count(aac) == 1)
+  val twoAac = next(oneAac, aac)
+  check(!twoAac.canTunnel(aac) && twoAac.count(aac) == 2)
+  check(twoAac.canTunnel(aac.copy(passthrough = true)))
+  check(twoAac.canTunnel(eac3))
+  check(next(twoAac).count(aac) == 2)
+  val upgraded = TunneledStartupPolicy.restore("v1", "v2", twoAac.counts, listOf(aac))
+  check(upgraded.count(aac) == 0 && upgraded.canTunnel(aac))
+
+  var recovery = oneAac
+  var marker: TunneledAudio? = null
+  val startup = TunneledStartup(
+    persist = { marker = it; true },
+    complete = { audio -> marker = null; recovery = recovery.stable(audio); true },
+  )
+  check(startup.active(true, 0))
+  check(startup.select(ac3))
+  check(!startup.sample(ac3.mime, hasFrame = false, playing = true, nowMs = 25_000))
+  check(marker == ac3)
+  val restarted = next(initial, checkNotNull(marker))
+  check(!restarted.canTunnel(ac3) && restarted.count(ac3) == 1 && restarted.preferPcm(ac3.mime))
+  check(restarted.canTunnel(ac3Pcm))
+  check(restarted.canTunnel(eac3) && restarted.canTunnel(aac))
+  check(TunneledAudio.fromKey(ac3.key) == ac3)
+
+  // Native pause or background clears the persisted marker before a process can be reclaimed.
+  check(startup.active(false, 26_000) && marker == null)
+  check(next(initial, *listOfNotNull(marker).toTypedArray()).canTunnel(ac3))
+  check(startup.select(ac3) && marker == null) // A late track selection while paused stays disarmed.
+  check(startup.active(true, 40_000) && marker == ac3)
+  startup.finish() // A server/video refusal stops the engine.
+  check(marker == null)
+  check(startup.active(true, 41_000) && marker == null)
+  check(recovery.count(aac) == 1)
+  check(!next(initial, eac3).preferPcm(eac3.mime))
+
+  // The window-relative position repeatedly jumps backwards as segments expire. The startup
+  // samples have only the monotonic clock, so those jumps cannot reset the progress.
+  check(startup.select(aac))
+  val liveSamples = listOf(45_000L to 7_000L, 49_000L to 6_000L, 53_000L to 8_000L, 57_000L to 5_000L)
+  check(liveSamples.last().second < liveSamples.first().second)
+  for ((index, sample) in liveSamples.withIndex()) {
+    check(startup.sample(aac.mime, hasFrame = true, playing = true, nowMs = sample.first) ==
+      (index == liveSamples.lastIndex))
+  }
+  check(marker == null && recovery.count(aac) == 0)
+  check(next(recovery, aac).canTunnel(aac))
+  check(startup.active(false, 58_000) && startup.active(true, 59_000) && marker == null)
+
+  // Chunkless HLS selects EAC3, but its demuxed samples can report JOC later.
+  val joc = TunneledAudio("audio/eac3-joc", passthrough = true)
+  val encodedEac3 = eac3.copy(passthrough = true)
+  check(next(initial, joc).preferPcm(eac3.mime))
+  check(next(initial, encodedEac3).preferPcm(joc.mime))
+  check(TunneledAudio.fromKey(joc.key) == encodedEac3)
+  check(startup.select(encodedEac3) && marker == encodedEac3)
+  check(!startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 60_000))
+  check(!startup.sample(joc.mime, hasFrame = true, playing = false, nowMs = 63_000))
+  check(!startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 90_000))
+  check(!startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 96_999))
+  check(startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 97_000) && marker == null)
+
+  val unwritable = TunneledStartup({ false }, { true })
+  check(unwritable.active(true, 0) && !unwritable.select(ac3))
+}
+
+private fun videoCapabilityRecovery() {
+  val recovery = PathRecovery()
+  check(!recovery.canRejectTrial(plan(alternate = false))) { "a sole path must keep playing" }
+  check(!recovery.canRejectTrial(plan(selected = "converted"))) { "a converted path must keep playing" }
+  for (kind in listOf("direct", "remux")) {
+    val sameVideo = plan(alternateKind = kind)
+    check(!recovery.canRejectTrial(sameVideo)) { "a $kind alternate cannot fix a failed decoder trial" }
+    check(PathRecovery().next(sameVideo, 45.0)?.get("pathId") == "converted") {
+      "ordinary error recovery can still try an alternate $kind transport"
+    }
+  }
+  check(recovery.canRejectTrial(plan()))
+  check(recovery.canRejectTrial(plan())) { "checking must not spend the alternate" }
+
+  val blackScreen = VideoCapabilityTrial()
+  check(!blackScreen.observe(0, 0, 0, 0))
+  check(!blackScreen.observe(5_000, 5_000, 0, 0)) { "allow Media3's joining window" }
+  check(blackScreen.observe(10_000, 10_000, 0, 0)) { "reject playback with an advancing clock and no video" }
+
+  val stalledAudio = VideoCapabilityTrial()
+  check(!stalledAudio.observe(0, 500, 0, 0))
+  check(!stalledAudio.observe(8_000, 500, 0, 0)) { "give BitstreamStall time to recover" }
+  check(!stalledAudio.observe(15_000, 500, 0, 0)) { "a frozen clock is insufficient evidence" }
+  check(!stalledAudio.observe(20_000, 5_500, 0, 0)) { "stalled time does not count as advancing playback" }
+
+  val tunneled = VideoCapabilityTrial()
+  check(!tunneled.observe(0, 0, 0, 0, tunneling = true))
+  check(!tunneled.observe(10_000, 10_000, 0, 0, tunneling = true))
+  check(tunneled.observe(15_000, 15_000, 0, 0, tunneling = true))
+
+  val slideshow = VideoCapabilityTrial()
+  check(!slideshow.observe(0, 0, 10, 1))
+  check(!slideshow.observe(5_000, 5_000, 20, 101)) { "a single bad window should not fail playback" }
+  val command = if (slideshow.observe(10_000, 10_000, 30, 201)) recovery.next(plan(), 45.0) else null
+  check(command == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 45.0)) {
+    "sustained frame drops should switch to the converted path at the current position"
+  }
+  check(!recovery.canRejectTrial(plan())) { "a requested alternate is no longer available" }
+  check(recovery.canRejectTrial(plan(session = "another-session")))
+
+  val hardware = VideoCapabilityTrial()
+  check(!hardware.observe(0, 0, 0, 0))
+  check(!hardware.observe(5_000, 5_000, 119, 1))
+  hardware.pause()
+  check(!hardware.observe(10_000, 10_000, 119, 1))
+  check(!hardware.observe(30_000, 30_000, 119, 1)) { "a gap after rendered video is not a startup failure" }
+  hardware.reset()
+  check(!hardware.observe(40_000, 40_000, 0, 0))
+  check(!hardware.observe(50_000, 50_000, 0, 0, videoEnded = true)) { "video EOS can precede audio EOS" }
+
+  val tx1 = VideoCapabilityTrial()
+  check(!tx1.observe(0, 0, 0, 0))
+  check(!tx1.observe(5_000, 5_000, 109, 148)) { "TX1 startup drops while the hardware decoder still renders video" }
+  check(!tx1.observe(10_000, 10_000, 229, 148))
+
+  val displaySwitch = VideoCapabilityTrial()
+  check(!displaySwitch.observe(0, 0, 0, 0))
+  check(!displaySwitch.observe(9_000, 9_000, 0, 0))
+  displaySwitch.pause()
+  check(!displaySwitch.observe(11_000, 11_000, 0, 0))
+  check(!displaySwitch.observe(19_000, 19_000, 0, 0))
+  displaySwitch.reset()
+  check(!displaySwitch.observe(22_000, 22_000, 0, 0)) { "a new decoder starts a fresh trial" }
+  check(!displaySwitch.observe(27_000, 27_000, 120, 0))
+}
+
+
+private fun rollingLiveVideoTrial() {
+  for (origin in listOf(0L, 1_800_000_000_000L)) {
+    val startup = VideoCapabilityTrial()
+    val seek = VideoCapabilityTrial()
+    val drops = VideoCapabilityTrial()
+    for (second in 0L..17L) {
+      val elapsed = second * 1_000
+      val windowOrigin = origin + (second / 4) * 4_000
+      val position = 20_000 + (second % 4) * 1_000
+      if (second == 7L) seek.pause() // Media3 position discontinuity
+      if (second <= 10L) {
+        check(startup.observe(elapsed, position, 0, 0, windowOriginMs = windowOrigin) == (second == 10L)) {
+          "a rolling live window must accumulate ten seconds of advancing media time"
+        }
+        check(drops.observe(elapsed, position, 10 * second, 90 * second,
+          windowOriginMs = windowOrigin) == (second == 10L)) {
+          "rolling live windows must retain both sustained-drop samples"
+        }
+      }
+      check(seek.observe(elapsed, position + if (second >= 7L) 4_000 else 0, 0, 0,
+        windowOriginMs = windowOrigin) == (second == 17L)) {
+        "a forward seek must restart the trial even though the absolute media clock advances"
+      }
+    }
+  }
+}
+
+private fun softwareVideoTrial() {
+  // The host supplies the same counters for hardware and software decoders.
+  val healthy = VideoCapabilityTrial()
+  val blackScreen = VideoCapabilityTrial()
+  val heavyDrops = VideoCapabilityTrial()
+  for (second in 0L..15L) {
+    val elapsed = second * 1_000
+    check(!healthy.observe(elapsed, elapsed, 24 * second, second))
+    if (second <= 10L) {
+      check(blackScreen.observe(elapsed, elapsed, 0, 0) == (second == 10L))
+      check(heavyDrops.observe(elapsed, elapsed, 4 * second, 20 * second) == (second == 10L))
+    }
+  }
+}
+
+
+private fun mediaButtonStarts() {
+  val start = MediaButtonStart()
+  val events = mutableListOf<String>()
+  fun press(foreground: Boolean, queued: Boolean, allowed: Boolean = true) {
+    start.start(
+      isForeground = foreground,
+      hasQueue = queued,
+      promote = { events += "promote"; allowed },
+      armDeadline = { events += "arm deadline" },
+      dispatch = { events += "dispatch" },
+      stopIdle = { promoted -> events += "clear stale notification and stop (promoted=$promoted)" },
+    )
+  }
+
+  press(foreground = false, queued = false)
+  check(events == listOf("promote", "clear stale notification and stop (promoted=true)"))
+  check(!start.holdingForeground)
+  events.clear()
+
+  press(foreground = false, queued = true)
+  check(events == listOf("promote", "arm deadline", "dispatch"))
+  check(start.deferNotification(playbackEngaged = false))
+  check(!start.deferNotification(playbackEngaged = true))
+  check(!start.deadline(playbackEngaged = true))
+  check(start.handOff())
+  check(!start.deadline(playbackEngaged = false))
+  events.clear()
+
+  press(foreground = false, queued = true)
+  press(foreground = true, queued = true)
+  check(events == listOf("promote", "arm deadline", "dispatch", "arm deadline", "dispatch"))
+  check(start.deadline(playbackEngaged = false))
+  check(!start.deferNotification(playbackEngaged = false))
+  check(!start.handOff())
+  events.clear()
+
+  press(foreground = false, queued = true, allowed = false)
+  check(events == listOf("promote", "dispatch"))
+  check(!start.holdingForeground)
+  events.clear()
+
+  press(foreground = true, queued = false)
+  check(events == listOf("dispatch"))
+}
+
+private fun adaptiveVodAbandon() {
+  val legacy = mapOf(
+    "resumeMs" to listOf(1000.0), "smoothPlaybackMs" to 60000.0,
+    "upgradeDownloadMs" to 12000.0, "upgradeBufferMs" to 15000.0,
+    "holdAfterStallMs" to 30000.0, "bandwidthFraction" to 0.75, "abandonAfterDurationMultiple" to 2.0,
+  )
+  val policy = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to
+    legacy + mapOf("coldStartMinMs" to 10000.0, "coldStartTargetMultiple" to 3.0)))!!
+  val current = AdaptiveVodAbandon(policy)
+  fun expired(atMs: Long, id: String = "high", targetUs: Long = 10_000_000, durationUs: Long = 1_000_000) =
+    current.shouldAbandon(id, durationUs, targetUs, atMs)
+
+  current.loaded("low", 1024)
+  current.loaded("high", 0)
+  check(!expired(2_201))
+  check(!expired(30_000))
+  check(expired(30_001))
+  check(!expired(10_000, targetUs = 2_000_000))
+  check(expired(10_001, targetUs = 2_000_000))
+  check(!expired(10_000, targetUs = -1))
+  check(!expired(32_000, durationUs = 16_000_000))
+  check(expired(32_001, durationUs = 16_000_000))
+  check(!expired(60_000, durationUs = 0))
+
+  current.loaded("high", 1024)
+  check(!expired(2_000))
+  check(expired(2_001))
+  check(!expired(2_001, id = "other"))
+  check(!AdaptiveVodAbandon(policy).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
+
+  val older = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to legacy))!!
+  check(AdaptiveVodAbandon(older).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 }

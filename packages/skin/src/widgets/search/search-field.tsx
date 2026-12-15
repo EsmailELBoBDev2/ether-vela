@@ -1,4 +1,5 @@
 import { focusSearchOnOpen } from './focus-policy';
+import { FOCUS_OVERLAY_SELECTOR, openingFocusHeld, routeOwnsFocus } from '../../route-focus-policy';
 // The shared Search page field, drawn in the active document's control style.
 import { FocusPressable as Pressable } from '../../focus';
 import { Pressable as PlainPressable } from 'react-native';
@@ -8,7 +9,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } f
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { SearchKeyboard } from './search-keyboard';
-import { guidedTvFocus, isTvFocus, useOwnTvKeyboard } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, useOwnTvKeyboard } from '../../tv-focus';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
@@ -185,9 +186,10 @@ export function SearchField() {
   useEffect(() => {
     if (!interactive || !active || opened.current) return;
     const task = requestAnimationFrame(() => {
-      const document = globalThis.document;
-      const focused = document?.activeElement;
-      const controlFocused = !!focused && focused !== document.body && focused !== document.documentElement;
+      const bounds = fieldBounds.current as HTMLElement | null;
+      const route = bounds?.closest?.('main');
+      const focused = (route?.ownerDocument ?? globalThis.document)?.activeElement as HTMLElement | null | undefined;
+      const controlFocused = openingFocusHeld(routeOwnsFocus(route, focused), !!focused?.closest?.(FOCUS_OVERLAY_SELECTOR));
       opened.current = focusSearchOnOpen(editorOwnsFocus(), controlFocused, () => focusElement('vela-search'));
     });
     return () => cancelAnimationFrame(task);
@@ -212,12 +214,14 @@ export function SearchField() {
   return (
     <View style={[styles.page, { paddingTop: pageTop + (compact ? 24 : 40), paddingHorizontal: compact ? 18 : 36 }]}>
       <Text accessibilityRole="header" style={[text, { color: ui.ink, fontSize: compact ? 28 : 38, fontWeight: '700' }]}>{msg('ui.search')}</Text>
-      <View ref={fieldBounds} style={[styles.field, field, ring]}>
+      <View ref={fieldBounds} style={[styles.field, field, ring]}
+        {...(Platform.OS === 'web' ? { dataSet: { velaDirectionRow: '' } } : {})}>
         {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
         {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
         <Frame ref={frame as never} style={styles.entry} {...tvProps}>
           <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-          <PlainPressable focusable={false} accessible={false} onPress={ownSearchKeyboard ? openKeyboard : () => input.current?.focus()} style={styles.edit}>
+          <PlainPressable focusable={false} accessible={false} {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})}
+            onPress={ownSearchKeyboard ? openKeyboard : () => input.current?.focus()} style={styles.edit}>
             <TextField keyboardManaged
               ref={input}
               focusBounds={fieldBounds}
@@ -259,7 +263,10 @@ export function SearchField() {
             onPress={() => {
               clearQuery();
               // On TV the button leaves with the text: focus goes back to the field, not nowhere.
-              if (Platform.isTV) requestAnimationFrame(() => {
+              if (Platform.OS === 'web' && isTvFormFactor()) {
+                if (ownSearchKeyboard) keyboardButton.current?.focus?.();
+                else input.current?.focus();
+              } else if (Platform.isTV) requestAnimationFrame(() => {
                 frame.current?.requestTVFocus?.();
               });
             }}

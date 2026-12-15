@@ -15,6 +15,8 @@ export interface TitleActions {
   thumbsUp?: boolean;
   removeFromContinue: boolean;
   watch: V.WatchState;
+  /** At least one returned episode has progress or is played, even if the container has no watch offset. */
+  hasEpisodeProgress?: boolean;
   versions: MediaVersion[];
 }
 /** Viewer-specific title mutations. Each independently advertised boolean hides unsupported UI. */
@@ -66,6 +68,14 @@ export interface PlexProfileEnrollment {
 }
 export function hasPlexProfileEnrollment(adapter: ServerAdapter): adapter is ServerAdapter & PlexProfileEnrollment {
   return 'enrollPlexProfile' in adapter && typeof adapter.enrollPlexProfile === 'function';
+}
+
+/** The opted-in title detail answer: undefined leaves the ordinary episode lookup in charge. */
+export interface WatchOrder {
+  watchOrderNextUp(id: string): Promise<V.Title | null | undefined>;
+}
+export function hasWatchOrder(adapter: ServerAdapter): adapter is ServerAdapter & WatchOrder {
+  return 'watchOrderNextUp' in adapter && typeof adapter.watchOrderNextUp === 'function';
 }
 
 export interface ViewerCapabilities {
@@ -404,7 +414,7 @@ export function hasGoLive(adapter: ServerAdapter): adapter is ServerAdapter & Go
 
 /** Ranking receipts: what the viewer saw, selected and played. */
 export interface Interactions {
-  sendInteractions(request: V.InteractionsRequest): Promise<V.Ack>;
+  sendInteractions(request: V.InteractionsRequest, options?: { signal?: AbortSignal; unloading?: boolean }): Promise<V.Ack>;
 }
 
 /** A separate audio rendition for a session whose original audio the client cannot decode. */
@@ -559,7 +569,7 @@ export interface PluginScreens {
   screenAction(target: ScreenTarget, action: string, request: V.ScreenActionRequest, mutation: V.Mutation): Promise<V.ScreenActionAnswer>;
   setSurfaceSetting(id: string, enabled: boolean, mutation: V.Mutation): Promise<void>;
   /** One connection to `/live/stream` for page topics (and alerts); resolves when the server closes it. */
-  streamScreens(query: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal): Promise<void>;
+  streamScreens(query: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void>;
 }
 export function hasPluginScreens(adapter: ServerAdapter): adapter is ServerAdapter & PluginScreens {
   return ['screenDocument', 'screenData', 'screenAction', 'setSurfaceSetting', 'streamScreens'].every(name =>
@@ -618,6 +628,7 @@ export interface DownloadSidecar {
  * PlaybackPlan without contacting the server again. Credentials stay in `headers`, never in `url`.
  */
 export interface DownloadResolution {
+  preparedJobId?: string;
   title: V.Title;
   versionId?: string;
   versionLabel?: string;
@@ -641,6 +652,9 @@ export interface DownloadResolution {
 }
 
 export interface ResolveDownloadOptions {
+  /** Renew the grant for this exact prepared artifact. */
+  preparedJobId?: string;
+  prepare?: { qualityId: string; signal: AbortSignal; onProgress(percent: number | null): void; onCreated(cancel: () => Promise<unknown>): void };
   versionId?: string;
   subtitleFormats?: readonly string[];
   /** The device's declared playback capabilities (Ether grants an original this device can play). */
@@ -652,6 +666,7 @@ export interface ResolveDownloadOptions {
 export interface MediaDownloads {
   /** Whether the server offers original-file downloads to the viewer (e.g. Plex root `allowSync`). */
   downloadsAvailable?(): Promise<boolean>;
+  downloadOptions?(id: string, versionId: string | undefined, client: V.ClientCapabilities): Promise<V.DownloadOptions | null>;
   /** `none`: the resolved URL is a capability link (an Ether grant); `headers` (default): the
    * request needs the resolution's credential headers (Plex, Jellyfin, Emby). */
   readonly downloadCredentials?: 'none' | 'headers';
@@ -699,4 +714,12 @@ export function hasDiscMenus(adapter: ServerAdapter, feature?: V.DiscMenusFeatur
   const methods = adapter as Partial<DiscMenus>;
   return typeof methods.openDiscSession === 'function' && typeof methods.discSessionState === 'function'
     && typeof methods.discSessionInput === 'function' && typeof methods.closeDiscSession === 'function';
+}
+
+/** Match the advertised menu engine, or fall back to the medium when the engine is unknown. */
+export function supportsDiscMenu(feature?: V.DiscMenusFeature, disc?: V.TitleDisc): boolean {
+  if (feature?.available !== true || feature.version !== 1 || !disc || disc.menus === 'none') return false;
+  const formats = feature.formats ?? [];
+  if (disc.menuFormat !== undefined) return formats.includes(disc.menuFormat);
+  return disc.format === 'dvd' ? formats.includes('dvd') : formats.includes('hdmv') || formats.includes('bdj');
 }

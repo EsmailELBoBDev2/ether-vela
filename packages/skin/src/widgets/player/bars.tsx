@@ -3,28 +3,36 @@
 // the clock, then icon transport and the screening controls with their menus). Both slide
 // and fade with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
-import { ChromeButton } from './button';
+import { ChromeButton, focusPlayerButton, OutlineInside, RowFocus, type RowFocusEvent } from './button';
 import { ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
+import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
-import { playerUsesHandheldGeometry, type PlayerLook } from './look';
-import { compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
-import { MenuAction, MenuPanel } from './menu';
+import type { PlayerLook } from './look';
+import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneBarSlide, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
-import { automaticQualitySelected, scrubberReach, type PlayerView } from './present';
+import { fitBarFacts, type BarFacts } from './bar-facts';
+import { scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
+import {
+  INFO_BUTTON, INFO_ROW_DESTINATION, advanceRowInfoHandoff, rowInfoDeadline,
+  type InfoInput, type RowInfoHandoff, type RowInfoHandoffEvent,
+} from './info-access';
+import { isTvFocus, isTvFormFactor, lastInput, reportsFocusMoves, subscribeFocusMoves } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
+import { focusZoneProps } from './key-target';
 import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
 
 /** TV: focus to a control once the one it replaces has left the tree. */
@@ -33,7 +41,6 @@ function focusLater(target: { current: Focusable | null }): void {
   requestAnimationFrame(() => target.current?.requestTVFocus?.());
 }
 
-const QUALITY_BADGE_WIDTH = 152;
 const LIVE_LABEL_WIDTH = 140;
 const START_OVER_LABEL_WIDTH = 144;
 
@@ -60,75 +67,214 @@ function shownStyle(look: PlayerLook, visible: boolean, from: number): ViewStyle
   } as ViewStyle;
 }
 
-/** Hidden TV controls leave the native focus tree completely. A disabled focus guide around
- * a live row can retain a destination and send horizontal navigation back to that child. */
-function FocusZone({ visible, children }: { visible: boolean; children: ReactNode }) {
-  return Platform.isTV && !visible ? null : <>{children}</>;
+/** Hidden controls leave the focus tree. Native TV removes its focus guides as well so
+ * they cannot retain a destination in the hidden row. */
+function FocusZone({ visible, style, backdrop, children }: {
+  visible: boolean;
+  style: ViewStyle;
+  backdrop: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={style} {...focusZoneProps(Platform.OS, visible)}>
+      {backdrop}
+      {isTvFocus() && !visible ? null : children}
+    </Animated.View>
+  );
+}
+
+function InfoButton({ look, open, nextFocusForward }: { nextFocusForward?: number; look: PlayerLook; open(input: InfoInput): void }) {
+  return <ChromeButton look={look} icon="info" label={msg('player.info')} testID={INFO_BUTTON} nextFocusForward={nextFocusForward}
+    onActivate={() => open(lastInput())} />;
+}
+
+type FactChipValue = NonNullable<BarFacts['delivery']> | BarFacts['output'][number];
+type MeasuredBarFacts = { chips: FactChipValue[]; widths: number[] };
+
+function MeasureBarFacts({ look, chips, onMeasured }: {
+  look: PlayerLook; chips: FactChipValue[]; onMeasured(value: MeasuredBarFacts): void;
+}) {
+  const [widths, setWidths] = useState<Partial<Record<FactChipValue['kind'], number>>>({});
+  useLayoutEffect(() => {
+    const sizes = chips.map(chip => widths[chip.kind]);
+    if (sizes.every(size => size !== undefined)) onMeasured({ chips, widths: sizes });
+  }, [chips, onMeasured, widths]);
+  return (
+    <View aria-hidden pointerEvents="none" style={{ position: 'absolute', top: 0, start: 0, width: 0, height: 0, overflow: 'hidden' }}>
+      {/* Measure intrinsic chip widths even before the lane has been laid out. */}
+      <View style={{ width: 4096, flexDirection: 'row', alignItems: 'flex-start' }}>
+        {chips.map(chip => (
+          <FactChip key={chip.kind} look={look} label={chip.label} compact
+            onLayout={event => {
+              const width = event.nativeEvent.layout.width;
+              if (width <= 0) return;
+              setWidths(previous => previous[chip.kind] === width ? previous : { ...previous, [chip.kind]: width });
+            }} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Keep measured chips that the current snapshot still confirms. */
+function BarFactRow({ look, facts, openInfo, start, available, fade }: {
+  look: PlayerLook; facts: BarFacts; openInfo?: TopProps['openInfo']; start: number;
+  available: number | null; fade: number;
+}) {
+  const chips = useMemo(() => facts.delivery ? [facts.delivery, ...facts.output] : facts.output, [facts]);
+  const [measured, setMeasured] = useState<MeasuredBarFacts | null>(null);
+  const gap = look.size(5);
+  const font = look.factText();
+  const measurementKey = JSON.stringify([font.fontFamily, font.fontSize, look.size(6), chips]);
+  const confirmed = measured?.chips.flatMap((chip, index) =>
+    chips.some(current => current.kind === chip.kind && current.label === chip.label)
+      ? [{ chip, width: measured.widths[index]! }] : []) ?? [];
+  const hasDelivery = !!facts.delivery && confirmed[0]?.chip.kind === facts.delivery.kind;
+  const stacked = look.stackFacts;
+  // Inline chips reserve their fitted width in the header. Allow for layout events
+  // that round down to the nearest whole point before the chips are drawn.
+  const widths = confirmed.map(chip => chip.width + (stacked ? 0 : 0.5));
+  const fit = available === null ? 0 : fitBarFacts(widths, available, gap, hasDelivery);
+  const visible = confirmed.slice(0, fit);
+  const lineHeight = look.factLineHeight;
+  const fittedWidth = widths.slice(0, fit).reduce((sum, width) => sum + width, 0) + Math.max(0, fit - 1) * gap;
+  // In the stacked layout a narrow delivery tag can borrow leading space on its own line.
+  const width = stacked ? Math.max(available ?? 0, hasDelivery && fit ? widths[0]! + 0.5 : 0) : fittedWidth;
+  const leading = Math.max(0, start - (width - (available ?? 0)));
+  return (
+    <View pointerEvents="box-none" style={stacked
+      ? { position: 'absolute', bottom: fade, left: 0, right: 0, flexDirection: 'row' }
+      : fit ? { flexDirection: 'row' } : { position: 'absolute' }}>
+      {stacked ? <View pointerEvents="none" style={{ width: leading }} /> : null}
+      <View
+        accessible={fit > 0}
+        aria-hidden={!fit}
+        role="group"
+        accessibilityLabel={visible.map(({ chip }) => chip.label).join(', ')}
+        testID="player-bar-facts"
+        pointerEvents="box-none"
+        style={{ width, height: lineHeight }}
+      >
+        <View aria-hidden pointerEvents="box-none" style={{
+          flexDirection: 'row', gap, height: lineHeight,
+          alignItems: stacked ? 'flex-start' : 'center', justifyContent: stacked ? 'flex-start' : 'flex-end',
+        }}>
+          {visible.map(({ chip }, index) => {
+            const delivery = index === 0 && hasDelivery;
+            const badge = <FactChip look={look} label={chip.label} compact testID={delivery ? 'player-delivery' : 'player-output-fact'} />;
+            return delivery && openInfo ? (
+              <Pressable key="delivery" focusable={false} accessible={false}
+                hitSlop={{ top: look.size(stacked ? 2 : 4), bottom: stacked ? 0 : look.size(4), left: look.size(4), right: look.size(4) }}
+                onPointerDown={event => event.preventDefault()} onPress={() => openInfo(lastInput())}
+                style={{ height: lineHeight, justifyContent: stacked ? 'flex-start' : 'center' }}>
+                {badge}
+              </Pressable>
+            ) : <View key={delivery ? 'delivery' : chip.kind} pointerEvents="none">{badge}</View>;
+          })}
+        </View>
+        <MeasureBarFacts key={measurementKey} look={look} chips={chips} onMeasured={setMeasured} />
+      </View>
+    </View>
+  );
 }
 
 interface TopProps {
+  closeButton: React.RefObject<Focusable | null>;
+  facts: BarFacts;
+  openInfo?(input: InfoInput): void;
   look: PlayerLook;
   title: string;
   visible: boolean;
   bleed?: ViewStyle;
+  fadeTrim: number;
   onClose(): void;
 }
 
+export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
+
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose }: TopProps) {
-  const fade = look.small ? (look.short ? 44 : 72) : look.size(140);
+export const TopBar = memo(function TopBar({ look, title, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
+  const showFacts = !!facts.delivery || facts.output.length > 0;
+  const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
+  const fade = topFade(look);
+  const [barWidth, setBarWidth] = useState<number | null>(null);
+  const gap = look.size(look.small ? 14 : 20);
+  const closeSize = 46;
+  const titleStart = look.gutter + look.size(closeSize) + gap;
+  const endInset = look.gutter + (nonTvInfo ? gap + look.size(PLAYER_BUTTON_WIDTH) : 0);
+  // During rotation use the smaller of the last measurement and the new frame width.
+  const end = barWidth === null ? null : Math.max(0, Math.min(barWidth, look.frameWidth) - endInset);
+  const factsStart = end === null ? titleStart : Math.min(titleStart, end);
+  const space = end === null ? null : end - factsStart;
+  // Leave the title 160 design points, or half the space when the bar is tighter.
+  const factsWidth = space === null || look.stackFacts ? space : Math.max(0, space - Math.min(look.size(160), Math.floor(space / 2)) - gap);
+  const reserve = look.stackFacts ? look.size(4) + look.factLineHeight : 0;
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
   return (
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={shown}>
+    <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
+        testID="player-top-scrim"
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
         locations={[0, 0.55, 1]}
-        style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
+        style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: fadeTrim }, bleed]}
         pointerEvents="none"
       />
-      <FocusZone visible={visible}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: look.size(look.small ? 14 : 20),
-            paddingTop: look.small ? (look.short ? 4 : 18) : look.size(30),
-            paddingHorizontal: look.gutter,
-            paddingBottom: fade,
-          }}
-        >
-          <ChromeButton
-            look={look}
-            icon="back"
-            label={msg('ui.closePlayer')}
-            size={46}
-            onPress={onClose}
-            testID="player-close"
-          />
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Text
-              style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
-            >
-              {msg('ui.nowPlaying')}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={[
-                look.display(look.small ? 24 : 34),
-                { textShadowColor: look.shadow, textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 18 },
-              ]}
-            >
-              {title}
-            </Text>
-          </View>
+    }>
+      <View
+        testID="player-top-bar"
+        onLayout={event => setBarWidth(event.nativeEvent.layout.width)}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap,
+          paddingTop: look.small ? (look.short ? 4 : 18) : look.size(30),
+          paddingHorizontal: look.gutter,
+          paddingBottom: fade + reserve,
+        }}
+      >
+        <ChromeButton
+          look={look}
+          icon="back"
+          label={msg('ui.closePlayer')}
+          size={closeSize}
+          onPress={onClose}
+          testID="player-close" buttonRef={closeButton}
+        />
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 4 }}>
+          <Text
+            style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
+          >
+            {msg('ui.nowPlaying')}
+          </Text>
+          <Text
+            testID="player-title"
+            numberOfLines={1}
+            style={[
+              look.display(look.small ? 24 : 34),
+              { textShadowColor: look.shadow, textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 18 },
+            ]}
+          >
+            {title}
+          </Text>
         </View>
-      </FocusZone>
-    </Animated.View>
+        {showFacts ? <BarFactRow look={look} facts={facts} openInfo={nonTvInfo} start={factsStart}
+          available={factsWidth} fade={fade} /> : null}
+        {nonTvInfo ? <InfoButton look={look} open={nonTvInfo} /> : null}
+      </View>
+    </FocusZone>
   );
 });
 
 interface BottomProps {
+  closeButton: React.RefObject<Focusable | null>;
+  rowInfoAvailable: boolean;
+  nextTab?: number;
+  rowOrigin: React.RefObject<string | undefined>;
+  rowControls: React.RefObject<Set<string>>;
+  openRowInfo(opener: string): void;
+  recoverRowInfo(opener: string | undefined): void;
+  openInfo(input: InfoInput): void;
   look: PlayerLook;
   state: PlayerChromeState;
   view: PlayerView;
@@ -143,15 +289,20 @@ interface BottomProps {
   menuHeight: number;
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
+  /** The height of the bar's controls (the timeline and the button row), without its fade or padding, and
+   * with the row's sink into that padding added back (the caller subtracts the sink for its own frame). */
+  onControlsLayout(height: number): void;
   bleed?: ViewStyle;
+  /** The frame's bottom safe-area inset under the bar, which counts toward its bottom margin. */
+  bottomInset?: number;
   send(command: CommandInput): void;
   toggleFullscreen(): void;
   seek(seconds: number): void;
   seekBy(seconds: number): void;
   toggle(menu: Exclude<Opened, null>): void;
   closeMenu(): void;
-  toggleInfo(): void;
   onActive(active: boolean): void;
+  onPreviewClearance(clearance: number): void;
   live: LiveWatch;
   /** A plugin overlay the viewer toggles from the chrome (the scores ticker): its button. */
   overlay?: TickerToggle;
@@ -162,67 +313,136 @@ interface BottomProps {
 /** The chrome's button for a `toggle` player overlay (surfaces/player.tsx). */
 export interface TickerToggle { available: boolean; ticker: boolean; toggleTicker(): void; /** The overlay's name (its setting's label). */ label: string }
 
-export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
+const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
   const fade = bottomFade(look);
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
-  const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
+  const { rowOrigin, rowControls, openRowInfo, recoverRowInfo } = props;
+  const nativeEntry = reportsFocusMoves();
+  const entryAvailable = useRef(props.rowInfoAvailable);
+  entryAvailable.current = props.rowInfoAvailable;
+  const [rowArmed, setRowArmed] = useState(false);
+  const handoff = useRef<RowInfoHandoff>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const sendHandoff = useCallback(function send(event: RowInfoHandoffEvent) {
+    const previous = handoff.current;
+    const { state, action } = advanceRowInfoHandoff(previous, event, {
+      supported: isTvFormFactor(), available: entryAvailable.current, controls: rowControls.current,
+    });
+    handoff.current = state;
+    const deadline = rowInfoDeadline(state);
+    if (deadline !== rowInfoDeadline(previous)) {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    }
+    if (timer.current === undefined && deadline !== undefined) {
+      timer.current = setTimeout(() => {
+        timer.current = undefined;
+        send({ type: 'expiry', at: performance.now() });
+      }, Math.ceil(deadline - performance.now()));
+    }
+    if (event.type === 'unmount') return;
+    setRowArmed(!!state);
+    if (action?.type === 'open') openRowInfo(action.opener);
+    if (action?.type === 'recover') recoverRowInfo(action.opener);
+  }, [openRowInfo, recoverRowInfo, rowControls]);
+  useLayoutEffect(() => {
+    if (!nativeEntry) return;
+    const unsubscribe = subscribeFocusMoves((move, at) => sendHandoff({ type: 'report', move, at }));
+    return () => { unsubscribe(); sendHandoff({ type: 'unmount' }); };
+  }, [nativeEntry, sendHandoff]);
+  useLayoutEffect(() => {
+    if (nativeEntry) sendHandoff({ type: 'availability', origin: rowOrigin.current });
+  }, [nativeEntry, props.rowInfoAvailable, rowOrigin, sendHandoff]);
+  const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
+    if (event === 'attach') {
+      rowControls.current.add(id);
+      return;
+    }
+    if (event === 'detach') rowControls.current.delete(id);
+    if (event === 'focus') {
+      rowOrigin.current = id;
+      if (nativeEntry) sendHandoff({ type: 'row focus', id });
+    } else if (rowOrigin.current === id) {
+      rowOrigin.current = undefined;
+      if (nativeEntry) sendHandoff({ type: 'opener blur', id, at: performance.now() });
+    }
+  }, [nativeEntry, rowControls, rowOrigin, sendHandoff]);
+  // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
+  const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
+  const reach = scrubberReach(look.tv, look.touch);
+  const { phoneRow } = look;
+  const padding = bottomBarPadding(look, props.bottomInset ?? 0);
+  // The bar rises from no lower than its row's settled place above the inset (a phone's row: above the edge too).
+  const { sink } = phoneRowFit(phoneRow, padding);
+  const slide = phoneBarSlide(phoneRow, padding - sink, props.bottomInset ?? 0);
+  const shown = useMemo(() => shownStyle(look, visible, slide), [look, visible, slide]);
   return (
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={shown}>
+    <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
         colors={[clear(look.scrim), look.scrim, look.scrim]}
         locations={[0, 0.45, 1]}
         style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
         pointerEvents="none"
       />
-      <FocusZone visible={visible}>
-        <View
-          style={{
-            paddingTop: fade,
-            paddingHorizontal: look.gutter,
-            paddingBottom: look.small ? (look.short ? 6 : 18) : look.size(30),
-            gap: look.size(look.small ? 10 : 14),
-          }}
-        >
-          {state.actionError && !state.failure ? (
-            <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
-              {state.actionError}
-            </Text>
-          ) : null}
-          {Platform.OS === 'web' && !look.small && opened === 'chapters' && view.chapters.length ? (
-            <ChapterStrip look={look} view={view} disabled={blocked} onSeek={props.seek} />
-          ) : null}
-          {props.live.live ? (
-            <View
-              style={{
-                alignItems: look.small || props.live.window?.seekable ? 'stretch' : 'flex-start',
-                gap: look.size(10),
-                // The timeline wrapper starts 10 pt above the drawn row. This padding keeps it inside
-                // the live group even when it comes first.
-                ...(props.live.window?.seekable && reach.above ? { paddingTop: reach.above, marginTop: -reach.above } : {}),
-              }}
-            >
-              <LiveDial channelId={props.live.channelId} small={look.small} still={look.still} />
-              <LiveStatusLine look={look} watch={props.live} />
-              {look.small && !props.live.window?.seekable && !props.live.archive && props.live.behind <= 0
-                ? <LiveMark look={look} watch={props.live} /> : null}
-              {props.live.window?.seekable ? <LiveTimeline {...props} /> : null}
-            </View>
-          ) : (
-            <Timeline {...props} />
-          )}
-          <SteadyControls {...props} />
+    }>
+      <View
+        style={{
+          paddingTop: fade,
+          paddingHorizontal: look.gutter,
+          paddingBottom: padding,
+        }}
+      >
+        {/* The controls alone, without the fade above them or the padding under them, are what the
+            chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
+        <View style={{ gap: look.size(phoneRow ? 8 : look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height + sink)}>
+        {state.actionError && !state.failure ? (
+          <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
+            {state.actionError}
+          </Text>
+        ) : null}
+        {Platform.OS === 'web' && !look.small && opened === 'chapters' && view.chapters.length ? (
+          <ChapterStrip look={look} view={view} disabled={blocked} onSeek={props.seek} />
+        ) : null}
+        {props.live.live ? (
+          <View
+            style={{
+              alignItems: look.small || props.live.window?.seekable ? 'stretch' : 'flex-start',
+              gap: look.size(10),
+              // The timeline wrapper starts 10 pt above the drawn row. This padding keeps it inside
+              // the live group even when it comes first.
+              ...(props.live.window?.seekable && reach.above ? { paddingTop: reach.above, marginTop: -reach.above } : {}),
+            }}
+          >
+            <LiveDial channelId={props.live.channelId} small={look.small} still={look.still} />
+            <LiveStatusLine look={look} watch={props.live} />
+            {look.small && !props.live.window?.seekable && !props.live.archive && props.live.behind <= 0
+              ? <LiveMark look={look} watch={props.live} /> : null}
+            {props.live.window?.seekable ? <LiveTimeline {...props} /> : null}
+          </View>
+        ) : (
+          <Timeline {...props} />
+        )}
+        <RowFocus.Provider value={noteRowFocus}>
+          <SteadyControls {...props} nextTab={nextTab ?? undefined} />
+        </RowFocus.Provider>
         </View>
-      </FocusZone>
-    </Animated.View>
+        {nativeEntry && rowArmed && props.rowInfoAvailable ? (
+          <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
+            onFocus={() => sendHandoff({ type: 'arrival', at: performance.now() })}
+            onBlur={() => sendHandoff({ type: 'destination blur', origin: rowOrigin.current })}
+            style={{ position: 'absolute', bottom: 0, left: look.gutter, right: look.gutter, height: 2 }} />
+        ) : null}
+      </View>
+    </FocusZone>
   );
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom }: BottomProps) {
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom }: BottomProps) {
+  const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
@@ -235,6 +455,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
         disabled={blocked}
         onSeek={seek}
         onActive={onActive}
+        onPreviewClearance={onPreviewClearance}
         thumbnail={state.thumbnail}
         liveScrubSeek={state.liveScrubSeek}
       />
@@ -251,12 +472,12 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom, live }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
   const startsAt = live.windowStartAt;
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+  const reach = scrubberReach(look.tv, look.touch);
   return (
     <View testID="player-live-timeline" style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
@@ -270,6 +491,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
         disabled={blocked}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
+        onPreviewClearance={onPreviewClearance}
         live={{ label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
       />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -282,6 +504,17 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
       </View>
     </View>
   );
+}
+
+// Read the live button before React replaces either layout, then focus its replacement after commit.
+class RowLayout extends Component<{ compact: boolean; origin: BottomProps['rowOrigin']; children: ReactNode }> {
+  getSnapshotBeforeUpdate(previous: Readonly<typeof this.props>) {
+    return previous.compact !== this.props.compact ? this.props.origin.current ?? null : null;
+  }
+  componentDidUpdate(_previous: unknown, _state: unknown, id: string | null) {
+    if (id && !focusPlayerButton(id) && !focusPlayerButton('player-more-button')) focusPlayerButton('player-toggle');
+  }
+  render() { return this.props.children; }
 }
 
 const SteadyControls = memo(Controls, sameControls);
@@ -300,7 +533,6 @@ function Controls(props: BottomProps) {
     seek,
     toggle,
     closeMenu,
-    toggleInfo,
     onActive,
     live,
     visible,
@@ -318,7 +550,8 @@ function Controls(props: BottomProps) {
   const showMultiview = !timeline && !live.archive && !!live.channelId;
   const showTicker = !timeline && !!overlay?.available;
   // Reserve each touch target and the space for labels that can change during playback.
-  const iconCount = 4 + [ // Volume, subtitles, audio and quality.
+  const tenFoot = isTvFormFactor();
+  const iconCount = 4 + (tenFoot ? 2 : 0) + [ // Volume, subtitles, audio and quality.
     timeline || rewind, timeline || rewind, // The two seek buttons.
     timeline || (live.archive === 'startOver' && !!live.window),
     timeline && !!state.nextEpisode,
@@ -328,19 +561,23 @@ function Controls(props: BottomProps) {
     timeline, timeline, timeline && !!state.sleep, // Speed, chapters and sleep.
     !!state.picture, view.pip, view.fullscreen,
   ].filter(Boolean).length;
-  const labelWidths = [QUALITY_BADGE_WIDTH, ...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
+  const labelWidths = [...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
     ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
-  const controlsWidth = look.size(52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
+  const { phoneRow } = look;
+  const controlsWidth = look.size(phoneRow ? PLAYER_BUTTON_WIDTH : 52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
     + labelWidths.reduce((width, label) => width + look.size(label), 0)
     + (iconCount + labelWidths.length) * look.size(8);
   const fit = fitChromeRow(rowWidth ?? (look.small ? 0 : Infinity), controlsWidth, look.tv ? 0 : volumeSliderWidth(look));
   const overflow = fit === 'overflow';
   const gap = look.size(overflow ? PHONE_CONTROL_GAP : 8);
-  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth);
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot, compactPlayWidth(phoneRow));
+  const fitRow = phoneRowFit(phoneRow, bottomBarPadding(look, props.bottomInset ?? 0));
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
   };
+  const [menuInput, setMenuInput] = useState<InfoInput>();
+  useLayoutEffect(() => setMenuInput(undefined), [opened, state.target?.kind, state.target?.id, state.plan?.sessionId]);
   const backHeld = useBackHeld();
   const afterMenu = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -388,7 +625,8 @@ function Controls(props: BottomProps) {
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
           useAutomaticVersion: state.useAutomaticVersion,
-          pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
+          pendingQualityId: state.pendingQualityId, info, onInfo: () => setMenuInput(lastInput()),
+          streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
           playbackChoices: state.playbackChoices, setPlaybackChoice: state.setPlaybackChoice,
         });
       case 'speed':
@@ -403,9 +641,12 @@ function Controls(props: BottomProps) {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
-    <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef} onClose={closeMenu} onPanelLayout={props.onMenuLayout}>
-      {contents(menu)}
-    </MenuPanel>
+    <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
+      <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
+        onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
+        {contents(menu)}
+      </MenuPanel>
+    </RowFocus.Provider></OutlineInside.Provider>
   ) : null;
   // Each TV button is a native focus destination. The play toggle claims focus once on reveal.
   const play = (
@@ -417,7 +658,8 @@ function Controls(props: BottomProps) {
       icon={view.playing ? 'pause' : 'play'}
       label={view.ended ? msg('ui.finished') : view.playing ? msg('ui.pause') : msg('ui.play')}
       disabled={blocked}
-      size={overflow ? PHONE_PLAY_WIDTH : 52}
+      size={phoneRow ? PLAYER_BUTTON_WIDTH : overflow ? PHONE_PLAY_WIDTH : 52}
+      face={phoneRow ? PHONE_PLAY_FACE : undefined}
       testID="player-toggle"
       buttonRef={toggleRef}
       onPress={() => { if (view.playing) live.leftLive(); send({ type: view.playing ? 'pause' : 'play' }); }}
@@ -455,36 +697,38 @@ function Controls(props: BottomProps) {
         compact label={names.volume} selected={opened === 'volume'}
         testID="player-volume-button" onPress={() => toggle('volume')} />;
   const channels = <LiveZap look={look} watch={live} disabled={!live.canZap} />;
-  if (overflow) {
-    return (
-      <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
-        {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
-        <View testID="player-phone-controls"
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
-          <View style={cluster}>
-            {play}
-            {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
-          </View>
-          <View style={cluster}>
-            {volume}
-            {captions}
-            <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
-              testID="player-more-button" onPress={() => toggle('more')} />
-          </View>
+  const more = <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
+    testID="player-more-button" onPress={() => toggle('more')} />;
+  const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} nextFocusForward={props.nextTab} /> : null;
+  const row = overflow ? (
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap, marginBottom: -fitRow.sink }}>
+      {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
+      <View testID="player-phone-controls"
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap,
+          marginStart: -fitRow.start, marginEnd: -fitRow.end }}>
+        <View style={cluster}>
+          {play}
+          {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
         </View>
-        {panel}
+        <View style={cluster}>
+          {volume}
+          {captions}
+          {more}
+          {infoButton}
+        </View>
       </View>
-    );
-  }
-  return (
-    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap }}>
-      <View style={cluster}>
+      {panel}
+    </View>
+  ) : (
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap, marginBottom: -fitRow.sink }}>
+      {/* As in the overflow row, the end faces meet the timeline's ends; the measured row keeps its width. */}
+      <View style={[cluster, { marginStart: -fitRow.start }]}>
         {play}
         {timeline || rewind ? steps : null}
         {timeline ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
           disabled={blocked} testID="player-start-over" onPress={() => seek(0)} /> : null}
         {/* An episode's next one, at any time, and after it ends (where it takes TV focus). */}
-        {timeline && state.nextEpisode ? <ChromeButton look={look} icon="next" label={msg('player.nextEpisodeNamed', { name: state.nextEpisode.label })}
+        {timeline && state.nextEpisode ? <ChromeButton look={look} icon="next" label={nextButtonLabel(state.nextEpisode)}
           preferred={Platform.isTV && visible && view.ended} testID="player-next-episode" onPress={state.nextEpisode.play} /> : null}
         {/* On a channel: the programme on air from its start (its start is in the archive); in Start over, back to its beginning. */}
         {!timeline && live.archive === 'startOver' && live.window ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
@@ -496,28 +740,7 @@ function Controls(props: BottomProps) {
         {volume}
         {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
       </View>
-      <View style={[cluster, { marginLeft: 'auto', justifyContent: 'flex-end' }]}>
-        <Text
-          numberOfLines={1}
-          testID="player-quality"
-          style={[
-            look.text(11, 600, look.inkSecondary),
-            {
-              alignSelf: 'center',
-              flexShrink: 0,
-              maxWidth: look.size(QUALITY_BADGE_WIDTH),
-              letterSpacing: look.size(0.4),
-              paddingHorizontal: look.size(10),
-              paddingVertical: look.size(4),
-              borderWidth: 1,
-              borderColor: look.glassEdge,
-              borderRadius: look.size(6),
-            },
-          ]}
-        >
-          {view.nativeQualityPath && automaticQualitySelected(view) && view.quality
-            ? `${msg('player.quality.automatic')} (${view.quality})` : view.quality || view.path}
-        </Text>
+      <View style={[cluster, { marginLeft: 'auto', marginEnd: -fitRow.end, justifyContent: 'flex-end' }]}>
         {!timeline && overlay?.available ? (
           <ChromeButton
             look={look}
@@ -605,12 +828,15 @@ function Controls(props: BottomProps) {
             icon="pip"
             compact
             label={msg('ui.pictureInPicture')}
+            testID="player-pip-button"
+            disabled={!view.pipReady}
             onPress={() => send({ type: 'pip' })}
           />
         ) : null}
         {view.fullscreen ? (
           <ChromeButton
             look={look}
+            testID="player-fullscreen"
             icon="fullscreen"
             compact
             label={msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen')}
@@ -618,10 +844,13 @@ function Controls(props: BottomProps) {
             onPress={props.toggleFullscreen}
           />
         ) : null}
+        {tenFoot ? more : null}
+        {infoButton}
       </View>
       {panel}
     </View>
   );
+  return <OutlineInside.Provider value={phoneRow}><RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout></OutlineInside.Provider>;
 }
 
 function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, leaveFromMenu }: BottomProps & {
@@ -654,7 +883,7 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
       {timeline || typeof atStart === 'number' ? action('restart', msg('ui.startOver'), 'player-start-over',
         () => seek(typeof atStart === 'number' ? atStart : 0), blocked) : null}
       {!timeline && !live.archive && live.startOver ? action('restart', msg('catchUp.startOver'), 'player-start-over', live.startOver, blocked) : null}
-      {timeline && state.nextEpisode ? action('next', msg('player.nextEpisodeNamed', { name: state.nextEpisode.label }),
+      {timeline && state.nextEpisode ? action('next', nextButtonLabel(state.nextEpisode),
         'player-next-episode', state.nextEpisode.play) : null}
       {!(live.window?.delayed && live.window.seekable) && (live.live || live.archive === 'catchUp') && (live.behind > 0 || live.archive || (live.paused && !!live.window?.seekable))
         ? action('live', msg('catchUp.backToLive'), 'player-go-live', live.backToLive) : null}
@@ -677,7 +906,7 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
       {state.picture ? action(state.picture.fill ? 'pictureFill' : 'pictureFit',
         msg(state.picture.fill ? 'player.picture.fit' : 'player.picture.fill'), 'player-picture-button',
         () => state.picture?.set(!state.picture.fill)) : null}
-      {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' })) : null}
+      {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' }), !view.pipReady) : null}
       {view.fullscreen ? action('fullscreen', msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen'), 'player-fullscreen-button', toggleFullscreen) : null}
     </>
   );

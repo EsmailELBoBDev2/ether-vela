@@ -13,13 +13,48 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   const fixtures = join(import.meta.dir, 'fixtures/android');
   try {
-    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'PlaybackPlan', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock'].map(f => join(source, f + '.kt'));
-    const stubs = ['Uri', 'Common', 'DataSource', 'Probe'].map(f => join(fixtures, f + '.kt'));
+    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'TunneledStartup', 'PlaybackPlan', 'AdaptiveVodAbandon', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock', 'MediaButtonStart', 'PlayStartLog'].map(f => join(source, f + '.kt'));
+    const stubs = ['Uri', 'Common', 'DataSource', 'Probe', 'Json', 'report/Clock', 'report/Log'].map(f => join(fixtures, f + '.kt'));
     const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', join(scratch, 'probe.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
     expect(await compile.exited, output).toBe(0);
     const runtime = process.env.VELA_KOTLIN_STDLIB;
     const run = Bun.spawn(['java', '-cp', [join(scratch, 'probe.jar'), runtime].filter(Boolean).join(':'), 'app.ether.vela.player.ProbeKt'], { stdout: 'pipe', stderr: 'pipe' });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+    const subtitleProbe = Bun.spawn(['java', '-cp', [join(scratch, 'probe.jar'), runtime].filter(Boolean).join(':'),
+      'app.ether.vela.player.ProbeKt', 'imageSubtitleWindowFormats'], { stdout: 'pipe', stderr: 'pipe' });
+    const windowFormats = (await new Response(subtitleProbe.stdout).text()).trim().split('\n');
+    expect(await subtitleProbe.exited, await new Response(subtitleProbe.stderr).text()).toBe(0);
+    expect(windowFormats).toEqual(['pgs']);
+    const videoCases = [
+      ['selected 4K HEVC exceeds the advertised limit', [true, true, 'EXCEEDS_CAPABILITIES', true], false],
+      ['selected 1080p AVC is handled', [true, true, 'HANDLED', true], false],
+      ['unsupported video was never selected', [true, true, 'NONE', true], true],
+      ['extractor omitted expected video', [true, false, 'NONE', true], true],
+      ['audio-only media', [true, false, 'NONE', false], false],
+      ['tracks are pending', [false, false, 'NONE', true], false],
+    ] as const;
+    const videoProbe = Bun.spawn(['java', '-cp', [join(scratch, 'probe.jar'), runtime].filter(Boolean).join(':'),
+      'app.ether.vela.player.ProbeKt', ...videoCases.map(([, facts]) => facts.join(','))], { stdout: 'pipe', stderr: 'pipe' });
+    const decisions = (await new Response(videoProbe.stdout).text()).trim().split('\n');
+    expect(await videoProbe.exited, await new Response(videoProbe.stderr).text()).toBe(0);
+    videoCases.forEach(([scenario, , refuse], index) => expect(decisions[index], scenario).toBe(String(refuse)));
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+}, 60_000);
+
+(compiler ? test : test.skip)('Android snapshots only report output from the load bound to the current plan', async () => {
+  const scratch = await mkdtemp(join(scratchRoot, 'vela-android-report-'));
+  const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
+  const fixtures = join(import.meta.dir, 'fixtures/android/report');
+  try {
+    const sources = ['PlaybackPlan', 'PlayerState', 'PlayerReport', 'SubtitleLook', 'OutputPreferences', 'TimeshiftClock', 'PlaybackBuffering', 'PlayStartLog']
+      .map(file => join(source, file + '.kt'));
+    const stubs = ['Clock', 'Log', 'Format', 'SourceProbe', '../Json'].map(file => join(fixtures, file + '.kt'));
+    const jar = join(scratch, 'report.jar');
+    const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', jar], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    const runtime = process.env.VELA_KOTLIN_STDLIB;
+    const run = Bun.spawn(['java', '-cp', [jar, runtime].filter(Boolean).join(':'), 'app.ether.vela.player.SourceProbeKt'], { stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }, 60_000);
@@ -28,7 +63,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-downloads-'));
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   try {
-    const compile = Bun.spawn([compiler!, join(source, 'OfflineTransfer.kt'), join(import.meta.dir, 'fixtures/android/DownloadProbe.kt'),
+    const compile = Bun.spawn([compiler!, join(source, 'OfflineTransfer.kt'), ...['Os', 'DownloadProbe'].map(f => join(import.meta.dir, 'fixtures/android', f + '.kt')),
       '-include-runtime', '-d', join(scratch, 'downloads.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
     expect(await compile.exited, output).toBe(0);
@@ -42,9 +77,10 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-formats-'));
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   try {
-    const sources = ['DisplayModes', 'AvFormats', 'SubtitleLook', 'DolbyVision', 'AssSample', 'MatroskaAttachments', 'OutputPreferences', 'PictureInPictureShape', 'VisualizerAudio', 'VisualizerTier'].map(f => join(source, f + '.kt'));
+    const sources = ['PlaybackFormatFacts', 'DisplayModes', 'AvFormats', 'SubtitleLook', 'DolbyVision', 'AssSample', 'MatroskaAttachments', 'OutputPreferences', 'PictureInPictureShape', 'VisualizerAudio', 'VisualizerTier'].map(f => join(source, f + '.kt'));
     const probe = join(import.meta.dir, 'fixtures/android/FormatProbe.kt');
-    const compile = Bun.spawn([compiler!, ...sources, probe, '-include-runtime', '-d', join(scratch, 'formats.jar')], { stdout: 'pipe', stderr: 'pipe' });
+    const stubs = ['Media3', 'Util', 'AudioSink', 'Host'].map(file => join(import.meta.dir, 'fixtures/android/formats', file + '.kt'));
+    const compile = Bun.spawn([compiler!, ...sources, ...stubs, probe, '-include-runtime', '-d', join(scratch, 'formats.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
     expect(await compile.exited, output).toBe(0);
     const runtime = process.env.VELA_KOTLIN_STDLIB;

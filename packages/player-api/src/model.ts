@@ -16,6 +16,8 @@ export interface Track {
   delivery?: SubtitleDelivery;
   forced?: boolean;
   hearingImpaired?: boolean;
+  /** CEA-608 channel or CEA-708 service number, when known. */
+  captionService?: number;
 }
 export interface Rendition {
   id: string;
@@ -47,6 +49,8 @@ export interface Source {
   sourceRevision?: string;
   timelineOriginSeconds?: number;
   audioRenditions?: AudioRendition[];
+  adaptive?: boolean;
+  /** A startup preference within the server's ladder. */
   initialRenditionId?: string;
   renditions?: Rendition[];
 }
@@ -143,7 +147,13 @@ export interface Snapshot {
   backend: 'file' | 'native-hls' | 'mse' | 'webgpu' | 'aether-original' | 'aether-hls' | null;
   renditionId: string | null;
   qualityIds: string[];
-  capabilities: { pip: boolean; fullscreen: boolean; audioSwitch: boolean };
+  capabilities: {
+    pip: boolean;
+    /** Whether supported PiP can be entered with the current media. Defaults to host support. */
+    pipReady?: boolean;
+    fullscreen: boolean;
+    audioSwitch: boolean;
+  };
   lockedQuality: string | null;
   audioTracks: Track[];
   subtitleTracks: Track[];
@@ -166,7 +176,7 @@ export interface Snapshot {
   pendingSubtitleTrackId: string | null;
   chapters: Chapter[];
   subtitleError: string | null;
-  subtitleStyle: SubtitlePreferences;
+  subtitleStyle: SubtitlePreferences | null;
   subtitleStyleAvailable: boolean;
   subtitleReportingId?: string | null;
   subtitleClientOnly?: boolean;
@@ -185,6 +195,8 @@ export interface Snapshot {
   waiting: boolean;
   /** Whether the host has presented video for this source, when it can report a first frame. */
   videoPresented?: boolean;
+  /** The host has selected audio and has no active video output. */
+  audioOnlyOutput?: boolean;
   volume: number;
   muted: boolean;
   preparation: 'media-metadata' | 'initial-buffer' | 'starting' | null;

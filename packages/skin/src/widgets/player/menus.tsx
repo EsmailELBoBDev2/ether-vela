@@ -3,6 +3,7 @@
 // card's switch) and speed. Items the engine cannot switch to right now stay listed, dimmed.
 import { SubtitleSearch, SubtitleSearchEntry } from './subtitle-search';
 import { clock, msg, number, sleepLeftMs, type StreamingQuality, type StreamingSettings } from '@vela/core';
+import type { GestureResponderEvent } from 'react-native';
 import { useEffect } from 'react';
 import { useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
@@ -11,7 +12,7 @@ import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoic
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
-import { autoplayChoices, playbackChoiceRows, stillWatchingChoices, stillWatchingCount, streamingChoices, streamingNetworkName, upNextCountdownRow, type SettingRow } from '../playback-settings';
+import { autoplayChoices, playbackChoiceRows, stillWatchingChoices, stillWatchingCount, streamingChoices, streamingNetworkName, upNextCountdownRow, videoUpscalingRow, type SettingRow } from '../playback-settings';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
 
@@ -79,7 +80,10 @@ export function SubtitlesMenu({ look, view, blocked, send, overlays }: Props & {
           enabled={!blocked}
           selected={view.subtitleId === track.id}
           pending={view.pendingSubtitleId === track.id}
-          onChoose={() => { if (view.subtitleId !== track.id && view.pendingSubtitleId !== track.id) send({ type: 'subtitle', trackId: track.id }); }}
+          onChoose={() => {
+            if (view.pendingSubtitleId !== track.id && (view.subtitleId !== track.id || view.subtitleError))
+              send({ type: 'subtitle', trackId: track.id });
+          }}
         />
       ))}
       <SubtitleSearchEntry look={look} enabled={!blocked} onOpen={() => setSearching(true)} />
@@ -223,7 +227,7 @@ interface QualityProps extends Props {
   switchVersion(id: string): void;
   useAutomaticVersion?(): void;
   info: boolean;
-  onInfo(): void;
+  onInfo(event: GestureResponderEvent): void;
 }
 
 export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, info, onInfo, pendingQualityId, streaming, autoplay, playbackChoices, setPlaybackChoice }: QualityProps): ReactNode[] {
@@ -278,6 +282,9 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   const source = convertedFrom(groups.versions, selectedVersionId, view.playingLabel);
   const elsewhere = playingElsewhere(groups.versions, view.playingVersionId, view.playingLabel);
   const autoReason = autoSelectionReasonText(plan?.autoSelectionReason);
+  const upscalingChoice = view.output.find(choice => choice.name === 'aiUpscaling');
+  const upscaling = videoUpscalingRow(upscalingChoice && upscalingChoice.value === 'on',
+    enabled => send({ type: 'outputPreference', value: `aiUpscaling=${enabled ? 'on' : 'off'}` }), !blocked);
   const adaptiveReason = adaptiveUnavailableNote(plan);
   const convertedTitle = source ? msg('player.quality.convertedFrom', { version: source }) : msg('player.quality.convertedFromCurrent');
   const hasConversions = view.qualityAuto || converted.length > 0 || !!serverStream;
@@ -309,6 +316,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     !view.qualities.length && !view.qualityAuto && !serverStream ? (
       <ChoiceRow key="current" look={look} name={view.quality || view.path} selected enabled={false} onChoose={() => undefined} />
     ) : null,
+    ...(upscaling ? [<PlayerSettingRow key={upscaling.id} look={look} row={upscaling} />] : []),
     ...(streaming ? [<MenuRule key="streaming-divider" look={look} />, <StreamingSettingsRows key="streaming" look={look} streaming={streaming} />] : []),
     ...(autoplay ? [<MenuRule key="autoplay-divider" look={look} />,
       <AutoplaySettingsRows key="autoplay" look={look} autoplay={autoplay} choices={playbackChoices} setChoice={setPlaybackChoice} />] : []),
@@ -323,6 +331,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       detail={look.tv ? '' : 'I'}
       selected={info}
       enabled
+      preservePointerFocus
       onChoose={onInfo}
       testID="player-info-toggle"
     />,

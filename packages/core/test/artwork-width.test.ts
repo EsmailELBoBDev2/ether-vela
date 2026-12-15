@@ -32,7 +32,7 @@ test('unmeasured proxy artwork never requests the original with w=0', () => {
     .toBe(`${origin}/vela/v0/images/poster?signature=x&w=400`);
 });
 
-test('every platform fits Ether proxy widths: TV title pages cap backdrops to artWidth and row cards to 1280', async () => {
+test('every platform fits Ether backdrop widths to the title page and to smaller shelf cards', async () => {
   const still: ArtworkRef = {
     id: 'still',
     kind: 'still',
@@ -60,7 +60,10 @@ test('every platform fits Ether proxy widths: TV title pages cap backdrops to ar
     expect(images.fitProxyWidth).toBe(true);
 
     const rowCard = entry({ id: 'row-1', kind: 'title', title, receiptToken: '' }, images, 1920);
-    expect(rowCard.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=1280&sig=1`);
+    expect(rowCard.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=960&sig=1`);
+    const entryForWidth = (width: number) => entry({ id: 'row-1', kind: 'title', title, receiptToken: '' }, images, width);
+    expect(entryForWidth(1280).backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=640&sig=1`);
+    expect(entryForWidth(3840).backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=1280&sig=1`);
 
     const detail = detailModel(
       {
@@ -78,9 +81,9 @@ test('every platform fits Ether proxy widths: TV title pages cap backdrops to ar
     );
     expect(detail.title[0]!.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=1920&sig=1`);
     expect(detail.castPeople[0]!.portrait).toBe(`${origin}/vela/v0/images/p1?h=278&w=160`);
-    expect(detail.seasons[0]!.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=1280&sig=1`);
-    expect(detail.episodes[0]!.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=1280&sig=1`);
-    expect(detail.nextUp?.[0]!.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=1280&sig=1`);
+    expect(detail.seasons[0]!.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=960&sig=1`);
+    expect(detail.episodes[0]!.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=960&sig=1`);
+    expect(detail.nextUp?.[0]!.backdrop).toBe(`${origin}/vela/v0/images/still?h=2160&w=960&sig=1`);
   }
 });
 

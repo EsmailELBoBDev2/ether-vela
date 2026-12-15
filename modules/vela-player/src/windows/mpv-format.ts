@@ -121,7 +121,7 @@ function videoSource(facts: MpvFacts, plan: PlaybackPlan | undefined): VideoSour
   assign('width', positive(number(track, 'demux-w')) ?? positive(number(params, 'w')));
   assign('height', positive(number(track, 'demux-h')) ?? positive(number(params, 'h')));
   assign('frameRate', frameRate);
-  assign('range', rangeOf(params, dvProfile !== undefined));
+  assign('range', rangeOf(params, dvProfile !== undefined || text(params, 'colormatrix') === 'dolbyvision'));
   assign('dvProfile', dvProfile);
   assign('dvLevel', number(track, 'dolby-vision-level') ?? original?.dvLevel);
   assign('interlaced', original?.isInterlaced);
@@ -278,6 +278,7 @@ export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
     videoCodecs: ['h264', 'hevc', 'av1', 'vp9'],
     audioCodecs: ['aac', 'ac3', 'eac3', 'flac', 'opus', 'mp3'],
     subtitleFormats: SUBTITLES,
+    imageSubtitleWindowFormats: [],
     hls: true, mse: false,
     hdr,
     // libplacebo applies every profile's RPU (Profile 7 from its base layer and RPU); the link carries HDR10 or SDR.

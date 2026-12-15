@@ -20,7 +20,9 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     /// ASS/SSA as authored through libass (built in by mac/build.mjs), as on tvOS and iOS.
     private lazy var styled = ASSSubtitles()
     private let styledCaption = CALayer()
+    private let placedCaption = CALayer()
     private var styledTrack: Int?
+    private var windowedSubtitleCues: [SubtitleCue]?
     private var captionInsets = CaptionInsets()
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     init(host: NSView) { self.host = host }
@@ -82,11 +84,13 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         options.matchContentEnabled = fullscreen && !preview
         if !fullscreen || preview { options.displayCriteriaOwner = .host }
     }
+    func setWindowedSubtitleCues(_ cues: [SubtitleCue]?) { windowedSubtitleCues = cues }
+
     func drawCaptions(engine: AetherEngine, offset: Double) {
         configureDynamicRange(engine: engine)
         guard let surface else { return }
         let time = engine.clock.sourceTime - offset
-        let cues = engine.subtitleCues.filter { $0.startTime <= time && time < $0.endTime }
+        let cues = (windowedSubtitleCues ?? engine.subtitleCues).filter { $0.startTime <= time && time < $0.endTime }
         let ids = Set(cues.map(\.id))
         for id in Array(images.keys) where !ids.contains(id) { images.removeValue(forKey: id)?.removeFromSuperlayer() }
         let coded = CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
@@ -101,25 +105,40 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         captions.isHidden = empty
         for layer in images.values { layer.isHidden = empty }
         if empty {
+            placedCaption.isHidden = true
             styledCaption.isHidden = true
             return
         }
-        if drawStyled(engine: engine, cues: cues, time: time, rect: rect, coded: coded, surface: surface) {
+        // Styled and image cues are placed from the picture's top; the surface's layers may count from their bottom
+        // (the flip is its own inverse; sublayers inherit the surface's orientation).
+        let down = { (box: CGRect, bounds: CGRect) in surface.isFlipped ? box : CaptionGeometry.flip(box, in: bounds) }
+        let top = down(picture, surface.bounds), available = down(rect, surface.bounds)
+        let edge = CaptionGeometry.reservedEdge(picture: top, available: available)
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: top, edge: edge, topEdge: available.minY, coded: coded, surface: surface, down: down) {
             captions.stringValue = ""
             return
         }
+        placedCaption.isHidden = true
         styledCaption.isHidden = true
-        for cue in cues {
-            guard case .image(let image) = cue.body else { continue }
-            let layer = images[cue.id] ?? CALayer()
-            if images[cue.id] == nil { layer.zPosition = 1; surface.layer?.addSublayer(layer); images[cue.id] = layer }
-            layer.contents = image.cgImage
+        // Mapped against the whole picture, so the controls never change their size. Only band-intersecting images move.
+        let frames = cues.compactMap { cue -> (Int, CGImage, CGRect, Bool)? in
+            guard case .image(let image) = cue.body else { return nil }
             let canvas = image.canvasSize == .zero ? coded : image.canvasSize
-            guard canvas.width > 0, coded.width > 0, coded.height > 0 else { continue }
-            let height = rect.height * canvas.height * coded.width / canvas.width / coded.height
-            layer.frame = CGRect(x: rect.minX + image.position.minX * rect.width,
-                                 y: rect.midY + height / 2 - image.position.maxY * height,
-                                 width: image.position.width * rect.width, height: image.position.height * height)
+            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: top).map { (cue.id, image.cgImage, $0, image.isForced) }
+        }
+        let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
+        let bitmapTop = captionInsets.top > 0 ? surface.bounds.minY + captionInsets.top : nil
+        let pixel = 1 / (surface.window?.backingScaleFactor ?? 1)
+        let forced = IndexSet(frames.indices.filter { frames[$0].3 })
+        let lifts = CaptionGeometry.bitmapOffsets(frames.map(\.2), forced: forced, top: bitmapTop, bottom: bitmapEdge, screen: surface.bounds, pixel: pixel)
+        for ((id, image, frame, _), lift) in zip(frames, lifts) {
+            let layer = images[id] ?? CALayer()
+            if images[id] == nil { layer.zPosition = 1; surface.layer?.addSublayer(layer); images[id] = layer }
+            let placed = down(frame.offsetBy(dx: 0, dy: lift), surface.bounds)
+            guard Self.isFinite(placed) else { layer.isHidden = true; continue }
+            layer.isHidden = false
+            layer.contents = image
+            layer.frame = placed
         }
         captions.stringValue = cues.compactMap { cue -> String? in
             switch cue.body {
@@ -129,20 +148,33 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             }
         }.joined(separator: "\n")
         let width = rect.width * 0.9
-        let margin = rect.height * 0.06
-        let height = min(rect.height - margin, captions.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: rect.height)).height ?? 0)
-        captions.frame = CGRect(x: rect.midX - width / 2,
-                                y: surface.isFlipped ? rect.maxY - margin - height : rect.minY + margin,
-                                width: width, height: height)
+        let height = min(available.height, captions.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: available.height)).height ?? 0)
+        let placement = cues.lazy.compactMap(\.placement).first
+        let y = CaptionGeometry.textY(height: height, alignment: placement?.alignment,
+                                      position: placement?.position?.y, raised: SubtitleAppearance.current.position == "raised",
+                                      picture: top, available: available)
+        var x = available.midX - width / 2
+        if let point = placement?.position, (0...1).contains(point.x), (0...1).contains(point.y) {
+            x = min(max(available.minX, top.minX + point.x * top.width - width / 2), available.maxX - width)
+        }
+        let frame = down(CGRect(x: x, y: y, width: width, height: height), surface.bounds)
+        // Before the first decoded frame the picture can measure as empty, and its geometry as NaN.
+        // AppKit traps on a non-finite view frame, so keep the caption hidden until the picture is known.
+        guard Self.isFinite(frame) else { captions.isHidden = true; return }
+        captions.frame = frame
+    }
+    private static func isFinite(_ rect: CGRect) -> Bool {
+        rect.origin.x.isFinite && rect.origin.y.isFinite && rect.width.isFinite && rect.height.isFinite
     }
     /// Draws the active ASS/SSA track through libass; false when it is not one or libass is not built in.
-    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, rect: CGRect, coded: CGSize,
-                            surface: NSView) -> Bool {
+    /// `picture` and `edge` count from the picture's top; `down` converts to the surface's layer.
+    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, picture: CGRect, edge: CGFloat?, topEdge: CGFloat,
+                            coded: CGSize, surface: NSView, down: (CGRect, CGRect) -> CGRect) -> Bool {
         guard ASSSubtitles.isAvailable, let index = engine.activeSubtitleTrackIndex,
               let track = engine.subtitleTracks.first(where: { $0.id == index }),
               ["ass", "ssa"].contains(track.codec),
               let header = track.isExternal ? engine.sidecarASSHeader : track.assHeader,
-              let styled, rect.width > 0, let layer = surface.layer else { return false }
+              let styled, picture.width > 0, let layer = surface.layer else { return false }
         if styledTrack != track.id {
             styledTrack = track.id
             print("[vela-captions] libass track=\(track.id) codec=\(track.codec) header=\(header.count) fonts=\(engine.fontAttachments.count)")
@@ -150,19 +182,31 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         if styledCaption.superlayer !== layer {
             styledCaption.zPosition = 2
             layer.addSublayer(styledCaption)
+            placedCaption.zPosition = 2
+            layer.addSublayer(placedCaption)
         }
-        // Rendered at the picture's pixel size, at most 1920 wide: libass's cost grows with the area.
-        let scale = min(surface.window?.backingScaleFactor ?? 2, 1920 / rect.width)
-        let pixels = CGSize(width: rect.width * scale, height: rect.height * scale)
+        // Rendered at the whole picture's pixel size, at most 1920 wide (libass's cost grows with the area), so the
+        // controls never change its proportions; the band they reserve is rounded inward.
+        let scale = min(surface.window?.backingScaleFactor ?? 2, 1920 / picture.width)
+        let pixels = CGSize(width: picture.width * scale, height: picture.height * scale)
+        let reserved = edge.map { ($0 - picture.minY) * scale }
         guard let (image, box) = styled.render(key: "\(track.id)|\(track.isExternal)", header: header, fonts: engine.fontAttachments,
-                                                cues: cues, time: time, pixels: pixels, storage: coded) else {
+                                                cues: cues, time: time, pixels: pixels, storage: coded, edge: reserved,
+                                                topEdge: topEdge > picture.minY ? (topEdge - picture.minY) * scale : nil) else {
+            placedCaption.isHidden = true
             styledCaption.isHidden = true
             return true
         }
-        styledCaption.contents = image
-        // libass places from the picture's top; the surface's layer may count from its bottom.
-        let top = surface.isFlipped ? rect.minY + box.minY / scale : rect.maxY - box.maxY / scale
-        styledCaption.frame = CGRect(x: rect.minX + box.minX / scale, y: top, width: box.width / scale, height: box.height / scale)
+        func show(_ layer: CALayer, image: CGImage, box: CGRect) {
+            if (layer.contents as AnyObject?) !== image { layer.contents = image }
+            let frame = CGRect(x: picture.minX + box.minX / scale, y: picture.minY + box.minY / scale,
+                               width: box.width / scale, height: box.height / scale)
+            let position = down(frame, surface.bounds)
+            if layer.frame != position { layer.frame = position }
+        }
+        show(styledCaption, image: image, box: box)
+        if let (sign, position) = styled.placedImage { show(placedCaption, image: sign, box: position) }
+        placedCaption.isHidden = styled.placedImage == nil
         styledCaption.isHidden = false
         return true
     }
@@ -171,7 +215,10 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     func removeSurface() {
         subscriptions.removeAll()
         images.values.forEach { $0.removeFromSuperlayer() }; images.removeAll()
-        styledCaption.removeFromSuperlayer(); styledTrack = nil
+        styledCaption.contents = nil
+        placedCaption.contents = nil
+        placedCaption.removeFromSuperlayer()
+        styledCaption.removeFromSuperlayer(); if styledTrack != nil { styled?.clear() }; styledTrack = nil
         surface?.removeFromSuperview(); surface = nil; engine = nil
     }
 }

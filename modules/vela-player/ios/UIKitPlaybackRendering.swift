@@ -1,6 +1,8 @@
 import UIKit
 import AVKit
 import AetherEngine
+import CoreMedia
+import CoreVideo
 
 extension PlaybackClient {
     convenience init(host: UIView, preview: Bool = false, paused: Bool = false, muted: Bool = false,
@@ -22,6 +24,7 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     /// ASS/SSA as authored, where the libass frameworks are built in.
     private lazy var styled = ASSSubtitles()
     private let styledCaption = UIImageView()
+    private let placedCaption = UIImageView()
     private var textKey = ""
     private var styledTrack: Int?
     private let retainPausedPicture: Bool
@@ -30,6 +33,12 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     private var displayCriteriaObservation: NSKeyValueObservation?
     private var displayObservers: [NSObjectProtocol] = []
+    #if os(tvOS)
+    private weak var openingDisplayManager: AVDisplayManager?
+    private var openingDisplayCriteria: AVDisplayCriteria?
+    private var hlsDolbyVisionCriteria: AVDisplayCriteria?
+    private var hlsUsesCompatibleBase: Bool?
+    #endif
     init(host: UIView, retainPausedPicture: Bool) {
         self.host = host
         self.retainPausedPicture = retainPausedPicture
@@ -85,6 +94,70 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         return nil
         #endif
     }
+
+    func matchHLSDolbyVision(frameRate: Double, compatibleBase: Bool?) {
+        #if os(tvOS)
+        guard let manager = host?.window?.avDisplayManager else { return }
+        guard let compatibleBase, manager.isDisplayCriteriaMatchingEnabled else {
+            if let criteria = hlsDolbyVisionCriteria, manager.preferredDisplayCriteria === criteria {
+                manager.preferredDisplayCriteria = nil
+            }
+            hlsDolbyVisionCriteria = nil
+            hlsUsesCompatibleBase = nil
+            return
+        }
+        if hlsUsesCompatibleBase == compatibleBase, let criteria = hlsDolbyVisionCriteria,
+           manager.preferredDisplayCriteria === criteria { return }
+        guard let description = Self.pqDescription(dolbyVision: !compatibleBase) else { return }
+        let criteria = AVDisplayCriteria(refreshRate: Float(frameRate), formatDescription: description)
+        manager.preferredDisplayCriteria = criteria
+        hlsDolbyVisionCriteria = manager.preferredDisplayCriteria
+        hlsUsesCompatibleBase = compatibleBase
+        #endif
+    }
+
+    #if os(tvOS)
+    private static func pqDescription(dolbyVision: Bool) -> CMVideoFormatDescription? {
+        let color: NSDictionary = [
+            kCMFormatDescriptionExtension_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_2020,
+            kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
+            kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_2020,
+        ]
+        var description: CMVideoFormatDescription?
+        let codec = dolbyVision ? kCMVideoCodecType_DolbyVisionHEVC : kCMVideoCodecType_HEVC
+        guard CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: codec,
+                                             width: 3840, height: 2160, extensions: color, formatDescriptionOut: &description) == noErr else { return nil }
+        return description
+    }
+    #endif
+
+    func prepareOpeningHDR10(frameRate: Double) async throws -> Bool {
+        #if os(tvOS)
+        guard let window = host?.window else { return false }
+        let manager = window.avDisplayManager
+        guard manager.isDisplayCriteriaMatchingEnabled,
+              let description = Self.pqDescription(dolbyVision: false) else { return false }
+        let criteria = AVDisplayCriteria(refreshRate: Float(frameRate), formatDescription: description)
+        manager.preferredDisplayCriteria = criteria
+        openingDisplayManager = manager
+        openingDisplayCriteria = manager.preferredDisplayCriteria
+        // The switch can announce itself after the criteria write. Keep the item
+        // detached until the panel settles, with a bound for unobservable switches.
+        let clock = ContinuousClock()
+        let startGrace = clock.now + .seconds(2)
+        let deadline = clock.now + .seconds(6)
+        var switchingSeen = false
+        while clock.now < deadline {
+            let switching = manager.isDisplayModeSwitchInProgress
+            if switching { switchingSeen = true }
+            else if switchingSeen || window.screen.currentEDRHeadroom > 1 || clock.now >= startGrace { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+        #else
+        return false
+        #endif
+    }
     private var windowedSubtitleCues: [SubtitleCue]?
     func setWindowedSubtitleCues(_ cues: [SubtitleCue]?) {
         if windowedSubtitleCues != nil, cues == nil {
@@ -113,46 +186,55 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         for view in bitmapCaptions.values { view.isHidden = empty }
         if empty {
             captions.isHidden = true
+            placedCaption.isHidden = true
             styledCaption.isHidden = true
             textKey = ""
             return
         }
-        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, rect: rect, coded: coded, surface: surface) {
+        let authored = captionInsets.authoredPicture(in: picture)
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: authored, available: rect, coded: coded, surface: surface) {
             captions.attributedText = nil
             textKey = ""
             return
         }
+        placedCaption.isHidden = true
         styledCaption.isHidden = true
-        for cue in cues {
-            guard case .image(let image) = cue.body else { continue }
-            let view = bitmapCaptions[cue.id] ?? UIImageView()
-            if bitmapCaptions[cue.id] == nil {
+        // Mapped against the whole picture, so the controls never change their size. Only band-intersecting images move.
+        let frames = cues.compactMap { cue -> (Int, CGImage, CGRect, Bool)? in
+            guard case .image(let image) = cue.body else { return nil }
+            let canvas = image.canvasSize == .zero ? coded : image.canvasSize
+            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: authored).map { (cue.id, image.cgImage, $0, image.isForced) }
+        }
+        let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
+        let bitmapTop = captionInsets.top > 0 ? surface.bounds.minY + captionInsets.top : nil
+        let pixel = 1 / (surface.window?.screen.nativeScale ?? 1)
+        let forced = IndexSet(frames.indices.filter { frames[$0].3 })
+        let lifts = CaptionGeometry.bitmapOffsets(frames.map(\.2), forced: forced, top: bitmapTop, bottom: bitmapEdge, screen: surface.bounds, pixel: pixel)
+        for ((id, image, frame, _), lift) in zip(frames, lifts) {
+            let view = bitmapCaptions[id] ?? UIImageView()
+            if bitmapCaptions[id] == nil {
                 view.layer.zPosition = 1
                 surface.addSubview(view)
-                bitmapCaptions[cue.id] = view
+                bitmapCaptions[id] = view
             }
-            view.image = UIImage(cgImage: image.cgImage)
-            let canvas = image.canvasSize == .zero ? coded : image.canvasSize
-            guard canvas.width > 0, coded.width > 0, coded.height > 0 else { continue }
-            let canvasHeight = canvas.height * coded.width / canvas.width
-            let canvasRect = CGRect(x: rect.minX, y: rect.midY - rect.height * canvasHeight / coded.height / 2,
-                                    width: rect.width, height: rect.height * canvasHeight / coded.height)
-            view.frame = CGRect(x: canvasRect.minX + image.position.minX * canvasRect.width,
-                                y: canvasRect.minY + image.position.minY * canvasRect.height,
-                                width: image.position.width * canvasRect.width, height: image.position.height * canvasRect.height)
+            view.image = UIImage(cgImage: image)
+            view.frame = frame.offsetBy(dx: 0, dy: lift)
         }
-        drawText(cues.filter { if case .image = $0.body { return false }; return true }, rect: rect, pictureHeight: picture.height)
+        let textHeight = captionInsets.textHeight > 0 ? captionInsets.textHeight : picture.height
+        drawText(cues.filter { if case .image = $0.body { return false }; return true },
+                 rect: rect, picture: picture, textHeight: textHeight)
     }
 
     /// Text cues in the viewer's appearance, sized and placed against the picture, keeping the runs'
     /// bold, italic, underline, strike-through and colour, and an ASS `\an` top or middle placement.
-    private func drawText(_ cues: [SubtitleCue], rect: CGRect, pictureHeight: CGFloat) {
+    private func drawText(_ cues: [SubtitleCue], rect: CGRect, picture: CGRect, textHeight: CGFloat) {
         let look = SubtitleAppearance.current
         // Drawn on every clock tick: only a change of cues, look or picture rebuilds the text.
-        let key = "\(cues.map(\.id))|\(look)|\(rect)|\(pictureHeight)"
+        let key = "\(cues.map(\.id))|\(look)|\(rect)|\(picture)|\(textHeight)|\(captionInsets.textMinimum)"
         guard key != textKey else { return }
         textKey = key
-        let height = min(max(12, pictureHeight * look.heightFraction), rect.height * 0.42)
+        let minimum = captionInsets.textMinimum * look.sizeFactor
+        let height = min(max(12, textHeight * look.heightFraction, minimum), rect.height * 0.42)
         let ink: UIColor = look.color == "yellow" ? UIColor(red: 1, green: 0.92, blue: 0.23, alpha: 1) : .white
         let base = UIFont.systemFont(ofSize: height, weight: .semibold)
         let shadow = NSShadow()
@@ -197,28 +279,25 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         let width = rect.width * 0.9
         let fitted = captions.sizeThatFits(CGSize(width: max(1, width - inset * 2), height: .greatestFiniteMagnitude))
         let box = CGSize(width: min(width, fitted.width + inset * 2), height: min(rect.height, fitted.height + inset))
-        let margin = rect.height * (look.position == "raised" ? 0.16 : 0.06)
         let placement = cues.lazy.compactMap(\.placement).first
-        var y = rect.maxY - margin - box.height
-        if let alignment = placement?.alignment {
-            if alignment >= 7 { y = rect.minY + rect.height * 0.06 } else if alignment >= 4 { y = rect.midY - box.height / 2 }
-        }
+        let y = CaptionGeometry.textY(height: box.height, alignment: placement?.alignment,
+                                      position: placement?.position?.y, raised: look.position == "raised",
+                                      picture: picture, available: rect)
         var x = rect.midX - box.width / 2
         if let point = placement?.position, (0...1).contains(point.x), (0...1).contains(point.y) {
-            x = min(max(rect.minX, rect.minX + point.x * rect.width - box.width / 2), rect.maxX - box.width)
-            y = min(max(rect.minY, rect.minY + point.y * rect.height - box.height), rect.maxY - box.height)
+            x = min(max(rect.minX, picture.minX + point.x * picture.width - box.width / 2), rect.maxX - box.width)
         }
-        captions.frame = CGRect(x: x, y: max(rect.minY, y), width: box.width, height: box.height)
+        captions.frame = CGRect(x: x, y: y, width: box.width, height: box.height)
     }
 
     /// Draws the active ASS/SSA track through libass; false when it is not one or libass is not built in.
-    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, rect: CGRect, coded: CGSize,
-                            surface: UIView) -> Bool {
+    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, picture: CGRect, available: CGRect,
+                            coded: CGSize, surface: UIView) -> Bool {
         guard ASSSubtitles.isAvailable, let index = engine.activeSubtitleTrackIndex,
               let track = engine.subtitleTracks.first(where: { $0.id == index }),
               ["ass", "ssa"].contains(track.codec),
               let header = track.isExternal ? engine.sidecarASSHeader : track.assHeader,
-              let styled, rect.width > 0 else { return false }
+              let styled, picture.width > 0 else { return false }
         if styledTrack != track.id {
             styledTrack = track.id
             print("[vela-captions] libass track=\(track.id) codec=\(track.codec) header=\(header.count) fonts=\(engine.fontAttachments.count)")
@@ -226,18 +305,31 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         if styledCaption.superview !== surface {
             styledCaption.layer.zPosition = 2
             surface.addSubview(styledCaption)
+            placedCaption.layer.zPosition = 2
+            surface.addSubview(placedCaption)
         }
-        // Rendered at the picture's pixel size, at most 1920 wide: libass's cost grows with the area.
-        let scale = min(surface.window?.screen.scale ?? 1, 1920 / rect.width)
-        let pixels = CGSize(width: rect.width * scale, height: rect.height * scale)
+        // Rendered at the whole picture's pixel size, at most 1920 wide (libass's cost grows with the area), so the
+        // controls never change its proportions; the band they reserve is rounded inward.
+        let scale = min(surface.window?.screen.scale ?? 1, 1920 / picture.width)
+        let pixels = CGSize(width: picture.width * scale, height: picture.height * scale)
+        let edge = CaptionGeometry.reservedEdge(picture: picture, available: available).map { ($0 - picture.minY) * scale }
         guard let (image, box) = styled.render(key: "\(track.id)|\(track.isExternal)", header: header, fonts: engine.fontAttachments,
-                                                cues: cues, time: time, pixels: pixels, storage: coded) else {
+                                                cues: cues, time: time, pixels: pixels, storage: coded, edge: edge,
+                                                topEdge: available.minY > picture.minY ? (available.minY - picture.minY) * scale : nil,
+                                                minimumTextPixels: captionInsets.textMinimum * SubtitleAppearance.current.sizeFactor * scale) else {
+            placedCaption.isHidden = true
             styledCaption.isHidden = true
             return true
         }
-        styledCaption.image = UIImage(cgImage: image)
-        styledCaption.frame = CGRect(x: rect.minX + box.minX / scale, y: rect.minY + box.minY / scale,
-                                     width: box.width / scale, height: box.height / scale)
+        func show(_ layer: UIImageView, image: CGImage, box: CGRect) {
+            if layer.image?.cgImage !== image { layer.image = UIImage(cgImage: image) }
+            let frame = CGRect(x: picture.minX + box.minX / scale, y: picture.minY + box.minY / scale,
+                               width: box.width / scale, height: box.height / scale)
+            if layer.frame != frame { layer.frame = frame }
+        }
+        show(styledCaption, image: image, box: box)
+        if let (sign, position) = styled.placedImage { show(placedCaption, image: sign, box: position) }
+        placedCaption.isHidden = styled.placedImage == nil
         styledCaption.isHidden = false
         return true
     }
@@ -284,12 +376,25 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         frozenPicture = nil
     }
     func removeSurface() {
+        #if os(tvOS)
+        if let criteria = openingDisplayCriteria, openingDisplayManager?.preferredDisplayCriteria === criteria {
+            openingDisplayManager?.preferredDisplayCriteria = nil
+        }
+        matchHLSDolbyVision(frameRate: 24, compatibleBase: nil)
+        openingDisplayCriteria = nil
+        openingDisplayManager = nil
+        #endif
         displayCriteriaObservation = nil
         displayObservers.forEach(NotificationCenter.default.removeObserver)
         displayObservers.removeAll()
         bitmapCaptions.values.forEach { $0.removeFromSuperview() }
         bitmapCaptions.removeAll()
+        styledCaption.image = nil
+        placedCaption.image = nil
+        placedCaption.removeFromSuperview()
         styledCaption.removeFromSuperview()
+        if styledTrack != nil { styled?.clear() }
+        styledTrack = nil
         surface?.removeFromSuperview()
         surface = nil
     }

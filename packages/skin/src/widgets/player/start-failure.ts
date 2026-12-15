@@ -19,16 +19,24 @@ export function slowStartMessage(plan: PlaybackPlan | null): string {
 export function startFailureOf(refusal: Pick<StartRefusal, 'message' | 'errorClass'> & { code?: string }, target: ChromeTarget | undefined): StartFailure {
   const capacity = refusal.errorClass === 'capacity';
   const reason = refusal.message.trim();
+  if (refusal.code === 'unsupported_client_build') return { capacity: false, message: '', serverNeedsUpdating: true };
+  if (refusal.code === 'playback_interrupted' && !isLiveTarget(target)) return { capacity: false, message: reason };
+  const starting = refusal.code !== 'playback_interrupted' && refusal.code !== 'playback_stalled';
   if (refusal.code === 'title_unreleased') return { capacity: false, message: reason, unreleased: true };
   if (refusal.code === 'playback_switch_loop') return { capacity: false, message: reason, switchLoop: true };
-  if (refusal.code === 'version_unavailable') return { capacity: false, message: reason, versionUnavailable: true };
+  if (refusal.code === 'version_unavailable') return { capacity: false, message: reason, versionUnavailable: true, starting };
   if (refusal.code === 'plex_streaming_cap') return { capacity, message: reason, streamingCap: true };
+  // Once retries run out on an in-progress preparation answer, replace the server's
+  // "being prepared" copy so it does not contradict the failure heading.
+  if (refusal.code === 'preparing' || refusal.code === 'preparation_pending') {
+    return { capacity, starting, message: msg('player.start.stillPreparing') };
+  }
   // A programme from the archive: the catch-up refusals have the viewer's own words (spec C6).
-  if (target?.kind === 'programme') return { capacity, message: catchUpErrorMessage(refusal.code) || reason || msg('catchUp.unavailable') };
-  if (!isLiveTarget(target)) return { capacity, message: reason || msg('ui.playbackCouldnTBeStarted') };
+  if (target?.kind === 'programme') return { capacity, starting, message: catchUpErrorMessage(refusal.code) || reason || msg('catchUp.unavailable') };
+  if (!isLiveTarget(target)) return { capacity, message: reason || msg('ui.playbackCouldnTBeStarted'), starting };
   const kind = target?.kind === 'channel' ? 'channel' : 'live';
   return {
-    capacity,
+    capacity, starting,
     message: reason ? msg(`player.${kind}UnavailableBecause`, { reason }) : msg(`player.${kind}Unavailable`),
   };
 }
@@ -54,5 +62,14 @@ export function ownedStartFailure(ownerFailure: StartRefusal | null, playback: P
 /** A refused start core asks again for, on the server's terms. */
 export function startRetrying(playback: PlaybackState): StartRetrying | null {
   if (playback.phase !== 'failed' || playback.retryAfterSeconds <= 0) return null;
-  return { seconds: playback.retryAfterSeconds, message: playback.error, preparing: playback.errorCode === 'preparing' };
+  return { seconds: playback.retryAfterSeconds, message: playback.error, preparing: playback.errorCode === 'preparing' || playback.errorCode === 'preparation_pending' };
+}
+
+/**
+ * The heading under the spinner while a start is asked again. The server preparing the title is the
+ * normal first start, not a failure: a plain "Preparing…" with no countdown. Any other retry says
+ * "Retrying…". The server's own words (`message`) are shown by the caller either way.
+ */
+export function retryingHeading(retrying: StartRetrying): string {
+  return msg(retrying.preparing === true ? 'player.version.preparing' : 'player.retrying');
 }

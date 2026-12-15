@@ -3,7 +3,7 @@ import { VelaError, type PlaybackState } from '@vela/core';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
-import { ownedStartFailure, slowStartMessage, startFailure, startFailureOf, startRetrying } from '../src/widgets/player/start-failure';
+import { ownedStartFailure, retryingHeading, slowStartMessage, startFailure, startFailureOf, startRetrying } from '../src/widgets/player/start-failure';
 import { liveWatchOf } from '../src/widgets/player/target';
 
 const initialPlayback: PlaybackState = { phase: 'idle', target: null, plan: null, sessionId: '', error: '', errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, live: null, versions: null };
@@ -107,7 +107,7 @@ test('zapping away from a waiting retry cancels it', async () => {
 test('a refused channel is told in viewer words; a title keeps the server\'s message; capacity stays capacity', () => {
   const refusal = { message: 'The connection to the Live TV provider failed.', errorClass: 'source' };
   expect(startFailureOf(refusal, { kind: 'channel', id: 'bbc' })).toEqual({
-    capacity: false,
+    capacity: false, starting: true,
     message: 'This channel isn\'t available right now: The connection to the Live TV provider failed.',
   });
   expect(startFailureOf({ message: '', errorClass: '' }, { kind: 'channel', id: 'bbc' }).message).toBe('This channel isn\'t available right now.');
@@ -138,7 +138,7 @@ test('a channel the tile owns ends in the error when core gives up on its sessio
   expect(ownedStartFailure(null, { ...initialPlayback, phase: 'preparing', target }, target)).toBeNull();
   // Core gave up after its restarts (playback_stalled, no words of the server's): the channel's own message.
   const gaveUp = { ...initialPlayback, phase: 'failed' as const, target, errorCode: 'playback_stalled', errorClass: 'transient' };
-  expect(ownedStartFailure(null, gaveUp, target)).toEqual({ capacity: false, message: 'This channel isn\'t available right now.' });
+  expect(ownedStartFailure(null, gaveUp, target)).toEqual({ capacity: false, starting: false, message: 'This channel isn\'t available right now.' });
   // Another channel's failure is not this one's.
   expect(ownedStartFailure(null, { ...gaveUp, target: { kind: 'channel', id: 'itv' } }, target)).toBeNull();
   // The tile's own refusal comes first, with the server's reason.
@@ -209,4 +209,59 @@ test('explicitly selecting the preview candidate starts a manual preview once', 
   } finally {
     tile.dispose();
   }
+});
+
+test('both server preparation codes are a preparing wait, not a retried refusal', () => {
+  const failed: PlaybackState = { ...initialPlayback, phase: 'failed', retryAfterSeconds: 2, error: 'Finding a source…' };
+  for (const errorCode of ['preparing', 'preparation_pending']) {
+    expect(startRetrying({ ...failed, errorCode })).toEqual({ seconds: 2, preparing: true, message: failed.error });
+  }
+  expect(startRetrying({ ...failed, errorCode: 'network' })?.preparing).toBe(false);
+});
+
+test('a title interruption uses the failure card without a start-refusal message', () => {
+  expect(startFailureOf({ code: 'playback_interrupted', message: '', errorClass: 'transient' }, { kind: 'title', id: 'episode' }))
+    .toEqual({ capacity: false, message: '' });
+});
+
+test('a session that ends during start keeps the server reason and a compatibility refusal has dedicated copy', () => {
+  const target = { kind: 'title', id: 'film' } as const;
+  expect(startFailureOf({ code: 'session_ended', message: 'The encoder could not open the source.', errorClass: 'transient' }, target))
+    .toEqual({ capacity: false, starting: true, message: 'The encoder could not open the source.' });
+  expect(startFailureOf({ code: 'unsupported_client_build', message: 'unsupported client build', errorClass: 'request' }, target))
+    .toEqual({ capacity: false, serverNeedsUpdating: true, message: '' });
+});
+
+test('exhausted preparing and preparation_pending starts replace the server in-progress message', () => {
+  const expected = 'Your server is still preparing playback. Try again in a moment.';
+  const title = { kind: 'title', id: 'film' } as const;
+  expect(startFailureOf({ code: 'preparation_pending', message: 'Playback is being prepared', errorClass: 'transient' }, title))
+    .toEqual({ capacity: false, starting: true, message: expected });
+  expect(startFailureOf({ code: 'preparing', message: 'Finding a source…', errorClass: 'source' }, title))
+    .toEqual({ capacity: false, starting: true, message: expected });
+  expect(startFailureOf({ code: 'preparation_pending', message: '', errorClass: 'transient' }, undefined))
+    .toEqual({ capacity: false, starting: true, message: expected });
+  expect(startFailureOf({ code: 'preparing', message: 'Waiting for the download service…', errorClass: 'source' }, { kind: 'programme', id: 'p1' }))
+    .toEqual({ capacity: false, starting: true, message: expected });
+
+  // While retries remain, startRetrying keeps the server's live progress text; once exhausted, startFailure uses Vela's copy.
+  const waiting: PlaybackState = { ...initialPlayback, phase: 'failed', errorCode: 'preparation_pending', errorClass: 'transient', error: 'Playback is being prepared', retryAfterSeconds: 1 };
+  expect(startRetrying(waiting)).toEqual({ seconds: 1, preparing: true, message: 'Playback is being prepared' });
+  expect(startFailure(waiting, title)).toBeNull();
+  const exhausted: PlaybackState = { ...waiting, retryAfterSeconds: 0 };
+  expect(startRetrying(exhausted)).toBeNull();
+  expect(startFailure(exhausted, title)).toEqual({ capacity: false, starting: true, message: expected });
+});
+
+test('preparing reads as a plain "Preparing…" with no countdown; any other retry still says Retrying', () => {
+  const preparing: PlaybackState = { ...initialPlayback, phase: 'failed', errorCode: 'preparing', errorClass: 'source', error: 'Finding a source…', retryAfterSeconds: 5, retryAttempt: 3 };
+  for (const errorCode of ['preparing', 'preparation_pending']) {
+    expect(retryingHeading(startRetrying({ ...preparing, errorCode })!)).toBe('Preparing…');
+  }
+  const refused: PlaybackState = { ...initialPlayback, phase: 'failed', errorCode: 'playback_capacity', errorClass: 'capacity', error: 'All streams are in use.', retryAfterSeconds: 8, retryAttempt: 4 };
+  const retrying = startRetrying(refused)!;
+  expect(retrying).toEqual({ seconds: 8, message: 'All streams are in use.', preparing: false });
+  expect(retryingHeading(retrying)).toBe('Retrying…');
+  // The live tile's retry carries no preparing flag.
+  expect(retryingHeading({ seconds: 2, message: 'busy' })).toBe('Retrying…');
 });

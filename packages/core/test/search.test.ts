@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { Search, initialSearch, type SearchState } from '../src/store/search';
+import { LIVE_TV_DESTINATION_ID } from '../src/store/library-orders';
 import { mergeSearchUpdates, typeAheadCard } from '../src/store/search-updates';
 import { VelaError } from '../src/adapter/errors';
 import { SearchCache } from '../src/store/search-preview';
 import { searchList } from '../src/store/search-list';
-import { StateBox } from '../src/store/state';
+import { Home } from '../src/store/home';
+import { failed, idle, loading, ready, StateBox } from '../src/store/state';
 import type { Session } from '../src/store/session';
 import type { VelaState } from '../src/store';
 import type * as V from '../src/wire';
@@ -26,18 +28,34 @@ interface FakeAdapter {
 function harness(adapter: FakeAdapter, descriptive = true, caps?: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'>, unified = false, requestIntervalMs = 0, typeAheadVersion?: number) {
   const resets: (() => void)[] = [];
   const connection = { adapter, images: async () => ({ origin: 'https://server.example' }) };
+  const readySession = jest.fn(async () => connection);
   const session = {
+    epoch: 0,
     searchCapabilities: caps,
     features: { descriptiveSearch: { available: descriptive }, ...(unified ? { unifiedSearch: { available: true } } : {}),
       ...(typeAheadVersion ? { typeAheadSearch: { available: true, version: typeAheadVersion, maxCards: 12 } } : {}) },
     selected: () => connection,
-    ready: async () => connection,
+    ready: readySession,
     key: () => crypto.randomUUID(),
     onReset: (listener: () => void) => { resets.push(listener); return () => {}; },
   } as unknown as Session;
-  const box = new StateBox({ search: initialSearch, libraries: { value: [{ id: 'movies' }, { id: 'shows' }] } } as unknown as VelaState);
+  const box = new StateBox({
+    auth: { phase: 'signed-in', revision: 0 },
+    search: initialSearch,
+    home: { load: 'ready', value: { liveAvailable: true } },
+    libraries: { load: 'ready', value: [{ id: 'movies' }, { id: 'shows' }] },
+  } as unknown as VelaState);
+  // Home registers its reset listener before Search, as it does in createVela.
+  new Home(box, session, () => 400);
   const search = new Search(box, session, () => 400, requestIntervalMs);
-  return { search, session: session as unknown as { features?: unknown }, state: (): SearchState => box.get().search, subscribe: box.subscribe, reset: () => resets.forEach(r => r()) };
+  return {
+    search, box, readySession, session: session as unknown as { features?: unknown },
+    state: (): SearchState => box.get().search, subscribe: box.subscribe,
+    reset: () => {
+      session.epoch++;
+      resets.forEach(reset => reset());
+    },
+  };
 }
 
 /** Let pending promise chains run to their next timer. */
@@ -531,6 +549,184 @@ test('library changes abort old requests, reset paging and survive kind and sort
   expect(calls.at(-1)!.library).toBeUndefined();
 });
 
+test.each(['fast', 'unified', 'typeahead'] as const)('Live TV keeps its scope and takes only live hits from %s search', async mode => {
+  const calls: Request[] = [];
+  const live = {
+    channels: [{ id: 'channel-1', name: 'World News', number: '101', kind: 'tv', artwork: [], favorite: false }],
+    programmes: [{ id: 'programme-1', channelId: 'channel-1', name: 'World in Review', summary: '',
+      start: new Date(Date.now() - 60_000).toISOString(), end: new Date(Date.now() + 3_600_000).toISOString(), artwork: [] }],
+  } satisfies V.LiveSearchResults;
+  const searchPage = async (r: Request) => {
+    calls.push(r);
+    return { ...answer(r, r.query === 'world' ? [title('movie')] : []), live: r.query === 'world' ? live : undefined, nextCursor: 'titles-only' };
+  };
+  const { search, state } = harness({
+    search: searchPage,
+    searchAuto: searchPage,
+    searchByDescription: async () => { throw new Error('Live TV should not search descriptions'); },
+    searchTypeAhead: async r => {
+      const result = await searchPage(r);
+      return { ...result, items: result.items.map(item => lean(item.id)) };
+    },
+    searchUpdates: async () => { throw new Error('Live TV should not ask for supplemental sources'); },
+  }, true, { searchLibraries: true, searchKinds: ['movie'] }, mode === 'unified', 0, mode === 'typeahead' ? 1 : undefined);
+
+  search.setQuery('world');
+  await settle();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+  search.setOptions({ library: LIVE_TV_DESTINATION_ID, kind: 'movie' });
+  expect(state().library).toBe(LIVE_TV_DESTINATION_ID);
+  await settle();
+  expect(calls.at(-1)).toMatchObject({ query: 'world' });
+  expect(calls.at(-1)!.library).toBeUndefined();
+  expect(calls.at(-1)!.kind).toBeUndefined();
+  expect(state().fast.liveChannels.map(channel => channel.id)).toEqual(['channel-1']);
+  expect(state().fast.liveProgrammes.map(programme => programme.id)).toEqual(['programme-1']);
+  expect(searchList(state())).toMatchObject({ state: 'ready', items: [], description: 'off' });
+  expect(searchList(state()).more).toBeUndefined();
+  search.submit();
+  search.more();
+  jest.advanceTimersByTime(800);
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(state().refreshing).toBeFalsy();
+
+  search.setQuery('nothing matches');
+  await settle();
+  expect(state().library).toBe(LIVE_TV_DESTINATION_ID);
+  expect(state().fast.liveChannels).toEqual([]);
+  expect(state().fast.liveProgrammes).toEqual([]);
+  expect(searchList(state())).toMatchObject({ state: 'ready', items: [], description: 'off' });
+  search.setQuery('world');
+  search.setOptions({ library: undefined });
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+});
+
+test('Home resetting before Search does not restart a library-scoped query', async () => {
+  const request = jest.fn(async (r: Request) => answer(r, [title('movie')]));
+  const { search, state, reset, subscribe, readySession } = harness({ search: request },
+    false, { searchLibraries: true });
+  search.setQuery('world');
+  search.setOptions({ library: 'movies' });
+  await settle();
+  const scoped = state();
+  expect(scoped.library).toBe('movies');
+  readySession.mockClear();
+  request.mockClear();
+  const transitions = new Set<SearchState>();
+  const unsubscribe = subscribe(() => transitions.add(state()));
+  reset();
+  await settle();
+  unsubscribe();
+
+  expect({
+    readyCalls: readySession.mock.calls.length,
+    searchCalls: request.mock.calls.length,
+    transitions: [...transitions],
+  }).toEqual({
+    readyCalls: 0,
+    searchCalls: 0,
+    transitions: [scoped, initialSearch],
+  });
+});
+
+test('holds a Live TV scope until Home, libraries and the channel probe have settled', async () => {
+  const { box, search, state, readySession } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  const { home, libraries } = box.get();
+  const live = { id: 'live', name: 'Live TV', kind: 'live', dateDisplay: 'year', backdrop: '' } as const;
+  const withLive = { ...libraries, value: [...libraries.value!, live] };
+  box.update('libraries', () => withLive);
+  search.setQuery('world');
+  search.setOptions({ library: live.id });
+  await settle();
+  const scoped = state();
+  expect(scoped.library).toBe(live.id);
+  readySession.mockClear();
+
+  box.update('libraries', () => idle());
+  expect(state()).toBe(scoped);
+  box.update('libraries', () => loading(libraries));
+  expect(state()).toBe(scoped);
+  box.update('libraries', () => withLive);
+  box.update('home', () => ({ ...home, ...loading(home), liveChannels: 'empty' }));
+  expect(state()).toBe(scoped);
+  box.update('home', () => ({ ...home, liveChannels: 'checking' }));
+  expect(state()).toBe(scoped);
+  expect(readySession).not.toHaveBeenCalled();
+
+  box.update('home', () => ({ ...home, liveChannels: 'empty' }));
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+});
+
+test.each([
+  [LIVE_TV_DESTINATION_ID, true, 'live'],
+  [LIVE_TV_DESTINATION_ID, false, undefined],
+  ['live', false, undefined],
+] as const)('reconciles an active %s scope when Live TV availability is %s', async (selected, available, expected) => {
+  const { box, search, state } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  const addLiveLibrary = () => box.update('libraries', libraries => ({
+    ...libraries, value: [...libraries.value ?? [], { id: 'live', name: 'Live TV', kind: 'live', dateDisplay: 'year', backdrop: '' }],
+  }));
+  if (selected === 'live') addLiveLibrary();
+  search.setQuery('world');
+  search.setOptions({ library: selected });
+  await settle();
+  expect(state().library).toBe(selected);
+  expect(searchList(state()).items).toEqual([]);
+
+  if (available) addLiveLibrary();
+  else box.update('home', home => ({ ...home, liveChannels: 'empty' }));
+  await settle();
+
+  expect(state().library).toBe(expected);
+  expect(searchList(state()).items.map(card => card.id)).toEqual(expected ? [] : ['movie']);
+});
+
+test.each(['idle', 'failed'] as const)('clears unavailable Live TV with libraries %s', async load => {
+  const { box, search, state } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  box.update('libraries', () => load === 'idle' ? idle() : failed(new Error('Libraries unavailable')));
+  search.setQuery('world');
+  search.setOptions({ library: LIVE_TV_DESTINATION_ID });
+  await settle();
+  expect(state().library).toBe(LIVE_TV_DESTINATION_ID);
+
+  box.update('home', home => ({ ...home, liveChannels: 'empty' }));
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+});
+
+test('reconciles a library removal that landed while offline upon reconnect', async () => {
+  const { box, search, state, readySession } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  search.setQuery('world');
+  search.setOptions({ library: 'movies' });
+  await settle();
+  const scoped = state();
+  expect(scoped.library).toBe('movies');
+  readySession.mockClear();
+
+  const { auth } = box.get();
+  box.update('libraries', () => failed(new Error('Libraries unavailable')));
+  expect(state()).toBe(scoped);
+  box.update('auth', () => ({ ...auth, phase: 'offline' }));
+  box.update('libraries', () => ready([]));
+  expect(state()).toBe(scoped);
+  expect(readySession).not.toHaveBeenCalled();
+
+  box.update('auth', () => auth);
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+});
+
 test('library options are ignored without server support', async () => {
   const { search, state } = harness({ search: async r => answer(r, []) }, false);
   search.setQuery('heat'); await settle();
@@ -794,6 +990,31 @@ const updates = {
 };
 
 describe('type-ahead search v1', () => {
+  test('a new app visit searches while Ether still remembers the previous visit', async () => {
+    const startedAt = Date.now();
+    let serverGeneration = 0;
+    const adapter: FakeAdapter = {
+      search: async r => answer(r, []),
+      searchTypeAhead: async r => {
+        if (r.generation <= serverGeneration) {
+          throw new VelaError({ class: 'request', code: 'cursor_expired', message: 'expired', retry: { allowed: false } }, 409);
+        }
+        serverGeneration = r.generation;
+        return { generation: r.generation, query: r.query, items: [lean(r.query)] };
+      },
+      searchUpdates: async () => { throw new Error('unexpected updates'); },
+    };
+    const first = harness(adapter, false, undefined, false, 0, 1);
+    first.search.setQuery('previous');
+    await settle();
+    expect(first.state().fast.items.map(card => card.id)).toEqual(['previous']);
+    const next = harness(adapter, false, undefined, false, 0, 1);
+    next.search.setQuery('fast');
+    await settle();
+    expect(next.state().fast.items.map(card => card.id)).toEqual(['fast']);
+    expect(serverGeneration).toBeGreaterThanOrEqual(startedAt);
+  });
+
   test('Enter submits one fresh key for the same generation and retains the local page and cursor', async () => {
     const asks: Omit<V.TypeAheadSearchRequest, 'mode'>[] = [];
     const polls: (string | undefined)[] = [];
@@ -807,7 +1028,7 @@ describe('type-ahead search v1', () => {
       },
       searchUpdates: async (_handle, after) => {
         polls.push(after);
-        return { generation: 1, after: 'two', terminal: after === 'two', batches: [
+        return { generation: asks[0]!.generation, after: 'two', terminal: after === 'two', batches: [
           { sourceId: 'lead', deliveryId: 'unique', items: [lean('local'), lean('refinement')], state: 'complete' },
         ] };
       },
@@ -818,7 +1039,8 @@ describe('type-ahead search v1', () => {
     search.submit();
     search.submit();
     await settle();
-    expect(asks.map(r => [r.intent, r.generation, r.query])).toEqual([['typing', 1, 'scope'], ['submitted', 1, 'scope']]);
+    const wireGeneration = asks[0]!.generation;
+    expect(asks.map(r => [r.intent, r.generation, r.query])).toEqual([['typing', wireGeneration, 'scope'], ['submitted', wireGeneration, 'scope']]);
     expect(asks[0]?.idempotencyKey).not.toBe(asks[1]?.idempotencyKey);
     expect(state().fast.items).toBe(local);
     expect(state().fast.nextCursor).toBe('local-cursor');
@@ -887,9 +1109,12 @@ describe('type-ahead search v1', () => {
     await settle();
     search.more();
     await settle();
+    const first = asks[0]!.generation;
+    const retry = asks[3]!.generation;
+    expect(retry).toBeGreaterThan(first);
     expect(asks.map(r => [r.generation, r.intent, r.cursor])).toEqual([
-      [1, 'typing', undefined], [1, 'submitted', undefined], [1, 'submitted', 'cursor'],
-      [2, 'typing', undefined], [2, 'submitted', undefined],
+      [first, 'typing', undefined], [first, 'submitted', undefined], [first, 'submitted', 'cursor'],
+      [retry, 'typing', undefined], [retry, 'submitted', undefined],
     ]);
     expect(state().fast.status).toBe('ready');
     expect(state().fast.items.map(card => card.id)).toEqual(['local']);

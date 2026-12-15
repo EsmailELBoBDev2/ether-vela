@@ -1,15 +1,16 @@
 import { MediaHttpError } from './read-retry';
 import { cancelled } from './session';
-import { defaultHlsVariant } from './hls';
+import { defaultHlsVariant, hlsDolbyVision, hlsVariants } from './hls';
 import type { MediaFetch } from './media-auth';
 
-/** Resolve once; native ABR must not restart a serial server encoder per rung. */
+/** Preserve native ABR for server-declared adaptive masters. Other multivariant sources use their default. */
 export async function nativeMediaPlaylist(
   url: string,
   signal: AbortSignal,
   depth = 0,
   fetcher: MediaFetch = (...args) => fetch(...args),
-): Promise<{ url: string; duration: number | null }> {
+  adaptive = false,
+): Promise<{ url: string; duration: number | null; dolbyVision?: ReturnType<typeof hlsDolbyVision> }> {
   if (depth > 1) throw new Error('Nested HLS masters are unsupported');
   const response = await fetcher(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
@@ -21,7 +22,20 @@ export async function nativeMediaPlaylist(
   cancelled(signal);
   if (text.length > 1024 * 1024 || !text.trimStart().startsWith('#EXTM3U'))
     throw new Error('Invalid HLS manifest');
-  const variant = defaultHlsVariant(text, response.url);
+  const resolved = response.url || url;
+  const variant = defaultHlsVariant(text, resolved);
+  const declarations = text.split(/\r?\n/).map(line => line.trim())
+    .filter(line => line.startsWith('#EXT-X-STREAM-INF:')).map(hlsDolbyVision);
+  const first = declarations[0];
+  if (variant && adaptive) {
+    hlsVariants(text, resolved);
+    const common = first && declarations.every(value => value?.dvProfile === first.dvProfile);
+    return { url: resolved, duration: null, ...(common ? { dolbyVision: first } : {}) };
+  }
+  const hasCaptions = /^#EXT-X-MEDIA:[^\r\n]*\bTYPE=CLOSED-CAPTIONS(?:,|\r?$)/m.test(text);
+  const declaresHDR = !!first || /^#EXT-X-STREAM-INF:[^\r\n]*\bVIDEO-RANGE=(?:PQ|HLG)(?:,|\r?$)/m.test(text);
+  if (variant && (text.match(/^#EXT-X-STREAM-INF:/gm)?.length === 1) && (hasCaptions || declaresHDR))
+    return { url: resolved, duration: null, ...(first ? { dolbyVision: first } : {}) };
   if (!variant) {
     const lines = text.split(/\r?\n/).map((line) => line.trim());
     const durations = lines
@@ -33,7 +47,8 @@ export async function nativeMediaPlaylist(
       durations.every((d) => Number.isFinite(d) && d > 0)
         ? durations.reduce((a, b) => a + b, 0)
         : null;
-    return { url: response.url, duration };
+    return { url: resolved, duration };
   }
-  return nativeMediaPlaylist(variant, signal, depth + 1, fetcher);
+  const selected = await nativeMediaPlaylist(variant, signal, depth + 1, fetcher);
+  return first ? { ...selected, dolbyVision: first } : selected;
 }

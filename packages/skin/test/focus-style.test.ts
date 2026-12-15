@@ -1,5 +1,23 @@
 import { expect, test } from 'bun:test';
-import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from '../src/focus-style';
+import { focusStyle, hasGroupLook, insetFocusBorders, supportsGroupFocusPaint } from '../src/focus-style';
+import { GROUP_FOCUS, GROUP_HOVER, groupLookStore } from '../src/group-look';
+
+test('group subscribers only receive changes to the interaction they paint', () => {
+  const group = groupLookStore();
+  const calls: string[] = [];
+  group.subscribe(GROUP_HOVER, () => calls.push('hover'));
+  const stop = group.subscribe(GROUP_FOCUS, () => calls.push('focus'));
+  const hover = group.snapshot(GROUP_HOVER);
+  group.publish(false, true);
+  expect(calls).toEqual(['focus']);
+  expect(group.snapshot(GROUP_HOVER)).toBe(hover);
+  expect(group.snapshot(GROUP_FOCUS).focus).toBe(true);
+  group.publish(true, true);
+  expect(calls).toEqual(['focus', 'hover']);
+  stop();
+  group.publish(true, false);
+  expect(calls).toEqual(['focus', 'hover']);
+});
 
 test('focus has a paired inset ring and preserves the control transform', () => {
   const transform = [{ translateY: -2 }];
@@ -44,11 +62,18 @@ test('only authored group overlays need group interaction updates', () => {
 });
 
 test('native group paint admits a complete visual look and leaves layout or text looks to the renderer', () => {
-  const base = { style: {}, groupFocus: { scale: '1.045', translate: '0px -6px', 'box-shadow': '0px 0px 0px 3px #fff' } };
+  const base = { style: {}, groupFocus: { scale: '1.045', translate: '0px -6px', outline: '3px solid #fff' } };
   expect(supportsGroupFocusPaint({ base, states: [] })).toBe(true);
   expect(supportsGroupFocusPaint({ base: { style: {} }, states: [] })).toBe(false);
   for (const [property, value] of [['width', '24px'], ['color', '#fff']]) {
     const groupFocus = { [property]: value };
     expect(supportsGroupFocusPaint({ base, states: [{ when: [], layer: { style: {}, groupFocus } }] })).toBe(false);
   }
+});
+
+test('the inset ring uses two nested borders without changing the control layout', () => {
+  const [light, dark] = insetFocusBorders({ borderRadius: 12, borderTopRightRadius: 4 });
+  expect(light).toMatchObject({ position: 'absolute', top: 0, borderTopLeftRadius: 12, borderTopRightRadius: 4, borderWidth: 3, borderColor: '#ffffff' });
+  expect(dark).toMatchObject({ position: 'absolute', top: 3, borderTopLeftRadius: 9, borderTopRightRadius: 1, borderWidth: 2, borderColor: '#101216' });
+  expect(insetFocusBorders({ borderBottomLeftRadius: 1 })[1].borderBottomLeftRadius).toBe(0);
 });

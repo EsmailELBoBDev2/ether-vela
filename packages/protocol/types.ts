@@ -32,6 +32,8 @@ export interface ClientCapabilities {
   originalPlayback?: OriginalPlaybackCapabilities;
   device: Device; protocolVersions: number[]; containers: string[]; videoCodecs: string[];
   audioCodecs: string[]; subtitleFormats: string[]; /** Native HLS acceptance, independent of MSE. */ hls: boolean; mse: boolean;
+  /** Bitmap formats the client can consume from the broker's listing and window URLs. */
+  imageSubtitleWindowFormats?: ImageSubtitleFormat[];
   maxWidth?: number; maxHeight?: number; maxBitrate?: number;
   /** What the player does beyond playing a path: `adaptiveHLS`, it adapts across a multi-variant HLS master itself
    * (sent only to a server that offers features.adaptiveHLS). `recapPreviewMarkers` opts into recap and preview ranges. */
@@ -78,6 +80,9 @@ export interface ServerCapabilities {
   /** Ether can enroll another Plex Home viewer without revoking the initiating grant. */
   plexHomeProfileEnroll?: boolean;
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
+    profileSwitching?: Feature;
+    /** Opt in on title detail to read the curated playback successor. */
+    watchOrderNextUp?: Feature;
     /** Opt-in larger pages for the full viewer channel lineup. */
     liveLineupBatch?: Feature & { maxLimit: number };
     descriptiveSearch: Feature; aiSearch: Feature;
@@ -118,7 +123,7 @@ export interface ServerCapabilities {
     /** Libraries and titles carry media classes and roles (docs/media-kinds.md). */
     mediaClasses?: Feature & { classes: MediaClass[] };
     /** Viewer policy for downloading original video files. */
-    downloads?: { enabled: boolean; maxPerDay?: number; remainingToday?: number };
+    downloads?: { enabled: boolean; maxPerDay?: number; remainingToday?: number; transcoded?: { available: boolean } };
     /** POST /titles/:id/read and reading progress, for these formats. */
     reading?: Feature & { formats: ReadingFormat[] };
     /** Audio-only plans (PlaybackPlan.media = 'audio'). */
@@ -152,6 +157,10 @@ export interface ServerCapabilities {
 export interface NegotiateRequest extends Mutation { client: ClientCapabilities }
 export interface NegotiateResponse { capabilities: ServerCapabilities; client: ClientCapabilities }
 export interface Viewer { id: ID; name: string; policyRevision: string; avatar?: ArtworkRef }
+/** Picker entries authorized by the current device grant. */
+export interface SwitchableProfile { id: ID; name: string; initials: string; pinRequired: boolean }
+export interface ProfileChoices { active: SwitchableProfile; switchable: SwitchableProfile[] }
+
 export interface Tokens { accessToken: string; refreshToken: string; expiresAt: Timestamp; viewer: Viewer }
 export interface PlexHomeProfile {
   id: ID; name: string; protected: boolean;
@@ -300,7 +309,7 @@ export interface CalendarEvent {
 export interface CalendarResponse { events: CalendarEvent[] }
 
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
-  /** Server-selected next episode; null means none. Omitted by older servers. */ nextUp?: Title | null;
+  /** Series progress on container details. On an opted-in playable title, a curated successor, null to stop, or omitted to use series order. */ nextUp?: Title | null;
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }
 /** A plugin-defined action displayed in the shared player controls. */
 export interface ClientLaunchAction {
@@ -426,8 +435,16 @@ export interface Interaction { receiptToken: string; kind: 'visible' | 'selected
 export interface InteractionsRequest extends Mutation { interactions: Interaction[] }
 /** External `ass`: the authored ASS/SSA file itself (styles, positions, effects), offered only to a
  * client whose `subtitleFormats` names the track's codec; otherwise the same track is WebVTT. */
+export type ImageSubtitleFormat = 'pgs' | 'vobsub' | 'dvdsub';
 export type SubtitleDelivery = { kind: 'external'; format: 'webvtt' | 'webvtt-window' | 'ass'; url: string } |
-  { kind: 'embedded' } | { kind: 'burn-in' };
+  { kind: 'external'; format: ImageSubtitleFormat; url: string; canBurnIn?: boolean } |
+  { kind: 'embedded' } | { kind: 'burn-in'; canRenderExternally?: boolean };
+export interface ImageSubtitleListing {
+  format: ImageSubtitleFormat; trackId: ID; language: string; forced: boolean; default: boolean;
+  width: number; height: number; canvasSource: string;
+  windowDurationMs: number; durationMs: number; windowCount: number;
+  windowUrlTemplate: string; extension: 'sup' | 'mks'; contentType: string; timestampOffsetMs: number;
+}
 export interface Track { streamIndex?: number; id: ID; kind: 'audio' | 'subtitle'; language: string; name: string; codec: string;
   channels?: number; forced?: boolean; hearingImpaired?: boolean; default?: boolean; url?: string;
   /** Subtitle delivery only; streamIndex remains the full source stream index. */
@@ -547,6 +564,7 @@ export interface TrickplayMetadata {
 export interface SkipMarker { kind: 'intro' | 'credits' | 'recap' | 'preview'; startSeconds: number; endSeconds: number; final?: boolean }
 export interface PlaybackPlan extends Generations { sessionId: ID; revision: number; titleId?: ID; channelId?: ID; extraId?: ID; libraryId?: ID; liveItemId?: ID; title?: string; purpose?: 'playback' | 'preview';
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
+  /** Reason supplied by the server for a terminal session. */ endReason?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
   /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness;
   paths: PlaybackPath[]; selectedPathId: ID; audioTracks: Track[]; subtitleTracks: Track[];
@@ -566,6 +584,8 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
    * chosen). Absent when nothing plays or the server does not say; a mid-stream failover to
    * another release publishes a plan of a higher revision. */
   playingVersionId?: ID | null; playingLabel?: string;
+  /** Display name of the service supplying the active source. Read it from the latest plan. */
+  sourceOrigin?: string;
   /** Why the selected release cannot produce another source. `version_unavailable` keeps an
    * explicit version pick pinned; clients offer the version picker at the held position. */
   sourceFailure?: 'version_unavailable';
@@ -596,7 +616,7 @@ export type SessionCommand = Mutation & Generations & (
   { kind: 'seek'; positionSeconds: number } | { kind: 'pause' | 'resume' | 'stop' } |
   /** A live session jumps to the live edge; a start-over session switches to the channel's live session. */
   { kind: 'goLive' } |
-  { kind: 'tracks'; audioTrackId?: ID; subtitleTrackId?: ID | null } |
+  { kind: 'tracks'; audioTrackId?: ID; subtitleTrackId?: ID | null; burnImageSubtitles?: boolean } |
   { kind: 'switch'; pathId: ID; atSeconds: number } |
   /** Ether 0.3.25: the highest offered rung whose peak bitrate is at most maxBitrate (422 quality_unavailable when
    * none fits); atSeconds defaults to the session's position. */
@@ -674,6 +694,35 @@ export interface DownloadGrant {
   /** Stable file identity, shared by fresh tickets for the same original. */
   etag: string; expiresAt: Timestamp; sourceId?: ID; originalVideo?: OriginalVideo;
   audioTracks: Track[]; subtitleTracks: Track[]; chapters: Chapter[]; markers?: SkipMarker[];
+}
+/** Device- and version-scoped download choices advertised by Ether. */
+export interface DownloadQuality {
+  qualityId: string;
+  mode: 'original' | 'convert';
+  width?: number;
+  height?: number;
+  /** Bits per second. */
+  videoBitrate?: number;
+  videoCodec?: string;
+  audioCodec?: string;
+  dynamicRange?: string;
+  container?: string;
+  estimatedBytes?: number;
+}
+
+export interface DownloadOptions {
+  titleId: string;
+  versionId: string;
+  availability: 'available' | 'source_details_needed';
+  options: DownloadQuality[];
+}
+
+export interface PreparedDownload {
+  id: string;
+  state: 'queued' | 'preparing' | 'encoding' | 'finalizing' | 'ready' | 'failed' | 'cancelled';
+  progress: number | null;
+  pollAfterSeconds?: number;
+  error?: ProtocolError;
 }
 export interface OfflineWatchRequest extends Mutation {
   positionSeconds: number; observedAt: Timestamp; offline: true; played?: true;

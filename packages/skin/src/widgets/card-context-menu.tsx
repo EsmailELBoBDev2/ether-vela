@@ -17,15 +17,18 @@ import { useRefreshOwnerFeaturesOnOpen } from '../owner-features';
 import { cardContextActions, supportsTitleActions, type CardContextAction, type CardPress } from '../card-context-actions';
 import { cardMenuViewport, placeAtPoint, placeAtRect, type Point, type Rect, type Size } from '../card-context-placement';
 import { isMenuPress, macPlatform, passRightClickThrough } from '../context-menu-reopen';
-import { DismissScope, type Focusable } from '../escape';
+import { DismissScope, notePress, type Focusable } from '../escape';
 import Reanimated from 'react-native-reanimated';
 import { MOTION, presenceStyle } from '../presence';
 import { FocusPressable } from '../focus';
+import { InsetFocusRing } from '../focus-ring';
+import { supportsOutsetFocusShadow } from '../tv-focus';
 import { episodeSpoilerCard } from '../episode-spoilers';
 import { useHost } from '../host';
 import { useMultiview } from './multiview/context';
 import { MINI_PLAYER_HEIGHT } from './media/player';
 import { Glyph } from './common/controls';
+import { useModalClose } from './common/use-modal-close';
 import { useWatchFeedback } from './watch-feedback';
 import { useLook } from './common/look';
 import { cardMenuBackground } from '../resolve/ui';
@@ -83,6 +86,8 @@ async function copyLink(href: string): Promise<void> {
   if (!copied) throw new Error(msg('cardMenu.copyLinkFailed'));
 }
 
+type DismissMenu = (returnFocus?: boolean, afterClose?: () => void) => void;
+
 export function CardContextMenu({ card: item, primary, href, anchor, mode, opener, continueWatching, playlistEntry, favorite, close }: Props) {
   useRefreshOwnerFeaturesOnOpen(`${item.kind}:${item.id}`);
   const host = useHost();
@@ -107,11 +112,14 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
   const liked = favorite?.on;
   const { canPlaylists, favoritesAllowed } = host.env;
   const actions = useMemo(() => cardContextActions(card, primary, management, { continueWatching, playlists: canPlaylists, favoritesAllowed, href: link, multiview, playlistEntry: canPlaylists ? playlistEntry : undefined, liked }), [card, primary, management, continueWatching, canPlaylists, favoritesAllowed, link, multiview, playlistEntry, liked]);
-  const run = useCallback(async (item: CardContextAction, dismiss: (returnFocus?: boolean) => void) => {
+  const run = useCallback(async (item: CardContextAction, dismiss: DismissMenu) => {
     if (busy) return;
     if (item.command.kind === 'dispatch') {
-      dismiss(false);
-      host.dispatch(item.command.action, item.command.arg);
+      const { action, arg } = item.command;
+      dismiss(false, () => {
+        notePress(opener, `${primary.action}:${primary.arg}`);
+        host.dispatch(action, arg);
+      });
       return;
     }
     if (item.command.kind === 'openLink') {
@@ -156,7 +164,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
         dismiss();
         return;
       }
-      await vela.catalogue.setTitleWatch(card.id, change);
+      await vela.catalogue.setTitleWatch(card.id, change, card);
       if (change.notInterested === true) showFeedback(card.id, card.name, management?.watch.thumbsUp === true);
       // A like from here shows in Liked Songs and Your Library as one from the heart does: their
       // lists are read again (they were read once and kept, so the new like never appeared).
@@ -169,7 +177,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
       setError(cause instanceof Error ? cause.message : msg('cardMenu.actionFailed'));
       setBusy(false);
     }
-  }, [busy, card.id, card.name, card.media?.role, favorite, host, management, showFeedback, vela]);
+  }, [busy, card, favorite, host, management, opener, primary.action, primary.arg, showFeedback, vela]);
 
   return <AnchoredContextMenu title={card.name} meta={episodeLine(card)} anchor={anchor} mode={mode}
     opener={opener} actions={actions} busy={busy} error={error} close={close} run={run} />;
@@ -189,7 +197,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   busy?: boolean;
   error?: string;
   close(): void;
-  run(action: Action, dismiss: (returnFocus?: boolean) => void): void;
+  run(action: Action, dismiss: DismissMenu): void;
 }) {
   const host = useHost();
   const look = useLook();
@@ -232,11 +240,24 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
     ? placeAtPoint(anchor.point, menuSize, viewport)
     : placeAtRect(anchor.rect, menuSize, viewport);
 
-  // A command that goes somewhere (a dispatch, a link) closes at once; otherwise the menu leaves.
-  const dismiss = useCallback((returnFocus = true) => {
+  const pendingAction = useRef<(() => void) | undefined>(undefined);
+  const [handoff, setHandoff] = useState(false);
+  const finishHandoff = useCallback(() => {
+    close();
+    pendingAction.current?.();
+  }, [close]);
+  const finishClose = useModalClose(!handoff, !handoff, finishHandoff);
+  // Navigation waits for the modal's controller to dismiss before presenting the next screen.
+  const dismiss = useCallback<DismissMenu>((returnFocus = true, afterClose) => {
+    if (pendingAction.current || leaving) return;
+    if (afterClose) {
+      pendingAction.current = afterClose;
+      setHandoff(true);
+      return;
+    }
     if (returnFocus) { leave(); restore(opener); }
     else close();
-  }, [close, leave, opener]);
+  }, [close, leave, leaving, opener]);
 
   // A right-click outside the open menu goes to the page under it (context-menu-reopen.ts): this
   // menu closes at once (no leaving motion, which would close the next menu opened in its place)
@@ -249,8 +270,13 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
     const onPress = (event: MouseEvent) => {
       const target = event.target as Node | null;
       if (!isMenuPress(event, mac) || !target || !layer()?.contains(target) || panel()?.contains(target)) return;
+      if (pendingAction.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       passRightClickThrough(layer());
-      close();
+      dismiss(false);
       restore(opener);
     };
     const onContextMenu = (event: MouseEvent) => {
@@ -258,7 +284,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
       if (!target || !layer()?.contains(target)) return;
       event.preventDefault();
       // No press came first (a long touch, a pen): the right-click on the backdrop still closes.
-      if (!panel()?.contains(target)) { close(); restore(opener); }
+      if (!panel()?.contains(target) && !pendingAction.current) { dismiss(false); restore(opener); }
     };
     // A browser can retarget the opening long-press's click to the menu on finger-up.
     const onPointerDown = (event: PointerEvent) => {
@@ -283,7 +309,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
       document.removeEventListener('mousedown', onPress, true);
       document.removeEventListener('contextmenu', onContextMenu, true);
     };
-  }, [close, mode, opener]);
+  }, [dismiss, mode, opener]);
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -306,10 +332,11 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   const Trap = Platform.isTV ? TVFocusGuideView : View;
 
   return (
-    <DismissScope open dismiss={leave} returnTarget={opener} guide={guide}>
+    // Keep the scope on top until the handoff completes so Back cannot reach the page below.
+    <DismissScope open dismiss={() => dismiss()} guide={guide}>
       {/* The native modal's window stacks above the card, including its Android elevation. */}
-      <Modal visible transparent onRequestClose={() => dismiss()} supportedOrientations={['portrait', 'landscape']}>
-        <View ref={layerRef as never} style={StyleSheet.absoluteFill} accessibilityViewIsModal importantForAccessibility="yes" pointerEvents={leaving ? 'none' : 'auto'}>
+      <Modal visible={!handoff} transparent onDismiss={finishClose} onRequestClose={() => dismiss()} supportedOrientations={['portrait', 'landscape']}>
+        <View ref={layerRef as never} style={StyleSheet.absoluteFill} accessibilityViewIsModal importantForAccessibility="yes" pointerEvents={leaving || handoff ? 'none' : 'auto'}>
           <FocusPressable
             style={StyleSheet.absoluteFill}
             onPress={() => dismiss()}
@@ -363,7 +390,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
                       disabled={busy}
                       radius={kids ? 14 : broadcast ? 3 : 9}
                       bold={kids}
-                      run={() => run(action, dismiss)}
+                      run={() => { if (!pendingAction.current && !leaving) run(action, dismiss); }}
                     />
                   </Fragment>
                 ))}
@@ -389,6 +416,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   const [focus, setFocus] = useState(false);
   const [pressed, setPressed] = useState(false);
   const highlighted = hover || focus;
+  const insetRing = focus && !supportsOutsetFocusShadow();
   const warning = action.tone === 'warning';
   const colour = warning ? look.ui.live : look.ui.ink;
   const symbols: Record<MenuAction['icon'], string> = {
@@ -429,7 +457,8 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
           'min-height': '40px', padding: '7px 10px', 'justify-content': 'center',
           'border-radius': `${radius}px`,
           ...(highlighted ? { 'background-color': '$ui.controlHover' } : {}),
-          ...(focus ? { border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 0px 0px 2px $ui.accent' } : { border: '1px solid transparent' }),
+          border: focus ? '1px solid $ui.glassEdgeStrong' : '1px solid transparent',
+          ...(focus && !insetRing ? { 'box-shadow': '0px 0px 0px 2px $ui.accent' } : {}),
         }),
         web ? ({ outlineStyle: 'none' } as unknown as ViewStyle) : null,
         pressed ? { opacity: 0.7, transform: [{ scale: 0.985 }] } : null,
@@ -442,6 +471,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
         </View>
         <Text style={[look.text({ 'font-size': '14px', 'font-weight': bold || highlighted ? '650' : '480', color: '$ui.ink' }), warning ? { color: colour, opacity: 0.88 } : null]}>{action.label}</Text>
       </View>
+      {insetRing && <InsetFocusRing corners={{ borderRadius: radius }} />}
     </FocusPressable>
   );
 });

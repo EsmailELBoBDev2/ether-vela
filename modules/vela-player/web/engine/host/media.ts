@@ -7,11 +7,12 @@ import type { Source } from '../model';
 import { cancelled, type Generation } from '../session';
 import { PlaybackFault, SegmentPipeline } from '../pipeline';
 import { nativeMediaPlaylist } from '../native-hls';
+import { masterRenditions, readAdaptiveMaster } from '../adaptive-master';
 import { finiteTailTarget } from '../gap-jump';
 import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
-import { bindMedia } from './native-events';
+import { bindMedia, detachMedia } from './native-events';
 import { readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { usesPacketRuntime, backendFor } from './quality';
@@ -19,6 +20,7 @@ import { recoverPlayback } from './recovery';
 import { applyNativeAudio } from './platform';
 import { releaseSeekPicture } from './seek-picture';
 import { playMedia, retirePlayIntent } from './transport';
+import { startEncodedCaptions } from './encoded-captions';
 export function releaseOriginal(context: HostContext) {
   releaseOverlay(context);
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);
@@ -33,17 +35,19 @@ export function releaseOriginal(context: HostContext) {
 export function resetMedia(context: HostContext, keepPicture = false) {
   if (!keepPicture) releaseSeekPicture(context);
   retirePlayIntent(context);
-  if (context.watchdog.videoCallback !== undefined)
-    context.surface.video.cancelVideoFrameCallback?.(context.watchdog.videoCallback);
-  context.watchdog.videoCallback = undefined;
+  detachMedia(context);
+  context.watchdog.frameSeen = false;
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);
   context.watchdog.startTimer = undefined;
   releaseOriginal(context);
   context.media.nativeOrigin = 0;
+  context.media.nativeDolbyVision = undefined;
   context.playback.terminalMedia = undefined;
   context.surface.video.pause();
   context.media.pipeline?.dispose();
   context.media.pipeline = undefined;
+  context.media.encodedCaptions?.dispose();
+  context.media.encodedCaptions = undefined;
   context.tracks.nativeTrack?.remove();
   context.tracks.nativeTrack = undefined;
   context.surface.video.removeAttribute('src');
@@ -75,18 +79,8 @@ export async function activateSource(
     source.mime.split(';', 1)[0]?.trim().toLowerCase() === 'video/mp4';
   context.surface.video.preload = localMp4 ? 'metadata' : 'auto';
   context.media.source = source;
-  context.watchdog.frameSeen = false;
+  context.media.masterVariants = undefined;
   playbackMark('source:open', source.delivery);
-  context.watchdog.videoCallback = context.surface.video.requestVideoFrameCallback?.(() => {
-    if (context.session.controller.current(token)) {
-      context.watchdog.videoCallback = undefined;
-      releaseSeekPicture(context);
-      if (context.media.backend !== 'webgpu' && !context.media.runtime && !context.watchdog.frameSeen) {
-        context.watchdog.frameSeen = true;
-        playbackMark('first-frame', context.media.backend === 'mse' ? 'mse' : 'native');
-      }
-    }
-  });
   bindMedia(context, token);
   context.recovery.attempted.add(source.id);
   context.playback.status = recovery ? 'recovering' : 'loading';
@@ -112,6 +106,14 @@ export async function activateSource(
   }
   try {
     let initialPosition: Promise<void> | undefined;
+    if (source.delivery === 'hls' && source.adaptive && source.renditions?.length && !context.quality.manual &&
+        (usesPacketRuntime(context, source) || backendFor(context, source) === 'mse')) {
+      const variants = await readAdaptiveMaster(source.url, token.signal, context.surface.mediaAccess?.fetch);
+      const renditions = masterRenditions(variants, source.renditions);
+      if (!renditions.length) throw new PlaybackFault('The adaptive master has no described renditions', 'source');
+      context.media.masterVariants = variants;
+      source = context.media.source = { ...source, renditions };
+    }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, 3500);
       context.media.closingRuntime.then(
@@ -140,6 +142,7 @@ export async function activateSource(
             emitHostEvent(context, { type: 'session-refresh', sessionId: context.session.current.id });
         },
         context.surface.mediaAccess?.fetch,
+        startEncodedCaptions(context),
       ));
       pipeline.timelineOriginSeconds = source.timelineOriginSeconds ?? 0;
       pipeline.audioRenditions = source.audioRenditions ?? [];
@@ -180,9 +183,11 @@ export async function activateSource(
               token.signal,
               0,
               context.surface.mediaAccess?.fetch,
+              source.adaptive === true && !pinned,
             )
           : { url: source.url, duration: null };
       cancelled(token.signal);
+      context.media.nativeDolbyVision = 'dolbyVision' in media && !!media.dolbyVision;
       const legacyOffset =
         !context.session.current?.live &&
         position > 0 &&
@@ -235,7 +240,8 @@ export async function activateSource(
         ? finiteTailTarget(target, 0, video.duration)
         : target;
     }
-    applySubtitle(context);
+    // MSE can expose metadata before placing the video at the authorized position.
+    applySubtitle(context, position);
     applyNativeAudio(context);
     context.playback.status = context.playback.wantsPlay ? 'loading' : 'paused';
     // Media already at an authorized seek's target is not sought again (above, and the segment pipeline's

@@ -1,6 +1,7 @@
 // What a document's presses do. Navigation goes through expo-router; data goes through the core
 // store; view state through the view-state hook. An action this app does not carry out yet is
 // logged, never silently swallowed.
+import { personParams } from './action-href';
 import { backToOrigin, router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
@@ -13,7 +14,8 @@ import { switchSection } from './section-route';
 import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
 
-import { playParams } from './play-action';
+import { playParams, startPosition } from './play-action';
+import { beginPlayAction, markPlayStart } from './play-start';
 import { openMediaTitle } from './media/actions';
 import { closeModal } from './modal-motion';
 import { openingSeasonName, openSeasonFrom, seasonByKey, seasonOpenings } from './detail-season';
@@ -114,10 +116,11 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       case 'select':
         return select(place, arg);
       case 'person':
-        if (place.entry && arg) return router.push({ pathname: '/person', params: { title: place.entry, name: arg, library: place.library ?? '' } });
+        if (place.entry && arg) return router.push({ pathname: '/person', params: personParams(place, arg) });
         return;
       case 'play':
         if (arg) {
+          const playActionId = beginPlayAction();
           const params = playParams(arg);
           const title = store.getState().titles[params.id]?.value;
           if (title?.playTarget === `${params.id}|app`) {
@@ -133,7 +136,10 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
                 .then(confirmed => { if (confirmed) open(); });
             } else open();
           } else {
-            router.navigate({ pathname: '/watch/[id]', params });
+            store.playback.stageTitleStart({ kind: 'title', id: params.id, mediaSourceId: params.mediaSourceId,
+              audioTrackId: params.audioTrackId, positionSeconds: startPosition(params.positionSeconds), versionId: params.versionId }, playActionId);
+            markPlayStart(playActionId, 'watch_navigate');
+            router.navigate({ pathname: '/watch/[id]', params: { ...params, playActionId } });
           }
         }
         return;

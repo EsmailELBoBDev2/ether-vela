@@ -90,6 +90,42 @@ ${navigationTrace}
     if (!velaNoControl(view)) velaLastControl = java.lang.ref.WeakReference(view!!)
   }
 
+  private data class VelaFocusIntent(val from: android.view.View, val direction: String)
+  private var velaFocusIntent: VelaFocusIntent? = null
+
+  private fun velaArmFocusMove(from: android.view.View, direction: String) {
+    val intent = VelaFocusIntent(from, direction)
+    velaFocusIntent = intent
+    // ViewRoot can move focus after Activity dispatch returns. Post at the tail
+    // so work already queued on the main thread can report the move first.
+    window.decorView.post { if (velaFocusIntent === intent) velaFocusIntent = null }
+  }
+
+  private fun velaFocusId(view: android.view.View?): String? {
+    var target = view
+    while (target != null) {
+      val id = target.getTag(com.facebook.react.R.id.react_test_id) as? String
+      if (!id.isNullOrEmpty()) return id
+      target = target.parent as? android.view.View
+    }
+    return null
+  }
+
+  private fun velaReportFocusMove(previous: android.view.View?, focused: android.view.View?) {
+    val intent = velaFocusIntent ?: return
+    velaFocusIntent = null
+    if (previous !== intent.from) return
+    val from = velaFocusId(previous) ?: return
+    val to = velaFocusId(focused).orEmpty()
+    if (from == to) return
+    val data = com.facebook.react.bridge.Arguments.createMap().apply {
+      putString("direction", intent.direction)
+      putString("from", from)
+      putString("to", to)
+    }
+    reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVFocusMove", data)
+  }
+
   private fun velaRestoreFocus(focused: android.view.View?): Boolean {
     if (focused !is android.widget.ScrollView && focused !is android.widget.HorizontalScrollView) return false
     val control = velaLastControl?.get() ?: return false
@@ -186,7 +222,9 @@ ${navigationTrace}
     val next = (if (scroll != null) android.view.FocusFinder.getInstance().findNextFocus(scroll, focused, velaHeldDirection) else null)
       ?: run { velaHeldPresses = 0; return }
     velaHeldPresses--
+    velaArmFocusMove(focused, if (velaHeldDirection == android.view.View.FOCUS_DOWN) "down" else "right")
     if (!next.requestFocus(velaHeldDirection)) {
+      velaFocusIntent = null
       velaHeldPresses = 0
       return
     }
@@ -262,38 +300,52 @@ ${navigationTrace}
      (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
       android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
   private val velaJsMediaPresses = android.util.SparseLongArray()
+  private val velaMediaSeekRepeats = android.util.SparseLongArray()
 
   private fun dispatchVelaMediaKey(event: android.view.KeyEvent, type: String): Boolean {
     val context = reactHost?.currentReactContext
     val key = event.keyCode
-    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-      if (event.repeatCount == 0) {
-        velaJsMediaPresses.delete(key)
-        if (context != null && hasWindowFocus()) {
-          val root = window.decorView
-          val finder = com.facebook.react.uimanager.util.ReactFindViewUtil
-          // The focused route marks its transport handler in the native view tree.
-          // Focus within that route may move between the picture and its controls.
-          if (finder.findView(root, "vela-player-transport") != null ||
-              finder.findView(root, "vela-disc-transport") != null ||
-              (type == "playPause" && finder.findView(root, "vela-alert-transport") != null)) {
-            velaJsMediaPresses.put(key, event.downTime)
-          }
+    val down = event.action == android.view.KeyEvent.ACTION_DOWN
+    val finder = com.facebook.react.uimanager.util.ReactFindViewUtil
+    val root = window.decorView
+    if (down && event.repeatCount == 0) {
+      velaJsMediaPresses.delete(key)
+      velaMediaSeekRepeats.delete(key)
+      if (context != null && hasWindowFocus()) {
+        val player = finder.findView(root, "vela-player-transport") != null
+        val disc = !player && finder.findView(root, "vela-disc-transport") != null
+        if (player || disc || (type == "playPause" && finder.findView(root, "vela-alert-transport") != null)) {
+          velaJsMediaPresses.put(key, event.downTime)
+        }
+        // Skip keys and disc/alert handlers keep their single completed-press behavior.
+        if (player && (key == android.view.KeyEvent.KEYCODE_MEDIA_REWIND ||
+            key == android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
+          velaMediaSeekRepeats.put(key, 0L)
         }
       }
-      return velaJsMediaPresses.get(key, -1L) == event.downTime
     }
 
-    // Keep both halves of a press on the same route, including repeats and canceled releases.
     if (velaJsMediaPresses.get(key, -1L) != event.downTime) return false
-    velaJsMediaPresses.delete(key)
-    if (!event.isCanceled && hasWindowFocus()) {
+    val lastRepeat = velaMediaSeekRepeats.get(key, -1L)
+    if (!down) {
+      velaJsMediaPresses.delete(key)
+      velaMediaSeekRepeats.delete(key)
+    }
+    val repeat = down && event.repeatCount > 0 && lastRepeat >= 0L &&
+      (lastRepeat == 0L || event.eventTime - lastRepeat >= 150L) &&
+      finder.findView(root, "vela-player-transport") != null
+    // Once the held key has stepped, its release only ends the hold.
+    if (!event.isCanceled && hasWindowFocus() && (repeat || (!down && lastRepeat <= 0L))) {
       val data = com.facebook.react.bridge.Arguments.createMap().apply {
         putString("eventType", type)
         putInt("eventKeyAction", event.action)
         putInt("repeatCount", event.repeatCount)
+        if (repeat) putBoolean("mediaSeekRepeat", true)
       }
-      context?.emitDeviceEvent("velaAndroidTVKey", data)
+      if (context != null) {
+        if (repeat) velaMediaSeekRepeats.put(key, event.eventTime)
+        context.emitDeviceEvent("velaAndroidTVKey", data)
+      }
     }
     return true
   }
@@ -470,7 +522,10 @@ ${navigationTrace}
         }
         reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVKey", data)
         if (hero) {
-          if (withinHero) next?.requestFocus(heroDirection!!)
+          if (withinHero && focused != null) {
+            velaArmFocusMove(focused, type)
+            next?.requestFocus(heroDirection!!)
+          }
           return true
         }
         if (gridHeld || gridIntent) return true
@@ -491,6 +546,7 @@ ${navigationTrace}
           }
           velaHeldPresses = 0
         }
+        if (directional && keyDown && focused != null) velaArmFocusMove(focused, type)
       }
     }
     return super.dispatchKeyEvent(event)
@@ -500,7 +556,8 @@ ${navigationTrace}
     const superCreate = /^(\s*)super\.onCreate\([^)]*\)\s*$/m;
     if (!superCreate.test(mod.modResults.contents)) throw new Error('MainActivity.onCreate has no super.onCreate call');
     const openingFocus = `    if (isVelaTelevision()) {
-      window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, focused ->
+      window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { previous, focused ->
+        velaReportFocusMove(previous, focused)
         velaNoteFocus(focused)
         if (focused !== velaIntentAnchor?.get()) velaIntentAnchor = null
         velaRevealGridCard(focused)

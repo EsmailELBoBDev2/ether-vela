@@ -3,27 +3,32 @@
 // full watch over it or leaving releases the tile. A search hand-off (`?ch=&prog=&at=`) opens
 // the guide on that programme's day, channel and time.
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
 import { Guide, useLiveContext, useLiveSurface, useLiveView, type GuideFocus } from '@vela/skin/src/widgets/guide';
+import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
+import { router } from '../../src/router';
 import { useSectionFocus } from '../../src/section-focus';
 
+const backToHome = () => router.dismissTo('/');
+
 export default function Live() {
-  const { ch = '', prog = '', at = '' } = useLocalSearchParams<{ ch?: string; prog?: string; at?: string }>();
+  const { ch = '', prog = '', at = '', launch } = useLocalSearchParams<{ ch?: string; prog?: string; at?: string; launch?: string }>();
   const vela = useVela();
+  const interactive = useContext(LaunchInteractive);
   const host = vela.host('live', 'live');
   const active = useSectionFocus() ?? false;
   useReturnFocus(active);
-  useLiveSurface('guide', active && !!host, host?.env.landscapePhone !== true);
+  useLiveSurface('guide', active && !!host, interactive && vela.viewerReady && host?.env.landscapePhone !== true);
   const focus = useHandOff(ch, prog, at);
   if (!host) return <View style={{ flex: 1 }} />;
   // The page's own heading: the guide's programme titles are the headings below it.
   return <View style={{ flex: 1 }}>
     {Platform.OS === 'web' && <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={VISUALLY_HIDDEN}>{msg('ui.live')}</Text>}
-    <Guide focus={focus} active={active} />
+    <Guide focus={focus} active={active} onGridBack={launch === '1' ? backToHome : undefined} />
   </View>;
 }
 

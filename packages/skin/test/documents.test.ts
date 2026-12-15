@@ -10,7 +10,7 @@ import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '@vela/protocol/skin';
-import { createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
+import { createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, heroHeaderMode, sameShellGeometry, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
 import { items } from '../src/screen/items';
 import type { Ctx, Env } from '../src/vocabulary';
@@ -652,6 +652,8 @@ test('system TV focus keeps pointer-transparent shell decoration below the navig
   const channelFlip = root.children.find(node => node.kind === 'repeat' && node.over === 'nav.destinations');
   if (channelFlip?.kind !== 'repeat') throw new Error('Expected the per-library tuning overlay');
   expect(decorationLimits.get(channelFlip.item)).toBe(level - 1);
+  expect(sameShellGeometry({ headers, decorationLimits }, shellHeader(root, ctx, { ...env, flags: ['keep-hero-rail-focused'] }, true))).toBe(true);
+  expect(sameShellGeometry({ headers, decorationLimits }, shellHeader(root, ctx, env))).toBe(false);
   expect(shellHeader(root, ctx, env).decorationLimits.size).toBe(0);
 });
 
@@ -694,6 +696,21 @@ test('header paint listeners run only when the displayed mode changes', () => {
   unsubscribe();
   paint.setRowFocused(true);
   expect(paint.snapshot()).toBe('solid');
+  expect(changes).toEqual(['solid', 'scrim']);
+});
+
+test('moving focus within shelves keeps the header solid across the blur', () => {
+  const frames: (() => void)[] = [];
+  const paint = createHeaderPaint(run => frames.push(run));
+  const changes: string[] = [];
+  paint.subscribe(() => changes.push(paint.snapshot()));
+  paint.setRowFocused(true);
+  paint.releaseRowFocus();
+  paint.setRowFocused(true);
+  frames.shift()?.();
+  expect(changes).toEqual(['solid']);
+  paint.releaseRowFocus();
+  frames.shift()?.();
   expect(changes).toEqual(['solid', 'scrim']);
 });
 
@@ -843,4 +860,15 @@ test('a hidden authored Versions action does not suppress the visible fallback',
   expect(versionsNodes(resolveDocument(doc, 800).routes.title!).map(node => node.testId)).toEqual(['wide-versions']);
   expect(versionsNodes(resolveDocument(doc, 390).routes.title!).map(node => node.testId))
     .toEqual(['wide-versions', 'detail-versions']);
+});
+
+test('every built-in title uses one shared crew rail at phone, tablet, desktop and TV widths', () => {
+  for (const [name, doc] of documents) for (const width of WIDTHS) {
+    const walk = (node: RNode): number => {
+      if (node.kind === 'repeat') return node.over === 'detail.crewCards' ? 1 : walk(node.item);
+      if (node.kind === 'box') return node.children.reduce((count, child) => count + walk(child), 0);
+      return 0;
+    };
+    expect(walk(resolveDocument(doc, width, 'en').routes.title!), `${name} at ${width}px`).toBe(1);
+  }
 });

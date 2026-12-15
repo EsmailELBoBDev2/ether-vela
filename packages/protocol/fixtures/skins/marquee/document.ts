@@ -21,7 +21,7 @@ const rise = {
 
 export default {
   schema: 1,
-  renderer: 25,
+  renderer: 29,
   id,
   name: 'Marquee',
   version,

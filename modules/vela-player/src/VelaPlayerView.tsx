@@ -2,7 +2,8 @@
 // contract (packages/player-api). Props are typed objects; events carry the shapes of
 // modules/vela-player/web/engine/model.ts. Media credentials go to the native side through VelaPlayer only.
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
-import { createElement, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { liveStart } from './live-start';
 import { redactMediaError } from './media-error';
 import { nativeAudioCapabilities, withAudioPlayback } from './audio';
 import { Platform } from 'react-native';
@@ -33,8 +34,10 @@ interface NativeMediaAccess {
 
 interface NativeModule {
   liveScrubSeek?: boolean;
+  reportsFocusMoves?: boolean;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
+  markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
   detachPlaybackURL(plan: string, generation: number): void;
   setMediaAccess(access: NativeMediaAccess | null): void;
@@ -45,12 +48,17 @@ interface NativeModule {
   networkMetered?(): boolean;
   deviceProfile?(): Record<string, unknown>;
   addListener?(event: 'onClaimedPlayPause', listener: () => void): { remove(): void };
+  videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
+  addListener?(event: 'onVideoUpscalingChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onCapabilitiesChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onNetwork', listener: (event: { metered?: boolean }) => void): { remove(): void };
+  addListener?(event: 'onFocusMove', listener: (move: PlayerFocusMove) => void): { remove(): void };
 }
 
+export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
+
 interface NativeViewProps {
-  plan?: PlaybackPlan;
+  plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
   preview?: PreviewSource;
@@ -64,6 +72,7 @@ interface NativeViewProps {
   tile?: number;
   videoFill?: boolean;
   captionInsets?: CaptionInsets;
+  pgsWindow?: VelaPlayerViewProps['pgsWindow'];
   serverError?: Failure | null;
   onSnapshot?: (event: NativeSyntheticEvent<Snapshot>) => void;
   onError?: (event: NativeSyntheticEvent<Failure>) => void;
@@ -79,6 +88,12 @@ const nativeModule = requireNativeModule<NativeModule>('VelaPlayer');
 const NativeView = requireNativeViewManager<NativeViewProps>('VelaPlayer');
 const apple = Platform.OS === 'ios';
 export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
+export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === true;
+
+export function onPlayerFocusMove(listener: (move: PlayerFocusMove) => void): () => void {
+  const subscription = nativeModule.addListener?.('onFocusMove', listener);
+  return () => subscription?.remove();
+}
 
 /** UI display-link intervals for opt-in benchmarks; missed opportunities are not GPU measurements. */
 export const sampleUIFrames = (enabled: boolean): Promise<Record<string, number> | undefined> =>
@@ -137,6 +152,7 @@ const planIdentity = (plan: PlaybackPlan) => `${plan.sessionId}:${plan.sourceGen
 /** What AetherEngine plays on Apple devices: originals of these families, never converted by the server.
  * A constant until the native side probes VideoToolbox and the audio route. */
 export const VelaPlayer: VelaPlayerModule = {
+  markPlayStart: (actionId, event) => nativeModule.markPlayStart?.(actionId, event),
   // The native side probes the device (hardware decoders) rather than declaring a fixed list; the
   // audio player's own files (music and audiobooks) are added for direct play.
   // Media3 and AVPlayer adapt across a multi-variant HLS master themselves (ClientCapabilities.features.adaptiveHLS;
@@ -144,6 +160,13 @@ export const VelaPlayer: VelaPlayerModule = {
   capabilities: async () => ({ ...withAudioPlayback(await nativeModule.capabilities(), Platform.OS), features: { adaptiveHLS: true } }),
   onCapabilitiesChanged: apple ? listener => {
     const subscription = nativeModule.addListener?.('onCapabilitiesChanged', listener);
+    return () => subscription?.remove();
+  } : undefined,
+  videoUpscalingPreference: nativeModule.videoUpscalingPreference
+    ? enabled => nativeModule.videoUpscalingPreference!(enabled)
+    : undefined,
+  onVideoUpscalingChanged: nativeModule.videoUpscalingPreference ? listener => {
+    const subscription = nativeModule.addListener?.('onVideoUpscalingChanged', listener);
     return () => subscription?.remove();
   } : undefined,
   audioCapabilities: async () => nativeAudioCapabilities(await nativeModule.capabilities(), Platform.OS),
@@ -249,8 +272,14 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     !nativePlan?.subtitleTracks.some(track => track.id === command.trackId) &&
     !!props.plan?.subtitleTracks.some(track => track.id === command.trackId);
   if (!waitsForPlan) sent.current = command;
+  const plan = apple ? nativePlan : props.plan;
+  const bridgedPlan = useMemo(() => {
+    if (!plan) return undefined;
+    const start = liveStart(plan);
+    return { ...plan, playActionId: props.playActionId, usesDefaultLiveStart: start !== undefined, joinsLiveEdge: start === 'edge' };
+  }, [plan, props.playActionId]);
   return createElement(NativeView, {
-    plan: apple ? nativePlan : props.plan,
+    plan: bridgedPlan,
     ...(apple ? { mediaAuthorization: result, onMediaAuthorization: () => setRequest(value => value + 1) } : {}),
     preview: props.preview,
     active: props.active,
@@ -263,6 +292,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     tile: props.tile,
     videoFill: props.videoFill === true,
     captionInsets: props.captionInsets,
+    pgsWindow: props.pgsWindow,
     serverError: props.serverError ? { ...props.serverError, message: redactMediaError(props.serverError.message) } : null,
     onSnapshot: forward(props.onSnapshot),
     onError: forward<Failure>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),

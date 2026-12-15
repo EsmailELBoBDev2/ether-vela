@@ -16,6 +16,7 @@ import type { ChromeTarget, CommandInput } from './context';
 import { catchUpWatchOf, liveWatchOf } from './target';
 import { backToLiveLeft } from './live-focus';
 import type { PlayerLook } from './look';
+import { insetMargin } from './phone-layout';
 
 export interface LiveWatch {
   /** The session plays a channel. */
@@ -112,7 +113,9 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   const behindSeconds = plan?.catchUp ? Math.max(0, (now - pictureAt) / 1000) : window?.behind ?? 0;
   // A deliberate rewind is no delivery trouble: the window tells the delay, not "N seconds behind".
   // Behind live on purpose, the edge's publication waits are not the picture's business either.
-  const notices = rewindable && live ? liveNotices({ ...live, canCatchUp: false, ...(window!.delayed || seeking ? { delivery: 'available' as const, reconnecting: false } : {}) }, jumpingToLive) : liveNotices(live, jumpingToLive);
+  const liveForNotices = rewindable && live ? { ...live, canCatchUp: false,
+    ...(window!.delayed || seeking ? { delivery: 'available' as const, reconnecting: false } : {}) } : live;
+  const notices = liveNotices(liveForNotices, jumpingToLive, snapshot ?? undefined);
   if (rewindable && window!.delayed) notices.push(msg('catchUp.behindLive', { delay: clock(behindSeconds) }));
   // Start over plays its programme from the beginning: an engine joins a growing stream at its edge,
   // so the session is placed at its start once, when the engine itself reports the window (a seek
@@ -268,7 +271,11 @@ export function LiveStatusLine({ look, watch }: { look: PlayerLook; watch: LiveW
  * While the chrome rests, a channel in trouble keeps one small line in the corner (never the
  * whole overlay): out of the focus tree and the pointer's way, gone once delivery recovers.
  */
-export function LiveNotice({ look, watch, lift = 0 }: { look: PlayerLook; watch: LiveWatch; lift?: number }) {
+export function LiveNotice({ look, watch, lift = 0, inset = 0 }: {
+  look: PlayerLook; watch: LiveWatch; lift?: number;
+  /** The frame's bottom safe-area inset under the notice, which counts toward its margin on a phone as it does the bar's. */
+  inset?: number;
+}) {
   // It rises in and sinks away with the shared motion, still showing its last words as it goes.
   const shown = watch.live && watch.notices.length > 0;
   const notice = useLast(shown ? watch.notices[0] : undefined);
@@ -283,7 +290,7 @@ export function LiveNotice({ look, watch, lift = 0 }: { look: PlayerLook; watch:
       style={{
         position: 'absolute',
         left: look.gutter,
-        bottom: (look.small ? 18 : look.size(30)) + lift,
+        bottom: insetMargin(look.small, look.small ? 18 : look.size(30), inset) + lift,
         maxWidth: '70%',
         flexDirection: 'row',
         alignItems: 'center',

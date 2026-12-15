@@ -98,6 +98,27 @@ private final class DiscSounds {
 
 public final class VelaPlayerModule: Module {
     private var displayObservers: [NSObjectProtocol] = []
+    #if os(tvOS)
+    private var focusMoveObserver: NSObjectProtocol?
+
+    private func stopObservingFocusMoves() {
+        if let observer = focusMoveObserver { NotificationCenter.default.removeObserver(observer) }
+        focusMoveObserver = nil
+    }
+    #endif
+
+    private var upscalingObserver: NSObjectProtocol?
+    private func observeUpscaling() {
+        stopObservingUpscaling()
+        upscalingObserver = NotificationCenter.default.addObserver(
+            forName: VideoUpscaling.changed, object: nil, queue: .main
+        ) { [weak self] _ in self?.sendEvent("onVideoUpscalingChanged", [:]) }
+    }
+
+    private func stopObservingUpscaling() {
+        if let upscalingObserver { NotificationCenter.default.removeObserver(upscalingObserver) }
+        upscalingObserver = nil
+    }
 
     private func stopObservingDisplay() {
         displayObservers.forEach(NotificationCenter.default.removeObserver)
@@ -110,7 +131,10 @@ public final class VelaPlayerModule: Module {
             AVPlayer.eligibleForHDRPlaybackDidChangeNotification, UIApplication.didBecomeActiveNotification,
         ]
         #if os(tvOS)
-        notifications += [.AVDisplayManagerModeSwitchEnd, .AVDisplayManagerModeSwitchSettingsChanged]
+        notifications += [
+            UIWindow.didBecomeKeyNotification, .AVPlayerAvailableHDRModesDidChange,
+            .AVDisplayManagerModeSwitchEnd, .AVDisplayManagerModeSwitchSettingsChanged,
+        ]
         #endif
         displayObservers = notifications.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -157,10 +181,28 @@ public final class VelaPlayerModule: Module {
         // onAudio: the audio player's status and the system's media commands (AudioPlayback).
         // onNetwork: the network became metered or unmetered (NetworkPath), for the streaming cap.
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
-        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged")
+        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onVideoUpscalingChanged")
+        #if os(tvOS)
+        Constant("reportsFocusMoves") { true }
+        OnStartObserving("onFocusMove") {
+            self.stopObservingFocusMoves()
+            self.focusMoveObserver = TVFocusMoves.observe { [weak self] move in
+                self?.sendEvent("onFocusMove", move)
+            }
+        }
+        OnStopObserving("onFocusMove") { self.stopObservingFocusMoves() }
+        #endif
         OnStartObserving("onCapabilitiesChanged") { self.observeDisplay() }
         OnStopObserving("onCapabilitiesChanged") { self.stopObservingDisplay() }
-        OnDestroy { self.stopObservingDisplay() }
+        OnStartObserving("onVideoUpscalingChanged") { self.observeUpscaling() }
+        OnStopObserving("onVideoUpscalingChanged") { self.stopObservingUpscaling() }
+        OnDestroy {
+            self.stopObservingUpscaling()
+            self.stopObservingDisplay()
+            #if os(tvOS)
+            self.stopObservingFocusMoves()
+            #endif
+        }
         Function("networkMetered") { [weak self] () -> Bool in
             let path = NetworkPath.shared
             path.changed = { metered in self?.sendEvent("onNetwork", ["metered": metered]) }
@@ -291,6 +333,19 @@ public final class VelaPlayerModule: Module {
             (self?.downloads() ?? OfflineDownloads.shared).removeServer(serverId: serverId)
         }
 
+        AsyncFunction("videoUpscalingPreference") { (enabled: Bool?) -> Bool? in
+            MainActor.assumeIsolated {
+                guard VideoUpscaling.availableOnDevice else { return nil }
+                if let enabled {
+                    var preferences = PlaybackPreferences.current
+                    preferences.aiUpscaling = enabled
+                    PlaybackPreferences.current = preferences
+                    NotificationCenter.default.post(name: VideoUpscaling.changed, object: nil)
+                }
+                return PlaybackPreferences.current.aiUpscaling
+            }
+        }.runOnQueue(.main)
+
         // What this device plays (VideoToolbox's hardware decoders, AetherEngine's audio and subtitles).
         AsyncFunction("capabilities") { () -> [String: Any] in
             MainActor.assumeIsolated { PlayerCapabilities.probe() }
@@ -329,6 +384,9 @@ public final class VelaPlayerModule: Module {
             }
             Prop("captionInsets") { (view: VelaPlayerView, insets: [String: Any]?) in
                 view.setCaptionInsets(insets)
+            }
+            Prop("pgsWindow") { (view: VelaPlayerView, window: [String: Any]?) in
+                view.setPgsWindow(window)
             }
             Prop("videoFill") { (view: VelaPlayerView, fill: Bool?) in
                 view.setVideoFill(fill ?? false)

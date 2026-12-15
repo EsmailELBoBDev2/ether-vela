@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget } from '../src/route-focus-policy';
+import { interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget, routeOwnsFocus, openingFocusHeld } from '../src/route-focus-policy';
 
 test('native touch navigation does not restore TV focus over the keyboard', () => {
   expect(restoreRouteFocus('android', false)).toBe(false);
@@ -58,6 +58,15 @@ test('opening focus only retries while the viewer and focus have stayed put', ()
   expect(mayRetryOpeningFocus(false, true)).toBe(false);
 });
 
+test('only a control in the opening route blocks its initial focus', () => {
+  const route = { contains: (control: string) => control === 'search-result' };
+  expect(routeOwnsFocus(route, 'search-result')).toBe(true);
+  expect(routeOwnsFocus(route, 'retained-home-link')).toBe(false);
+  expect(routeOwnsFocus(route, 'body')).toBe(false);
+  expect(routeOwnsFocus(route, null)).toBe(false);
+  expect(routeOwnsFocus(null, 'retained-home-link')).toBe(false);
+});
+
 test('D-pad and swipe directions take over opening focus immediately', () => {
   for (const event of ['up', 'down', 'left', 'right', 'swipeUp', 'swipeDown', 'swipeLeft', 'swipeRight']) {
     expect(isOpeningDirection(event)).toBe(true);
@@ -73,4 +82,10 @@ test('a route that has placed no focus may still take it after its window; one t
   expect(openingWindowOpen(12000, 5000, 0)).toBe(true);
   // A page already focused keeps it when better content arrives late.
   expect(openingWindowOpen(12000, 5000, 1)).toBe(false);
+});
+
+test('an overlay open over Search keeps its focus while a retained route or the header does not', () => {
+  expect(openingFocusHeld(true, false)).toBe(true);
+  expect(openingFocusHeld(false, true)).toBe(true);
+  expect(openingFocusHeld(false, false)).toBe(false);
 });

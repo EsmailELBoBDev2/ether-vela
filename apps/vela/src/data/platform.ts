@@ -3,11 +3,13 @@
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
-import { Platform } from 'react-native';
+import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, VelaPlayer, velaDownloads } from '@vela/player';
-import { setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, VelaPlayer, velaDownloads } from '@vela/player';
+import { isTvFormFactor, noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
+import { notePreviewActivity } from '../preview-activity';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
@@ -15,6 +17,7 @@ import { preferences } from './preferences';
 
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
+const playerFocusMoves = Platform.isTV && reportsPlayerFocusMoves();
 
 function storedTvKeyboard(): boolean {
   try { return preferences.get(TV_KEYBOARD) === '1'; }
@@ -31,15 +34,45 @@ export function setTvKeyboardPreference(enabled: boolean): void {
 setBackdropBlurSupported(Platform.OS === 'ios');
 const tvFacts: TvHostFacts = {
   tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
+  modalFocus: 'window',
+  focusMoves: androidTv || playerFocusMoves,
   tvKeyboard: androidTv && storedTvKeyboard(),
   tvKeyboardPreference: androidTv,
   remoteSearch: androidTv,
   capturedRemote: Platform.isTV && Platform.OS === 'android',
   androidHardwareNavigation: Platform.OS === 'android',
+  outsetFocusShadow: Platform.OS !== 'android' || Number(Platform.Version) >= 28,
   nativeScrollLayout: true,
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
+if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
+else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
+noteInput(Platform.isTV ? 'remote' : 'touch');
+if (Platform.isTV) {
+  const noteRemote = ({ eventType }: { eventType: string }) => {
+    if (eventType === 'focus' || eventType === 'blur') return;
+    noteInput('remote');
+    notePreviewActivity();
+  };
+  if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
+  else TVEventHandler.addListener(noteRemote);
+}
+let pointerPressedAt: number | undefined;
+export const captureNativePointer: ViewProps['onPointerDownCapture'] = event => {
+  const { pointerType } = event.nativeEvent;
+  if (!pointerType) return;
+  const input = pointerType === 'touch' ? 'touch' : 'pointer';
+  pointerPressedAt = input === 'pointer' ? event.timeStamp : undefined;
+  noteInput(input);
+  notePreviewActivity();
+};
+// The native touch stream also carries mouse taps when pointer events are disabled.
+export const noteNativeTouch: ViewProps['onTouchStartCapture'] = event => {
+  if (event.timeStamp === pointerPressedAt) return;
+  noteInput('touch');
+  notePreviewActivity();
+};
 
 // Hermes has no Web Crypto; core's IDs and idempotency keys need getRandomValues.
 if (!globalThis.crypto?.getRandomValues) {
@@ -83,6 +116,7 @@ export function platform(): VelaPlatform {
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
+    markPlayStart: VelaPlayer.markPlayStart,
     audio: VelaPlayer.audioCapabilities(),
     downloads: velaDownloads,
     clientLaunch: canLaunchPluginApp(),
@@ -99,6 +133,12 @@ export function listenWebHandoff(_receive: (value: { code?: string; consoleUrl?:
 
 /** Input capabilities of the native disc host. */
 export function hasPlayerPointer() { return false; }
+
+/** A native app is driven by touch, or by the remote on a television. */
+export function primaryInput(): PrimaryInput { return isTvFormFactor() ? 'remote' : 'touch'; }
+
+/** A native app's primary input does not change while it runs. */
+export function subscribePrimaryInput(_notify: () => void): () => void { return () => {}; }
 
 export function discInputCapabilities() {
   return { pointer: !Platform.isTV, touch: !Platform.isTV };

@@ -1,7 +1,24 @@
-import { fullscreenHost } from '@vela/player-api';
+import { fullscreenHost, type PlaybackPlan, type PlaybackSession } from '@vela/player-api';
 import type { HostContext, NativeAudioTrack } from './state';
+
+export const defaultPlaybackSound = { muted: false, volume: 1 };
+
+export function usesSavedPlaybackSound(plan?: PlaybackPlan, session?: PlaybackSession): boolean {
+  return !(plan?.channelId || plan?.live || plan?.catchUp || plan?.liveItemId || session?.live || session?.startOver);
+}
+
+export function readSavedPlaybackSound(): { muted: boolean; volume: number } {
+  try {
+    const saved = localStorage.getItem('vela.player.volume');
+    const volume = saved !== null && Number.isFinite(Number(saved)) ? Math.max(0, Math.min(1, Number(saved))) : defaultPlaybackSound.volume;
+    return { muted: localStorage.getItem('vela.player.muted') === 'true', volume };
+  } catch {
+    return defaultPlaybackSound;
+  }
+}
+
 export function saveVolume(context: HostContext) {
-  if (context.surface.ambient || context.surface.shared) return;
+  if (context.surface.ambient || context.surface.shared || !context.surface.persistSound) return;
   try {
     localStorage.setItem('vela.player.volume', String(context.surface.video.volume));
     localStorage.setItem('vela.player.muted', String(context.surface.video.muted));
@@ -31,19 +48,25 @@ export function applyNativeAudio(context: HostContext) {
   for (const track of Array.from(context.surface.video.audioTracks ?? [])) track.enabled = track === selected;
   return true;
 }
-export function pipAvailable(context: HostContext) {
-  if (
-    context.surface.video.disablePictureInPicture ||
-    context.surface.video.readyState < 2 ||
-    context.surface.video.videoWidth <= 0 ||
-    context.playback.status === 'ended'
-  )
-    return false;
-  return (
-    (!!document.pictureInPictureEnabled && !!context.surface.video.requestPictureInPicture) ||
-    (!!context.surface.video.webkitSetPresentationMode &&
-      !!context.surface.video.webkitSupportsPresentationMode?.('picture-in-picture'))
-  );
+type PipApi = Pick<HostContext['surface']['video'],
+  'requestPictureInPicture' | 'webkitSetPresentationMode' | 'webkitSupportsPresentationMode'>;
+
+export function pipHostSupport(video: PipApi, standardEnabled: boolean): boolean {
+  // WebKit's mode query depends on the loaded media. The APIs themselves establish host support.
+  return (standardEnabled && !!video.requestPictureInPicture) ||
+    (!!video.webkitSetPresentationMode && !!video.webkitSupportsPresentationMode);
+}
+
+export function pipCapabilities(
+  video: HostContext['surface']['video'],
+  ended: boolean,
+  standardEnabled: boolean,
+) {
+  const pip = pipHostSupport(video, standardEnabled);
+  const pipReady = pip && !video.disablePictureInPicture && !ended && video.readyState >= 2 && video.videoWidth > 0 &&
+    ((standardEnabled && !!video.requestPictureInPicture) ||
+      video.webkitSupportsPresentationMode?.('picture-in-picture') === true);
+  return { pip, pipReady };
 }
 export function fullscreenAvailable(context: HostContext) {
   return !!fullscreenHost(context.surface.fullscreenContainer) ||

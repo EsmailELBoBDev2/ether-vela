@@ -35,7 +35,7 @@ function openCatchUp(channelId: string, programmeId: string, from: 'start' | und
 
 /** `session` changes with the server and viewer (the auth revision); null while signed out. */
 export function useLiveController(store: Store, session: number | null, offered?: boolean): LiveController | null {
-  const [controller, setController] = useState<LiveController | null>(null);
+  const [entry, setEntry] = useState<{ session: number; controller: LiveController } | null>(null);
   useEffect(() => {
     if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
     const root = globalThis as typeof globalThis & { __velaGuideUIFrames?: typeof sampleUIFrames };
@@ -60,15 +60,15 @@ export function useLiveController(store: Store, session: number | null, offered?
           ...(access.catchUp.archive ? { openCatchUp } : {}),
           ...(access.recordings ? { recordings: access.recordings } : {}),
         });
-        setController(made);
+        setEntry({ session, controller: made });
       },
       () => undefined,
     );
     return () => {
       current = false;
       made?.dispose();
-      setController(null);
+      setEntry(null);
     };
   }, [store, session, offered]);
-  return controller;
+  return entry && entry.session === session && offered !== false ? entry.controller : null;
 }

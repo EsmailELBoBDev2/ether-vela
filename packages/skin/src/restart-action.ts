@@ -1,9 +1,22 @@
+import { actionCircleRows } from './control-height';
+import { phone } from './resolve/vela-base/look';
 import type { ViewStyle } from 'react-native';
 import type { RNode } from './resolve';
 import type { Css } from './translate';
-import { accessor } from './vocabulary';
+import { accessor, detailPlaybackCard, type Ctx, type Env } from './vocabulary';
 
 type Box = Extract<RNode, { kind: 'box' }>;
+
+export function restartPlaybackArg(arg: string, { heroAct, card }: Ctx, detail: Env['detail']): string | undefined {
+  const [id, source = '', audio = '', start] = arg.split('|');
+  if (!id || start !== undefined) return;
+  const target = detail && detailPlaybackCard(detail);
+  const resumable = (heroAct?.targetId === id && heroAct.progress > 0)
+    || (card?.id === id && card.progressSeconds > 0)
+    || (target?.id === id && (target.progressSeconds > 0
+      || (detail?.title[0]?.id === id && detail.resumeSeconds > 0)));
+  if (resumable) return `${id}|${source}|${audio}|0`;
+}
 
 export function shouldReflowTitleActions(width: number, fontScale: number): boolean {
   return width < 600 && fontScale >= 1.5;
@@ -111,6 +124,5 @@ export function restartAction(primary: Box, secondary: Box | undefined, arg: str
   if (!compact) return restart;
   const mark: RNode = { kind: 'icon', symbol: 'restart', when: [], states: [], group: false, order: 0, base: { style: { width: '18px', height: '18px' } } };
   return { ...restart, children: [mark], base: { ...restart.base, style: { ...restart.base.style,
-    width: '44px', height: '44px', 'min-width': '44px', padding: '0px', 'padding-left': '0px', 'padding-right': '0px',
-    display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'flex-shrink': '0' } } };
+    ...actionCircleRows(phone.button), display: 'flex', 'align-items': 'center', 'justify-content': 'center' } } };
 }

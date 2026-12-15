@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type App, type Screen } from 'e2e';
 import { test } from '@e2e-dev/web';
-import { webkit, type Locator, type Page } from 'playwright-core';
+import { webkit, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import type { DownloadRead } from '../../../mock-server/downloads';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
@@ -33,54 +33,57 @@ async function signIn(app: App, screen: Screen) {
   await expect(screen.getByRole('link', { name: 'Home', exact: true })).toBeVisible({ timeout: 30_000 });
 }
 
-function stubStorage(allow: boolean) {
-  let persisted = false;
-  Object.defineProperties(navigator.storage, {
+function stubStorage(allow: boolean | 'already-persistent') {
+  let persisted = allow === 'already-persistent';
+  Object.defineProperties(Object.getPrototypeOf(navigator.storage), {
     // Exercise real OPFS with a fixed space budget. WebKitGTK can report an
     // origin quota below Vela's storage reserve after the first write.
     estimate: { configurable: true, value: async () => ({ quota: 4_000_000_000, usage: 0 }) },
     persisted: { configurable: true, value: async () => persisted },
-    persist: { configurable: true, value: async () => (persisted = allow) },
+    persist: { configurable: true, value: async () => (persisted = allow !== false) },
   });
   return null;
 }
 
-async function opfsPage(page: Page): Promise<{ page: Page; close(): Promise<void> }> {
-  const engine = page.context().browser()?.browserType().name();
-  if (engine !== 'webkit' || await page.evaluate(() => navigator.storage.getDirectory().then(() => true, () => false))) {
-    return { page, close: async () => {} };
-  }
-
-  // macOS WebKit rejects OPFS in Playwright's ephemeral contexts. A disposable
-  // normal profile exercises the real browser filesystem and service worker.
-  const scratch = join(homedir(), '.scratch', 'tmp', process.env.BB_THREAD_ID ?? 'vela-downloads-e2e');
-  await mkdir(scratch, { recursive: true });
-  const profile = await mkdtemp(join(scratch, 'webkit-downloads-'));
-  const url = new URL('/vela/', page.url()).href;
-  const context = await webkit.launchPersistentContext(profile, {
-    headless: true, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce',
-  }).catch(async error => {
-    await rm(profile, { recursive: true, force: true });
-    throw error;
-  });
-  const close = async () => {
-    try { await context.close(); } finally { await rm(profile, { recursive: true, force: true }); }
+async function opfsPage(fixture: Page): Promise<{ page: Page; close(): Promise<void> }> {
+  const engine = fixture.context().browser()!;
+  const options = {
+    serviceWorkers: 'allow',
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+    locale: 'en-US',
+  } as const;
+  const url = new URL('/vela/', fixture.url()).href;
+  const open = async (context: BrowserContext, close = () => context.close()) => {
+    try {
+      await context.addInitScript(mutePageMedia);
+      const page = context.pages()[0] ?? await context.newPage();
+      page.setDefaultTimeout(15_000);
+      await page.goto(url);
+      return { page, close };
+    } catch (error) {
+      await close();
+      throw error;
+    }
   };
-  try {
-    await context.addInitScript(mutePageMedia);
-    const fresh = context.pages()[0] ?? await context.newPage();
-    fresh.setDefaultTimeout(15_000);
-    await fresh.goto(url);
-    await fresh.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
-    await fresh.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
-    await fresh.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
-    await fresh.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
-    await fresh.getByRole('link', { name: 'Home', exact: true }).waitFor();
-    return { page: fresh, close };
-  } catch (error) {
-    await close();
-    throw error;
+  let download = await open(await engine.newContext(options));
+  if (engine.browserType().name() === 'webkit'
+    && !await download.page.evaluate(() => navigator.storage.getDirectory().then(() => true, () => false))) {
+    await download.close();
+    // macOS WebKit rejects OPFS in ephemeral contexts. Use a disposable normal profile.
+    const scratch = join(tmpdir(), 'vela-downloads-e2e');
+    await mkdir(scratch, { recursive: true });
+    const profile = await mkdtemp(join(scratch, 'webkit-downloads-'));
+    const removeProfile = () => rm(profile, { recursive: true, force: true });
+    const context = await webkit.launchPersistentContext(profile, { ...options, headless: true }).catch(async error => {
+      await removeProfile();
+      throw error;
+    });
+    download = await open(context, async () => {
+      try { await context.close(); } finally { await removeProfile(); }
+    });
   }
+  return download;
 }
 
 async function visible(locator: Locator, timeout = 15_000) {
@@ -94,14 +97,20 @@ async function evidence(page: Page, label: string, release: boolean) {
   await page.screenshot({ path: join(root, `${release ? 'release' : 'mock'}-${engine}-${label}.png`) });
 }
 
-test('persists a movie, resumes a partial, plays offline, replays progress and deletes it', async ({ app, browser, screen }) => {
-  await signIn(app, screen);
+for (const transcoded of [false, true]) {
+test(`persists an ${transcoded ? 'encoded' : 'original'} movie, resumes a partial, plays offline, replays progress and deletes it`, async ({ app, browser }) => {
+  await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const fixturePage = runningBrowserPage(origin);
   const download = await opfsPage(fixturePage);
   const page = download.page;
   const context = page.context();
   try {
+    await page.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
+    await page.getByRole('link', { name: 'Home', exact: true }).waitFor({ timeout: 30_000 });
     // WebKit can share OPFS backing storage for this mock origin across
     // disposable profiles. Each case owns this origin's test downloads.
     await page.evaluate(async () => {
@@ -118,6 +127,7 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
     const baseline = await admin(page, watchPath) as Watch | null;
     await admin(page, watchPath, 'PUT', { positionSeconds: 0, played: false, favorite: false, watchlisted: false });
     try {
+      await admin(page, '/__admin/faults', 'POST', { transcodedDownloads: transcoded });
       await page.addInitScript(stubStorage, true);
       await page.goto(origin + titleRoute);
       const release = await page.evaluate(() =>
@@ -131,12 +141,24 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
       await admin(page, '/__admin/faults', 'POST', { downloadTruncate: 1, bandwidthBps: 4_000_000 });
       await page.evaluate(stubStorage, true);
       await action.press('Enter');
+      if (transcoded) {
+        const sheet = page.getByTestId('download-quality-sheet');
+        await visible(sheet.getByRole('button', { name: 'Original', exact: true }));
+        const quality = sheet.getByRole('button', { name: '360p · 1.5 Mbps', exact: true });
+        await visible(quality);
+        await evidence(page, 'quality', release);
+        await quality.press('Enter');
+        await visible(sheet.getByText('Preparing · 40%', { exact: true }));
+        await evidence(page, 'preparing', release);
+      } else {
+        expect(await page.getByTestId('download-quality-sheet').isVisible()).toBe(false);
+      }
       await expect.poll(() => action.getAttribute('aria-label'), { timeout: 30_000 }).toBe('Downloading');
       await action.press('Enter');
       await visible(page.getByTestId('downloads-screen'));
       await visible(row.getByRole('progressbar'));
       await visible(row.getByText(/ · [1-9]\d*%$/));
-      await evidence(page, 'progress', release);
+      await evidence(page, transcoded ? 'prepared-transfer' : 'progress', release);
       await visible(row.getByText(/^Paused · /), 45_000);
       // Observe requests at the server so an automatic resume also counts.
       await admin(page, '/__admin/faults', 'POST', { bandwidthBps: 0 });
@@ -186,6 +208,9 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
         hasMetadata: element.readyState >= HTMLMediaElement.HAVE_METADATA,
         error: element.error?.message ?? null,
       })), { timeout: 30_000 }).toEqual({ hasMetadata: true, error: null });
+      if (transcoded) {
+        expect(await video.evaluate((element: HTMLVideoElement) => [element.videoWidth, element.videoHeight])).toEqual([640, 360]);
+      }
       const videoStart = await video.evaluate((element: HTMLVideoElement) => element.currentTime);
       const start = Number(await scrubber.getAttribute('aria-valuenow'));
       // WebKit may preload only metadata until a play gesture. Wait for the
@@ -200,8 +225,12 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
       }), videoStart), { timeout: 30_000 }).toEqual({ advanced: true, error: null });
       await expect.poll(async () => Number(await scrubber.getAttribute('aria-valuenow')))
         .toBeGreaterThan(start + 5);
-      await evidence(page, 'offline-playback', release);
-      await page.getByRole('button', { name: 'Close player', exact: true }).press('Enter');
+      await evidence(page, transcoded ? 'prepared-offline' : 'offline-playback', release);
+      // Playback has been running long enough for the chrome to hide. Wake it before using Close.
+      await page.keyboard.press('Tab');
+      const closePlayer = page.getByRole('button', { name: 'Close player', exact: true });
+      await visible(closePlayer);
+      await closePlayer.press('Enter');
       await visible(page.getByTestId('downloads-screen'));
       await expect.poll(() => page.evaluate(async id => {
         const opfs = await navigator.storage.getDirectory();
@@ -214,17 +243,10 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
       await expect.poll(async () => (await admin(page, watchPath) as Watch).positionSeconds).toBeGreaterThan(5);
 
       let confirmation: string[] | undefined;
-      if (page === fixturePage) {
-        await browser.onDialog(async dialog => {
-          confirmation = [dialog.type, dialog.message];
-          await dialog.accept();
-        });
-      } else {
-        page.once('dialog', async dialog => {
-          confirmation = [dialog.type(), dialog.message()];
-          await dialog.accept();
-        });
-      }
+      page.once('dialog', async dialog => {
+        confirmation = [dialog.type(), dialog.message()];
+        await dialog.accept();
+      });
       await page.getByTestId(`download-delete-${titleId}`).press('Enter');
       expect(confirmation).toEqual(['confirm', `Delete download?\n\n${titleName}`]);
       await expect.poll(() => row.count()).toBe(0);
@@ -234,12 +256,54 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
         const close = page.getByRole('button', { name: 'Close player', exact: true }).first();
         if (await close.isVisible()) await close.press('Enter');
       } finally {
-        await admin(page, '/__admin/faults', 'POST', { downloadTruncate: 0, bandwidthBps: 0 });
+        await admin(page, '/__admin/faults', 'POST', { downloadTruncate: 0, bandwidthBps: 0, transcodedDownloads: false });
         await admin(page, watchPath, 'PUT', baseline);
       }
     }
   } finally {
     await download.close();
+  }
+});
+}
+
+test('reports failed preparation and cancels a retry without fetching media', async ({ app, browser, screen }) => {
+  await signIn(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  // This case never needs the offline service worker. Use the runner's normal
+  // context so its action trace includes the preparation and cancellation.
+  const page = runningBrowserPage(origin);
+  try {
+    await admin(page, '/__admin/faults', 'POST', {
+      transcodedDownloads: true, downloadPrepareFailure: true, downloadPrepareHold: true,
+    });
+    await admin(page, downloadReadsPath, 'DELETE');
+    const persistence = 'already-persistent' as const;
+    await page.addInitScript(stubStorage, persistence);
+    await app.open(titleRoute);
+    await browser.evaluate(stubStorage, persistence);
+    await waitForLaunchDismissal(screen);
+    await expect.poll(() => browser.evaluate(() => navigator.storage.persisted())).toBe(true);
+    const action = page.getByTestId('detail-download');
+    const choose = async () => {
+      await action.click();
+      await screen.getByRole('button', { name: '360p · 1.5 Mbps', exact: true }).tap();
+      await expect(screen.getByTestId('download-preparation-progress')).toHaveText('Preparing · 40%');
+    };
+    await choose();
+    await admin(page, '/__admin/faults', 'POST', { downloadPrepareHold: false });
+    await expect(screen.getByText('The server could not prepare this download.', { exact: true })).toBeVisible();
+    await expect.poll(() => action.getAttribute('aria-label')).toBe('Retry download');
+    await admin(page, '/__admin/faults', 'POST', { downloadPrepareFailure: false, downloadPrepareHold: true });
+    await choose();
+    await page.getByRole('button', { name: 'Cancel preparation', exact: true }).press('Enter');
+    await expect.poll(async () => (await admin(page, '/__admin/prepared-downloads')).slice(-2))
+      .toEqual(['failed', 'cancelled']);
+    expect(await admin(page, downloadReadsPath)).toEqual([]);
+    await app.open('/vela/downloads');
+    await expect(screen.getByTestId('downloads-screen')).toBeVisible();
+    expect(await page.getByTestId(`download-${titleId}`).count()).toBe(0);
+  } finally {
+    await admin(page, '/__admin/faults', 'POST', { transcodedDownloads: false, downloadPrepareFailure: false, downloadPrepareHold: false });
   }
 });
 

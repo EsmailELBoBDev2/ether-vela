@@ -2,17 +2,18 @@ import { expect } from 'e2e';
 import type { Locator } from 'playwright-core';
 import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 // A descendant can override inherited visibility. Check ancestor opacity as well.
-const paints = (locator: Locator) => locator.evaluate(element => {
+const paints = (locator: Locator) => locator.evaluateAll(elements => elements.some(element => {
   for (let node: Element | null = element; node; node = node.parentElement) {
     const style = getComputedStyle(node);
     if (style.opacity === '0' || style.display === 'none') return false;
   }
   return getComputedStyle(element).visibility === 'visible';
-});
+}));
 
 describe('Sports deterministic release gate', () => {
   test('opening Sports paints a shelf while its screen document is pending', async ({ app, browser, screen }) => {
@@ -48,7 +49,8 @@ describe('Sports deterministic release gate', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     try {
       expect(await setArtwork(true)).toBe(true);
-      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await app.open('/vela/live');
+      await waitForLaunchDismissal(screen);
       const guide = page.getByTestId('section-live:live');
       // The timeline retains near-viewport cells with a zero-width clipped frame.
       const programme = guide.getByTestId(/^guide-programme-channel-1\|/).filter({ visible: true }).first();
@@ -64,8 +66,17 @@ describe('Sports deterministic release gate', () => {
       await picture.waitFor({ state: 'visible', timeout: 30_000 });
       await picture.locator('canvas, video').first().waitFor({ state: 'attached' });
       const bounds = await picture.boundingBox();
-      const tile = await guide.getByTestId('guide-tile').boundingBox();
-      expect(bounds).toEqual(tile);
+      // The picture fills the tile inside its border, including behind the speaker.
+      const interior = await guide.getByTestId('guide-tile-container').evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const left = parseFloat(style.borderLeftWidth);
+        const right = parseFloat(style.borderRightWidth);
+        const top = parseFloat(style.borderTopWidth);
+        const bottom = parseFloat(style.borderBottomWidth);
+        return { x: rect.x + left, y: rect.y + top, width: rect.width - left - right, height: rect.height - top - bottom };
+      });
+      expect(bounds).toEqual(interior);
       expect(bounds?.width).toBeGreaterThan(0);
       expect(await picture.evaluate(el => getComputedStyle(el).overflow)).toBe('hidden');
 

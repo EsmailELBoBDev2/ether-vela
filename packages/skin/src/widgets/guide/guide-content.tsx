@@ -46,14 +46,21 @@ export function GuideWidget({ params }: WidgetProps) {
   return <Guide layout={params.layout === 'cinematic' ? 'cinematic' : undefined} />;
 }
 
-export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; layout?: 'cinematic'; active?: boolean }) {
+interface GuideProps {
+  focus?: GuideFocus;
+  layout?: 'cinematic';
+  active?: boolean;
+  onGridBack?(): void;
+}
+
+export function Guide({ active = true, ...props }: GuideProps) {
   const host = useHost();
   const barBottom = usePageTop(host);
   const [area, setArea] = useState({ width: host.viewport.width, height: host.viewport.height });
   // The guide's authored geometry is a 1080-point TV canvas. Density-scaled TV canvases (such as
   // 540-point dp) scale the whole widget, including grid measurements and focus.
   const scale = tvPixelScale(host.viewport.width, host.viewport.height) / 1.25;
-  if (!isTvFocus() || Math.abs(scale - 1) < 0.01) return <GuideContent focus={focus} layout={layout} active={active} />;
+  if (!isTvFocus() || Math.abs(scale - 1) < 0.01) return <GuideContent {...props} active={active} />;
   const viewport = { ...host.viewport, width: area.width / scale, height: area.height / scale };
   return (
     <View style={{ flex: 1, overflow: 'hidden' }} onLayout={event => {
@@ -63,7 +70,7 @@ export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; la
       <View style={{ width: viewport.width, height: viewport.height, transform: [{ scale }], transformOrigin: 'top left' }}>
         <HostContext.Provider value={{ ...host, viewport }}>
           <PageHeaderBottom.Provider value={barBottom / scale}>
-            <GuideContent focus={focus} layout={layout} active={active} />
+            <GuideContent {...props} active={active} />
           </PageHeaderBottom.Provider>
         </HostContext.Provider>
       </View>
@@ -71,7 +78,7 @@ export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; la
   );
 }
 
-function GuideContent({ focus, layout, active }: { focus?: GuideFocus; layout?: 'cinematic'; active: boolean }) {
+function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   const look = useGuideLook();
   const live = useLiveContext();
   const current = useLiveView(active);
@@ -93,20 +100,18 @@ function GuideContent({ focus, layout, active }: { focus?: GuideFocus; layout?: 
     }
     return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
   }
-  return <GuidePage look={look} model={view.guide} view={view} controller={live.controller} focus={focus} layout={layout} active={active} />;
+  return <GuidePage look={look} model={view.guide} view={view} controller={live.controller} {...props} active={active} />;
 }
 
-interface PageProps {
+interface PageProps extends GuideProps {
   look: GuideLook;
   model: GuideModel;
   view: LiveView;
   controller: LiveController;
-  focus?: GuideFocus;
-  layout?: 'cinematic';
   active: boolean;
 }
 
-const GuidePage = memo(function GuidePage({ look, model, view, controller, focus, layout, active }: PageProps) {
+const GuidePage = memo(function GuidePage({ look, model, view, controller, focus, layout, active, onGridBack }: PageProps) {
   const host = useHost();
   const { viewport, env, doc } = host;
   const barBottom = usePageTop(host);
@@ -234,7 +239,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
     nowList.current?.toTop();
   };
   const toNavigation = () => { focusShellNavigation(liveLibraries); };
-  const escape = toNavigation;
+  const escape = onGridBack ?? toNavigation;
   useGuideTopRequest(visible, rewind);
   const shift = (hours: number) => {
     const day = grid.current?.shift(hours);

@@ -3,6 +3,7 @@ import { describe, test, type Browser } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 import { runningBrowserPage } from '../muted-browser';
 import { choiceIn as chosen, leaveSettings, openSettings } from './settings-controls';
+import { videoState, waitForVideoReady } from './player-ready';
 
 type Capture = { titleId?: string; client?: { maxWidth?: number; maxHeight?: number; maxBitrate?: number } };
 
@@ -50,16 +51,60 @@ const lastPlayback = (browser: Browser) => browser.evaluate(async () => {
   throw new Error('playback request was not captured within 15 seconds');
 }) as Promise<Capture>;
 
+const stallMedia = (browser: Browser, stallMs: number) => browser.evaluate(async value =>
+  (await fetch('/__admin/faults', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stallMs: value }),
+  })).status, stallMs);
+
 // The title played here, and its watch state on the mock: playing it writes a position there.
 const TITLE = 'title-4-2';
 const watchPath = `/__admin/download-watch/${TITLE}`;
 
 describe('Settings deterministic release gate', () => {
+  test('Quality stays in place as PiP becomes usable on the first frame', async ({ app, browser, screen }) => {
+    // Give both browser engines the standard PiP API, independent of system PiP policy.
+    await browser.addInitScript(() => {
+      Object.defineProperty(document, 'pictureInPictureEnabled', { value: true });
+      Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', { value: async () => {} });
+    });
+    await signInMockViewer(app, screen);
+    const savedWatch = await browser.evaluate(async path => (await fetch(path)).json(), watchPath);
+    try {
+      expect(await stallMedia(browser, 5000)).toBe(200);
+      await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
+      await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
+      const quality = screen.getByTestId('player-quality-button');
+      const pip = screen.getByRole('button', 'Picture in picture');
+      await expect(quality).toBeVisible();
+      expect((await videoState(browser)).hasFrame).toBe(false);
+      const before = await quality.boundingBox();
+      const disabledBeforeFrame = await browser.evaluate(() =>
+        document.querySelector('[aria-label="Picture in picture"]')?.getAttribute('aria-disabled') ?? null);
+      await app.screenshot('startup-before-frame');
+      expect(await stallMedia(browser, 0)).toBe(200);
+      await waitForVideoReady(browser, screen);
+      await browser.mouse.move(720, 440);
+      await app.screenshot('startup-after-frame');
+      await expect(pip).toBeEnabled();
+      expect((await quality.boundingBox())?.x).toBe(before?.x);
+      expect(disabledBeforeFrame).toBe('true');
+    } finally {
+      await stallMedia(browser, 0);
+      await app.open('/vela/');
+      expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+      })).status, { path: watchPath, saved: savedWatch })).toBe(200);
+    }
+  });
+
   test('arrows move between Settings choices and Escape returns to the originating section', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/live');
     await openSettings(screen);
     await screen.getByTestId('settings-back').press('ArrowDown');
+    const home = chosen(screen, 'On launch', 'Home');
+    await expect(home).toBeFocused();
+    await home.press('ArrowDown');
     const original = chosen(screen, 'On Wi-Fi', 'Original');
     await expect(original).toBeFocused();
     await original.press('ArrowRight');
@@ -80,6 +125,8 @@ describe('Settings deterministic release gate', () => {
     await expect(screen.getByRole('switch', 'Hide unwatched episode stills')).toHaveCount(0);
     await screen.getByTestId('profile-settings').tap();
     await expect(screen.getByTestId('settings-screen')).toBeVisible();
+    await expect(screen.getByRole('radiogroup', 'AI video upscaling')).toHaveCount(0);
+    await expect(screen.getByText('May use more battery.')).toHaveCount(0);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     for (const [name, width, height] of [['phone', 390, 844], ['tv', 1920, 1080]] as const) {
       await browser.setViewport({ width, height });
@@ -151,12 +198,14 @@ describe('Settings deterministic release gate', () => {
 
       // On Wi-Fi the next playback asks for 720p at most, and the player's menu shows the same choice.
       await clearPlayback(browser);
+      expect(await stallMedia(browser, 5000)).toBe(200);
       await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
-      await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
       expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 } });
-      // The menu is the player's own: what it shows needs no picture to have arrived.
       await screen.getByTestId('player-quality-button').tap();
       await expect(chosen(screen, 'On Wi-Fi', '720p')).toHaveAttribute('aria-checked', 'true');
+      expect((await videoState(browser)).hasFrame).toBe(false);
+      expect(await stallMedia(browser, 0)).toBe(200);
       // A choice made in the player shows in Settings.
       await chosen(screen, 'On Wi-Fi', '1080p').press('Enter');
       await expect.poll(() => stored(browser, 'viewer-demo')).toEqual({ wifi: '1080p', mobile: '480p' });
@@ -175,6 +224,7 @@ describe('Settings deterministic release gate', () => {
       expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 854, maxHeight: 480, maxBitrate: 1_500_000 } });
       await screen.getByTestId('player-close').tap();
     } finally {
+      await stallMedia(browser, 0);
       // Leaves any player open, then puts the title's watch state back.
       await app.open('/vela/');
       expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
@@ -189,4 +239,52 @@ describe('Settings deterministic release gate', () => {
       }).catch(() => {});
     }
   });
+});
+
+test('display matching preferences follow the host capability and persist through a reload', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await openSettings(screen);
+  const rangeOff = chosen(screen, 'Match dynamic range', 'Off');
+  const rangeOn = chosen(screen, 'Match dynamic range', 'On');
+  const rateOff = chosen(screen, 'Match frame rate', 'Off');
+  const rateOn = chosen(screen, 'Match frame rate', 'On');
+  await expect(rangeOff).toBeHidden();
+  await expect(rateOff).toBeHidden();
+  await leaveSettings(screen);
+
+  await browser.addInitScript(() => {
+    const webview = new EventTarget();
+    Object.assign(webview, {
+      postMessage(message: { kind: string; requestId: string; key?: string; enabled?: boolean }) {
+        if (message.kind !== 'display-matching-preferences') return;
+        const preferences = JSON.parse(sessionStorage.getItem('mock-display-matching') ?? '{}');
+        if (message.key) {
+          preferences[message.key] = message.enabled;
+          sessionStorage.setItem('mock-display-matching', JSON.stringify(preferences));
+        }
+        queueMicrotask(() => webview.dispatchEvent(new MessageEvent('message', { data: {
+          kind: 'display-matching-reply', requestId: message.requestId,
+          value: { matchFrameRate: false, matchDynamicRange: false, ...preferences },
+        } })));
+      },
+    });
+    Object.defineProperty(window, '__VELA_DISPLAY_MATCHING__', { value: { version: 1 } });
+    const host = window as unknown as { chrome?: object };
+    Object.defineProperty(host, 'chrome', { value: { ...host.chrome, webview } });
+  });
+  await reload(browser);
+  await openSettings(screen);
+  await expect(rangeOff).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOff).toHaveAttribute('aria-checked', 'true');
+  await rangeOn.tap();
+  await expect(rangeOn).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOff).toHaveAttribute('aria-checked', 'true');
+  await rateOn.tap();
+  await expect(rateOn).toHaveAttribute('aria-checked', 'true');
+  await reload(browser);
+  await expect(rangeOn).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOn).toHaveAttribute('aria-checked', 'true');
+  await rangeOff.tap();
+  await expect(rangeOff).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOn).toHaveAttribute('aria-checked', 'true');
 });

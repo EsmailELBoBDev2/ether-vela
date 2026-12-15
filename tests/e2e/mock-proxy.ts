@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { extname, resolve, sep } from 'node:path';
+import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version.ts';
 
 const port = Number(process.argv[2]);
 const configured = process.env.VELA_E2E_SERVER;
@@ -141,7 +142,7 @@ const server = http.createServer((request, response) => {
     || requested.pathname.startsWith('/reading/media/');
   if (useMock) {
     request.headers['x-vela-language'] = 'en';
-    request.headers['x-vela-screen-renderer'] = '19';
+    request.headers['x-vela-screen-renderer'] = String(RENDERER_VERSION);
     const capturePlayback = request.method === 'POST' && requested.pathname === '/vela/v0/playback'
       ? (body: string) => { lastPlaybackBody = body; }
       : undefined;
@@ -219,16 +220,6 @@ async function mockOfflineShell(response: http.ServerResponse) {
   }
 }
 
-/**
- * The mock's stand-in for YouTube's embed (mock-server/trailer-embed.ts) is at the mock's own origin, a
- * different one from the app's. The page names it, so a trailer embed in this run never loads YouTube
- * (apps/vela/src/trailer-embed-origin.web.ts accepts a loopback origin only).
- */
-function withMockEmbedOrigin(html: string): string {
-  const meta = `<meta name="vela-mock-trailer-embed-origin" content="http://127.0.0.1:${mockPort}">`;
-  return html.includes('<head>') ? html.replace('<head>', `<head>${meta}`) : meta + html;
-}
-
 async function localStatic(pathname: string, method: string, response: http.ServerResponse) {
   const relative = decodeURIComponent(pathname).replace(/^\/vela\/?/, '').replace(/^\/+/, '');
   let file = resolve(staticRoot, relative || 'index.html');
@@ -241,12 +232,6 @@ async function localStatic(pathname: string, method: string, response: http.Serv
   const fallback = await stat(file).catch(() => null);
   if (!fallback?.isFile()) {
     response.writeHead(404).end();
-    return;
-  }
-  if (!lab && extname(file) === '.html') {
-    const html = withMockEmbedOrigin(await readFile(file, 'utf8'));
-    response.writeHead(200, { 'Content-Type': contentTypes['.html'], 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'no-store' });
-    response.end(method === 'HEAD' ? undefined : html);
     return;
   }
   response.writeHead(200, {

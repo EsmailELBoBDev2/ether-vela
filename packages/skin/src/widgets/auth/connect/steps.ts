@@ -111,15 +111,17 @@ export const kindLabel = (kind = '', label = '') => label || KINDS[kind] || '';
 
 /** How a server's sign-in is offered: Plex first wherever the server has it, a username and
  * password behind a choice when Plex is there too (open at once when it is not), a code last. */
-export function signInOptions({ plex, password, quick, typing }: { plex: boolean; password: boolean; quick: boolean; typing: boolean }) {
+export function signInOptions({ plex, password, quick, typing, minimal = false }: { plex: boolean; password: boolean; quick: boolean; typing: boolean; minimal?: boolean }) {
   const fields = password && (!plex || typing);
+  const primary = fields ? 'password' : plex ? 'plex' : quick ? 'code' : null;
   return {
     plex,
-    /** Plex is the main action unless the viewer chose to type a password. */
-    plexPrimary: plex && !fields,
+    primary,
+    plexPrimary: primary === 'plex',
     fields,
     /** "Sign in with a username instead": offered while the fields are still closed. */
     offerFields: password && plex && !fields,
     quick,
+    quickInBody: quick && minimal,
   };
 }

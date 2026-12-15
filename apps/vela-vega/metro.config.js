@@ -15,6 +15,7 @@ const aliases = new Map(Object.entries({
   'expo-linear-gradient': './src/gradient',
   'expo-asset': './src/presentation',
   'expo': './src/optional',
+  'expo/fetch': './src/fetch',
   'expo-modules-core': './src/optional',
   'expo-constants': './src/optional',
   '@vela/core': '../../packages/core/src/index.ts',

@@ -109,6 +109,7 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
         originalVideo: p.originalVideo,
         sourceRevision: p.sourceId,
         timelineOriginSeconds: p.timelineOriginSeconds,
+        adaptive: p.adaptive,
         initialRenditionId: p.initialRenditionId,
         audioRenditions: p.audioRenditions?.map((rendition) => ({ ...rendition, url: absolute(rendition.url) })),
         renditions: p.qualities.map((q) => ({
@@ -153,8 +154,8 @@ export function observation(snapshot: Snapshot, sequence: number): PlayerObserva
     ...(snapshot.audioTrackId === null || snapshot.audioClientOnly
       ? {}
       : { audioTrackId: snapshot.audioTrackId }),
-    // A sidecar still opening must not report Off and clear the server selection.
-    ...(snapshot.subtitleClientOnly || (snapshot.subtitleTrackId === null && snapshot.pendingSubtitleTrackId)
+    // An opening or failed renderer leaves the server selection intact.
+    ...(snapshot.subtitleClientOnly || snapshot.subtitleError || (snapshot.subtitleTrackId === null && snapshot.pendingSubtitleTrackId)
       ? {}
       : { subtitleTrackId: snapshot.subtitleReportingId ?? snapshot.subtitleTrackId }),
     ...(snapshot.failure

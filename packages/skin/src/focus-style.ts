@@ -1,15 +1,28 @@
 import type { Layer, RNode } from './resolve';
+import type { ViewStyle } from 'react-native';
+import { GROUP_FOCUS, GROUP_HOVER } from './group-look';
 
-function groupLook(layer: Layer): boolean {
-  return layer.groupFocus !== undefined || layer.groupHover !== undefined;
+function groupLook(layer: Layer): number {
+  return (layer.groupFocus ? GROUP_FOCUS : 0) | (layer.groupHover ? GROUP_HOVER : 0);
 }
 
 /** Only a node with an authored group overlay needs the group's live interaction state. */
-export function hasGroupLook({ base, states }: Pick<RNode, 'base' | 'states'>): boolean {
-  return groupLook(base) || states.some(({ layer }) => groupLook(layer));
+const groupLooks = new WeakMap<Pick<RNode, 'base' | 'states'>, number>();
+
+export function groupLookMask(node: Pick<RNode, 'base' | 'states'>): number {
+  const known = groupLooks.get(node);
+  if (known !== undefined) return known;
+  let mask = groupLook(node.base);
+  for (const { layer } of node.states) mask |= groupLook(layer);
+  groupLooks.set(node, mask);
+  return mask;
 }
 
-const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'scale', 'translate', 'rotate']);
+export function hasGroupLook(node: Pick<RNode, 'base' | 'states'>): boolean {
+  return groupLookMask(node) !== 0;
+}
+
+const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'outline', 'scale', 'translate', 'rotate']);
 const groupPaintSupport = new WeakMap<Pick<RNode, 'base' | 'states'>, boolean>();
 
 /** Only visual rows can take effect independently of React layout and text inheritance. */
@@ -40,6 +53,30 @@ export function focusStyle(transform?: unknown, still = false, around = false) {
   };
 }
 
+type Corners = Pick<ViewStyle, 'borderRadius' | 'borderTopLeftRadius' | 'borderTopRightRadius'
+  | 'borderBottomRightRadius' | 'borderBottomLeftRadius'>;
+
+function insetRadii(style: Corners, inset: number): Corners {
+  const radius = (value: ViewStyle['borderRadius']) => {
+    const corner = value ?? style.borderRadius ?? 0;
+    return typeof corner === 'number' ? Math.max(0, corner - inset) : corner;
+  };
+  return {
+    borderTopLeftRadius: radius(style.borderTopLeftRadius),
+    borderTopRightRadius: radius(style.borderTopRightRadius),
+    borderBottomRightRadius: radius(style.borderBottomRightRadius),
+    borderBottomLeftRadius: radius(style.borderBottomLeftRadius),
+  };
+}
+
+/** Paint over artwork without affecting layout or relying on the frame's background drawable. */
+export function insetFocusBorders(style: Corners): [ViewStyle, ViewStyle] {
+  return [
+    { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, ...insetRadii(style, 0), borderWidth: 3, borderColor: '#ffffff' },
+    { position: 'absolute', top: 3, bottom: 3, left: 3, right: 3, ...insetRadii(style, 3), borderWidth: 2, borderColor: '#101216' },
+  ];
+}
+
 /** How far outside a marked reading stop its ring sits: room for the glyphs' side bearings. */
 export const AROUND_OFFSET = 6;
 
@@ -48,6 +85,12 @@ export const AROUND_OFFSET = 6;
  * focus-visible, so the fallback drew a hard white rectangle over the field's own look.
  * !important deliberately wins over controls that suppress the platform outline inline. */
 export const FOCUS_CSS = `
+:root[data-vela-directional-input] :is(a[href], button, [tabindex], input, select, textarea):focus:not(:focus-visible),
+:root[data-vela-directional-input] :is(input, textarea):focus {
+  outline: 3px solid #fff !important;
+  outline-offset: -3px !important;
+  box-shadow: inset 0 0 0 5px #101216 !important;
+}
 :where(button, select, [tabindex]):not(input, textarea, [data-vela-focus="frame"], [data-vela-focus="timeline"]):focus-visible {
   outline: 3px solid #fff !important;
   outline-offset: -3px !important;

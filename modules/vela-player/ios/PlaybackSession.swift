@@ -47,7 +47,16 @@ final class PlaybackSession {
     /// The external subtitle added to this load's engine and selected.
     private var sidecar = SidecarSubtitle()
     private var lastCommand = -1
-    private var pendingSeek: Double?
+    private var pendingSeek: Double? {
+        didSet {
+            localSeekRequest = nil
+            state.rendering = false
+        }
+    }
+    private var localSeekRequest: UUID?
+    private var reportedSeekTarget: Double? {
+        state.rendering && localSeekRequest != nil ? nil : pendingSeek
+    }
     private var wantsPlay = true
     private var ambient = false
     private var systemMediaControls = true
@@ -132,6 +141,13 @@ final class PlaybackSession {
     func setSound(_ sound: [String: Any]?) { pendingSound = sound }
 
     private var pendingCommand: [String: Any]?
+    private var pgsWindow: PgsPlaybackWindow?
+    private var pgsWindowChanged = false
+
+    func setPgsWindow(_ fields: [String: Any]?) {
+        pgsWindow = fields.flatMap(PgsPlaybackWindow.init)
+        pgsWindowChanged = true
+    }
 
     // Expo's individual prop setters have no guaranteed ordering. Settle ambient policy
     // before starting a plan, then apply commands to the player that actually owns it.
@@ -140,19 +156,22 @@ final class PlaybackSession {
             pendingSound = nil
             if let muted = sound["muted"] as? Bool { _ = perform(["type": "mute", "muted": muted]) }
             if let volume = sound["volume"] as? NSNumber { _ = perform(["type": "volume", "value": volume]) }
-            report.publish(state, seekTarget: pendingSeek, force: true)
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
         }
         if hasPendingPlan {
             hasPendingPlan = false
             let next = pendingPlan; pendingPlan = nil
             applyPlan(next)
         }
+        if pgsWindowChanged {
+            pgsWindowChanged = false
+            applySidecar()
+        }
         if let command = pendingCommand { pendingCommand = nil; applyCommand(command) }
     }
 
     func setAmbient(_ value: Bool) {
         ambient = value
-        report.waitForFrame = value
     }
 
     func setSystemMediaControls(_ value: Bool) {
@@ -255,6 +274,11 @@ final class PlaybackSession {
                 return
             }
         }
+        if previous?.sessionId != next.sessionId {
+            stop()
+            pendingSeek = nil
+            pendingLiveStart = nil
+        }
         plan = next
         report.adopt(next, newSession: previous?.sessionId != next.sessionId)
         if recovery.awaitsFallback(next), next.fallback?.state == "ready", recoverPath() { return }
@@ -264,16 +288,17 @@ final class PlaybackSession {
         let source = next.sourceKey(path)
         // A server may increment the source generation for a track choice even though the
         // original file is unchanged. player can apply its streams without loading that file again.
-        let sameFile = previous?.sessionId == next.sessionId && path.isOriginalFile &&
+        let sameFile = previous.map(report.hasSource) == true && path.isOriginalFile &&
             previous?.selectedPath?.isOriginalFile == true &&
             (previous?.selectedPath?.url == path.url || (path.sourceId != nil && previous?.selectedPath?.sourceId == path.sourceId && previous?.selectedPath?.timelineId == path.timelineId)) &&
             previous?.selectedPath?.id == path.id
         let tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId ||
             previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
         // A fresh media URL can carry a replacement grant for the same source.
-        let sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+        let sameLoad = source == activeSource && report.hasSource(next)
         if sameLoad || (!activeSource.isEmpty && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration) {
             activeSource = source
+            report.bindSource(next, path: path)
             if let previous, next.seekGeneration != previous.seekGeneration {
                 seekConfirmed(next.positionSeconds)
             }
@@ -283,7 +308,7 @@ final class PlaybackSession {
         }
         guard path.readiness == "ready", let text = path.url, let url = resolve(text) else {
             // Preparing or on demand: the chrome shows loading until a ready path arrives.
-            report.publish(state, seekTarget: pendingSeek, force: true)
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
             return
         }
         // Not on screen (not yet attached, or already left): keep the plan; it starts on attaching.
@@ -313,7 +338,7 @@ final class PlaybackSession {
         state.failure = message
         state.failureKind = failure?["kind"] as? String ?? "source"
         player?.set("pause", flag: true)
-        report.publish(state, seekTarget: nil, force: true)
+        report.publish(state, seekTarget: nil, force: true, planFailure: true)
     }
 
     func setCommand(_ command: [String: Any]?) { pendingCommand = command }
@@ -329,7 +354,7 @@ final class PlaybackSession {
             result["failure"] = ["kind": "action", "message": failure, "recoverable": true]
         }
         onCommand(result)
-        report.publish(state, seekTarget: pendingSeek, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true)
         updateNowPlaying()
     }
 
@@ -346,7 +371,7 @@ final class PlaybackSession {
             subtitle: nowPlayingSubtitle,
             artworkURL: artwork,
             duration: plan?.isLive == true ? nil : state.duration,
-            position: pendingSeek ?? state.position,
+            position: reportedSeekTarget ?? state.position,
             playing: state.phase == .playing,
             // Now Playing extrapolates the position at the video's speed (live always plays at 1).
             rate: plan?.isLive == true ? 1 : report.speed,
@@ -363,7 +388,7 @@ final class PlaybackSession {
             stop()
             activeSource = source
             state = PlayerState()
-            report.pathId = path.id
+            report.bindSource(plan, path: path)
             event(.endFile(reason: 4, error: -1))
             return
         }
@@ -373,7 +398,7 @@ final class PlaybackSession {
             activeSource = source
             awaitingAuthorization = true
             state = PlayerState()
-            report.pathId = path.id
+            report.bindSource(plan, path: path)
             report.publish(state, seekTarget: nil, force: true)
             onMediaAuthorization([:])
             return
@@ -391,7 +416,7 @@ final class PlaybackSession {
         if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
         pendingLiveStart = plan.explicitLiveStart
-        report.pathId = path.id
+        report.bindSource(plan, path: path)
         report.backend = path.isOriginalFile ? "aether-original" : "aether-hls"
         if !ambient {
             host.activateAudio()
@@ -400,7 +425,9 @@ final class PlaybackSession {
         let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient, paused: !wantsPlay,
                                     muted: hasMuteCommand || tile != nil ? report.muted : ambient, aspectFill: videoFill && !ambient && tile == nil,
                                     isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
-                                    tile: tile, lowLatencySeconds: plan.lowLatencySeconds)
+                                    tile: tile, lowLatencySeconds: plan.lowLatencySeconds,
+                                    prefersOpeningVariant: plan.prefersOpeningVariant(path),
+                                    openingHDR10FrameRate: plan.openingHDR10FrameRate(path))
         player = client
         client.setCaptionInsets(captionInsets)
         client.set("volume", double: report.volume * 100)
@@ -409,7 +436,7 @@ final class PlaybackSession {
         client.pictureInPicture?.onChange = { [weak self, weak client] in
             guard let self, let client, self.player === client else { return }
             self.report.pip = client.pictureInPicture?.available ?? false
-            self.report.publish(self.state, seekTarget: self.pendingSeek, force: true)
+            self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
         }
         client.onBackend = { [weak self] backend in
             guard let self else { return }
@@ -426,17 +453,19 @@ final class PlaybackSession {
             // A start that is still receiving bytes says so, though no property of the player moved.
             if let progress = self.player?.loadProgress, progress != self.state.loadProgress {
                 self.state.loadProgress = progress
-                self.report.publish(self.state, seekTarget: self.pendingSeek, force: true)
+                self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
             }
-            self.report.heartbeat(self.state)
+            self.report.heartbeat(self.state, seekTarget: self.reportedSeekTarget)
         }
         RunLoop.main.add(heartbeat, forMode: .common)
         self.heartbeat = heartbeat
-        client.onProperty = { [weak self] name, value in
-            self?.propertyChanged(name, value)
+        client.onProperty = { [weak self, weak client] name, value in
+            guard let self, let client, self.player === client else { return }
+            self.propertyChanged(name, value)
         }
-        client.onEvent = { [weak self] event in
-            self?.event(event)
+        client.onEvent = { [weak self, weak client] event in
+            guard let self, let client, self.player === client else { return }
+            self.event(event)
         }
         let subtitle = plan.subtitleTrack(report.subtitleTrackId)
         if let index = plan.audioTrack(report.audioTrackId)?.streamIndex { client.set("aid", String(index)) }
@@ -487,6 +516,8 @@ final class PlaybackSession {
     }
 
     func stop() {
+        report.clearSource()
+        state = PlayerState()
         sourceTask?.cancel()
         sourceTask = nil
         if let plan { VelaMediaAccessStore.detach(plan: plan.mediaIdentity, generation: (mediaAuthorization?["generation"] as? NSNumber)?.intValue) }
@@ -521,23 +552,25 @@ final class PlaybackSession {
     // MARK: player
 
     private func propertyChanged(_ name: String, _ value: Any?) {
+        let hadFrame = state.hasFrame
         state.update(name, timeline.titleProperty(name, value))
         keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
         if name == "track-list" {
             applyTracks()
         }
+        if name == "hls-captions", let id = report.subtitleTrackId, id.hasPrefix("av-hls-cc-") {
+            _ = player?.selectHLSCaption(id)
+        }
         if name == "video-params", !state.videoParams.isEmpty {
             logOutput()
-        }
-        if name == "time-pos", let target = pendingSeek, abs(state.position - target) < 2, !state.seeking {
-            pendingSeek = nil
         }
         if name == "live-window", let target = pendingLiveStart, state.live?.start != nil, state.live?.edge != nil {
             // The player joined at the edge. Apply the programme start or the authorized recovery seek.
             pendingLiveStart = nil
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
-        report.publish(state, seekTarget: pendingSeek, force: name == "hls-variant")
+        report.publish(state, seekTarget: reportedSeekTarget,
+                       force: name == "ai-upscaling-supported" || name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 
@@ -549,8 +582,7 @@ final class PlaybackSession {
             resumeAfterDisplaySwitch()
             updateNowPlaying()
         case .endFile(let reason, _):
-            if reason == 0, playsOriginal, let duration = plan?.durationSeconds,
-               duration > 2, state.position < duration - 2 {
+            if reason == 0, plan?.streamedOriginalEndedEarly(at: state.position) == true {
                 askForFreshPlan("original ended before its planned duration", originalLost: true, position: state.position)
                 break
             }
@@ -566,7 +598,25 @@ final class PlaybackSession {
             askForFreshPlan("media request refused (\(status))")
         case .originalLost(let position):
             askForFreshPlan("original lost", originalLost: true, position: position)
-        case .seekDone:
+        case .presentation(let position, let waiting, let seeking, let rendering, let landed):
+            state.position = timeline.titleTime(position)
+            state.pausedForCache = waiting
+            state.seeking = seeking && !rendering
+            if landed != nil, localSeekRequest == landed {
+                pendingSeek = nil
+            }
+            state.rendering = rendering
+            if localSeekRequest == nil, awaitedSeek == nil, !state.seeking,
+               let target = pendingSeek, abs(state.position - target) < 2 {
+                pendingSeek = nil
+            }
+            keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
+            report.publish(state, seekTarget: reportedSeekTarget)
+            updateNowPlaying()
+            return
+        case .localSeekDone(let request, let position):
+            guard localSeekRequest == request else { return }
+            state.position = timeline.titleTime(position)
             pendingSeek = nil
             if !loggedOutput {
                 loggedOutput = true
@@ -575,7 +625,7 @@ final class PlaybackSession {
         case .shutdown:
             break
         }
-        report.publish(state, seekTarget: pendingSeek, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true)
     }
 
     private func recoverPath() -> Bool {
@@ -591,7 +641,7 @@ final class PlaybackSession {
             guard let self else { return }
             self.state.failure = "The server did not provide a playable replacement path"
             self.state.failureKind = "source"
-            self.report.publish(self.state, seekTarget: nil, force: true)
+            self.report.publish(self.state, seekTarget: nil, force: true, planFailure: true)
         }
         report.sessionCommand(command)
         return true
@@ -601,6 +651,7 @@ final class PlaybackSession {
     private func askForFreshPlan(_ reason: String, originalLost: Bool = false, position: Double? = nil) {
         guard let plan, !activeSource.isEmpty else { return }
         activeSource = ""
+        state.loaded = false
         player?.set("pause", flag: true)
         keepAwake(false)
         print("[vela-player] session refresh: \(reason)")
@@ -629,6 +680,9 @@ final class PlaybackSession {
         guard let plan, let path = plan.selectedPath else {
             return
         }
+        if report.subtitleTrackId?.hasPrefix("av-hls-cc-") != true {
+            player?.clearHLSCaption()
+        }
         applySidecar()
         guard path.isOriginalFile, !state.tracks.isEmpty else {
             return
@@ -640,7 +694,7 @@ final class PlaybackSession {
             }
         }
         let subtitle = plan.subtitleTrack(report.subtitleTrackId)
-        let subtitleIndex = subtitle?.isExternal == false ? subtitle?.streamIndex : nil
+        let subtitleIndex = subtitle?.isExternal == false || subtitle?.isVobSubWindow == true ? subtitle?.streamIndex : nil
         if let subtitleIndex, let id = state.trackId(type: "sub", streamIndex: subtitleIndex) {
             if state.subtitleId != id {
                 player?.set("sid", String(id))
@@ -655,14 +709,23 @@ final class PlaybackSession {
     /// leaves it on, and a selection that moves away from it turns it off.
     private func applySidecar() {
         let selected = plan?.subtitleTrack(report.subtitleTrackId)
-        switch sidecar.step(selected, url: selected?.externalURL.flatMap(resolve), loaded: state.loaded) {
+        if let plan, let selected, selected.isPgsWindow {
+            player?.clearHLSCaption()
+            let window = pgsWindow.flatMap {
+                $0.sessionId == plan.sessionId && $0.sourceGeneration == plan.sourceGeneration && $0.trackId == selected.id ? $0 : nil
+            }
+            _ = sidecar.step(nil, url: nil, loaded: state.loaded)
+            player?.setPgsWindow(window, origin: timeline.origin)
+            return
+        }
+        player?.clearPgsWindow()
+        let sidecarTrack = selected?.isVobSubWindow == true ? nil : selected
+        switch sidecar.step(sidecarTrack, url: sidecarTrack?.externalURL.flatMap(resolve), loaded: state.loaded) {
         case .add(let url):
-            #if os(iOS) || os(tvOS)
             if selected?.delivery?.format == "webvtt-window" {
                 player?.selectWindowedSubtitle(url, origin: timeline.origin)
                 return
             }
-            #endif
             player?.command(["sub-add", url.absoluteString, "select", selected?.externalFormatHint ?? ""])
         case .clear:
             player?.set("sid", "no")
@@ -722,8 +785,10 @@ final class PlaybackSession {
             let end = (state.duration ?? .infinity) - 1
             target = max(0, min(seconds, end))
         }
+        let request = UUID()
         pendingSeek = target
-        player?.command(["seek", String(timeline.mediaTime(target)), "absolute+keyframes"])
+        localSeekRequest = request
+        player?.command(["seek", String(timeline.mediaTime(target)), "absolute+keyframes"], seekRequest: request)
     }
 
     // MARK: Commands
@@ -766,7 +831,7 @@ final class PlaybackSession {
             guard let seconds = number(command["seconds"]) else {
                 return "seekBy needs seconds"
             }
-            return requestSeek(to: (pendingSeek ?? state.position) + seconds)
+            return requestSeek(to: (reportedSeekTarget ?? state.position) + seconds)
         case "catchUp":
             return catchUp()
         case "quality", "switchPath":
@@ -824,14 +889,21 @@ final class PlaybackSession {
             SubtitleAppearance.current = next
         case "outputPreference":
             var next = PlaybackPreferences.current
-            guard let value = command["value"] as? String, next.apply(value) else {
+            guard let value = command["value"] as? String,
+                  !value.hasPrefix("aiUpscaling=") || state.aiUpscalingSupported,
+                  next.apply(value) else {
                 return "Unknown output preference"
             }
             PlaybackPreferences.current = next
+            #if os(iOS) || os(tvOS)
+            if value.hasPrefix("aiUpscaling=") {
+                NotificationCenter.default.post(name: VideoUpscaling.changed, object: nil)
+            }
+            #endif
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {
-                let position = !plan.isLive && path.isOriginalFile ? pendingSeek ?? state.position : nil
+                let position = !plan.isLive && path.isOriginalFile ? reportedSeekTarget ?? state.position : nil
                 start(plan, path: path, url: url, source: plan.sourceKey(path), position: position)
             }
         default:
@@ -892,7 +964,7 @@ final class PlaybackSession {
         }
         report.chooseAudio(id)
         sidecar.forget()
-        player?.selectAudio(trackId, resumingAt: timeline.mediaTime(pendingSeek ?? state.position))
+        player?.selectAudio(trackId, resumingAt: timeline.mediaTime(reportedSeekTarget ?? state.position))
         return nil
     }
 
@@ -900,19 +972,29 @@ final class PlaybackSession {
         // The server may have selected a sidecar it just added before this choice of it arrives:
         // that one is still to be added to the engine.
         let unadded = id.flatMap { plan?.subtitleTrack($0) }.map { $0.isExternal && sidecar.added != $0.id } ?? false
-        if id == report.subtitleTrackId && !unadded { return nil }
+        if id == report.subtitleTrackId && !unadded {
+            guard id != nil, state.subtitleError != nil else { return nil }
+            sidecar.forget()
+        }
+        if let id, player?.selectHLSCaption(id) == true {
+            report.chooseSubtitle(id)
+            sidecar.forget()
+            report.publish(state, seekTarget: pendingSeek, force: true)
+            return nil
+        }
         if playsOriginal, let id, id.hasPrefix("mpv-sub-"), let trackId = Int64(id.dropFirst(8)),
            state.tracks.contains(where: { $0["type"] as? String == "sub" && $0["id"] as? Int64 == trackId }) {
             report.chooseSubtitle(id)
             sidecar.forget()
             player?.set("sid", String(trackId))
-            report.publish(state, seekTarget: pendingSeek, force: true)
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
             return nil
         }
         guard let id else {
             // Off for a sidecar is the player's own on any path: the server has nothing to change, and its
             // answer on its HLS would be a new source, restarting playback.
-            guard SidecarSubtitle.offIsLocal(playsOriginal: playsOriginal, current: plan?.subtitleTrack(report.subtitleTrackId)) else {
+            let caption = report.subtitleTrackId?.hasPrefix("av-hls-cc-") == true
+            guard caption || SidecarSubtitle.offIsLocal(playsOriginal: playsOriginal, current: plan?.subtitleTrack(report.subtitleTrackId)) else {
                 report.requestSubtitle(nil)
                 report.sessionCommand(["kind": "tracks", "subtitleTrackId": NSNull()])
                 return nil
@@ -920,12 +1002,19 @@ final class PlaybackSession {
             report.chooseSubtitle(nil)
             sidecar.forget()
             player?.set("sid", "no")
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
             return nil
         }
         guard let track = plan?.subtitleTrack(id) else {
             return "No such subtitle track"
         }
-        if track.externalURL.flatMap(resolve) != nil {
+        if track.isPgsWindow {
+            report.chooseSubtitle(id)
+            applySidecar()
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
+            return nil
+        }
+        if !track.isVobSubWindow, track.externalURL.flatMap(resolve) != nil {
             // Added now, or once the media has loaded (applyTracks).
             report.chooseSubtitle(id)
             applySidecar()
@@ -937,11 +1026,13 @@ final class PlaybackSession {
             // report takes the server's answer rather than keeping the viewer's earlier sidecar choice, which
             // the new source would otherwise add again on top of the server's subtitle.
             report.requestSubtitle(id)
+            player?.clearHLSCaption()
             applySidecar()
             report.sessionCommand(["kind": "tracks", "subtitleTrackId": id])
             return nil
         }
         report.chooseSubtitle(id)
+        player?.clearPgsWindow()
         sidecar.forget()
         player?.set("sid", String(trackId))
         return nil
@@ -993,7 +1084,7 @@ extension PlaybackSession: SystemMediaOwner {
         guard failure == nil else {
             return false
         }
-        report.publish(state, seekTarget: pendingSeek, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true)
         updateNowPlaying()
         return true
     }

@@ -4,18 +4,32 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
-import { isTvFormFactor, setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { isTvFormFactor, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
 import { webAppHost } from './web-app-host';
+import type { PrimaryInput } from '@vela/skin/src/host';
+import { notePreviewActivity } from '../preview-activity';
 import { webDownloads } from './downloads-web';
 
 export const rootBackLeavesApp = false;
 export const exitConfirmationRequired = false;
 export const sectionBackNeedsHomeFallback = false;
-setTvHostFacts(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false });
+setTvHostFacts({ ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
+if (typeof window !== 'undefined') {
+  noteInput('keyboard');
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) {
+    window.addEventListener(type, event => {
+      if (event.isTrusted) notePreviewActivity();
+    }, { capture: true, passive: true });
+  }
+  window.addEventListener('pointerdown', event => noteInput(event.pointerType === 'touch' ? 'touch' : 'pointer'), true);
+  window.addEventListener('keydown', () => noteInput('keyboard'), true);
+}
+export const captureNativePointer = undefined;
+export const noteNativeTouch = undefined;
 setBackdropBlurSupported(globalThis.CSS?.supports('backdrop-filter', 'blur(1px)') === true);
 
 let handoff: { code?: string; consoleUrl?: string } | undefined;
@@ -125,6 +139,21 @@ export function platform(): VelaPlatform {
 export function hasPlayerPointer() {
   // Desktop WebViews can report no fine pointer on virtual displays while receiving mouse input.
   return webAppHost()?.pointer ?? (!!desktopShell() || (typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches));
+}
+
+/** A browser's primary input: the remote on a television host, else its primary pointer (a finger
+ * reports a coarse one). */
+export function primaryInput(): PrimaryInput {
+  if (isTvFormFactor()) return 'remote';
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'pointer';
+}
+
+/** Hear the browser's primary pointer change (a tablet's keyboard cover, a convertible folded over). */
+export function subscribePrimaryInput(notify: () => void): () => void {
+  if (typeof matchMedia !== 'function') return () => {};
+  const query = matchMedia('(pointer: coarse)');
+  query.addEventListener?.('change', notify);
+  return () => query.removeEventListener?.('change', notify);
 }
 
 /** Input capabilities of the browser disc host. */

@@ -1,4 +1,4 @@
-import type { CaptionInsets } from '@vela/player-api';
+import type { CaptionInsets, PgsPlaybackWindow, VobSubPlaybackWindow } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './services';
 import { CoreQuality } from '../core/quality';
 import { type OriginalBackend } from '../universal/loader';
@@ -10,6 +10,7 @@ import { SegmentPipeline } from '../pipeline';
 import { LiveLatency } from '../live-latency';
 import type { BrowserMediaAccess } from '../media-auth';
 import { RecoveryHistory } from '../recovery-history';
+import type { EncodedCaptions } from './encoded-captions';
 export interface NativeAudioTrack {
   id: string;
   language: string;
@@ -50,18 +51,20 @@ export interface HostSessionState {
 }
 export interface HostMediaState {
   source?: Source;
+  masterVariants?: string[];
   pipeline?: SegmentPipeline;
+  encodedCaptions?: EncodedCaptions;
   runtime?: OriginalBackend;
   runtimeJob?: AbortController;
   runtimeGeneration?: Generation;
   closingRuntime: Promise<void>;
   backend: Snapshot['backend'];
   nativeOrigin: number;
+  nativeDolbyVision?: boolean;
   nativeObjectURL?: string;
 }
 export interface HostWatchdogState {
   frameSeen: boolean;
-  videoCallback?: number;
   startTimer?: ReturnType<typeof setTimeout>;
   startupDeadlineMs: number;
   waitSince: number;
@@ -139,10 +142,14 @@ export interface HostTelemetryState {
 export interface HostSurfaceState {
   video: ExtendedVideo;
   captionInsets?: CaptionInsets;
+  pgsWindow?: PgsPlaybackWindow;
+  vobSubWindow?: VobSubPlaybackWindow;
   fullscreenContainer: HTMLElement;
   ambient: boolean;
   /** One tile of a multiview grid: starts muted and never reads or writes the viewer's volume. */
   shared: boolean;
+  /** A live channel keeps its sound in the watch without replacing the saved on-demand sound. */
+  persistSound: boolean;
   mediaAccess?: BrowserMediaAccess;
 }
 export interface HostEventsState {

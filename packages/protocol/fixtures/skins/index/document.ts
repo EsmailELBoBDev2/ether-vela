@@ -12,9 +12,11 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.24';
+const version = '1.0.29';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
+const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
+const columnGutter = '4%';
 /** A rule under a box (and nothing on its other sides). */
 const rule = (width: string, color: string): Style => ({
   'border-width': '0px',
@@ -56,6 +58,7 @@ const plain = (text: string, press: { action: 'home' | 'search' | 'live' | 'mana
 
 const searchButton: BoxNode = {
   ...plain('{s:search}', { action: 'search' }, [{ test: 'env.viewer' }]),
+  testId: 'index-header-search',
   style: { display: 'flex', width: '44px', height: '44px', 'align-items': 'center', 'justify-content': 'center', 'border-radius': '6px' },
   children: [{ type: 'icon', symbol: 'search', style: { width: '18px', height: '18px' } }],
 };
@@ -65,6 +68,7 @@ const nav: Node = {
   type: 'box',
   role: 'navigation',
   label: '{s:mainNavigation}',
+  testId: 'index-rail-header',
   ...responsive(
     {
       display: 'flex',
@@ -79,14 +83,16 @@ const nav: Node = {
   ),
   children: [
     {
-      type: 'image',
-      src: 'assets/brand/vela-lockup-paper.svg',
-      alt: '{s:vela}',
-      style: { width: '58px', height: '22px' },
+      type: 'box',
+      style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'justify-content': 'space-between', width: '100%', gap: '12px' },
+      small: { width: 'auto' },
+      children: [
+        { type: 'image', src: 'assets/brand/vela-lockup-paper.svg', alt: '{s:vela}', style: { width: '58px', height: '22px' } },
+        searchButton,
+      ],
     },
     plain('{s:home}', { action: 'home' }, [{ test: 'env.viewer' }]),
-    { type: 'box', style: { flex: '1' } },
-    { ...searchButton, when: [small, { test: 'env.viewer' }] },
+    { type: 'box', style: { display: 'none' }, small: { display: 'flex', flex: '1' } },
     // The reader's plate (their avatar where the server gives one, else their initial) and name opens
     // their menu: the profile menu primitive, printed plain below.
     { type: 'box', id: 'index-profile', when: [{ test: 'env.viewer' }], press: { action: 'toggle', arg: 'menu' }, label: '{s:profile}', testId: 'profile-menu',
@@ -109,7 +115,8 @@ const libraries: Node = {
   small: { 'flex-direction': 'row', 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none', padding: '0px 12px 10px', gap: '12px' },
   children: [{ type: 'repeat', over: 'nav.destinations', item: {
     type: 'box', press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}',
-    style: { position: 'relative', padding: '4px', 'border-radius': '6px', 'flex-shrink': '0', 'white-space': 'nowrap' },
+    style: { position: 'relative', padding: '4px', 'border-radius': '6px', 'flex-shrink': '0' },
+    small: { 'white-space': 'nowrap' },
     focus: navFocus,
     children: [{ type: 'text', text: '{dest.name}' }],
   } }],
@@ -124,26 +131,28 @@ const shell: Node = {
       'flex-direction': 'row',
       height: '100%',
       'min-height': '0px',
+      'padding-top': 'env(safe-area-inset-top)',
       'background-color': '$page',
       color: '$ink',
       'color-scheme': 'light',
       'font-family': serif,
     } as Style,
-    { 'flex-direction': 'column' },
+    { 'flex-direction': 'column', 'padding-top': '0px' },
   ),
   children: [
-    // Wide: an 11.25rem rail of the bar's ground, the bar wrapping inside it. Small: the bar alone.
+    // Wide: a scrollable reading rail. Small: the bar and horizontal library strip.
     {
       type: 'box',
       ...responsive(
         {
           display: 'flex',
           'flex-direction': 'column',
-          width: '11.25rem',
+          width: railWidth,
+          'overflow-y': 'auto',
           'flex-shrink': '0',
           'background-color': '$rail',
         },
-        { width: 'auto', 'flex-shrink': '1' },
+        { width: 'auto', 'flex-shrink': '1', 'overflow-y': 'visible' },
       ),
       children: [nav, libraries],
     },
@@ -166,14 +175,12 @@ const shell: Node = {
         width: '100%',
       } as Style,
     },
-    { type: 'box', role: 'navigation', label: '{s:search}', when: [wide, { test: 'env.viewer' }],
-      style: { position: 'absolute', top: '12px', right: '20px', 'z-index': '20' }, children: [searchButton] },
     // A press outside the reader's menu closes it (and goes nowhere else).
     { type: 'box', when: [{ test: 'env.viewer' }, { test: 'flag:menu' }], press: { action: 'close', arg: 'menu' }, label: '{s:close}', testId: 'profile-menu-dismiss',
       style: { position: 'absolute', top: '0px', right: '0px', bottom: '0px', left: '0px', 'z-index': '29', 'background-color': 'transparent' } },
     { type: 'profileMenu', when: [{ test: 'env.viewer' }, { test: 'flag:menu' }], role: 'dialog', label: '{s:profile}', escape: 'menu', returnFocus: 'index-profile',
       ...responsive(
-        { position: 'absolute', top: '12px', left: 'calc(11.25rem + 12px)', 'z-index': '30', width: '17rem', 'max-height': 'calc(100vh - 24px)', 'overflow-y': 'auto',
+        { position: 'absolute', top: 'calc(env(safe-area-inset-top) + 12px)', left: `calc(${railWidth} + 12px)`, 'z-index': '30', width: '17rem', 'max-height': 'calc(100vh - 24px)', 'overflow-y': 'auto',
           'box-sizing': 'border-box', padding: '12px 16px', display: 'flex', 'flex-direction': 'column', gap: '2px',
           'background-color': '$field', border: '1px solid $line', 'box-shadow': '4px 4px 0px $rail' } as Style,
         { top: '100px', left: '12px', right: '12px', width: 'auto', 'max-height': 'calc(100vh - 112px)' },
@@ -271,7 +278,7 @@ const card: Node = {
 const catalogue = (heading: string, over: string, when: Condition[] = []): Node => ({
   type: 'box',
   when,
-  style: { display: 'flex', 'flex-direction': 'column', padding: '20px 4%', gap: '4px' },
+  style: { display: 'flex', 'flex-direction': 'column', padding: `20px ${columnGutter}`, gap: '4px' },
   children: [
     { type: 'text', text: heading, role: 'heading', level: 2, style: { 'font-size': '24px', 'font-weight': '700' } },
     { type: 'repeat', over, item: { type: 'use', template: 'card' } },
@@ -435,19 +442,44 @@ const library: Node = {
   children: [
     status('{s:findingTitles}', [{ test: 'env.load', is: 'eq', value: 'loading' }]),
     status('{s:libraryFailed}', [{ test: 'env.load', is: 'eq', value: 'failed' }], true),
+    // The way back, the library's name and the views. On a TV they stay above the titles (the route
+    // pins a sticky toolbar there), so Back from a card can step to the tab without moving the list.
+    // The name sits over the views as the renderer lifts it for a plain list (resolve/inherit.ts).
     {
       type: 'box',
       when: [ready],
-      press: { action: 'home' },
-      label: '{s:back}',
-      style: bordered,
-      ...borderedStates,
-      children: [{ type: 'text', text: '{s:back}' }],
+      style: { display: 'flex', 'flex-direction': 'column' },
+      tv: { position: 'sticky', top: '0px' },
+      children: [
+        {
+          type: 'box',
+          style: { 'padding-right': columnGutter },
+          children: [{
+            type: 'box',
+            press: { action: 'home' },
+            label: '{s:back}',
+            testId: 'index-library-back',
+            style: { ...bordered, 'margin-right': 'env(safe-area-inset-right)' },
+            ...borderedStates,
+            children: [{ type: 'text', text: '{s:back}' }],
+          }],
+        },
+        {
+          type: 'box',
+          style: { display: 'flex', 'flex-direction': 'column', padding: `20px ${columnGutter}`, gap: '4px', 'padding-bottom': '0px' },
+          children: [{ type: 'text', text: '{library.name}', role: 'heading', level: 2, style: { 'font-size': '24px', 'font-weight': '700' } }],
+        },
+        { type: 'use', template: 'velaLibraryViews' },
+        { type: 'use', template: 'velaLibraryFilters' },
+      ],
     },
-    { type: 'use', template: 'velaLibraryViews', when: [ready] },
-    { type: 'use', template: 'velaLibraryFilters', when: [ready] },
     { type: 'use', template: 'velaLibraryAlternative' },
-    catalogue('{library.name}', 'library.items', [ready, { test: 'library.view', is: 'eq', value: 'library' }]),
+    {
+      type: 'box',
+      when: [ready, { test: 'library.view', is: 'eq', value: 'library' }],
+      style: { display: 'flex', 'flex-direction': 'column', padding: `20px ${columnGutter}`, gap: '4px' },
+      children: [{ type: 'repeat', over: 'library.items', item: { type: 'use', template: 'card' } }],
+    },
     { type: 'box', role: 'status', when: [ready, { test: 'library.view', is: 'eq', value: 'library' }, { test: 'library.itemCount', is: 'eq', value: '0' }],
       style: { padding: '24px 4%', display: 'flex', 'flex-direction': 'column', gap: '8px' }, children: [
         { type: 'text', text: '{t:library.empty}', style: { 'font-size': '20px' } },
@@ -1171,12 +1203,7 @@ const detail: Node = {
       [{ type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '12px' }, children: [{ type: 'repeat', over: 'detail.cast', item: { type: 'box', press: { action: 'person', arg: '{person.name}' }, label: '{person.name}', focus: { 'box-shadow': '0px 0px 0px 4px $ui.accent' }, style: { padding: '4px', color: '$secondary' }, children: [{ type: 'text', text: '{person.name}' }] } }] }],
       '12px',
     ),
-    section(
-      '{s:behind}',
-      [{ test: 'detail.crewLine' }],
-      [{ type: 'text', text: '{detail.crewLine}', style: { 'line-height': '1.6' } }],
-      '12px',
-    ),
+    { type: 'use', template: 'velaTitleCrew' },
     { type: 'repeat', over: 'detail.related', item: { type: 'use', template: 'row' } },
   ],
 };
@@ -1249,7 +1276,7 @@ const title: Node = {
 
 export default {
   schema: 1,
-  renderer: 25,
+  renderer: 29,
   status: true,
   id,
   name: 'Index',

@@ -31,6 +31,13 @@ test('the header opens a separate Search page with its field focused', async ({ 
 
   await expect(screen.getByTestId('hero-primary')).toBeVisible();
   await expect(input).not.toBeVisible();
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const disc = page.getByTestId('header-search-disc');
+  const avatar = page.getByTestId('header-profile-avatar');
+  await expect.poll(async () => {
+    const [discBox, avatarBox] = await Promise.all([disc.boundingBox(), avatar.boundingBox()]);
+    return discBox && avatarBox && [discBox.width - avatarBox.width, discBox.height - avatarBox.height];
+  }).toEqual([0, 0]);
   await expect(search).toHaveAttribute('href', '/vela/search');
   await search.press('Enter');
 
@@ -44,7 +51,7 @@ test('the header opens a separate Search page with its field focused', async ({ 
   await expect(input).not.toBeVisible();
 });
 
-test('the TV layout reaches header Search from Home with the D-pad', async ({ app, browser, screen }) => {
+test('the TV layout opens Search with the D-pad and shows results while typing', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
@@ -78,4 +85,46 @@ test('the TV layout reaches header Search from Home with the D-pad', async ({ ap
   await expect(screen.getByRole('link', 'Search', { exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(input).toBeFocused();
+  await page.keyboard.type('0');
+  await expect(screen.getByRole('heading', 'Results for “0”', { exact: true })).toBeVisible();
+  await input.fill('The Last Observatory');
+  const result = page.getByTestId('title-title-1-1').filter({ visible: true });
+  await expect.poll(() => result.count()).toBe(1);
+
+  await app.open('/vela/library/movies?view=library');
+  const libraryTab = page.getByRole('tab', { name: 'Library', exact: true }).filter({ visible: true });
+  const filters = page.getByTestId('library-filters').filter({ visible: true });
+  const disc = page.getByTestId('header-search-disc');
+  const avatar = page.getByTestId('header-profile-avatar');
+  // The previous route can still be on screen while the library slides in: measure once it alone remains.
+  await expect.poll(() => filters.count(), { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => libraryTab.count(), { timeout: 15_000 }).toBe(1);
+
+  const expectHeaderGeometry = async (focused: boolean) => {
+    await expect.poll(() => search.evaluate(element => element === document.activeElement)).toBe(focused);
+    await expect.poll(async () => {
+      const [searchBox, avatarBox, filtersBox, tabsBox] = await Promise.all([
+        disc.boundingBox(), avatar.boundingBox(), filters.boundingBox(), libraryTab.boundingBox(),
+      ]);
+      if (!searchBox || !avatarBox || !filtersBox || !tabsBox) return null;
+      return {
+        widthDifference: searchBox.width - avatarBox.width,
+        heightDifference: searchBox.height - avatarBox.height,
+        clearsToolbar: searchBox.y + searchBox.height < Math.min(filtersBox.y, tabsBox.y),
+      };
+    }).toEqual({ widthDifference: 0, heightDifference: 0, clearsToolbar: true });
+  };
+
+  await expectHeaderGeometry(false);
+  const restingBorder = await disc.evaluate(element => getComputedStyle(element).borderTopWidth);
+  await libraryTab.focus();
+  await page.keyboard.press('Tab');
+  await search.focus();
+  await expectHeaderGeometry(true);
+  await expect.poll(() => disc.evaluate(element => getComputedStyle(element).borderTopWidth)).toBe('2px');
+  await app.screenshot('tv-library-search-focused');
+  await libraryTab.focus();
+  await expectHeaderGeometry(false);
+  await expect.poll(() => disc.evaluate(element => getComputedStyle(element).borderTopWidth)).toBe(restingBorder);
+  await app.screenshot('tv-library-search-blurred');
 });

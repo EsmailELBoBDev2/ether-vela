@@ -1,6 +1,7 @@
+import { playedActions } from '../card-context-actions';
 import { episodeSpoilerCard } from '../episode-spoilers';
 // Capability-backed title mutations shown on every built-in title surface.
-import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
+import { downloadOfferReason, downloadPercent, formatDownloadBytes, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type DownloadOptions, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
@@ -13,6 +14,9 @@ import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
 import { confirmAction } from './common/confirm';
 import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
+import { resolutionClass } from './player/bar-facts';
+import { rate } from './player/present';
+import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
@@ -66,12 +70,12 @@ export function TitleVersionsScope({ id, host, children }: {
     },
     href: host.href && ((action, arg) => host.href?.(action, argument(action, arg))),
   };
-  const restoreFocus = useCallback(() => {
+  const restoreFocus = useCallback((restored: boolean) => {
     const closedAt = Date.now();
     focusFrame.current = requestAnimationFrame(() => {
       if (viewerPressedSince(closedAt)) return;
       if (returnToPlay.current && focusPressDoing([`play:${id}`])) return;
-      focusPressDoing(['openVersions:']);
+      if (!restored) focusPressDoing(['openVersions:']);
     });
   }, [id]);
 
@@ -93,7 +97,7 @@ export function TitleVersionsScope({ id, host, children }: {
 
 export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose, onAutomatic }: {
   id: string; data: TitleVersions; open: boolean; currentId?: string;
-  onClose(): void; onClosed(): void; onChoose(version: VersionItem): void; onAutomatic(data: TitleVersions): void;
+  onClose(): void; onClosed(restored: boolean): void; onChoose(version: VersionItem): void; onAutomatic(data: TitleVersions): void;
 }) {
   const vela = useVela();
   const look = useLook();
@@ -112,7 +116,7 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
     finally { setBusy(false); }
   };
   return (
-    <SheetModal open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
+    <SheetModal openedBy={lastInput()} open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
       onRequestClose={onClose} onClosed={onClosed} initialFocus={entry}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
         <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
@@ -217,7 +221,7 @@ export function TitleActions() {
     setBusy(true);
     setError('');
     try {
-      await vela.catalogue.setTitleWatch(id, value);
+      await vela.catalogue.setTitleWatch(id, value, title);
       if (value.notInterested === true) showFeedback(id, title.name, actions?.watch.thumbsUp === true);
       setActions(await vela.catalogue.titleActions(id));
     } catch (cause) {
@@ -230,12 +234,10 @@ export function TitleActions() {
   return (
     <View style={{ alignItems: 'flex-start', maxWidth: '100%', gap: 4 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 2 }}>
-        {actions?.watched ? <ActionButton testID="detail-watch-played" disabled={busy}
-          icon={actions.watch.played ? 'check-circle' : 'checkmark'} active={actions.watch.played}
-          label={msg(title?.kind === 'show'
-            ? actions.watch.played ? 'cardMenu.markShowUnwatched' : 'cardMenu.markShowWatched'
-            : actions.watch.played ? 'cardMenu.markUnwatched' : 'cardMenu.markWatched')}
-          run={() => void change({ played: !actions.watch.played })} /> : null}
+        {actions?.watched ? playedActions(title.kind, actions.watch, title.progressSeconds > 0 || actions.hasEpisodeProgress).map(({ played, label }) =>
+          <ActionButton key={String(played)} testID={played || actions.watch.played ? 'detail-watch-played' : 'detail-watch-unwatched'} disabled={busy}
+            icon={played ? 'checkmark' : 'check-circle'} active={!played && actions.watch.played}
+            label={label} run={() => void change({ played })} />) : null}
         {canFavorite && actions ? <ActionButton testID="detail-watch-favourite" disabled={busy}
           icon={actions.watch.favorite ? 'heart-fill' : 'heart'} active={actions.watch.favorite}
           label={msg(actions.watch.favorite ? 'cardMenu.removeFavourite' : 'cardMenu.addFavourite')}
@@ -274,6 +276,11 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
   const revision = useVelaState(state => state.auth.revision);
   const persisted = useVelaState(state => state.downloads.persisted);
   const item = useVelaState(state => state.downloads.items.find(item => item.titleId === id));
+  const preparation = useVelaState(state => state.downloads.preparing[id]);
+  const [choices, setChoices] = useState<DownloadOptions | null>(null);
+  const [showPreparation, setShowPreparation] = useState(false);
+  const entry = useRef<ComponentRef<typeof FocusPressable>>(null);
+  const cancelled = useRef(false);
   const [offer, setOffer] = useState<DownloadOffer>({ kind: 'none', reason: 'unsupported' });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -295,19 +302,29 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
   if (offer.kind === 'none' && !item) return null;
 
   const versionId = async () => (await vela.catalogue.titleVersions(id).catch(() => null))?.selectedVersionId ?? undefined;
-  const download = async () => {
+  const download = async (choice?: { versionId: string; qualityId?: string }) => {
     if (busy) return;
     setBusy(true);
     onError('');
+    cancelled.current = false;
     try {
       let started: unknown;
       if (item?.status === 'failed' || item?.status === 'paused') {
         started = await vela.downloads.resume(id);
       } else {
-        const version = await versionId();
+        const version = choice?.versionId ?? await versionId();
         if (vela.getState().auth.revision !== revision) return;
-        started = await vela.downloads.enqueue(id, { versionId: version });
+        if (!choice) {
+          const options = await vela.downloads.qualityOptions(id, version);
+          if (vela.getState().auth.revision !== revision) return;
+          if (options?.options.some(option => option.mode === 'convert' && option.qualityId) && options.versionId) {
+            setChoices(options);
+            return;
+          }
+        }
+        started = await vela.downloads.enqueue(id, { versionId: version, qualityId: choice?.qualityId });
       }
+      if (cancelled.current || vela.getState().auth.revision !== revision) return;
       // A browser that won't keep its storage turns Download into Save file; the note says why.
       if (!started && vela.getState().downloads.persisted === false && vela.getState().downloads.traits.engine === 'page') {
         vela.downloads.clearError();
@@ -315,7 +332,12 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
       }
       setFailed(!started);
       if (!started) onError(vela.getState().downloads.error || 'Could not start the download');
+    } catch (error) {
+      if (vela.getState().auth.revision !== revision) return;
+      setFailed(true);
+      onError(error instanceof Error ? error.message : 'Could not start the download');
     } finally {
+      if (choice) setChoices(null);
       setBusy(false);
     }
   };
@@ -345,10 +367,11 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
   const percent = downloadPercent(item);
   const saving = !item && offer.kind === 'save-file';
   const label = saving ? (busy ? 'Saving file' : saved ? 'Saved' : 'Save file')
-    : downloaded ? 'Downloaded' : busy ? 'Preparing download' : status === 'downloading' ? 'Downloading' :
+    : downloaded ? 'Downloaded' : (busy || preparation) ? 'Preparing download' : status === 'downloading' ? 'Downloading' :
     status === 'queued' ? 'Download queued' : retry ? 'Retry download' : status === 'paused' ? 'Resume download' : 'Download';
   const press = () => {
     if (saving) void saveFile();
+    else if (preparation) setShowPreparation(true);
     else if (downloaded) {
       // The page has no native action sheet: the Downloads library plays and deletes there.
       if (Platform.OS === 'web') {
@@ -364,8 +387,20 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
     } else if (transferring) switcher?.openDownloads?.();
     else void download();
   };
-  return <ActionButton label={label} icon={saving ? (saved ? 'checkmark' : 'download') : retry && !downloaded ? 'restart' : status === 'queued' && !downloaded ? 'clock' : 'download'}
-    testID="detail-download" disabled={busy || (transferring && !downloaded && !switcher?.openDownloads)} round
+  const closeChoices = () => {
+    if (preparation?.cancellable) {
+      cancelled.current = true;
+      vela.downloads.cancelPreparation(id);
+    }
+    if (!busy || preparation?.cancellable) {
+      setChoices(null);
+      setShowPreparation(false);
+    }
+  };
+  const progress = preparation?.percent;
+  return <>
+    <ActionButton label={label} icon={saving ? (saved ? 'checkmark' : 'download') : retry && !downloaded ? 'restart' : status === 'queued' && !downloaded ? 'clock' : 'download'}
+    testID="detail-download" disabled={(busy && !preparation) || (transferring && !downloaded && !switcher?.openDownloads)} round
     active={downloaded} run={press} value={status === 'downloading' && percent !== undefined ? `${percent}%` : undefined}>
     {downloaded ? <View pointerEvents="none" style={{
       // A TV's 3px focus border moves the button's content box inward: keep the badge on the rim.
@@ -381,7 +416,43 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
           strokeLinecap="round" transform="rotate(-90 22 22)" />
       </Svg>
     ) : null}
-  </ActionButton>;
+    </ActionButton>
+    <SheetModal open={!!choices || (showPreparation && !!preparation)} openedBy={lastInput()}
+      dismissOnBackdrop={!busy && !preparation}
+      scrim={look.ui.scrim} still={look.still} onRequestClose={closeChoices} initialFocus={entry}>
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
+        <ScrollView testID="download-quality-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '90%',
+          width: 480, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
+          contentContainerStyle={{ padding: 16, gap: 8 }}>
+          <Text accessibilityRole="header" style={look.text({ 'font-size': '22px', 'font-weight': '700' })}>
+            {busy || preparation ? 'Preparing download' : 'Download quality'}
+          </Text>
+          {busy || preparation ? <Text testID="download-preparation-progress" accessibilityLiveRegion="polite"
+            style={look.text({ color: '$ui.inkSecondary' })}>
+            {progress == null ? 'Waiting for the server…' : `Preparing · ${progress}%`}
+          </Text> : choices?.options.map((option, index) => {
+            const label = option.mode === 'original' ? msg('data.original') : [
+              resolutionClass({ width: option.width ?? 0, height: option.height ?? 0 }) || 'Converted',
+              rate(option.videoBitrate),
+            ].filter(Boolean).join(' · ');
+            return <VersionControl key={option.qualityId} label={label} disabled={busy}
+              controlRef={index === 0 ? entry : undefined} testID={`download-quality-${option.qualityId}`}
+              run={() => void download({ versionId: choices.versionId, qualityId: option.mode === 'convert' ? option.qualityId : undefined })}>
+              <Text style={look.text({ 'font-size': '16px', 'font-weight': '700' })}>{label}</Text>
+              {option.estimatedBytes ? <Text style={look.text({ color: '$ui.inkSecondary' })}>
+                {formatDownloadBytes(option.estimatedBytes)}
+              </Text> : null}
+            </VersionControl>;
+          })}
+          <VersionControl label={busy || preparation ? 'Cancel preparation' : 'Cancel'}
+            controlRef={!choices || preparation ? entry : undefined} disabled={!!(busy || preparation) && !preparation?.cancellable}
+            run={closeChoices}>
+            <Text style={look.text({ 'font-size': '16px' })}>Cancel</Text>
+          </VersionControl>
+        </ScrollView>
+      </View>
+    </SheetModal>
+  </>;
 }
 
 function ActionButton({ label, icon, active, testID, run, disabled, round, value, children }: {

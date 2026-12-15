@@ -23,6 +23,10 @@ export async function followSession(
 ): Promise<void> {
   let snapshot: SessionSnapshot = await api.sessionSnapshot(sessionId, signal);
   let revision = snapshot.revision;
+  // Session identity is fixed by this stream. Keep the plan cursors for the current
+  // revision, since a replay can follow another plan or snapshot at that revision.
+  let planRevision = revision;
+  const planCursors = new Set<string>();
   signal?.throwIfAborted();
   onPlan(present(withPlaying(snapshot.plan, snapshot)));
   if (snapshot.liveEvent !== undefined) onLiveEvent?.(liveEventRef(snapshot.liveEvent));
@@ -41,11 +45,17 @@ export async function followSession(
         snapshot = { ...value.snapshot, plan: withPlaying(withPlaying(value.snapshot.plan, value.snapshot), value) };
         break;
       case 'plan':
+        if (value.revision !== planRevision) {
+          planRevision = value.revision;
+          planCursors.clear();
+        }
+        if (planCursors.has(value.cursor)) return;
+        planCursors.add(value.cursor);
         // The playing release may ride on the event rather than its plan (a failover's new release).
         snapshot = { ...snapshot, plan: withPlaying(value.plan, value), cursor: value.cursor, revision: value.revision };
         break;
       case 'ended': {
-        const plan = { ...snapshot.plan, state: 'ended' as const, revision: value.revision };
+        const plan = { ...snapshot.plan, state: 'ended' as const, revision: value.revision, endReason: value.reason };
         snapshot = { ...snapshot, plan, cursor: value.cursor, revision: value.revision };
         break;
       }
