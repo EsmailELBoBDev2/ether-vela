@@ -580,9 +580,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     }
     return step;
   });
-  // False: a second press the player told apart from the first during the hand-off, which exits instead.
+  // The controls can still hold Back between idle.hide() and the commit that removes their handler.
   const hideToPicture = (identified = false) => !idle.visible
-    || !runHandOff({ type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits, identified }).exit;
+    || !runHandOff({
+      type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits, identified, alreadyHidden: !idle.isShown(),
+    }).exit;
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only
   // while the picture is kept (the reducer ignores the rest, so a repeated answer does nothing).

@@ -58,7 +58,7 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
   const actions: string[] = [];
   let release: (() => void) | null = null;
   const hideControls = (identified: boolean) => {
-    const step = handOff(state, { type: 'back', laidOut: true, waits: true, identified });
+    const step = handOff(state, { type: 'back', laidOut: true, waits: true, identified, alreadyHidden: !visible });
     state = { hiding: step.hiding };
     if (step.exit) { actions.push('exit'); return false; }
     if (step.hide) { visible = false; release?.(); release = null; }
@@ -70,10 +70,13 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
     failed: options.hold === false, disc: false, controlsVisible: visible,
   });
   if (action === 'controls') release = holds.hold(delivery => hideControls(delivery.identified));
-  const granted = () => {
+  const granted = (commit = true) => {
     const step = handOff(state, { type: 'outcome', target: 'player-stage-input', outcome: 'granted' });
     state = { hiding: step.hiding };
-    if (step.hide) { visible = false; release?.(); release = null; }
+    if (step.hide) {
+      visible = false;
+      if (commit) { release?.(); release = null; }
+    }
   };
   const host = holds.host();
   let player = facts ? host.player('front') : null;
@@ -137,6 +140,19 @@ test('tvOS keeps the menu key off on the scoped path and one owned Menu hides co
   expect(r.visible()).toBe(false);
   expect(r.routeThere()).toBe(true);
   expect(r.closes()).toBe(0);
+});
+
+test('a second Menu after the picture grant but before the hide commits exits once', () => {
+  const r = watchRoute();
+  r.press();
+  r.granted(false);
+  expect(r.visible()).toBe(false);
+  expect(r.holds.holding()).toBe(true);
+  r.press();
+  expect(r.actions).toEqual(['hand-off', 'exit']);
+  expect(r.closes()).toBe(1);
+  expect(r.pops()).toBe(1);
+  expect(r.popsUnder()).toBe(0);
 });
 
 // Two owned presses at any spacing, before or after the grant: one hand-off, one exit, one pop.

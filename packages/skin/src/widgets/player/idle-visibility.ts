@@ -5,6 +5,8 @@ export const PLAYER_CHROME_TRANSITION_MS = 420;
 
 export interface Idle {
   visible: boolean;
+  /** Latest visibility for input arriving before React commits a hide or wake. */
+  isShown(): boolean;
   /** Show the chrome and restart the idle clock. Return whether it was already visible. */
   wake(): boolean;
   /** Restart the idle clock while the chrome stands; a hidden chrome stays hidden. */
@@ -50,5 +52,5 @@ export function useIdleVisibility(hold: boolean, delay = PLAYER_CHROME_IDLE_MS):
     return () => clearTimeout(timer.current);
   }, [hold, delay, expire]);
 
-  return { visible, wake, stir, hide };
+  return { visible, isShown: () => shown.current, wake, stir, hide };
 }
