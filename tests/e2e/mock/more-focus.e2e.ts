@@ -19,6 +19,9 @@ describe('More destinations', () => {
       await page.waitForURL('**/vela/search');
       await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('false');
       await menu.waitFor({ state: 'hidden' });
+      // The URL commits before Search's opening focus runs. Wait for the editor
+      // so its focus handoff cannot interrupt the next Enter on More.
+      await expect(screen.getByRole('textbox', 'Search your library')).toBeFocused();
     }
     await app.screenshot('search-after-more');
   });
