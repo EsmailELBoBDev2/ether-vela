@@ -23,7 +23,7 @@ import com.google.common.collect.ImmutableList
 internal class AdaptiveVod {
   @Volatile var item: Item? = null
 
-  class Item(val id: String, val policy: AdaptiveVodPolicy) {
+  class Item(val id: String, val policy: AdaptiveVodPolicy, val history: AdaptiveVodHistory) {
     val abandon = AdaptiveVodAbandon(policy)
     @Volatile var targetDurationUs = 0L
 
@@ -34,7 +34,9 @@ internal class AdaptiveVod {
       private set
     private var smoothFromMs: Long? = null
 
-    fun loaded(spec: DataSpec, completedMs: Long) = throughput.loaded(spec, completedMs)
+    fun loaded(spec: DataSpec, completedMs: Long) {
+      throughput.loaded(spec, completedMs)?.let(history::record)
+    }
 
     @Synchronized fun rebuffer(atMs: Long) {
       if (atMs == C.TIME_UNSET || atMs == lastRebufferMs) return
@@ -42,6 +44,7 @@ internal class AdaptiveVod {
       resumeLevel = (resumeLevel + 1).coerceAtMost(policy.resumeMs.lastIndex)
       smoothFromMs = null
       clearTransfers()
+      history.invalidate()
       Log.d("vela-media3", "adaptive vod rebuffer resumeMs=${policy.resumeMs[resumeLevel]}")
     }
 
@@ -115,6 +118,12 @@ internal class AdaptiveVod {
   ) {
     private var bufferedUs = 0L
     private var previousBitrate = 0
+    private var speed = 1f
+
+    override fun onPlaybackSpeed(playbackSpeed: Float) {
+      super.onPlaybackSpeed(playbackSpeed)
+      speed = playbackSpeed
+    }
     private var lowerCap = Int.MAX_VALUE
     private var holdUntilMs = 0L
     private var seenRebufferMs = C.TIME_UNSET
@@ -142,17 +151,58 @@ internal class AdaptiveVod {
 
     override fun canSelectFormat(format: Format, trackBitrate: Int, effectiveBitrate: Long): Boolean {
       val current = item?.takeIf { it === boundItem } ?: return super.canSelectFormat(format, trackBitrate, effectiveBitrate)
-      val holding = SystemClock.elapsedRealtime() < holdUntilMs
-      // Media3’s effective bitrate includes request waits, even with a proven body rate.
-      val bodyBudget = current.throughput.upgradeBudgetBps
+      val now = SystemClock.elapsedRealtime()
+      val holding = now < holdUntilMs
       if (holding && trackBitrate > lowerCap) return false
-      // With no media queued yet, prove the connection before opening above the bottom rung.
-      if (previousBitrate <= 0 || trackBitrate > previousBitrate) {
-        return !holding && bufferedUs >= current.policy.upgradeBufferMs * 1000L && trackBitrate <= bodyBudget
+      val estimate = current.throughput.snapshot(now)
+      if (previousBitrate <= 0 && !holding) {
+        val opening = current.history.budget()
+        return if (opening != null) trackBitrate > 0 && trackBitrate <= opening
+        else current.history.unmetered && format.height in 1..current.policy.coldHeight
       }
-      val budget = bodyBudget.takeIf { it > 0 }
-        ?: (effectiveBitrate * current.policy.bandwidthFraction / DEFAULT_BANDWIDTH_FRACTION)
+      if (trackBitrate > previousBitrate && !holding) {
+        if (trackBitrate <= fastBudget(current, estimate, bufferedUs)) return true
+        val next = (0 until length()).filter { !isTrackExcluded(it, now) }
+          .map { getFormat(it).bitrate }.filter { it > previousBitrate }.minOrNull()
+        return next != null && format.bitrate == next &&
+          bufferedUs >= current.policy.upgradeBufferMs * 1000L * speed &&
+          trackBitrate <= estimate.sustainedBps * current.policy.bandwidthFraction
+      }
+      val budget = (estimate.recentBps * current.policy.bandwidthFraction).takeIf { it > 0 }
+        ?: current.history.budget()
+        ?: if (holding || previousBitrate <= 0) {
+          effectiveBitrate * current.policy.bandwidthFraction / DEFAULT_BANDWIDTH_FRACTION
+        } else previousBitrate.toDouble()
       return trackBitrate <= budget
+    }
+
+    private fun fastBudget(current: Item, estimate: AdaptiveVodThroughput.Estimate, bufferUs: Long): Double =
+      if (bufferUs >= current.policy.fastUpgradeBufferMs * 1000L * speed)
+        estimate.confirmedBps * current.policy.bandwidthFraction / current.policy.fastUpgradeMargin else 0.0
+
+    override fun evaluateQueueSize(playbackPositionUs: Long, queue: List<MediaChunk>): Int {
+      val current = item?.takeIf { it === boundItem } ?: return queue.size
+      val now = SystemClock.elapsedRealtime()
+      val last = queue.lastOrNull() ?: return 0
+      if (now < holdUntilMs || last.endTimeUs == C.TIME_UNSET) return queue.size
+      val retainUs = current.policy.retainBufferMs * 1000L * speed
+      val budget = fastBudget(current, current.throughput.snapshot(now), retainUs.toLong())
+      val bitrates = (0 until length()).map { getFormat(it).bitrate }.filter { it > 0 }.distinct().sorted()
+      val target = (0 until length()).firstOrNull {
+        !isTrackExcluded(it, now) && getFormat(it).bitrate > 0 && getFormat(it).bitrate <= budget
+      } ?: return queue.size
+      val targetRank = bitrates.indexOf(getFormat(target).bitrate)
+      // Replace only a low-quality tail. A queued upgrade already closer to the playhead
+      // must not be deleted to fetch the same quality again.
+      for (index in queue.lastIndex downTo 1) {
+        val chunk = queue[index]
+        val rank = bitrates.indexOf(chunk.trackFormat?.bitrate ?: 0)
+        if (rank < 0 || targetRank - rank < current.policy.replaceMinRungs ||
+          chunk.startTimeUs == C.TIME_UNSET || chunk.startTimeUs - playbackPositionUs < retainUs) {
+          return index + 1
+        }
+      }
+      return 1
     }
 
     override fun shouldCancelChunkLoad(playbackPositionUs: Long, loadingChunk: Chunk, queue: List<MediaChunk>): Boolean {
@@ -168,11 +218,15 @@ internal class AdaptiveVod {
       // The playback queue can see a completion before its analytics event reaches the app thread.
       val previous = queue.lastOrNull { it !== loadingChunk && it.trackFormat?.id == format.id && it.isLoadCompleted }
       previous?.let { current.abandon.loaded(format.id, it.bytesLoaded()) }
-      if (!current.abandon.shouldAbandon(format.id, durationUs, current.targetDurationUs, now - pendingSinceMs)) return false
+      val elapsedMs = now - pendingSinceMs
+      val openingSlow = queue.none { it !== loadingChunk && it.isLoadCompleted } &&
+        elapsedMs > maxOf(current.policy.openingAbandonMinMs.toDouble(), durationUs / 1000.0 * 1.5)
+      if (!openingSlow && !current.abandon.shouldAbandon(format.id, durationUs, current.targetDurationUs, elapsedMs)) return false
       val bitrate = format.bitrate
       val lower = holdLower(current, bitrate, now)
       if (lower) {
         current.clearTransfers()
+        current.history.invalidate()
         Log.d("vela-media3", "adaptive vod cancel bitrate=$bitrate cap=$lowerCap loadMs=${now - pendingSinceMs} segmentMs=${durationUs / 1000}")
       }
       return lower

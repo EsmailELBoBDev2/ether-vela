@@ -505,7 +505,7 @@ internal class Media3Engine(
     if (startupSelector != null || adaptivePolicy != null) {
       val id = UUID.randomUUID().toString()
       startupSelector?.start(id)
-      adaptiveVod.item = adaptivePolicy?.let { AdaptiveVod.Item(id, it) }
+      adaptiveVod.item = adaptivePolicy?.let { AdaptiveVod.Item(id, it, AdaptiveVodHistory(context, url, it)) }
       builder.setMediaId(id)
     }
     // Disable Media3's automatic live offset correction; explicit seeks still work.

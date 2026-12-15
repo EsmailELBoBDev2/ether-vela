@@ -10,8 +10,13 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   private data class Sample(val completedMs: Long, val rateBps: Double)
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
-  @Volatile var upgradeBudgetBps = 0.0
-    private set
+  data class Estimate(val recentBps: Double, val confirmedBps: Double, val sustainedBps: Double)
+  @Volatile private var estimate = Estimate(0.0, 0.0, 0.0)
+  @Volatile private var sampledAtMs = 0L
+  val upgradeBudgetBps get() = estimate.sustainedBps * policy.bandwidthFraction
+
+  @Synchronized fun snapshot(nowMs: Long): Estimate =
+    if (nowMs - sampledAtMs <= policy.upgradeDownloadMs) estimate else Estimate(0.0, 0.0, 0.0)
 
   @Synchronized fun open(spec: DataSpec): MediaBodyTransfer {
     val openedIn = generation
@@ -26,8 +31,8 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     pending[spec] = bytes * 8000.0 / bodyMs
   }
 
-  @Synchronized fun loaded(spec: DataSpec, completedMs: Long) {
-    val rate = pending.remove(spec) ?: return
+  @Synchronized fun loaded(spec: DataSpec, completedMs: Long): Double? {
+    val rate = pending.remove(spec) ?: return null
     val windowMs = policy.upgradeDownloadMs
     if (samples.isEmpty() || completedMs - samples.last().completedMs > windowMs) {
       samples.clear()
@@ -36,16 +41,20 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     // Use elapsed observation time for the window. On a fast LAN, accumulating
     // 12 seconds of body reads could require most of the movie.
     while (samples.isNotEmpty() && completedMs - samples.first().completedMs > windowMs) samples.removeFirst()
+    val previous = samples.lastOrNull()?.rateBps ?: 0.0
     samples.addLast(Sample(completedMs, rate))
-    upgradeBudgetBps = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
-      samples.minOf { it.rateBps } * policy.bandwidthFraction
+    val sustained = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
+      samples.minOf { it.rateBps }
     } else 0.0
+    estimate = Estimate(rate, minOf(previous, rate), sustained)
+    sampledAtMs = completedMs
+    return estimate.confirmedBps.takeIf { it > 0 }
   }
 
   @Synchronized fun clear() {
     generation++
     pending.clear()
     samples.clear()
-    upgradeBudgetBps = 0.0
+    estimate = Estimate(0.0, 0.0, 0.0)
   }
 }

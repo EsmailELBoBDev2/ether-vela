@@ -148,6 +148,7 @@ export async function activateSource(
       pipeline.audioRenditions = source.audioRenditions ?? [];
       pipeline.initialAudioTrackId = context.tracks.audio;
       pipeline.expensiveSwitches = source.strategy === 'transcode';
+      pipeline.adaptiveVod = source.adaptive === true && !context.session.current?.live;
       pipeline.initialRenditionId = context.quality.manual ?? source.initialRenditionId;
       pipeline.liveTargetSeconds = context.live.targetSeconds;
       pipeline.lowDelay = !!context.session.current?.lowDelay;

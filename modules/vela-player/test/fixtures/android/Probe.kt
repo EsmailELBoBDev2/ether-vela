@@ -787,7 +787,7 @@ private fun adaptiveVodAbandon() {
 }
 
 private fun adaptiveVodThroughput() {
-  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 10_000.0, 3.0)
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 720, 1_800_000, 1.5, 1_000, 2, 4_000, 4_000, 10_000.0, 3.0)
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
   fun transfer(bodyMs: Long, chunkBytes: Int = 32_000): DataSpec {
@@ -804,8 +804,11 @@ private fun adaptiveVodThroughput() {
     throughput.loaded(transfer(bodyMs, chunkBytes), completedMs)
 
   segment(1_000, 80)
+  check(throughput.snapshot(1_000).confirmedBps == 0.0)
   transfer(500) // An init load has no matching video segment completion.
-  segment(7_000, 20)
+  check(segment(7_000, 20) == 6_400_000.0)
+  check(throughput.snapshot(7_000).confirmedBps == 6_400_000.0)
+  check(throughput.snapshot(19_001).confirmedBps == 0.0)
   segment(8_000, 5, 500)
   segment(9_000, 0)
   check(throughput.upgradeBudgetBps == 0.0)
