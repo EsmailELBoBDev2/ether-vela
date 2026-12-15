@@ -1,3 +1,9 @@
+const networkLogos = new Map([
+  ['network-harbor', { name: 'HARBOR TV', mark: 'M36 90l30-50 30 50zm-8 20h76' }],
+  ['network-summit', { name: 'SUMMIT', mark: 'M28 106l30-55 14 25 14-19 25 49z' }],
+  ['network-daybreak', { name: 'DAYBREAK', mark: 'M30 106h76m-65-12a27 27 0 0154 0M68 52V38m-30 28l-10-10m70 10l10-10' }],
+]);
+
 /** Original procedural landscapes; no external art or font dependencies. */
 export function renderArtwork(id: string, kind: string, width: number): string {
   if (id === 'channel-logo-fallback') {
@@ -5,6 +11,13 @@ export function renderArtwork(id: string, kind: string, width: number): string {
       <rect width="640" height="160" rx="24" fill="#12345a"/>
       <circle cx="72" cy="80" r="36" fill="#70ebff"/><circle cx="568" cy="80" r="36" fill="#70ebff"/>
       <text x="320" y="104" fill="#fff" font-family="sans-serif" font-size="68" font-weight="bold" text-anchor="middle">SIGNAL</text>
+    </svg>`;
+  }
+  const networkLogo = networkLogos.get(id);
+  if (networkLogo) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width * 3 / 8}" viewBox="0 0 360 135">
+      <path d="${networkLogo.mark}" stroke="#fff5d8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <text x="130" y="94" fill="#fff5d8" font-family="sans-serif" font-size="36" font-weight="bold">${networkLogo.name}</text>
     </svg>`;
   }
   const seed = Number(Bun.hash(id) % 100000n), wide = kind !== 'poster';

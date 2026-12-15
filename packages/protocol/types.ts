@@ -716,7 +716,7 @@ export interface Collection { id: ID; kind: 'collection' | 'playlist' | 'directo
   /** Playlist-only fields. */ smart?: boolean; entryCount?: number; updatedAt?: Timestamp }
 export interface CollectionContents extends Page<RowEntry> { collection: Collection }
 export interface CollectionPage {
-  collection: { id: ID; kind: 'collection'; name: string; summary: string };
+  collection: { id: ID; kind: 'collection'; name: string; summary: string; artwork?: ArtworkRef[] };
   /** A Home collection layout omits the Home feed's purpose. */
   rows: (Omit<Row, 'purpose'> & { purpose?: RowPurpose })[];
   seeAll: { href: string };

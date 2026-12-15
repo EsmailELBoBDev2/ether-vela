@@ -584,6 +584,31 @@ const squareCollections: V.Row = {
     };
   }),
 };
+const networkCards = [
+  { name: 'Harbor TV', logo: 'network-harbor', color: '#243b67' },
+  { name: 'Summit Channel', logo: 'network-summit', color: '#492751' },
+  { name: 'Daybreak', logo: 'network-daybreak' },
+].map(({ name, logo, color }, index): Extract<V.RowEntry, { targetId: string }> => {
+  const id = '0000000000000001' + (6_850_000_000_000_000 + index).toString(16).padStart(16, '0');
+  return { id, kind: 'collection', targetId: id, name, receiptToken: '',
+    artwork: [{ id: logo, tag: logo, kind: 'logo', color, sizes: [{ width: 640, height: 240, url: `/vela/v0/artwork/${logo}?kind=logo&width=640` }] }] };
+});
+const networks: V.Row = {
+  id: 'home-networks', name: 'Networks', purpose: 'collection', role: 'collection', card: 'poster',
+  receiptToken: '', continuation: 'exhausted', items: networkCards,
+};
+function networkPage(g: Grant, card: typeof networkCards[number]): V.CollectionPage {
+  const source = rows.find(row => row.id === 'row-2')!;
+  const ranked = boundRow(g, source).items.filter(item => item.kind === 'title')
+    .slice(networkCards.indexOf(card), networkCards.indexOf(card) + 8).map(item => ({ ...item, receiptToken: '' }));
+  return {
+    collection: { id: card.id, kind: 'collection', name: card.name, summary: '', artwork: card.artwork },
+    rows: [{ id: 'network-trending', name: `Trending on ${card.name}`, presentation: 'ranked', role: 'movie',
+      items: ranked, receiptToken: '', continuation: 'exhausted' }],
+    seeAll: { href: `/vela/v0/collections/${card.id}` },
+  };
+}
+
 function watchlistRows(): V.Row[] {
   const items = allTitles.filter(title => title.watch?.watchlisted)
     .sort((a, b) => (watchlistedAt.get(b.id) ?? 0) - (watchlistedAt.get(a.id) ?? 0))
@@ -592,7 +617,7 @@ function watchlistRows(): V.Row[] {
 }
 const watchlistedAt = new Map<string, number>();
 let watchlistOrder = 0;
-function homeScope(g: Grant) { return `${viewer.policyRevision}:${mac(JSON.stringify([featuredTitles.map(t => t.id), progressRows(), rows, mediaHomeRows(g), squareCollections]))}`; }
+function homeScope(g: Grant) { return `${viewer.policyRevision}:${mac(JSON.stringify([featuredTitles.map(t => t.id), progressRows(), rows, mediaHomeRows(g), squareCollections, networks]))}`; }
 function homeRow(g: Grant, row: V.Row, url: URL): V.Row {
   const source = row.purpose === 'continue' ? { ...row, items: row.items.filter(item => item.kind !== 'title' || !removedContinue.has(item.title.id)) } : row;
   const bound = boundRow(g, source);
@@ -637,7 +662,7 @@ const labHomeRows: V.Row[] = [
 /** Home's page in order: progress rows, media rows, the catalogue's rows, and a plugin's surface
  * row where the page places it (after Top 10), as Ether lists them. */
 function homeRows(g: Grant, url: URL, surfaces: V.SurfaceRow[] = [], snapshot = rowSnapshot): V.Page<V.Row | V.SurfaceRow> {
-  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...discRows, ...rows, squareCollections, ...onNowRows];
+  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...discRows, ...rows, squareCollections, ...onNowRows, networks];
   const top = ordered.findIndex(row => row.id === 'row-top10');
   ordered.splice(top + 1, 0, ...surfaces);
   const result = page(labPreset ? [...discRows, ...labHomeRows] : ordered, url, g, `home-rows:${homeScope(g)}:${surfaces.map(row => row.id).join(',')}`, labPreset ? 5 : 2);
@@ -1337,6 +1362,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (method === 'GET' && collectionPageMatch) {
     const row = rows.find(candidate => candidate.id === decodeURIComponent(collectionPageMatch[1]!));
     const origin = url.searchParams.get('row');
+    const network = networkCards.find(card => card.id === collectionPageMatch[1]);
+    if (network && origin === networks.id) return cached(req, networkPage(g, network), g.id);
     if (process.env.VELA_MOCK_COLLECTION_PAGES !== '1' || row?.id !== 'row-2'
       || origin !== squareCollections.id) {
       fail('not-found', 'collection_page_not_found', 'Collection page not found');
@@ -1356,6 +1383,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   }
   const collectionMatch = /^\/collections\/([^/]+)$/.exec(path);
   if (method === 'GET' && collectionMatch) {
+    const card = networkCards.find(card => card.id === collectionMatch[1]);
+    if (card) {
+      const layout = networkPage(g, card);
+      return cached(req, { collection: layout.collection,
+        ...page(layout.rows[0]!.items, url, g, `collection:${card.id}`) }, g.id);
+    }
     const row = rows.find(r => r.id === collectionMatch[1]);
     if (!row) fail('not-found', 'collection_not_found', 'Collection not found');
     return cached(req, { collection: { id: row.id, kind: 'collection', name: row.name, artwork: [] }, ...page(boundRow(g, row).items, url, g, `collection:${row.id}`) } satisfies V.CollectionContents, g.id);
@@ -1363,7 +1396,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   const rowMatch = /^\/rows\/([^/]+)$/.exec(path);
   if (method === 'GET' && rowMatch) {
     const id = decodeURIComponent(rowMatch[1]!);
-    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...discRows, ...rows, squareCollections, ...onNowRows, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
+    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...discRows, ...rows, squareCollections, ...onNowRows, networks, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
     const response = cached(req, minted(homeRow(g, r, url)), `${g.id}:${rowSnapshot}`);
     if (remintObservation?.staleReads && remintObservation.oldRowId.startsWith(r.id + '~')) {
       remintObservation.recovered = true;

@@ -1,3 +1,4 @@
+import { networkTile } from '../../../network-tile';
 import { titleRatings } from '../title-ratings';
 import { episodePage } from '../../../episode-page';
 // Late Night: the home as an old television set, as a skin document (protocol/v0/skin.ts).
@@ -7,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.31';
+const id = 'latenight', version = '1.0.32';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -214,7 +215,7 @@ const shell: Node = { type: 'box', style: { display: 'flex', 'flex-direction': '
 
 // ---------------------------------------------------------------- home
 // The broadcast: the featured title's picture, crisp, behind the first rows.
-const stage: Node = { type: 'repeat', over: 'home.hero', item: { type: 'box', motion: 'tuneIn', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', height: 'max(640px, 88vh)', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'pointer-events': 'none', 'mask-image': 'linear-gradient(180deg, black 0%, black 66%, transparent 100%)' },
+const stage = { type: 'repeat', over: 'home.hero', item: { type: 'box', motion: 'tuneIn', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', height: 'max(640px, 88vh)', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'pointer-events': 'none', 'mask-image': 'linear-gradient(180deg, black 0%, black 66%, transparent 100%)' },
   small: { height: '600px' }, children: [
     { type: 'box', style: { position: 'absolute', ...inset('0px') }, children: [
       { type: 'image', when: [{ test: 'hero.backdrop' }], src: '{hero.backdrop}', alt: '', fade: true, motion: 'judder', style: { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', transition: 'opacity 300ms linear' } },
@@ -223,7 +224,7 @@ const stage: Node = { type: 'repeat', over: 'home.hero', item: { type: 'box', mo
     { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'linear-gradient(90deg, $scrim-deep 0%, $scrim-mid 34%, $scrim-clear 70%), linear-gradient(0deg, $page 0%, $scrim-strong 22%, $scrim-clear 56%), linear-gradient(180deg, $scrim-top 0%, $scrim-clear 24%)' } },
     // The picture tunes in: one burst of snow every time the featured title changes.
     snow('tune'),
-  ] } };
+  ] } } satisfies Node;
 
 const vcrButton = (primary: boolean): Style => ({ position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '12px 12px', height: '54px', 'box-sizing': 'border-box', padding: primary ? '0px 26px 0px 20px' : '0px 22px 0px 18px', 'border-radius': '4px',
   border: primary ? '2px solid $ink' : '2px solid $edge-strong', 'background-color': primary ? '$ink' : '$osd-plate', color: primary ? '$ink-on-label' : '$ink', 'box-shadow': '4px 4px 0px $shadow', transition: 'translate 120ms steps(2), box-shadow 120ms steps(2), background-color 120ms linear' });
@@ -322,23 +323,69 @@ const rankedCard: Node = { type: 'box', style: { display: 'flex', 'flex-directio
 ] };
 
 // A row is a tape on the shelf: its label, hand-written, with the tape's stripes.
-const row: Node = { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', gap: '2px 2px', 'padding-bottom': '22px' }, small: { 'padding-bottom': '14px' }, children: [
+const networkHome = { test: 'row.networks' };
+const tapeRow = (networkPage = false): Node => ({ type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', gap: '2px 2px', 'padding-bottom': '22px' }, small: { 'padding-bottom': '14px' }, children: [
   { type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '12px 12px', ...gutter }, small: gutterSmall, children: [
-    { type: 'text', text: 'CH {index.label}', style: { ...osdText('22px'), 'font-variant-numeric': 'tabular-nums', 'flex-shrink': '0' }, small: { 'font-size': '19px' } },
+    { type: 'text', text: 'CH 4', when: networkPage ? undefined : [networkHome], style: { ...osdText('22px'), 'flex-shrink': '0' } },
+    ...(!networkPage ? [{ type: 'text', text: 'CH {index.label}', when: [{ ...networkHome, not: true }], style: { ...osdText('22px'), 'font-variant-numeric': 'tabular-nums', 'flex-shrink': '0' }, small: { 'font-size': '19px' } } satisfies Node] : []),
     { type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'flex-shrink': '1', 'min-width': '0px', 'max-width': '100%', 'min-height': '38px', 'box-sizing': 'border-box', padding: '4px 16px 4px 22px', 'background-color': '$label', 'border-radius': '2px',
         'background-image': 'linear-gradient(90deg, $tape-red 0px, $tape-red 5px, $tape-orange 5px, $tape-orange 10px, $tape-yellow 10px, $tape-yellow 15px, transparent 15px)', 'box-shadow': '3px 3px 0px $shadow', rotate: '-0.6' } as Style,
       small: { 'min-height': '32px', 'padding-left': '20px', 'padding-right': '12px' }, children: [
-        { type: 'text', text: '{row.name}', role: 'heading', level: 2, style: { 'font-family': marker, 'font-size': '21px', 'line-height': '1.1', color: '$ink-on-label', 'line-clamp': '2' }, small: { 'font-size': '17px' } },
+        ...tapeLabels(networkPage),
       ] },
   ] },
   { type: 'box', style: { position: 'relative', display: 'flex', 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none' }, children: [
     { type: 'box', style: { display: 'flex', 'flex-direction': 'row', gap: '16px 16px', 'align-items': 'flex-start', 'padding-top': '16px', 'padding-bottom': '18px', ...gutter }, small: { gap: '12px 12px', 'padding-top': '12px', 'padding-bottom': '14px', ...gutterSmall }, children: [
       { type: 'repeat', over: 'row.items', when: [{ test: 'row.presentation', is: 'ne', value: 'ranked' }], item: { type: 'use', template: 'card' } },
-      { type: 'repeat', over: 'row.items', when: [{ test: 'row.presentation', is: 'eq', value: 'ranked' }], limit: 10, item: { type: 'use', template: 'rankedCard' } },
+      { type: 'repeat', over: 'row.items', when: [{ test: 'row.presentation', is: 'eq', value: 'ranked' }], limit: networkPage ? undefined : 10, item: networkPage ? networkRankedCard : { type: 'use', template: 'rankedCard' } },
     ] },
     // The row tunes in with a burst of snow, rows one after another down the page.
     snow('rowFlip', { stagger: { step: 120, cap: 5 } }),
   ] },
+] });
+
+const tapeLabels = (networkPage: boolean): Node[] => {
+  const label: Node = { type: 'text', text: '{row.name}', role: 'heading', level: 2,
+    style: { 'font-family': marker, 'font-size': '21px', 'line-height': '1.1', color: '$ink-on-label', 'line-clamp': '2' },
+    small: { 'font-size': '17px' } };
+  return networkPage ? [label] : [
+    { ...label, when: [{ ...networkHome, not: true }] },
+    { ...label, text: 'Best 10 Networks', when: [networkHome] },
+  ];
+};
+
+const networkRankedCard: Node = { type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '4px' }, children: [
+  { type: 'use', template: 'card' },
+  { type: 'text', text: '{index.label}', style: osdText('22px') },
+] };
+const row = tapeRow();
+const velaNetworkRow = tapeRow(true);
+const velaNetworkTile = networkTile({
+  hover: { translate: '0px -5px', 'box-shadow': `0px 0px 0px 2px $ink, ${split(4)}, 0px 22px 40px -14px $shadow` },
+  focus: { translate: '0px -5px', 'box-shadow': `0px 0px 0px 3px $osd, ${split(4)}, 0px 22px 40px -14px $shadow` },
+  nameFocus: { color: '$osd' },
+});
+
+const velaNetworkHeader: Node = { type: 'box', style: {
+  position: 'relative', display: 'flex', 'flex-direction': 'column', gap: '16px',
+  'min-height': 'clamp(420px, 48vh, 550px)', 'padding-top': 'calc(env(vela-page-header-bottom) + 28px)',
+}, small: { 'min-height': '0px', 'padding-bottom': '12px' }, children: [
+  { ...stage, over: 'collection.hero', item: { ...stage.item, style: { ...stage.item.style, height: 'calc(100% + 110px)' }, small: { height: '100%' } } },
+  { type: 'box', style: { ...gutter, display: 'flex', 'flex-direction': 'column', 'align-items': 'flex-start', gap: '10px' }, small: gutterSmall, children: [
+    { type: 'box', press: { action: 'back' }, label: 'CH 4 / BEST 10 NETWORKS', style: { padding: '8px 0px' },
+      focus: { 'box-shadow': '0px 0px 0px 2px $osd' },
+      children: [{ type: 'text', text: 'CH 4 / BEST 10 NETWORKS', style: osdText('22px') }] },
+    { type: 'image', src: '{collection.logo}', alt: '{collection.name}', style: { width: '144px', height: '60px', 'object-fit': 'contain' },
+      fallback: { type: 'text', text: '{collection.name}', style: osdText('28px', '$ink') } },
+  ] },
+  { type: 'repeat', over: 'collection.hero', item: { type: 'box',
+    style: { ...gutter, display: 'flex', 'flex-direction': 'column', gap: '12px', 'max-width': '72rem' }, small: gutterSmall, children: [
+      { type: 'text', text: 'Trending #1', style: osdText('22px') },
+      { ...lateNightHeroTitle, wide: { 'font-size': 'clamp(32px, 4.2vw, 56px)' } },
+      { type: 'text', text: '{hero.factsLine}', style: osdText('22px', '$ink-dim') },
+      { type: 'text', when: [{ test: 'hero.summary' }], text: '{hero.summary}', style: { 'font-size': '16px', color: '$ink-dim', 'line-height': '1.5', 'line-clamp': '3', 'max-width': '36rem' }, small: { 'font-size': '14px', 'line-clamp': '2' } },
+      { ...heroInfo(true), when: undefined, style: { ...vcrButton(true), 'align-self': 'flex-start' } },
+    ] } },
 ] };
 
 const home: Node = { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'background-color': '$page', 'min-height': '100%' }, children: [
@@ -511,7 +558,7 @@ const fadeStill = { keyframes: 'dissolve', duration: 200 };
 const osdIn = (delay: number) => ({ keyframes: 'dissolve', duration: 240, delay, easing: 'steps(3, jump-end)', fill: 'both' as const, still: fadeStill });
 
 export default {
-  schema: 1, renderer: 29, id, name: 'Late Night', version,
+  schema: 1, renderer: 31, id, name: 'Late Night', version,
   tagline: 'Your library on an old TV set: channel flips, tape labels and a glowing on-screen display.',
   preview: asset('preview.svg'), swatches: ['#07080b', '#f3eee0', '#7dffa1', '#e8452c', '#f4cf3a'],
   // Late Night's dark set, OSD green and the VCR's blue menus, for the routes it inherits (search, library, collection, sign-in).
@@ -573,7 +620,7 @@ export default {
     // A tracking band rolls down about every 19 s, for under two seconds.
     tracking: { keyframes: 'scan', duration: 19000, delay: 6000, easing: 'linear(0, 0 91%, 1)', iterations: 'infinite', fill: 'both' },
   },
-  templates: { card, rankedCard, row },
+  templates: { card, rankedCard, row, velaNetworkHeader, velaNetworkRow, velaNetworkTile },
   profileMenus: { default: setupMenu },
   slots: { shell, home },
   routes: { title: episodePage(title) },

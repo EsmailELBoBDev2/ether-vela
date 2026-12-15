@@ -108,3 +108,20 @@ test('reopening revalidates the private page, with independent ETags per Home ro
   expect(seen.map(call => [call.url.searchParams.get('row'), call.headers.get('if-none-match')]))
     .toEqual([[rowId, null], [otherRow, null], [rowId, '"collection-1"']]);
 });
+
+test('network layout keeps the signed collection logo and ranked ordering', async () => {
+  const networkId = '000000000000000100185609e8b62000';
+  const endpoint = `/vela/v0/collections/${networkId}`;
+  const logoPath = '/vela/v0/artwork/harbor?grant=fixture';
+  routeFetch({ [`GET ${endpoint}/page`]: {
+    ...fixture,
+    collection: { id: networkId, kind: 'collection', name: 'Harbor TV', summary: '',
+      artwork: [{ id: 'harbor', tag: 'fixture', kind: 'logo', sizes: [{ width: 640, height: 240, url: logoPath }] }] },
+    rows: [{ ...fixture.rows[0]!, id: 'network-trending' }],
+    seeAll: { href: endpoint },
+  } satisfies CollectionPage });
+  const { catalogue } = setup();
+  const page = await catalogue.openCollection(networkId, rowId);
+  expect(page?.collection?.network).toEqual({ logo: origin + logoPath });
+  expect(page?.rows[0]).toMatchObject({ id: 'network-trending', presentation: 'ranked', items: [{ id: 'the-show' }] });
+});

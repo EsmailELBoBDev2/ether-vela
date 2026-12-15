@@ -1,6 +1,7 @@
 // Projections of the wire's discovery data (home, rows, titles) into the display models of
 // models.ts: labels formatted for the current locale, artwork sized for each slot.
 import type * as V from '../wire';
+import { isEtherNetwork } from '../adapter/ether/network-id';
 import { slotSpec } from '../wire';
 import type { ArtworkRef, Bootstrap, LibraryLiveItem, Row as WireRow, RowEntry, ScreenNavigationEntry, SurfaceContribution, SurfaceRow, Title, TitleDetail } from '../wire';
 import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row } from '../models';
@@ -248,6 +249,11 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
   }
   const art = pictures(item.artwork, images, artWidth, backdropWidth);
   const model = plainCard(item.targetId, item.kind, item.name, '', art, item.receiptToken);
+  if (item.kind === 'collection' && isEtherNetwork(item.targetId)) {
+    model.network = true;
+    const color = item.artwork.find(art => art.kind === 'logo')?.color;
+    model.accent = color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : '';
+  }
   if (item.kind === 'collection' && item.itemCount !== undefined) model.facts = msg(`data.collectionTitles.${plural(item.itemCount)}`, { count: number(item.itemCount) });
   return model;
 }

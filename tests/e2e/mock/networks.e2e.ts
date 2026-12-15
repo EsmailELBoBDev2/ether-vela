@@ -1,0 +1,77 @@
+import { expect } from 'e2e';
+import { test } from '@e2e-dev/web';
+import { reachHomeCollection } from './home-pagination';
+import { signInMockViewer } from './sign-in';
+
+const harbor = '0000000000000001' + (6_850_000_000_000_000).toString(16).padStart(16, '0');
+const summit = '0000000000000001' + (6_850_000_000_000_001).toString(16).padStart(16, '0');
+
+for (const skin of ['Default', 'Late Night'] as const) {
+  test(`${skin} Home opens a Networks tile with the server's ranked collection`, async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1920, height: 1080 });
+    try {
+      const lateNight = skin === 'Late Night';
+      if (lateNight) {
+        await screen.getByTestId('profile-menu').press('Enter');
+        await screen.getByTestId('skin-picker').press('Enter');
+        await screen.getByRole('button', 'Late Night').press('Enter');
+      }
+      const heading = screen.getByRole('heading', lateNight ? 'Best 10 Networks' : 'Networks', { exact: true });
+      const first = screen.getByTestId(`title-${harbor}`);
+      const second = screen.getByTestId(`title-${summit}`);
+      const art = screen.getByTestId(`network-art-${harbor}`);
+      await reachHomeCollection(browser, first);
+      await heading.scrollIntoView();
+      await expect(first).toHaveAttribute('href', `/vela/collection/${harbor}?row=home-networks`);
+      await expect.poll(() => browser.evaluate(id => {
+        const frame = document.querySelector(`[data-testid="network-art-${id}"]`);
+        const logo = frame?.querySelector('img');
+        const rect = frame?.getBoundingClientRect();
+        return !!logo?.complete && logo.naturalWidth > 0 && logo.currentSrc.includes('/artwork/network-harbor?')
+          && !!rect && rect.width > rect.height && frame?.parentElement?.textContent === 'Harbor TV';
+      }, harbor)).toBe(true);
+
+      await first.press('ArrowRight');
+      await expect(second).toBeFocused();
+      await second.press('ArrowLeft');
+      await expect(first).toBeFocused();
+      await expect.poll(() => browser.evaluate(id => {
+        const frame = document.querySelector(`[data-testid="network-art-${id}"]`);
+        return frame ? getComputedStyle(frame).boxShadow : '';
+      }, harbor)).toContain('3px');
+      await expect(art).toBeVisible();
+      await app.screenshot(lateNight ? 'latenight-network-row-1920' : 'default-network-row-1920');
+
+      await first.press('Enter');
+      const shelves = screen.getByTestId('collection-shelves');
+      await expect(shelves.getByRole('heading', 'Trending on Harbor TV', { exact: true })).toBeVisible();
+      await expect.poll(() => browser.evaluate(() => [...document.querySelectorAll('[data-testid="collection-shelves"] a[data-testid^="title-"]')]
+        .map(link => link.getAttribute('data-testid')).slice(0, 3))).toEqual(['title-title-2-2', 'title-title-2-3', 'title-title-2-4']);
+      await expect(shelves.getByText('1', { exact: true })).toBeVisible();
+      if (lateNight) {
+        await expect(shelves.getByRole('button', 'CH 4 / BEST 10 NETWORKS')).toBeVisible();
+        await expect(shelves.getByRole('heading', 'The Midnight Tram', { exact: true })).toBeVisible();
+      }
+      await app.screenshot(lateNight ? 'latenight-network-page-1920' : 'default-network-page-1920');
+      if (lateNight) {
+        await browser.setViewport({ width: 390, height: 844 });
+        await expect(shelves.getByRole('button', 'CH 4 / BEST 10 NETWORKS')).toBeVisible();
+        await app.screenshot('latenight-network-page-390');
+        await shelves.getByRole('button', 'CH 4 / BEST 10 NETWORKS').tap();
+        await reachHomeCollection(browser, first);
+        await heading.scrollIntoView();
+        await expect(first).toBeVisible();
+        await app.open('/vela/');
+        await reachHomeCollection(browser, first);
+        await heading.scrollIntoView();
+        await app.screenshot('latenight-network-row-390');
+      }
+    } catch (error) {
+      await app.screenshot('network-flow-failure');
+      throw error;
+    } finally {
+      await app.clearState();
+    }
+  });
+}
