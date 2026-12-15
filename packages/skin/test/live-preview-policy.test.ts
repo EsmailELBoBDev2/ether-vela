@@ -157,6 +157,42 @@ test('a listings-only guide has no ambient tune and releases a preview or full w
   }
 });
 
+test('an idle guide releases its ambient tune and leaves fullscreen playback alone', async () => {
+  const tuned: string[] = [], stopped: string[] = [];
+  const controller = new LiveController({
+    scope: 'idle-guide', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '101', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async id => { tuned.push(id); return plan(`session-${tuned.length}`); },
+      stop: async value => { stopped.push(value.sessionId); },
+    },
+  });
+  controller.setCanPreview(true);
+  const close = controller.open('guide');
+  try {
+    for (let i = 0; i < 20 && !controller.view().tile.plan; i++) await Bun.sleep(10);
+    expect(controller.view().tile.plan?.sessionId).toBe('session-1');
+    controller.setAmbientAllowed(false);
+    expect(stopped).toEqual(['session-1']);
+    expect(controller.view().tile.plan).toBeNull();
+    expect(controller.view().load).toBe('ready');
+    await Bun.sleep(0);
+    expect(tuned).toEqual(['one']);
+
+    controller.setAmbientAllowed(true);
+    await Bun.sleep(0);
+    expect(controller.view().tile.plan?.sessionId).toBe('session-2');
+    controller.enterWatch('one');
+    controller.setAmbientAllowed(false);
+    expect(controller.view().tile).toMatchObject({ fullscreen: true, plan: { sessionId: 'session-2' } });
+    expect(stopped).toEqual(['session-1']);
+  } finally {
+    close();
+    controller.dispose();
+  }
+});
+
 test('a channel zap leaves the current watch alone until the new route enters', async () => {
   const tuned: string[] = [];
   const stopped: string[] = [];

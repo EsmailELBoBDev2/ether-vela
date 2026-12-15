@@ -2,7 +2,6 @@
 // query, motion allowed) and which hero is on show and on screen, and provides the cards'
 // intents and the surface that plays a grant. Core does the waiting, asking and cancelling.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
 import type { Vela as Store, VelaState } from '@vela/core';
 import { PreviewProvider } from '@vela/skin/src/widgets/common/preview';
 import { shownHeroes } from './navigation';
@@ -15,6 +14,7 @@ interface Props {
   state: VelaState;
   /** Home is the route in front. */
   onHome: boolean;
+  previewActive: boolean;
   heroIndex: number;
   /** The hero on show held past the hero slots (ViewState.heldHero). */
   heldHero?: string;
@@ -24,17 +24,7 @@ interface Props {
   children: ReactNode;
 }
 
-function useForeground(): boolean {
-  const [active, setActive] = useState(AppState.currentState !== 'background');
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', next => setActive(next !== 'background'));
-    return () => subscription.remove();
-  }, []);
-  return active;
-}
-
-export function Previews({ store, state, onHome, heroIndex, heldHero, still, searchFocused, menuOpen, children }: Props) {
-  const foreground = useForeground();
+export function Previews({ store, state, onHome, previewActive, heroIndex, heldHero, still, searchFocused, menuOpen, children }: Props) {
   const { pointerHover, focusNavigation } = usePreviewInput();
   const home = state.home.value;
   const heroes = shownHeroes(state, heldHero);
@@ -54,7 +44,7 @@ export function Previews({ store, state, onHome, heroIndex, heldHero, still, sea
   const heroId = hero && previewable && visibleHeroes.has(hero.id) ? hero.id : '';
   // The lite tier plays no trailers: a second video decode starves the UI on such hardware.
   const offered = !!PreviewSurface && !!home?.trailerPreviewAvailable && appRenderTier() !== 'lite';
-  const allowed = offered && onHome && foreground && !still && !searchFocused && state.search.query === '';
+  const allowed = offered && onHome && previewActive && !still && !searchFocused && state.search.query === '';
 
   const cardsAllowed = allowed && !menuOpen && state.playerSettings.trailerPreviews && (pointerHover || focusNavigation);
   useLayoutEffect(() => {
@@ -75,13 +65,13 @@ export function Previews({ store, state, onHome, heroIndex, heldHero, still, sea
       card: cardsAllowed && cardId ? { url, activePicture } : null,
       pointerHover: cardsAllowed && pointerHover,
       focusNavigation: cardsAllowed && focusNavigation,
-      hero: !cardId && url ? { url, activePicture } : null,
+      hero: allowed && !cardId && url ? { url, activePicture } : null,
       intent,
       heroVisible,
       heroEnded,
       Surface: PreviewSurface,
     };
-  }, [intent, heroVisible, heroEnded, cardId, url, activePicture, cardsAllowed, pointerHover, focusNavigation]);
+  }, [intent, heroVisible, heroEnded, cardId, url, activePicture, allowed, cardsAllowed, pointerHover, focusNavigation]);
 
   // The lite tier offers no previews: card widgets then report no intents at all.
   if (!source || appRenderTier() === 'lite') return <>{children}</>;

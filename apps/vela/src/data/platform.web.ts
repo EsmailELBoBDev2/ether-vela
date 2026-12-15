@@ -11,6 +11,7 @@ import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
 import { webAppHost } from './web-app-host';
 import type { PrimaryInput } from '@vela/skin/src/host';
+import { notePreviewActivity } from '../preview-activity';
 import { webDownloads } from './downloads-web';
 
 export const rootBackLeavesApp = false;
@@ -19,6 +20,11 @@ export const sectionBackNeedsHomeFallback = false;
 setTvHostFacts({ ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
 if (typeof window !== 'undefined') {
   noteInput('keyboard');
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) {
+    window.addEventListener(type, event => {
+      if (event.isTrusted) notePreviewActivity();
+    }, { capture: true, passive: true });
+  }
   window.addEventListener('pointerdown', event => noteInput(event.pointerType === 'touch' ? 'touch' : 'pointer'), true);
   window.addEventListener('keydown', () => noteInput('keyboard'), true);
 }

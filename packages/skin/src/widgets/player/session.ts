@@ -229,8 +229,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   useEffect(() => {
     if (!id || external || Platform.OS === 'web') return;
     const subscription = AppState.addEventListener('change', state => {
-      if (state === 'background' && !away.current && matchesWatch(target, vela.getState().playback.target) &&
-          !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current)) {
+      const current = vela.getState().playback;
+      if (state === 'background' && !away.current && matchesWatch(target, current.target) &&
+          !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current, current.phase)) {
         suspend();
       } else if (state === 'active' && away.current) {
         const resume = away.current;
