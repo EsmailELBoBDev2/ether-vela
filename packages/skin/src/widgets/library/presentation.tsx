@@ -310,7 +310,7 @@ export function LibraryToolbar(props: WidgetProps) {
   const lead = tabsInShell && !page?.facetTitle ? null : <LibraryTabs />;
   if (!lead && !hasFilters) return null;
   // Native TV only: ten-foot web draws its documents unscaled at any viewport, so its frame stays as is.
-  const frame = toolbarFrame(Platform.isTV ? tenFootUnit(host.viewport.width, host.viewport.height) : 1);
+  const frame = toolbarFrame(isTvFocus() ? tenFootUnit(host.viewport.width, host.viewport.height) : 1);
   // A collections, people or live tab carries only its search (and live's filters): it shares the
   // tabs' row, the tabs scrolling inside their own strip when space runs short. On a phone the
   // tabs take their own row and the search fills the one under it, live's filters wrapping after

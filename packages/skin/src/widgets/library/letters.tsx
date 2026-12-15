@@ -91,7 +91,7 @@ function Letters({ space, layout, buckets }: {
     }
   };
   const leave = () => {
-    if (!focus.current || stuck) return false;
+    if (!focus.current || stuck || !letters.includes(focus.current)) return false;
     if (leaving.current) {
       // A second Back while the jumped window is still drawing: stop waiting and let it through.
       jumpFocus.cancel();
@@ -218,16 +218,25 @@ function Letters({ space, layout, buckets }: {
   };
 
   // A resize that drops the focused letter hands focus to the nearest letter still drawn, without a jump.
+  // One that drops every letter leaves the strip without focus, and Back with it: no blur reports that.
   useLayoutEffect(() => {
     const was = focus.current;
-    if (!was || letters.includes(was) || !letters.length) return;
+    if (!was || letters.includes(was)) return;
+    if (!letters.length) {
+      debounce.cancel();
+      cancelAnimationFrame(blurFrame.current);
+      focus.current = undefined;
+      setFocused(undefined);
+      back.own(false);
+      return;
+    }
     const next = bucketAt(letters, was.startOffset) ?? letters[0]!;
     debounce.cancel();
     cancelAnimationFrame(blurFrame.current);
     focus.current = next;
     setFocused(next);
     refs.current.get(next.key)?.focus();
-  }, [letters, debounce]);
+  }, [letters, debounce, back]);
 
   leaveNow.current = leave;
   const hasFocus = !!focused && letters.includes(focused);
