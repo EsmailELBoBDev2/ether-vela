@@ -28,11 +28,11 @@ const rise = (delay: number) => ({
 });
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/.
-const version = '1.0.33';
+const version = '1.0.34';
 
 const lounge: SkinDocument = {
   schema: 1,
-  renderer: 29,
+  renderer: 30,
   id: 'lounge',
   name: 'Lounge',
   version,
@@ -93,7 +93,6 @@ const lounge: SkinDocument = {
       homeFailedDetail: 'Vela couldn’t connect to your server. Check that it’s on and connected, then try again.',
       tryAgain: 'Try again',
       collectionKind: 'Collection',
-      collectionCount: '{collection.itemCount} titles',
       collectionEmpty: 'This collection is empty.',
       loadingCollection: 'Loading this collection',
       collectionFailed: 'This collection couldn’t be opened.',
@@ -117,7 +116,6 @@ const lounge: SkinDocument = {
       secureNote: 'This server also has a secure address. Sign in there to keep your password private.',
       goSecure: 'Use the secure address',
       cancel: 'Cancel',
-      libraryCount: '{library.itemCount} titles · {library.sortLabel}',
       sortBy: 'Sort by',
       reverse: 'Reverse order',
       filters: 'Filters',

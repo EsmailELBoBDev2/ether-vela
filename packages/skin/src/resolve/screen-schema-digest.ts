@@ -1,6 +1,6 @@
 // Written by tools/screen-schema.ts: the SHA-256 of packages/protocol/schemas/vela-document.v1.json,
 // the JSON Schema of Vela documents (Ether validates plugin documents with it). It changes with the
 // document language; `bun tools/screen-schema.ts check` fails when it no longer matches the types.
-export const VELA_DOCUMENT_SCHEMA_DIGEST = 'd66857ecdf54cf2c96b5ce95763967ec704669e40a9027f77896a7a4d1cfbc82';
+export const VELA_DOCUMENT_SCHEMA_DIGEST = '4040fbc07d3b4df9ecdd5efbdfab1d4ae39d67105d65118fc0111a75fee1973c';
 /** The name the plugin-screens release used. */
 export const SCREEN_SCHEMA_DIGEST = VELA_DOCUMENT_SCHEMA_DIGEST;
