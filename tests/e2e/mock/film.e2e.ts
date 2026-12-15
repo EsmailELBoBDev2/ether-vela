@@ -39,6 +39,19 @@ const PRESSURE_DROP = 'episode-1-3';
 const A_DISTANT_LIGHT = 'episode-1-4';
 const EPISODES = [PRESSURE_DROP, A_DISTANT_LIGHT];
 
+/** Runs every cleanup step even when an earlier one fails, then throws the first failure. */
+async function cleanUp(...steps: (() => Promise<unknown>)[]) {
+  let failure: { error: unknown } | undefined;
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
+}
+
 async function preserveWatchState(browser: Browser, titles: string[]) {
   const before = await browser.evaluate(async ids => Promise.all(ids.map(async id => {
     const response = await fetch('/__admin/download-watch/' + id);
@@ -802,16 +815,17 @@ describe('Film deterministic release gate', () => {
     await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     const restore = await preserveWatchState(browser, EPISODES);
-    expect(await admin(browser, 'faults', { creditsBeforeScene: true })).toBe(200);
     const lastPlayback = () => browser.evaluate(async () => {
       const response = await fetch('/__e2e/last-playback');
       return response.ok ? (await response.json()).titleId : '';
     });
     try {
+      expect(await admin(browser, 'faults', { creditsBeforeScene: true })).toBe(200);
       // Credits run from 130 to 165 s and a scene follows to the end at 180 s. The card is due 25 s before the
-      // end but waits for the credits. The page records what it shows every 100 ms, so a slow runner cannot miss
-      // a moment between two polls.
-      await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=140');
+      // end but waits for the credits, so it shows at 165 s. Opening at 150 s leaves 15 s of playback before the
+      // card and 15 s more to the end; each wait allows several times that for a slow runner. The page records
+      // what it shows every 100 ms, so a slow runner cannot miss a moment between two polls.
+      await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=150');
       await waitForVideoPlayback(browser, screen);
       await browser.evaluate(() => {
         const log: { pos: number; card: boolean; secs: string | null; skip: boolean }[] = [];
@@ -829,7 +843,7 @@ describe('Film deterministic release gate', () => {
         Reflect.set(window, '__upNextTimer', timer);
         return true;
       });
-      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 40_000 });
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 60_000 });
       await app.screenshot('up-next-after-credits-countdown');
       await expect.poll(lastPlayback, { timeout: 60_000 }).toBe(A_DISTANT_LIGHT);
       await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -838,19 +852,20 @@ describe('Film deterministic release gate', () => {
       const switched = log.findIndex((entry, i) => i > 0 && entry.pos < log[i - 1]!.pos - 5);
       const own = (switched < 0 ? log : log.slice(0, switched)).filter(entry => entry.pos >= 0);
       // Skip credits through the credits, and no card while they run.
-      expect(own.some(entry => entry.skip && entry.pos >= 140 && entry.pos < 165)).toBe(true);
+      expect(own.some(entry => entry.skip && entry.pos >= 150 && entry.pos < 165)).toBe(true);
       expect(own.filter(entry => entry.card).every(entry => entry.pos >= 164.5)).toBe(true);
       expect(own.some(entry => entry.card && entry.secs)).toBe(true);
       // The card stays until the episode has played to 180 s.
       expect(own.some(entry => entry.card && entry.pos >= 178)).toBe(true);
       expect(Math.max(...own.map(entry => entry.pos))).toBeGreaterThan(179);
     } finally {
-      await browser.evaluate(() => { clearInterval(Reflect.get(window, '__upNextTimer') as number); return true; });
-      await admin(browser, 'faults', { creditsBeforeScene: false });
-      const close = screen.getByRole('button', 'Close player');
-      if (await close.isVisible()) await close.tap();
-      await app.open('/vela/');
-      await restore();
+      // Leaving the page closes the player; each step runs even if an earlier one fails.
+      await cleanUp(
+        () => browser.evaluate(() => { clearInterval(Reflect.get(window, '__upNextTimer') as number); return true; }),
+        () => admin(browser, 'faults', { creditsBeforeScene: false }),
+        () => app.open('/vela/'),
+        restore,
+      );
     }
   });
 
@@ -858,37 +873,46 @@ describe('Film deterministic release gate', () => {
     await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     const restore = await preserveWatchState(browser, EPISODES);
-    expect(await admin(browser, 'faults', { creditsBeforeScene: true })).toBe(200);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    // Every playback the app starts from here on, by title.
+    const started: string[] = [];
+    const record = (request: { method(): string; url(): string; postDataJSON(): unknown }) => {
+      if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/vela/v0/playback') return;
+      started.push(String((request.postDataJSON() as { titleId?: unknown } | null)?.titleId));
+    };
+    page.on('request', record);
     try {
+      expect(await admin(browser, 'faults', { creditsBeforeScene: true })).toBe(200);
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=166');
-      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 60_000 });
       await screen.getByRole('button', 'Keep watching').tap();
       await expect(screen.getByTestId('player-up-next')).toBeHidden();
-      // The page records the furthest position it played and whether the card came back.
+      // The page records whether the card comes back.
       await browser.evaluate(() => {
-        const seen = { pos: 0, card: false };
+        const seen = { card: false };
         Reflect.set(window, '__keepWatching', seen);
-        const timer = setInterval(() => {
-          for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
-            const video = element.shadowRoot?.querySelector('video');
-            if (video) seen.pos = Math.max(seen.pos, video.currentTime);
-          }
+        Reflect.set(window, '__upNextTimer', setInterval(() => {
           seen.card ||= !!document.querySelector('[data-testid="player-up-next"]');
-        }, 100);
-        Reflect.set(window, '__upNextTimer', timer);
+        }, 100));
         return true;
       });
-      await expect.poll(() => browser.evaluate(() => (Reflect.get(window, '__keepWatching') as { pos: number }).pos), { timeout: 40_000 })
-        .toBeGreaterThan(179);
-      expect(await browser.evaluate(() => (Reflect.get(window, '__keepWatching') as { card: boolean }).card)).toBe(false);
-      expect(await browser.evaluate(async () => (await (await fetch('/__e2e/last-playback')).json()).titleId)).toBe(PRESSURE_DROP);
+      // The episode plays to its end and the player returns to the show, settled on its Play button.
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/vela/title/show-meridian');
+      await expect(screen.getByTestId('watch-stage')).toBeHidden();
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('detail-play');
+      expect(await browser.evaluate(async id =>
+        (await (await fetch('/__admin/download-watch/' + id)).json())?.played, PRESSURE_DROP)).toBe(true);
+      expect(await browser.evaluate(() => Reflect.get(window, '__keepWatching'))).toEqual({ card: false });
+      expect(started).toContain(PRESSURE_DROP);
+      expect(started).not.toContain(A_DISTANT_LIGHT);
     } finally {
-      await browser.evaluate(() => { clearInterval(Reflect.get(window, '__upNextTimer') as number); return true; });
-      await admin(browser, 'faults', { creditsBeforeScene: false });
-      const close = screen.getByRole('button', 'Close player');
-      if (await close.isVisible()) await close.tap();
-      await app.open('/vela/');
-      await restore();
+      page.off('request', record);
+      await cleanUp(
+        () => browser.evaluate(() => { clearInterval(Reflect.get(window, '__upNextTimer') as number); return true; }),
+        () => admin(browser, 'faults', { creditsBeforeScene: false }),
+        () => app.open('/vela/'),
+        restore,
+      );
     }
   });
 
