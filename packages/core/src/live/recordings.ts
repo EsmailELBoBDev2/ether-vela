@@ -9,7 +9,7 @@ import { msg } from '../i18n';
 
 export type LiveRecordOutcome =
   | { kind: 'recording'; recording: V.LiveRecording }
-  | { kind: 'rule'; rule: V.LiveRecordingRule };
+  | ({ kind: 'rule' } & (V.LiveRecordRuleResult | { rule: V.LiveRecordingRule; recording?: never; outcome?: never }));
 
 /** What a recording client needs from the server; the store wraps the adapter's operations in it. */
 export interface RecordingsApi {
@@ -38,14 +38,14 @@ export function recordable(programme: Pick<RecordableProgramme, 'id'>): boolean 
 
 /** Which recording actions a programme offers, in display order. */
 export function recordingActions(programme: RecordableProgramme | undefined, recording: V.LiveRecording | undefined,
-  offer: RecordingOffer | undefined, ruleId?: string): RecordingAction[] {
+  offer: RecordingOffer | undefined, ruleId?: string, omission?: V.LiveRecordOmission): RecordingAction[] {
   if (!offer || !programme || programme.ended || !recordable(programme)) return [];
   if (recording && ACTIVE.has(recording.status)) {
     const actions: RecordingAction[] = [recording.status === 'recording' ? 'stop' : 'cancel'];
     if (ruleId) actions.push('cancelSeries');
     return actions;
   }
-  if (ruleId) return ['cancelSeries'];
+  if (ruleId) return omission === 'cancelled' || omission === 'not_selected' ? ['record', 'cancelSeries'] : ['cancelSeries'];
   return offer.series && programme.seriesEligible !== false ? ['record', 'recordSeries'] : ['record'];
 }
 
@@ -65,8 +65,8 @@ export interface RecordingsView {
   /** The recording for each programme id; an active one wins over a finished one. */
   byProgramme: ReadonlyMap<string, V.LiveRecording>;
   rules: readonly V.LiveRecordingRule[];
-  /** A confirmed rule whose selected airing has yet to appear in the schedule. */
-  pendingRules: ReadonlyMap<string, string>;
+  /** A confirmed rule whose selected airing is absent from the schedule. */
+  pendingRules: ReadonlyMap<string, { id: string; outcome?: V.LiveRecordOmission }>;
   /** Programmes with a change in flight. */
   busy: ReadonlySet<string>;
   /** The programme whose last change failed, until the next change. */
@@ -111,7 +111,7 @@ export class LiveRecordings {
   private generation = 0;
   private reading: AbortController | undefined;
   private edgeTimer: ReturnType<typeof setTimeout> | undefined;
-  private pendingRules = new Map<string, string>();
+  private pendingRules = new Map<string, { id: string; outcome?: V.LiveRecordOmission }>();
   private marks = EMPTY_MARKS;
   private readonly markListeners = new Set<() => void>();
   private readonly retries = new Map<string, string>();
@@ -135,7 +135,7 @@ export class LiveRecordings {
   readMarks = (): ReadonlyMap<string, RecordingMark> => this.marks;
 
   ruleFor(programmeId: string): string | undefined {
-    const id = this.recording(programmeId)?.ruleId ?? this.current.pendingRules.get(programmeId);
+    const id = this.recording(programmeId)?.ruleId ?? this.current.pendingRules.get(programmeId)?.id;
     return this.current.rules.some(rule => rule.id === id) ? id : undefined;
   }
 
@@ -179,7 +179,7 @@ export class LiveRecordings {
         this.reading = undefined;
         this.items = answer.items ?? [];
         this.rules = answer.rules ?? [];
-        for (const [programmeId, ruleId] of this.pendingRules) {
+        for (const [programmeId, { id: ruleId }] of this.pendingRules) {
           if (this.items.some(item => item.programmeId === programmeId && item.ruleId === ruleId) ||
               !this.rules.some(rule => rule.id === ruleId)) this.pendingRules.delete(programmeId);
         }
@@ -200,13 +200,12 @@ export class LiveRecordings {
     const recordSeries = series && this.offer.series;
     return this.change(programmeId, recordSeries ? 'record-series' : 'record', async key => {
       const answer = await this.api.record(programmeId, recordSeries, key);
-      if (answer.kind === 'recording') {
-        const { recording } = answer;
-        this.items = [...this.items.filter(item => item.id !== recording.id), recording];
-      } else {
-        const { rule } = answer;
+      const { recording } = answer;
+      if (recording) this.items = [...this.items.filter(item => item.id !== recording.id), recording];
+      if (answer.kind === 'rule') {
+        const { rule, outcome } = answer;
         if (!this.rules.some(existing => existing.id === rule.id)) this.rules = [...this.rules, rule];
-        this.pendingRules.set(programmeId, rule.id);
+        if (!recording) this.pendingRules.set(programmeId, { id: rule.id, outcome });
       }
     });
   }
@@ -229,7 +228,7 @@ export class LiveRecordings {
     if (!ruleId) return Promise.resolve(false);
     return this.change(programmeId, `cancel-rule:${ruleId}`, async key => {
       await this.api.cancelRule(ruleId, key);
-      for (const [id, pendingRule] of this.pendingRules) if (pendingRule === ruleId) this.pendingRules.delete(id);
+      for (const [id, pendingRule] of this.pendingRules) if (pendingRule.id === ruleId) this.pendingRules.delete(id);
       const now = this.timing.now();
       this.rules = this.rules.filter(rule => rule.id !== ruleId);
       this.items = this.items.filter(item => item.ruleId !== ruleId || Date.parse(item.start) <= now);

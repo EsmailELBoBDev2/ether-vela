@@ -66,6 +66,10 @@ test('the live store offers recording only when this viewer may record', async (
       calls.push(['record', request]);
       return request.series ? { rule: { id: 'rule-1', name: 'News' } } : { recording: recording() };
     },
+    createRecordingRule: async (request: V.LiveRecordRuleRequest) => {
+      calls.push(['createRule', request]);
+      return { rule: { id: 'rule-1', name: 'News' }, outcome: 'already_recorded' };
+    },
     cancelRecording: async (...args: unknown[]) => { calls.push(['cancel', ...args]); return { accepted: true }; },
     cancelRecordingRule: async (...args: unknown[]) => { calls.push(['cancelRule', ...args]); return { accepted: true }; },
   };
@@ -82,7 +86,7 @@ test('the live store offers recording only when this viewer may record', async (
   expect(await offered.api.record('p2', false, 'k2')).toEqual({ kind: 'recording', recording: recording() });
   await offered.api.cancel('rec-1', 'k3');
   await offered.api.cancelRule('rule-1', 'k4');
-  const keys = calls.map(call => (call[call.length - 1] as { idempotencyKey?: string }).idempotencyKey);
+  const keys = calls.map(([kind, request, deletion]) => ((kind === 'record' ? request : deletion) as V.Mutation).idempotencyKey);
   expect(calls.map(call => call[0])).toEqual(['record', 'record', 'cancel', 'cancelRule']);
   expect(calls[0]![1]).toMatchObject({ programmeId: 'p1', series: true });
   expect(calls[1]![1]).toMatchObject({ programmeId: 'p2', series: false });
@@ -90,6 +94,27 @@ test('the live store offers recording only when this viewer may record', async (
   expect(calls[3]![1]).toBe('rule-1');
   expect(keys.every(key => typeof key === 'string' && key.length > 0)).toBe(true);
   expect(new Set(keys).size).toBe(4);
+  expect(calls[2]![3]).toBe(false);
+  expect(calls[3]![3]).toBe(false);
+
+  const v2Flags = { available: true, series: true, rules: true, bodylessDelete: true };
+  const unversioned = (await access(v2Flags))!.recordings!;
+  await unversioned.api.record('p1', true, 'unversioned');
+  expect(calls.at(-1)?.[0]).toBe('record');
+  const v2 = (await access({ ...v2Flags, version: 2 }))!.recordings!;
+  expect(await v2.api.record('p1', true, 'v2-rule')).toEqual({
+    kind: 'rule', rule: { id: 'rule-1', name: 'News' }, outcome: 'already_recorded',
+  });
+  expect(calls.at(-1)).toEqual(['createRule', { programmeId: 'p1', idempotencyKey: 'v2-rule' }]);
+  await v2.api.cancel('rec-1', 'v2-delete');
+  expect(calls.at(-1)).toEqual(['cancel', 'rec-1', { idempotencyKey: 'v2-delete' }, true]);
+  await v2.api.cancelRule('rule-1', 'v2-delete-rule');
+  expect(calls.at(-1)).toEqual(['cancelRule', 'rule-1', { idempotencyKey: 'v2-delete-rule' }, true]);
+
+  const partial = (await access({ available: true, series: true, version: 2, rules: false, bodylessDelete: true }))!.recordings!;
+  await partial.api.record('p1', true, 'legacy-create');
+  expect(calls.at(-1)?.[0]).toBe('record');
+
 });
 
 test('which recording actions a programme offers', () => {
@@ -342,5 +367,46 @@ test('an unchanged schedule keeps both snapshots and emits nothing', async () =>
   expect(store.readMarks()).toBe(marks);
   expect(emits).toBe(2);
   expect(markEmits).toBe(1);
+  store.dispose();
+});
+
+test('the Ether adapter sends the v2 rule route and bodyless DELETEs', async () => {
+  const answer: V.LiveRecordRuleResult = {
+    rule: { id: 'rule-1', name: 'News' }, recording: { ...recording(), ruleId: 'rule-1' },
+  };
+  const seen = routeFetch({
+    'POST /vela/v0/live/recording-rules': answer,
+    'DELETE /vela/v0/live/recordings/rec-1': { accepted: true },
+    'DELETE /vela/v0/live/recording-rules/rule-1': { accepted: true },
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
+  const request = { programmeId: 'p1', idempotencyKey: 'create' };
+  expect(await adapter.createRecordingRule(request)).toEqual(answer);
+  await adapter.cancelRecording('rec-1', { idempotencyKey: 'cancel' }, true);
+  await adapter.cancelRecordingRule('rule-1', { idempotencyKey: 'delete-rule' }, true);
+  expect(seen.map(call => call.body)).toEqual([request, undefined, undefined]);
+  expect(seen.slice(1).map(call => call.headers.get('Idempotency-Key'))).toEqual(['cancel', 'delete-rule']);
+});
+
+test('a v2 rule displays its confirmed airing from the mutation response', async () => {
+  const time = clock();
+  const rule = { id: 'rule-1', name: 'News' };
+  const planned = { ...recording(), ruleId: rule.id };
+  const base = fakeApi();
+  const store = new LiveRecordings({
+    ...base.api,
+    record: async programmeId => programmeId === 'p1'
+      ? { kind: 'rule', rule, recording: planned }
+      : { kind: 'rule', rule, outcome: 'not_selected' },
+  }, { series: true }, time.timing);
+  expect(await store.record('p1', true)).toBe(true);
+  expect(store.mark('p1')).toBe('scheduled');
+  expect(store.ruleFor('p1')).toBe(rule.id);
+  expect(await store.record('other', true)).toBe(true);
+  expect(store.mark('other')).toBe('');
+  const omission = store.view().pendingRules.get('other')?.outcome;
+  expect(omission).toBe('not_selected');
+  expect(recordingActions({ id: 'other', ended: false }, undefined, store.offer, store.ruleFor('other'), omission))
+    .toEqual(['record', 'cancelSeries']);
   store.dispose();
 });

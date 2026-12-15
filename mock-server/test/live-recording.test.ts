@@ -19,7 +19,7 @@ const window = (from: number, until: number) => `from=${new Date(from).toISOStri
 const list = (from = Date.now() - HOUR, until = Date.now() + 7 * DAY - 2 * HOUR) => get<V.LiveRecordingsResponse>(`/live/recordings?${window(from, until)}`);
 
 beforeAll(async () => {
-  mock = await launchMock({ VELA_MOCK_CHANNELS: '8' });
+  mock = await launchMock({ VELA_MOCK_CHANNELS: '8', VELA_MOCK_LIVE_RECORDING: 'legacy' });
   tokens = await (await send('POST', '/auth/sign-in', { username: 'demo', password: 'vela', device, idempotencyKey: key() })).json() as V.Tokens;
 });
 afterAll(async () => { await mock?.stop(); });
@@ -107,5 +107,62 @@ test('a server without a DVR says why and refuses the routes', async () => {
     expect((await fetch(`${off.url}/vela/v0/live/recordings?${window(Date.now(), Date.now() + HOUR)}`, { headers })).status).toBe(403);
   } finally {
     await off.stop();
+  }
+});
+
+test('v2 plans the selected airing, replays creates and accepts bodyless repeat deletes', async () => {
+  const v2 = await launchMock({ VELA_MOCK_LIVE_RECORDING: 'v2' });
+  try {
+    const api = async (path: string, method = 'GET', body?: object, headers?: Record<string, string>) =>
+      fetch(`${v2.url}/vela/v0${path}`, {
+        method, body: body ? JSON.stringify(body) : undefined,
+        headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      });
+    const grant = await (await api('/auth/sign-in', 'POST', { username: 'demo', password: 'vela', device, idempotencyKey: key() })).json() as V.Tokens;
+    const auth = { Authorization: `Bearer ${grant.accessToken}`, 'X-Vela-Device-Id': device.id };
+    const features = await (await api('/capabilities', 'GET', undefined, auth)).json() as V.ServerCapabilities;
+    expect(features.features.liveRecording).toEqual({ available: true, series: true, version: 2, rules: true, bodylessDelete: true });
+    const now = Date.now();
+    const guide = await (await api(`/live/guide?${window(now - 4 * HOUR, now + 5 * HOUR)}&channelIds=channel-1`, 'GET', undefined, auth)).json() as V.GuideResponse;
+    const selected = guide.items.find(item => Date.parse(item.start) > now)!;
+    expect(selected.seriesEligible).toBe(true);
+    const request = { programmeId: selected.id, idempotencyKey: key() };
+    const create = () => api('/live/recording-rules', 'POST', request, auth);
+    const created = await create();
+    expect(created.status).toBe(200);
+    const answer = await created.json() as V.LiveRecordRuleResult;
+    expect(answer.recording).toMatchObject({ programmeId: selected.id, ruleId: answer.rule.id, status: 'scheduled' });
+    expect(await (await create()).json()).toEqual(answer);
+    const scheduled = await api(`/live/recordings?${window(now, now + 6 * HOUR)}`, 'GET', undefined, auth);
+    expect(scheduled.headers.get('Cache-Control')).toBe('private, no-store');
+    expect((await scheduled.json() as V.LiveRecordingsResponse).items).toContainEqual(answer.recording!);
+    const remove = (path: string, idempotencyKey = key()) => api(path, 'DELETE', undefined, { ...auth, 'Idempotency-Key': idempotencyKey });
+    const jobPath = `/live/recordings/${answer.recording!.id}`;
+    const rulePath = `/live/recording-rules/${answer.rule.id}`;
+    const deletion = key();
+    for (const attempt of [deletion, deletion, key()]) {
+      const response = await remove(jobPath, attempt);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ accepted: true });
+    }
+    expect((await remove(rulePath)).status).toBe(200);
+    expect((await remove(rulePath)).status).toBe(200);
+    expect((await remove('/live/recordings/unknown')).status).toBe(404);
+    const ended = guide.items.find(item => Date.parse(item.end) < now)!;
+    const refused = await api('/live/recording-rules', 'POST', { programmeId: ended.id, idempotencyKey: key() }, auth);
+    expect(refused.status).toBe(400);
+    expect((await refused.json() as V.ErrorResponse).error.code).toBe('programme_ended');
+    const airing = guide.items.find(item => Date.parse(item.start) < now && Date.parse(item.end) > now)!;
+    const oneOff = await api('/live/recordings', 'POST', { programmeId: airing.id, idempotencyKey: key() }, auth);
+    const job = (await oneOff.json() as V.LiveRecordResult).recording!;
+    expect(job.status).toBe('recording');
+    expect((await remove(`/live/recordings/${job.id}`)).status).toBe(200);
+    const omitted = await api('/live/recording-rules', 'POST', { programmeId: airing.id, idempotencyKey: key() }, auth);
+    expect(omitted.status).toBe(200);
+    const omittedAnswer = await omitted.json() as V.LiveRecordRuleResult;
+    expect(omittedAnswer.outcome).toBe('already_recorded');
+    expect(omittedAnswer.recording).toBeUndefined();
+  } finally {
+    await v2.stop();
   }
 });

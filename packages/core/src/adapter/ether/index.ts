@@ -1165,13 +1165,17 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.LiveRecordResult>('POST', '/live/recordings', request);
   }
 
-  cancelRecording(id: string, request: V.Mutation) {
-    return this.http.request<V.Ack>('DELETE', `/live/recordings/${segment(id)}`, request,
+  createRecordingRule(request: V.LiveRecordRuleRequest) {
+    return this.http.request<V.LiveRecordRuleResult>('POST', '/live/recording-rules', request);
+  }
+
+  cancelRecording(id: string, request: V.Mutation, bodyless = false) {
+    return this.http.request<V.Ack>('DELETE', `/live/recordings/${segment(id)}`, bodyless ? undefined : request,
       { headers: { 'Idempotency-Key': request.idempotencyKey } });
   }
 
-  cancelRecordingRule(id: string, request: V.Mutation) {
-    return this.http.request<V.Ack>('DELETE', `/live/recording-rules/${segment(id)}`, request,
+  cancelRecordingRule(id: string, request: V.Mutation, bodyless = false) {
+    return this.http.request<V.Ack>('DELETE', `/live/recording-rules/${segment(id)}`, bodyless ? undefined : request,
       { headers: { 'Idempotency-Key': request.idempotencyKey } });
   }
 

@@ -56,7 +56,8 @@ export function RecordingPills({ look, programme, recordings, note = true }: {
   const view = useRecordingsView(recordings);
   if (!recordings || !view) return null;
   const recording = view.byProgramme.get(programme.id);
-  const actions = recordingActions(programme, recording, recordings.offer, recordings.ruleFor(programme.id));
+  const actions = recordingActions(programme, recording, recordings.offer, recordings.ruleFor(programme.id),
+    view.pendingRules.get(programme.id)?.outcome);
   if (!actions.length) return null;
   const busy = view.busy.has(programme.id);
   const run = (action: RecordingAction) => {

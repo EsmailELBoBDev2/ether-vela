@@ -1,31 +1,32 @@
 // Live TV recording from the guide (features.liveRecording): GET/POST /live/recordings and the two
 // deletes, over an in-memory schedule per viewer. Statuses follow the clock: scheduled before the
 // airing, recording during it, completed after. VELA_MOCK_LIVE_RECORDING: `absent` (an older Ether),
-// `off` (no DVR folder), `not_allowed`, `no_series`; otherwise available with series. VELA_MOCK_OLD=1
+// `off` (no DVR folder), `not_allowed`, `no_series`, or `legacy`; otherwise offers v2 with series. VELA_MOCK_OLD=1
 // is also an Ether without it.
-import type { Feature, LiveRecording, LiveRecordingRule, LiveRecordingsResponse, LiveRecordResult, Programme, ProtocolError } from '@vela/protocol/types';
+import type { LiveRecording, LiveRecordingFeature, LiveRecordingRule, LiveRecordingsResponse, LiveRecordResult, LiveRecordRuleResult, Programme, ProtocolError } from '@vela/protocol/types';
 
 type Fail = (cls: ProtocolError['class'], code: string, message: string) => never;
 
 const DAY = 86400000;
 const MAX_WINDOW = 7 * DAY;
 
-export function liveRecordingFeature(): (Feature & { series: boolean }) | undefined {
+export function liveRecordingFeature(): LiveRecordingFeature | undefined {
   const mode = process.env.VELA_MOCK_LIVE_RECORDING ?? '';
   if (mode === 'absent' || process.env.VELA_MOCK_OLD === '1') return undefined;
   if (mode === 'off') return { available: false, reason: 'dvr_off', series: false };
   if (mode === 'not_allowed') return { available: false, reason: 'not_allowed', series: false };
-  return { available: true, series: mode !== 'no_series' };
+  const series = mode !== 'no_series';
+  return { available: true, series, ...(mode === 'legacy' ? {} : { version: 2, rules: series, bodylessDelete: true }) };
 }
 
 interface Job { recording: LiveRecording; stopped?: boolean }
-interface Schedule { jobs: Map<string, Job>; rules: Map<string, LiveRecordingRule> }
+interface Schedule { jobs: Map<string, Job>; rules: Map<string, LiveRecordingRule>; removed: Set<string> }
 const schedules = new Map<string, Schedule>();
 let serial = 0;
 
 function schedule(viewerId: string): Schedule {
   let value = schedules.get(viewerId);
-  if (!value) schedules.set(viewerId, value = { jobs: new Map(), rules: new Map() });
+  if (!value) schedules.set(viewerId, value = { jobs: new Map(), rules: new Map(), removed: new Set() });
   return value;
 }
 
@@ -47,12 +48,13 @@ function jobFor(programme: Programme, ruleId?: string): Job {
  */
 export function liveRecordingRoute(method: string, path: string, url: URL, body: any, viewerId: string, fail: Fail,
   programme: (id: string) => Programme | undefined, airings: (channelId: string, from: number, until: number) => Programme[],
-  now = Date.now()): LiveRecordingsResponse | LiveRecordResult | { accepted: true } | undefined {
+  now = Date.now()): LiveRecordingsResponse | LiveRecordResult | LiveRecordRuleResult | { accepted: true } | undefined {
   const recordingMatch = /^\/live\/recordings\/([^/]+)$/.exec(path);
   const ruleMatch = /^\/live\/recording-rules\/([^/]+)$/.exec(path);
-  if (path !== '/live/recordings' && !recordingMatch && !ruleMatch) return undefined;
+  const createRule = path === '/live/recording-rules' && method === 'POST';
+  if (path !== '/live/recordings' && !createRule && !recordingMatch && !ruleMatch) return undefined;
   const feature = liveRecordingFeature();
-  if (!feature?.available) fail('policy', 'feature_unavailable', 'Live TV recording is unavailable');
+  if (!feature?.available || (createRule && !feature.rules)) fail('policy', 'feature_unavailable', 'Live TV recording is unavailable');
   const mine = schedule(viewerId);
 
   if (method === 'GET' && path === '/live/recordings') {
@@ -63,13 +65,14 @@ export function liveRecordingRoute(method: string, path: string, url: URL, body:
     return { items, rules: [...mine.rules.values()] };
   }
 
-  if (method === 'POST' && path === '/live/recordings') {
+  if (method === 'POST' && (path === '/live/recordings' || createRule)) {
     if (typeof body?.programmeId !== 'string' || !body.programmeId || (body.series !== undefined && typeof body.series !== 'boolean')) fail('request', 'invalid_request', 'programmeId required');
     const found = programme(body.programmeId);
     if (!found) fail('not-found', 'not_found', 'Programme not found');
-    if (Date.parse(found.end) <= now) fail('request', 'recording_refused', 'The programme has ended');
-    if (body.series) {
+    if (Date.parse(found.end) <= now) fail('request', createRule ? 'programme_ended' : 'recording_refused', 'The programme has ended');
+    if (createRule || body.series) {
       if (!feature.series) fail('policy', 'feature_unavailable', 'Series recording is unavailable');
+      if (found.seriesEligible === false) fail('request', 'recording_refused', 'This programme has no series');
       let rule = [...mine.rules.values()].find(r => r.name === found.name && r.channelId === found.channelId);
       if (!rule) {
         rule = { id: `rule-${++serial}`, name: found.name, channelId: found.channelId, programmeId: found.id };
@@ -83,7 +86,12 @@ export function liveRecordingRoute(method: string, path: string, url: URL, body:
           mine.jobs.set(job.recording.id, job);
         }
       }
-      return { rule };
+      if (!createRule) return { rule };
+      const selected = [...mine.jobs.values()].find(job => job.recording.programmeId === found.id);
+      if (selected && !selected.stopped && selected.recording.ruleId === rule.id) {
+        return { rule, recording: { ...current(selected, now), ruleId: rule.id } };
+      }
+      return { rule, outcome: selected?.stopped ? 'already_recorded' : 'not_selected' };
     }
     const existing = [...mine.jobs.values()].find(job => job.recording.programmeId === found.id && !job.stopped);
     const job = existing ?? jobFor(found);
@@ -94,17 +102,32 @@ export function liveRecordingRoute(method: string, path: string, url: URL, body:
   if (method === 'DELETE' && recordingMatch) {
     const id = decodeURIComponent(recordingMatch[1]!);
     const job = mine.jobs.get(id);
-    if (!job) fail('not-found', 'not_found', 'Recording not found');
+    if (!job) {
+      if (feature.bodylessDelete && mine.removed.has(id)) return { accepted: true };
+      fail('not-found', 'not_found', 'Recording not found');
+    }
     const status = current(job, now).status;
     if (status === 'recording') job.stopped = true;
-    else if (status === 'scheduled' || status === 'conflict') mine.jobs.delete(id);
+    else if (status === 'scheduled' || status === 'conflict') {
+      mine.jobs.delete(id);
+      mine.removed.add(id);
+    }
     return { accepted: true };
   }
 
   if (method === 'DELETE' && ruleMatch) {
     const id = decodeURIComponent(ruleMatch[1]!);
-    if (!mine.rules.delete(id)) fail('not-found', 'not_found', 'Rule not found');
-    for (const [jobId, job] of mine.jobs) if (job.recording.ruleId === id && Date.parse(job.recording.start) > now) mine.jobs.delete(jobId);
+    if (!mine.rules.delete(id)) {
+      if (feature.bodylessDelete && mine.removed.has(id)) return { accepted: true };
+      fail('not-found', 'not_found', 'Rule not found');
+    }
+    mine.removed.add(id);
+    for (const [jobId, job] of mine.jobs) {
+      if (job.recording.ruleId === id && Date.parse(job.recording.start) > now) {
+        mine.jobs.delete(jobId);
+        mine.removed.add(jobId);
+      }
+    }
     return { accepted: true };
   }
   fail('request', 'method_not_allowed', 'Unsupported method');

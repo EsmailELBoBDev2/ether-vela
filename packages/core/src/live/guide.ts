@@ -406,8 +406,8 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
           ].filter(Boolean).join(' · '));
         },
         // Ether's legacy guide omits media type. Use the classification evidence it does send.
-        seriesEligible: (programme.episodeNumber ?? 0) > 0 ||
-          !programme.genres?.some(value => ['movie', 'movies', 'film'].includes(value.trim().toLowerCase())),
+        seriesEligible: programme.seriesEligible ?? ((programme.episodeNumber ?? 0) > 0 ||
+          !programme.genres?.some(value => ['movie', 'movies', 'film'].includes(value.trim().toLowerCase()))),
         rating: programme.rating ?? '', genre, tone: tone(genre),
         get art() { return artwork().url; },
         get artFit() { return artwork().fit; },

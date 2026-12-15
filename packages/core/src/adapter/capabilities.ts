@@ -590,8 +590,9 @@ export function hasMultiview(adapter: ServerAdapter): adapter is ServerAdapter &
 export interface LiveRecordings {
   liveRecordings(query: V.LiveRecordingsQuery, signal?: AbortSignal): Promise<V.LiveRecordingsResponse>;
   recordProgramme(request: V.LiveRecordRequest): Promise<V.LiveRecordResult>;
-  cancelRecording(id: string, request: V.Mutation): Promise<V.Ack>;
-  cancelRecordingRule(id: string, request: V.Mutation): Promise<V.Ack>;
+  createRecordingRule?(request: V.LiveRecordRuleRequest): Promise<V.LiveRecordRuleResult>;
+  cancelRecording(id: string, request: V.Mutation, bodyless?: boolean): Promise<V.Ack>;
+  cancelRecordingRule(id: string, request: V.Mutation, bodyless?: boolean): Promise<V.Ack>;
 }
 export function hasLiveRecordings(adapter: ServerAdapter): adapter is ServerAdapter & LiveRecordings {
   return ['liveRecordings', 'recordProgramme', 'cancelRecording', 'cancelRecordingRule'].every(name =>
