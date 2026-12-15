@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { orders, harness, home, ordinary, row, wiredCatalogue, type Place } from './home-harness';
+import { orders, harness, home, ordinary, row, title, wiredCatalogue, type Place } from './home-harness';
 import type { Bootstrap } from '../src/wire';
 import type { Change } from '../src/store/watch-state';
 import type { Membership } from '../src/store/home-membership';
@@ -445,4 +445,49 @@ for (const accept of [false, true]) {
       }
     }, snapshot(), 'generated');
   }
+}
+
+for (const scope of ['show', 'season']) for (const played of [true, false]) for (const accepted of [true, false]) {
+  const episode = (position: number) => {
+    const progress = shelf([['film', position], other], 'more');
+    Object.assign(progress.items[0]!.title, { kind: 'episode', showId: 'show', seasonNumber: 2, episodeNumber: 1 });
+    return {
+      ...home([progress]),
+      heroes: [{ title: { ...title('show', 0), kind: 'show' }, reason: 'resume',
+        action: { kind: 'resume', titleId: 'film' }, receiptToken: '' }],
+    } as unknown as Bootstrap;
+  };
+  order(`pending ${scope} mark played=${played}, ${accepted ? 'accepted' : 'refused'} after newer Home`, async f => {
+    const action = () => f.box.get().home.value!.heroActions[0]!;
+    expect(action().action).toBe('resume');
+    const page = f.home.rowItems('continue');
+    await f.settle();
+    const mark = await f.write(scope, { played }, () => f.hidden.add('film'));
+    const publications: unknown[] = [];
+    const unsubscribe = f.box.subscribe(() => {
+      publications.push([f.ids(), action().action, action().progress]);
+    });
+    const loading = f.home.load();
+    await f.settle();
+    await f.land(1, episode(67));
+    await loading;
+    await f.land(0, episode(42).rows[0]);
+    await page;
+    unsubscribe();
+    expect(publications.length).toBeGreaterThan(0);
+    expect(publications).toEqual(publications.map(() => [['other'], 'play', 0]));
+    expect(f.ids()).toEqual(['other']);
+    if (accepted) {
+      mark.answer.resolve(undefined);
+      expect(await mark.done).toBe('accepted');
+      expect(f.ids()).toEqual(['other']);
+      expect(action().action).toBe('play');
+    } else {
+      f.hidden.delete('film');
+      mark.answer.reject(new Error('refused'));
+      expect(await mark.done).toBe('failed');
+      expect(f.rows()[0]?.items.map(c => [c.id, c.progressSeconds])).toEqual([['film', 67], other]);
+      expect(action().action).toBe('resume');
+    }
+  }, episode(42));
 }

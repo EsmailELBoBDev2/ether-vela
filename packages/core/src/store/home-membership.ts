@@ -1,4 +1,4 @@
-import { changeCardWatch, matchesWatch, type Change } from './watch-state';
+import { changeCardWatch, type Change } from './watch-state';
 import type { Card, HomeModel, Row } from '../models';
 import { matchRows, type Watched } from '../discovery/progress';
 import { decide, latest, project, type Mark, type Stop } from './home-progress';
@@ -13,7 +13,6 @@ interface Member {
   seenAt: number;
   readAt: number;
   restoredAt: number;
-  hidden?: boolean;
 }
 
 const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key;
@@ -26,6 +25,26 @@ export class Membership {
   private readonly removed = new Map<string, number>();
   private readonly stops = new Map<string, Stop>();
   private readonly marks = new Map<string, Mark>();
+  private readonly pendingMarks = new Map<{ id: string }, Mark>();
+
+  holdMark(id: string, mark: Mark) {
+    const token = { id };
+    this.pendingMarks.set(token, mark);
+    return () => this.pendingMarks.delete(token);
+  }
+
+  clearPendingMarks() {
+    this.pendingMarks.clear();
+  }
+
+  private drawPendingMarks(model: HomeModel) {
+    if (!this.pendingMarks.size) return model;
+    const marks = new Map<string, Mark>();
+    for (const [token, mark] of this.pendingMarks) marks.set(token.id, mark);
+    const value = project(model, 0, new Map(), new Map(), marks, new Map());
+    const rows = value.rows.filter(row => row.purpose !== 'continue' || row.surface || row.items.length);
+    return rows.length === value.rows.length ? value : { ...value, rows };
+  }
 
   stop(id: string): Readonly<Stop> | undefined {
     return this.stops.get(id);
@@ -173,13 +192,6 @@ export class Membership {
   }
 
   metadata(id: string, change: Change) {
-    if (change.played !== undefined) {
-      // Hide only the current cards matched by homeWatch. A new listing
-      // replaces the member and supplies its own state, even before settlement.
-      const edited = [...this.members.values()].filter(m => !m.hidden && matchesWatch(m.card, id, change));
-      for (const member of edited) member.hidden = true;
-      return () => { for (const member of edited) member.hidden = false; };
-    }
     const member = this.members.get(id);
     if (!member) return;
     const before = member.card;
@@ -267,13 +279,13 @@ export class Membership {
         if (seen.has(card.id)) return false;
         seen.add(card.id);
         present.add(card.id);
-        return !this.members.get(card.id)?.hidden && !held(card);
+        return !held(card);
       });
       if (items.length === row.items.length) return row;
       changed = true;
       return { ...row, items };
     });
-    const missing = [...this.members.values()].filter(m => !m.hidden && !present.has(m.card.id) && !held(m.card));
+    const missing = [...this.members.values()].filter(m => !present.has(m.card.id) && !held(m.card));
     for (const member of missing.sort((a, b) => a.row - b.row || a.index - b.index)) {
       const { shelf, row, index, seenAt } = member;
       const id = member.card.id;
@@ -295,6 +307,6 @@ export class Membership {
       changed = true;
     }
     const visible = rows.filter(row => row.purpose !== 'continue' || row.surface || row.items.length);
-    return changed || visible.length !== rows.length ? { ...model, rows: visible } : model;
+    return this.drawPendingMarks(changed || visible.length !== rows.length ? { ...model, rows: visible } : model);
   }
 }

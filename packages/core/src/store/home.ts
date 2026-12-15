@@ -168,8 +168,9 @@ export class Home {
       if (this.slowTimer) clearTimeout(this.slowTimer);
       this.artworkReads.clear();
       this.cancelReads();
-      // Removals still out belong to the session, not to Home's reads (hiding a first library resets those).
+      // Pending watch changes outlive a Home read reset when the viewer hides a library.
       this.removals.clear();
+      this.membership.clearPendingMarks();
       this.rollbacks.clear();
       this.readOwed = false;
       this.naming?.stop();
@@ -202,34 +203,36 @@ export class Home {
   operation(id: string, change: Change, next: VelaState) {
     const release = change.continueWatching === false ? this.hold(id) : undefined;
     const before = next.home === this.drawn && this.base ? this.base : next.home;
+    const { played, season, ...metadata } = change;
+    const hasMetadata = Object.keys(metadata).length > 0;
     const rollback = change.notInterested && !release ? { id } : undefined;
     let after = before;
-    if (before.value && !release) {
-      const value = homeWatch(before.value, id, change);
-      // Keep Continue in the base. Undoing a filtered array could put back
-      // a card that another action has since removed.
-      if (rollback || change.played !== undefined) {
-        value.rows = value.rows.map((row, i) => row.purpose === 'continue' ? before.value!.rows[i]! : row);
-      }
+    if (before.value && !release && hasMetadata) {
+      const value = homeWatch(before.value, id, metadata);
+      // A held Continue card stays in the base throughout feedback.
+      if (rollback) value.rows = value.rows.map((row, i) => row.purpose === 'continue' ? before.value!.rows[i]! : row);
       after = { ...before, value };
     }
     const undo = watchUndo(before, after);
     let undoMember: (() => void) | undefined;
+    let releaseMark: (() => boolean) | undefined;
     return {
       bounded: !!release,
       publish: () => {
+        if (played !== undefined) releaseMark = this.membership.holdMark(id, { played, season, at: ++this.publication });
         if (rollback) this.rollbacks.add(rollback);
-        if (!release && !rollback) undoMember = this.membership.metadata(id, change);
+        if (!release && !rollback && hasMetadata) undoMember = this.membership.metadata(id, metadata);
         this.commit(() => after, next);
       },
       settle: (refused: boolean, state: VelaState, expired = false) => {
+        const marked = releaseMark?.();
         if (rollback) this.rollbacks.delete(rollback);
         if (release) release(refused, state, expired);
         else if (refused) {
           if (rollback && !this.held(rollback)) this.membership.restore(id, ++this.publication);
           undoMember?.();
           this.commit(home => undo ? undo(home) as HomeState : home, state);
-        }
+        } else if (marked) this.commit(home => home, state);
       },
     };
   }

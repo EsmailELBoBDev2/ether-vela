@@ -172,7 +172,8 @@ export class Catalogue {
     }
     const optimisticChange = title?.kind === 'season' && change.played === false ? { ...change, season: title } : change;
     const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange, !this.home);
-    const operation = this.home?.operation(id, optimisticChange, next);
+    const homeChange = title?.kind === 'season' && change.played !== undefined ? { ...change, season: title } : change;
+    const operation = this.home?.operation(id, homeChange, next);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Error('Watch request expired');
     try {
