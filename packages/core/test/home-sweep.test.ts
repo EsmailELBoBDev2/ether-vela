@@ -21,99 +21,15 @@
 //   and after a final load Home is the server's.
 // VELA_HOME_SWEEP=1 runs all variants.
 import { expect, test } from 'bun:test';
-import { HOME_SLOW_MS, Home, LEDGER_MS, initialHome } from '../src/store/home';
-import { StateBox, idle } from '../src/store/state';
-import type { VelaState } from '../src/store';
-import { Session } from '../src/store/session';
-import { Catalogue } from '../src/store/catalogue';
+import { LEDGER_MS, initialHome } from '../src/store/home';
+import { recoveryOrders } from './home-recovery-orders';
+import { title, row, home, latest, ordinary, nextUp, stale, harness, wiredCatalogue, type Gate, type Kind, type Place } from './home-harness';
 import type { Change } from '../src/store/watch-state';
 import type { Bootstrap } from '../src/wire';
 
 const FULL = process.env.VELA_HOME_SWEEP === '1';
 const REPORT = process.env.HOME_SWEEP_REPORT === '1';
 
-// ---------- server data ----------
-const title = (id: string, positionSeconds: number, watch: Record<string, unknown> = {}) => ({
-  id, kind: 'movie', name: id, summary: '', genres: [], durationSeconds: 100,
-  artwork: [], watch: { positionSeconds, played: false, favorite: false, watchlisted: false, ...watch },
-});
-type Place = [string, number] | [string, number, Record<string, unknown>];
-const items = (places: Place[]) => places.map(([id, at, watch]) => ({ id: `entry:${id}`, kind: 'title', title: title(id, at, watch), receiptToken: '' }));
-const row = (id: string, purpose: string, places: Place[], cursor?: string) => ({
-  id, name: purpose === 'continue' ? 'Continue Watching' : id, purpose, receiptToken: '',
-  continuation: cursor ? 'more' : 'exhausted', ...(cursor ? { nextCursor: cursor } : {}), items: items(places),
-});
-const home = (rows: unknown[], nextCursor?: string) => ({
-  viewer: { id: 'v', name: 'Viewer' }, heroes: [], rows, defaultSkinId: 'cinematic',
-  capabilities: { skins: [], features: {} }, ...(nextCursor ? { nextCursor } : {}),
-}) as unknown as Bootstrap;
-const latest = () => row('latest', 'recommendation', [['latest', 0]]);
-const stale = () => row('stale', 'recommendation', [['stale', 0]]);
-const ordinary = () => row('ordinary', 'recommendation', [['ordinary', 0]]);
-const nextUp = (at: number) => row('next-up', 'nextUp', [['episode', at]]);
-
-// ---------- harness ----------
-type Kind = 'ambient' | 'load' | 'shelf' | 'rowpage' | 'page';
-const resolvers = () => Promise.withResolvers<unknown>();
-/** A read the scripted server holds: its kind, the row it asks for, and the step it was asked at (its start). */
-interface Gate { kind: Kind; id?: string; step: number; owner?: string; answered: boolean; answer: ReturnType<typeof resolvers> }
-
-function harness(first: Bootstrap) {
-  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
-  const gates: Gate[] = [];
-  const at = { step: -1 };
-  let loads = 0;
-  const take = (kind: Kind, id?: string) => {
-    const gate: Gate = { kind, id, step: at.step, answered: false, answer: resolvers() };
-    gates.push(gate);
-    return gate.answer.promise;
-  };
-  const api = {
-    home: async (fresh = false) => fresh ? take('ambient') : loads++ ? take('load') : first,
-    row: async (id: string, cursor?: string) => take(cursor ? 'rowpage' : 'shelf', id),
-    rows: async () => take('page'),
-  };
-  let reset = () => {};
-  Object.assign(api, { namedLibraries: () => new Map(), onLibrariesNamed: () => () => {}, forgetLibraries() {} });
-  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {},
-    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} } as unknown as Session;
-  const clock = { now: 0 };
-  const store = new Home(box, session, () => 640, HOME_SLOW_MS, 1, 0, undefined, () => clock.now);
-  // Runs until nothing moves: no new read asked and no new Home state for two quiet turns in a row.
-  const settle = async () => {
-    let quiet = 0;
-    for (let turn = 0; turn < 200 && quiet < 2; turn++) {
-      const reads = gates.length, state = box.get().home;
-      for (let tick = 0; tick < 20; tick++) await Promise.resolve();
-      quiet = reads === gates.length && state === box.get().home ? quiet + 1 : 0;
-    }
-  };
-  const answer = (gate: Gate, value: unknown) => {
-    if (gate.answered) return;
-    gate.answered = true;
-    if (value instanceof Error) gate.answer.reject(value);
-    else gate.answer.resolve(structuredClone(value));
-  };
-  return { box, reset() { (session as { epoch: number }).epoch++; reset(); }, home: store, gates, settle, answer, clock, at };
-}
-
-/** The catalogue wired to Home as the store wires it, over a server whose answer to the viewer's
- * change waits until released: confirmed changes reach Home, and Home reads again after one. */
-function wiredCatalogue(f: ReturnType<typeof harness>) {
-  const state = f.box.get() as unknown as Record<string, unknown>;
-  f.box.replace({ ...state, titles: {}, related: {}, rows: {}, library: {}, collections: {},
-    search: { query: '', generation: 0, fast: { status: 'idle', items: [], error: '', liveChannels: [], liveProgrammes: [] },
-      descriptive: { status: 'idle', items: [], error: '', canRetry: false }, ai: { status: 'idle', items: [], error: '' } } } as never);
-  const answer = resolvers();
-  const adapter = { titleActions: async () => null, setTitleWatch: () => answer.promise };
-  const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } } as unknown as Session;
-  const hooks = 'operation' in f.home ? f.home : (id: string) => (f.home as unknown as { removing(id: string): () => void }).removing(id);
-  const catalogue = new Catalogue(f.box, session, () => 640, {}, (id, change) => {
-    if (id && change) f.home.changed(id, change);
-    void f.home.refresh('mutation');
-  }, false, undefined, hooks as never);
-  return { catalogue, answer };
-}
 
 // ---------- fixtures ----------
 interface Stop { id: string; place: number; viewedAt?: string; /** The shelf purpose the title is drawn on (Continue unless said). */ purpose?: string }
@@ -679,24 +595,24 @@ function refusedFilmDuringPage(): Fixture {
     mutation: { id: 'film', change: { continueWatching: false }, name: 'removed', refuse: true } };
 }
 
-function fixtures(): { family: string; fixtures: Fixture[] }[] {
+function fixtures(full = FULL): { family: string; fixtures: Fixture[] }[] {
   const extra = [pagedAfter('removed'), pagedAfter('marked'), pagedAfter('finished'), pagedAfter('stopped'),
     ...(['removed', 'marked', 'finished', 'stopped'] as const).map(kind => pagedAfter(kind, true)), twoTemporary(), duplicatePage(),
     pendingBatch('removed'), pendingBatch('marked'), finishDuringPage(), pendingDuringPage(), pendingBatch('removed', true), pendingDuringPage(true), refusedFilmDuringPage()];
   const changes = [undefined, { id: 'film', name: 'removed' }, { id: 'film', name: 'marked' }, { id: 'film', name: 'finished' }] as const;
   return [
     { family: 'overlapping changes', fixtures: extra },
-    { family: 'two first stops', fixtures: [twoStops(false, true), twoStops(true, true), twoStops(true, false), ...(FULL ? [twoStops(false, false)] : [])] },
-    { family: 'next up only', fixtures: [nextUpStops(false), ...(FULL ? [nextUpStops(true)] : [])] },
+    { family: 'two first stops', fixtures: [twoStops(false, true), twoStops(true, true), twoStops(true, false), ...(full ? [twoStops(false, false)] : [])] },
+    { family: 'next up only', fixtures: [nextUpStops(false), ...(full ? [nextUpStops(true)] : [])] },
     { family: 'Home page', fixtures: [
       ...changes.map(change => paged(42, 'continue', change as Fixture['change'])), paged(20, 'continue'), paged(42, 'continue-new'),
-      ...(FULL ? [...changes.slice(1).map(change => paged(20, 'continue', change as Fixture['change'])), paged(20, 'continue-new')] : []),
+      ...(full ? [...changes.slice(1).map(change => paged(20, 'continue', change as Fixture['change'])), paged(20, 'continue-new')] : []),
     ] },
     { family: 'row page', fixtures: [rowPaging()] },
     { family: 'clock, other device, failures, two shelves', fixtures: [expiry(), expiryHeld(), otherDevice(), failing(), twoShelves()] },
-    { family: 'a member removed, then an unrelated change', fixtures: [memberRemoved('removed'), ...(FULL ? [memberRemoved('marked')] : [])] },
+    { family: 'a member removed, then an unrelated change', fixtures: [memberRemoved('removed'), ...(full ? [memberRemoved('marked')] : [])] },
     { family: 'a member past its lifetime or stopped again', fixtures: [memberLater('page'), memberLater('stop'), memberLater('again')] },
-    { family: 'a shelf found again', fixtures: [resolved(), resolved({ id: 'film', name: 'marked' }), ...(FULL ? [resolved({ id: 'film', name: 'removed' })] : [])] },
+    { family: 'a shelf found again', fixtures: [resolved(), resolved({ id: 'film', name: 'marked' }), ...(full ? [resolved({ id: 'film', name: 'removed' })] : [])] },
     { family: 'Continue shelves named alike', fixtures: [namedAlike(2), namedAlike(1)] },
     { family: 'a lagging reconcile and a change waiting', fixtures: [lagging(false), lagging(true)] },
     { family: 'an older page over newer cards', fixtures: [olderPage('marked'), olderPage('removed'), olderPage('favourite'), olderPage('shelf')] },
@@ -705,7 +621,7 @@ function fixtures(): { family: string; fixtures: Fixture[] }[] {
     { family: 'changes waiting on the server', fixtures: [
       pendingChange({ continueWatching: false }, 'removed', false), pendingChange({ played: true }, 'marked', true),
       pendingChange({ favorite: true }, 'favourite', false, true), pendingChange({ continueWatching: false }, 'removed', false, true), removalWhileAnotherReads(),
-      ...(FULL ? [pendingChange({ continueWatching: false }, 'removed', true), pendingChange({ played: true }, 'marked', false)] : []),
+      ...(full ? [pendingChange({ continueWatching: false }, 'removed', true), pendingChange({ played: true }, 'marked', false)] : []),
     ] },
   ];
 }
@@ -753,7 +669,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
   let layout = -1, pageLayout = -1;
   let datedLanded = false;
   // The viewer's change through the catalogue: waiting from `H`, then taken (`Hr`) or refused.
-  let pending = false, taken = -1, made = -1;
+  let pending = false, taken = -1, made = -1, restored = -1;
   /** A successful read that started after the stop settled and carries the title (a full read, or one listing it) may move it back. */
   const mayMoveBack = (id: string, stop: { settledAt?: number; reconcile: string }) => datedLanded || landed.some(read => read.ok
     && read.owner !== stop.reconcile && stop.settledAt !== undefined && read.start > stop.settledAt && (read.full || read.ids.has(id)));
@@ -765,7 +681,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
     && (read.full || (read.kind === 'shelf' && read.id === drawnShelf.get(id))));
   /** A full read adopted as the layout that started after the stop settled and left the title off Continue, with no read started after it listing the title there. */
   const leftOut = (id: string, stop: { at: number; settledAt?: number }) => landed.some(read => read.ok && read.full && read.adopted && stop.settledAt !== undefined
-    && read.start > stop.settledAt && !read.continuing.has(id) && !landed.some(other => other.ok && other.start > read.start && other.continuing.has(id)));
+    && read.start > stop.settledAt && (fixture.mutation?.id !== id || read.start > restored) && !read.continuing.has(id) && !landed.some(other => other.ok && other.start > read.start && other.continuing.has(id)));
   /** A successful read that started after the change and lists the title on Continue brings it back. */
   const relisted = (id: string, when: number) => landed.some(read => read.ok && read.start > when && read.continuing.has(id));
   const fail = (cause: string, at: string, detail: string): undefined => { if (!collected.some(seen => seen.cause === cause && seen.detail === detail)) collected.push({ cause, fixture: fixture.name, order, at, detail }); return undefined; };
@@ -829,8 +745,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
   const drawnOn = (rows: { purpose: string; items: { id: string }[] }[], id: string, purpose: string) =>
     rows.filter(shelf => shelf.purpose === purpose).some(shelf => shelf.items.some(card => card.id === id));
 
-  const publications: VelaState['home'][] = [];
-  f.box.subscribe(() => publications.push(f.box.get().home));
+  let phase = 'start', publication = 0, baseline = 0;
   const check = (at: string, revisionBefore: number, state = f.box.get().home): Failure | undefined => {
     const rows = state.value?.rows ?? [];
     for (const shelf of rows) {
@@ -878,23 +793,25 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
     return undefined;
   };
 
+  f.box.subscribe(() => check(`${phase} publication ${++publication}`, baseline));
   for (let step = 0; step < order.length; step++) {
     const op = order[step]!;
     f.at.step = step;
     const before = f.gates.length;
-    const revision = f.box.get().home.progressRevision;
+    phase = op;
+    const revision = baseline = f.box.get().home.progressRevision;
     const stop = fixture.stops[op];
     if (stop && /^s[A-Z]$/.test(op)) {
       const owner = op[1]!;
       // A title on its shelf when stopped must stay there.
       if (drawnOn(f.box.get().home.value?.rows ?? [], stop.id, stop.purpose ?? 'continue')) confirmed.add(stop.id);
       const watched = { titleId: stop.id, positionSeconds: stop.place, finished: false, ...(stop.viewedAt ? { viewedAt: stop.viewedAt } : {}) };
+      stopped.set(stop.id, { place: stop.place, at: step, reconcile: owner, purpose: stop.purpose ?? 'continue' });
+      lastStop = step;
       f.home.watched(watched);
       void f.home.reconcile(watched).catch(() => {});
       await f.settle();
       own(before, owner, ['ambient', 'shelf']);
-      stopped.set(stop.id, { place: stop.place, at: step, reconcile: owner, purpose: stop.purpose ?? 'continue' });
-      lastStop = step;
     } else if (/^r[A-Z]$/.test(op)) {
       const owner = op[1]!;
       const startedAt = f.gates.find(gate => gate.owner === owner)?.step;
@@ -926,13 +843,14 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
       await f.settle();
       own(before, 'V', ['ambient']);
     } else if (op === 'H' && wired && fixture.mutation) {
-      void wired.catalogue.setTitleWatch(fixture.mutation.id, fixture.mutation.change as never).catch(() => {});
-      await f.settle();
       pending = true;
       made = step;
+      void wired.catalogue.setTitleWatch(fixture.mutation.id, fixture.mutation.change as never).catch(() => {});
+      await f.settle();
     } else if (op === 'Hr' && wired && fixture.mutation) {
       const { id, name, refuse } = fixture.mutation;
       pending = false;
+      if (refuse && name !== 'favourite') restored = step;
       if (refuse) wired.answer.reject(new Error('refused'));
       else {
         context.changed.set(id, name);
@@ -976,15 +894,14 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
       else f.home.watched({ titleId: id, positionSeconds: 100, finished: true });
     }
     await drain(false);
-    for (const [index, state] of publications.splice(0).entries()) check(`${op} publication ${index}`, revision, state);
     check(`after ${op}`, revision);
   }
 
   // Every read answers with the server's word.
-  const revisionBefore = f.box.get().home.progressRevision;
+  phase = 'drain';
+  const revisionBefore = baseline = f.box.get().home.progressRevision;
   f.at.step = order.length;
   await drain(true);
-  for (const [index, state] of publications.splice(0).entries()) check(`drain publication ${index}`, revisionBefore, state);
   check('after every read answered', revisionBefore);
   const state = f.box.get().home;
   const rows = state.value?.rows ?? [];
@@ -1022,6 +939,8 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
   }
   const revisions = typeof fixture.revisions === 'function' ? fixture.revisions(order) : fixture.revisions ?? currentReconciles;
   if (state.progressRevision !== revisions) fail('revision count', 'after every read answered', `${state.progressRevision}, expected ${revisions}`);
+  phase = 'final load';
+  baseline = state.progressRevision;
   // A final load is the server's word.
   const loading = f.home.load();
   await drain(true);
@@ -1035,7 +954,7 @@ async function run(fixture: Fixture, order: string[]): Promise<Failure[]> {
 
 // Keep every family in the small bound. Sample without replacement and
 // always retain the refusal order that exposed the transient empty shelf.
-function schedules(fixture: Fixture[]) {
+function schedules(fixture: Fixture[], full = FULL) {
   let seed = 190;
   return fixture.flatMap(item => {
     const all = orders(item.ops);
@@ -1044,7 +963,7 @@ function schedules(fixture: Fixture[]) {
       const j = seed % n;
       [all[n - 1], all[j]] = [all[j]!, all[n - 1]!];
     }
-    return all.filter((order, i) => FULL || i < 24 || order.join(' ') === 'sA H sB Hr L Lr rB rA')
+    return all.filter((order, i) => full || i < 24 || order.join(' ') === 'sA H sB Hr L Lr rB rA')
       .map(order => ({ fixture: item, order }));
   });
 }
@@ -1094,7 +1013,7 @@ for (const { family, fixtures: list } of fixtures()) {
 
 // An independent model for overlapping writes and reads. The server keeps its
 // two cards in order and changes the cursor with each adopted answer.
-async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', recovery: 'present' | 'absent' | 'hung' | 'failed', retry: boolean) {
+async function race(old: boolean, late: boolean, outcome: 'refuse' | 'accept' | 'timeout', recovery: 'present' | 'absent' | 'hung' | 'failed', retry: boolean) {
   const film = ['film', 42] as Place;
   const snapshot = (listed: boolean, cursor: string) => home([ordinary(),
     row('continue', 'continue', [...(listed ? [film] : []), ['other', 9]], cursor)], 'more');
@@ -1110,7 +1029,10 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
     return key;
   }) as typeof setTimeout;
   globalThis.clearTimeout = ((key: object) => { if (!timers.delete(key)) clear(key as never); }) as typeof clearTimeout;
-  const expire = (delay = 180_000) => { for (const [key, { fn, ms }] of [...timers]) if (ms === delay && timers.delete(key)) fn(); };
+  const expire = () => {
+    for (const [key, { fn, ms }] of timers) if (ms === 20_000 && timers.delete(key)) return fn();
+    throw new Error('missing deadline');
+  };
   try {
     await f.home.ensure();
     const tokens = new Set<number>();
@@ -1137,7 +1059,7 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
     };
     const first = await start(1);
     const second = retry && outcome !== 'timeout' ? await start(2) : undefined;
-    const old = seed % 2 === 0;
+
     if (old) {
       trace.push('ambient');
       void f.home.refresh('ambient', Number.MAX_SAFE_INTEGER);
@@ -1147,7 +1069,7 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
     tokens.delete(1);
     if (outcome === 'timeout') {
       guard = 2;
-      expire(20_000);
+      expire();
     } else if (outcome === 'accept') {
       removedAt = 2;
       first.answer.resolve(undefined);
@@ -1165,11 +1087,6 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
     const newer = retry && outcome === 'timeout' ? await start(2) : undefined;
     if (outcome === 'timeout') {
       expect(f.gates.length).toBe(Number(old) + 1);
-      trace.push('late');
-      if (seed % 3) first.answer.resolve(undefined);
-      else first.answer.reject(new Error('late'));
-      await f.settle();
-      expect(f.gates.length).toBe(Number(old) + 1);
     }
     const answer = async (gate: Gate, kind: typeof recovery) => {
       trace.push(kind);
@@ -1185,6 +1102,15 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
     };
     expect(f.gates.length).toBeGreaterThan(0);
     await answer(f.gates.at(-1)!, outcome === 'timeout' ? recovery : outcome === 'accept' ? 'absent' : 'present');
+    if (outcome === 'timeout') {
+      trace.push(late ? 'late acceptance' : 'late rejection');
+      if (late) first.answer.resolve(undefined);
+      else first.answer.reject(new Error('late'));
+      await f.settle();
+      const repair = late && !newer;
+      expect(f.gates.length).toBe(Number(old) + 1 + Number(repair));
+      if (repair) await answer(f.gates.at(-1)!, 'absent');
+    }
     if (newer) {
       tokens.delete(2);
       trace.push('refuse2');
@@ -1201,32 +1127,38 @@ async function race(seed: number, outcome: 'refuse' | 'accept' | 'timeout', reco
     await final;
     expect(f.box.get().home.value!.rows[1]!.items.map(c => c.id)).toEqual(['film', 'other']);
   } catch (error) {
-    throw new Error(`seed ${seed}: ${trace.join(' ')}`, { cause: error });
+    throw new Error(`${trace.join(' ')}`, { cause: error });
   } finally {
     globalThis.setTimeout = schedule;
     globalThis.clearTimeout = clear;
   }
 }
 
-test('first refusal cannot flash a title through a second removal', () => race(1, 'refuse', 'present', true));
-test('deadline errors and requires a new bounded read before restoring, ignoring late answers', () => race(2, 'timeout', 'hung', true));
-test('seeded write and recovery orders', async () => {
-  let seed = 168;
-  for (let i = 0; i < (FULL ? 1024 : 48); i++) {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    await race(seed, (['refuse', 'accept', 'timeout'] as const)[seed % 3]!,
-      (['hung', 'failed', 'present', 'absent'] as const)[seed >>> 30]!, !!(seed & 8));
+// Enumerate each meaningful combination exactly once.
+let races = 0;
+for (const old of [false, true]) for (const retry of [false, true]) {
+  const context = (old ? 'ambient' : 'no ambient') + (retry ? ', retry' : ', single');
+  for (const outcome of ['refuse', 'accept'] as const) {
+    races++;
+    test(`overlapping writes: ${context}, ${outcome}`, () => race(old, false, outcome, 'present', retry));
   }
-}, 60_000);
+  for (const result of ['hung', 'failed', 'present', 'absent'] as const) for (const late of [false, true]) {
+    races++;
+    test(`deadline: ${context}, recovery ${result}, late ${late ? 'acceptance' : 'refusal'}`,
+      () => race(old, late, 'timeout', result, retry));
+  }
+}
+
+if (REPORT) {
+  for (const full of [false, true]) {
+    const distinct = new Set(fixtures(full).flatMap(group => schedules(group.fixtures, full)
+      .map(({ fixture, order }) => JSON.stringify([fixture.name, fixture.first, fixture.mutation, fixture.change, order]))));
+    console.log(full ? 'full' : 'default', distinct.size, races, recoveryOrders, 'distinct schedules', distinct.size + races + recoveryOrders);
+  }
+}
 
 test('Home changes reach replace only through the Home boundary', async () => {
   const f = harness(home([ordinary()]));
-  const owner = f.home as unknown as { drawn?: VelaState['home'] };
-  const replace = f.box.replace.bind(f.box);
-  f.box.replace = state => {
-    if (state.home !== f.box.get().home && owner.drawn !== state.home) throw new Error('outside Home');
-    replace(state);
-  };
   await f.home.ensure();
   expect(() => f.box.update('home', () => initialHome)).toThrow('outside Home');
 });

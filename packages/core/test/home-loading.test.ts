@@ -5,7 +5,8 @@ import { StateBox, idle, type Load } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { Session } from '../src/store/session';
 import { Catalogue } from '../src/store/catalogue';
-import { homeWatch, type Change } from '../src/store/watch-state';
+import { guardHome } from './home-harness';
+import type { Change } from '../src/store/watch-state';
 import type { Watched } from '../src/discovery/progress';
 import type { Bootstrap } from '../src/wire';
 
@@ -708,6 +709,7 @@ function interleaving(reconcileSpacingMs = 0, clock = { now: 0 }, first: Bootstr
   const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { resets = fn; }, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check() {} } as unknown as Session;
   const home = new Home(box, session, () => 640, HOME_SLOW_MS, 1, reconcileSpacingMs, undefined, () => clock.now);
+  guardHome(box, home);
   /** A new session (sign-out, a server switch). */
   const reset = () => { (session as unknown as { epoch: number }).epoch++; resets(); };
   const progress = () => box.get().home.value!.rows[0]!.items[0]!.progressSeconds;
@@ -2000,9 +2002,11 @@ test('marking a season unwatched after a stop of one of its episodes shows the r
   await f.asked('shelf');
   // As catalogue does: the optimistic mark first (it drops the episode from Continue), then the confirmed change.
   const season = { played: false, season: { showId: 'show', seasonNumber: 1 } };
-  f.box.update('home', home => ({ ...home, value: homeWatch(home.value!, 'season-1', season) }));
+  const operation = f.home.operation('season-1', season, f.box.get());
+  operation.publish();
   expect(episodeShown(f)).toEqual([]);
   f.home.changed('season-1', season);
+  operation.settle(false, f.box.get());
   const mutating = f.home.refresh('mutation');
   (await f.asked('ambient')).resolve(episodeBootstrap(0, 'recommendation'));
   await mutating;
@@ -2575,10 +2579,12 @@ for (const change of [{ continueWatching: false }, { played: true }] as const) {
     }
     const page = await f.asked('page');
     const write = { ...change };
-    f.box.update('home', home => ({ ...home, value: homeWatch(home.value!, 'after', write) }));
+    const operation = f.home.operation('after', write, f.box.get());
+    operation.publish();
     // Once the write answers, the PR records the confirmed change in Home.
     const changed = (f.home as { changed?: (id: string, change: Change) => void }).changed;
     changed?.call(f.home, 'after', write);
+    operation.settle(false, f.box.get());
     clock.now += 180_001;
     expirePage?.();
     // Run the next ledger retirement before the old page can publish.
@@ -3030,4 +3036,10 @@ test('a write deadline reports failure and a late acceptance cannot release a ne
     expect(onContinue(f.box.get().home.value!.rows)[0]).toEqual(['film', reset ? 12 : 35]);
     (await f.requested('ambient', 1)).resolve(continuingHome(['film', 35]));
   }
+});
+
+test('interleaving rejects a Home snapshot written outside the boundary', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  expect(() => f.box.update('home', () => initialHome)).toThrow('outside Home');
 });
