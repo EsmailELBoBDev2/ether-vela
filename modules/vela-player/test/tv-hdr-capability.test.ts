@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-(process.platform === 'darwin' ? test : test.skip)('tvOS requires positive HDR output evidence when display matching is disabled', async () => {
+(process.platform === 'darwin' ? test : test.skip)('tvOS declares HDR on an unproven output, classifies refusals as the engine does, and reads the intended delivery', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'vela-tv-hdr-'));
   try {
     const probe = join(scratch, 'probe');

@@ -350,6 +350,12 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("capabilities") { () -> [String: Any] in
             MainActor.assumeIsolated { PlayerCapabilities.probe() }
         }.runOnQueue(.main)
+        #if os(tvOS)
+        // The Apple TV output state behind the last declaration (sdr, hdrProven or hdrUnproven).
+        AsyncFunction("hdrOutputState") { () -> String in
+            MainActor.assumeIsolated { TVHDROutput.lastState.rawValue }
+        }.runOnQueue(.main)
+        #endif
 
         // The trusted playback controller's media access; null clears it.
         Function("setMediaAccess") { (access: [String: Any]?) in
