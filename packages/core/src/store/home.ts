@@ -10,7 +10,7 @@ import { artworkURL } from '../discovery/artwork';
 import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/models';
 import { adoptHome, drawnAs, homeWatched, joinContinue, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
 import { decide, later, observations, place, project, type Mark, type Stop } from './home-progress';
-import { homeWatch, type Change } from './watch-state';
+import { homeWatch, watchUndo, type Change } from './watch-state';
 import type { Card, Destination, HomeModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
 import type { ServerAdapter } from '../adapter';
@@ -157,15 +157,41 @@ export class Home {
       this.naming = undefined;
       this.homePages.clear();
       this.trusted++;
-      this.box.update('home', () => initialHome);
+      this.commit(() => initialHome);
       this.box.update('libraries', () => idle());
     });
     // A first library hidden, as the viewer hides it or as their stored choice arrives.
     box.subscribe(() => this.distrustLibraries());
   }
 
-  private update(change: (home: HomeState) => HomeState): void {
-    this.box.update('home', change);
+  private drawn?: HomeState;
+
+  private commit(change: (home: HomeState) => HomeState, state = this.box.get()): void {
+    this.drawn = change(state.home);
+    this.box.replace(this.drawn === state.home ? state : { ...state, home: this.drawn });
+  }
+
+  operation(id: string, change: Change, next: VelaState) {
+    const release = change.continueWatching === false ? this.removing(id) : undefined;
+    const before = next.home;
+    const after = before.value ? { ...before, value: homeWatch(before.value, id, change) } : before;
+    const undo = watchUndo(before, after);
+    return {
+      bounded: !!release,
+      publish: () => this.commit(() => after, next),
+      settle: (refused: boolean, state: VelaState) => {
+        if (refused) this.commit(home => undo ? undo(home) as HomeState : home, state);
+        release?.(refused);
+      },
+    };
+  }
+
+  feedback(id: string, change: Change, next: VelaState): void {
+    this.commit(home => home.value ? { ...home, value: homeWatch(home.value, id, change) } : home, next);
+  }
+
+  progressed(): void {
+    this.commit(home => ({ ...home, progressRevision: home.progressRevision + 1 }));
   }
 
   private cancelReads(): void {
@@ -258,7 +284,7 @@ export class Home {
     const shelves = new Set(now.home.value?.rows.map(row => row.id));
     const rows = Object.fromEntries(Object.entries(now.rows).flatMap(([id, page]) =>
       !this.homePage(id, shelves) ? [[id, page]] : page.load === 'loading' ? [[id, loading<Row>()]] : []));
-    this.box.replace({ ...now, rows, home: reread ? { ...initialHome, progressRevision: now.home.progressRevision } : now.home });
+    this.commit(home => reread ? { ...initialHome, progressRevision: home.progressRevision } : home, { ...now, rows });
     if (reread) void this.load();
   }
 
@@ -282,7 +308,7 @@ export class Home {
       this.controller = undefined;
     });
     this.reading = reading;
-    this.update(home => ({ ...home, code: undefined, status: undefined, failure: undefined, ...loading(home), slow: false }));
+    this.commit(home => ({ ...home, code: undefined, status: undefined, failure: undefined, ...loading(home), slow: false }));
     return reading;
   }
 
@@ -303,7 +329,7 @@ export class Home {
     if (this.slowTimer) clearTimeout(this.slowTimer);
     const slowTimer = setTimeout(() => {
       if (!ticket.current() || signal.aborted) return;
-      this.update(home => homePresentation(home.load, home.value !== undefined, HOME_SLOW_MS) === 'slow'
+      this.commit(home => homePresentation(home.load, home.value !== undefined, HOME_SLOW_MS) === 'slow'
         ? { ...home, slow: true }
         : home);
     }, this.slowDelayMs);
@@ -337,7 +363,7 @@ export class Home {
       if (!ticket.current()) return;
       this.fullReads++;
       this.standIns.clear();
-      this.update(home => this.withLate({ ...home, ...ready(this.project(model, generation, observations(model.rows, model.hero))), slow: false, rowsLoading: [], moreRows: 'idle' }));
+      this.commit(home => this.withLate({ ...home, ...ready(this.project(model, generation, observations(model.rows, model.hero))), slow: false, rowsLoading: [], moreRows: 'idle' }));
       if (!model.liveAvailable) this.checkLiveChannels(connection, false);
       this.readOnHidden();
     } catch (error) {
@@ -346,7 +372,7 @@ export class Home {
       if (this.keptOver(generation)) return;
       if (connection && await ticket.relocate(connection, error)) return;
       if (!ticket.current() || controller !== this.controller || this.keptOver(generation)) return;
-      this.update(home => ({ ...home, ...failed(error, home), slow: false }));
+      this.commit(home => ({ ...home, ...failed(error, home), slow: false }));
     } finally {
       ticket.end();
       clearTimeout(slowTimer);
@@ -364,7 +390,7 @@ export class Home {
 
   /** Home keeps what it shows and settles ready, with no error. */
   private settle(): void {
-    this.update(home => home.value
+    this.commit(home => home.value
       ? { ...home, ...ready(home.value), code: undefined, status: undefined, failure: undefined, slow: false }
       : home);
   }
@@ -377,7 +403,7 @@ export class Home {
     const epoch = this.session.epoch;
     const stop = adapter.onLibrariesNamed(named => {
       if (epoch !== this.session.epoch) return;
-      this.update(home => this.withLate(home));
+      this.commit(home => this.withLate(home));
       this.box.update('rows', rows => {
         let changed = false;
         const next = Object.fromEntries(Object.entries(rows).map(([id, page]) => {
@@ -421,17 +447,17 @@ export class Home {
     if (!offered) {
       this.liveProbe?.abort();
       this.liveProbe = undefined;
-      this.update(home => home.liveChannels === undefined ? home : { ...home, liveChannels: undefined });
+      this.commit(home => home.liveChannels === undefined ? home : { ...home, liveChannels: undefined });
       return;
     }
     if (!needsHomeChannelProbe(adapter) || this.liveProbe) return;
     const probe = new AbortController();
     this.liveProbe = probe;
-    if (!this.box.get().home.liveChannels) this.update(home => ({ ...home, liveChannels: 'checking' }));
+    if (!this.box.get().home.liveChannels) this.commit(home => ({ ...home, liveChannels: 'checking' }));
     const settle = (result?: 'empty' | 'present') => {
       if (this.liveProbe !== probe) return;
       this.liveProbe = undefined;
-      this.update(home => {
+      this.commit(home => {
         const liveChannels = result ?? (home.liveChannels === 'checking' ? undefined : home.liveChannels);
         return liveChannels === home.liveChannels ? home : { ...home, liveChannels };
       });
@@ -474,7 +500,7 @@ export class Home {
       this.session.adoptCapabilities(capabilities);
       if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
       if (controller.signal.aborted) return;
-      this.update(home => {
+      this.commit(home => {
         if (!home.value) return home;
         const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
         this.standIns.clear();
@@ -548,7 +574,7 @@ export class Home {
       const current = this.removals.get(id);
       if (!current?.delete(removal)) return;
       if (current.size) {
-        if (refused) this.update(home => {
+        if (refused) this.commit(home => {
           const value = home.value && homeWatch(home.value, id, { continueWatching: false });
           return value && progressShown(value) !== progressShown(home.value!) ? { ...home, value } : home;
         });
@@ -585,7 +611,7 @@ export class Home {
     }
     const fresh = await read;
     this.session.check(epoch, 'hero artwork');
-    this.update(home => !home.value ? home : ({ ...home, value: {
+    this.commit(home => !home.value ? home : ({ ...home, value: {
       ...home.value, hero: home.value.hero.map(hero => hero.id === id ? { ...hero, backdrop: fresh.backdrop, backdropFit: fresh.backdropFit,
         poster: fresh.poster, posterFit: fresh.posterFit, logo: fresh.logo } : hero),
     } }));
@@ -603,7 +629,7 @@ export class Home {
       const shown = this.shownStops.get(watched.titleId) ?? new Set<string>();
       this.shownStops.set(watched.titleId, shown.add(stopKey(watched)));
     }
-    this.update(home => {
+    this.commit(home => {
       if (!home.value) return home;
       const value = kept ? project(home.value, this.publication, this.ledger, new Map([[watched.titleId, watched]]), this.marks, this.removed)
         : homeWatched(home.value, watched);
@@ -619,7 +645,7 @@ export class Home {
     if (change.played !== undefined) this.marks.set(id, { at, played: change.played, season: change.season });
     if (change.continueWatching === false) this.removed.set(id, at);
     const { played, season, continueWatching, ...metadata } = change;
-    this.update(home => {
+    this.commit(home => {
       if (!home.value) return home;
       const base = Object.keys(metadata).length ? homeWatch(home.value, id, metadata) : home.value;
       return { ...home, value: project(base, at - 1, this.ledger, new Map(), this.marks, this.removed) };
@@ -813,7 +839,7 @@ export class Home {
         // In the read's own order, so each lands where the read placed it.
         const order = (id: string) => rows.find(row => row.purpose === 'continue' && row.items.some(card => card.id === id))?.items.findIndex(card => card.id === id) ?? -1;
         const joining = [...confirmed, ...(join ? [watched.titleId] : [])].sort((a, b) => order(a) - order(b));
-        this.update(home => {
+        this.commit(home => {
           let joined = home.value;
           for (const id of joining) if (joined) joined = joinContinue(joined, rows, id, layout);
           const base = home.value && whole ? merge(home.value) : joined;
@@ -967,7 +993,7 @@ export class Home {
       if (granted && !this.readOns.has(next.id)) this.readOns.set(next.id, granted);
     }
     this.standIns.clear();
-    this.box.update('home', home => {
+    this.commit(home => {
       if (!home.value) return home;
       const value = adoptHome(home.value, fresh);
       return value === home.value ? home : this.withLate({ ...home, value, ...this.paged(home, value) });
@@ -990,9 +1016,9 @@ export class Home {
     const unpin = setTimeout(() => {
       if (this.paging !== request) return;
       this.paging = undefined;
-      this.box.update('home', home => home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home);
+      this.commit(home => home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home);
     }, READ_LIFETIME_MS);
-    this.box.update('home', home => ({ ...home, moreRows: 'loading' }));
+    this.commit(home => ({ ...home, moreRows: 'loading' }));
     let connection: Connection | undefined;
     try {
       connection = await this.session.ready();
@@ -1003,7 +1029,7 @@ export class Home {
       const images = await connection.images();
       this.session.check(epoch, 'home rows');
       if (this.paging !== request) return;
-      this.box.update('home', home => {
+      this.commit(home => {
         // Home was read afresh meanwhile: its own cursor pages on (paged).
         if (!home.value || home.value.nextCursor !== cursor || trusted !== this.trusted) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
         // The server's own Continue shelf (the same id or key) completes a stand-in in place: the
@@ -1036,7 +1062,7 @@ export class Home {
       if (epoch !== this.session.epoch) return;
       if (this.paging !== request) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error)) return;
-      if (epoch === this.session.epoch && this.paging === request) this.box.update('home', home => ({ ...home, moreRows: 'failed' }));
+      if (epoch === this.session.epoch && this.paging === request) this.commit(home => ({ ...home, moreRows: 'failed' }));
     } finally {
       clearTimeout(unpin);
       if (this.paging === request) this.paging = undefined;
@@ -1078,7 +1104,7 @@ export class Home {
         if ((owned && !owned()) || trusted !== this.trusted) break;
         let added = 0;
         const read = cursor;
-        this.box.update('home', home => {
+        this.commit(home => {
           const current = home.value?.rows.find(r => r.id === rowId);
           if (!home.value || !current || current.nextCursor !== read || trusted !== this.trusted) return home;
           const seen = new Set(current.items.map(item => item.id));
@@ -1145,7 +1171,7 @@ export class Home {
   }
 
   private setRowLoading(rowId: string, on: boolean): void {
-    this.update(home => {
+    this.commit(home => {
       const rowsLoading = home.rowsLoading.filter(id => id !== rowId);
       if (on) rowsLoading.push(rowId);
       return { ...home, rowsLoading };

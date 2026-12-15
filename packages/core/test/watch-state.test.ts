@@ -1,6 +1,7 @@
 import { expect, jest, test } from 'bun:test';
 import type { Card } from '../src/models';
 import type { VelaState } from '../src/store';
+import { Home } from '../src/store/home';
 import { Catalogue } from '../src/store/catalogue';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
@@ -189,6 +190,20 @@ test('a confirmed Continue removal names its change to Home', async () => {
   expect(told).toEqual([['keep', { continueWatching: false }]]);
 });
 
+function watchHome(box: StateBox<VelaState>, session: unknown, held?: (id: string) => void, released?: (refused: boolean) => void) {
+  const home = new Home(box, session as Session, () => 640);
+  const prepare = home.operation.bind(home);
+  home.operation = (id, change, next) => {
+    const operation = prepare(id, change, next);
+    if (operation.bounded) held?.(id);
+    return { ...operation, settle(refused, state) {
+      operation.settle(refused, state);
+      if (operation.bounded) released?.(refused);
+    } };
+  };
+  return home;
+}
+
 test('a Continue removal is held back in Home from before it is sent until Home has the confirmed removal, or until it was rolled back', async () => {
   for (const outcome of ['accepted', 'refused'] as const) {
     const box = new StateBox(stateWithCards());
@@ -199,10 +214,9 @@ test('a Continue removal is held back in Home from before it is sent until Home 
     } };
     const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
     const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, (id, change) => { events.push(`confirmed ${id} ${JSON.stringify(change)}`); },
-      false, undefined, id => {
-        events.push(`held ${id}, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`);
-        return () => events.push(`released ${id}, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`);
-      });
+      false, undefined, watchHome(box, session,
+        id => events.push(`held ${id}, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`),
+        () => events.push(`released keep, Continue ${box.get().home.value!.rows[0]!.items.map(value => value.id)}`)));
     await catalogue.setTitleWatch('keep', { continueWatching: false }).catch(() => {});
     expect({ outcome, events }).toEqual({ outcome, events: outcome === 'accepted'
       ? ['held keep, Continue target,keep', 'sent, Continue target', 'confirmed keep {"continueWatching":false}', 'released keep, Continue target']
@@ -212,7 +226,8 @@ test('a Continue removal is held back in Home from before it is sent until Home 
   const held: string[] = [];
   const adapter = { titleActions: async () => null, setTitleWatch: async () => undefined };
   const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
-  const catalogue = new Catalogue(new StateBox(stateWithCards()), session as unknown as Session, () => 640, {}, () => {}, false, undefined, id => { held.push(id); return () => {}; });
+  const box = new StateBox(stateWithCards());
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, undefined, watchHome(box, session, id => held.push(id)));
   await catalogue.setTitleWatch('keep', { played: true });
   expect(held).toEqual([]);
 });
@@ -225,7 +240,7 @@ test('a Continue removal whose optimistic write a subscriber throws on still rel
   const adapter = { titleActions: async () => null, setTitleWatch: async () => { sent++; } };
   const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
   const released: (boolean | undefined)[] = [];
-  const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, undefined, () => refused => { released.push(refused); });
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, undefined, watchHome(box, session, undefined, refused => released.push(refused)));
   await expect(catalogue.setTitleWatch('keep', { continueWatching: false })).rejects.toThrow();
   expect({ sent, released }).toEqual({ sent: 0, released: [true] });
 });

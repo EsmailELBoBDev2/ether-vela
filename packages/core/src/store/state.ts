@@ -75,7 +75,6 @@ export class StateBox<S extends object> {
   update<K extends keyof S>(key: K, change: (slice: S[K]) => S[K]): void {
     const next = change(this.state[key]);
     if (next === this.state[key]) return;
-    this.state = { ...this.state, [key]: next };
-    for (const listener of [...this.listeners]) listener();
+    this.replace({ ...this.state, [key]: next });
   }
 }

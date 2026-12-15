@@ -108,7 +108,7 @@ function wiredCatalogue(f: ReturnType<typeof harness>) {
   const answer = resolvers();
   const adapter = { titleActions: async () => null, setTitleWatch: () => answer.promise };
   const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } } as unknown as Session;
-  const hooks = 'operation' in f.home ? f.home : (id: string) => f.home.removing(id);
+  const hooks = 'operation' in f.home ? f.home : (id: string) => (f.home as Home).removing(id);
   const catalogue = new Catalogue(f.box, session, () => 640, {}, (id, change) => {
     if (id && change) f.home.changed(id, change);
     void f.home.refresh('mutation');
@@ -1206,7 +1206,7 @@ test.failing('seeded write and recovery orders', async () => {
   }
 });
 
-test.failing('Home changes reach replace only through the Home boundary', async () => {
+test('Home changes reach replace only through the Home boundary', async () => {
   const f = harness(home([ordinary()]));
   const owner = f.home as unknown as { drawn?: VelaState['home'] };
   const replace = f.box.replace.bind(f.box);

@@ -25,6 +25,7 @@ import { Lane } from './lane';
 import { PendingTitles } from './pending';
 import type { Session } from './session';
 import { failed, loading, ready, StateBox, type Loadable } from './state';
+import type { Home } from './home';
 import type { VelaState } from './index';
 import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
@@ -170,17 +171,19 @@ export class Catalogue {
       }
     }
     const optimisticChange = title?.kind === 'season' && change.played === false ? { ...change, season: title } : change;
-    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange);
-    // Held until a confirmed removal has reached Home, or the removal failed and was rolled back.
-    const removing = change.continueWatching === false ? this.removingFromHome(id) : undefined;
-    let refused = false;
+    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange, !this.home);
+    const operation = this.home?.operation(id, optimisticChange, next);
     try {
-      this.box.replace(next);
+      if (operation) operation.publish();
+      else this.box.replace(next);
       const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
       if (epoch !== this.session.epoch) return;
       if (feedbackChange && result?.watch) {
         const { notInterested, thumbsUp } = result.watch;
-        this.box.replace(optimisticWatchState(this.box.get(), id, { notInterested, thumbsUp }));
+        const feedback = { notInterested, thumbsUp };
+        const state = optimisticWatchState(this.box.get(), id, feedback, !this.home);
+        if (this.home) this.home.feedback(id, feedback, state);
+        else this.box.replace(state);
       }
       void this.title(id, true);
       if (feedbackChange && this.box.get().titleFeedback) {
@@ -201,14 +204,15 @@ export class Catalogue {
           }
           return next;
         });
-        this.box.update('home', home => ({ ...home, progressRevision: home.progressRevision + 1 }));
+        this.home?.progressed();
       }
+      operation?.settle(false, this.box.get());
     } catch (error) {
-      refused = true;
-      if (epoch === this.session.epoch) this.box.updateState(rollback);
+      if (epoch === this.session.epoch) {
+        if (operation) operation.settle(true, rollback(this.box.get()));
+        else this.box.updateState(rollback);
+      }
       throw new Error(msg('cardMenu.actionFailed'), { cause: error });
-    } finally {
-      removing?.(refused);
     }
   }
 
@@ -378,8 +382,7 @@ export class Catalogue {
     /** This device plays YouTube trailers in the privacy-enhanced embed (VelaPlatform.trailerEmbed). */
     private readonly platformEmbedsTrailers = false,
     private readonly platformLaunchesApps?: boolean,
-    /** A removal from Continue is about to be sent: Home holds the title back until the returned function is called. */
-    private readonly removingFromHome: (id: string) => (refused?: boolean) => void = () => () => {},
+    private readonly home?: Pick<Home, 'operation' | 'feedback' | 'progressed'>,
   ) {
     session.onReset(() => {
       this.launchPreparation.clear();

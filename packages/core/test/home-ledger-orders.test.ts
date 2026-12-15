@@ -71,7 +71,7 @@ const wiredCatalogue = (f: ReturnType<typeof harness>, adapter: object) => {
   return new Catalogue(f.box, session as unknown as Session, () => 640, {}, (id, change) => {
     if (id && change) f.home.changed(id, change);
     void f.home.refresh('mutation');
-  }, false, undefined);
+  }, false, undefined, f.home);
 };
 const stopOf = (titleId: string, positionSeconds: number, viewedAt?: string) => ({ titleId, positionSeconds, finished: false, ...(viewedAt ? { viewedAt } : {}) });
 const cont = (items: T[]) => row('continue', 'continue', items);

@@ -2427,7 +2427,7 @@ function catalogueOn(f: ReturnType<typeof interleaving>) {
   const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } } as unknown as Session;
   const catalogue = new Catalogue(f.box, session, () => 640, {}, (id, change) => {
     if (id && change) f.home.changed(id, change);
-  }, false, undefined, id => f.home.removing(id));
+  }, false, undefined, f.home);
   /** Removes a title from Continue; resolves once the server was asked. */
   const remove = async (id: string) => {
     const before = sent.length;

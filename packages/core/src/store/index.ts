@@ -185,7 +185,7 @@ export function createVela(options: VelaOptions): Vela {
   const catalogue = new Catalogue(box, session, width, {}, (id, change) => {
     if (id && change) home.changed(id, change);
     void home.refresh('mutation');
-  }, options.trailerEmbed === true, options.clientLaunch, id => home.removing(id));
+  }, options.trailerEmbed === true, options.clientLaunch, home);
   const playlists = new Playlists(box, session, width);
   const music = new Music(box, session, width);
   // Library views hear of a forgotten server first: one that cannot be reset stops the removal
