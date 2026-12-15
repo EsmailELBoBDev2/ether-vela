@@ -122,7 +122,7 @@ export function project(model: HomeModel, start: number, stops: ReadonlyMap<stri
   const rows = model.rows.map(row => {
     let items = row.items.map(draw);
     if (row.purpose === 'continue') items = items.filter(({ id }) => !reset.has(id) &&
-      (removed.get(id) ?? 0) <= Math.max(start, stops.get(id)?.at ?? 0));
+      (removed.get(id) ?? 0) <= start);
     return items.length === row.items.length && items.every((item, i) => item === row.items[i]) ? row : { ...row, items };
   });
   const heroActions = model.heroActions.map(action => {

@@ -4,8 +4,9 @@ import { matchRows } from '../discovery/progress';
 import { affected, project, type Mark, type Stop } from './home-progress';
 
 type Source = 'full' | 'shelf' | 'page' | 'batch';
+type Shelf = Omit<Row, 'items'>;
 interface Member {
-  shelf: Row;
+  shelf: Shelf;
   row: number;
   index: number;
   card: Card;
@@ -14,7 +15,7 @@ interface Member {
   restoredAt: number;
 }
 
-const same = (a: Row, b: Row) => a.id === b.id || !!a.key && a.key === b.key;
+const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key;
 
 /** Only a covering read can withdraw membership. A page supplies positive
  * evidence only. The ledger owns positions and the lifetime of each stop. */
@@ -47,17 +48,40 @@ export class Membership {
     this.removed.set(id, at);
   }
 
-  /** A shelf already on screen keeps its leading cards as the server pages it on. */
-  page(row: Row, shown: HomeModel | undefined): Row {
-    if (row.purpose !== 'continue') return row;
-    const previous = shown?.rows.find(other => same(row, other));
-    const leading = previous?.items ?? [];
-    const kept = new Set(leading.map(card => card.id));
-    const rest = row.items.filter(card => !kept.has(card.id)).map(card => {
-      const known = this.members.get(card.id);
-      return known && same(row, known.shelf) ? known.card : card;
+  /** A reminted key still owns one position. Only the incoming row owns the cursor.
+   * A temporary shelf may have leading cards that are missing from the base. */
+  append(base: Row[], page: Row[], shown?: Row[]): Row[] {
+    const rows = base.slice();
+    for (const row of page) {
+      const index = row.key ? rows.findIndex(other => other.key === row.key) : -1;
+      const previous = rows[index] ?? shown?.find(other => same(row, other));
+      const leading = previous?.items ?? [];
+      const seen = new Set(leading.map(card => card.id));
+      const rest = row.items.filter(card => !seen.has(card.id)).map(card => {
+        const known = shown && row.purpose === 'continue' && this.members.get(card.id);
+        return known && same(row, known.shelf) ? known.card : card;
+      });
+      const next = leading.length ? { ...row, items: [...leading, ...rest] } : row;
+      if (index < 0) rows.push(next);
+      else rows[index] = next;
+    }
+    return rows;
+  }
+
+  /** Undo and adopted tails can reinsert an old card without any new server evidence.
+   * Remove it from the base too, before the last reader releases the exclusion. */
+  exclude(model: HomeModel): HomeModel {
+    if (!this.removed.size) return model;
+    let changed = false;
+    const rows = model.rows.map(row => {
+      if (row.purpose !== 'continue') return row;
+      const items = row.items.filter(({ id }) => !this.removed.has(id) ||
+        (this.members.get(id)?.seenAt ?? 0) > this.removed.get(id)!);
+      if (items.length === row.items.length) return row;
+      changed = true;
+      return { ...row, items };
     });
-    return { ...row, items: [...leading, ...rest] };
+    return changed ? { ...model, rows } : model;
   }
 
   metadata(id: string, change: Change) {
@@ -69,10 +93,21 @@ export class Membership {
   }
 
   filter(before: HomeModel, after: HomeModel) {
+    const filtered = new Map<string, Member>();
     const left = new Set(after.rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.map(card => card.id)));
     for (const row of before.rows) if (row.purpose === 'continue') {
-      for (const card of row.items) if (!left.has(card.id)) this.members.delete(card.id);
+      for (const { id } of row.items) if (!left.has(id)) {
+        const member = this.members.get(id);
+        if (member) filtered.set(id, member);
+        this.members.delete(id);
+      }
     }
+    return (model: HomeModel) => {
+      for (const row of model.rows) if (row.purpose === 'continue') for (const { id } of row.items) {
+        const member = filtered.get(id);
+        if (member && !this.members.has(id) && member.seenAt > (this.removed.get(id) ?? 0)) this.members.set(id, member);
+      }
+    };
   }
 
   forget(id: string) {
@@ -83,9 +118,9 @@ export class Membership {
     layout = rows, batch?: Set<string>, settles?: Set<string>) {
     const shelves = rows.filter(row => row.purpose === 'continue');
     const listed = new Set<string>();
-    for (const shelf of shelves) {
+    for (const { items, ...shelf } of shelves) {
       const row = Math.max(0, layout.findIndex(r => r.id === shelf.id));
-      shelf.items.forEach((card, index) => {
+      items.forEach((card, index) => {
         const id = card.id;
         if (batch && !batch.has(id) || listed.has(id)) return;
         listed.add(id);
@@ -98,6 +133,11 @@ export class Membership {
       });
     }
     if (source === 'page') return;
+    // A paginated prefix can keep the tail in the adopted layout. Retain its
+    // existing evidence without making it a new observation.
+    if (source === 'full' || source === 'shelf') {
+      for (const row of layout) if (row.purpose === 'continue') for (const card of row.items) listed.add(card.id);
+    }
     for (const [id, member] of this.members) {
       if (listed.has(id) || held(member.card) || start <= member.restoredAt) continue;
       if (source === 'batch' && !settles?.has(id)) continue;
@@ -139,7 +179,8 @@ export class Membership {
       if (!card) { this.members.delete(id); continue; }
       member.card = card;
       const shelves = rows.filter(r => r.purpose === 'continue');
-      const target = shelves.find(r => same(r, shelf)) ?? (!shelf.key ? matchRows(shelves, [shelf]).get(shelf) : undefined);
+      const retained = one.rows[0]!;
+      const target = shelves.find(r => same(r, shelf)) ?? (!shelf.key ? matchRows(shelves, [retained]).get(retained) : undefined);
       if (target) {
         const items = target.items.slice();
         items.splice(index, 0, card);

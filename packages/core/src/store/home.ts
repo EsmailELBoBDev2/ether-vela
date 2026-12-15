@@ -168,6 +168,7 @@ export class Home {
       this.cancelReads();
       // Removals still out belong to the session, not to Home's reads (hiding a first library resets those).
       this.removals.clear();
+      this.rollbacks.clear();
       this.readOwed = false;
       this.naming?.stop();
       this.naming = undefined;
@@ -181,9 +182,12 @@ export class Home {
   }
 
   private drawn?: HomeState;
+  private readonly rollbacks = new Set<{ id: string }>();
 
-  private commit(change: (home: HomeState) => HomeState, state = this.box.get()): void {
-    const base = this.base = change(this.base && state.home === this.drawn ? this.base : state.home);
+  private commit(change: (home: HomeState) => HomeState, state = this.box.get(), compareProgress = false): void {
+    let base = change(this.base && state.home === this.drawn ? this.base : state.home);
+    const allowed = base.value && this.membership.exclude(base.value);
+    if (allowed !== base.value) base = { ...base, value: allowed };
     let value = base.value && this.membership.draw(base.value, card => {
       for (const op of this.removals) if (op.change.played === undefined && op.id === card.id) return true;
       return false;
@@ -197,6 +201,10 @@ export class Home {
       const rows = value.rows.filter(row => row.purpose !== 'continue' || row.surface || row.items.length);
       if (rows.length !== value.rows.length) value = { ...value, rows };
     }
+    if (compareProgress && value && state.home.value && progressShown(value) !== progressShown(state.home.value)) {
+      base = { ...base, progressRevision: base.progressRevision + 1 };
+    }
+    this.base = base;
     this.drawn = value === base.value ? base : { ...base, value };
     this.box.replace(this.drawn === state.home ? state : { ...state, home: this.drawn });
   }
@@ -206,19 +214,29 @@ export class Home {
     const before = next.home === this.drawn && this.base ? this.base : next.home;
     const after = before.value && !release ? { ...before, value: homeWatch(before.value, id, change) } : before;
     const undo = watchUndo(before, after);
+    const rollback = change.notInterested && !release ? { id } : undefined;
+    let undoFilter: ((model: HomeModel) => void) | undefined;
     let undoMember: (() => void) | undefined;
     return {
       bounded: !!release,
       publish: () => {
-        if (before.value && after.value && after !== before) this.membership.filter(before.value, after.value);
+        if (rollback && before.value && after.value) {
+          this.rollbacks.add(rollback);
+          undoFilter = this.membership.filter(before.value, after.value);
+        }
         if (!release) undoMember = this.membership.metadata(id, change);
         this.commit(() => after, next);
       },
       settle: (refused: boolean, state: VelaState, expired = false) => {
+        if (rollback) this.rollbacks.delete(rollback);
         if (release) release(refused, state, expired);
         else if (refused) {
           undoMember?.();
-          this.commit(home => undo ? undo(home) as HomeState : home, state);
+          this.commit(home => {
+            const next = undo ? undo(home) as HomeState : home;
+            if (next.value) undoFilter?.(next.value);
+            return next;
+          }, state);
         }
       },
     };
@@ -546,8 +564,9 @@ export class Home {
         const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
         this.layout = generation;
         this.retire();
-        this.membership.observe(fresh.rows, generation, 'full', this.held);
-        const value = this.project(adoptHome(current, fresh), generation, observations(fresh.rows, fresh.hero));
+        const adopted = adoptHome(current, fresh);
+        this.membership.observe(fresh.rows, generation, 'full', this.held, adopted.rows);
+        const value = this.project(adopted, generation, observations(fresh.rows, fresh.hero));
         if (value === home.value) return home;
         // Progress moved on another device: library pages' progress rows read again, as after a
         // stop (reconcile). A confirmed mutation already tells them itself.
@@ -630,8 +649,9 @@ export class Home {
         if (!home.value) return home;
         this.published = this.layout = ticket.start;
         this.retire();
-        this.membership.observe(fresh.rows, ticket.start, 'full', this.held);
-        const value = this.project(adoptHome(home.value, fresh), ticket.start, observations(fresh.rows, fresh.hero));
+        const adopted = adoptHome(home.value, fresh);
+        this.membership.observe(fresh.rows, ticket.start, 'full', this.held, adopted.rows);
+        const value = this.project(adopted, ticket.start, observations(fresh.rows, fresh.hero));
         return this.withLate({ ...home, value, ...this.paged(home, value) });
       });
     } catch {
@@ -720,7 +740,9 @@ export class Home {
     }
     for (const id of this.shownStops.keys()) if (!this.ledger.has(id)) this.shownStops.delete(id);
     for (const [id, mark] of this.marks) if (mark.at < dependent) this.marks.delete(id);
-    for (const [id, at] of this.membership.removed) if (at < oldest) this.membership.removed.delete(id);
+    for (const [id, at] of this.membership.removed) {
+      if (at < oldest && ![...this.rollbacks].some(undo => undo.id === id)) this.membership.removed.delete(id);
+    }
   }
 
   // Select from the raw response, then project onto the assembled layout exactly once.
@@ -873,13 +895,8 @@ export class Home {
         const settling = new Set([...batch, ...(entry ? [entry] : [])].filter(stop => this.ledger.get(stop.origin.titleId) === stop)
           .map(stop => stop.origin.titleId));
         if (behind) {
-          const before = this.box.get().home;
           this.membership.observe(rows, start, 'batch', this.held, layout, settling);
-          this.commit(home => {
-            if (!home.value || !before.value) return home;
-            const value = this.membership.draw(home.value, this.held);
-            return progressShown(value) === progressShown(before.value) ? home : { ...home, progressRevision: home.progressRevision + 1 };
-          });
+          this.commit(home => home, this.box.get(), true);
           return;
         }
         // A read adopts layout only if it started after the read whose layout is shown.
@@ -904,7 +921,7 @@ export class Home {
                 stop.winner !== stop.origin && !stop.winner.positionSeconds && stop.origin.positionSeconds)) this.membership.forget(id);
           }
           this.membership.observe(rows, start, whole ? shelves.length ? 'shelf' : 'full' : 'batch',
-            this.held, layout, whole ? undefined : settling, settling);
+            this.held, whole && base ? base.rows : layout, whole ? undefined : settling, settling);
           return this.withLate({ ...home, value, progressRevision: home.progressRevision + 1, ...(value !== home.value ? this.paged(home, value) : {}) });
         });
         // Shelves read again may now be all hidden: a read-on, without a new Home read for it.
@@ -962,7 +979,7 @@ export class Home {
       const cursor = fresh.nextCursor;
       const data = await connection.adapter.rows({ cursor, placement: 'home' }, true).catch(() => undefined);
       if (!data || data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) break;
-      fresh = { ...fresh, rows: [...fresh.rows, ...this.pageRows(fresh, data.items, images)], nextCursor: data.nextCursor ?? '' };
+      fresh = { ...fresh, rows: this.membership.append(fresh.rows, this.pageRows(fresh, data.items, images)), nextCursor: data.nextCursor ?? '' };
     }
     if (!keepDepth || signal.aborted) return { home: fresh, capabilities };
     const matched = matchRows(shown, fresh.rows);
@@ -1048,8 +1065,9 @@ export class Home {
         if (!home.value) return home;
         this.layout = ticket.start;
         this.retire();
-        this.membership.observe(fresh.rows, ticket.start, 'full', this.held);
-        const value = this.project(adoptHome(home.value, fresh), ticket.start, observations(fresh.rows, fresh.hero));
+        const adopted = adoptHome(home.value, fresh);
+        this.membership.observe(fresh.rows, ticket.start, 'full', this.held, adopted.rows);
+        const value = this.project(adopted, ticket.start, observations(fresh.rows, fresh.hero));
         return value === home.value ? home : this.withLate({ ...home, value, ...this.paged(home, value) });
       });
       return fresh.rows;
@@ -1095,8 +1113,9 @@ export class Home {
         // Home was read afresh meanwhile: its own cursor pages on (paged).
         if (!home.value || home.value.nextCursor !== cursor || trusted !== this.trusted) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
         const added = this.pageRows(home.value, data.items, images);
-        const rows = this.page(home.value, added.map(row => this.membership.page(row, this.drawn?.value)), start);
-        const value = { ...home.value, rows: [...home.value.rows, ...rows], nextCursor: data.nextCursor ?? '' };
+        const page = this.page(home.value, added, start);
+        const rows = this.membership.append(home.value.rows, page, this.drawn?.value?.rows);
+        const value = { ...home.value, rows, nextCursor: data.nextCursor ?? '' };
         return this.withLate({ ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' });
       });
       // A shelf on this page may be all hidden: it reads on within the Home read it came with.
