@@ -11,7 +11,7 @@ interface Member {
   index: number;
   card: Card;
   seenAt: number;
-  source: Source;
+  readAt: number;
   restoredAt: number;
   hidden?: boolean;
 }
@@ -22,6 +22,7 @@ const same = (a: Shelf, b: Shelf) => a.id === b.id || !!a.key && a.key === b.key
  * evidence only. The ledger owns positions and the lifetime of each stop. */
 export class Membership {
   private readonly members = new Map<string, Member>();
+  private readonly pageCutoffs = new Map<string, number>();
   readonly removed = new Map<string, number>();
 
   constructor(private readonly stops: Map<string, Stop>, private readonly marks: Map<string, Mark>) {}
@@ -29,6 +30,12 @@ export class Membership {
   clear() {
     this.members.clear();
     this.removed.clear();
+    this.pageCutoffs.clear();
+  }
+
+  retire(oldest: number) {
+    for (const [id, at] of this.removed) if (at < oldest) this.removed.delete(id);
+    for (const [id, at] of this.pageCutoffs) if (at < oldest) this.pageCutoffs.delete(id);
   }
 
   restore(id: string, at: number) {
@@ -49,6 +56,20 @@ export class Membership {
     for (const [key, member] of this.members) {
       if (member.seenAt < this.exclusion(member.card)) this.members.delete(key);
     }
+  }
+
+  /** A covering omission rules out pages through the reply. A later read
+   * can still establish membership, even if a page also listed the title. */
+  settle({ id, at }: { id: string; at: number }, rows: Row[], readStart: number, replyAt: number) {
+    const stop = this.stops.get(id);
+    if (stop && !stop.settled && stop.at > at) return;
+    const shelves = rows.filter(row => row.purpose === 'continue');
+    if (this.record(shelves, readStart, 'full', rows, new Set([id])).has(id)) return;
+
+    this.removed.set(id, Math.max(readStart, this.removed.get(id) ?? 0));
+    this.pageCutoffs.set(id, replyAt);
+    const member = this.members.get(id);
+    if (member && member.readAt < readStart && member.seenAt <= replyAt) this.members.delete(id);
   }
 
   /** Use a retained card's place before the page can overwrite its record. */
@@ -111,9 +132,7 @@ export class Membership {
     this.members.delete(id);
   }
 
-  observe(rows: Row[], start: number, source: Source, held: (card: Card) => boolean,
-    layout = rows, batch?: Set<string>, settles?: Set<string>) {
-    const shelves = rows.filter(row => row.purpose === 'continue');
+  private record(shelves: Row[], start: number, source: Source, layout: Row[], batch?: Set<string>) {
     const listed = new Set<string>();
     for (const { items, ...shelf } of shelves) {
       const row = Math.max(0, layout.findIndex(r => r.id === shelf.id));
@@ -122,15 +141,38 @@ export class Membership {
         if (batch && !batch.has(id) || listed.has(id)) return;
         listed.add(id);
         const previous = this.members.get(id);
-        if (start < (previous?.seenAt ?? 0) || start < this.exclusion(card)) return;
+        if (start < this.exclusion(card)) return;
         const stop = this.stops.get(id);
         if (source === 'batch' && (!stop || stop.origin.finished || stop.winner.finished ||
           stop.winner !== stop.origin && !stop.winner.positionSeconds && !!stop.origin.positionSeconds)) return;
-        this.members.set(id, { shelf, row, index, card, seenAt: start, source,
+        // A page can update the position without replacing the evidence
+        // from a full or shelf read. Either response can arrive first.
+        const readAt = Math.max(previous?.readAt ?? 0, source === 'page' ? 0 : start);
+        if (previous && start < previous.seenAt) {
+          previous.readAt = readAt;
+          return;
+        }
+        this.members.set(id, { shelf, row, index, card, seenAt: start, readAt,
           restoredAt: previous?.restoredAt ?? 0 });
       });
     }
-    if (source === 'page') return;
+    return listed;
+  }
+
+  observePage(rows: Row[], start: number, layout: Row[]) {
+    const page = rows.map(row => {
+      if (row.purpose !== 'continue' || !this.pageCutoffs.size) return row;
+      const items = row.items.filter(card => start > (this.pageCutoffs.get(card.id) ?? 0));
+      return items.length === row.items.length ? row : { ...row, items };
+    });
+    this.record(page.filter(row => row.purpose === 'continue'), start, 'page', layout);
+    return page;
+  }
+
+  observe(rows: Row[], start: number, source: Exclude<Source, 'page'>, held: (card: Card) => boolean,
+    layout = rows, batch?: Set<string>, settles?: Set<string>) {
+    const shelves = rows.filter(row => row.purpose === 'continue');
+    const listed = this.record(shelves, start, source, layout, batch);
     // A paginated prefix can keep the tail in the adopted layout. Retain its
     // existing evidence without making it a new observation.
     if (layout !== rows && (source === 'full' || source === 'shelf')) {

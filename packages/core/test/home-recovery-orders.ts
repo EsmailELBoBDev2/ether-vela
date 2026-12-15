@@ -104,6 +104,88 @@ for (const read of ['load', 'refresh', 'reconcile', 'See All']) for (const liste
   }
 }
 
+// Keep the same cursor live when recovery wins, so a late page really appends.
+for (const page of ['Home', 'row']) {
+  const first = page === 'Home' ? home([ordinary()], 'p') : home([shelf([other], 'p')]);
+  for (const steps of orders({ page: [], append: ['page'], recover: ['page'] })) {
+    order(['deadline', page, ...steps].join(' '), async f => {
+      const places = () => f.rows().flatMap(r => r.items.map(c => [c.id, c.progressSeconds]));
+      let supplied = page === 'row';
+      const unsubscribe = f.box.subscribe(() => {
+        const cards = places();
+        if (cards.length) supplied = true;
+        if (supplied && (cards.length !== 1 || cards[0]?.[0] !== 'other' || cards[0]?.[1] !== 9)) {
+          f.errors.push('expected only Other at 9, saw ' + JSON.stringify(cards));
+        }
+      });
+      const write = await f.write();
+      await f.tick(20_000);
+      expect(await write.done).toBe('failed');
+      expect(f.gates.map(g => g.kind)).toEqual(['ambient']);
+      for (const step of steps) {
+        if (step === 'page') {
+          if (page === 'Home') void f.home.moreRows();
+          else void f.home.rowItems('continue');
+          await f.settle();
+          expect(f.gates[1]?.kind).toBe(page === 'Home' ? 'page' : 'rowpage');
+        } else if (step === 'append') {
+          await f.land(1, page === 'Home'
+            ? { items: [{ ...shelf(), key: 'k' }], continuation: 'more', nextCursor: 'next' }
+            : shelf(undefined, 'next'));
+          expect(page === 'Home' ? f.box.get().home.value!.nextCursor : f.rows()[0]?.nextCursor).toBe('next');
+        } else {
+          const fresh = page === 'Home' ? home([ordinary(), { ...shelf([other]), id: 'fresh', key: 'k' }], 'p')
+            : home([shelf([other], 'p')]);
+          await f.land(0, steps[1] === 'append' ? snapshot(false) : fresh);
+        }
+        if (step !== 'page') expect(places()).toEqual([other]);
+      }
+      unsubscribe();
+      // The same title is eligible again on a page requested after the reply.
+      if (steps[1] === 'recover') {
+        if (page === 'Home') void f.home.moreRows();
+        else void f.home.rowItems('continue');
+        await f.settle();
+        await f.land(2, page === 'Home'
+          ? { items: [{ ...shelf([film]), id: 'later', key: 'k' }], continuation: 'exhausted' }
+          : shelf([film]));
+        expect(places()).toEqual([other, film]);
+      }
+    }, first, 'generated');
+  }
+}
+
+order('a load started during recovery can list the title after the omission', async f => {
+  await f.write();
+  await f.tick();
+  void f.home.load();
+  await f.settle();
+  await f.land(0, snapshot(false));
+  expect(f.ids()).toEqual(['other']);
+  await f.land(1, snapshot());
+  expect(f.ids()).toEqual(['film', 'other']);
+});
+
+for (const pageFirst of [true, false]) {
+  order('a newer shelf listing survives recovery with the page answering ' + (pageFirst ? 'first' : 'last'), async f => {
+    await f.write();
+    await f.tick();
+    void f.home.reconcile({ titleId: 'other', positionSeconds: 9, finished: false });
+    await f.settle();
+    void f.home.moreRows();
+    await f.settle();
+    expect(f.gates.map(g => g.kind)).toEqual(['ambient', 'shelf', 'page']);
+    const listing = { ...shelf([other, film]), key: 'k' };
+    const append = () => f.land(2, { items: [{ ...listing, id: 'more' }], continuation: 'exhausted' });
+    if (pageFirst) await append();
+    await f.land(1, listing);
+    if (!pageFirst) await append();
+    expect(f.ids()).toEqual(['other']);
+    await f.land(0, snapshot(false));
+    expect(f.ids()).toEqual(['other', 'film']);
+  }, home([{ ...shelf([other]), key: 'k' }], 'p'));
+}
+
 for (const first of [0, 1]) order('two deadlines, recovery ' + first + ' answers first', async f => {
   await f.write();
   await f.write('other');

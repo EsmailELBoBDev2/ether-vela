@@ -641,24 +641,15 @@ export class Home {
   /** The first full answer started after a deadline owns that decision, even
    * if it can no longer replace the layout. Neither pages nor shelf reads qualify. */
   private cover(rows: Row[], start: number) {
-    const listed = new Set<string>();
-    let settled = false;
+    let replyAt: number | undefined;
     for (const token of this.removals) {
       const recovery = token.recovery;
       if (!recovery || recovery.start > start) continue;
       this.removals.delete(token);
       if (recovery.start !== start) recovery.controller.abort();
-      settled = true;
-      const stop = this.ledger.get(token.id);
-      if (stop && !stop.settled && stop.at > token.at) continue;
-      if (rows.some(row => row.purpose === 'continue' && row.items.some(card => card.id === token.id))) {
-        listed.add(token.id);
-      } else {
-        this.membership.confirm(token.id, { continueWatching: false }, start);
-      }
+      this.membership.settle(token, rows, start, replyAt ??= ++this.publication);
     }
-    if (listed.size) this.membership.observe(rows, start, 'page', this.held, rows, listed);
-    return settled;
+    return replyAt !== undefined;
   }
 
   /** Recovery has its own write budget. Only a read can settle an expired hold. */
@@ -758,7 +749,7 @@ export class Home {
     }
     for (const id of this.shownStops.keys()) if (!this.ledger.has(id)) this.shownStops.delete(id);
     for (const [id, mark] of this.marks) if (mark.at < dependent) this.marks.delete(id);
-    for (const [id, at] of this.membership.removed) if (at < oldest) this.membership.removed.delete(id);
+    this.membership.retire(oldest);
   }
 
   // Select from the raw response, then project onto the assembled layout exactly once.
@@ -1099,8 +1090,7 @@ export class Home {
   private page(model: HomeModel, rows: Row[], start: number): Row[] {
     this.retire();
     const projected = this.project({ ...model, rows, hero: [], heroActions: [] }, start, new Map());
-    this.membership.observe(projected.rows, start, 'page', this.held, [...model.rows, ...rows]);
-    return projected.rows;
+    return this.membership.observePage(projected.rows, start, [...model.rows, ...rows]);
   }
 
   /** The next page of rows, without the heroes' titles and without rows already shown. */
