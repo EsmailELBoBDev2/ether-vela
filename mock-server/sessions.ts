@@ -8,7 +8,7 @@ import { imageSubtitleFixture, imageSubtitleTrack } from './image-subtitles';
 import { mseFixture } from './mse';
 import { trickplayOffer } from './trickplay';
 export const audioShapingFixture = process.env.VELA_MOCK_AUDIO_SHAPING === '1';
-const audioShapingDefaults: AudioShaping = { nightMode: false, dialogueBoost: 'low', loudness: false };
+const audioShapingDefaults: AudioShaping = { nightMode: false, dialogueBoost: 'low', loudness: true };
 
 export function mockAudioShaping(request: PlaybackRequest): AudioShaping {
   const client = request.client.features?.audioShaping;
@@ -346,11 +346,11 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     }
     plan.selectedPathId = pending.pathId;
   }
-  if (audioShapingFixture && !request.channelId && !request.extraId) {
+  if (audioShapingFixture && !request.channelId) {
     plan.audioDefaults = { ...audioShapingDefaults };
     plan.loudness = -30;
     const shaping = mockAudioShaping(request);
-    if (converted && (shaping.nightMode || shaping.dialogueBoost !== 'off' || shaping.loudness)) {
+    if (!request.extraId && converted && (shaping.nightMode || shaping.dialogueBoost !== 'off' || shaping.loudness)) {
       // Simulate Ether selecting a server audio transcode using the generated fixture.
       plan.selectedPathId = converted.id;
       converted.decisionReason = 'Server audio shaping (fixture)';

@@ -33,7 +33,8 @@ export interface AudioShaping {
   dialogueBoost: 'off' | 'low' | 'high';
   loudness: boolean;
 }
-export type AudioShapingCapabilities = { [K in keyof AudioShaping]: boolean };
+export type AudioShapingCapabilities = Partial<{ [K in keyof AudioShaping]: boolean }>;
+export type AudioShapingReport = AudioShaping & { appliedBy: 'client' | 'server' };
 
 export interface ClientCapabilities {
   originalPlayback?: OriginalPlaybackCapabilities;
@@ -659,11 +660,11 @@ export interface PlayerObservation extends Mutation, Generations { sequence: num
   throughputBps?: number; droppedFrames?: number; totalFrames?: number; selectedPathId: ID;
   audioTrackId?: ID; subtitleTrackId?: ID | null; transferredBytes?: number;
   /** Informational state. This observation never requests server processing. */
-  audioShaping?: AudioShaping & { appliedBy: 'client' | 'server' };
+  audioShaping?: AudioShapingReport;
   error?: { class: 'source' | 'decoder' | 'transient'; message: string } }
 export interface SessionSnapshot extends PlayingRelease { cursor: Cursor; revision: number; plan: PlaybackPlan;
   /** Server publication does not prove transfer, accepted buffer, or playback progress. */
-  publishedRanges: TimeRange[]; lastObservationSequence?: number;
+  publishedRanges: TimeRange[]; lastObservationSequence?: number; audioShaping?: AudioShapingReport;
   /** The live event on air on a live channel; null when none matches. Also streamed as `event: liveEvent`. */
   liveEvent?: LiveEventRef | null }
 /** The release playing, as a session snapshot or event may also carry it at its top level (PlaybackPlan.playingVersionId). */

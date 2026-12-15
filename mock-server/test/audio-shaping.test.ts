@@ -9,7 +9,7 @@ const request: PlaybackRequest = {
 };
 
 test('server shaping respects client declarations and explicit off overrides', () => {
-  expect(mockAudioShaping(request)).toEqual({ nightMode: false, dialogueBoost: 'low', loudness: false });
+  expect(mockAudioShaping(request)).toEqual({ nightMode: false, dialogueBoost: 'low', loudness: true });
   const audioShaping = { nightMode: true, dialogueBoost: 'off', loudness: true } as const;
   expect(mockAudioShaping({ ...request, audioShaping })).toEqual(audioShaping);
   expect(mockAudioShaping({ ...request, audioShaping,
