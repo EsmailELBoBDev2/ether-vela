@@ -92,6 +92,7 @@ export async function activatePacketRuntime(
   });
   cancelled(token.signal);
   context.media.runtime = original;
+  original.setAudioShaping?.(context.surface.audioShaping);
   if (!context.playback.wantsPlay) original.pause();
   if (context.tracks.subtitle && !original.supportsSubtitles)
     throw new Error('Selected subtitles require a compatible fallback; original overlay is not ready');

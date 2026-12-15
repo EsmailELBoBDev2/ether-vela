@@ -1,3 +1,4 @@
+import { ElementAudioShaping } from '../audio-shaping';
 import { releaseSeekPicture } from './seek-picture';
 import { playbackMark } from '../timing';
 import type { EngineEvent } from '../model';
@@ -30,6 +31,16 @@ export function publishHostState(context: HostContext, force = false) {
   }
   const now = performance.now();
   if (!force && now - context.telemetry.lastObservation < 250) return;
+  if (!context.media.runtime && context.media.source && context.media.backend !== 'webgpu') {
+    const { surface } = context;
+    if (surface.audioShaping) {
+      surface.shapingGraph ??= new ElementAudioShaping(surface.video, () => publishHostState(context, true));
+    }
+    const selected = context.tracks.audio ?? context.session.current?.audioTrackId;
+    const count = context.session.current?.audioTracks.find(track => track.id === selected)?.channels;
+    const channels = count && count > 0 && count <= 8 ? count : 2;
+    surface.shapingGraph?.set(surface.audioShaping, channels);
+  }
   context.telemetry.lastObservation = now;
   emitHostEvent(context, { type: 'snapshot', snapshot: snapshotHost(context) });
 }

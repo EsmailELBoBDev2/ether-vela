@@ -1,5 +1,5 @@
 import type { HlsVariantReference } from '../hls';
-import type { CaptionInsets, PgsPlaybackWindow, VobSubPlaybackWindow } from '@vela/player-api';
+import type { AudioShapingDSP, CaptionInsets, PgsPlaybackWindow, VobSubPlaybackWindow } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './services';
 import { CoreQuality } from '../core/quality';
 import { type OriginalBackend } from '../universal/loader';
@@ -141,6 +141,8 @@ export interface HostTelemetryState {
   lastObservation: number;
 }
 export interface HostSurfaceState {
+  audioShaping?: AudioShapingDSP;
+  shapingGraph?: import('../audio-shaping').ElementAudioShaping;
   video: ExtendedVideo;
   captionInsets?: CaptionInsets;
   pgsWindow?: PgsPlaybackWindow;

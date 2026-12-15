@@ -7,5 +7,6 @@ export function disposeHost(context: HostContext) {
   for (const remove of context.lifecycle.listeners) remove();
   context.lifecycle.listeners = [];
   resetMedia(context);
+  context.surface.shapingGraph?.dispose();
   context.session.current = undefined;
 }
