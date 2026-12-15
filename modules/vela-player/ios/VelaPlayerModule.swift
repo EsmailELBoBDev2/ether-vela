@@ -121,6 +121,19 @@ public final class VelaPlayerModule: Module {
     }
     #endif
 
+    private var upscalingObserver: NSObjectProtocol?
+    private func observeUpscaling() {
+        stopObservingUpscaling()
+        upscalingObserver = NotificationCenter.default.addObserver(
+            forName: VideoUpscaling.changed, object: nil, queue: .main
+        ) { [weak self] _ in self?.sendEvent("onVideoUpscalingChanged", [:]) }
+    }
+
+    private func stopObservingUpscaling() {
+        if let upscalingObserver { NotificationCenter.default.removeObserver(upscalingObserver) }
+        upscalingObserver = nil
+    }
+
     private func stopObservingDisplay() {
         displayObservers.forEach(NotificationCenter.default.removeObserver)
         displayObservers.removeAll()
@@ -182,7 +195,7 @@ public final class VelaPlayerModule: Module {
         // onAudio: the audio player's status and the system's media commands (AudioPlayback).
         // onNetwork: the network became metered or unmetered (NetworkPath), for the streaming cap.
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
-        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onPressFact")
+        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onVideoUpscalingChanged", "onPressFact")
         #if os(tvOS)
         Constant("reportsPressFocus") {
             NotificationCenter.default.responds(to: NSSelectorFromString(
@@ -242,7 +255,10 @@ public final class VelaPlayerModule: Module {
         #endif
         OnStartObserving("onCapabilitiesChanged") { self.observeDisplay() }
         OnStopObserving("onCapabilitiesChanged") { self.stopObservingDisplay() }
+        OnStartObserving("onVideoUpscalingChanged") { self.observeUpscaling() }
+        OnStopObserving("onVideoUpscalingChanged") { self.stopObservingUpscaling() }
         OnDestroy {
+            self.stopObservingUpscaling()
             self.stopObservingDisplay()
             #if os(tvOS)
             // A destroyed module (a reload) cannot leave the claim owning Menu presses with nobody listening.
@@ -379,6 +395,19 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("downloadsRemoveServer") { [weak self] (serverId: String) in
             (self?.downloads() ?? OfflineDownloads.shared).removeServer(serverId: serverId)
         }
+
+        AsyncFunction("videoUpscalingPreference") { (enabled: Bool?) -> Bool? in
+            MainActor.assumeIsolated {
+                guard VideoUpscaling.availableOnDevice else { return nil }
+                if let enabled {
+                    var preferences = PlaybackPreferences.current
+                    preferences.aiUpscaling = enabled
+                    PlaybackPreferences.current = preferences
+                    NotificationCenter.default.post(name: VideoUpscaling.changed, object: nil)
+                }
+                return PlaybackPreferences.current.aiUpscaling
+            }
+        }.runOnQueue(.main)
 
         // What this device plays (VideoToolbox's hardware decoders, AetherEngine's audio and subtitles).
         AsyncFunction("capabilities") { () -> [String: Any] in

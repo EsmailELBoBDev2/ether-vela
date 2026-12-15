@@ -1,12 +1,12 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { backToOrigin } from '../src/router';
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { useVela, useVelaState } from '@vela/core/react';
 import { libraryCard, msg, personSectionLabels, type Card, type Load } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import { DetailSystemBars, DocumentScreen } from '../src/screen';
-import { closeModal } from '../src/modal-motion';
+import { useModalRoute } from '../src/modal-route';
 
 /** A person's server-provided filmography, drawn by the active skin. */
 export default function PersonPage() {
@@ -18,7 +18,8 @@ function PersonContent() {
   const { id = '', title = '', name = '', library = '' } = useLocalSearchParams<{ id?: string; title: string; name: string; library?: string }>();
   const store = useVela();
   const detail = useVelaState(state => state.titles[title]);
-  const castPerson = detail?.value?.castPeople.find(p => p.name === name);
+  const credit = detail?.value && [...detail.value.castPeople, ...detail.value.crewPeople]
+    .find(person => id ? person.id === id : person.name === name);
   // Opened from a library (its people tab, a title in it): that library's scope and card shape.
   const libraries = useVelaState(state => state.libraries.load);
   const scope = store.catalogue.libraryScope(library || undefined);
@@ -26,7 +27,7 @@ function PersonContent() {
   const headings = personSectionLabels(scope);
   const moviesLabel = msg(headings.movies);
   const tvLabel = msg(headings.tv);
-  const person = id ? { id, name, canOpen: true, portrait: '', role: '' } : castPerson;
+  const person = credit ?? (id ? { id, name, canOpen: true, portrait: '', role: '' } : undefined);
   const [items, setItems] = useState<Card[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [status, setStatus] = useState<Load>('idle');
@@ -64,14 +65,10 @@ function PersonContent() {
     void store.catalogue.personDetails(personId).then(value => { if (active) setProfile(value); }).catch(() => {});
     return () => { active = false; };
   }, [store, personId, canOpen, profile]);
+  useModalRoute(backToOrigin);
   useFocusEffect(useCallback(() => {
-    const back = () => closeModal(backToOrigin);
-    if (Platform.OS !== 'web') {
-      const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
-      return () => subscription.remove();
-    }
+    if (Platform.OS !== 'web') return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); back(); }
       if (event.key === 'ArrowDown' && !event.defaultPrevented) {
         const current = document.activeElement as HTMLElement | null;
         const id = current?.getAttribute('data-testid');

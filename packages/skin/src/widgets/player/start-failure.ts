@@ -64,3 +64,12 @@ export function startRetrying(playback: PlaybackState): StartRetrying | null {
   if (playback.phase !== 'failed' || playback.retryAfterSeconds <= 0) return null;
   return { seconds: playback.retryAfterSeconds, message: playback.error, preparing: playback.errorCode === 'preparing' || playback.errorCode === 'preparation_pending' };
 }
+
+/**
+ * The heading under the spinner while a start is asked again. The server preparing the title is the
+ * normal first start, not a failure: a plain "Preparing…" with no countdown. Any other retry says
+ * "Retrying…". The server's own words (`message`) are shown by the caller either way.
+ */
+export function retryingHeading(retrying: StartRetrying): string {
+  return msg(retrying.preparing === true ? 'player.version.preparing' : 'player.retrying');
+}

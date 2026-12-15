@@ -45,7 +45,8 @@ export function installFarSeekHost() {
         if (!stalled) position += 0.25;
         emit('snapshot', {
           sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-          state: stalled ? 'buffering' : 'playing', position, seekTarget: stalled ? plan.positionSeconds : null,
+          state: stalled ? 'buffering' : 'playing', videoPresented: !stalled,
+          position, seekTarget: stalled ? plan.positionSeconds : null,
           bufferAheadSeconds: stalled ? 0 : 4, muted: true, duration: plan.durationSeconds,
         });
       }, 250);

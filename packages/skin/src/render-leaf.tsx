@@ -88,7 +88,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
-  const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
+  const presentation = labelContent && !node.role ? { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
   const lines = { maxFontSizeMultiplier: heroControl ? Math.min(text.maxFontSizeMultiplier ?? 2, 2) : text.maxFontSizeMultiplier,
     numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
   if (node.summary && (env.route === 'title' || env.route === 'person')) {

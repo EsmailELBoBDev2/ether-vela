@@ -40,10 +40,11 @@ import { PICTURE_TEST_ID, SCRUBBER_TEST_ID, type RemoteTimeline } from './remote
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { keepsStageOnReveal, stageInputFocusable, stageInputMounted, stageStillKept, timelineOnReveal } from './stage-input';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
-import { captionAuthoredSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets } from '@vela/player-api';
+import { captionAuthoredSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets, type Snapshot } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
+import { pictureProgress, PICTURE_PROGRESS_MS } from './picture-progress';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
 import { SkipButton } from './skip';
 import { playbackSkip } from './skip-model';
@@ -199,7 +200,29 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const startAttempt = `${state.target?.kind}:${state.target?.id}:${retryCount}:${state.startVersion?.selected ?? ''}`;
   const playedSession = useRef('');
   const presentedAttempt = useRef('');
-  if ((view.playing || view.state === 'paused') && !view.waiting && sessionId) {
+  const progress = useRef<{ attempt: string; snapshot: Snapshot | null; advancedAt: number }>({
+    attempt: '', snapshot: null, advancedAt: -Infinity,
+  });
+  const current = belongs(state.snapshot, state.plan) ? state.snapshot : null;
+  if (current !== progress.current.snapshot || startAttempt !== progress.current.attempt) {
+    const previous = progress.current.attempt === startAttempt ? progress.current.snapshot : null;
+    progress.current = {
+      attempt: startAttempt, snapshot: current,
+      advancedAt: pictureProgress(previous, current, progress.current.advancedAt, Date.now()),
+    };
+  }
+  const [, refreshWaiting] = useState(0);
+  const pictureUntil = progress.current.advancedAt + PICTURE_PROGRESS_MS;
+  const pictureMoving = Date.now() < pictureUntil;
+  useEffect(() => {
+    if (!view.waiting || !pictureMoving) return;
+    const timer = setTimeout(() => refreshWaiting(n => n + 1), Math.max(0, pictureUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [view.waiting, pictureMoving, pictureUntil]);
+  const audioOnly = state.plan?.media === 'audio' || current?.audioOnlyOutput;
+  const cleanStart = !view.waiting && (view.playing || view.state === 'paused') &&
+    (audioOnly || current?.videoPresented === undefined || (view.state === 'paused' && current.videoPresented));
+  if (pictureMoving || cleanStart) {
     playedSession.current = watching;
     presentedAttempt.current = startAttempt;
   }
@@ -209,7 +232,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }>();
   const failure = failureOf(state, view);
   const awaitingStart = presentedAttempt.current !== startAttempt && !failure && !state.retrying
-    && !state.pendingVersionId && !state.restoringVersionCursor && !state.plan?.sourceFailure && (!state.plan || view.waiting);
+    && !state.pendingVersionId && !state.restoringVersionCursor && !state.plan?.sourceFailure && !view.ended;
   useEffect(() => {
     if (!awaitingStart) return;
     const timer = setTimeout(() => setSlowAttempt(startAttempt), START_WAIT_MS);
@@ -236,7 +259,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     const timer = setTimeout(() => setLiveSeek(null), 12_000);
     return () => clearTimeout(timer);
   }, [liveSeek]);
-  const waiting = !failed && !slowStart && !seeking && (!state.plan || view.waiting);
+  const waiting = !failed && !slowStart && !seeking && (!state.plan || (view.waiting && !pictureMoving));
   const sendLive = (command: CommandInput) => {
     const plan = state.plan;
     if (command.type === 'catchUp' && (plan?.live?.timeshift || plan?.live?.mode === 'startOver'))
@@ -325,7 +348,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const server = state.plan?.state === 'ended';
   const endWatch = useRef(END_WATCH_INITIAL);
   const watch = watchEnd(endWatch.current, { sessionId: state.plan?.sessionId ?? '', server, state: view.state,
-    position: view.position, duration });
+    position: view.position, duration, engineDuration: view.duration });
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
   const ended = upNextEnded(watch, state.sessionCompleted === true);
   const choices = state.playbackChoices ?? defaultPlaybackChoices;
@@ -602,6 +625,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
+    close: state.close,
     backAction,
     closeInfo, infoOpen: info,
     hideControls: hideToPicture,

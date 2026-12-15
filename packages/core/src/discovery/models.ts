@@ -211,7 +211,7 @@ export function detailDateDisplay(value: DetailModel, display: 'year' | 'date' |
 
 /** A content-library live item uses ordinary static landscape card rendering, never a channel/guide card. */
 export function libraryLiveCard(item: LibraryLiveItem, images?: Images, artWidth = 2560): Card {
-  const art = pictures(item.artwork, images, artWidth, Math.min(artWidth, CARD_BACKDROP_WIDTH));
+  const art = pictures(item.artwork, images, artWidth, cardBackdropWidth(artWidth));
   const model = plainCard(item.id, 'library-live', item.title, '', art, '');
   model.posterFit = model.thumbnail ? model.thumbnailFit : model.backdrop ? model.backdropFit : model.posterFit;
   model.poster = model.thumbnail || model.backdrop || model.poster;
@@ -223,13 +223,14 @@ export function libraryLiveCard(item: LibraryLiveItem, images?: Images, artWidth
   return model;
 }
 
-/** A row card's backdrop is never wider than this many pixels, whatever the display: at the
- * display's full art width (3840 on a 4K TV), decoded once per card, they exhausted the Apple TV's
- * memory. Heroes and title pages keep the full width. */
-const CARD_BACKDROP_WIDTH = 1280;
+/** The widest shelf cards occupy about 40% of the display. Leave room for focus scale and
+ * artwork crops without requesting a hero-sized bitmap for every card on smaller displays. */
+function cardBackdropWidth(artWidth: number): number {
+  return Math.min(1280, Math.ceil(artWidth / 2));
+}
 
 export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
-  const backdropWidth = Math.min(artWidth, CARD_BACKDROP_WIDTH);
+  const backdropWidth = cardBackdropWidth(artWidth);
   if (item.kind === 'title') return card(item.title, item.receiptToken, images, artWidth, backdropWidth);
   if (item.kind === 'channel') {
     const { id, name, rating, artwork } = item.channel;
@@ -604,6 +605,22 @@ export function withPluginChildren(detail: DetailModel, rows: Row[], videoContai
   };
 }
 
+function crewPriority(role = ''): number {
+  switch (role.trim().toLowerCase()) {
+    case 'director':
+    case 'directing':
+      return 0;
+    case 'writer':
+    case 'writing':
+    case 'screenplay':
+    case 'teleplay':
+    case 'story':
+      return 1;
+    default:
+      return 2;
+  }
+}
+
 export function detailModel(
   data: TitleDetail,
   images?: Images,
@@ -638,7 +655,7 @@ export function detailModel(
   // optional number is still distinguishable from the display model's default zero.
   const seasons = pluginContainer ? [] : data.title.kind === 'show' && (!data.title.media || data.title.media.class === 'video')
     ? seriesOrder(data.seasons ?? []) : data.seasons ?? [];
-  const rowBackdropWidth = Math.min(artWidth, CARD_BACKDROP_WIDTH);
+  const rowBackdropWidth = cardBackdropWidth(artWidth);
   const episodeCard = (episode: Title): Card => {
     const exact = seasons.find(season => season.id === episode.seasonId);
     const numbered = episode.seasonNumber === undefined ? [] : seasons.filter(season => season.seasonNumber === episode.seasonNumber);
@@ -683,7 +700,7 @@ export function detailModel(
     mediaFacts: [...facts, ...mediaFacts(data)],
     resumePosition: clock(position),
     crew: (data.crew ?? []).map(credit),
-    crewPeople: (data.crew ?? []).map(person),
+    crewPeople: [...(data.crew ?? [])].sort((a, b) => crewPriority(a.role) - crewPriority(b.role)).map(person),
     canPlay: data.canPlay ?? false,
     ...(clientResume ? { clientResume } : {}),
     resumeSeconds: position,

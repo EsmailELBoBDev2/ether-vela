@@ -82,15 +82,22 @@ test('three consecutive autoplays require confirmation unless the viewer interve
 });
 
 describe('a paused session the server ends is no end to advance from; the engine\'s end of file is', () => {
-  type Step = { server?: boolean; completed?: boolean; state: Snapshot['state']; position: number; duration?: number; sessionId?: string };
+  type Step = { server?: boolean; completed?: boolean; state: Snapshot['state']; position: number; duration?: number; engineDuration?: number; sessionId?: string };
   /** Steps the end watch as the chrome does on each report, and says whether Up Next advances after each step. */
   const run = (steps: Step[]) => {
     let watch = END_WATCH_INITIAL;
-    return steps.map(({ server = false, completed = false, state, position, duration = 180, sessionId = 'a' }) => {
-      watch = watchEnd(watch, { sessionId, server, state, position, duration });
+    return steps.map(({ server = false, completed = false, state, position, duration = 180, engineDuration, sessionId = 'a' }) => {
+      watch = watchEnd(watch, { sessionId, server, state, position, duration, engineDuration });
       return upNextEnded(watch, completed);
     });
   };
+
+  test('the end of a downloaded file counts even when its catalogue runtime is longer', () => {
+    const shortEOF: Step = { state: 'ended', position: 32, duration: 5_400, engineDuration: 32 };
+    expect(run([{ ...shortEOF, sessionId: 'local-movie' }, { ...shortEOF, sessionId: 'local-movie', state: 'playing' }]))
+      .toEqual([true, false]);
+    expect(run([shortEOF])).toEqual([false]);
+  });
 
   test('paused near the end, then the server end and the engine\'s ended echo', () => {
     expect(run([

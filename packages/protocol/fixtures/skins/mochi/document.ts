@@ -76,7 +76,7 @@ const each = <T extends Record<string, Node>>(o: T): T =>
 
 export default {
   schema: 1,
-  renderer: 25,
+  renderer: 29,
   id,
   name: 'Mochi',
   version,

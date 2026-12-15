@@ -7,13 +7,13 @@ import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 // A descendant can override inherited visibility. Check ancestor opacity as well.
-const paints = (locator: Locator) => locator.evaluate(element => {
+const paints = (locator: Locator) => locator.evaluateAll(elements => elements.some(element => {
   for (let node: Element | null = element; node; node = node.parentElement) {
     const style = getComputedStyle(node);
     if (style.opacity === '0' || style.display === 'none') return false;
   }
   return getComputedStyle(element).visibility === 'visible';
-});
+}));
 
 describe('Sports deterministic release gate', () => {
   test('opening Sports paints a shelf while its screen document is pending', async ({ app, browser, screen }) => {

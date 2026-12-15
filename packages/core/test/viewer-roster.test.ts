@@ -63,3 +63,23 @@ test('Silo siblings read one rotating account token and keep their separate prof
   expect(roster.session(first)?.tokens.accessToken).toBe('rotated');
   expect(roster.session(second)).toBeNull();
 });
+
+test('a group switch retires its source slot and keeps independent grants intact', () => {
+  const store = storage();
+  const roster = new ViewerRoster(store, 'ether');
+  const source = roster.add(session('viewer'));
+  const other = roster.add(session('independent'));
+  roster.select(source);
+
+  roster.replaceActive(source, session('restricted', 'switched').tokens);
+
+  const target = roster.selected()!;
+  expect(target.accountId).toBe(source.accountId);
+  expect(target.profileId).not.toBe(source.profileId);
+  expect(roster.session(target)).toEqual(session('restricted', 'switched'));
+  expect(roster.session(other)).toEqual(session('independent'));
+  expect(roster.session(source)).toBeNull();
+  expect(roster.updateSession(source, session('viewer', 'late-refresh'))).toBe(false);
+  expect([...store.values.values()]).not.toContain(JSON.stringify(session('viewer')));
+  expect(() => roster.replaceActive(source, session('viewer').tokens)).toThrow('The active viewer changed.');
+});

@@ -153,7 +153,7 @@ export function timecode(total: number): string {
   return hours > 0 ? `${plain(hours)}:${two(minutes)}:${two(seconds)}` : `${plain(minutes)}:${two(seconds)}`;
 }
 
-function rate(bps: number | null | undefined): string {
+export function rate(bps: number | null | undefined): string {
   if (bps == null || !Number.isFinite(bps) || bps <= 0) return '';
   return `${number(bps / 1e6, { maximumFractionDigits: 1 })} Mbps`;
 }

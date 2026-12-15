@@ -2,7 +2,7 @@
 // the library view on show (`library.*`), its sort and filter options (`opt.*`), the collection
 // on show (`collection.*`), and the collections those pages repeat over. The semantics are those
 // of the Contract renderer's table (tools/renderer.ts at cf3b1e5), key for key.
-import { drawnAs, libraryCard, libraryCardRatio, msg } from '@vela/core';
+import { drawnAs, libraryCard, libraryCardRatio, msg, number, plural } from '@vela/core';
 import type { Choice, CollectionModel, LibraryModel } from '@vela/core';
 import type { CollectionPage, LibraryOption, LibraryPage, OptionOf } from './model';
 import { identityKeys } from '../../identity-keys';
@@ -92,6 +92,10 @@ export const LIBRARY_VOCABULARY: Record<string, LibraryAccessor> = {
   'library.sortCount': library(l => String(l.sorts.length)),
   'library.more': library(l => yes(l.more)),
   'library.itemCount': library(l => String(l.items.length)),
+  'library.countLabel': library(l => {
+    const count = l.items.length;
+    return msg(`library.count.${plural(count)}`, { count: number(count) });
+  }),
   'env.libraryLoading': (_, e) => yes(e.library?.loading ?? false),
   'env.libraryMoreLoading': (_, e) => yes(e.library?.moreLoading ?? false),
   'env.hasLiveLibrary': (_, e) => yes(e.libraries.some(l => l.kind === 'live')),
@@ -107,6 +111,10 @@ export const LIBRARY_VOCABULARY: Record<string, LibraryAccessor> = {
   'collection.more': collection(x => yes(x.more)),
   'collection.complete': collection(x => yes(x.complete)),
   'collection.itemCount': collection(x => String(x.items.length)),
+  'collection.countLabel': collection(c => {
+    const count = c.items.length;
+    return msg(`data.collectionTitles.${plural(count)}`, { count: number(count) });
+  }),
   'env.collectionMoreLoading': (_, e) => yes(e.collection?.moreLoading ?? false),
 };
 

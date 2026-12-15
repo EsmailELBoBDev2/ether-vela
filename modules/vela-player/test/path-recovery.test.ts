@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-(process.platform === 'darwin' ? test : test.skip)('Apple recovery selects server paths, prepares once and bounds retries per session', async () => {
+(process.platform === 'darwin' ? test : test.skip)('Apple recovery selects server paths, prepares once and bounds retries and accepts EOF for verified downloads', async () => {
   const scratch = await mkdtemp(join(homedir(), '.scratch/tmp/vela-recovery-'));
   try {
     const ios = join(import.meta.dir, '../ios');

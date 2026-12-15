@@ -344,7 +344,6 @@ const titleTop: Node = {
               }),
               children: [
                 infoLine('{s:genres}', '{detail.genresLine}', [{ test: 'detail.genresLine' }]),
-                infoLine('{s:crew}', '{detail.crewLineComma}', [{ test: 'detail.crewLineComma' }]),
                 {
                   type: 'box',
                   when: [{ test: 'detail.hasMediaFacts' }],
@@ -805,6 +804,7 @@ const titleRest: Node = {
         hscroll([{ type: 'repeat', over: 'detail.cast', item: person }], 'list'),
       ],
     },
+    { type: 'use', template: 'velaTitleCrew' },
     {
       type: 'repeat',
       over: 'detail.related',
