@@ -3,7 +3,7 @@
 import type * as V from '../wire';
 import { slotSpec } from '../wire';
 import type { ArtworkRef, Bootstrap, LibraryLiveItem, Row as WireRow, RowEntry, ScreenNavigationEntry, SurfaceContribution, SurfaceRow, Title, TitleDetail } from '../wire';
-import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row, TitleGuide, TitleGuideCategory } from '../models';
+import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row, TitleGuide, TitleGuideCategory, TitleGuideItem } from '../models';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
@@ -605,28 +605,45 @@ export function withPluginChildren(detail: DetailModel, rows: Row[], videoContai
   };
 }
 
-const guideText = (value: unknown, max: number): string =>
-  typeof value === 'string' ? Array.from(value.trim()).slice(0, max).join('') : '';
+function guideText(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  const start = value.search(/\S/u);
+  if (start === -1) return '';
+  let end = start;
+  for (let count = 0; count < max && end < value.length; count++) {
+    end += value.codePointAt(end)! > 0xffff ? 2 : 1;
+  }
+  return value.slice(start, end).trimEnd();
+}
 
-/** Plugin detail sections as the title page shows them: bounded, with empty parts dropped. */
+/** Plugin detail sections as the title page shows them, bounded by Ether's wire limits. */
 export function titleGuides(details: V.TitleDetail['titleDetails']): TitleGuide[] {
   if (!Array.isArray(details)) return [];
   const out: TitleGuide[] = [];
   for (const detail of details.slice(0, 3)) {
-    const title = guideText(detail?.title, 80);
-    if (!title || !Array.isArray(detail.categories)) continue;
+    const key = guideText(detail?.key, 120);
+    const title = guideText(detail?.title, 120);
+    if (!key || !title || !Array.isArray(detail.categories)) continue;
     const categories: TitleGuideCategory[] = [];
+    let remaining = 200;
     for (const category of detail.categories.slice(0, 12)) {
-      const name = guideText(category?.name, 80);
+      const name = guideText(category?.name, 120);
       if (!name) continue;
-      const items = (Array.isArray(category.items) ? category.items : []).slice(0, 200)
-        .map(item => ({ text: guideText(item?.text, 1200), spoiler: item?.spoiler === true }))
-        .filter(item => item.text);
-      categories.push({ key: guideText(category.key, 40) || name, name, severity: guideText(category.severity, 40), items });
+      const items: TitleGuideItem[] = [];
+      if (remaining > 0 && Array.isArray(category.items)) {
+        for (const item of category.items.slice(0, 200)) {
+          const text = guideText(item?.text, 1200);
+          if (!text) continue;
+          items.push({ text, spoiler: item?.spoiler === true });
+          if (--remaining === 0) break;
+        }
+      }
+      categories.push({ key: guideText(category.key, 120) || name, name,
+        severity: guideText(category.severity, 64), items });
     }
     if (!categories.length) continue;
-    out.push({ key: guideText(detail.key, 40) || title, title, summary: guideText(detail.summary, 400),
-      source: guideText(detail.source, 160), updatedAt: guideText(detail.updatedAt, 60), categories });
+    out.push({ key, title, summary: guideText(detail.summary, 1200),
+      source: guideText(detail.source, 120), updatedAt: guideText(detail.updatedAt, 64), categories });
   }
   return out;
 }

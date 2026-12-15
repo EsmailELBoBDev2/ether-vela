@@ -308,6 +308,8 @@ export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boo
   /** Series progress on container details. On an opted-in playable title, a curated successor, null to stop, or omitted to use series order. */ nextUp?: Title | null;
   /** Read-only plugin enrichment for this title (a content guide, say). Omitted by older servers. */
   titleDetails?: PluginTitleDetail[];
+  /** An eligible plugin's initial title-detail lookup has yet to settle. */
+  titleDetailsPending?: boolean;
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }
 /** One plugin's title-scoped detail section, such as a parents guide. */
 export interface PluginTitleDetail {
