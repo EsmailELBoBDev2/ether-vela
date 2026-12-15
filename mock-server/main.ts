@@ -658,7 +658,19 @@ function coldTitle(id: string): boolean {
   coldServed.add(id);
   return true;
 }
-// Opt-in title detail responses for the plugin guide release regression.
+// Opt-in title detail responses for the plugin guide release regression and lab checks.
+const titleGuideReadyAt = new Map<string, number>();
+
+function titleGuideFixtureMode(mode: number, titleId: string, grantId: string): number {
+  if (titleId === 'title-1-1') return mode === 6 ? 2 : mode;
+  if (mode !== 6 || titleId !== 'title-1-2') return 0;
+  // A second title lets a lab device open the warm sheet, then visit a cold title in the same session.
+  const now = Date.now();
+  const readyAt = titleGuideReadyAt.get(grantId) ?? now + 3000;
+  titleGuideReadyAt.set(grantId, readyAt);
+  return now < readyAt ? 1 : 2;
+}
+
 function mockTitleGuide(mode: number): Pick<V.TitleDetail, 'titleDetails' | 'titleDetailsPending' | 'refreshAfterMs'> {
   if (mode === 1) return { titleDetailsPending: true, refreshAfterMs: 800 };
   if (mode === 3) return {};
@@ -1560,9 +1572,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       viewer.policyRevision = `mock-${++viewerRevision}`;
       return json({ accepted: true, watch: present(g, t).watch } satisfies V.WatchResponse);
     }
-    if (method === 'GET' && !titleMatch[2] && d.title.id === 'title-1-1' && faults.titleGuideFixture) {
-      const answer = { ...servedExtras(d), ...mockTitleGuide(faults.titleGuideFixture) };
-      return answer.titleDetailsPending ? partial(answer) : cached(req, answer, g.id);
+    if (method === 'GET' && !titleMatch[2] && faults.titleGuideFixture) {
+      const mode = titleGuideFixtureMode(faults.titleGuideFixture, d.title.id, g.id);
+      if (mode) {
+        const answer = { ...servedExtras(d), ...mockTitleGuide(mode) };
+        return answer.titleDetailsPending ? partial(answer) : cached(req, answer, g.id);
+      }
     }
     if (method === 'GET' && !titleMatch[2] && coldTitle(d.title.id)) return partial({ ...d, extras: [], pending: ['extras'], refreshAfterMs: 2000 });
     if (method === 'GET' && titleMatch[2] !== 'download') return cached(req, titleMatch[2] === 'children' ? page(d.seasons ?? d.episodes ?? [], url, g, d.title.id) : titleMatch[2] === 'extras' ? { items: servedExtras(d).extras } : servedExtras(d), g.id);
