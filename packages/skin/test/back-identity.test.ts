@@ -117,13 +117,17 @@ function watchRoute(options: { teardown?: 'now' | 'later'; hosted?: boolean; fac
   };
 }
 
-test('the scoped path keeps the menu key off, and one owned press hands off once', () => {
+test('tvOS keeps the menu key off on the scoped path and one owned Menu hides controls without leaving playback', () => {
   const r = watchRoute();
   expect(r.host.owns()).toBe(true);
   expect(r.menuKey()).toBe(false);
   r.press();
   expect(r.actions).toEqual(['hand-off']);
   expect(r.pops()).toBe(0);
+  r.granted();
+  expect(r.visible()).toBe(false);
+  expect(r.routeThere()).toBe(true);
+  expect(r.closes()).toBe(0);
 });
 
 // Two owned presses at any spacing, before or after the grant: one hand-off, one exit, one pop.
