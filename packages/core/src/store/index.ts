@@ -234,6 +234,7 @@ export function createVela(options: VelaOptions): Vela {
     getState: box.get,
     subscribe: box.subscribe,
     async start() {
+      void servers.migrateCompatibility().catch(() => {});
       await Promise.all([auth.start(), downloads.hydrate()]);
       const serverStatus = servers.refresh().catch(() => {});
       if (box.get().auth.phase === 'offline') { await serverStatus; return; }
