@@ -10,17 +10,17 @@ test.each(scripts)('ordinary recovery parity / $event / $row', async script => {
 
 const cases = [
   'eligible', 'switching', 'ineligible', 'fixed quality', 'pending quality', 'pending version',
-  'dispatched quality', 'dispatched version', 'specific version', 'specific source', 'presented',
+  'version recovery', 'specific version', 'specific source', 'presented',
   'later load after presentation', 'SDR declaration', 'unknown delivery', 'SDR delivery', 'proven',
-  'second attempt', 'next title', 'fixed path named auto', 'adaptive pick', 'rejected pick',
-  'superseded pick', 'accepted adaptive pick', 'return to Automatic', 'DV profiles only',
+  'second attempt', 'next title', 'recorded auto', 'pending auto', 'pending adaptive', 'rejected pick',
+  'accepted adaptive pick', 'DV profiles only',
 ];
 
 test.each(cases.flatMap(row => ['adaptive', 'decoder', 'quiet'].map(trigger => ({ row, trigger }))))(
   '$trigger / $row', async ({ row, trigger }) => {
   const adaptive = trigger === 'adaptive';
   const quiet = trigger === 'quiet';
-  const take = ['eligible', 'next title', 'rejected pick', 'accepted adaptive pick', 'return to Automatic', 'DV profiles only'].includes(row) ||
+  const take = ['eligible', 'next title', 'rejected pick', 'accepted adaptive pick', 'DV profiles only'].includes(row) ||
     (row === 'proven' && !quiet);
   const path = { ...remoteHDR, adaptive: adaptive || row === 'accepted adaptive pick', quality: row === 'unknown delivery' ? undefined :
     row === 'SDR delivery' ? { dynamicRange: 'sdr' } : remoteHDR.quality };
@@ -66,47 +66,39 @@ test.each(cases.flatMap(row => ['adaptive', 'decoder', 'quiet'].map(trigger => (
     }
     if (row === 'SDR declaration') h.session.client = hdrClient;
     if (row === 'presented') h.loading({ state: 'buffering', videoPresented: true, position: 1 });
-    if (row === 'fixed quality') {
-      h.playback.pendingQuality(h.current(), 'path:f4k');
-      await pick('fixed');
+    if (row === 'fixed quality' || row === 'recorded auto') {
+      const id = row === 'recorded auto' ? 'auto' : 'f4k';
+      expect(await pick('fixed', id)).toBe(true);
+      expect(h.box.get().playback.plan?.selectedPathId).toBe(id);
+      // The server can move back to an adaptive master without clearing the viewer's recorded pick.
+      if (adaptive && row === 'recorded auto') {
+        await h.playback.refresh(h.current());
+        expect(h.box.get().playback.plan?.selectedPathId).toBe(path.id);
+      }
       expect(h.playback.hasFixedQuality).toBe(true);
       h.loading();
     }
-    if (row === 'fixed path named auto') h.playback.pendingQuality(h.current(), 'path:auto');
-    if (row === 'adaptive pick' || row === 'accepted adaptive pick') {
-      h.playback.pendingQuality(h.current(), 'path:adaptive');
-      if (row === 'accepted adaptive pick') {
-        expect(await pick('accepted', 'adaptive')).toBe(true);
-        expect(h.box.get().playback.plan?.selectedPathId).toBe('adaptive');
-        expect(h.playback.hasFixedQuality).toBe(false);
-        h.loading();
-      }
+    if (row === 'accepted adaptive pick') {
+      expect(await pick('accepted', 'adaptive')).toBe(true);
+      expect(h.box.get().playback.plan?.selectedPathId).toBe('adaptive');
+      expect(h.playback.hasFixedQuality).toBe(false);
+      h.loading();
     }
-    if (row === 'return to Automatic') {
-      h.playback.pendingQuality(h.current(), 'path:f4k');
-      h.playback.pendingQuality(h.current(), null);
-    }
-    if (row === 'rejected pick' || row === 'superseded pick') {
-      h.playback.pendingQuality(h.current(), 'path:f4k');
-      const first = pick(row === 'rejected pick' ? 'reject' : 'superseded');
-      await h.settle();
-      if (row === 'superseded pick') h.playback.pendingQuality(h.current(), 'path:adaptive');
-      h.release();
-      expect(await first).toBe(false);
-    }
-    if (row === 'dispatched quality') h.playback.pendingQuality(h.current(), 'path:f4k');
-    if (row === 'dispatched version') h.playback.holdVersionRecovery(h.current(), hold.signal);
+    if (row === 'rejected pick') expect(await pick('reject', 'auto')).toBe(false);
+    if (row === 'version recovery') h.playback.holdVersionRecovery(h.current(), hold.signal);
     const pending = row === 'pending quality' ? pick('pending')
+      : row === 'pending auto' ? pick('pending', 'auto')
+      : row === 'pending adaptive' ? pick('pending', 'adaptive')
       : row === 'pending version' ? h.playback.switchVersion(h.current(), 'release') : undefined;
     await h.settle();
     const before = h.requests.length;
     await fire(take);
-    const restart = take || (quiet || (adaptive && row !== 'fixed quality')) && row !== 'dispatched version';
+    const restart = take || (quiet || (adaptive && row !== 'fixed quality')) && row !== 'version recovery';
     expect(h.requests.length).toBe(before + Number(restart));
     if (restart) {
       expect(h.requests.at(-1).client.hdr).toEqual(take || row === 'second attempt' ? [] : hdrClient.hdr);
       if (row === 'DV profiles only') expect(h.requests.at(-1).client.dolbyVisionProfiles).toEqual([]);
-      if (row === 'fixed quality') expect(h.playback.hasFixedQuality).toBe(true);
+      if (row === 'fixed quality' || row === 'recorded auto') expect(h.playback.hasFixedQuality).toBe(true);
       if (row === 'specific version') expect(h.requests.at(-1).versionId).toBe('release');
       if (row === 'specific source') expect(h.requests.at(-1).mediaSourceId).toBe('source');
     }
@@ -116,6 +108,23 @@ test.each(cases.flatMap(row => ['adaptive', 'decoder', 'quiet'].map(trigger => (
     await pending;
     await h.playback.stop();
   } finally { hold.abort(); h.release(); h.restore(); }
+});
+
+test.each(['decoder', 'quiet'])('%s / an engine switch is not a pending viewer pick', async trigger => {
+  const h = await harness(remoteHDR, () => 'hdrUnproven');
+  try {
+    await h.playback.start({ kind: 'title', id: 'film' });
+    h.loading();
+    const pending = h.playback.command(h.current(), { kind: 'switch', pathId: 'auto', atSeconds: 0,
+      sourceGeneration: 0, seekGeneration: 0, idempotencyKey: 'pending' }, 'engine');
+    await h.settle();
+    if (trigger === 'decoder') expect(h.playback.recoverDecoder(refusal(h.box.get().playback.plan!))).toBe(true);
+    await h.advance(trigger === 'quiet' ? 12_000 : 2_000);
+    expect(h.requests[1].client.hdr).toEqual([]);
+    h.release();
+    await pending;
+    await h.playback.stop();
+  } finally { h.release(); h.restore(); }
 });
 
 test('a stalled HDR server start on an unproven Apple TV output restarts once in SDR, for that title only', async () => {

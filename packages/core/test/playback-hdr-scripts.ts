@@ -1,4 +1,5 @@
 import { Playback, initialPlayback } from '../src/store/playback';
+import { commandOrigin } from '../src/store/command-failure';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
@@ -57,7 +58,7 @@ export async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'h
     sessionId: id, revision: 1, state: 'playing', positionSeconds, audioTracks: [], subtitleTracks: [], sourceGeneration: 0,
     seekGeneration: 0, selectedPathId: path.id, paths: [
       { readiness: 'ready', url: '/m.m3u8', kind: 'transcode', ...path },
-      { readiness: 'ready', url: '/auto.m3u8', kind: 'transcode', id: 'auto', transport: 'hls' },
+      { readiness: 'ready', url: '/auto.m3u8', kind: 'transcode', id: 'auto', transport: 'hls', quality: { dynamicRange: 'hdr10' } },
       { readiness: 'ready', url: '/a.m3u8', kind: 'transcode', id: 'adaptive', transport: 'hls', adaptive: true, quality: { dynamicRange: 'hdr10' } },
       { readiness: 'ready', url: '/f.m3u8', kind: 'transcode', id: 'f4k', transport: 'hls', quality: { dynamicRange: 'hdr10' } },
     ],
@@ -72,8 +73,8 @@ export async function harness(path: Path, output: () => 'sdr' | 'hdrProven' | 'h
     sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
     changeTracks: async (id: string) => plan(id),
     switchPath: async (id: string, command: { pathId: string; idempotencyKey: string }) => {
-      if (command.idempotencyKey === 'pending' || command.idempotencyKey === 'superseded') await waiting;
-      if (command.idempotencyKey === 'reject' || command.idempotencyKey === 'superseded') throw new Error('Path refused');
+      if (command.idempotencyKey === 'pending') await waiting;
+      if (command.idempotencyKey === 'reject') throw new Error('Path refused');
       return { ...plan(id), selectedPathId: command.pathId };
     },
     titleVersions() {}, clearVersionChoice() {},
@@ -134,6 +135,7 @@ export const scripts = ['adaptive switch', 'adaptive prepare', 'decoder', 'quiet
     ...(event.startsWith('quiet') ? ['fixed', 'missing sample'] : mismatches),
     ...(event.startsWith('forward') ? ['eligible', 'fixed', 'repeated'] : []),
   ].map(row => ({ event, row })));
+scripts.push({ event: 'adaptive prepare', row: 'viewer switches' });
 
 export async function ordinaryTrace({ event, row }: typeof scripts[number], reports: boolean) {
   const adaptive = event.startsWith('adaptive') || event === 'quiet adaptive';
@@ -145,9 +147,10 @@ export async function ordinaryTrace({ event, row }: typeof scripts[number], repo
     row === 'ineligible' ? 'sdr' : row === 'absent' ? 'hdrProven' : 'hdrUnproven';
   const h = await harness(path, () => reports ? output : undefined, undefined, row === 'SDR request'
     ? { ...hdrClient, hdr: [], dolbyVisionProfiles: [] } : hdrClient);
-  const switchPath = (idempotencyKey: string) => h.playback.command(h.current(), {
-    kind: 'switch', pathId: 'f4k', atSeconds: 42, sourceGeneration: 0, seekGeneration: 0, idempotencyKey,
-  }, 'viewer');
+  const switchPath = (idempotencyKey: string, pathId = 'f4k') => {
+    const command = { kind: 'switch' as const, pathId, atSeconds: 42, sourceGeneration: 0, seekGeneration: 0, idempotencyKey };
+    return h.playback.command(h.current(), command, commandOrigin(command, `path:${pathId}`));
+  };
   try {
     await h.playback.start({ kind: 'title', id: 'film', positionSeconds: 42,
       versionId: row === 'version' ? 'release' : undefined, mediaSourceId: row === 'source' ? 'copy' : undefined });
@@ -156,6 +159,11 @@ export async function ordinaryTrace({ event, row }: typeof scripts[number], repo
         h.playback.recover(h.current());
         await h.advance(1000);
       }
+    }
+    if (row === 'viewer switches') {
+      h.record('fixed', await switchPath('fixed', 'auto'), h.playback.hasFixedQuality);
+      h.record('adaptive', await switchPath('adaptive', 'adaptive'), h.playback.hasFixedQuality);
+      h.record('rejected', await switchPath('reject', 'auto'), h.playback.hasFixedQuality);
     }
     if (row === 'fixed') await switchPath('fixed');
     const pending = row === 'pending quality' ? switchPath('pending')
@@ -173,7 +181,7 @@ export async function ordinaryTrace({ event, row }: typeof scripts[number], repo
     if (row === 'other code') stamp.code = -12642;
     if (row === 'switching') stamp.switching = true;
     if (row === 'ineligible') stamp.eligible = false;
-    const fact = row === 'absent' ? undefined : stamp;
+    const fact = row === 'absent' || row === 'viewer switches' ? undefined : stamp;
     if (event === 'decoder') {
       h.loading({ state: 'failed', failure: { kind: 'decoder' } });
       const taken = fact && h.playback.recoverDecoder?.(fact);

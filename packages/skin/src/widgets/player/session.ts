@@ -99,6 +99,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const [pendingQualityId, setPendingQualityId] = useState<string>();
   /** The viewer's quality pick awaiting the engine, read synchronously when the engine asks the server. */
   const qualityPick = useRef<string | undefined>(undefined);
+  qualityPick.current = pendingQualityId;
   /** Deliberate audio/subtitle picks awaiting engine confirmation before remembering for the series. */
   const pendingAudio = useRef<(PendingPick & { commandId: number }) | null>(null);
   const pendingSubtitle = useRef<(PendingPick & { commandId: number }) | null>(null);
@@ -139,7 +140,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   useLayoutEffect(() => () => seeks.cancel(), [seeks, sessionId, plan?.sourceGeneration, focused]);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
-  useLayoutEffect(() => { qualityPick.current = undefined; }, [sessionId]);
   // The file showing, which a track pick names a track of.
   const sourceRef = useRef(planSource(plan));
   sourceRef.current = planSource(plan);
@@ -319,16 +319,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     else if (input.type === 'play' || input.type === 'catchUp') viewerPaused.current = false;
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
-    if (input.type === 'quality' || input.type === 'switchPath') {
-      const renditionId = input.type === 'quality' ? input.renditionId : `path:${input.pathId}`;
+    if (input.type === 'quality') {
       viewerQuality.current = sessionIdRef.current;
       pendingQuality.current = nextId.current;
-      pendingQualitySource.current = current && renditionId === `path:${current.selectedPathId}` ? current.sourceGeneration : undefined;
+      pendingQualitySource.current = current && input.renditionId === `path:${current.selectedPathId}` ? current.sourceGeneration : undefined;
       if (current && pendingQualitySource.current !== undefined) {
         vela.playback.rememberActiveQuality(current.sessionId, current.selectedPathId);
       }
-      vela.playback.pendingQuality(sessionIdRef.current, renditionId);
-      qualityPick.current = renditionId ?? 'auto';
+      qualityPick.current = input.renditionId ?? 'auto';
       setPendingQualityId(qualityPick.current);
     }
     if (input.type === 'audio' && sessionIdRef.current) {
@@ -560,14 +558,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     selected: selectedRecoveryVersion(plan, restoringVersion), choose: restartVersion,
   } : undefined;
   useEffect(() => {
-    if (pendingQualityId && snapshot?.sourceGeneration !== pendingQualitySource.current && qualityReached(pendingQualityId, snapshot, plan)) {
-      if (qualityPick.current === pendingQualityId) {
-        qualityPick.current = undefined;
-        vela.playback.pendingQuality(sessionId, null);
-      }
+    if (pendingQualityId && snapshot?.sourceGeneration !== pendingQualitySource.current && qualityReached(pendingQualityId, snapshot, plan))
       setPendingQualityId(undefined);
-    }
-  }, [pendingQualityId, snapshot, plan, vela, sessionId]);
+  }, [pendingQualityId, snapshot, plan]);
   useEffect(() => {
     if (playback.error) {
       setPendingQualityId(undefined);
@@ -727,11 +720,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       else setFailure(error);
     },
     onCommand: event => {
-      if (!event.ok && event.id === pendingQuality.current) {
-        qualityPick.current = undefined;
-        vela.playback.pendingQuality(sessionId, null);
-        setPendingQualityId(undefined);
-      }
+      if (!event.ok && event.id === pendingQuality.current) setPendingQualityId(undefined);
       if (!event.ok && pendingAudio.current?.commandId === event.id) pendingAudio.current = null;
       if (!event.ok && pendingSubtitle.current?.commandId === event.id) pendingSubtitle.current = null;
       if (!event.ok && event.failure) setRefused(event.failure.message);
@@ -756,9 +745,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const positionSeconds = belongs(current, plan) ? current.seekTarget ?? current.position : undefined;
       const cursor = event.command.kind === 'tracks' && positionSeconds !== undefined && Number.isFinite(positionSeconds)
         ? { positionSeconds, paused: viewerPaused.current || current?.state === 'paused' } : undefined;
-      const origin = commandOrigin(event.command, qualityPick.current);
-      if (event.command.kind === 'switch' && origin === 'viewer') qualityPick.current = undefined;
-      void vela.playback.command(event.sessionId, event.command, origin, cursor, event.displayRefusal);
+      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor, event.displayRefusal);
     },
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.

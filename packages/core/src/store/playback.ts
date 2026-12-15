@@ -333,7 +333,6 @@ export class Playback {
   private localTracks = false;
   private fixedQuality?: FixedQuality;
   private qualitySwitch = 0;
-  private pendingQualitySession?: string;
   private readonly pathSwitches = new Set<{ sessionId: string }>();
   private audio: string | undefined;
   private subtitle: string | null | undefined;
@@ -1457,12 +1456,6 @@ export class Playback {
     return result;
   }
 
-  /** Every menu selection waits for the engine, including an adaptive path. Only null hands it control. */
-  pendingQuality(sessionId: string, renditionId: string | null): void {
-    if (this.box.get().playback.plan?.sessionId !== sessionId) return;
-    this.pendingQualitySession = renditionId === null ? undefined : sessionId;
-  }
-
   /** The engine can accept a pick of the active path without sending a switch. */
   rememberActiveQuality(sessionId: string, pathId: string): void {
     const { plan, target } = this.box.get().playback;
@@ -1532,12 +1525,8 @@ export class Playback {
     const qualityPath = origin === 'viewer' && current.target?.kind === 'title' && at && !at.live &&
       command.kind === 'switch' && 'pathId' in command ? at.paths?.find(path => path.id === command.pathId) : undefined;
     const qualitySwitch = qualityPath ? ++this.qualitySwitch : undefined;
-    const switching = command.kind === 'switch' && at ? { sessionId } : undefined;
-    if (switching) {
-      this.pathSwitches.add(switching);
-      // This switch now covers the pick through its reply. A later dispatch owns its own wait.
-      if (origin === 'viewer' && this.pendingQualitySession === sessionId) this.pendingQualitySession = undefined;
-    }
+    const switching = origin === 'viewer' && command.kind === 'switch' && at ? { sessionId } : undefined;
+    if (switching) this.pathSwitches.add(switching);
     const run = this.run;
     // A stale track command is retried at the generations of a fresh read that proves
     // the session still plays the same file and version. Retry only the kinds still
@@ -2845,7 +2834,7 @@ export class Playback {
     const target = this.box.get().playback.target;
     return this.session.reportsHDROutput && !!this.watch && this.watch.session === plan.sessionId &&
       this.sdrTitle !== this.watch.target && !this.watch.presented && !this.discOwned &&
-      this.goLiveInFlight?.sessionId !== plan.sessionId && !this.fixedQuality && this.pendingQualitySession !== plan.sessionId &&
+      this.goLiveInFlight?.sessionId !== plan.sessionId && !this.fixedQuality &&
       !Array.from(this.pathSwitches).some(s => s.sessionId === plan.sessionId) &&
       !this.switches.some(s => s.sessionId === plan.sessionId && s.inFlight) &&
       !(this.versionRecovery?.sessionId === plan.sessionId && !this.versionRecovery.signal.aborted) &&
@@ -3075,7 +3064,6 @@ export class Playback {
     this.liveTransportIntent = undefined;
     this.localTracks = false;
     this.fixedQuality = undefined;
-    this.pendingQualitySession = undefined;
     this.pathSwitches.clear();
     this.audio = undefined;
     this.subtitle = undefined;
