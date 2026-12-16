@@ -17,6 +17,7 @@ import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -45,7 +46,7 @@ internal interface PlaybackEngine {
   fun setAudioShaping(value: ShapingSettings?) {}
   fun warmAdmission(fields: Map<String, Any?>) {}
   fun volume(value: Float)
-  fun seek(seconds: Double)
+  fun seek(seconds: Double, preferSync: Boolean = false)
   fun seekToDefaultPosition()
   fun windowedSubtitle(url: Uri?) {}
   fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {}
@@ -902,9 +903,24 @@ internal class Media3Engine(
     adaptiveVod.item?.ladder?.resolveWarm(variant, attempt, admitted)
   }
 
-  override fun seek(seconds: Double) {
+  override fun seek(seconds: Double, preferSync: Boolean) {
     val target = timeshiftStart()?.let { (seconds - it).coerceAtLeast(0.0) } ?: timeline.mediaTime(seconds)
-    player.seekTo((target * 1000).toLong())
+    val targetMs = (target * 1000).toLong()
+    val range = state.localSeekRange
+    if (!preferSync || range == null || seconds < range.first || seconds >= range.second) {
+      player.seekTo(targetMs)
+      return
+    }
+    // Stay in retained samples and within the session's 1.5-second landing tolerance.
+    val before = ((seconds - range.first) * 1_000_000).toLong().coerceIn(0, 1_250_000)
+    val after = ((range.second - seconds) * 1_000_000).toLong().minus(1_000).coerceIn(0, 1_250_000)
+    val previous = player.seekParameters
+    player.setSeekParameters(SeekParameters(before, after))
+    try {
+      player.seekTo(targetMs)
+    } finally {
+      player.setSeekParameters(previous)
+    }
   }
   override fun seekToDefaultPosition() {
     timeshiftSeek = null

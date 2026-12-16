@@ -314,7 +314,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     [vela],
   );
 
-  const dispatch = useCallback((input: CommandInput, immediateStep = false) => {
+  const dispatch = useCallback((input: CommandInput, step?: 'early' | 'settled') => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
     if (input.type === 'mute' || input.type === 'volume') {
       if (input.type === 'mute' && !input.muted && forcedMute()) return;
@@ -374,9 +374,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       : input.type === 'seekBy' && sample ? Math.max(0, sample.position + input.seconds) : undefined;
     const command = target !== undefined && current?.sessionId === sessionIdRef.current && current &&
       !versionRequest.current && canSeekLocally(current, sample, target)
-      ? { type: 'seek' as const, seconds: target, local: true }
+      ? { type: 'seek' as const, seconds: target, local: true, preferSync: !!step }
       : input;
-    if (immediateStep && command.type === 'seek' && command.local && current) {
+    if (step === 'early' && command.type === 'seek' && command.local && current) {
       bufferedSeek?.({
         id: nextId.current, afterId: nextId.current - 1, seconds: command.seconds,
         sessionId: current.sessionId, sourceGeneration: current.sourceGeneration,
@@ -412,7 +412,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       // The first buffered step can reach the engine with the input event. A newer
       // step supersedes any target whose timer was delayed by the controls rendering.
       seeks.cancel();
-      dispatch(command, true);
+      dispatch(command, 'early');
       return;
     }
     seeks.submit(input.seconds, function sendTarget(seconds) {
@@ -426,7 +426,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (active?.sessionId === current.sessionId && active.sourceGeneration === current.sourceGeneration &&
           !versionRequest.current) {
-        dispatch({ type: 'seek', seconds });
+        dispatch({ type: 'seek', seconds }, bufferedStep ? 'settled' : undefined);
       }
     });
   }, [vela, dispatch, seeks]);

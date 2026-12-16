@@ -99,7 +99,7 @@ export type Command = { id: number } & (
   | { type: 'play' | 'pause' | 'pip' | 'fullscreen' | 'catchUp' | 'retry' }
   | { type: 'seekBy'; seconds: number }
   | { type: 'switchPath'; pathId: string }
-  | { type: 'seek'; seconds: number; local?: boolean }
+  | { type: 'seek'; seconds: number; local?: boolean; preferSync?: boolean }
   | { type: 'volume'; value: number }
   | { type: 'mute'; muted?: boolean }
   | { type: 'audio'; trackId: string }

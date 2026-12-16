@@ -301,7 +301,7 @@ internal class PlayerController(
         request["sessionId"] != active.sessionId || request.int("sourceGeneration") != active.sourceGeneration ||
         request.int("seekGeneration") != active.seekGeneration || request["pathId"] != active.selectedPathId ||
         !canSeekBuffered(seconds)) return null
-    return setCommand(mapOf("id" to id, "type" to "seek", "seconds" to seconds, "local" to true))
+    return setCommand(mapOf("id" to id, "type" to "seek", "seconds" to seconds, "local" to true, "preferSync" to true))
   }
 
   /** Performs a command once; the result is the command event's payload. */
@@ -619,7 +619,7 @@ internal class PlayerController(
     report.publish(state, null, force = true)
   }
 
-  private fun seek(seconds: Double) {
+  private fun seek(seconds: Double, preferSync: Boolean = false) {
     val target = if (plan?.live == true) {
       // A live stream has no duration; it seeks inside the window its playlist retains.
       LiveTimeline.clamp(seconds, state.live ?: return) ?: return
@@ -628,7 +628,7 @@ internal class PlayerController(
       max(0.0, min(seconds, end))
     }
     pendingSeek = target
-    engine?.seek(target)
+    engine?.seek(target, preferSync)
   }
 
   /** Start over, once the window is known: Media3 honours the plan position given at load, so this only
@@ -668,7 +668,7 @@ internal class PlayerController(
       "seek" -> {
         val seconds = command.number("seconds") ?: return "seek needs seconds"
         if (command["local"] != true || !canSeekBuffered(seconds)) return requestSeek(seconds)
-        seek(seconds)
+        seek(seconds, preferSync = command["preferSync"] == true)
       }
       "seekBy" -> {
         val seconds = command.number("seconds") ?: return "seekBy needs seconds"
