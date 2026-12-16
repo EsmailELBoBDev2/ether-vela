@@ -92,7 +92,7 @@ export function ModalRouteFrame({ active, still, entry, ready, enterWhenReady = 
   }, [active, ready, entry]);
 
   const content = (
-    <FocusBoundary active={active} enterWhenReady={ready && enterWhenReady}
+    <FocusBoundary active={active} trap enterWhenReady={ready && enterWhenReady}
       style={{ flex: 1, backgroundColor: ownsScrim ? 'rgba(0, 0, 0, 0.75)' : 'transparent' }} accessibilityViewIsModal>
       {/* Use the native insets during resize, before the new viewport reaches the document. */}
       <SafeAreaView edges={modalSideEdges} style={{ flex: 1 }}>{children}</SafeAreaView>

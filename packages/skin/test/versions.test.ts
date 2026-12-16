@@ -122,6 +122,14 @@ test('Versions opens on the current usable row or falls back to Auto', () => {
   expect(versionSheetEntry([unavailable], unavailable.id)).toBeUndefined();
 });
 
+test('Versions skips rows disabled by source availability or delivery eligibility', () => {
+  const missing: VersionItem = { ...top, sourceAvailability: 'unavailable' };
+  const ineligible: VersionItem = { ...web, deliveryEligibility: 'ineligible' };
+  expect(versionSheetEntry([missing, ineligible, auto], missing.id)).toBe(auto.id);
+  expect(versionSheetEntry([missing, ineligible, auto], ineligible.id)).toBe(auto.id);
+  expect(versionSheetEntry([missing, ineligible], ineligible.id)).toBeUndefined();
+});
+
 test('title action summaries use short quality facts and fall back to the version label', () => {
   expect(versionSummary(top)).toBe('4K DV');
   expect(versionSummary(auto)).toBe('Auto');
