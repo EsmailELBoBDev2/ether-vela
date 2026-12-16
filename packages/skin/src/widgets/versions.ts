@@ -241,8 +241,8 @@ export function selectedVersion(versions: VersionItem[] | undefined, selectedVer
 /** Prefer the current row, then the first usable choice (Auto heads the list when offered). */
 export function versionSheetEntry(versions: VersionItem[], currentId: string | undefined): string | undefined {
   const current = selectedVersion(versions, currentId);
-  if (current && current.availability !== 'unavailable') return current.id;
-  return versions.find(version => version.availability !== 'unavailable')?.id;
+  if (current && !versionIsUnavailable(current)) return current.id;
+  return versions.find(version => !versionIsUnavailable(version))?.id;
 }
 
 /** The release the player's converted qualities come from, by name: the release the server says
