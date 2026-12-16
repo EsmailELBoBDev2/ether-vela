@@ -39,6 +39,7 @@ export interface SearchView {
   sources?: import('@vela/core').SearchState['sources'];
   typeAhead?: true;
   refreshing?: boolean;
+  filtering?: boolean;
   timing?: { generation: number; startedAt: number; settled: boolean };
   canSearchAll?: boolean;
   sections?: import('@vela/core').SearchSection[];

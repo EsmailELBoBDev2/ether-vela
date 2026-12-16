@@ -1,4 +1,4 @@
-import { groupedSearch, searchControls, searchPaging, searchScope } from './vela-base/search';
+import { groupedSearch, searchControls, searchFilterProgress, searchPaging, searchScope } from './vela-base/search';
 // Route-level inheritance (docs/skin-schema.md, renderer 15): every document draws on top of the
 // Vela base (base.ts), the built-in routes and slots in the document's own `ui` look. A slot or
 // route the document defines replaces the base's; templates, motion, keyframes, fonts, tokens and
@@ -255,11 +255,13 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
     type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
     children: ([
       searchScope,
+      searchControls,
+      searchFilterProgress,
       groupedSearch,
       {
         type: 'box', when: [{ test: 'search.allServers', not: true }],
         style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
-        children: [searchControls, search, searchPaging],
+        children: [search, searchPaging],
       },
     ] as Node[]).map(part => ({ ...part, when: [{ test: 'env.searching' }, ...(part.when ?? [])] }) as Node),
   };

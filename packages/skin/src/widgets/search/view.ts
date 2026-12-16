@@ -19,7 +19,7 @@ function discovery(lane: SearchState['ai']): DiscoveryLane {
 export function searchView(state: SearchState, canSearchAll = false): SearchView | undefined {
   if (state.query.trim() === '') return undefined;
   const list = searchList(state);
-  const live = list.state === 'ready' && state.fast.status === 'ready';
+  const live = state.filtering || list.state === 'ready' && state.fast.status === 'ready';
   const titles: TitleLane = {
     state: state.typeAhead && state.refreshing && !state.cachedEmpty && !state.sources?.length && !list.items.length
       && !state.fast.liveChannels.length && !state.fast.liveProgrammes.length ? 'loading' : list.state,
@@ -34,6 +34,7 @@ export function searchView(state: SearchState, canSearchAll = false): SearchView
     sources: state.sources,
     typeAhead: state.typeAhead,
     refreshing: state.refreshing,
+    filtering: state.filtering,
     timing: state.startedAt === undefined ? undefined : {
       generation: state.generation,
       startedAt: state.startedAt,

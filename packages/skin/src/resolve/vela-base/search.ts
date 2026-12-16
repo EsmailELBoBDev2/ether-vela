@@ -294,7 +294,7 @@ const titles: Node[] = [
   // Finding titles, or looking by description: the row's skeleton either way, announced.
   {
     type: 'box',
-    when: [is('env.search', 'loading')],
+    when: [is('env.search', 'loading'), { test: 'search.filtering', not: true }],
     style: { position: 'relative', display: 'flex', 'flex-direction': 'column' },
     children: [
       { type: 'text', role: 'status', when: [{ test: 'search.describing', not: true }], text: '{t:ui.findingTitles}', style: hidden },
@@ -465,11 +465,11 @@ export const searchControls: Node = {
   small: { ...gutterSmall },
   children: [
     { ...chipGroup('Filter search', [{ type: 'repeat', over: 'search.kinds', item: kindChip() }], [{ test: 'search.kindCount', is: 'gt', value: '0' }]), style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '4px', padding: '4px', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control', 'max-width': '100%', 'flex-shrink': '1' }, small: { 'flex-wrap': 'nowrap', 'overflow-x': 'scroll' } },
-    searchSelect([{ test: 'search.libraryCount', is: 'gt', value: '1' }],
+    searchSelect([{ test: 'search.allServers', not: true }, { test: 'search.libraryCount', is: 'gt', value: '1' }],
       { options: 'search.libraries', action: 'searchLibrary', label: 'Search library', testId: 'search-library' }, { ...glassSelect, 'min-width': '140px', 'max-width': '100%', 'flex-shrink': '1' }),
-    searchSelect([{ test: 'search.sortCount', is: 'gt', value: '0' }],
+    searchSelect([{ test: 'search.allServers', not: true }, { test: 'search.sortCount', is: 'gt', value: '0' }],
       { options: 'search.sorts', action: 'searchSort', label: 'Sort search', testId: 'search-sort' }, { ...glassSelect, 'min-width': '140px', 'max-width': '100%' }),
-    searchSelect([{ test: 'search.directionCount', is: 'gt', value: '1' }],
+    searchSelect([{ test: 'search.allServers', not: true }, { test: 'search.directionCount', is: 'gt', value: '1' }],
       { options: 'search.directions', action: 'searchDirection', label: 'Sort direction' }, glassSelect),
   ],
 };
@@ -502,6 +502,12 @@ export const searchScope: Node = {
     ...scopes,
     style: { ...scopes.style, 'align-self': 'center', 'flex-wrap': 'wrap', 'max-width': '100%' },
   }],
+};
+
+export const searchFilterProgress: Node = {
+  type: 'text', when: [{ test: 'search.filtering' }],
+  text: '{t:search.serverSearching}', role: 'status', testId: 'search-filter-progress',
+  style: { ...secondary('15px'), ...gutter }, small: gutterSmall,
 };
 
 const serverNote = (when: Condition[], text: string): Node => ({
@@ -538,7 +544,7 @@ export const groupedSearch: Node = {
           laneHeading('{search.serverName}'),
           {
             type: 'box',
-            when: [is('search.serverStatus', 'loading'), { test: 'search.serverHasResults', not: true }],
+            when: [is('search.serverStatus', 'loading'), { test: 'search.filtering', not: true }, { test: 'search.serverHasResults', not: true }],
             label: '{t:search.serverSearching}', role: 'status',
             style: { ...gutter, width: '150px', height: '225px', 'background-color': '$ui.control', 'border-radius': '12px' },
             small: { ...gutterSmall, width: '104px', height: '156px' },

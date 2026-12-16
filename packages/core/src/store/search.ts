@@ -58,6 +58,8 @@ export interface SearchState extends V.SearchOptions {
   ai: SearchLane;
   /** The first page or a refinement is still outstanding. */
   refreshing?: boolean;
+  /** A changed filter is waiting for its replacement page. */
+  filtering?: boolean;
   /** This exact query has a settled empty answer in the session cache. */
   cachedEmpty?: boolean;
   /** Local-only input timestamp, captured for development diagnostics. */
@@ -231,7 +233,8 @@ export class Search {
     void this.searchSection(section, state.query.trim(), state.generation);
   }
 
-  private async searchSection(section: SearchSection, query: string, generation: number): Promise<void> {
+  private async searchSection(section: SearchSection, query: string, generation: number, replacingFilter = false): Promise<void> {
+    const { kind } = this.box.get()[this.slice];
     const signal = this.controller.signal;
     const epoch = this.session.epoch;
     const patch = (change: Partial<SearchSection>) => {
@@ -239,14 +242,15 @@ export class Search {
       this.write(state => {
         const group = state.sections?.find(entry => entry.id === section.id);
         if (!group || (Object.keys(change) as (keyof SearchSection)[]).every(key => group[key] === change[key])) return state;
-        return { ...state, sections: state.sections!.map(entry => entry === group ? { ...group, ...change } : entry) };
+        const sections = state.sections!.map(entry => entry === group ? { ...group, ...change } : entry);
+        return { ...state, sections, filtering: state.filtering && sections.some(entry => entry.status === 'loading') };
       }, 'section');
     };
     patch({ status: 'loading' });
     try {
       const connection = this.session.connection(section.id);
       const { page, images, viewer, policy } = await searchDeadline(signal, 5000, request =>
-        searchServer(connection, query, generation, this.session.key(), section.nextCursor, request));
+        searchServer(connection, query, generation, this.session.key(), section.nextCursor, kind, request));
       if (this.session.connection(section.id) !== connection) return;
       if (section.nextCursor && section.results.some(result => result.viewer !== viewer || result.policy !== policy)) {
         patch({ status: 'failed', results: [], nextCursor: undefined });
@@ -267,13 +271,14 @@ export class Search {
       }
       patch({ status: 'ready', results: [...found.values()], nextCursor: page.nextCursor });
     } catch (error) {
-      patch({ status: error instanceof SearchTimeout ? 'timed-out' : 'failed' });
+      patch({ status: error instanceof SearchTimeout ? 'timed-out' : 'failed',
+        ...(replacingFilter ? { results: [] } : {}) });
     }
   }
 
   /** A new query: a new generation, with every lane started again. An empty query clears search.
    * A changed filter bypasses the request interval. */
-  setQuery(query: string, immediate = false): void {
+  setQuery(query: string, immediate = false, changedOptions?: V.SearchOptions): void {
     const previous = this.box.get()[this.slice];
     if (!immediate && query !== previous.query && query.trim() === previous.query.trim()) {
       this.write(state => ({ ...state, query }));
@@ -287,7 +292,8 @@ export class Search {
     this.controller = new AbortController();
     const { searchLibraries, searchKinds, searchSorts } = this.session.searchCapabilities ?? previous;
     const caps = { searchLibraries, searchKinds, searchSorts };
-    const options = this.options(previous, caps);
+    const options = this.options(changedOptions ?? previous, caps);
+    const filtering = changedOptions !== undefined;
     const text = query.trim();
     this.confirmed = false;
     this.typeAheadFor = 0;
@@ -305,7 +311,9 @@ export class Search {
     const servers = this.slice === 'search' && this.all && !options.library
       && current.auth.revision === this.session.epoch ? searchServers(current) : [];
     if (servers.length >= 2) {
-      const scope = JSON.stringify([this.cacheScope(options), servers.map(server => server.id)]);
+      const serverIds = servers.map(server => server.id);
+      const scope = JSON.stringify([this.cacheScope(options), serverIds]);
+      const keep = filtering && this.previewScope === JSON.stringify([this.cacheScope(previous), serverIds]);
       const key = this.cacheKey(scope, text);
       const cached = this.sectionCache.get(key);
       const sections: SearchSection[] = servers.map(({ id, name, origin }) => {
@@ -315,14 +323,15 @@ export class Search {
           id,
           name: servers.some(other => other.id !== id && other.name === name) ? `${name} · ${new URL(origin).host}` : name,
           status: 'loading',
-          results: cached?.find(section => section.id === id)?.results ?? old?.results.filter(result => matches?.has(result.card)) ?? [],
+          results: (keep ? old?.results : undefined) ?? cached?.find(section => section.id === id)?.results
+            ?? old?.results.filter(result => matches?.has(result.card)) ?? [],
         };
       });
       this.previewScope = scope;
-      this.write(() => ({ ...initialSearch, ...options, ...caps, query, generation, startedAt, sections }), 'input');
+      this.write(() => ({ ...initialSearch, ...options, ...caps, query, generation, startedAt, sections, filtering }), 'input');
       this.enqueue(async () => {
         const signal = this.controller.signal;
-        await Promise.all(sections.map(section => this.searchSection(section, text, generation)));
+        await Promise.all(sections.map(section => this.searchSection(section, text, generation, filtering)));
         const live = this.box.get().search.sections;
         if (!signal.aborted && this.current(generation) && live?.length === sections.length && live.every(section => section.status === 'ready')) {
           this.sectionCache.set(key, live);
@@ -339,7 +348,8 @@ export class Search {
     const scope = this.cacheScope(options);
     const cached = this.cache.get(this.cacheKey(scope, text));
     const previousList = searchList(previous);
-    const narrowed = this.previewScope !== scope ? [] : previous.query.trim() === text
+    const keep = filtering && this.previewScope === this.cacheScope(previous);
+    const narrowed = !keep && this.previewScope !== scope ? [] : previous.query.trim() === text
       ? previousList.items : narrowResults(previous.query, text, previousList.items);
     const items = previous.query.trim() === text && narrowed.length ? narrowed : cached?.items ?? narrowed;
     this.previewScope = scope;
@@ -349,10 +359,14 @@ export class Search {
       query,
       generation,
       refreshing: true,
+      filtering,
+      sources: keep ? previous.sources : undefined,
       cachedEmpty: cached && !items.length ? true : undefined,
       startedAt,
-      match: cached?.match,
-      fast: { ...initialSearch.fast, status: 'loading', items },
+      match: keep ? previous.match : cached?.match,
+      fast: { ...initialSearch.fast, ...(keep ? {
+        liveChannels: previous.fast.liveChannels, liveProgrammes: previous.fast.liveProgrammes,
+      } : {}), status: 'loading', items },
       descriptive: { ...initialSearch.descriptive, status: descriptive ? 'idle' : 'unavailable' },
       ai: emptyLane,
     }), 'input');
@@ -489,8 +503,7 @@ export class Search {
     const state = this.box.get()[this.slice];
     const options = this.options({ ...state, ...change });
     if (state.sort === options.sort && state.direction === options.direction && state.kind === options.kind && state.library === options.library) return;
-    this.write(s => ({ ...s, sort: undefined, direction: undefined, kind: undefined, library: undefined, ...options }));
-    this.setQuery(state.query, true);
+    this.setQuery(state.query, true, options);
   }
 
   /** The list's next page, from the lane the list shows. Each cursor belongs to its lane and generation. */
@@ -605,6 +618,7 @@ export class Search {
             return {
               ...state,
               typeAhead: true,
+              filtering: false,
               ...(liveOnly ? { refreshing: false } : {}),
               cachedEmpty: items.length || live.liveChannels.length || live.liveProgrammes.length ? undefined : state.cachedEmpty,
               match: liveOnly ? undefined : result.match ?? (cursor ? state.match : items.length ? 'title' : 'none'),
@@ -635,6 +649,8 @@ export class Search {
       this.write(state => ({
         ...state,
         refreshing: false,
+        filtering: false,
+        sources: undefined,
         cachedEmpty: undefined,
         fast: { status: 'ready', items: reconcileResults(state.fast.items, items, !!cursor), nextCursor: liveOnly ? undefined : result.nextCursor, loadingMore: false, error: '', ...live },
       }));
@@ -659,8 +675,9 @@ export class Search {
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
       if (!signal.aborted && epoch === this.session.epoch && this.current(generation)) {
         this.write(state => ({
-          ...state, refreshing: false, cachedEmpty: undefined,
-          fast: { ...state.fast, loadingMore: false, status: state.fast.items.length ? 'ready' : 'failed', error: message(error) },
+          ...state, refreshing: false, filtering: false, cachedEmpty: undefined,
+          sources: state.filtering ? undefined : state.sources,
+          fast: { ...(state.filtering ? initialSearch.fast : state.fast), loadingMore: false, status: !state.filtering && state.fast.items.length ? 'ready' : 'failed', error: message(error) },
         }));
       }
     }
@@ -747,7 +764,7 @@ export class Search {
     const descriptionStatus = !described ? 'unavailable' : pending && describing ? 'loading'
       : described === 'failed' || (describing && !descriptionRetry?.allowed) ? 'failed' : 'ready';
     this.write(search => {
-      const next = pending && items.length === 0 ? search.fast.items : reconcileResults(search.fast.items, items, this.confirmed);
+      const next = pending && items.length === 0 && !search.filtering ? search.fast.items : reconcileResults(search.fast.items, items, this.confirmed);
       const hasResults = next.length > 0 || live.liveChannels.length > 0 || live.liveProgrammes.length > 0;
       const status = !pending || hasResults ? 'ready' : 'loading';
       const nextCursor = pending ? undefined : result.nextCursor;
@@ -759,9 +776,10 @@ export class Search {
       const sameFast = before.status === status && before.items === next && before.nextCursor === nextCursor
         && !before.loadingMore && !before.error && sameLive;
       const sameDescription = search.descriptive.status === descriptionStatus && !search.descriptive.canRetry;
-      if (sameFast && sameDescription && search.refreshing === pending && search.cachedEmpty === cachedEmpty && search.match === match) return search;
+      if (!search.filtering && sameFast && sameDescription && search.refreshing === pending && search.cachedEmpty === cachedEmpty && search.match === match) return search;
       return {
-        ...search, refreshing: pending, cachedEmpty, match,
+        ...search, refreshing: pending, filtering: false, cachedEmpty, match,
+        sources: undefined,
         fast: sameFast ? before : { status, items: next, nextCursor, error: '', ...live },
         descriptive: sameDescription ? search.descriptive : { ...search.descriptive, status: descriptionStatus, canRetry: false },
       };
