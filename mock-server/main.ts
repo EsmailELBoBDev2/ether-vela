@@ -649,6 +649,42 @@ function networkPage(g: Grant, card: typeof networkCards[number]): V.CollectionP
   };
 }
 
+const collectionBrowse: V.LibraryBrowseOptions = {
+  sorts: (['server', 'title', 'added', 'released', 'year', 'rating', 'duration', 'popularity', 'lastViewed'] as const)
+    .map(id => ({ id, directions: ['asc', 'desc'] })),
+  defaultSort: 'server',
+  defaultDirection: 'asc',
+};
+const fixtureAddedOrder = new Map(allTitles.map((title, index) => [title.id, index]));
+type TitleEntry = Extract<V.RowEntry, { kind: 'title' }>;
+
+function collectionItems(items: TitleEntry[], sort: V.LibrarySort, direction: string): TitleEntry[] {
+  if (sort === 'server') return direction === 'desc' ? [...items].reverse() : items;
+  const numericValue = (title: V.Title): number => {
+    switch (sort) {
+      case 'added': return fixtureAddedOrder.get(title.id) ?? 0;
+      case 'year': return title.year ?? 0;
+      case 'rating': {
+        const rating = title.ratings?.find(value => value.kind === 'audience');
+        return rating ? rating.value / rating.scale : 0;
+      }
+      case 'duration': return title.durationSeconds ?? 0;
+      case 'popularity': return title.ratings?.find(value => value.kind === 'audience')?.votes ?? 0;
+      default: return 0;
+    }
+  };
+  return [...items].sort((a, b) => {
+    const aViewed = a.title.watch?.lastViewedAt;
+    const bViewed = b.title.watch?.lastViewedAt;
+    if (sort === 'lastViewed' && !!aViewed !== !!bViewed) return aViewed ? -1 : 1;
+    const order = sort === 'title' ? byTitle(a, b)
+      : sort === 'released' ? (a.title.airDate ?? '').localeCompare(b.title.airDate ?? '')
+      : sort === 'lastViewed' ? (aViewed ?? '').localeCompare(bViewed ?? '')
+      : numericValue(a.title) - numericValue(b.title);
+    return (order || a.id.localeCompare(b.id)) * (direction === 'desc' ? -1 : 1);
+  });
+}
+
 function watchlistRows(): V.Row[] {
   const items = allTitles.filter(title => title.watch?.watchlisted)
     .sort((a, b) => (watchlistedAt.get(b.id) ?? 0) - (watchlistedAt.get(a.id) ?? 0))
@@ -1347,8 +1383,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if ((q.has('tab') && !tab) || (tab?.kind === 'view' && q.has('query') && !tab.search)) invalid();
     const collectionId = q.get('collectionId');
     if (collectionId && (process.env.VELA_MOCK_OLD === '1' || !options.filters.collectionId || collectionId !== fixtureCollectionId)) invalid();
-    const sort = q.get('sort') ?? (collectionId ? 'server' : options.defaultSort), direction = q.get('direction') ?? options.defaultDirection;
-    if (!options.sorts.some(s => s.id === sort && s.directions.includes(direction as V.SortDirection))) invalid();
+    const orderOptions = collectionId ? collectionBrowse : options;
+    const direction = q.get('direction') ?? orderOptions.defaultDirection;
+    const sortOption = orderOptions.sorts.find(s => s.id === (q.get('sort') ?? orderOptions.defaultSort));
+    if (!sortOption || !sortOption.directions.some(value => value === direction)) return invalid();
+    const sort = sortOption.id;
     const kind = q.get('kind'), genre = q.get('genre'), year = q.get('year');
     if (kind !== null && !options.filters.kind?.includes(kind as V.TitleKind)) invalid();
     if (genre !== null && (!options.filters.genre || !genre.trim() || genre.length > 100)) invalid();
@@ -1370,9 +1409,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         && (!year || t.year === Number(year)) && (!q.has('played') || !!t.watch?.played === (q.get('played') === 'true'))
         && (!q.has('favorite') || !!t.watch?.favorite === (q.get('favorite') === 'true'));
     });
-    if (collectionId && sort === 'server') items.sort((a, b) =>
-      fixtureCollectionOrder.indexOf(a.kind === 'title' ? a.title.id : '') - fixtureCollectionOrder.indexOf(b.kind === 'title' ? b.title.id : ''));
-    if (sort !== 'server' && sort !== 'index') items.sort((a, b) => {
+    if (collectionId) {
+      const members = items.filter(item => item.kind === 'title');
+      if (sort === 'server') members.sort((a, b) =>
+        fixtureCollectionOrder.indexOf(a.title.id) - fixtureCollectionOrder.indexOf(b.title.id));
+      items = collectionItems(members, sort, direction);
+    } else if (sort !== 'server' && sort !== 'index') items.sort((a, b) => {
       if (a.kind !== 'title' || b.kind !== 'title') return 0;
       if (sort === 'title') return byTitle(a, b) * (direction === 'desc' ? -1 : 1);
       const cmp = sort === 'released' ? (a.title.airDate ?? '').localeCompare(b.title.airDate ?? '')
@@ -1489,8 +1531,19 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const card = networkCards.find(card => card.id === collectionMatch[1]);
     if (card) {
       const layout = networkPage(g, card);
-      return cached(req, { collection: layout.collection,
-        ...page(layout.rows[0]!.items, url, g, `collection:${card.id}`) }, g.id);
+      const q = url.searchParams;
+      const direction = q.get('direction') ?? collectionBrowse.defaultDirection;
+      const sort = collectionBrowse.sorts.find(choice => choice.id === (q.get('sort') ?? collectionBrowse.defaultSort));
+      if (!sort || !sort.directions.some(value => value === direction)) {
+        fail('request', 'invalid_collection_query', 'Unsupported collection sort or direction');
+      }
+      const items = collectionItems(layout.rows[0]!.items.filter(item => item.kind === 'title'), sort.id, direction);
+      const paging = new URL(url);
+      // Short pages exercise continuation without adding synthetic titles to the network.
+      if (process.env.VELA_MOCK_COLLECTION_PAGES === '1') paging.searchParams.set('limit', String(Math.min(Number(q.get('limit') ?? 50), 3)));
+      return cached(req, { collection: { ...layout.collection, artwork: layout.collection.artwork ?? [] },
+        ...(!q.has('cursor') && { browse: collectionBrowse }),
+        ...page(items, paging, g, `collection:${card.id}:${sort.id}:${direction}`) } satisfies V.CollectionContents, g.id);
     }
     const row = rows.find(r => r.id === collectionMatch[1]);
     if (!row) fail('not-found', 'collection_not_found', 'Collection not found');

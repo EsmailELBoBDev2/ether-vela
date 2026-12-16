@@ -759,7 +759,7 @@ export class JellyfinAdapter
     private libraryModel(i: Item, counts?: { books: number; audiobooks: number }): V.Library {
         const shelf = shelfOf(i.CollectionType);
         const sorts = Object.keys(sortKeys).map(id => ({ id: id as V.LibrarySort, directions: ['asc', 'desc'] as V.SortDirection[] }));
-        const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts, defaultSort: 'title', defaultDirection: 'asc', filters: { facets: [], ...filters } });
+        const browse = (filters: V.LibraryBrowseOptions['filters']): V.Library['browse'] => ({ sorts, defaultSort: 'title', defaultDirection: 'asc', filters: { facets: [], ...filters } });
         const base = { id: i.Id, name: i.Name, artwork: this.artwork(i) };
         const media = { genre: true, year: true, played: true, favorite: true };
         const recommended = tab('recommended', 'Recommended', 'recommended');

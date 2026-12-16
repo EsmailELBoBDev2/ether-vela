@@ -2,6 +2,7 @@
 // and filters, and a collection read page by page. Each is kept by key for the current session
 // and dropped when the session or server changes.
 import type * as V from '../wire';
+import type { CollectionOrder } from '../adapter';
 import { isEtherNetwork } from '../adapter/ether/network-id';
 import { mediaClass } from '../media';
 import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
@@ -411,8 +412,10 @@ export class Catalogue {
   private readonly librarySnapshots = new Map<string, { cursor?: string; seen: Set<string>; indices: Map<string, number>; library: string; jump: LibraryJump }>();
   /** Moves on each time a library's jump keys are dropped: a keyed read begun before it is stale. */
   private readonly jumpGenerations = new Map<string, number>();
+  private readonly collectionOrders = new Map<string, CollectionOrder>();
+  private readonly collectionRequests = new Map<string, AbortController>();
   /** What each collection has read so far, and where the server said to continue. */
-  private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string }>();
+  private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string; order?: CollectionOrder }>();
   /** Titles on screen whose answer was partial, read again until complete. */
   private readonly reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly pending = new PendingTitles((id, signal) => void this.refreshTitle(id, signal, true));
@@ -436,6 +439,9 @@ export class Catalogue {
       this.viewControllers.clear();
       this.libraryReads.clear();
       this.librarySnapshots.clear();
+      for (const request of this.collectionRequests.values()) request.abort();
+      this.collectionRequests.clear();
+      this.collectionOrders.clear();
       this.collectionReads.clear();
       this.progress.clear();
       this.parts.update('held', () => new Map());
@@ -1042,31 +1048,62 @@ export class Catalogue {
     return result ?? null;
   }
 
-  /** A collection's first page, or with `more` its next one, continued from the server's cursor. */
-  async collection(id: string, more = false): Promise<void> {
+  sortCollection(id: string, sort: string, direction?: string): Promise<void> | undefined {
+    const browse = this.box.get().collections[id]?.value?.browse;
+    const option = browse?.sorts.find(choice => choice.id === sort);
+    if (!browse || !option) return;
+    const requested = direction ?? browse.direction;
+    const nextDirection = option.directions.find(value => value === requested) ?? option.directions[0];
+    if (!nextDirection) return;
+    const active = this.collectionOrders.get(id);
+    if ((active?.sort ?? browse.sort) === sort && (active?.direction ?? browse.direction) === nextDirection) return;
+    this.collectionOrders.set(id, { sort: option.id, direction: nextDirection });
+    return this.collection(id, false, true);
+  }
+
+  /** A collection's first page, or its next page with the same ordering. */
+  async collection(id: string, more = false, restart = false): Promise<void> {
     const known = this.box.get().collections[id];
-    if (known?.load === 'loading' || (known?.load === 'ready' && !more)) return;
+    if (!restart && (known?.load === 'loading' || (known?.load === 'ready' && !more))) return;
     const previous = more ? this.collectionReads.get(id) : undefined;
-    if (more && previous?.continuation !== 'more') return;
-    await this.read('collections', id, async connection => {
-      const cursor = previous?.cursor;
-      const data = await this.retrying(() => connection.adapter.collection(id, cursor, PAGE));
-      if (data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) {
-        throw new Error('Invalid collection continuation');
-      }
-      const items = [...(previous?.items ?? []), ...data.items];
-      this.collectionReads.set(id, { items, cursor: data.nextCursor, continuation: data.continuation });
-      const images = await connection.images();
-      const seen = new Set<string>();
-      const unique = items.filter(item => !seen.has(item.id) && !!seen.add(item.id));
-      // Only an exhausted collection is complete; an unknown end is never presented as the whole.
-      return {
-        name: data.collection.name,
-        items: unique.map(item => entry(item, images, this.artWidth())),
-        more: data.continuation === 'more',
-        complete: data.continuation === 'exhausted',
-      };
-    });
+    if (more && (previous?.continuation !== 'more' || known?.load !== 'ready')) return;
+    this.collectionRequests.get(id)?.abort();
+    const request = new AbortController();
+    this.collectionRequests.set(id, request);
+    const epoch = this.session.epoch;
+    const order = previous ? previous.order : this.collectionOrders.get(id);
+    const cursor = previous?.cursor;
+    try {
+      await this.read('collections', id, async connection => {
+        const data = await this.retrying(() => connection.adapter.collection(id, cursor, PAGE, order), request.signal);
+        if (data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) {
+          throw new Error('Invalid collection continuation');
+        }
+        const items = [...(previous?.items ?? []), ...data.items];
+        const images = await connection.images();
+        const seen = new Set<string>();
+        const unique = items.filter(item => !seen.has(item.id) && !!seen.add(item.id));
+        const browse = more ? known?.value?.browse : data.browse && {
+          sorts: data.browse.sorts.map(choice => ({ ...choice, label: msg(`library.sort.${choice.id}`) })),
+          sort: order?.sort ?? data.browse.defaultSort,
+          direction: order?.direction ?? data.browse.defaultDirection,
+        };
+        const model = {
+          name: data.collection.name,
+          items: unique.map(item => entry(item, images, this.artWidth())),
+          more: data.continuation === 'more',
+          complete: data.continuation === 'exhausted',
+          browse,
+        };
+        if (epoch === this.session.epoch && !request.signal.aborted) {
+          this.collectionReads.set(id, { items, cursor: data.nextCursor, continuation: data.continuation, order });
+          if (!browse) this.collectionOrders.delete(id);
+        }
+        return model;
+      }, false, request.signal);
+    } finally {
+      if (this.collectionRequests.get(id) === request) this.collectionRequests.delete(id);
+    }
   }
 
   /** Read one keyed value into its slice, dropping the answer if the session moved on meanwhile. */

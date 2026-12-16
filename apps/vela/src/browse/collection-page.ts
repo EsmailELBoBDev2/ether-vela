@@ -7,6 +7,7 @@ export interface CollectionState {
   page: CollectionPage;
   load: Env['load'];
   more(): void;
+  sort(sort: string, direction?: string): void;
   retry(): void;
 }
 
@@ -42,5 +43,8 @@ export function useCollectionPage(id: string, playlist = false, rowId?: string):
     : origin && part?.load !== 'ready' ? 'loading' : current?.load === 'failed' ? 'failed' : current?.value ? 'ready' : 'loading';
   const more = () => void (playlist ? store.playlists.open(id, true) : store.catalogue.collection(id, true));
   const retry = () => void (playlist ? store.playlists.open(id) : open());
-  return { page, load, more, retry };
+  const sort = (key: string, direction?: string) => {
+    if (!playlist && !layout) void store.catalogue.sortCollection(id, key, direction);
+  };
+  return { page, load, more, retry, sort };
 }

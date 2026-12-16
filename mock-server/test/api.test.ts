@@ -352,6 +352,27 @@ describe('mock server: catalogue and live', () => {
     expect((await call('/titles/no-such-title', { headers: authed(tokens) })).status).toBe(404);
   });
 
+  test('collection browse advertises server direction and scopes cursors to the ordering', async () => {
+    const harbor = '0000000000000001' + (6_850_000_000_000_000).toString(16).padStart(16, '0');
+    const path = `/collections/${harbor}`;
+    const first = await get<V.CollectionContents>(`${path}?limit=2`);
+    expect(first.browse).toMatchObject({
+      sorts: expect.arrayContaining([{ id: 'server', directions: ['asc', 'desc'] }]),
+      defaultSort: 'server', defaultDirection: 'asc',
+    });
+    expect(first.items.map(item => item.id)).toEqual(['2:title-2-2', '2:title-2-3']);
+    const cursor = encodeURIComponent(first.nextCursor!);
+    const changed = await call(`${path}?limit=2&direction=desc&cursor=${cursor}`, { headers: authed(tokens) });
+    expect(changed.status).toBe(409);
+    expect(await errorCode(changed)).toBe('cursor_expired');
+    const next = await get<V.CollectionContents>(`${path}?limit=2&cursor=${cursor}`);
+    expect(next.browse).toBeUndefined();
+    expect(next.items.map(item => item.id)).toEqual(['2:title-2-4', '2:title-2-5']);
+    const reversed = await get<V.CollectionContents>(`${path}?limit=2&direction=desc`);
+    expect(reversed.items.map(item => item.id)).toEqual(['2:title-2-9', '2:title-2-8']);
+    expect((await get<V.CollectionContents>('/collections/row-2')).browse).toBeUndefined();
+  });
+
   test('plugin library exposes paged Smart Views and watch-history timestamps', async () => {
     const page = await get<V.Page<V.Library>>('/libraries?limit=100');
     const plugin = page.items.find(library => library.id === 'videos')!;

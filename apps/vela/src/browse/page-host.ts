@@ -160,6 +160,8 @@ export function collectionHost(host: SkinHost, collection: CollectionState): Ski
     if (action === 'collectionSeeAll' && gridId) {
       return router.push({ pathname: '/collection/[id]', params: { id: gridId, grid: '1' } });
     }
+    if (action === 'librarySort') return collection.sort(arg);
+    if (action === 'librarySortFlip' && collection.page.model?.browse) return collection.sort(collection.page.model.browse.sort, arg);
     if (action === 'collectionMore') return collection.more();
     if (action === 'retry') return collection.retry();
     return host.dispatch(action, arg);

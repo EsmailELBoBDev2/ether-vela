@@ -5,7 +5,7 @@ import { Catalogue } from '../src/store/catalogue';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
-import type { CollectionPage } from '../src/wire';
+import type { CollectionContents, CollectionPage } from '../src/wire';
 import { FakeCredentials, restoreFetch, routeFetch } from './helpers';
 
 afterEach(restoreFetch);
@@ -124,4 +124,71 @@ test('network layout keeps the signed collection logo and ranked ordering', asyn
   const page = await catalogue.openCollection(networkId, rowId);
   expect(page?.collection?.network).toEqual({ logo: origin + logoPath });
   expect(page?.rows[0]).toMatchObject({ id: 'network-trending', presentation: 'ranked', items: [{ id: 'the-show' }] });
+});
+
+const sortable = {
+  sorts: [{ id: 'server', directions: ['asc'] }, { id: 'title', directions: ['asc', 'desc'] }],
+  defaultSort: 'server', defaultDirection: 'asc',
+} satisfies NonNullable<CollectionContents['browse']>;
+
+test('Ether passes collection ordering with the opaque cursor and reads first-page browse options', async () => {
+  const answer: CollectionContents = { collection: { ...fixture.collection, artwork: [] }, browse: sortable, items: [], continuation: 'exhausted' };
+  const seen = routeFetch({ [`GET ${endpoint}`]: answer });
+  const adapter = new EtherAdapter(origin, new FakeCredentials(), 'web');
+  expect(await adapter.collection(id, 'opaque/?cursor', 12, { sort: 'title', direction: 'desc' })).toEqual(answer);
+  expect(Object.fromEntries(seen[0]!.url.searchParams)).toEqual({
+    cursor: 'opaque/?cursor', limit: '12', sort: 'title', direction: 'desc',
+  });
+});
+
+test('sort changes restart paging, discard a late page and keep the choice when the collection reopens', async () => {
+  const item = fixture.rows[0]!.items[0]!;
+  const contents = (entryId: string, nextCursor?: string) => ({
+    collection: { ...fixture.collection, artwork: [] },
+    items: [{ ...item, id: entryId, title: { id: entryId, kind: 'show' as const, name: entryId, summary: '', genres: [], artwork: [] } }],
+    continuation: nextCursor ? 'more' as const : 'exhausted' as const,
+    nextCursor,
+  });
+  const oldPage = Promise.withResolvers<ReturnType<typeof contents>>();
+  const oldPageStarted = Promise.withResolvers<void>();
+  const read: ServerAdapter['collection'] = (collection, cursor, limit, order) => {
+    calls.push([collection, cursor, limit, order]);
+    if (collection !== id) return Promise.resolve(contents('legacy'));
+    if (cursor === 'server-next') {
+      oldPageStarted.resolve();
+      return oldPage.promise;
+    }
+    if (cursor === 'title-next') return Promise.resolve(contents('title-second'));
+    if (order?.direction === 'desc') return Promise.resolve({ ...contents('title-descending'), browse: sortable });
+    return Promise.resolve({ ...contents(order ? 'title-first' : 'server-first', order ? 'title-next' : 'server-next'), browse: sortable });
+  };
+  const calls: unknown[][] = [];
+  const { box, catalogue } = setup({ collection: read } as unknown as ServerAdapter);
+  const model = () => box.get().collections[id]?.value;
+  await catalogue.collection(id);
+  expect(model()?.browse).toMatchObject({ sort: 'server', direction: 'asc' });
+  const paging = catalogue.collection(id, true);
+  await oldPageStarted.promise;
+  await catalogue.sortCollection(id, 'title');
+  oldPage.resolve(contents('stale'));
+  await paging;
+  expect(model()?.items.map(card => card.id)).toEqual(['title-first']);
+  await catalogue.collection(id, true);
+  expect(model()?.items.map(card => card.id)).toEqual(['title-first', 'title-second']);
+  expect(model()?.browse).toMatchObject({ sort: 'title', direction: 'asc' });
+  await catalogue.sortCollection(id, 'title', 'desc');
+  await catalogue.openCollection('legacy');
+  expect(box.get().collections.legacy?.value?.browse).toBeUndefined();
+  expect(catalogue.sortCollection('legacy', 'title')).toBeUndefined();
+  await catalogue.openCollection(id);
+  expect(model()?.items.map(card => card.id)).toEqual(['title-descending']);
+  expect(model()?.browse).toMatchObject({ sort: 'title', direction: 'desc' });
+  expect(calls).toEqual([
+    [id, undefined, 100, undefined],
+    [id, 'server-next', 100, undefined],
+    [id, undefined, 100, { sort: 'title', direction: 'asc' }],
+    [id, 'title-next', 100, { sort: 'title', direction: 'asc' }],
+    [id, undefined, 100, { sort: 'title', direction: 'desc' }],
+    ['legacy', undefined, 100, undefined],
+  ]);
 });
