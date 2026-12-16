@@ -31,6 +31,7 @@ export interface VelaPlatform {
   appVersion: string;
   /** What the player plays (`VelaPlayer.capabilities()`); sign-in does not wait for it. */
   media: MediaCapabilities | Promise<MediaCapabilities>;
+  playbackScreenSize?(): { width: number; height: number } | undefined;
   playbackDisplay?(): Promise<PlaybackDisplay | null>;
   markPlayStart?(actionId: string, event: string): void;
   /** Live Apple TV output for recovery. Null while switching modes or without a key window. */

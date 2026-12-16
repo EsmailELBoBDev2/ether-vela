@@ -44,7 +44,15 @@ export function displayLimit(display: PlaybackDisplay | null | undefined, plan: 
   const hdr = quality?.dynamicRange ? hdrRanges.has(quality.dynamicRange) : nativeSource && sourceHDR;
   const width = quality?.width ?? (nativeSource ? original?.width ?? size?.width : undefined);
   const height = quality?.height ?? (nativeSource ? original?.height ?? size?.height : undefined);
-  if (!hdr || !pixels(width) || !pixels(height) || (width <= display.width && height <= display.height)) return null;
+  return hdr ? resolutionLimit(display, { width, height }) : null;
+}
+
+/** The resolution box and bitrate budget used to request smaller server renditions. */
+export function resolutionLimit(display: { width?: number; height?: number } | null | undefined,
+  video: { width?: number; height?: number } | null | undefined): StreamingLimit | null {
+  if (!display || !pixels(display.width) || !pixels(display.height) || !video ||
+      !pixels(video.width) || !pixels(video.height) ||
+      (video.width <= display.width && video.height <= display.height)) return null;
   // The streaming contract couples the resolution box to a bitrate budget. Scale the existing
   // 1080p budget with display pixel count so servers also apply the box to original delivery.
   const hd = STREAMING_LIMITS['1080p'];

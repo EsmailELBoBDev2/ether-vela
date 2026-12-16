@@ -4,7 +4,7 @@
 import { getRandomValues } from 'expo-crypto';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import Constants from 'expo-constants';
-import { AppState, DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
+import { AppState, DeviceEventEmitter, Dimensions, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
@@ -158,6 +158,10 @@ export function platform(): VelaPlatform {
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     markPlayStart: VelaPlayer.markPlayStart,
+    playbackScreenSize: () => {
+      const { width, height, scale } = Dimensions.get('screen');
+      return { width: Math.round(Math.max(width, height) * scale), height: Math.round(Math.min(width, height) * scale) };
+    },
     hdrOutput: VelaPlayer.hdrOutput,
     audio: VelaPlayer.audioCapabilities(),
     downloads: velaDownloads,

@@ -42,6 +42,7 @@ import type { ArchiveRange } from '../live/timeshift';
 import type { SeriesTracks } from './series-tracks';
 import type { Session } from './session';
 import { displayLimit, isSDRDisplay } from '../display-limit';
+import { FrameDropFallback } from '../frame-drop-fallback';
 import { cappedClient, type StreamingLimit } from '../streaming';
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
@@ -360,6 +361,9 @@ export class Playback {
   private pendingTimeshiftRecovery?: PlaybackState['timeshiftRecovery'];
   private localTracks = false;
   private fixedQuality?: FixedQuality;
+  private frameDrops = new FrameDropFallback();
+  private frameDropLimit?: StreamingLimit;
+  private explicitQuality = false;
   private qualitySwitch = 0;
   private readonly pathSwitches = new Set<{ sessionId: string }>();
   private readonly deferredRefusals = new Map<string, DisplayRefusal>();
@@ -1332,7 +1336,7 @@ export class Playback {
    * had its last restart without playing again is not restarted: the viewer is told instead.
    */
   recover(sessionId: string, reason = 'failed', livePosition?: number, stalled = false, endedPlan?: V.PlaybackPlan,
-    sdr?: SDRRecovery, sampleOutput = false): boolean {
+    sdr?: SDRRecovery, sampleOutput = false, dropLimit?: StreamingLimit): boolean {
     // A version switch owns recovery of the outgoing release until its request settles.
     if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return false;
     const run = this.run;
@@ -1363,6 +1367,7 @@ export class Playback {
     const stallReport = stalled && current.plan && current.plan.selectedPathId
       ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
     if (verdict === 'give-up') {
+      if (dropLimit) return false;
       console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
       this.giveUp(!!endedPlan, '', endedPlan);
       return false;
@@ -1370,6 +1375,7 @@ export class Playback {
     console.warn(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
     const recoveryBitrateBps = stalled && current.target.kind === 'title' && !this.fixedQuality &&
       adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
+    this.frameDropLimit = dropLimit ?? this.frameDropLimit;
     this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1, presented: this.watch?.presented };
     this.stall = undefined;
     this.recovering = true;
@@ -1412,9 +1418,11 @@ export class Playback {
       this.subtitleOff = false;
       this.fixedQuality = undefined;
     }
-    const stop = sdr && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
+    const stop = (sdr || dropLimit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      recoveryBitrateBps, resumeAutomatic: target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan), atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport, stop, sampleOutput);
+      recoveryBitrateBps, displayLimit: this.frameDropLimit,
+      resumeAutomatic: !this.frameDropLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
+      atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport, stop, sampleOutput);
     return true;
   }
 
@@ -1610,6 +1618,11 @@ export class Playback {
   }
 
   hasAutomaticDisplayLimit(sessionId: string): boolean { return this.held.get(sessionId)?.displayLimited === true; }
+
+  /** Called when the quality control is used, before the host can acknowledge the choice. */
+  markQualityChoice(sessionId: string): void {
+    if (sessionId === this.box.get().playback.sessionId) this.explicitQuality = true;
+  }
 
   get hasFixedQuality(): boolean { return this.fixedQuality !== undefined; }
 
@@ -2671,7 +2684,6 @@ export class Playback {
     }, 5000);
   }
 
-  /** A player snapshot: live status (reconnecting, delivery, drift) when the engine observes it. */
   /** The plan on show (or `shown`, as the plan a recovery left), with the revision of a newer one of the same generations held
    * back for moving only the clock: later plans are ordered against what was heard, not what was drawn. */
   private newestShown(shown = this.box.get().playback.plan): V.PlaybackPlan | null {
@@ -2681,7 +2693,12 @@ export class Playback {
     return typeof shown.revision !== 'number' || ahead.revision > shown.revision ? { ...shown, revision: ahead.revision } : shown;
   }
 
-  snapshot(snapshot: LiveObservation & StallSample & { duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null }): void {
+  /** Records playback evidence and returns true when it starts a resolution fallback. */
+  snapshot(snapshot: LiveObservation & StallSample & {
+    duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null;
+    droppedFrames?: number | null; totalFrames?: number | null; speed?: number; waiting?: boolean;
+    video?: { width: number; height: number } | null;
+  }, display?: { width?: number; height?: number }): boolean | undefined {
     const current = this.box.get().playback;
     if (snapshot.sessionId !== current.sessionId || this.recovering) return;
     const presenting = snapshot.seekTarget == null && (snapshot.state === 'playing' || snapshot.state === 'paused');
@@ -2835,6 +2852,22 @@ export class Playback {
     }
     const live = liveStatus(snapshot);
     if (JSON.stringify(live) !== JSON.stringify(current.live)) this.patch({ live });
+
+    if (stale || !plan || at.sourceGeneration !== plan.sourceGeneration || at.seekGeneration !== plan.seekGeneration) return;
+    const target = current.target;
+    const eligible = snapshot.droppedFrames != null && snapshot.totalFrames != null && current.phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId &&
+      !plan.live && !plan.catchUp && !plan.sourceFailure && plan.purpose !== 'preview' && !audioOutput &&
+      target?.kind === 'title' && !target.versionId && !target.mediaSourceId &&
+      !this.explicitQuality && !this.fixedQuality && !plan.rememberedChoice?.active &&
+      !this.session.client.maxBitrate && !this.viewerSwitchPending(plan.sessionId) && !this.versionSwitchPending(plan.sessionId) &&
+      this.seeking.size === 0 && !this.replacementPending && !snapshot.waiting &&
+      snapshot.state === 'playing' && snapshot.seekTarget == null && snapshot.videoPresented !== false &&
+      (snapshot.speed === undefined || snapshot.speed === 1);
+    if (eligible && (!display?.width || !display.height)) display = this.session.playbackScreenSize?.();
+    const limit = this.frameDrops.observe(
+      `${plan.sessionId}/${at.sourceGeneration}/${at.seekGeneration}/${display?.width}x${display?.height}/${snapshot.video?.width}x${snapshot.video?.height}`,
+      display, snapshot.video ?? undefined, eligible, snapshot.position ?? NaN, snapshot.droppedFrames, snapshot.totalFrames, Date.now());
+    return limit ? this.recover(plan.sessionId, 'sustained dropped frames', undefined, false, undefined, undefined, false, limit) : undefined;
   }
 
   /**
@@ -3307,6 +3340,9 @@ export class Playback {
     this.liveTransportIntent = undefined;
     this.localTracks = false;
     this.fixedQuality = undefined;
+    this.frameDrops = new FrameDropFallback();
+    this.frameDropLimit = undefined;
+    this.explicitQuality = false;
     this.pathSwitches.clear();
     this.deferredRefusals.clear();
     this.audio = undefined;

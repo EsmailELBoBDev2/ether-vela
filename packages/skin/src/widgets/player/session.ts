@@ -325,6 +325,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
     if (input.type === 'quality') {
+      vela.playback.markQualityChoice(sessionIdRef.current);
       viewerQuality.current = sessionIdRef.current;
       pendingQuality.current = nextId.current;
       pendingQualitySource.current = current && input.renditionId === `path:${current.selectedPathId}` ? current.sourceGeneration : undefined;
@@ -752,7 +753,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (next.failure === null) setFailure(null);
       if (next.state !== 'failed') ownerRef.current?.snapshot(next);
-      vela.playback.snapshot(next);
+      if (vela.playback.snapshot(next, next.format?.videoOut ?? undefined)) {
+        setQualityNotice(msg('player.quality.smootherPlayback'));
+      }
       if (next.failure?.kind === 'network' && !next.failure.recoverable) setFailure(next.failure);
       else if (!versionRequest.current && (next.failure?.kind === 'network' || next.failure?.kind === 'source')) vela.playback.recover(next.sessionId ?? '');
     },
