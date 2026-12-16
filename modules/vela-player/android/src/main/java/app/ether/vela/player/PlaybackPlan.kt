@@ -19,7 +19,6 @@ internal data class AdaptiveVodPolicy(
   val warmTranscodeStartupMs: Long,
   val firstCopyRepairBufferMs: Long,
   val minTranscodeBufferGrowthMs: Long,
-  val sameHeightDowngradeMargin: Double,
   val replaceMinRungs: Int,
   val retainBufferMs: Long,
   val openingAbandonMinMs: Long,
@@ -27,6 +26,15 @@ internal data class AdaptiveVodPolicy(
   val coldStartTargetMultiple: Double,
   val minEncoderPaceSampleMs: Long = 1000,
   val minEncoderWaitSampleMs: Long = 100,
+  val firstUpgradeMinBodyBytes: Long = 65_536,
+  val transcodeStartBufferMs: Long = 2500,
+  val upgradeRetryCooldownMs: Long = 3000,
+  val legacyUhdMinHeight: Int = 2160,
+  val legacyUhdMinFromHeight: Int = 1080,
+  val openingRampMs: Long = 24_000,
+  val defaultSegmentMs: Long = 4000,
+  val openingQueueMarginMs: Long = 500,
+  val legacyUhdBodySamples: Int = 3,
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
@@ -37,14 +45,53 @@ internal data class AdaptiveVodPolicy(
     else -> warmTranscodeStartupMs + segmentMs.coerceAtLeast(0)
   }
 
-  fun shouldRetreatFromEncoderUpgrade(segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long): Boolean =
-    bufferMs < unopenedUpgradeBufferMs || (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs)
+  fun canCommitUpgrade(bufferMs: Double, reserveMs: Long): Boolean = bufferMs >= reserveMs
+
+  fun encoderReserveFits(bitrate: Int, reserveMs: Long, segmentMs: Long, byteLimit: Int): Boolean {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    val segmentsNeeded = (reserveMs - 1).coerceAtLeast(0) / segment + 1
+    val playableMs = byteLimit * 8000L / bitrate
+    return segmentsNeeded <= playableMs / segment
+  }
+
+  fun openingTranscodeBufferMs(segmentMs: Long, warm: Boolean): Long {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    val reserve = if (warm) warmTranscodeStartupMs + segment else legacyTranscodeBufferMs
+    return reserve + segment
+  }
+
+  fun openingTranscodeQueueFull(bufferMs: Double, segmentMs: Long, warm: Boolean, speed: Float): Boolean {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment, warm) + openingQueueMarginMs
+  }
+
+  fun canChangeRungHeight(encoder: Boolean, from: Int, to: Int): Boolean =
+    !encoder || from <= 0 || to <= 0 || from != to
+
+  fun canCommitFirstTarget(encoder: Boolean, height: Int, highestEligibleHeight: Int, usefulBodies: Int): Boolean =
+    !encoder || height >= highestEligibleHeight || usefulBodies >= 2
+
+  fun transcodeCanGrow(growthMs: Long, capped: Boolean, mediaMs: Long, loadMs: Long): Boolean =
+    growthMs >= minTranscodeBufferGrowthMs ||
+      (capped && loadMs > 0 && mediaMs - loadMs >= minTranscodeBufferGrowthMs)
+
+  fun queuedRepairRetainMs(encoder: Boolean, firstUpgrade: Boolean): Long? =
+    if (encoder) null else if (firstUpgrade) firstCopyRepairBufferMs else retainBufferMs
+
+  fun shouldRetreatFromEncoderUpgrade(
+    segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long, previousSlow: Boolean,
+  ): Boolean = bufferMs < unopenedUpgradeBufferMs ||
+    (segmentsLoaded >= 2 && previousSlow && durationMs > 0 && elapsedMs > durationMs)
 
   fun encoderPace(mediaMs: Long, headersMs: Double?): Double? =
     if (mediaMs >= minEncoderPaceSampleMs && headersMs != null && headersMs >= minEncoderWaitSampleMs) mediaMs / headersMs else null
 
   fun encoderCanUpgrade(advertisedSpeed: Double?, observedSpeed: Double?, currentHeight: Int, targetHeight: Int): Boolean {
     if (advertisedSpeed != null) return advertisedSpeed >= minRungSpeed
+    if (targetHeight >= legacyUhdMinHeight) {
+      return observedSpeed != null && currentHeight >= legacyUhdMinFromHeight &&
+        observedSpeed >= minRungSpeed * maxOf(1.0, targetHeight.toDouble() / currentHeight)
+    }
     if (observedSpeed == null || currentHeight <= 0 || targetHeight <= 0) return true
     return observedSpeed >= minRungSpeed * kotlin.math.sqrt(maxOf(1.0, targetHeight.toDouble() / currentHeight))
   }
@@ -68,7 +115,6 @@ internal data class AdaptiveVodPolicy(
         policy.number("warmTranscodeStartupMs")?.toLong() ?: 3000L,
         policy.number("firstCopyRepairBufferMs")?.toLong() ?: 1000L,
         policy.number("minTranscodeBufferGrowthMs")?.toLong() ?: 0L,
-        policy.number("sameHeightDowngradeMargin")?.takeIf { it >= 1 } ?: 1.0,
         policy.number("replaceMinRungs")?.toInt() ?: Int.MAX_VALUE,
         policy.number("retainBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
         policy.number("openingAbandonMinMs")?.toLong() ?: Long.MAX_VALUE / 1000,
@@ -76,6 +122,15 @@ internal data class AdaptiveVodPolicy(
         policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
         policy.number("minEncoderPaceSampleMs")?.toLong() ?: 1000,
         policy.number("minEncoderWaitSampleMs")?.toLong() ?: 100,
+        policy.number("firstUpgradeMinBodyBytes")?.toLong()?.takeIf { it > 0 } ?: 65_536,
+        policy.number("transcodeStartBufferMs")?.toLong()?.takeIf { it >= 0 } ?: 2500,
+        policy.number("upgradeRetryCooldownMs")?.toLong()?.takeIf { it > 0 } ?: 3000,
+        policy.number("legacyUhdMinHeight")?.toInt()?.takeIf { it > 0 } ?: 2160,
+        policy.number("legacyUhdMinFromHeight")?.toInt()?.takeIf { it > 0 } ?: 1080,
+        policy.number("openingRampMs")?.toLong()?.takeIf { it > 0 } ?: 24_000,
+        policy.number("defaultSegmentMs")?.toLong()?.takeIf { it > 0 } ?: 4000,
+        policy.number("openingQueueMarginMs")?.toLong()?.takeIf { it >= 0 } ?: 500,
+        policy.number("legacyUhdBodySamples")?.toInt()?.takeIf { it >= 2 } ?: 3,
       )
     }
   }

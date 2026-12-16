@@ -250,6 +250,14 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   if (start >= readLimit) return new Response('Injected original range read failure', { status: 502 });
   const length = end - start + 1;
   headers.set('Content-Length', String(length));
+  // The adaptive fixture starts with one explicit paced response and one legacy
+  // chunked response. Subsequent fragments are complete when requested.
+  const legacyPaced = !!ladder && !range && resource === 'v360/seg-001.m4s';
+  if (ladder && !range && resource === 'v360/seg-000.m4s') headers.set('X-Ether-Paced', '1');
+  if (legacyPaced) {
+    headers.set('Accept-Ranges', 'none');
+    headers.delete('Content-Length');
+  }
   if (req.method === 'HEAD') return new Response(null, { status, headers });
   const truncate = end >= readLimit || truncateOriginal || (segment && f.truncateEvery > 0 && count % f.truncateEvery === 0);
   // Bun automatically applies Range to a file-backed response. Use the chunk reader below
@@ -259,7 +267,8 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   if (!ignoreRange && !bandwidthBps && !f.stallMs && !truncate) return new Response(file.slice(start, end + 1), { status, headers });
   // Bun sends ReadableStream responses chunked, dropping Content-Length.
   // The local gate proxy can preserve the known size for native media loaders.
-  if (!truncate && process.env.VELA_MOCK_PROXY_MEDIA_LENGTH === '1') headers.set('X-Vela-Mock-Media-Length', String(length));
+  if (!legacyPaced && !truncate && process.env.VELA_MOCK_PROXY_MEDIA_LENGTH === '1')
+    headers.set('X-Vela-Mock-Media-Length', String(length));
   const stop = end >= readLimit ? readLimit : truncate ? start + Math.floor(length / 2) : end + 1;
   let pos = start, first = true, cancelled = false;
   const wait = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(done, ms); function done() { clearTimeout(timer); req.signal.removeEventListener('abort', done); resolve(); } req.signal.addEventListener('abort', done, { once: true }); if (req.signal.aborted) done(); });

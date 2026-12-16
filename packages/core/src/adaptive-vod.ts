@@ -11,15 +11,23 @@ export const adaptiveVod = {
   minEncoderPaceSampleMs: 1_000,
   minEncoderWaitSampleMs: 100,
   bodySampleMinBytes: 4_096,
+  firstUpgradeMinBodyBytes: 65_536,
+  transcodeStartBufferMs: 2_500,
   holdAfterStallMs: 30_000,
+  upgradeRetryCooldownMs: 3_000,
+  openingRampMs: 24_000,
+  defaultSegmentMs: 4_000,
+  openingQueueMarginMs: 500,
+  legacyUhdBodySamples: 3,
   bandwidthFraction: HEADROOM,
   abandonAfterDurationMultiple: 2,
   unopenedUpgradeBufferMs: 3_500,
   legacyTranscodeBufferMs: 6_000,
+  legacyUhdMinHeight: 2_160,
+  legacyUhdMinFromHeight: 1_080,
   warmTranscodeStartupMs: 3_000,
   firstCopyRepairBufferMs: 1_000,
   minTranscodeBufferGrowthMs: 150,
-  sameHeightDowngradeMargin: 1.25,
   replaceMinRungs: 2,
   retainBufferMs: 6_000,
   openingAbandonMinMs: 4_000,
@@ -37,9 +45,45 @@ export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined
   return speed < adaptiveVod.minRungSpeed ? Infinity : adaptiveVod.warmTranscodeStartupMs + Math.max(0, segmentMs);
 }
 
-export function shouldRetreatFromEncoderUpgrade(segmentsLoaded: number, durationMs: number, elapsedMs: number, bufferMs: number): boolean {
+export function openingTranscodeBufferMs(segmentMs: number, warm: boolean): number {
+  const segment = segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs;
+  const reserve = warm ? adaptiveVod.warmTranscodeStartupMs + segment : adaptiveVod.legacyTranscodeBufferMs;
+  return reserve + segment;
+}
+
+export function openingTranscodeQueueFull(bufferMs: number, segmentMs: number, warm: boolean, speed: number): boolean {
+  const segment = segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs;
+  return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment, warm) + adaptiveVod.openingQueueMarginMs;
+}
+
+export function encoderPacedResponse(paced: string | null, ranges: string | null, contentLength: string | null): boolean {
+  // Legacy Ether starts with a keepalive free box before the media fragment exists.
+  return paced !== null ? paced.trim() === '1' : ranges?.trim().toLowerCase() === 'none' && contentLength === null;
+}
+
+export function canChangeRungHeight(encoder: boolean, from: number | undefined, to: number | undefined): boolean {
+  return !encoder || !from || !to || from !== to;
+}
+
+export function canCommitFirstTarget(encoder: boolean, height: number, highestEligibleHeight: number, usefulBodies: number): boolean {
+  return !encoder || height >= highestEligibleHeight || usefulBodies >= 2;
+}
+
+export function transcodeCanGrow(growthMs: number, capped: boolean, mediaMs: number, loadMs: number): boolean {
+  return growthMs >= adaptiveVod.minTranscodeBufferGrowthMs ||
+    (capped && loadMs > 0 && mediaMs - loadMs >= adaptiveVod.minTranscodeBufferGrowthMs);
+}
+
+export function queuedRepairRetainMs(encoder: boolean, firstUpgrade: boolean): number | undefined {
+  if (encoder) return undefined;
+  return firstUpgrade ? adaptiveVod.firstCopyRepairBufferMs : adaptiveVod.retainBufferMs;
+}
+
+export function shouldRetreatFromEncoderUpgrade(
+  segmentsLoaded: number, durationMs: number, elapsedMs: number, bufferMs: number, previousSlow: boolean,
+): boolean {
   return bufferMs < adaptiveVod.unopenedUpgradeBufferMs ||
-    (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs);
+    (segmentsLoaded >= 2 && previousSlow && durationMs > 0 && elapsedMs > durationMs);
 }
 
 export type AdaptiveRungFact = AdaptiveRung & { variant: number };
@@ -69,6 +113,13 @@ export function encoderCanUpgrade(
   currentHeight: number | undefined, targetHeight: number | undefined,
 ): boolean {
   if (advertisedSpeed !== undefined) return rungCanKeepUp(advertisedSpeed);
+  // On a legacy transcode, a fast SD encoder tells us little about UHD output.
+  // Require measured pace at HD or above before the sustained upgrade to UHD.
+  if (targetHeight !== undefined && targetHeight >= adaptiveVod.legacyUhdMinHeight) {
+    return observedSpeed !== undefined && currentHeight !== undefined &&
+      currentHeight >= adaptiveVod.legacyUhdMinFromHeight &&
+      observedSpeed >= adaptiveVod.minRungSpeed * Math.max(1, targetHeight / currentHeight);
+  }
   if (observedSpeed === undefined || !currentHeight || !targetHeight) return true;
   // Without server facts, reserve extra encode time as output resolution grows.
   // Decode and tone mapping can share a fixed cost, so this is a margin, not a speed prediction.

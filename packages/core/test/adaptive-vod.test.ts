@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptiveRungs, encoderCanUpgrade, encoderPace, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
+import { adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
 
 test('the first budget applies headroom to the peak segment body rate', () => {
   expect(firstUpgradeBudget(0)).toBe(0);
@@ -15,12 +15,13 @@ test('copy can switch freely, old transcodes reserve six seconds, and known-fast
   expect(rungSwitchBufferMs(true, 2, 500)).toBe(3500);
 });
 
-test('encoder startup gets a second segment unless the buffer is below the safety floor', () => {
-  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000)).toBe(false);
-  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499)).toBe(true);
-  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000)).toBe(true);
-  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000)).toBe(false);
-  expect(shouldRetreatFromEncoderUpgrade(2, 0, 4000, 6000)).toBe(false);
+test('encoder startup retreats on two slow segments or a buffer below the safety floor', () => {
+  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000, false)).toBe(false);
+  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499, false)).toBe(true);
+  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000, false)).toBe(false);
+  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000, true)).toBe(true);
+  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000, true)).toBe(false);
+  expect(shouldRetreatFromEncoderUpgrade(2, 0, 4000, 6000, true)).toBe(false);
 });
 
 test('ladder facts preserve zero-based master indices and preserve unknown encode speeds', () => {
@@ -47,4 +48,43 @@ test('legacy transcodes use measured header wait with a margin for larger rungs'
   expect(encoderCanUpgrade(undefined, measured, 240, 1080)).toBe(false);
   expect(encoderCanUpgrade(2, 1, 240, 1080)).toBe(true);
   expect(encoderCanUpgrade(1.1, 5, 240, 1080)).toBe(false);
+});
+
+test('legacy UHD needs encoder pace measured at HD resolution', () => {
+  const fastSd = encoderPace(4000, 902.9);
+  expect(encoderCanUpgrade(undefined, fastSd, 240, 1080)).toBe(true);
+  expect(encoderCanUpgrade(undefined, fastSd, 240, 2160)).toBe(false);
+  expect(encoderCanUpgrade(undefined, undefined, 1080, 2160)).toBe(false);
+  expect(encoderCanUpgrade(undefined, 2, 1080, 2160)).toBe(false);
+  expect(encoderCanUpgrade(undefined, 2.5, 1080, 2160)).toBe(true);
+  expect(encoderCanUpgrade(1.3, undefined, 240, 2160)).toBe(true);
+});
+
+test('opening transcodes bound the queue and confirm partial jumps', () => {
+  expect(openingTranscodeBufferMs(4000, false)).toBe(10_000);
+  expect(openingTranscodeBufferMs(0, false)).toBe(10_000);
+  expect(openingTranscodeBufferMs(4000, true)).toBe(11_000);
+  expect(openingTranscodeQueueFull(6100, 4000, false, 1)).toBe(false);
+  expect(openingTranscodeQueueFull(6600, 4000, false, 1)).toBe(true);
+  expect(openingTranscodeQueueFull(15_997, 4000, false, 1)).toBe(true);
+  expect(canCommitFirstTarget(true, 720, 1080, 1)).toBe(false);
+  expect(canCommitFirstTarget(true, 1080, 1080, 1)).toBe(true);
+  expect(canCommitFirstTarget(true, 720, 1080, 2)).toBe(true);
+  expect(transcodeCanGrow(0, true, 4000, 1700)).toBe(true);
+  expect(transcodeCanGrow(0, true, 4000, 4100)).toBe(false);
+  expect(transcodeCanGrow(0, false, 4000, 1700)).toBe(false);
+});
+
+test('queue repair only rewrites copy playback', () => {
+  expect(queuedRepairRetainMs(true, true)).toBeUndefined();
+  expect(queuedRepairRetainMs(true, false)).toBeUndefined();
+  expect(queuedRepairRetainMs(false, true)).toBe(1000);
+  expect(queuedRepairRetainMs(false, false)).toBe(6000);
+});
+
+test('paced markers prefer the explicit header and recognize legacy chunked keepalives', () => {
+  expect(encoderPacedResponse('1', 'bytes', '177486')).toBe(true);
+  expect(encoderPacedResponse(null, 'none', null)).toBe(true);
+  expect(encoderPacedResponse(null, 'none', '177486')).toBe(false);
+  expect(encoderPacedResponse(null, 'bytes', null)).toBe(false);
 });

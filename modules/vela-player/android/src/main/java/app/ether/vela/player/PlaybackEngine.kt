@@ -88,7 +88,9 @@ internal class Media3Engine(
   override var onSubtitleCues: (CueGroup) -> Unit = {}
   var onNoisyPause: () -> Unit = {}
   private val main = Handler(Looper.getMainLooper())
-  private val adaptiveVod = AdaptiveVod()
+  private val adaptiveVod = AdaptiveVod(
+    playbackBufferBytes(preview, shared, context.getSystemService(ActivityManager::class.java)?.memoryClass),
+  )
   private val selector = DefaultTrackSelector(context, adaptiveVod.tracks)
   private val grant = MediaAccessStore.current
   /** Media bytes this engine has received (the snapshot's loadProgress). */
@@ -200,8 +202,7 @@ internal class Media3Engine(
           return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
       }))
-    .setLoadControl(adaptiveVod.loadControl(buffering, allocator,
-      playbackBufferBytes(preview, shared, context.getSystemService(ActivityManager::class.java)?.memoryClass)))
+    .setLoadControl(adaptiveVod.loadControl(buffering, allocator))
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
   override val sessionPlayer: Player get() = player
