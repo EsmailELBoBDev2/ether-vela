@@ -1680,6 +1680,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (body.sort && !capabilities.searchSorts!.some(s => s.id === body.sort)) fail('request', 'invalid_sort', 'Invalid sort');
     if (body.direction !== undefined && !['asc', 'desc'].includes(body.direction)) fail('request', 'invalid_direction', 'Invalid direction');
     if (body.kind !== undefined && !capabilities.searchKinds!.some(k => (typeof k === 'string' ? k : k.id) === body.kind)) fail('request', 'invalid_kind', 'Invalid kind');
+    if (body.kind && faults.searchFilterDelayMs) await Bun.sleep(faults.searchFilterDelayMs);
     if (body.library !== undefined && !visibleLibraries.some(l => l.id === body.library)) fail('request', 'invalid_library', 'Invalid library');
     // A media library's search reaches every level in it (an artist's albums and their tracks), as
     // Ether's does; leaves (tracks, parts, episodes) are searched only within a library.
