@@ -18,17 +18,3 @@ export function artworkFitBinding(source: string): string {
   const slot = /^\{((?:card|hero|detail)\.(?:poster|backdrop|thumbnail))\}$/.exec(source);
   return slot ? `${slot[1]}Fit` : '';
 }
-
-const imageFrameKeys = new Set(['position', 'top', 'right', 'bottom', 'left', 'width', 'height', 'flexShrink', 'pointerEvents']);
-
-/** An absolutely positioned image with layout-only styling can carry its own frame. */
-export function plainArtworkFrame(style: Record<string, unknown>): boolean {
-  return style.position === 'absolute' && Object.keys(style).every(key => imageFrameKeys.has(key));
-}
-
-/** Only simple server URLs are interchangeable. Keep the original loader for bundled assets,
- * custom headers, explicit cache keys, and other source-specific options. */
-export function simpleArtworkUri(source: number | { uri?: string } | undefined): string | undefined {
-  if (!source || typeof source !== 'object' || Object.keys(source).length !== 1) return;
-  return source.uri && /^https?:\/\//i.test(source.uri) ? source.uri : undefined;
-}

@@ -1,7 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { simpleArtworkUri } from './artwork-fit';
-import { Image as StillImage, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { paintBackground } from './background-paint';
 import type { SkinHost } from './host';
 import { homeWarmArtwork } from './home-heat';
@@ -71,7 +70,6 @@ export function HomeWarmup({ host, onScroll }: { host: SkinHost; onScroll(listen
   const item = artwork[index];
   if (!item) return null;
   const source = host.image(item.image);
-  const uri = simpleArtworkUri(source);
   const width = item.shape === 'landscape' ? 160 : 120;
   const height = item.shape === 'landscape' ? 90 : item.shape === 'square' ? 120 : 180;
   const radius = Math.max(4, ui.radiusControl);
@@ -85,8 +83,7 @@ export function HomeWarmup({ host, onScroll }: { host: SkinHost; onScroll(listen
   };
   return <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={styles.warm}>
     <View key={item.image} style={box}>
-      {uri ? <StillImage source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" fadeDuration={0}
-        onLoadEnd={() => next.current()} /> : source && <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover"
+      {source && <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover"
         onLoad={() => next.current()} onError={() => next.current()} />}
       {paintBackground(`linear-gradient(0deg, ${ui.scrim} 0%, transparent 100%)`, box)}
     </View>
