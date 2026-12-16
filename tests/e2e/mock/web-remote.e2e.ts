@@ -912,7 +912,7 @@ test('webOS Back closes the Plex profile dialog without navigation', async ({ ap
   await signInRemote(page);
   await page.getByTestId('profile-menu').click();
   await page.getByRole('button', { name: "Who's watching?" }).click();
-  await page.getByRole('button', { name: /^Demo Viewer · 1 profile/ }).click();
+  await page.getByTestId('viewer-manage').click();
   await page.getByTestId('viewer-more-profiles').click();
   const dialog = screen.getByRole('dialog', 'Switch Plex Home profile');
   await expect(dialog).toBeVisible();
@@ -1515,13 +1515,15 @@ test('webOS 1080p hands off between the pointer and D-pad across the TV routes',
     await app.screenshot('profile-dpad-scope');
     const settings = panel.getByTestId('profile-settings');
     await settings.click();
-    await page.getByTestId('settings-back').waitFor();
+    const settingsBack = page.getByTestId('settings-back');
+    // Down from outside Settings enters at Back. Wait for route entry focus before moving to a radio.
+    await focused(settingsBack);
     await press('ArrowDown');
     await focused(page.getByRole('radio', { name: 'Home', exact: true }));
     await press('ArrowRight');
     await focused(page.getByRole('radio', { name: 'Live TV', exact: true }));
     await press('ArrowUp');
-    await focused(page.getByTestId('settings-back'));
+    await focused(settingsBack);
     await remoteBack(page);
     await expect(screen.getByTestId('settings-screen')).toBeHidden();
 

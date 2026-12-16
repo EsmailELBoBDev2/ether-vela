@@ -61,7 +61,7 @@ test('cold launch opens the Live TV guide or resumes a channel, with Home undern
     await expect(picker).toBeVisible();
     await expect.poll(path).toBe('/vela/');
     await expect(player).toHaveCount(0);
-    await screen.getByRole('button', 'Demo Viewer · 1 profile ✓').click();
+    await screen.getByRole('button', 'Demo Viewer, Current').click();
     await expect.poll(path).toBe('/vela/watch/channel-1');
     await waitForVideoPlayback(browser, screen);
     await app.screenshot('launch-live-playback');

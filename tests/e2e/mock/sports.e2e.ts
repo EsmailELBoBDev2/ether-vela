@@ -42,7 +42,9 @@ describe('Sports deterministic release gate', () => {
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const setArtwork = (guideProgrammeArtwork: boolean) => browser.evaluate(async guideProgrammeArtwork => {
       const response = await fetch('/__admin/faults', { method: 'POST',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guideProgrammeArtwork }) });
+        // Anchor the guide half an hour back so channel-1 is on air whatever the wall clock says.
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guideProgrammeArtwork,
+          guideMidnightEpochMinute: guideProgrammeArtwork ? Math.floor(Date.now() / 60_000) - 30 : 0 }) });
       return (await response.json() as { guideProgrammeArtwork: boolean }).guideProgrammeArtwork;
     }, guideProgrammeArtwork);
     // Start the preview explicitly, then exercise the route change with motion enabled.

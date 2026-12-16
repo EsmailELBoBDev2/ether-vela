@@ -18,3 +18,9 @@ export function viewerPromptSettings(raw: string | null): ViewerPromptSettings {
 export function viewerPromptDue(settings: ViewerPromptSettings, opening: boolean, awaySince: number, now: number): boolean {
   return (opening && settings.onOpen) || (settings.awayHours > 0 && awaySince > 0 && now - awaySince >= settings.awayHours * 3_600_000);
 }
+
+export const viewerOnOpenLabel = "Ask who's watching when Vela opens";
+
+export function viewerAwayLabel(hours: number): string {
+  return hours ? `After ${hours} ${hours === 1 ? 'hour' : 'hours'} away` : 'Off';
+}

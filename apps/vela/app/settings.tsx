@@ -14,6 +14,7 @@ import { useVideoUpscalingPreference } from '../src/video-upscaling-preference';
 import { useDisplayMatchingPreferences } from '../src/display-matching-preferences';
 import { backToOrigin } from '../src/router';
 import { setTvKeyboardPreference } from '../src/data/platform';
+import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel } from '../src/viewer-prompt-settings';
 import { useVela } from '../src/vela';
 import { televisionTopClearance } from '../src/window-clearance';
 
@@ -45,13 +46,20 @@ function SettingsPage({ active }: { active: boolean }) {
     paddingTop: televisionTopClearance(safeArea.top, viewport.height),
     paddingBottom: televisionTopClearance(safeArea.bottom, viewport.height),
   } : undefined;
-  const { launchSettings } = useVela();
+  const { launchSettings, viewerPrompt: [prompt, setPrompt] } = useVela();
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
   const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
-      <SettingsScreen active={active} onBack={leaveSettings} launch={launchSettings} displayMatching={displayMatching} upscaling={upscaling} keyboard={offersTvKeyboardPreference() ? {
+      <SettingsScreen active={active} onBack={leaveSettings} launch={launchSettings} startupRows={[
+        { id: 'viewer-ask-on-open', name: viewerOnOpenLabel, enabled: true, current: prompt.onOpen ? 'on' : 'off',
+          choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
+          pick: value => setPrompt({ ...prompt, onOpen: value === 'on' }) },
+        { id: 'viewer-away', name: 'Ask after time away', enabled: true, current: String(prompt.awayHours),
+          choices: VIEWER_AWAY_HOURS.map(hours => ({ value: String(hours), label: viewerAwayLabel(hours) })),
+          pick: value => { const hours = VIEWER_AWAY_HOURS.find(hours => String(hours) === value); if (hours !== undefined) setPrompt({ ...prompt, awayHours: hours }); } },
+      ]} displayMatching={displayMatching} upscaling={upscaling} keyboard={offersTvKeyboardPreference() ? {
         enabled: velaKeyboard,
         setEnabled: enabled => {
           setTvKeyboardPreference(enabled);

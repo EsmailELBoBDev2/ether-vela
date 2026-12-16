@@ -39,6 +39,7 @@ import { useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
 import { adjacentSeasonIds, warmSeasons } from './detail-season';
 import { ViewerPicker } from './viewer-picker';
+import { useModalClose } from '@vela/skin/src/widgets/common/use-modal-close';
 import { useViewerPrompt } from './viewer-prompt';
 import { navigatorPadsSystemBars, NO_INSETS, useViewportFrame } from './screen-insets';
 import { config } from './data/config';
@@ -114,6 +115,7 @@ export interface Vela {
   setWatchReady(ready: boolean): void;
   viewerReady: boolean;
   launchSettings: ReturnType<typeof useLaunchSettings>;
+  viewerPrompt: ReturnType<typeof useViewerPrompt>;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
   openTitle(id: string): () => void;
@@ -665,11 +667,17 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   useEffect(() => {
     if (groupPrompt === state.auth.revision && state.auth.phase === 'signed-in') openViewerPicker();
   }, [groupPrompt, state.auth.revision, state.auth.phase, openViewerPicker]);
-  const [viewerPromptSettings, setViewerPromptSettings] = useViewerPrompt(promptViewer);
-  const closeViewerPicker = () => {
+  const viewerPrompt = useViewerPrompt(promptViewer);
+  const [viewerPromptSettings, setViewerPromptSettings] = viewerPrompt;
+  const restoreViewerFocus = useRef(false);
+  useModalClose(viewerPickerOpen, viewerPickerOpen, () => {
+    if (restoreViewerFocus.current) focusElement('profile-menu-trigger');
+    restoreViewerFocus.current = false;
+  });
+  const closeViewerPicker = (restoreFocus = true) => {
+    restoreViewerFocus.current = restoreFocus;
     setViewerPickerOpen(false);
     setViewerPrompted(false);
-    requestAnimationFrame(() => focusElement('profile-menu-trigger'));
   };
   // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
   useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, () => {
@@ -827,8 +835,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const viewerReady = state.auth.phase === 'signed-in' && !!state.auth.viewerId
     && !viewerPickerOpen && !profiles && !state.auth.plexSwitching;
   const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings }),
-    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings],
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings, viewerPrompt }),
+    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings, viewerPrompt],
   );
   const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
   return (
@@ -855,18 +863,18 @@ function AppHost({ store, state, live, children }: AppHostProps) {
             prompted={viewerPrompted} settings={viewerPromptSettings} onSettings={setViewerPromptSettings}
             onClose={closeViewerPicker}
             onBrowse={async () => {
-              closeViewerPicker();
+              closeViewerPicker(false);
               if (state.auth.serverKind === 'silo') await store.auth.openViewerProfiles();
               else if (!await store.auth.startPlexProfileSwitch()) openViewerPicker();
             }}
             onAdd={async id => {
               const plex = state.servers.list.find(server => server.id === id)?.kind === 'plex';
               if (!plex) await store.auth.beginAddViewer(id);
-              closeViewerPicker();
+              closeViewerPicker(false);
               if (plex) router.push({ pathname: '/connect', params: { plex: '1' } });
               else router.push({ pathname: '/sign-in', params: { addViewer: '1' } });
             }}
-            onAddServer={() => { closeViewerPicker(); router.push('/connect'); }} />
+            onAddServer={() => { closeViewerPicker(false); router.push('/connect'); }} />
         </HostContext.Provider> : null}
         {profiles && overlayHost ? <HostContext.Provider value={overlayHost}>
           <PlexProfileDialog provider="Silo" profiles={profiles.items} currentProfileId={state.auth.viewerId} error={profiles.error}

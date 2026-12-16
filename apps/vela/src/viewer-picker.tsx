@@ -1,20 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, View, useWindowDimensions } from 'react-native';
-import type { SavedProfile, SwitchableProfile, Vela, ViewerSelection } from '@vela/core';
-import { Alert, Field, Label, Pill, Words } from '@vela/skin/src/widgets/common/controls';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
+import type { Vela } from '@vela/core';
+import { Alert, Field, Label, Pill } from '@vela/skin/src/widgets/common/controls';
 import { Dialog } from '@vela/skin/src/widgets/common/dialog';
-import { useLook } from '@vela/skin/src/widgets/common/look';
-import { ProfileName } from '@vela/skin/src/widgets/auth/profile-name';
+import { ProfileGrid } from '@vela/skin/src/widgets/auth/connect/profile-grid';
 import { tvControlScale } from '@vela/skin/src/tv-scale';
-import { isTvFocus } from '@vela/skin/src/tv-focus';
-import { DismissScope } from '@vela/skin/src/escape';
-import { VIEWER_AWAY_HOURS, type ViewerPromptSettings } from './viewer-prompt-settings';
-
-type Server = ReturnType<Vela['auth']['savedViewers']>[number];
-type Choice = { serverId: string; selection: ViewerSelection; profile: SavedProfile };
-type PickerChoice = Choice | { profile: SwitchableProfile };
+import { isTvFormFactor } from '@vela/skin/src/tv-focus';
+import { DismissScope, focusElement } from '@vela/skin/src/escape';
+import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel, type ViewerPromptSettings } from './viewer-prompt-settings';
+import { viewerChoices, type SavedViewerChoice, type ViewerChoice, type ViewerServer } from './viewer-choices';
 
 const sectionGap = 10;
+const manageId = 'viewer-manage';
 
 export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
   store: Vela;
@@ -31,19 +28,22 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
   onAdd(serverId: string): Promise<void>;
   onAddServer(): void;
 }) {
-  const [servers, setServers] = useState<Server[]>([]);
-  const [opened, setOpened] = useState<{ serverId: string; accountId: string }>();
-  const [challenge, setChallenge] = useState<PickerChoice>();
-  const [removing, setRemoving] = useState<Choice>();
+  const [servers, setServers] = useState<ViewerServer[]>([]);
+  const [managing, setManaging] = useState(false);
+  const [returnId, setReturnId] = useState<string>();
+  const [challenge, setChallenge] = useState<ViewerChoice>();
+  const [removing, setRemoving] = useState<SavedViewerChoice>();
   const [editingSettings, setEditingSettings] = useState(false);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [groups, setGroups] = useState<{ revision: number; choices: Awaited<ReturnType<Vela['auth']['groupProfiles']>> }>();
   const groupChoices = groups?.revision === revision ? groups.choices : undefined;
-  const look = useLook();
-  const { height } = useWindowDimensions();
-  const labelSize = Math.round(isTvFocus() ? 18 * tvControlScale(height) : 15);
+  const { width, height } = useWindowDimensions();
+  const tv = isTvFormFactor();
+  const scale = tv ? tvControlScale(height) : 1;
+  const choices = viewerChoices(servers, activeServer, groupChoices, avatar);
+  const currentId = choices.find(choice => choice.current)?.id;
   const canDismissOnActive = !prompted && !addingViewer;
 
   useEffect(() => {
@@ -58,6 +58,13 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
     return () => { live = false; };
   }, [store, revision]);
 
+  const manageFocus = servers.length ? `viewer-add-${servers[0]!.id}` : 'viewer-add-server';
+  const controlFocus = challenge ? undefined : removing ? 'viewer-picker-close' : editingSettings ? 'viewer-ask-on-open' :
+    managing ? manageFocus : undefined;
+  useEffect(() => {
+    if (controlFocus) focusElement(controlFocus, true);
+  }, [controlFocus]);
+
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -67,13 +74,13 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
     finally { setBusy(false); }
   }
 
-  function activate(choice: PickerChoice, enteredPin?: string) {
+  function activate(choice: ViewerChoice, enteredPin?: string) {
     void run(async () => {
       setPin('');
       const result = 'selection' in choice
         ? await store.auth.activateSavedViewer(choice.serverId, choice.selection, enteredPin)
         : await store.auth.activateGroupProfile(choice.profile, enteredPin);
-      if (result === 'pin') setChallenge(choice);
+      if (result === 'pin') { setReturnId(choice.id); setChallenge(choice); }
       else onClose();
     });
   }
@@ -84,103 +91,63 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
     if (challenge) { setChallenge(undefined); setPin(''); }
     else if (removing) setRemoving(undefined);
     else if (editingSettings) setEditingSettings(false);
-    else if (opened) setOpened(undefined);
+    else if (managing) { setReturnId(manageId); setManaging(false); }
     else if (!prompted) onClose();
   }
 
-  const server = servers.find(row => row.id === opened?.serverId);
-  const account = server?.accounts.find(row => row.id === opened?.accountId);
-  const icon = (name: string, url?: string) => (
-    <View style={look.box({ width: '34px', height: '34px', 'border-radius': '17px', overflow: 'hidden', 'background-color': '$ui.controlHover', 'align-items': 'center', 'justify-content': 'center' })}>
-      {url ? <Image source={{ uri: url }} style={{ width: 34, height: 34 }} /> : <Words rows={{ color: '$ui.ink' }}>{name.trim()[0]?.toUpperCase() ?? '?'}</Words>}
-    </View>
-  );
+  const grid = !challenge && !managing;
+  const buttonSize = { height: Math.round(44 * scale), labelSize: Math.round(16 * scale) };
   return <DismissScope open dismiss={back}>
-    <Dialog label="Who's watching?" width={640} onClose={back} opaque={prompted}>
-    <Label>Who's watching?</Label>
-    {challenge ? <>
-      <Field label={`PIN for ${challenge.profile.name}`} value={pin} onChangeText={setPin} kind="password" secure
-        preferred onSubmit={() => activate(challenge, pin)} />
-      <Pill label="Unlock profile" primary disabled={!pin || busy} onPress={() => activate(challenge, pin)} testID="viewer-unlock" />
-    </> : removing ? <>
-      <Label>{`Remove ${removing.profile.name} from this device?`}</Label>
-      <Pill label="Remove from this device" disabled={busy} onPress={() => void run(async () => {
-        await store.auth.removeSavedViewer(removing.serverId, removing.selection);
-        setServers(store.auth.savedViewers());
-        setRemoving(undefined);
-        setOpened(undefined);
-      })} testID="viewer-remove-confirm" />
-    </> : editingSettings ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
-      <Pill label={`Ask who's watching when Vela opens · ${settings.onOpen ? 'On' : 'Off'}`}
-        onPress={() => void run(async () => onSettings({ ...settings, onOpen: !settings.onOpen }))} testID="viewer-ask-on-open" />
-      <Label>Ask after time away</Label>
-      {VIEWER_AWAY_HOURS.map(hours => <Pill key={hours}
-        label={`${hours ? `After ${hours} ${hours === 1 ? 'hour' : 'hours'} away` : 'Off'}${hours === settings.awayHours ? ' ✓' : ''}`}
-        onPress={() => void run(async () => onSettings({ ...settings, awayHours: hours }))} testID={`viewer-away-${hours}`} />)}
-    </ScrollView> : <ScrollView contentContainerStyle={{ gap: sectionGap }}>
-      {server && account ? <>
-        <Label>{account.name}</Label>
-        {account.profiles.map(profile => {
-          const choice = { serverId: server.id, selection: { accountId: account.id, profileId: profile.id }, profile };
-          const active = activeServer === server.id && server.active?.accountId === account.id && server.active.profileId === profile.id;
-          return <View key={profile.id} style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Pill label={`${profile.name}${active ? ' ✓' : ''}`} labelContent={<ProfileName name={`${profile.name}${active ? ' ✓' : ''}`} size={labelSize} centered={false} />}
-                preferFocus={active} disabled={busy} onPress={() => active && canDismissOnActive ? onClose() : activate(choice)}>
-                {icon(profile.name, profile.avatar ?? (active ? avatar : undefined))}
-              </Pill>
-            </View>
-            <Pill label={`Remove ${profile.name}`} disabled={busy} onPress={() => setRemoving(choice)} />
-          </View>;
-        })}
-        {canBrowse && activeServer === server.id && server.active?.accountId === account.id &&
-          <Pill label="More profiles" disabled={busy} onPress={onBrowse} testID="viewer-more-profiles" />}
-      </> : <>
-        {servers.map(row => <View key={row.id} style={{ gap: sectionGap }}>
-          <Label>{row.name}</Label>
-          {row.id === activeServer && groupChoices?.switchable.length ? <>
-            <Pill label={`${groupChoices.active.name} ✓`} preferFocus disabled={busy}
-              onPress={onClose}>
-              {icon(groupChoices.active.name, avatar)}
-            </Pill>
-            {groupChoices.switchable.map(profile =>
-              <Pill key={profile.id} label={profile.name} disabled={busy}
-                onPress={() => activate({ profile })}>
-                {icon(profile.name)}
-              </Pill>)}
-          </> : null}
-          {row.accounts.map(item => {
-            const active = activeServer === row.id && row.active?.accountId === item.id;
-            if (active && groupChoices?.switchable.length && item.profiles.length === 1 && !canBrowse) return null;
-            const profile = item.profiles[0];
-            const drillIn = item.profiles.length !== 1 || (active && canBrowse);
-            return <View key={item.id} style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <Pill label={accountLabel(item.name, item.profiles.length, active)}
-                  labelContent={<ProfileName name={accountLabel(item.name, item.profiles.length, active)} size={labelSize} centered={false} />}
-                  preferFocus={active} disabled={busy}
-                  onPress={() => drillIn ? setOpened({ serverId: row.id, accountId: item.id }) : active && canDismissOnActive ? onClose() :
-                    activate({ serverId: row.id, selection: { accountId: item.id, profileId: profile.id }, profile })}>
-                  {icon(item.name, item.avatar ?? (active ? avatar : profile?.avatar))}
-                </Pill>
-              </View>
-              {!drillIn && <Pill label={`Remove ${item.name}`} disabled={busy}
-                onPress={() => setRemoving({ serverId: row.id, selection: { accountId: item.id, profileId: profile.id }, profile })} />}
-            </View>;
-          })}
-          <Pill label="Add account" disabled={busy} onPress={() => void run(() => onAdd(row.id))} testID={`viewer-add-${row.id}`} />
+    <Dialog label="Who's watching?" width={640} onClose={back} opaque={prompted || grid} fullscreen={grid}>
+      {!grid && <Label>{managing && !challenge ? 'Manage profiles' : "Who's watching?"}</Label>}
+      {challenge ? <>
+        <Field label={`PIN for ${challenge.profile.name}`} value={pin} onChangeText={setPin} kind="password" secure
+          preferred onSubmit={() => activate(challenge, pin)} />
+        <Pill label="Unlock profile" primary disabled={!pin || busy} onPress={() => activate(challenge, pin)} testID="viewer-unlock" />
+      </> : removing ? <>
+        <Label>{`Remove ${removing.profile.name} from this device?`}</Label>
+        <Pill label="Remove from this device" disabled={busy} onPress={() => void run(async () => {
+          await store.auth.removeSavedViewer(removing.serverId, removing.selection);
+          setServers(store.auth.savedViewers());
+          setRemoving(undefined);
+        })} testID="viewer-remove-confirm" />
+      </> : editingSettings ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
+        <Pill label={`${viewerOnOpenLabel} · ${settings.onOpen ? 'On' : 'Off'}`}
+          onPress={() => void run(async () => onSettings({ ...settings, onOpen: !settings.onOpen }))} testID="viewer-ask-on-open" preferFocus />
+        <Label>Ask after time away</Label>
+        {VIEWER_AWAY_HOURS.map(hours => <Pill key={hours}
+          label={`${viewerAwayLabel(hours)}${hours === settings.awayHours ? ' ✓' : ''}`}
+          onPress={() => void run(async () => onSettings({ ...settings, awayHours: hours }))} testID={`viewer-away-${hours}`} />)}
+      </ScrollView> : managing ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
+        {servers.map(server => <View key={server.id} style={{ gap: sectionGap }}>
+          <Label>{server.name}</Label>
+          <Pill label="Add account" disabled={busy} onPress={() => void run(() => onAdd(server.id))}
+            testID={`viewer-add-${server.id}`} preferFocus={manageFocus === `viewer-add-${server.id}`} />
+          {server.accounts.flatMap(account => account.profiles.map(profile =>
+            <Pill key={JSON.stringify([account.id, profile.id])} label={`Remove ${profile.name}`} disabled={busy}
+              onPress={() => setRemoving({ serverId: server.id, selection: { accountId: account.id, profileId: profile.id }, profile })} />
+          ))}
+          {canBrowse && server.id === activeServer &&
+            <Pill label="More profiles" disabled={busy} onPress={onBrowse} testID="viewer-more-profiles" />}
         </View>)}
-        <Pill label="Add server" disabled={busy} onPress={onAddServer} testID="viewer-add-server" />
+        <Pill label="Add server" disabled={busy} onPress={onAddServer} testID="viewer-add-server" preferFocus={manageFocus === 'viewer-add-server'} />
         <Pill label="Who's watching settings" disabled={busy} onPress={() => setEditingSettings(true)} testID="viewer-settings" />
+      </ScrollView> : <>
+        <ProfileGrid profiles={choices} width={width - 32} height={height} tv={tv} simple busy={busy}
+          title="Who's watching?" testID="viewer-profile-grid" cardPrefix="viewer-profile"
+          currentProfileId={currentId} initialId={returnId ?? currentId} footerFocusId={manageId}
+          onChoose={choice => {
+            if (choice.current && canDismissOnActive) onClose();
+            else activate(choice);
+          }}
+          footer={<Pill label="Manage profiles" testID={manageId} disabled={busy} align="center"
+            preferFocus={returnId === manageId || !choices.length} onPress={() => setManaging(true)} {...buttonSize} />} />
+        {!prompted && <View style={{ position: 'absolute', top: 0, right: 0 }}>
+          <Pill label="Close" align="center" onPress={back} disabled={busy} testID="viewer-picker-close" {...buttonSize} />
+        </View>}
       </>}
-    </ScrollView>}
-    {error ? <Alert>{error}</Alert> : null}
-    {(!prompted || challenge || opened || removing || editingSettings) &&
-      <Pill label={challenge || opened || removing || editingSettings ? 'Back' : 'Close'} onPress={back} disabled={busy} testID="viewer-picker-close" />}
+      {error ? <Alert>{error}</Alert> : null}
+      {!grid && <Pill label="Back" onPress={back} disabled={busy} testID="viewer-picker-close" preferFocus={!!removing} />}
     </Dialog>
   </DismissScope>;
-}
-
-function accountLabel(name: string, count: number, active: boolean): string {
-  return `${name} · ${count} ${count === 1 ? 'profile' : 'profiles'}${active ? ' ✓' : ''}`;
 }
