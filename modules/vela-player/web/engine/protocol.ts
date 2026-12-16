@@ -15,7 +15,7 @@ function brokerSwitch(path: PlaybackPath): OnDemandSource {
 /** Protocol paths contain server-qualified codec strings, never guessed capabilities. */
 /** The plan's media URLs may be relative to the server; `mediaBase` is that server's origin (the
  * page's own when it serves both, as Ether does at /vela). */
-export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBudget?: number } }, mediaBase: string = location.href): PlaybackSession {
+export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBudget?: number; openingId?: string } }, mediaBase: string = location.href): PlaybackSession {
   const local = plan.sessionId.startsWith('local-');
   const absolute = (url: string) => {
     if (!local) return new URL(url, mediaBase).href;
@@ -118,7 +118,7 @@ export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBu
         timelineOriginSeconds: p.timelineOriginSeconds,
         adaptive: playerAdapts(plan, p.id),
         openingBudget: p.id === selected.id ? plan.adaptiveVod?.openingBudget : undefined,
-        initialRenditionId: p.initialRenditionId,
+        initialRenditionId: (p.id === selected.id && plan.adaptiveVod?.openingId) || p.initialRenditionId,
         audioRenditions: p.audioRenditions?.map((rendition) => ({ ...rendition, url: absolute(rendition.url) })),
         renditions: p.qualities.map((q) => ({
           ...(p.id === selected.id ? renditionFacts(ladder, q) : {}),

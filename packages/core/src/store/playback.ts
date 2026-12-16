@@ -1,7 +1,7 @@
 import { hasAdaptiveRungWarming } from '../adapter/capabilities';
 import { AUDIO_SHAPING_KEYS, audioShapingDefaults, audioShapingRoutes, shapingActive, shapingFor, type AudioShapingRoutes } from '../audio/shaping';
 import type { Downloads } from './downloads';
-import { adaptiveRungs, adaptiveVod, adaptiveVodPolicy, transcodeOpeningBudget } from '../adaptive-vod';
+import { adaptiveRungs, adaptiveVod, adaptiveVodPolicy, openingHint, openingQuality, transcodeOpeningBudget } from '../adaptive-vod';
 import { adaptivePath, playerAdapts } from '../delivery';
 import { discReachedEnd } from '../disc/playback-end';
 import type { SecretStore } from '../session';
@@ -195,6 +195,7 @@ function fixedPath(plan: V.PlaybackPlan, choice: FixedQuality | undefined): V.Pl
 }
 
 interface Intent {
+  openingHint?: V.PlaybackRequest['abr'];
   run: object;
   target: PlaybackTarget;
   key: string;
@@ -278,14 +279,14 @@ type DeliveryRate = { bps: number; at: number };
 export class Playback {
   private readonly deliveryHistory = new Map<string, DeliveryRate>();
   private opening?: {
-    sessionId: string; sourceGeneration: number; seekGeneration: number; key: string; openingBudget: number;
+    sessionId: string; sourceGeneration: number; seekGeneration: number; key: string; openingBudget: number; openingId?: string; openingHeight?: number;
     observed?: { bytes: number; bps: number }; savedAt?: number;
   };
 
-  openingBudget(plan: V.PlaybackPlan): number {
+  openingSelection(plan: V.PlaybackPlan) {
     const state = this.opening;
     return state && state.sessionId === plan.sessionId && state.sourceGeneration === plan.sourceGeneration &&
-      state.seekGeneration === plan.seekGeneration ? state.openingBudget : 0;
+      state.seekGeneration === plan.seekGeneration ? { openingBudget: state.openingBudget, openingId: state.openingId, openingHeight: state.openingHeight } : { openingBudget: 0 };
   }
 
   observeAdaptiveBody(sessionId: string, sourceGeneration: number, seekGeneration: number, sample: { bytes: number; bps: number }) {
@@ -745,6 +746,15 @@ export class Playback {
             client = { ...withoutHDR(client), hdr: [] };
           }
         }
+        if (target.kind === 'title' && !target.audio && !this.fixedQuality && connection.record?.kind === 'ether' &&
+          this.session.features?.adaptiveHLS?.available && !intent.openingHint) {
+          const screen = sdrViewport ? { width: sdrViewport.maxWidth, height: sdrViewport.maxHeight } : this.session.playbackScreenSize?.();
+          const metered = this.box.get().playerSettings.metered;
+          const key = `abr.body.${connection.record.origin}.${metered ? 'metered' : 'unmetered'}`;
+          const hint = openingHint(client, screen, metered, this.priorDeliveryRate(key)?.bps);
+          if (hint && recoveryBitrateBps) hint.sustainableBitrateKbps = Math.min(hint.sustainableBitrateKbps, Math.max(1, Math.floor(recoveryBitrateBps / 1000)));
+          intent.openingHint = hint;
+        }
         mark?.('start_request');
         const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
@@ -759,6 +769,7 @@ export class Playback {
             ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, recoveryBitrateBps),
           },
           ...(sdrViewport ? { sdrViewport } : {}),
+          ...(intent.openingHint ? { abr: intent.openingHint } : {}),
           ...(shaping ? { audioShaping: shaping.values, subtitleTrackId: shaping.subtitleTrackId } : {}),
           idempotencyKey: intent.key,
         }, mark, intent.playActionId);
@@ -817,7 +828,7 @@ export class Playback {
         this.held.delete(plan.sessionId);
       } catch { /* A replacement start can still supersede the held plan. */ }
       if (this.run === run && epoch === this.session.epoch) {
-        await this.request({ ...intent, displayLimit: limit, key: `${intent.key}-display` }, attempt, preparation);
+        await this.request({ ...intent, openingHint: undefined, displayLimit: limit, key: `${intent.key}-display` }, attempt, preparation);
       }
       return;
     }
@@ -1030,10 +1041,11 @@ export class Playback {
       const maxHeight = Math.min(client.maxHeight ?? Infinity, display?.height || this.session.playbackScreenSize?.()?.height || Infinity,
         sdrViewport?.maxHeight ?? Infinity);
       const prior = this.priorDeliveryRate(key);
-      const openingBudget = transcodeOpeningBudget(plan, this.box.get().playerSettings.metered,
+      const preferred = openingQuality(plan, intent.openingHint);
+      const openingBudget = preferred?.bitrate ?? transcodeOpeningBudget(plan, this.box.get().playerSettings.metered,
         prior?.bps, maxHeight, client.maxBitrate);
       this.opening = { sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration,
-        seekGeneration: plan.seekGeneration, key, openingBudget };
+        seekGeneration: plan.seekGeneration, key, openingBudget, openingId: preferred?.id, openingHeight: preferred?.height };
     }
     this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
     this.snapshot({ sessionId: plan.sessionId, live: null, position: plan.positionSeconds ?? 0, state: 'loading' });

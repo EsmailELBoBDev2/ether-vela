@@ -822,7 +822,11 @@ private fun adaptiveVodAbandon() {
   check(!expired(2_001, id = "other"))
   check(!AdaptiveVodAbandon(policy).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 
+  val opened = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to
+    legacy + mapOf("openingBudget" to 7507000.0, "openingHeight" to 532.0)))!!
+  check(opened.openingBudget == 7507000 && opened.openingHeight == 532)
   val older = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to legacy))!!
+  check(older.openingHeight == 0 && older.openingBudget == 0)
   check(AdaptiveVodAbandon(older).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 }
 

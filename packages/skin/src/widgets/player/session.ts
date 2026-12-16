@@ -641,7 +641,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const enginePlan = useMemo(() => {
     if (!plan) return undefined;
     const policy = adaptiveVodPolicy(plan);
-    const adaptiveVod = policy && { ...policy, openingBudget: vela.playback.openingBudget(plan) };
+    const adaptiveVod = policy && { ...policy, ...vela.playback.openingSelection(plan) };
     const timeshiftRecoveryAtMs = Platform.OS === 'android' && recovery?.sessionId === plan.sessionId && recovery.seekGeneration === plan.seekGeneration
       ? recovery.at : undefined;
     if (!adaptiveVod && timeshiftRecoveryAtMs === undefined) return plan;
