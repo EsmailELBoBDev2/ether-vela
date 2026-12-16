@@ -715,6 +715,17 @@ export function planSource(plan: PlaybackPlan | null | undefined): string | unde
   return plan.paths?.find(path => path.id === plan.selectedPathId)?.sourceId || version || undefined;
 }
 
+/** An optimistic cursor can follow a reopen of the same release and file. */
+export function seekPreviewSource(plan: PlaybackPlan | null | undefined): string {
+  if (!plan) return '';
+  const release = plan.playingVersionId === undefined ? plan.selectedVersionId : plan.playingVersionId;
+  return JSON.stringify([plan.sessionId, release, planSource(plan) ?? plan.sourceGeneration]);
+}
+
+export function seekPreviewOnSource<T extends { source: string }>(preview: T | null, source: string): T | null {
+  return preview?.source === source ? preview : null;
+}
+
 /** What a report of `plan` does to a pending pick: confirms it as the viewer's choice, drops it, or
  * leaves it waiting. A pick names a track of the file it was made on, so a report of another file
  * (the next version, whichever of its plan and the switch reply came first) drops it unconfirmed.

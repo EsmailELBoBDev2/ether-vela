@@ -21,7 +21,7 @@ import { FactChip, MenuAction, MenuPanel } from './menu';
 import type { Menu } from './menu-stack';
 import { AudioMenu, PreferencesMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
-import { scrubberReach, type PlayerView } from './present';
+import { scrubberReach, seekPreviewSource, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import type { RemoteTimeline } from './remote-actions';
@@ -488,6 +488,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
       <Scrubber
         look={look}
         view={view}
+        source={seekPreviewSource(state.plan)}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
@@ -527,6 +528,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
         key={`${state.plan?.sessionId}:${state.plan?.sourceGeneration}`}
         look={look}
         view={relative}
+        source={seekPreviewSource(state.plan)}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}

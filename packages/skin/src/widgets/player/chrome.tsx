@@ -36,7 +36,7 @@ import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH, skipPlacement } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
-import { belongs, present, raiseTransportLayer, type PlayerView } from './present';
+import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreviewSource, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
@@ -212,7 +212,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const [reveal, setReveal] = useState<Reveal>('toggle');
   /** The picture's input view kept through a timeline reveal until focus has left it (stage-input.ts). */
   const [stageKept, setStageKept] = useState(false);
-  const lastStep = useRef<{ seconds: number; at: number } | null>(null);
+  const lastStep = useRef<{ seconds: number; at: number; source: string } | null>(null);
   const lastClick = useRef<ClickMemory>(NO_CLICK);
   /** A double click's undo, waiting behind its full-screen command (picture-click.ts). */
   const pendingUndo = useRef<{ command: PlayCommand; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -528,6 +528,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
 
   // A channel's rewind window bounds every seek; one that reaches the live edge goes back to live.
   const rewind = live.live && live.window?.seekable ? live.window : null;
+  const seekSource = seekPreviewSource(state.plan);
   const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true) => {
     if (rewind) {
       if (!live.archive && toLive) {
@@ -545,11 +546,13 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       setSettlingSeek(true);
       seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
-    lastStep.current = { seconds, at: Date.now() };
+    lastStep.current = { seconds, at: Date.now(), source: seekSource };
     send({ type: 'seek', seconds });
   };
-  const recentStep = () =>
-    lastStep.current && Date.now() - lastStep.current.at < STEP_MEMORY_MS ? lastStep.current.seconds : null;
+  const recentStep = () => {
+    const step = seekPreviewOnSource(lastStep.current, seekSource);
+    return step && Date.now() - step.at < STEP_MEMORY_MS ? step.seconds : null;
+  };
   // Where the picture is now: a resting chrome draws its clock only every few seconds (session.ts), so a step
   // taken from it counts from the engine's latest report, not from the last drawn one.
   const currentPosition = () => {

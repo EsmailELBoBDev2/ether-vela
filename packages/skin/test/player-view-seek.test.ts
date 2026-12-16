@@ -1,6 +1,17 @@
 import { expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
-import { manualRetryPosition, presentedAfter, restartAt } from '../src/widgets/player/present';
+import type { PlaybackPlan } from '@vela/protocol/types';
+import { manualRetryPosition, presentedAfter, restartAt, seekPreviewOnSource, seekPreviewSource } from '../src/widgets/player/present';
+
+test('a refused seek preview follows the original release through a reopen and drops on replacement', () => {
+  const first = { sessionId: 's1', sourceGeneration: 1, selectedVersionId: 'auto', playingVersionId: 'original' } as PlaybackPlan;
+  const preview = { source: seekPreviewSource(first), seconds: 144 };
+  const reopened = { ...first, sourceGeneration: 2 };
+  const replacement = { ...reopened, playingVersionId: 'fallback' };
+  expect(seekPreviewOnSource(preview, seekPreviewSource(reopened))).toBe(preview);
+  expect(seekPreviewOnSource(preview, seekPreviewSource(replacement))?.seconds ?? 65).toBe(65);
+  expect(seekPreviewOnSource(preview, seekPreviewSource({ ...first, sessionId: 's2' }))).toBeNull();
+});
 
 test('Try again and a return to the foreground start again at a zero the player presented', () => {
   // A Start Over to 0 s, confirmed and reported paused, on a title opened with a 1800 s resume point.

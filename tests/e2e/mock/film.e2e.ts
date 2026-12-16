@@ -466,8 +466,9 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible();
       await screen.getByTestId('player-quality-button').tap();
       await waitForVideoPlayback(browser, screen);
-      expect(await position(screen.getByTestId('player-scrub'))).toBeLessThan(110);
       expect(seekRequests).toEqual([first.sourceGeneration]);
+      expect((await videoState(browser)).position).toBeLessThan(110);
+      expect(await position(screen.getByTestId('player-scrub'))).toBeLessThan(110);
       await app.screenshot('stale-seek-keeps-replacement-position');
     } finally {
       await app.open('/vela/');
