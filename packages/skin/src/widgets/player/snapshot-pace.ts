@@ -11,7 +11,7 @@ import type { Snapshot } from '@vela/player-api';
 
 /** Snapshot fields that change as the media plays, without anything the viewer did or should see at once. */
 export const CLOCK_FIELDS: readonly (keyof Snapshot)[] = [
-  'position', 'duration', 'playable', 'bufferAheadSeconds', 'loadProgress', 'throughputHistory',
+  'position', 'duration', 'playable', 'localSeekRanges', 'bufferAheadSeconds', 'loadProgress', 'throughputHistory',
   'throughputBps', 'currentBitrateBps', 'requiredBandwidthBps', 'droppedFrames', 'totalFrames',
   'diagnostics', 'live',
 ];

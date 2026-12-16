@@ -310,7 +310,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     const timer = setTimeout(() => setLiveSeek(null), 12_000);
     return () => clearTimeout(timer);
   }, [liveSeek]);
-  const waiting = !failed && !slowStart && !seeking && (!state.plan || (view.waiting && !pictureMoving));
+  const waiting = !failed && !slowStart && !seeking && (!state.plan || (view.waiting && !pictureMoving && !state.localSeekInProgress));
   const sendLive = (command: CommandInput) => {
     const plan = state.plan;
     if (command.type === 'catchUp' && (plan?.live?.timeshift || plan?.live?.mode === 'startOver'))

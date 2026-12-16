@@ -73,6 +73,7 @@ export interface PlayerChromeState {
   plan: PlaybackPlan | null;
   sessionCompleted?: boolean;
   snapshot: Snapshot | null;
+  localSeekInProgress?: boolean;
   /** The watch's sound intent remains available while the next player's snapshot is pending. */
   sound?: PlaybackSound;
   startFailure: StartFailure | null;

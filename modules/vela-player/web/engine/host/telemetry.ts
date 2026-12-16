@@ -12,6 +12,11 @@ import { captionChoices } from './native-captions';
 
 export function snapshotHost(context: HostContext): Snapshot {
   const ranges = context.surface.video.buffered;
+  const browserRanges = context.media.runtime ? undefined
+    : Array.from({ length: Math.min(ranges.length, 32) }, (_, i) => ({
+        start: context.media.nativeOrigin + ranges.start(i),
+        end: context.media.nativeOrigin + ranges.end(i),
+      }));
   const quality = context.surface.video.getVideoPlaybackQuality?.();
   const listedAudio =
     context.media.runtime && context.media.runtime.supportsLocalAudioSwitch !== false
@@ -196,14 +201,12 @@ export function snapshotHost(context: HostContext): Snapshot {
         : null,
     position: readPosition(context),
     duration: readDuration(context),
+    localSeekRanges: browserRanges,
     playable: context.media.runtime
       ? ahead !== null && ahead > 0
         ? [{ start: readPosition(context), end: readPosition(context) + ahead }]
         : []
-      : Array.from({ length: Math.min(ranges.length, 32) }, (_, i) => ({
-          start: context.media.nativeOrigin + ranges.start(i),
-          end: context.media.nativeOrigin + ranges.end(i),
-        })),
+      : browserRanges ?? [],
     throughputBps: context.media.pipeline?.bandwidth.bps ?? readout?.throughputBps ?? null,
     droppedFrames:
       context.playback.terminalMedia?.dropped ??
@@ -233,6 +236,7 @@ export function observationAllowed(context: HostContext) {
   return (
     context.session.current?.serverState !== 'ended' &&
     !context.session.pendingSeek &&
+    !context.surface.video.seeking &&
     !context.session.pendingSwitch &&
     (context.watchdog.frameSeen ||
       context.playback.status === 'failed' ||

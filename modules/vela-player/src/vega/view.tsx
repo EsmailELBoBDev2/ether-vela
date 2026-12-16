@@ -158,7 +158,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         seekTarget, waiting: state === 'buffering' || state === 'loading', ...vegaSound(sound, !!latest.current.ambient),
         preparation: state === 'loading' ? 'media-metadata' : null, position: at,
         duration: plan.live ? null : (plan.durationSeconds ?? (Number.isFinite(video.duration) ? titleTime(video.duration, origin) : null)),
-        playable, throughputBps: bandwidth !== undefined && bandwidth > 0 ? bandwidth : null, droppedFrames: null, totalFrames: null,
+        playable, localSeekRanges: playable, throughputBps: bandwidth !== undefined && bandwidth > 0 ? bandwidth : null, droppedFrames: null, totalFrames: null,
         audioTrackIds: plan.audioTracks.map(track => track.id), audioTrackId: ready ? plan.selectedAudioTrackId ?? null : null,
         pendingAudioTrackId: null, subtitleTrackId: ready && !subtitleError.current ? selectedSubtitle?.id ?? null : null,
         subtitleClientOnly: Boolean(selectedSubtitle?.delivery?.kind === 'external' || subtitleError.current), failure,
@@ -269,7 +269,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       });
     }
 
-    function seek(seconds: number, id: number) {
+    function seek(seconds: number, id: number, preferBuffer = false) {
       if (!Number.isFinite(seconds)) throw new Error('Invalid seek position');
       const plan = currentPlan();
       const range = ready ? player?.seekRange() : undefined;
@@ -283,7 +283,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         return;
       }
       const local = mediaTime(target, origin);
-      if (target < origin || (range && range.end > range.start && (local < range.start || local > range.end))) {
+      const buffered = preferBuffer && Array.from({ length: video.buffered.length }, (_, i) => i)
+        .some(i => local >= video.buffered.start(i) && local < video.buffered.end(i));
+      if (!buffered && (target < origin || (range && range.end > range.start && (local < range.start || local > range.end)))) {
         send({ kind: 'seek', positionSeconds: target }, id);
         return;
       }
@@ -309,7 +311,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 if (ready) video.pause();
                 emit('paused');
                 break;
-              case 'seek': seek(command.seconds, command.id); break;
+              case 'seek': seek(command.seconds, command.id, command.local); break;
               case 'seekBy': seek(position() + command.seconds, command.id); break;
               case 'catchUp': {
                 if ((plan.live?.timeshift || plan.live?.mode === 'startOver') && latest.current.onSessionCommand) {

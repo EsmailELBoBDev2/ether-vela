@@ -653,6 +653,9 @@ final class PlaybackSession {
             askForFreshPlan("original lost", originalLost: true, position: position)
         case .presentation(let position, let waiting, let seeking, let rendering, let landed):
             state.position = timeline.titleTime(position)
+            state.localSeekRanges = (player?.bufferedSeekRanges ?? []).map {
+                timeline.titleTime($0.lowerBound)..<timeline.titleTime($0.upperBound)
+            }
             state.pausedForCache = waiting
             state.seeking = seeking && !rendering
             if landed != nil, localSeekRequest == landed {
@@ -878,6 +881,11 @@ final class PlaybackSession {
         case "seek":
             guard let seconds = number(command["seconds"]) else {
                 return "seek needs seconds"
+            }
+            if command["local"] as? Bool == true, awaitedSeek == nil, seconds.isFinite,
+               player?.bufferedSeekRanges.contains(where: { $0.contains(timeline.mediaTime(seconds)) }) == true {
+                seek(to: seconds)
+                return nil
             }
             return requestSeek(to: seconds)
         case "seekBy":

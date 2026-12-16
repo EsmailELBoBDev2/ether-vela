@@ -20,6 +20,7 @@ import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewCo
 import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
+import { canSeekLocally } from './local-seek';
 import { seekBurst } from './seek-burst';
 import { watchUpNextSeek } from './up-next-model';
 
@@ -99,6 +100,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // A transport command belongs to the session it was sent on.
   const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
   const nextId = useRef(0);
+  const [localSeek, setLocalSeek] = useState<{ plan: PlaybackPlan }>();
+  useEffect(() => {
+    if (!localSeek) return;
+    const timer = setTimeout(() => setLocalSeek(undefined), 300);
+    return () => clearTimeout(timer);
+  }, [localSeek]);
   const pendingQuality = useRef(0);
   const pendingQualitySource = useRef<number | undefined>(undefined);
   const [pendingQualityId, setPendingQualityId] = useState<string>();
@@ -340,7 +347,17 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     } else if (input.type === 'subtitle' && sessionIdRef.current) {
       pendingSubtitle.current = { commandId: nextId.current, sessionId: sessionIdRef.current, source: sourceRef.current, trackId: input.trackId };
     }
-    setSent({ command: { ...input, id: nextId.current } as Command, on: sessionIdRef.current });
+    const sample = latest.current;
+    const target = input.type === 'seek' ? input.seconds
+      : input.type === 'seekBy' && sample ? Math.max(0, sample.position + input.seconds) : undefined;
+    const command = target !== undefined && current?.sessionId === sessionIdRef.current && current &&
+      !versionRequest.current && canSeekLocally(current, sample, target)
+      ? { type: 'seek' as const, seconds: target, local: true }
+      : input;
+    if (command.type === 'seek' || command.type === 'seekBy') {
+      setLocalSeek(command.type === 'seek' && command.local && current ? { plan: current } : undefined);
+    }
+    setSent({ command: { ...command, id: nextId.current } as Command, on: sessionIdRef.current });
   }, [vela, begin, external]);
 
   const send = useCallback((input: CommandInput) => {
@@ -804,7 +821,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       // A switch the engine chose on its own (automatic quality, recovery) is dropped if it goes
       // stale; the viewer's pending quality pick is sent again at the newer generations.
       if (event.sessionId !== sessionId) return;
-      if (event.command.kind === 'seek') presented.current = false;
+      if (event.command.kind === 'seek') {
+        presented.current = false;
+        setLocalSeek(undefined);
+      }
       const current = latest.current;
       const positionSeconds = belongs(current, plan) ? current.seekTarget ?? current.position : undefined;
       const cursor = event.command.kind === 'tracks' && positionSeconds !== undefined && Number.isFinite(positionSeconds)
@@ -859,6 +879,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,
+      localSeekInProgress: !!localSeek && !!chromePlan && localSeek.plan.sessionId === chromePlan.sessionId
+        && localSeek.plan.sourceGeneration === chromePlan.sourceGeneration && localSeek.plan.seekGeneration === chromePlan.seekGeneration,
       sessionCompleted: !!chromePlan && playback.phase === 'ended',
       sound,
       audioShapingReplacing: !plan && !!playback.serverAudioShaping && matchesWatch(target, playback.target)

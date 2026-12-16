@@ -279,6 +279,9 @@ final class PlayerReport {
             "volume": volume,
             "muted": muted,
             "position": state.position,
+            "localSeekRanges": confirmedPath == nil ? [] : state.localSeekRanges.map {
+                ["start": $0.lowerBound, "end": $0.upperBound]
+            },
             "playable": playable(state).map { ["start": $0.start, "end": $0.end] },
         ]
         if confirmedPath != nil, let shaping = audioShapingFacts?() {

@@ -45,6 +45,19 @@ export async function seekFromCommand(
     }
     return true;
   }
+  if (command.local && !context.media.runtime && context.media.source && !context.session.pendingSeek) {
+    const video = context.surface.video;
+    const target = command.seconds - context.media.nativeOrigin;
+    const ranges = video.buffered;
+    if (Array.from({ length: ranges.length }, (_, i) => i)
+      .some(i => target >= ranges.start(i) && target < ranges.end(i))) {
+      resetProgress(context, command.seconds);
+      if (context.tracks.overlay)
+        void context.tracks.overlay.seek(command.seconds, ++context.tracks.overlayEpoch).catch(() => {});
+      video.currentTime = target;
+      return true;
+    }
+  }
   if (context.session.current?.serverControlled) {
     requestSeek(context, command.seconds);
     return true;

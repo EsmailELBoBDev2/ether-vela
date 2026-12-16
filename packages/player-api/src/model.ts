@@ -98,7 +98,7 @@ export type Command = { id: number } & (
   | { type: 'play' | 'pause' | 'pip' | 'fullscreen' | 'catchUp' | 'retry' }
   | { type: 'seekBy'; seconds: number }
   | { type: 'switchPath'; pathId: string }
-  | { type: 'seek'; seconds: number }
+  | { type: 'seek'; seconds: number; local?: boolean }
   | { type: 'volume'; value: number }
   | { type: 'mute'; muted?: boolean }
   | { type: 'audio'; trackId: string }
@@ -219,6 +219,8 @@ export interface Snapshot {
   position: number;
   duration: number | null;
   playable: { start: number; end: number }[];
+  /** Title-time ranges the current engine can seek within without opening another source. */
+  localSeekRanges?: readonly { start: number; end: number }[];
   throughputBps: number | null;
   droppedFrames: number | null;
   totalFrames: number | null;
