@@ -883,11 +883,11 @@ function watch(start: number, paused: boolean) {
     return session;
   }
   const session = renderSession();
-  function report(position: number, waiting = false, isPaused = paused, seekTarget: number | null = null) {
+  function report(position: number, waiting = false, isPaused = paused, seekTarget: number | null = null, speed = 1) {
     const current = state.playback.plan!;
     renderSession().view.onSnapshot!({ sessionId: current.sessionId, sourceGeneration: current.sourceGeneration, seekGeneration: 1, position,
       state: waiting ? 'buffering' : isPaused ? 'paused' : 'playing', waiting, videoPresented: !waiting,
-      seekTarget, duration: 9000, speed: 1, failure: null } as import('@vela/player-api').Snapshot);
+      seekTarget, duration: 9000, speed, failure: null } as import('@vela/player-api').Snapshot);
   }
   report(start);
   const change = (state: string) => appListeners.forEach(listener => listener(state));
@@ -910,7 +910,7 @@ function watch(start: number, paused: boolean) {
     state.playback.sessionId = state.playback.plan.sessionId;
     return renderSession();
   }
-  return { session, state, commands, renderSession, home, back, report, replace, change };
+  return { session, state, commands, renderSession, home, back, report, replace, change, starts };
 }
 
 for (const paused of [true, false]) {
@@ -1032,6 +1032,7 @@ for (const paused of [true, false]) {
     advance(90);
     w.renderSession();
     w.report(624);
+    advance(6000);
     w.report(630);
     w.home();
     expect(w.back()).toEqual({ position: 630, paused });
@@ -1297,7 +1298,7 @@ for (const [targets, landings, restart] of [
   });
 }
 
-test('an earlier acknowledgement at the same position cannot confirm the latest seek', () => {
+test('Home still uses a recent seek after a late acknowledgement', () => {
   const w = overlappingSeeks([110, 120, 110], false);
   w.session.view.onCommand!({ id: w.ids[0]!, ok: true });
   w.report(110, true, false, 110);
@@ -1308,19 +1309,20 @@ test('an earlier acknowledgement at the same position cannot confirm the latest 
 });
 
 for (const buffering of [true, false]) {
-  test('progress survives an older landing with buffering=' + buffering, () => {
+  test('after the recent seek window Home follows the last report, buffering=' + buffering, () => {
     const w = overlappingSeeks([110, 120]);
     w.report(120, true, false, 120);
     w.report(120);
+    advance(5000);
     w.report(125);
     if (buffering) w.report(110, true, false, 110);
     w.report(110);
     w.home();
-    expect(w.back().position).toBe(125);
+    expect(w.back().position).toBe(110);
   });
 }
 
-test('a third seek does not erase the first outstanding command', () => {
+test('Home uses the third seek when an older report arrives immediately', () => {
   const w = overlappingSeeks([110, 120]);
   w.report(120, true, false, 120);
   w.report(120);
@@ -1332,6 +1334,150 @@ test('a third seek does not erase the first outstanding command', () => {
   w.report(130);
   w.report(110, true, false, 110);
   w.report(110);
+  w.home();
+  expect(w.back().position).toBe(130);
+});
+
+test('Home follows progress to 125 when only the last of 110, 120, 110 lands', () => {
+  const w = overlappingSeeks([110, 120, 110]);
+  w.report(110, true, false, 110);
+  w.report(110);
+  for (let position = 111; position <= 125; position++) {
+    advance(1000);
+    w.report(position);
+  }
+  w.home();
+  expect(w.back().position).toBe(125);
+});
+
+test('superseding seek lands directly at 120.05 then plays to 500', () => {
+  const w = overlappingSeeks([110, 120]);
+  w.report(120.05);
+  advance(379950);
+  w.report(500);
+  w.home();
+  expect(w.back().position).toBe(500);
+});
+
+test('Home follows progress after seeking back to a superseded target', () => {
+  const w = overlappingSeeks([110, 120]);
+  w.report(120, true, false, 120);
+  w.report(120);
+  w.session.chrome.send({ type: 'seek', seconds: 110 });
+  advance(90);
+  const view = w.renderSession().view;
+  view.onCommand!({ id: view.command!.id, ok: true });
+  expect(w.commands).toEqual([110, 120, 110]);
+  w.report(110, true, false, 110);
+  w.report(110);
+  advance(15000);
+  w.report(125);
+  w.home();
+  expect(w.back().position).toBe(125);
+});
+
+for (const [elapsed, speed, reported, restart] of [
+  [500, 1, 120.5, 120],
+  [1999, 2, 123.998, 120],
+  [2000, 1, 122, 122],
+  [10000, 1, 130, 130],
+] as const) {
+  test('Home ' + elapsed + ' ms after a seek at ' + speed + 'x', () => {
+    const w = overlappingSeeks([120]);
+    advance(elapsed);
+    w.report(reported, false, false, null, speed);
+    w.home();
+    expect(w.back()).toEqual({ position: restart, paused: false });
+  });
+}
+
+for (const paused of [true, false]) {
+  test('Home keeps a seek through prolonged buffering, paused=' + paused, () => {
+    const w = watch(100, paused);
+    w.session.chrome.send({ type: 'seek', seconds: 120 });
+    advance(90);
+    w.report(100, true);
+    advance(10000);
+    w.report(100, true);
+    w.home();
+    expect(w.back()).toEqual({ position: 120, paused });
+  });
+}
+
+test('each seek starts a new wait for a presenting report', () => {
+  const w = overlappingSeeks([110]);
+  w.report(110);
+  w.session.chrome.send({ type: 'seek', seconds: 120 });
+  advance(90);
+  w.report(110, true);
+  advance(3000);
+  w.home();
+  expect(w.back().position).toBe(120);
+});
+
+test('an older landing after two seconds leaves Home at the reported position', () => {
+  const w = overlappingSeeks([110, 120]);
+  advance(2100);
+  w.report(110);
+  w.home();
+  expect(w.back().position).toBe(110);
+});
+
+test('repeated Home notifications save and consume one checkpoint', () => {
+  const w = overlappingSeeks([120]);
+  w.home();
+  w.change('background');
+  w.change('background');
+  expect(w.back().position).toBe(120);
+  w.change('active');
+  expect(w.starts).toEqual([undefined, 120]);
+});
+
+test('two Home cycles without a new report cannot reuse the previous seek or pause', () => {
+  const w = watch(100, true);
+  w.session.chrome.send({ type: 'seek', seconds: 120 });
+  w.home();
+  expect(w.back()).toEqual({ position: 120, paused: true });
+  w.home();
+  expect(w.back()).toEqual({ position: undefined, paused: false });
+});
+
+test('a second Home uses the new session report, even inside the first seek window', () => {
+  const w = overlappingSeeks([120]);
+  w.home();
+  expect(w.back().position).toBe(120);
+  advance(500);
+  w.report(120.5);
+  w.home();
+  expect(w.back()).toEqual({ position: 120.5, paused: false });
+});
+
+test('explicit close while away discards the saved restart', () => {
+  const w = overlappingSeeks([120]);
+  w.home();
+  w.session.stop();
+  w.change('active');
+  expect(w.starts).toEqual([undefined]);
+});
+
+test('Home takes the second tap ahead of the first tap in the VOD queue', () => {
+  const { p, w } = watchPlayer('Android TV', 100, false);
+  p.right('began');
+  p.right('ended');
+  advance(650);
+  p.render();
+  p.right('began', 2);
+  expect(p.right('ended', 2)).toBe(160);
+  w.home();
+  expect(w.commands).toEqual([160]);
+  expect(w.back()).toEqual({ position: 160, paused: false });
+});
+
+test('a later stall does not reopen the wait for a report after a seek', () => {
+  const w = overlappingSeeks([120]);
+  w.report(120);
+  advance(10000);
+  w.report(130, true);
   w.home();
   expect(w.back().position).toBe(130);
 });
