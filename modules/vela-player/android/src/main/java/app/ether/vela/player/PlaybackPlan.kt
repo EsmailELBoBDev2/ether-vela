@@ -27,6 +27,9 @@ internal data class AdaptiveVodPolicy(
   val coldStartTargetMultiple: Double,
   val minEncoderPaceSampleMs: Long = 1000,
   val minEncoderWaitSampleMs: Long = 100,
+  val firstUpgradeMinBodyBytes: Long = 65_536,
+  val transcodeStartBufferMs: Long = 2500,
+  val upgradeRetryCooldownMs: Long = 3000,
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
@@ -36,6 +39,8 @@ internal data class AdaptiveVodPolicy(
     speed < minRungSpeed -> Long.MAX_VALUE / 1000
     else -> warmTranscodeStartupMs + segmentMs.coerceAtLeast(0)
   }
+
+  fun canCommitUpgrade(bufferMs: Double, reserveMs: Long): Boolean = bufferMs >= reserveMs
 
   fun shouldRetreatFromEncoderUpgrade(segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long): Boolean =
     bufferMs < unopenedUpgradeBufferMs || (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs)
@@ -76,6 +81,9 @@ internal data class AdaptiveVodPolicy(
         policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
         policy.number("minEncoderPaceSampleMs")?.toLong() ?: 1000,
         policy.number("minEncoderWaitSampleMs")?.toLong() ?: 100,
+        policy.number("firstUpgradeMinBodyBytes")?.toLong()?.takeIf { it > 0 } ?: 65_536,
+        policy.number("transcodeStartBufferMs")?.toLong()?.takeIf { it >= 0 } ?: 2500,
+        policy.number("upgradeRetryCooldownMs")?.toLong()?.takeIf { it > 0 } ?: 3000,
       )
     }
   }

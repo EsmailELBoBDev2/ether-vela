@@ -826,6 +826,10 @@ private fun adaptiveVodThroughput() {
     PlanAdaptiveRung(3, 1080, 8_000_000, true, null))
   check(policy.rungSwitchBufferMs(false, null, 4000) == 0L)
   check(policy.rungSwitchBufferMs(true, null, 4000) == 6000L)
+  val legacyReserve = policy.rungSwitchBufferMs(true, null, 4000)
+  check(!policy.canCommitUpgrade(2000.0, legacyReserve))
+  check(!policy.canCommitUpgrade(5999.9, legacyReserve))
+  check(policy.canCommitUpgrade(6000.0, legacyReserve))
   check(policy.rungSwitchBufferMs(true, 1.2, 4000) == 7000L)
   check(policy.rungSwitchBufferMs(true, 1.1, 4000) > 7000L)
   check(!policy.shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000))
@@ -834,7 +838,7 @@ private fun adaptiveVodThroughput() {
   check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000))
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
-  fun transfer(bodyMs: Long, chunkBytes: Int = 32_000): DataSpec {
+  fun transfer(bodyMs: Long, chunkBytes: Int = 40_000): DataSpec {
     val spec = DataSpec(uri)
     throughput.open(spec).apply {
       read(0, 0)
@@ -844,25 +848,30 @@ private fun adaptiveVodThroughput() {
     }
     return spec
   }
-  fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 32_000) =
+  fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 40_000) =
     throughput.loaded(transfer(bodyMs, chunkBytes), completedMs)
 
+  segment(500, 13, 18_020)
+  check(throughput.snapshot(500).latestBps > 21_000_000.0)
+  check(throughput.snapshot(500).peakBps == 0.0)
+  throughput.clear()
+
   segment(1_000, 80)
-  check(throughput.snapshot(1_000).peakBps == 6_400_000.0)
+  check(throughput.snapshot(1_000).peakBps == 8_000_000.0)
   check(throughput.snapshot(1_000).downgradeBps == 0.0)
   transfer(500) // An init load has no matching video segment completion.
   segment(7_000, 20)
-  check(throughput.snapshot(7_000).peakBps == 25_600_000.0)
-  check(throughput.snapshot(7_000).downgradeBps == 25_600_000.0)
+  check(throughput.snapshot(7_000).peakBps == 32_000_000.0)
+  check(throughput.snapshot(7_000).downgradeBps == 32_000_000.0)
   check(throughput.snapshot(19_001).peakBps == 0.0)
   segment(8_000, 5, 500)
   segment(9_000, 0)
   check(throughput.upgradeBudgetBps == 0.0)
   segment(13_000, 40)
-  check(throughput.snapshot(13_000).peakBps == 25_600_000.0)
-  check(throughput.upgradeBudgetBps == 4_160_000.0)
+  check(throughput.snapshot(13_000).peakBps == 32_000_000.0)
+  check(throughput.upgradeBudgetBps == 5_200_000.0)
   segment(14_000, 20)
-  check(throughput.upgradeBudgetBps == 8_320_000.0)
+  check(throughput.upgradeBudgetBps == 10_400_000.0)
 
   val stale = DataSpec(uri)
   val oldTransfer = throughput.open(stale)
@@ -871,4 +880,19 @@ private fun adaptiveVodThroughput() {
   throughput.loaded(stale, 15_000)
   segment(27_000, 40)
   check(throughput.upgradeBudgetBps == 0.0)
+
+  val retry = AdaptiveVodRetry(policy)
+  val failed = 7_660_000
+  val belowFailed = 6_260_000
+  check(!retry.retreat(1_000, null))
+  check(retry.allowsUpgrade(1_000, failed))
+  check(retry.retreat(2_000, belowFailed, failed))
+  check(retry.lowerCap == belowFailed)
+  check(!retry.allowsUpgrade(4_999, belowFailed))
+  throughput.clear()
+  segment(5_000, 14, 52_161)
+  check(policy.firstUpgradeBudget(throughput.snapshot(5_000).peakBps) > failed)
+  check(retry.allowsUpgrade(5_000, belowFailed))
+  check(!retry.allowsUpgrade(5_000, failed))
+  check(retry.allowsUpgrade(17_000, failed))
 }

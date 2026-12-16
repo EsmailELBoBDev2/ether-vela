@@ -21,7 +21,7 @@ export class BandwidthEstimator {
   private fast = 0;
   private slow = 0;
   private samples: number[] = [];
-  private media: { rate: number; at: number }[] = [];
+  private media: { rate: number; at: number; bytes: number }[] = [];
   private observingSince = 0;
 
   clearMedia() {
@@ -37,7 +37,7 @@ export class BandwidthEstimator {
     const previous = recent.at(-2)?.rate ?? 0;
     return {
       latest: latest.rate,
-      first: firstUpgradeBudget(Math.max(...recent.map(sample => sample.rate))),
+      first: firstUpgradeBudget(Math.max(0, ...recent.filter(sample => sample.bytes >= adaptiveVod.firstUpgradeMinBodyBytes).map(sample => sample.rate))),
       downgrade: previous ? Math.max(previous, latest.rate) * adaptiveVod.bandwidthFraction : 0,
       sustained: recent.length >= 2 && now - this.observingSince >= adaptiveVod.upgradeDownloadMs
         ? Math.min(...recent.map(sample => sample.rate)) * adaptiveVod.bandwidthFraction : 0,
@@ -66,7 +66,7 @@ export class BandwidthEstimator {
       this.observingSince = now;
     }
     while (this.media.length && now - this.media[0].at > adaptiveVod.upgradeDownloadMs) this.media.shift();
-    this.media.push({ rate: body.bytes * 8000 / transferMs, at: now });
+    this.media.push({ rate: body.bytes * 8000 / transferMs, at: now, bytes: body.bytes });
   }
 
   private record(bytes: number, transferMs: number, observationMs: number) {

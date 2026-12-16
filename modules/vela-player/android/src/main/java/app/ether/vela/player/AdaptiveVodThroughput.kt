@@ -7,7 +7,7 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   // requests after a partial failure use a subrange and cannot stand in for the whole segment.
   private val pending = LinkedHashMap<DataSpec, Body>()
   private var generation = 0L
-  private data class Sample(val completedMs: Long, val rateBps: Double)
+  private data class Sample(val completedMs: Long, val rateBps: Double, val enoughForFirstUpgrade: Boolean)
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
   data class Body(val bytes: Long, val durationMs: Double, val rateBps: Double, val headersMs: Double?)
@@ -46,11 +46,12 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     // 12 seconds of body reads could require most of the movie.
     while (samples.isNotEmpty() && completedMs - samples.first().completedMs > windowMs) samples.removeFirst()
     val previous = samples.lastOrNull()?.rateBps ?: 0.0
-    samples.addLast(Sample(completedMs, rate))
+    samples.addLast(Sample(completedMs, rate, body.bytes >= policy.firstUpgradeMinBodyBytes))
     val sustained = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
       samples.minOf { it.rateBps }
     } else 0.0
-    estimate = Estimate(rate, samples.maxOf { it.rateBps }, sustained, if (previous > 0) maxOf(previous, rate) else 0.0)
+    val peak = samples.filter { it.enoughForFirstUpgrade }.maxOfOrNull { it.rateBps } ?: 0.0
+    estimate = Estimate(rate, peak, sustained, if (previous > 0) maxOf(previous, rate) else 0.0)
     sampledAtMs = completedMs
     return body
   }
