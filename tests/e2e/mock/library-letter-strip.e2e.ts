@@ -872,6 +872,8 @@ test('the compact Movies header fits all labels and controls before and after sc
         }
         expect(Math.max(...tabWidths) - Math.min(...tabWidths)).toBeLessThanOrEqual(1);
         const searchBox = (await input.boundingBox())!;
+        const tabRow = (await segments.boundingBox())!;
+        expect(tabRow.y + tabRow.height).toBeLessThanOrEqual(searchBox.y);
         const filters = (await toolbar.getByTestId('library-filters').boundingBox())!;
         const sort = (await toolbar.getByTestId('library-sort').boundingBox())!;
         expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(filters.x);

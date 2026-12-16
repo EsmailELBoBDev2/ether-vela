@@ -94,6 +94,9 @@ test('ten plugin tabs stay in one scrolling row and reveal the active pill', asy
     })).toBe(true);
     await expect.poll(() => first.getAttribute('aria-selected')).toBe('true');
     await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBe(0);
+    const search = toolbar.getByRole('textbox', { name: 'Search this library' });
+    const rowBounds = (await row.boundingBox())!;
+    expect(rowBounds.y + rowBounds.height).toBeLessThanOrEqual((await search.boundingBox())!.y);
     await expect.poll(() => toolbar.getByTestId('library-tabs-fade-right').count()).toBe(1);
     expect(await toolbar.getByTestId('library-tabs-fade-left').count()).toBe(0);
     await app.screenshot('plugin-tabs-start');

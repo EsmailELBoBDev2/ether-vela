@@ -160,7 +160,7 @@ export function LibraryTabStrip({ tabs, activeId, select, compact = false }: {
     </View>}
     {mode === 'segmented' ? <View testID="library-segmented-tabs" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
       style={[look.box({ 'background-color': '$ui.control', border: `${TAB_SEGMENT.border}px solid $ui.glassEdge`, 'border-radius': '16px' }),
-        { flexDirection: 'row', flex: 1, minWidth: 0, padding: TAB_SEGMENT.inset, gap: TAB_SEGMENT.gap }]}>
+        { flexDirection: 'row', minWidth: 0, padding: TAB_SEGMENT.inset, gap: TAB_SEGMENT.gap }]}>
       {tabs.map(button)}
     </View> : <>
       <ScrollView horizontal testID="library-scrolling-tabs" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
