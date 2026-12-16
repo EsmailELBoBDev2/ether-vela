@@ -102,7 +102,7 @@ export interface PlayerChromeState {
    * the next episode, cleared when the watch is left. */
   statsPinned?: boolean;
   pinStats?(pinned: boolean): void;
-  send(command: CommandInput): void;
+  send(command: CommandInput, bufferedStep?: boolean): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;
   /** A title still waiting for a playback plan can start a new request with a different version. */

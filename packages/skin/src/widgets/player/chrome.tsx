@@ -529,7 +529,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // A channel's rewind window bounds every seek; one that reaches the live edge goes back to live.
   const rewind = live.live && live.window?.seekable ? live.window : null;
   const seekSource = seekPreviewSource(state.plan);
-  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true) => {
+  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true, bufferedStep = false) => {
     if (rewind) {
       if (!live.archive && toLive) {
         lastStep.current = null;
@@ -547,7 +547,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
     lastStep.current = { seconds, at: Date.now(), source: seekSource };
-    send({ type: 'seek', seconds });
+    send({ type: 'seek', seconds }, bufferedStep);
   };
   const recentStep = () => {
     const step = seekPreviewOnSource(lastStep.current, seekSource);
@@ -569,7 +569,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const seekBy = (delta: number) => {
     if (blocked) return;
     const { to, toLive } = stepTarget(delta);
-    seek(to, toLive);
+    seek(to, toLive, true, true);
   };
   /** How far a double tap's step would move the picture (picture-tap.ts). */
   const stepReach = (delta: number) => tapReach(delta, {
