@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
@@ -856,68 +857,87 @@ test('the compact Movies header fits all labels and controls before and after sc
           await scrollBy(page, 250);
           await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
         }
-        // Resizing and scrolling can replace the segmented row while measurements settle.
-        // Observe its labels and geometry in the same browser layout.
+        // Observe one layout per sample while the font and width measurements settle.
         await expect.poll(async () => {
           const layout = await page.evaluate(viewportWidth => {
             const node = document.querySelector('[data-testid="library-toolbar"]');
             if (!node) return null;
             const segments = node.querySelector('[data-testid="library-segmented-tabs"]');
+            const scrolling = node.querySelector('[data-testid="library-scrolling-tabs"]');
+            const row = segments ?? scrolling;
             const search = node.querySelector<HTMLInputElement>('input[aria-label="Search this library"]');
             const filters = node.querySelector('[data-testid="library-filters"]');
             const sort = node.querySelector('[data-testid="library-sort"]');
-            if (!segments || !search || !filters || !sort) return null;
+            if (!row || !search || !filters || !sort) return null;
 
-            const tabs = [...segments.querySelectorAll('[role="tab"]')];
+            const tabs = [...row.querySelectorAll('[role="tab"]')];
             const bounds = tabs.map(tab => tab.getBoundingClientRect());
-            const widths = bounds.map(box => box.width);
+            const rowBox = row.getBoundingClientRect();
             const searchBox = search.getBoundingClientRect();
             const filterBox = filters.getBoundingClientRect();
             const sortBox = sort.getBoundingClientRect();
-            const font = getComputedStyle(search, '::placeholder');
-            const style = getComputedStyle(search);
-            const canvas = document.createElement('canvas').getContext('2d')!;
-            canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-            return {
+            const shared = {
               labels: tabs.map(tab => tab.getAttribute('aria-label')),
-              tabsInsideViewport: bounds.every(box => box.width > 0 && box.left >= 0 && box.right <= viewportWidth),
-              labelsUnclipped: tabs.every(tab => {
-                const label = tab.getAttribute('aria-label');
-                const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
-                while (walker.nextNode()) {
-                  const text = walker.currentNode;
-                  if (text.textContent?.trim() !== label || !text.parentElement) continue;
-                  const range = document.createRange();
-                  range.selectNodeContents(text);
-                  const content = range.getBoundingClientRect();
-                  const container = text.parentElement.getBoundingClientRect();
-                  return content.left >= container.left - 1 && content.right <= container.right + 1;
-                }
-                return false;
-              }),
-              equalTabWidths: Math.max(...widths) - Math.min(...widths) <= 1,
-              tabsAboveSearch: segments.getBoundingClientRect().bottom <= searchBox.top,
+              tabsAboveSearch: rowBox.bottom <= searchBox.top,
               controlsFit: searchBox.width > 0 && filterBox.width > 0 && sortBox.width > 0 &&
                 searchBox.right <= filterBox.left && filterBox.right <= sortBox.left && sortBox.right <= viewportWidth,
               placeholder: search.placeholder,
-              placeholderFits: canvas.measureText(search.placeholder).width <=
-                search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+            };
+            const textRanges = tabs.map(tab => {
+              const label = tab.getAttribute('aria-label');
+              const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
+              while (walker.nextNode()) {
+                const text = walker.currentNode;
+                const parent = text.parentElement;
+                if (text.textContent?.trim() !== label || !parent || getComputedStyle(parent).visibility !== 'visible') continue;
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                return { range, container: parent.getBoundingClientRect() };
+              }
+            });
+            if (segments) {
+              const widths = bounds.map(box => box.width);
+              const font = getComputedStyle(search, '::placeholder');
+              const style = getComputedStyle(search);
+              const canvas = document.createElement('canvas').getContext('2d')!;
+              canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+              return {
+                ...shared,
+                mode: 'segmented',
+                tabsInsideViewport: bounds.every(box => box.width > 0 && box.left >= 0 && box.right <= viewportWidth),
+                labelsUnclipped: textRanges.every(text => {
+                  if (!text) return false;
+                  const content = text.range.getBoundingClientRect();
+                  return content.left >= text.container.left - 1 && content.right <= text.container.right + 1;
+                }),
+                equalTabWidths: Math.max(...widths) - Math.min(...widths) <= 1,
+                placeholderFits: canvas.measureText(search.placeholder).width <=
+                  search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+              };
+            }
+
+            const selected = bounds.filter((_, index) => tabs[index]?.getAttribute('aria-selected') === 'true');
+            return {
+              ...shared,
+              mode: 'scrolling',
+              singleLine: bounds.every(box => box.height > 0 && box.top === bounds[0]?.top) &&
+                textRanges.every(text => text?.range.getClientRects().length === 1),
+              selectedTabFullyVisible: selected.length === 1 && selected.every(box => box.width > 0 &&
+                box.left >= Math.max(rowBox.left, 0) && box.right <= Math.min(rowBox.right, viewportWidth)),
             };
           }, width);
-          return { path: new URL(page.url()).pathname, layout };
-        }).toEqual({
-          path: '/vela/library/movies',
-          layout: {
+          const shared = {
             labels,
-            tabsInsideViewport: true,
-            labelsUnclipped: true,
-            equalTabWidths: true,
             tabsAboveSearch: true,
             controlsFit: true,
             placeholder: 'Search 25,852 titles',
-            placeholderFits: true,
-          },
-        });
+          };
+          const expectedLayout = width === 320 && layout?.mode === 'scrolling'
+            ? { ...shared, mode: 'scrolling', singleLine: true, selectedTabFullyVisible: true }
+            : { ...shared, mode: 'segmented', tabsInsideViewport: true, labelsUnclipped: true, equalTabWidths: true, placeholderFits: true };
+          const observed = { path: new URL(page.url()).pathname, layout };
+          return isDeepStrictEqual(observed, { path: '/vela/library/movies', layout: expectedLayout }) ? null : observed;
+        }).toBeNull();
         expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
         expect(await toolbar.getByTestId('library-jump').count()).toBe(0);
         expect(await toolbar.getByText('25,852 titles', { exact: true }).count()).toBe(0);
