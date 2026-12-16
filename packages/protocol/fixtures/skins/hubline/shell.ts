@@ -1,15 +1,16 @@
+import { currentDestination, pinnedDestinations, section } from '../navigation';
 import type { Condition, Node, Press, Style } from '../../../skin';
 
 const row: Style = { display: 'flex', 'flex-direction': 'row', 'align-items': 'center' };
 const target: Style = { ...row, 'justify-content': 'center', 'flex-shrink': '0', height: '44px', 'min-width': '44px', 'border-radius': '6px' };
 const focus = { 'background-color': '$ui.ink', color: '$ui.page' };
+const activeTab = { color: '$ui.accent', 'background-color': '#1ce78330' };
 const menu = [{ test: 'env.viewer' }, { test: 'flag:menu' }];
 const tab = (label: string, press: Press, active: Condition, icon: string): Node => ({
   type: 'box', press, label, testId: `nav-${label}`, focus, hover: { color: '$ui.accent' },
-  a11y: { current: [active] },
+  ...currentDestination(active, activeTab),
   style: { ...target, padding: '0px 12px', color: '$ui.inkSecondary' },
   small: { padding: '0px 8px' }, tv: { padding: '0px', width: '48px' },
-  states: [{ when: [active], style: { color: '$ui.accent' } }],
   children: [
     { type: 'icon', symbol: icon, when: [{ test: 'env.isTV' }], style: { width: '22px', height: '22px' } },
     { type: 'text', text: label, when: [{ test: 'env.isTV', not: true }], style: { 'font-size': '15px', 'font-weight': '650', 'white-space': 'nowrap' } },
@@ -31,17 +32,17 @@ export const shell: Node = {
         { type: 'box', style: { ...row, flex: '1', 'min-width': '0px', 'overflow-x': 'auto', 'scrollbar-width': 'none' },
           tv: { 'flex-direction': 'column', 'min-height': '0px', 'overflow-y': 'auto', gap: '8px' },
           children: [
-            tab('{t:ui.home}', { action: 'home' }, { test: 'env.section', is: 'eq', value: 'home' }, 'home'),
-            { ...tab('{t:ui.live}', { action: 'live' }, { test: 'env.section', is: 'eq', value: 'live' }, 'radio'), when: [{ test: 'nav.showLive' }] },
-            { type: 'repeat', over: 'nav.destinations', limit: 3, when: [{ test: 'env.small', not: true }, { test: 'env.isTV', not: true }], item: {
+            tab('{t:ui.home}', { action: 'home' }, section('home'), 'home'),
+            { ...tab('{t:ui.live}', { action: 'live' }, section('live'), 'radio'), when: [{ test: 'nav.showLive' }] },
+            ...pinnedDestinations(3, { type: 'repeat', over: 'nav.destinations', when: [{ test: 'env.small', not: true }, { test: 'env.isTV', not: true }], item: {
               ...tab('{dest.name}', { action: 'library', arg: '{dest.id}' }, { test: 'dest.on' }, 'library'),
               when: [{ test: 'dest.kind', is: 'eq', value: 'live', not: true }],
-            } },
+            } }),
             { type: 'box', id: 'library-trigger', testId: 'hubline-libraries', label: '{t:ui.mainNavigation}',
               press: { action: 'toggle', arg: 'navigation' }, style: target, focus,
               children: [{ type: 'icon', symbol: 'grid', style: { width: '20px', height: '20px' } }] },
           ] },
-        { type: 'box', press: { action: 'search' }, label: '{t:ui.search}', style: target, focus,
+        { type: 'box', press: { action: 'search' }, label: '{t:ui.search}', ...currentDestination(section('search'), activeTab), style: target, focus,
           children: [{ type: 'icon', symbol: 'search', style: { width: '22px', height: '22px' } }] },
         { type: 'box', press: { action: 'toggle', arg: 'menu' }, id: 'profile-menu-trigger', testId: 'profile-menu',
           label: '{t:ui.profileAndAppearance}', style: target, focus,
@@ -63,6 +64,7 @@ export const shell: Node = {
           tv: { left: '90px', top: '24px' },
           children: [{ type: 'repeat', over: 'nav.destinations', item: {
             type: 'box', label: '{dest.name}', press: { action: 'library', arg: '{dest.id}' }, style: { ...target, 'justify-content': 'flex-start', padding: '0px 12px' },
+            ...currentDestination({ test: 'dest.on' }, activeTab),
             hover: { color: '$ui.accent' }, focus, children: [{ type: 'text', text: '{dest.name}', style: { 'line-clamp': '1' } }],
           } }] },
       ] },
