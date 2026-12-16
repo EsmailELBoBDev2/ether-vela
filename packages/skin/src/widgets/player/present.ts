@@ -571,9 +571,10 @@ function sourceHeight(resolution: string): number {
   return resolution === '4K' ? 2160 : Number.parseInt(resolution, 10) || 0;
 }
 
-function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, snapshot: Snapshot | null): string {
+function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, snapshot: Snapshot | null):
+  { text: string; serverToneMapLimited?: true } {
   const video = snapshot?.video;
-  if (!plan || !path || !video || !video.width || !video.height || plan.sourceFailure) return '';
+  if (!plan || !path || !video || !video.width || !video.height || plan.sourceFailure) return { text: '' };
   const version = selectedVersion(plan.versions, plan.selectedVersionId);
   const release = playingRelease(plan);
   const original = path.originalVideo ?? siblings(plan, path).find(candidate => candidate.originalVideo)?.originalVideo;
@@ -581,28 +582,29 @@ function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, s
     ? resolutionClass({ width: original.width, height: original.height }) : '';
   const requested = version?.resolution || labelResolution(version?.label ?? '') || labelResolution(release?.label ?? '') || originalSize;
   const delivered = resolutionClass(video);
-  if (sourceHeight(delivered) >= sourceHeight(requested) || widthIs(video.width, requested)) return '';
+  if (sourceHeight(delivered) >= sourceHeight(requested) || widthIs(video.width, requested)) return { text: '' };
   const sizes = { resolution: delivered, requested };
-  if (path.kind === 'direct') return msg('player.quality.playingLowerSource', sizes);
+  if (path.kind === 'direct') return { text: msg('player.quality.playingLowerSource', sizes) };
   const limit = plan.qualityLimitations?.find(candidate => candidate.height === sourceHeight(requested));
   const decision = path.decisionReason?.trim();
+  const playingBecause = (reason: string) => msg('player.quality.playingBecause', { resolution: delivered, reason });
   if (path.decisionReasonCode === 'encoder_tonemap_capacity' || limit?.reason === 'encoder_tonemap_capacity' ||
     (decision && /tone.map output limited by server encoder capacity/i.test(decision))) {
-    return msg('player.quality.playingBecause', { resolution: delivered, reason: msg('player.qualityReason.encoder_tonemap_capacity') });
+    return { text: playingBecause(msg('player.qualityReason.encoder_tonemap_capacity')), serverToneMapLimited: true };
   }
   if (decision && /tone.map output limited by client processing budget/i.test(decision)) {
-    return msg('player.quality.playingBecause', { resolution: delivered, reason: msg('player.qualityReason.tone_map_limit') });
+    return { text: playingBecause(msg('player.qualityReason.tone_map_limit')) };
   }
   const decoderLimit = (limit?.reason && DECODER_LIMITS.has(limit.reason)) || (!limit && decision
     && /exceeds \d+p limit|exceeds \d+px width limit|video codec \S+ not supported|client lacks/i.test(decision));
-  if (decoderLimit) return msg('player.quality.playingDeviceLimit', sizes);
+  if (decoderLimit) return { text: msg('player.quality.playingDeviceLimit', sizes) };
   const reason = limit?.reason === 'output_profile_unavailable'
     ? msg('player.qualityReason.higher_output_unavailable')
     : (limit && qualityLimitReason(limit.reason, '')) ||
       (decision && /\s/.test(decision) && !/^transcode;/i.test(decision) ? decision : '');
-  return reason && !/^not available[.!]?$/i.test(reason.trim())
-    ? msg('player.quality.playingBecause', { resolution: delivered, reason })
-    : msg('player.quality.playingLowerOutput', sizes);
+  return { text: reason && !/^not available[.!]?$/i.test(reason.trim())
+    ? playingBecause(reason)
+    : msg('player.quality.playingLowerOutput', sizes) };
 }
 
 /** The server's reason a plan has no adaptive path, in the viewer's words: its localized message, else its own
@@ -798,9 +800,9 @@ const qualityOptions = lastFor((plan: PlaybackPlan | null, path: Path | undefine
   unplayable: Snapshot['unplayablePaths'], pinsRenditions: boolean, video: Snapshot['video']) =>
   qualities(plan, path, { renditions: renditions ?? [], unplayablePaths: unplayable, video }, pinsRenditions));
 // Native and web reports can recreate their video and format objects while these facts stay the same.
-const barFactsOf = lastFor(barFacts, (plan, snapshot) => [
+const barFactsOf = lastFor(barFacts, (plan, snapshot, serverToneMapLimited) => [
   localeContext(), plan, snapshot?.strategy, snapshot?.video?.width, snapshot?.video?.height,
-  snapshot?.format?.videoOut?.range, snapshot?.format?.audioOut?.immersive,
+  snapshot?.format?.videoOut?.range, snapshot?.format?.audioOut?.immersive, serverToneMapLimited,
 ]);
 const formatOf = lastFor((format: Snapshot['format']) => formatLines(format));
 const chapterMarks = lastFor((chapters: PlaybackPlan['chapters'] | undefined, duration: number): ChapterMark[] => (chapters ?? []).map(c => ({
@@ -851,6 +853,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
   const quality = playingQuality(snapshot, { resolution: playingResolution, bitrate: decoded.bitrate }, path, playing?.label ?? '');
   const cap = rate(pathCap(path));
   const currentQuality = [quality, cap ? `≤ ${cap}` : ''].filter(Boolean).join(' · ');
+  const explanation = qualityExplanation(plan, path, snapshot);
   if (native && path?.kind === 'transcode' && !adapts(path) && qualityRaster) {
     const selected = rows.find(row => row.aliases.includes(reportedQualityId));
     const advertised = path.quality ?? path.qualities.find(rung => rung.id === snapshot?.renditionId);
@@ -906,14 +909,14 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     qualityId,
     qualityCap: cap ? `≤ ${cap}` : undefined,
     quality: currentQuality,
-    qualityExplanation: qualityExplanation(plan, path, snapshot),
+    qualityExplanation: explanation.text,
     path: snapshot?.strategy || path?.kind ? msg(`data.${snapshot?.strategy ?? path?.kind}`) : '',
     playingLabel: source?.label || playing?.label || '',
     playingVersionId: playing ? playing.versionId : undefined,
     chapters: chapterMarks(plan?.chapters, duration),
     source,
     stats: decoded,
-    facts: barFactsOf(plan, snapshot),
+    facts: barFactsOf(plan, snapshot, explanation.serverToneMapLimited),
     format: formatOf(snapshot?.format),
     output: outputChoices(snapshot?.outputPreferencesAvailable, snapshot?.outputPreferences),
     pip: snapshot?.capabilities.pip ?? false,

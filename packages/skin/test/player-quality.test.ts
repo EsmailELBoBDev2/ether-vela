@@ -54,13 +54,19 @@ test('Quality explains why a 4K selection is playing at 1080p', () => {
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: chosen for this device from the 4K version.');
   source.paths[1]!.decisionReason = 'transcode; tone-map output limited by client processing budget';
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: HDR was converted to SDR at a resolution this playback path can sustain.');
+  expect(present(source, snapshot).facts.output.some(fact => fact.kind === 'limit')).toBe(false);
   source.qualityLimitations = undefined;
   source.paths[1]!.decisionReason = 'transcode; client lacks compatible Dolby Vision variant; tone-map output limited by server encoder capacity';
-  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server’s HDR-to-SDR conversion capacity.');
+  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server’s tone-mapping capacity.');
   source.paths[1]!.decisionReasonCode = 'encoder_tonemap_capacity';
   source.paths[1]!.decisionReason = undefined;
-  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server’s HDR-to-SDR conversion capacity.');
-  expect(present(source, { ...snapshot, video: { ...snapshot.video!, width: 3840, height: 1600 } }).qualityExplanation).toBe('');
+  const capped = present(source, snapshot);
+  expect(capped.qualityExplanation).toBe('Playing 1080p: Limited by the server’s tone-mapping capacity.');
+  expect(capped.facts.output).toContainEqual({ kind: 'limit', label: 'Server tone-map limit' });
+  const fullSize = present(source, { ...snapshot, video: { ...snapshot.video!, width: 3840, height: 1600 } });
+  expect(fullSize.qualityExplanation).toBe('');
+  expect(fullSize.facts.output.some(fact => fact.kind === 'limit')).toBe(false);
+  expect(present(source, { ...snapshot, seekGeneration: 0 }).facts.output).toEqual([]);
   source.qualityLimitations = undefined;
   expect(present(source, { ...snapshot, sourceId: 'primary' }).qualityExplanation)
     .toBe('The server supplied a 1080p source for the 4K selection.');
