@@ -849,7 +849,9 @@ test('the compact Movies header fits all labels and controls before and after sc
           await scrollBy(page, 250);
           await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
         }
-        expect(await segments.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label')))).toEqual(labels);
+        // The compact strip starts as a scrolling row until its label and width measurements arrive.
+        await expect.poll(() => segments.getByRole('tab').evaluateAll(tabs =>
+          tabs.map(tab => tab.getAttribute('aria-label')))).toEqual(labels);
         expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
         expect(await toolbar.getByTestId('library-jump').count()).toBe(0);
         expect(await toolbar.getByText('25,852 titles', { exact: true }).count()).toBe(0);
