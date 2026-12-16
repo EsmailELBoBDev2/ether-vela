@@ -547,7 +547,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
     lastStep.current = { seconds, at: Date.now(), source: seekSource };
-    send({ type: 'seek', seconds }, bufferedStep);
+    send({ type: 'seek', seconds, bufferedStep });
   };
   const recentStep = () => {
     const step = seekPreviewOnSource(lastStep.current, seekSource);

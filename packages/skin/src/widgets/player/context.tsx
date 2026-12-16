@@ -8,7 +8,7 @@ import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@v
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 /** A view command before the route numbers it. */
-export type CommandInput = WithoutId<Command>;
+export type CommandInput = WithoutId<Command> & { bufferedStep?: boolean };
 
 /** Why playback could not start: all streams in use (capacity), a refusal, or no server. */
 export interface StartFailure {
@@ -102,7 +102,7 @@ export interface PlayerChromeState {
    * the next episode, cleared when the watch is left. */
   statsPinned?: boolean;
   pinStats?(pinned: boolean): void;
-  send(command: CommandInput, bufferedStep?: boolean): void;
+  send(command: CommandInput): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;
   /** A title still waiting for a playback plan can start a new request with a different version. */

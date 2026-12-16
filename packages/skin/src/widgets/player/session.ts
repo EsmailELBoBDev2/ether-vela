@@ -382,14 +382,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setSent({ command: { ...command, id: nextId.current } as Command, on: sessionIdRef.current });
   }, [vela, begin, external, setLocalSeek]);
 
-  const send = useCallback((input: CommandInput, bufferedStep = false) => {
+  const send = useCallback((input: CommandInput) => {
     if (input.type !== 'seek') {
       dispatch(input);
       return;
     }
+    const { bufferedStep, ...command } = input;
     const current = vela.getState().playback.plan;
     if (!current || current.sessionId !== sessionIdRef.current || current.live || current.catchUp) {
-      dispatch(input);
+      dispatch(command);
       return;
     }
     const now = performance.now();
@@ -404,7 +405,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       // The first buffered step can reach the engine with the input event. A newer
       // step supersedes any target whose timer was delayed by the controls rendering.
       seeks.cancel();
-      dispatch(input);
+      dispatch(command);
       return;
     }
     seeks.submit(input.seconds, function sendTarget(seconds) {
