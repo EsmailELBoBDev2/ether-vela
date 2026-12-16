@@ -27,6 +27,7 @@ export const adaptiveVod = {
   legacyUhdMinFromHeight: 1_080,
   warmTranscodeStartupMs: 3_000,
   warmWindowMs: 7_000,
+  warmInitWaitMs: 300,
   firstCopyRepairBufferMs: 1_000,
   minTranscodeBufferGrowthMs: 150,
   replaceMinRungs: 2,
@@ -156,6 +157,17 @@ export class AdaptiveWarmGate {
     if (request?.attempt === attempt && request.admitted === undefined) {
       request.admitted = admitted;
     }
+  }
+
+  waitForInitMs(variant: number | undefined, now: number, bufferMs: number, reserveMs: number): number {
+    const request = variant === undefined ? undefined : this.requests.get(variant);
+    return request && request.admitted === undefined
+      ? Math.max(0, Math.min(adaptiveVod.warmInitWaitMs - (now - request.at), bufferMs - reserveMs)) : 0;
+  }
+
+  hintAgeMs(variant: number | undefined, now: number): number | undefined {
+    const request = variant === undefined ? undefined : this.requests.get(variant);
+    return request ? now - request.at : undefined;
   }
 
   switchBufferMs(variant: number | undefined, speed: number | undefined, segmentMs: number, height: number, now: number): number {

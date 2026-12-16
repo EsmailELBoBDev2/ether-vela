@@ -69,7 +69,14 @@ fun main() {
   check((snapshot["video"] as? Map<*, *>)?.get("height") == 720L)
   check(((snapshot["format"] as? Map<*, *>)?.get("audioOut") as? Map<*, *>)?.get("delivery") == "decoded")
 
+  replacement.warmRung = mapOf("variant" to 2, "attempt" to 1)
+  report.publish(replacement, null)
+  check(snapshot["warmRung"] == replacement.warmRung)
+  replacement.warmRung = mapOf("variant" to 3, "attempt" to 2)
+  report.publish(replacement, null)
+  check(snapshot["warmRung"] == replacement.warmRung)
+
   report.adopt(plan("hls", 2, seek = 2), newSession = false)
   report.publish(replacement, null, force = true)
-  check(snapshot["video"] == null && snapshot["format"] == null)
+  check(snapshot["video"] == null && snapshot["format"] == null && snapshot["warmRung"] == null)
 }

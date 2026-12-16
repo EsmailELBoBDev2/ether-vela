@@ -36,6 +36,7 @@ internal data class AdaptiveVodPolicy(
   val openingQueueMarginMs: Long = 500,
   val legacyUhdBodySamples: Int = 3,
   val warmWindowMs: Long = 7000,
+  val warmInitWaitMs: Long = 300,
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
@@ -134,6 +135,7 @@ internal data class AdaptiveVodPolicy(
         policy.number("openingQueueMarginMs")?.toLong()?.takeIf { it >= 0 } ?: 500,
         policy.number("legacyUhdBodySamples")?.toInt()?.takeIf { it >= 2 } ?: 3,
         policy.number("warmWindowMs")?.toLong()?.takeIf { it > 0 } ?: 7000,
+        policy.number("warmInitWaitMs")?.toLong()?.coerceIn(0, 300) ?: 300,
       )
     }
   }

@@ -119,3 +119,22 @@ test('a live warm admission may shorten the legacy reserve but never extend it',
   expect(warm.switchBufferMs(2, 1.5, 4000, 2160, 1001)).toBe(7000);
   expect(warm.switchBufferMs(2, 1.5, 4000, 1080, 1001)).toBe(6000);
 });
+
+test('the target init waits for warm admission or refusal, bounded by the cap and playable reserve', () => {
+  const warm = new AdaptiveWarmGate();
+  expect(warm.waitForInitMs(2, 1000, 8000, 6000)).toBe(0);
+  const accepted = warm.hint(2, 1.5, 1000)!;
+  expect(warm.waitForInitMs(2, 1000, 8000, 6000)).toBe(300);
+  expect(warm.waitForInitMs(2, 1100, 6050, 6000)).toBe(50);
+  expect(warm.waitForInitMs(2, 1100, 6000, 6000)).toBe(0);
+  warm.resolve(2, accepted.attempt, true);
+  expect(warm.waitForInitMs(2, 1100, 8000, 6000)).toBe(0);
+  const refused = warm.hint(3, 1.5, 1200)!;
+  warm.resolve(3, refused.attempt, false);
+  expect(warm.waitForInitMs(3, 1204, 8000, 6000)).toBe(0);
+  const pending = warm.hint(4, 1.5, 1300)!;
+  expect(warm.waitForInitMs(4, 1599, 8000, 6000)).toBe(1);
+  expect(warm.waitForInitMs(4, 1600, 8000, 6000)).toBe(0);
+  warm.resolve(4, pending.attempt, true);
+  expect(warm.waitForInitMs(4, 1650, 8000, 6000)).toBe(0);
+});

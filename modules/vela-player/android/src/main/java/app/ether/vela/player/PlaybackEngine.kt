@@ -193,7 +193,12 @@ internal class Media3Engine(
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(startupSelector ?: selector)
     .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received,
-      bodyTransfer = { adaptiveVod.item?.throughput?.open(it) },
+      bodyTransfer = { spec ->
+        adaptiveVod.item?.let {
+          it.ladder.initRequested(spec.uri.path)
+          it.throughput.open(spec)
+        }
+      },
       isOriginal = { it == originalUri },
     ), extractors)
       .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
