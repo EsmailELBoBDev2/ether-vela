@@ -978,6 +978,12 @@ private fun adaptiveVodThroughput() {
   fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 40_000, paced: Boolean = false, bitrate: Int = 0) =
     throughput.loaded(transfer(bodyMs, chunkBytes, paced), completedMs, bitrate)
 
+  // Google TV opened with two sub-second cuts. They cannot establish a downgrade.
+  segment(100, 6, 3_142)
+  segment(200, 4, 5_126)
+  check(throughput.snapshot(200).downgradeBps == 0.0)
+  check(throughput.latestBody == null)
+  throughput.clear()
   segment(500, 13, 18_020)
   check(throughput.snapshot(500).latestBps > 21_000_000.0)
   check(throughput.snapshot(500).peakBps == 0.0)
