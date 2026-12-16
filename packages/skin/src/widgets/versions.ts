@@ -12,8 +12,10 @@ export function versionControlLayout(radius: number) {
   return { minHeight, borderWidth, borderRadius, paddingHorizontal: Math.max(12, inset), paddingVertical: Math.max(7, inset) };
 }
 
-export function versionBadge(version: VersionItem): string {
-  return version.remembered ? 'Your choice' : version.pinned ? 'Pinned by owner' : version.recommended ? 'Recommended' : '';
+export function versionBadge(version: VersionItem, surface: 'detail' | 'quality' = 'quality'): string {
+  if (version.remembered) return 'Remembered';
+  if (version.pinned) return surface === 'detail' ? 'Pinned' : 'Pinned by owner';
+  return surface === 'quality' && version.recommended ? 'Recommended' : '';
 }
 
 const ranges: Record<string, string> = { sdr: 'SDR', hdr10: 'HDR10', 'hdr10+': 'HDR10+', hlg: 'HLG', dv: 'Dolby Vision' };

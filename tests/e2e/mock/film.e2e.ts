@@ -371,7 +371,7 @@ describe('Film deterministic release gate', () => {
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
     await screen.getByRole('button', 'Versions').tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
-    await expect(screen.getByText('Your choice')).toBeVisible();
+    await expect(screen.getByText('Remembered')).toBeVisible();
     await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
     await expect(screen.getByRole('radio', /Director’s Cut/)).toBeDisabled();
     await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();

@@ -22,11 +22,11 @@ const version: VersionItem = {
 };
 
 test('version presentation applies badge priority and tidy, de-duplicated chips', () => {
-  expect(versionBadge(version)).toBe('Your choice');
+  expect(versionBadge(version)).toBe('Remembered');
   expect(versionBadge({ ...version, remembered: undefined })).toBe('Pinned by owner');
   expect(versionBadge({ ...version, remembered: undefined, pinned: undefined })).toBe('Recommended');
   expect(versionChips(version)).toEqual(['4K', 'Dolby Vision', 'HEVC', 'Dolby Atmos', 'TrueHD', '7.1', 'Remux', 'Director’s Cut', 'English', '63.1 GB']);
-  expect(versionMenuChips(version)).toEqual(['Your choice', '4K', 'Dolby Vision', 'Dolby Atmos', '63.1 GB']);
+  expect(versionMenuChips(version)).toEqual(['Remembered', '4K', 'Dolby Vision', 'Dolby Atmos', '63.1 GB']);
   expect(versionAvailability(version)).toBe('May take a moment to prepare');
 });
 
@@ -222,7 +222,7 @@ test('Auto stays a choice as the server resolves and changes its release', () =>
     const choice = { ...version, label };
     expect(versionSummary(choice)).toBe('Auto');
     expect(versionSheetFacts(choice)).toEqual({ name: 'Auto', facts: '', release: '' });
-    expect(versionMenuChips(choice)).toEqual(['Your choice']);
+    expect(versionMenuChips(choice)).toEqual(['Remembered']);
   }
 });
 
@@ -230,7 +230,7 @@ test('a row uses the structured source size and audio even when label text disag
   const remux = { ...version, sizeBytes: Math.round(75.9 * 1024 ** 3),
     audio: { codec: 'dts', channels: '5.1' }, label: '4K Dolby Vision Remux · DTS-HD 5.1 · 82.6 GB' };
   expect(versionSheetFacts(remux).name).toBe('4K Dolby Vision Remux · DTS 5.1 · 75.9 GB');
-  expect(versionMenuChips(remux)).toEqual(['Your choice', '4K', 'Dolby Vision']);
+  expect(versionMenuChips(remux)).toEqual(['Remembered', '4K', 'Dolby Vision']);
 });
 
 test('the Quality choice stays on Auto when Ether names the resolved release as selected', () => {
@@ -238,4 +238,12 @@ test('the Quality choice stays on Auto when Ether names the resolved release as 
   const activeAuto = { ...auto, label: 'Auto · now 4K Dolby Vision Remux' };
   expect(versionChoiceId([activeAuto, resolved], 'active', 'active')).toBe(auto.id);
   expect(versionChoiceId([auto, resolved], 'active', 'active')).toBe('active');
+});
+
+test('a saved release reads as remembered when Auto is the current selection', () => {
+  const remembered = { ...version, id: 'remembered' };
+  expect(versionChoiceId([auto, remembered], auto.id, remembered.id)).toBe(auto.id);
+  expect(versionMenuChips(auto)).toEqual(['Recommended']);
+  expect(versionMenuChips(remembered)).toContain('Remembered');
+  expect(versionBadge(remembered, 'detail')).toBe('Remembered');
 });

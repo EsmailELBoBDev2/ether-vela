@@ -20,7 +20,7 @@ import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { isAutomaticVersion, selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
+import { isAutomaticVersion, selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionBadge, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -123,7 +123,7 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
         <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
           contentContainerStyle={{ padding: small ? 12 : 20, gap: 8 }}>
           <Text accessibilityRole="header" style={[look.text({ 'font-size': small ? '22px' : '28px', 'font-weight': '700' }), { paddingHorizontal: 4 }]}>Versions</Text>
-          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
+          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Remembered for this show: {data.rememberedChoice.label}</Text> : null}
           {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === currentId}
             controlRef={version.id === entryId ? entry : undefined} disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
@@ -147,7 +147,7 @@ function VersionRow({ version, selected, disabled, small, run, controlRef }: {
   const unavailable = versionIsUnavailable(version);
   const status = versionAvailability(version);
   const stereoLabel = versionStereoLabel(version);
-  const badge = version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
+  const badge = versionBadge(version, 'detail');
   const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
   return (
     <VersionControl controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
