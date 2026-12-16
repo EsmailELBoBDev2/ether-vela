@@ -133,6 +133,8 @@ export interface Press {
   optimistic?: { record?: Template; source?: string; path: string; value: Template };
 }
 export interface BoxNode extends NodeBase {
+  /** Renderer 34: a non-pressable container applies its focus style while a descendant control has focus. */
+  focusWithin?: boolean;
   type: 'box';
   /** Pressing it: `press` with an optional Template argument (`toggle` and `open`/`close` take a flag name). */
   press?: Press;

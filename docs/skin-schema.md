@@ -278,3 +278,12 @@ turns it on again. A skin cannot turn it on or off. Off, Now Playing draws the a
 (`$ui.page` over the item's accent and blurred cover) and no stage is created: no renderer, GPU
 work or audio analysis, and no full-screen entry. Reduce Motion holds a still frame while it is
 on.
+
+## Renderer 34
+
+Set `focusWithin: true` on a non-pressable box to apply its `focus` style while
+a descendant document control has focus. For example, a navigation rail can
+set `width: '72px'` and `overflow-x: 'hidden'` in its style and expand to
+`width: '240px'` in its focus style. Keep the icon and label in one fixed-width
+row. The container adds no focus stop. Nested containers also expand, including
+across inner `group` boundaries. Pressable boxes retain their own focus behavior.
