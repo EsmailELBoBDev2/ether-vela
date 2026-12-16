@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test';
 import { installedDocument } from '../src/installed';
 import { fillRow, resolveDocument, type RNode } from '../src/resolve';
-import { resolveAssetSource } from '../../../apps/vela/src/asset-source';
+import { resolveAssetSource, resolveSearchArtwork } from '../../../apps/vela/src/asset-source';
 import type { SkinDocument } from '@vela/protocol/skin';
 
 const origin = 'https://ether.test';
@@ -80,4 +80,16 @@ test('image sources load only from the bundle or the selected server', () => {
     expect(resolveAssetSource(foreign, origin, assets)).toBeUndefined();
   }
   expect(resolveAssetSource('https://collector.example/a.png', '', assets)).toBeUndefined();
+});
+
+test('grouped search artwork loads from its own server while document assets stay on the selected server', () => {
+  const remote = 'http://ether-lab.test:32550';
+  const servers = [{ id: 'selected', origin }, { id: 'remote', origin: remote }];
+  const poster = `${remote}/vela/v0/images/poster?grant=fixture&w=300`;
+  expect(resolveSearchArtwork(poster, 'remote', servers)).toBe(poster);
+  expect(resolveAssetSource(poster, origin, {})).toBeUndefined();
+  expect(resolveSearchArtwork(poster, 'selected', servers)).toBeUndefined();
+  expect(resolveSearchArtwork(poster, 'removed', servers)).toBeUndefined();
+  expect(resolveSearchArtwork('/vela/v0/images/poster', 'remote', servers)).toBeUndefined();
+  expect(resolveSearchArtwork('https://collector.example/poster', 'remote', servers)).toBeUndefined();
 });

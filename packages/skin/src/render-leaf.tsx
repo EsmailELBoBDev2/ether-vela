@@ -176,7 +176,10 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const src = fx.hidden ? '' : fill(node.src, ctx, host.env);
   const path = ctx.screen ? screenImageSrc(src) : src;
   const { image: resolveImage } = host;
-  const source = useMemo(() => src ? resolveImage(path) : undefined, [resolveImage, path, src]);
+  const artwork = ctx.searchResult?.card;
+  const searchServerId = !ctx.screen && artwork && [artwork.poster, artwork.backdrop, artwork.logo, artwork.thumbnail].includes(src)
+    ? ctx.searchSection?.id : undefined;
+  const source = useMemo(() => src ? resolveImage(path, searchServerId) : undefined, [resolveImage, path, src, searchServerId]);
   if (fx.hidden) return null;
   // Keep the skin's image frame when swapping in text or alternative artwork. Screen fallbacks
   // own their geometry, and absolute screen fallbacks can also show during loading.
