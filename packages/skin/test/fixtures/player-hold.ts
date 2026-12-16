@@ -1667,6 +1667,33 @@ for (const boundary of ['title', 'session', 'source'] as const) {
   });
 }
 
+// Check the first foreground event directly. A later Home takes a new checkpoint.
+for (const change of ['title', 'session id', 'source generation', 'same watch'] as const) {
+  test('Home restart target with ' + change, () => {
+    const { p, w } = watchPlayer('Android TV', 100, false);
+    const { playback } = w.state;
+    const plan = playback.plan!;
+    p.right('began');
+    expect(p.right('ended')).toBe(130);
+    w.home();
+
+    // Vary one key at a time, including a title that reuses the same plan.
+    if (change === 'title') playback.target = { kind: 'title', id: 'next' };
+    playback.plan = { ...plan };
+    if (change === 'session id') playback.plan.sessionId = 'other';
+    if (change === 'source generation') playback.plan.sourceGeneration++;
+    playback.sessionId = playback.plan.sessionId;
+    w.renderSession();
+    const starts = change === 'title' ? [undefined, undefined] : [undefined];
+    expect(w.starts).toEqual(starts);
+    w.change('active');
+    const expected = change === 'same watch' ? [...starts, 130] : starts;
+    expect(w.starts).toEqual(expected);
+    w.change('active');
+    expect(w.starts).toEqual(expected);
+  });
+}
+
 test('repeated Home notifications save and consume one checkpoint', () => {
   const w = watch(100, false);
   w.session.chrome.send({ type: 'seek', seconds: 120 });
