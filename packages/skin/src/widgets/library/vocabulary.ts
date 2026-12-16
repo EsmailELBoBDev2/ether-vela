@@ -110,6 +110,7 @@ export const LIBRARY_VOCABULARY: Record<string, LibraryAccessor> = {
   'collection.name': (_, e) => e.collection?.rowsPage?.name ?? e.collection?.model?.name ?? '',
   'collection.summary': (_, e) => e.collection?.rowsPage?.summary ?? '',
   'collection.kindLabel': (_, e) => e.collection?.kind === 'row' ? msg('ui.seeAll') : msg('ui.collection'),
+  'collection.canSort': collection(x => yes(!!x.browse)),
   'collection.more': collection(x => yes(x.more)),
   'collection.complete': collection(x => yes(x.complete)),
   'collection.itemCount': collection(x => String(x.items.length)),

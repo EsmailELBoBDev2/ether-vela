@@ -40,7 +40,7 @@ parameters.
 | POST | /libraries/:id/live/play | LibraryLivePlaybackRequest | PlaybackPlan |
 | GET | /rows | RowsQuery (query) | Page<Row> |
 | GET | /rows/:id | cursor, limit (query) | Row |
-| GET | /collections/:id | cursor, limit (query) | CollectionContents |
+| GET | /collections/:id | cursor, limit, sort, direction (query) | CollectionContents |
 | GET | /titles/:id | — | TitleDetail |
 | GET, HEAD | /themes/:grant/theme.m4a | opaque URL grant; optional Range header | theme audio bytes |
 | GET | /titles/:id/children | cursor, limit, role or level (query; role/level with features.pluginLevels.childRoles) | ChildrenPage |
@@ -627,8 +627,15 @@ Absent feature means unsupported; clients handle feature_unavailable without ret
 Source/timeline IDs are omitted when unknown; absence never proves compatibility.
 
 Collections, playlists and directories use `/collections/:id`; Collection.kind
-identifies the destination. Contents are RowEntry values in server order with
-viewer-bound receipt tokens. Cache and cursor rules are identical to rows.
+identifies the destination. Contents are RowEntry values with viewer-bound
+receipt tokens. The first page may include a top-level `browse` with `sorts`,
+`defaultSort` and `defaultDirection` from LibraryBrowseOptions. The advertised
+sort IDs use the same vocabulary as library items. Without `browse`, clients
+hide sorting and use server order. The default is server order, with popular
+and recent titles first for networks. Sending only `direction=desc` reverses
+server order. `lastViewed` uses the signed-in viewer's history and places unviewed
+titles last. Send the same `sort` and `direction` for each page and omit the cursor when changing either. Cache and cursor rules are
+otherwise identical to rows.
 
 TitleDetail.mediaSummary contains only known fields from verified, non-estimated
 source tracks, without resolving media during browsing. Crew is an optional

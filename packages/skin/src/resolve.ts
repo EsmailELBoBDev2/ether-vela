@@ -1,5 +1,6 @@
 import { networkTile } from '@vela/protocol/network-tile';
 import { artworkFitBinding } from './artwork-fit';
+import { gutter, gutterSmall } from './resolve/vela-base/look';
 import { collectionRows } from './resolve/vela-base/collection';
 import { flagBinding } from './route-host';
 import { selectEnv } from './host-source';
@@ -986,14 +987,18 @@ function hasSentinel(node: RNode, on: string): boolean {
     || node.kind === 'repeat' && hasSentinel(node.item, on);
 }
 
-/** Older collection documents omitted continuation; row grids must always scroll through all pages. */
-function collectionContinuation(tree: RNode, r: Context): RNode {
-  if (hasSentinel(tree, 'collection')) return tree;
-  const sentinel = convert({ type: 'widget', widget: 'sentinel', params: { on: 'collection' },
-    when: [{ test: 'collection.more' }, { test: 'env.collectionMoreLoading', not: true }], style: { height: '1px', width: '100%' } }, 1, r);
+/** Give all collection grids sorting and continuation, including older skin documents. */
+function collectionControls(tree: RNode, r: Context): RNode {
+  const sort = convert({ type: 'widget', widget: 'collectionSort', when: [{ test: 'collection.canSort' }],
+    style: gutter, small: gutterSmall }, 1, r);
+  const sentinel = hasSentinel(tree, 'collection') ? undefined
+    : convert({ type: 'widget', widget: 'sentinel', params: { on: 'collection' },
+      when: [{ test: 'collection.more' }, { test: 'env.collectionMoreLoading', not: true }], style: { height: '1px', width: '100%' } }, 1, r);
+  const isGrid = (node: RNode) => node.kind === 'box'
+    && node.children.some(child => child.kind === 'repeat' && child.over === 'collection.items');
   const add = (node: RNode): RNode => node.kind !== 'box' ? node : { ...node, children:
-    node.children.some(child => child.kind === 'repeat' && child.over === 'collection.items')
-      ? [...node.children, sentinel] : node.children.map(add) };
+    isGrid(node) && sentinel ? [...node.children, sentinel]
+      : node.children.flatMap(child => isGrid(child) ? [sort, add(child)] : [add(child)]) };
   return add(tree);
 }
 
@@ -1123,7 +1128,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
         return withContinuation;
       }
       if (name === 'title') return withTitleLoading(withTitleActions(withEpisodeTargets(resolved, scope), scope), scope);
-      return name === 'collection' ? collectionContinuation(resolved, scope) : resolved;
+      return name === 'collection' ? collectionControls(resolved, scope) : resolved;
     };
     const media = () => {
       const resolved = mediaTree && convert(mediaTree, 1, { ...r, count: 0 });

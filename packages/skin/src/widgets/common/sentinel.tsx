@@ -33,9 +33,10 @@ export function Sentinel({ params, ctx }: WidgetProps) {
   };
   // The same sentinel may stay in reach after a page lands. Observe its new layout
   // for each continuation. Loading and failed reads leave this revision unchanged.
+  const collection = host.env.collection?.model;
   const revision = on === 'home' ? host.env.home?.nextCursor
     : on === 'row' ? ctx.row?.nextCursor
-    : on === 'collection' ? host.env.collection?.model?.items.length
+    : on === 'collection' ? [collection?.browse?.sort, collection?.browse?.direction, collection?.items.length].join(':')
     : host.env.library?.extras?.collectionCursor;
   return <ScrollSentinel onReach={ask} revision={revision} reach={reach} horizontal={on === 'row'} />;
 }

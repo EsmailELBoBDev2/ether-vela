@@ -252,6 +252,21 @@ function anchorOf(view: { measureInWindow?(callback: (x: number, y: number, widt
   view.measureInWindow((x, y, width, height) => open({ x, y, width, height }));
 }
 
+export function CollectionSort() {
+  const model = useHost().env.collection?.model?.browse;
+  const button = useRef<ComponentRef<typeof Button>>(null);
+  const [open, setOpen] = useState<{ anchor?: Anchor }>();
+  if (!model) return null;
+  const sort = model.sorts.find(choice => choice.id === model.sort);
+  const direction = model.direction === 'asc' ? msg('library.ascending') : msg('library.descending');
+  return <View style={{ alignItems: 'flex-start' }}>
+    <Button ref={button} testID="collection-sort" icon="sort" label={msg('library.sort')}
+      accessibilityLabel={msg('library.sortSummary', { sort: sort?.label ?? '', direction })}
+      expanded={!!open} onPress={() => anchorOf(button.current, anchor => setOpen({ anchor }))} />
+    {open && <SortPanel model={model} anchor={open.anchor} onClose={() => setOpen(undefined)} />}
+  </View>;
+}
+
 /** Search, Filters, Sort and optional A–Z Jump for browsing, and the quiet count. */
 function BrowseControls({ ctx, presentation, grow, labels, onLabels }: {
   ctx: WidgetProps['ctx']; presentation: ReturnType<typeof toolbarPresentation>; grow: boolean;
@@ -313,7 +328,7 @@ function BrowseControls({ ctx, presentation, grow, labels, onLabels }: {
     </View>
     {largeText && countLabel}
     {open?.panel === 'filters' && <FiltersPanel ctx={ctx} anchor={open.anchor} labels={labels} onLabels={onLabels} onClose={() => setOpen(undefined)} />}
-    {open?.panel === 'sort' && <SortPanel anchor={open.anchor} onClose={() => setOpen(undefined)}
+    {open?.panel === 'sort' && <SortPanel model={model} anchor={open.anchor} onClose={() => setOpen(undefined)}
       onJump={showJumpInSort ? () => openJump(open.anchor) : undefined} />}
     {open?.panel === 'jump' && <JumpPanel anchor={open.anchor} onClose={() => setOpen(undefined)} onJump={jumpFocus.focusAfterJump} />}
   </View>;

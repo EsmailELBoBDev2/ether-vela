@@ -349,6 +349,7 @@ export interface CollectionRowsModel {
 }
 
 export interface CollectionModel {
+  browse?: Pick<LibraryModel, 'sort' | 'direction'> & { sorts: (SortChoice & { id: V.LibrarySort })[] };
   id?: string;
   kind?: string;
   name: string;

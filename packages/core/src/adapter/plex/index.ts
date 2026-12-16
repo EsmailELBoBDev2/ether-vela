@@ -495,7 +495,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
   private libraryNode(n: Node): V.Library {
     const sorts: V.LibrarySort[] = ['title', 'added', 'released', 'year', 'rating', 'duration'];
     const base = { id: String(n.key), name: n.title, artwork: this.artwork(n) };
-    const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts: sorts.map(id => ({ id, directions: ['asc', 'desc'] })), defaultSort: 'title', defaultDirection: 'asc', filters: { facets: [], ...filters } });
+    const browse = (filters: V.LibraryBrowseOptions['filters']): V.Library['browse'] => ({ sorts: sorts.map(id => ({ id, directions: ['asc', 'desc'] })), defaultSort: 'title', defaultDirection: 'asc', filters: { facets: [], ...filters } });
     const tab = (id: string, label: string, kind: V.LibraryTab['kind'], extra: Partial<V.LibraryTab> = {}): V.LibraryTab => ({ id, label, kind, ...extra });
     if (n.type === 'artist') return isAudiobookSection(n)
       ? { ...base, kind: 'mixed', media: 'audiobook', presentation: { card: 'square' }, browse: browse({ genre: true, year: true, played: true }),

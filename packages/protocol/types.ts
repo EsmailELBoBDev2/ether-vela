@@ -782,7 +782,7 @@ export interface WatchRequest extends Mutation { played?: boolean; favorite?: bo
 
 export interface Collection { id: ID; kind: 'collection' | 'playlist' | 'directory'; name: string; summary?: string; artwork: ArtworkRef[];
   /** Playlist-only fields. */ smart?: boolean; entryCount?: number; updatedAt?: Timestamp }
-export interface CollectionContents extends Page<RowEntry> { collection: Collection }
+export interface CollectionContents extends Page<RowEntry> { collection: Collection; browse?: LibraryBrowseOptions }
 export interface CollectionPage {
   collection: { id: ID; kind: 'collection'; name: string; summary: string; artwork?: ArtworkRef[] };
   /** A Home collection layout omits the Home feed's purpose. */
@@ -871,8 +871,8 @@ export interface FacetValue { id: string; label: string; count?: number }
 export interface LibraryBrowseOptions {
   sorts: { id: LibrarySort; directions: SortDirection[] }[];
   defaultSort: LibrarySort; defaultDirection: SortDirection;
-  /** Boolean fields declare support; kind lists supported values. */
-  filters: { facets?: LibraryFacet[]; kind?: TitleKind[]; genre?: boolean; genres?: string[]; year?: boolean; played?: boolean; favorite?: boolean; collectionId?: boolean };
+  /** Libraries declare supported filters. Collections may omit this field. */
+  filters?: { facets?: LibraryFacet[]; kind?: TitleKind[]; genre?: boolean; genres?: string[]; year?: boolean; played?: boolean; favorite?: boolean; collectionId?: boolean };
 }
 export interface LibraryLevel {
   key: string; label: string; parent?: string; media?: MediaClass; role?: string;
@@ -881,7 +881,7 @@ export interface LibraryLevel {
 export interface Library { /** Omitted: 'video'. */ media?: MediaClass;
   levels?: LibraryLevel[];
   /** How the library opens (features.libraryExperiences); omitted: chosen by `media` and `kind`. */ experience?: LibraryExperience;
-  presentation?: { card: LibraryCard }; dateDisplay?: 'year' | 'date'; tabs?: LibraryTab[]; id: ID; name: string; kind: 'movies' | 'shows' | 'live' | 'mixed'; artwork: ArtworkRef[]; browse: LibraryBrowseOptions }
+  presentation?: { card: LibraryCard }; dateDisplay?: 'year' | 'date'; tabs?: LibraryTab[]; id: ID; name: string; kind: 'movies' | 'shows' | 'live' | 'mixed'; artwork: ArtworkRef[]; browse: Required<LibraryBrowseOptions> }
 export interface LibrariesQuery { cursor?: Cursor; limit?: number }
 export interface LibraryBrowseQuery extends LibrariesQuery {
   tab?: string; query?: string; facets?: Record<string, string[]>;
