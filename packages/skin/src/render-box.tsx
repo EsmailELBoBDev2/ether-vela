@@ -1076,9 +1076,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
-        // Cache the viewport, never the full horizontal track. The moving focus ring
-        // belongs to the vertical scroller, so changing rows leaves this layer intact.
-        {...(rowScroll && parentPosterOutline ? { renderToHardwareTextureAndroid: true, shouldRasterizeIOS: true } : {})}
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
         onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
