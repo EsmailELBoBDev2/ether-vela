@@ -29,17 +29,20 @@ test('VOD bandwidth excludes tiny, single-read and cached responses', () => {
 
 test('the startup estimate keeps a verified fast body across slower encoder-paced segments', () => {
   const bandwidth = new BandwidthEstimator();
-  const add = (durationMs: number, atMs: number) => {
+  const add = (durationMs: number, atMs: number, chunkBytes = 40_000) => {
     const body = new SegmentBodyTransfer();
-    body.read(32_000, 100);
-    body.read(32_000, 100 + durationMs);
+    body.read(chunkBytes, 100);
+    body.read(chunkBytes, 100 + durationMs);
     bandwidth.sampleSegment(body, 2000, false, atMs);
   };
+  add(13, 1000, 18_020);
+  expect(bandwidth.vod(1000).latest).toBeGreaterThan(21e6);
+  expect(bandwidth.vod(1000).first).toBe(0);
   add(0.5, 2000);
   add(250, 4000);
-  expect(bandwidth.vod(5000).first).toBe(332_800_000);
-  expect(bandwidth.vod(5000).latest).toBe(2_048_000);
-  expect(bandwidth.vod(14_001).first).toBeCloseTo(1_331_200);
+  expect(bandwidth.vod(5000).first).toBe(416_000_000);
+  expect(bandwidth.vod(5000).latest).toBe(2_560_000);
+  expect(bandwidth.vod(14_001).first).toBeCloseTo(1_664_000);
 });
 
 const vodLadder = [
@@ -55,8 +58,8 @@ test('adaptive VOD opens low and chooses the highest usable rung from the first 
   const [opening, alternate, target] = vodLadder;
   const bandwidth = new BandwidthEstimator();
   const body = new SegmentBodyTransfer();
-  body.read(32_000, 0);
-  body.read(32_000, 34);
+  body.read(40_000, 0);
+  body.read(40_000, 34);
   bandwidth.sampleSegment(body, 2200, false, 1000);
   expect(abr.openVod([...vodLadder].reverse())).toBe(opening);
   expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(target);
