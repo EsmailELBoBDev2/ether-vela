@@ -859,6 +859,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
   const starts: (number | undefined)[] = [];
   const commands: number[] = [];
   const commandIds = new Set<number>();
+  let retry!: () => void;
   const trace: unknown[] = [];
   store = {
     getState: () => state,
@@ -875,7 +876,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
         starts.push(item.positionSeconds);
         trace.push(['start', item.id, item.positionSeconds]);
       },
-      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, hasFixedQuality: true, onSourceRetry: () => () => {},
+      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, hasFixedQuality: true, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; },
     },
   };
   const sessionSlots: unknown[] = [];
@@ -906,8 +907,8 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
   const change = (state: string) => appListeners.forEach(listener => listener(state));
   function home() {
     change('background');
-    renderSession();
     expect(state.playback.plan).toBeNull();
+    renderSession();
   }
   function back(sessionId = 'returned') {
     change('active');
@@ -919,7 +920,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
   }
   function replace(boundary: 'title' | 'session' | 'source') {
     if (boundary === 'title') state.playback.target = { kind: 'title', id: 'next' };
-    state.playback.plan = boundary === 'source' ? { ...state.playback.plan!, sourceGeneration: 2 } : { ...plan, sessionId: 'next' };
+    state.playback.plan = boundary === 'source' ? { ...(state.playback.plan ?? plan), sourceGeneration: 2 } : { ...plan, sessionId: 'next' };
     state.playback.sessionId = state.playback.plan.sessionId;
     return renderSession();
   }
@@ -928,11 +929,11 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
     renderSession().view.onSessionRefresh!({ sessionId });
     await Promise.resolve();
   }
-  return { session, state, commands, renderSession, home, back, report, replace, change, starts, trace, expire };
+  return { session, state, commands, renderSession, home, back, report, replace, change, starts, trace, expire, retry };
 }
 
 for (const paused of [true, false]) {
-  test('Home flushes a queued VOD seek and checkpoints its target, paused=' + paused, () => {
+  test('Home takes a queued VOD seek without dispatch, paused=' + paused, () => {
     const w = watch(704, paused);
     w.session.chrome.send({ type: 'seek', seconds: 624 });
     w.renderSession();
@@ -940,7 +941,7 @@ for (const paused of [true, false]) {
     w.home();
     advance(1000);
     w.renderSession();
-    expect([w.commands, w.back()]).toEqual([[624], { position: 624, paused }]);
+    expect([w.commands, w.back()]).toEqual([[], { position: 624, paused }]);
   });
 }
 
@@ -956,6 +957,121 @@ function watchPlayer(host: string, start: number, paused: boolean, programme?: '
   p.render();
   return { p, w };
 }
+
+for (const event of ['source retry', 'sleep timer', 'buffered key']) {
+  test('Home stops before React renders a same-tick ' + event, () => {
+    const { w, p } = watchPlayer('Android TV', 100, false);
+    p.right('began');
+    expect(p.right('repeat')).toBe(130);
+    if (event === 'sleep timer') {
+      w.session.chrome.sleep!.set('timer', 0);
+      w.renderSession();
+    }
+    w.change('background');
+    const stopped = w.state.playback.plan === null;
+    if (event === 'source retry') w.retry();
+    else if (event === 'sleep timer') advance(0);
+    else w.session.chrome.send({ type: 'play' });
+    w.renderSession();
+    expect([stopped, w.state.playback.plan, w.commands]).toEqual([true, null, []]);
+    expect(w.back()).toEqual({ position: 130, paused: false });
+    w.report(150);
+    w.home();
+    expect(w.back('second').position).toBe(150);
+  });
+}
+
+for (const [os, tv] of [['ios', true], ['android', true], ['ios', false], ['web', false]] as const) {
+  for (const focused of [true, false]) {
+    test(os + ' TV=' + tv + ' drops a queued non-timeline seek on focus=' + focused, () => {
+      Platform.OS = os;
+      Platform.isTV = tv;
+      try {
+        const w = watch(100, false);
+        w.renderSession(!focused).chrome.send({ type: 'seek', seconds: 160 });
+        advance(40);
+        w.renderSession(focused);
+        advance(100);
+        w.renderSession(focused);
+        expect(w.commands).toEqual([]);
+      } finally {
+        Platform.isTV = true;
+        Platform.OS = 'ios';
+      }
+    });
+  }
+}
+
+for (const os of ['ios', 'web']) {
+  test(os + ' audio source switch keeps the drag through release', () => {
+    Platform.OS = os;
+    Platform.isTV = false;
+    try {
+      const w = watch(100, false);
+      const active: boolean[] = [];
+      slots = [];
+      cleanups.clear();
+      let key: string | null | undefined;
+      const barSlots: unknown[] = [];
+      function track() {
+        const session = w.renderSession();
+        const scrubberSlots = slots;
+        slots = barSlots;
+        cursor = 0;
+        const bar = BottomBar({
+          state: session.chrome, live: { live: false }, timelineOwner: session.chrome.timeline,
+          remoteTimeline: { current: null }, look: { tv: false, touch: os === 'ios', size: Number, text: () => ({}) },
+          view: { duration: 1000, position: 100, buffered: [], chapters: [] },
+          seek: (seconds: number) => session.chrome.send({ type: 'seek', seconds }),
+          onActive: (value: boolean) => active.push(value), onPreviewClearance() {},
+        } as unknown as Parameters<typeof BottomBar>[0]);
+        const row = children(bar.props.children).find(child => child.props.onLayout)!;
+        const timeline = children(row).find(child => child.props.remoteTimeline)!;
+        const element = children(timeline.type(timeline.props)).find(child => child.type === Scrubber)!;
+        slots = scrubberSlots;
+        // React discards the previous component's hooks when its key changes.
+        if (key !== undefined && key !== element.key) {
+          for (const cleanup of cleanups) cleanup();
+          cleanups.clear();
+          slots = [];
+        }
+        key = element.key;
+        cursor = 0;
+        const props = Scrubber(element.props).props;
+        props.ref.current = {
+          measureInWindow: (done: (x: number, y: number, width: number) => void) => done(0, 0, 400),
+          ...(os === 'web' ? { ownerDocument: { defaultView: { scrollX: 0 } },
+            getBoundingClientRect: () => ({ left: 0, width: 400 }) } : {}),
+        };
+        return props;
+      }
+      w.session.chrome.send({ type: 'audio', trackId: 'dub' });
+      const before = track();
+      before.onResponderGrant({ nativeEvent: { pageX: 80 } });
+      before.onResponderMove({ nativeEvent: { pageX: 200 } });
+      w.replace('source');
+      track().onResponderRelease({ nativeEvent: { pageX: 300 } });
+      advance(90);
+      w.renderSession();
+      expect([active, w.commands]).toEqual([[true, false], [750]]);
+    } finally {
+      Platform.isTV = true;
+      Platform.OS = 'ios';
+    }
+  });
+}
+
+test('a retained TV scrubber drops the previous source preview', () => {
+  const { p, w } = watchPlayer('Android TV', 100, false);
+  p.right('began');
+  expect(p.right('ended')).toBe(130);
+  p.props.timeline = w.replace('source').chrome.timeline!;
+  p.props.view.position = 200;
+  p.render();
+  expect(p.position()).toBe(200);
+  advance(1000);
+  expect(w.commands).toEqual([]);
+});
 
 test('a paused next episode stays paused after session expiry on the retained route', async () => {
   const w = watch(100, false);
@@ -1030,7 +1146,7 @@ for (const programme of [undefined, 'live', 'catchUp'] as const) {
         const { position } = w.back();
         await Promise.resolve();
         const command = w.renderSession().view.command;
-        expect([position, command?.type === 'pause', w.commands]).toEqual([230, paused, [230]]);
+        expect([position, command?.type === 'pause', w.commands]).toEqual([230, paused, []]);
       });
     }
   }
@@ -1066,6 +1182,8 @@ for (const host of ['Android TV', 'Fire OS']) {
         if (kind === 'tap' || kind === 'released') p.right('ended');
         expect(p.position()).toBe(target);
         expect(p.seeks).toEqual([]);
+        // Cancellation or teardown may already have submitted a step to the queue.
+        const submitted = order.startsWith('B') ? [] : [target];
         for (const event of order) {
           if (event === 'C') p.right('cancelled');
           if (event === 'U') p.teardown();
@@ -1074,15 +1192,15 @@ for (const host of ['Android TV', 'Fire OS']) {
             p.background();
             if (!paused) w.home();
           }
-          expect(p.seeks).toEqual([target]);
+          expect(p.seeks).toEqual(submitted);
         }
         p.right('ended');
         w.renderSession();
         if (!order.includes('B')) w.home();
-        expect(w.commands).toEqual([target]);
+        expect(w.commands).toEqual([]);
         advance(2000);
         w.renderSession();
-        expect([p.seeks, p.immediate, w.commands]).toEqual([[target], [], [target]]);
+        expect([p.seeks, p.immediate, w.commands]).toEqual([submitted, [], []]);
         expect(w.back()).toEqual({ position: target, paused });
       });
     }
@@ -1123,7 +1241,8 @@ for (const [host, start, preview, paused] of [
     expect(p.send('left', 0, 1)).toBe(preview);
     p.background();
     w.home();
-    expect([p.seeks, w.commands, w.back()]).toEqual([[preview], [preview], { position: preview, paused }]);
+    expect(w.back()).toEqual({ position: preview, paused });
+    expect([p.seeks, w.commands]).toEqual([[], []]);
   });
 }
 
@@ -1142,19 +1261,19 @@ for (const paused of [true, false]) {
         expect(w.starts.at(-1)).toBe(130);
       }
       w.home();
-      expect(w.commands).toEqual([130]);
-      expect(w.back('second')).toEqual({ position: 100, paused: false });
+      expect(w.commands).toEqual([]);
+      expect(w.back('second')).toEqual({ position: 100, paused });
     });
   }
 
-  test('a queued old report after the boundary seek cannot change the checkpoint, paused=' + paused, () => {
+  test('a queued old report after Home cannot change the checkpoint, paused=' + paused, () => {
     const w = watch(100, paused);
     const old = w.session.chrome.latestSnapshot!()!;
     w.session.chrome.send({ type: 'seek', seconds: 120 });
     w.change('background');
     w.session.view.onSnapshot!({ ...old, state: paused ? 'playing' : 'paused' });
     w.renderSession();
-    expect(w.commands).toEqual([120]);
+    expect(w.commands).toEqual([]);
     expect(w.back()).toEqual({ position: 120, paused });
     w.home();
     expect(w.back('second')).toEqual({ position: 100, paused: !paused });
@@ -1182,7 +1301,7 @@ for (const programme of ['live', 'catchUp'] as const) {
       if (remoteFirst) p.background();
       w.home();
       if (!remoteFirst) p.background();
-      expect([p.seeks, w.commands]).toEqual([[230], [230]]);
+      expect([p.seeks, w.commands]).toEqual([[], []]);
       const { position } = w.back();
       await Promise.resolve();
       expect([position, w.renderSession().view.command?.type]).toEqual([230, 'pause']);
@@ -1216,7 +1335,7 @@ for (const [host, tv, elapsed, waiting] of [
   });
 }
 
-test('route loss after the deadline drains the settled target before Home', () => {
+test('the settled timeline target survives route focus changes until Home', () => {
   const { p, w } = watchPlayer('Android TV', 100, false);
   p.right('began');
   p.right('ended');
@@ -1225,7 +1344,7 @@ test('route loss after the deadline drains the settled target before Home', () =
   w.renderSession(false);
   w.renderSession(true);
   w.home();
-  expect([w.commands, w.back()]).toEqual([[130], { position: 130, paused: false }]);
+  expect([w.commands, w.back()]).toEqual([[], { position: 130, paused: false }]);
 });
 
 // Times are relative to the first tap. A deadline at the event time runs first.
@@ -1415,7 +1534,7 @@ for (const boundary of ['title', 'session', 'source'] as const) {
     expect(w.back()).toEqual({ position: 420, paused: true });
     w.replace(boundary);
     w.home();
-    expect(w.back('second')).toEqual({ position: boundary === 'title' ? undefined : 600, paused: false });
+    expect(w.back('second')).toEqual({ position: boundary === 'title' ? undefined : 600, paused: boundary !== 'title' });
   });
 
   for (const reportFirst of [true, false]) {
@@ -1489,8 +1608,8 @@ test('explicit close while away discards the saved restart', () => {
 });
 
 for (const [delay, commands, restart] of [
-  [650, [160], 160],
-  [740, [130, 160], 160],
+  [650, [], 160],
+  [740, [130], 160],
 ] as const) {
   test('Home takes the second preview when the first tap is ' + delay + ' ms old', () => {
     const { p, w } = watchPlayer('Android TV', 100, false);

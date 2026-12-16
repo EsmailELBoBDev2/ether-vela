@@ -26,6 +26,7 @@ export function playbackTimeline(current = () => true, sessionBackground = false
   let settle: ReturnType<typeof setTimeout> | undefined;
   let hold: Hold | undefined;
   let step: Step | undefined;
+  let settling = false;
   const pendingPress = { current: null as TimelinePress | null };
 
   function stopRepeat(direction?: Direction) {
@@ -52,8 +53,17 @@ export function playbackTimeline(current = () => true, sessionBackground = false
   function consume() {
     const target = take();
     if (!target || !current()) return;
-    target.commit(target.position - target.windowStart);
-    return target.position;
+    settling = true;
+    try {
+      target.commit(target.position - target.windowStart);
+    } finally {
+      settling = false;
+    }
+  }
+
+  function stopForBackground() {
+    if (pendingPress.current) step?.(pendingPress.current.direction);
+    stopRepeat();
   }
 
   function run(active: Hold) {
@@ -110,12 +120,15 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       stopRepeat();
       consume();
     },
-    // The session reads the playback cursor before dispatching a boundary seek.
-    // The remote callback can run first, so it must stop input immediately.
-    onBackground(settle = !sessionBackground) {
-      if (pendingPress.current) step?.(pendingPress.current.direction);
-      stopRepeat();
-      if (settle) return consume();
+    isSettling: () => settling,
+    onBackground() {
+      stopForBackground();
+      if (!sessionBackground) consume();
+    },
+    takeForBackground() {
+      stopForBackground();
+      const target = take();
+      return target && current() ? target.position : undefined;
     },
     discard() {
       take();

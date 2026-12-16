@@ -487,7 +487,6 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
-        key={`${state.plan?.sessionId}:${state.plan?.sourceGeneration}`}
         look={look}
         view={view}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
@@ -527,7 +526,6 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
   return (
     <View testID="player-live-timeline" style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
-        key={`${state.plan?.sessionId}:${state.plan?.sourceGeneration}`}
         look={look}
         view={relative}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}

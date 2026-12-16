@@ -153,12 +153,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     timeline.discard();
     seeks.cancel();
   }, [timeline, seeks]);
+  useLayoutEffect(() => () => seeks.focusChanged(), [seeks, focused]);
   useLayoutEffect(() => {
-    if (!focused) {
-      timeline.finishHold();
-      if (!Platform.isTV) seeks.cancel();
-    }
-  }, [focused, timeline, seeks]);
+    if (!focused) timeline.finishHold();
+  }, [focused, timeline]);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   // The file showing, which a track pick names a track of.
@@ -215,7 +213,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const away = useRef<(ReturnType<typeof backgroundCheckpoint> & {
     source?: Pick<PlaybackPlan, 'sessionId' | 'sourceGeneration'>;
-    commandId?: number;
   }) | null>(null);
 
   // A retained route can unmount after another watch has taken over.
@@ -251,26 +248,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const suspend = useCallback(() => {
     away.current = backgroundCheckpoint(position.current, presented.current, paused.current);
     if (Platform.isTV && sessionId && sourceGeneration !== undefined) {
-      const before = nextId.current;
-      const preview = timelineRef.current.onBackground(true);
-      const seconds = seeks.flush() ?? preview;
+      // A newer preview supersedes an earlier step still in the VOD queue.
+      const seconds = timelineRef.current.takeForBackground() ?? seeks.take();
       if (seconds !== undefined) {
         away.current.position = seconds;
         away.current.source = { sessionId, sourceGeneration };
-        // Stopping removes the view. Let it render the seek first.
-        if (nextId.current !== before) {
-          away.current.commandId = nextId.current;
-          return;
-        }
       }
     }
     stop(true);
   }, [stop, sessionId, sourceGeneration, seeks]);
-  useLayoutEffect(() => {
-    const pending = away.current;
-    if (pending?.source && pending.commandId !== undefined && pending.commandId === sent.command?.id &&
-        pending.source.sessionId === sessionId && pending.source.sourceGeneration === sourceGeneration) stop(true);
-  }, [sent.command, sessionId, sourceGeneration, stop]);
   const shownAwayRef = useRef(shownAway);
   shownAwayRef.current = shownAway;
   useEffect(() => {
@@ -403,7 +389,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           !versionRequest.current) {
         dispatch({ type: 'seek', seconds });
       }
-    });
+    }, Platform.isTV && timelineRef.current.isSettling());
   }, [vela, dispatch, seeks]);
 
   // The sleep timer (core sleep.ts, as spoken audio has it): an ordinary pause after some minutes, or at

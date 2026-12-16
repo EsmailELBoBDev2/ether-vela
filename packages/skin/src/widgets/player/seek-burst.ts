@@ -2,26 +2,28 @@
  * fixed so a held key or live pointer gesture can never postpone it indefinitely. */
 export function seekBurst<T>(delayMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let pending: (() => T) | undefined;
+  let pending: { target: T; dispatch: (target: T) => void; keepOnFocusChange: boolean } | undefined;
 
-  function flush() {
+  function take() {
     clearTimeout(timer);
     timer = undefined;
-    const send = pending;
+    const item = pending;
     pending = undefined;
-    return send?.();
+    return item;
   }
 
   return {
-    flush,
-    submit(target: T, dispatch: (target: T) => void) {
-      pending = () => { dispatch(target); return target; };
-      timer ??= setTimeout(flush, delayMs);
+    submit(target: T, dispatch: (target: T) => void, keepOnFocusChange = false) {
+      pending = { target, dispatch, keepOnFocusChange };
+      timer ??= setTimeout(() => {
+        const item = take();
+        item?.dispatch(item.target);
+      }, delayMs);
     },
-    cancel() {
-      clearTimeout(timer);
-      timer = undefined;
-      pending = undefined;
+    take: () => take()?.target,
+    cancel() { take(); },
+    focusChanged() {
+      if (!pending?.keepOnFocusChange) take();
     },
   };
 }

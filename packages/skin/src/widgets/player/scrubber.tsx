@@ -172,7 +172,14 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   };
 
   const latest = useRef({ step, commit });
-  useLayoutEffect(() => timeline.attach((direction, ms) => latest.current.step(direction, ms), look.tv), [timeline, look.tv]);
+  useLayoutEffect(() => {
+    // Source replacement drops old steps but a pointer still owns its drag.
+    if (!gesture.current) {
+      setTarget(null);
+      setHeld(null);
+    }
+    return timeline.attach((direction, ms) => latest.current.step(direction, ms), look.tv);
+  }, [timeline, look.tv]);
   useLayoutEffect(() => {
     latest.current = { step, commit };
     if (remoteDisabled) timeline.finishHold();
