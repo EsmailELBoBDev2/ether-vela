@@ -19,7 +19,7 @@ export default function Search() {
   useEffect(() => () => store.search.clear(), [store]);
   return <PlaybackActivity route="search">
     <SurfaceToastLayer>
-      {appleTvSearch ? <AppleTvSearch /> : <DocumentScreen route="search" entry="search" />}
+      {appleTvSearch ? <AppleTvSearch opening={query} /> : <DocumentScreen route="search" entry="search" />}
     </SurfaceToastLayer>
   </PlaybackActivity>;
 }
