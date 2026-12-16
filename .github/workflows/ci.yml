@@ -165,7 +165,7 @@ jobs:
         run: |
           shard=()
           if [[ -n "${E2E_SHARD:-}" ]]; then
-            shard=(--shard "$E2E_SHARD/2")
+            shard=(--shard "$E2E_SHARD")
           fi
           VELA_E2E_BUN="$(command -v bun)" npx --no-install e2e run --strict-cache --config e2e.mock.config.ts --target "mock-$E2E_BROWSER" --workers 1 --retries 0 "${shard[@]}"
 
@@ -174,7 +174,7 @@ jobs:
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: e2e-web-failure-${{ env.E2E_BROWSER }}-${{ github.run_attempt }}${{ env.E2E_SHARD && format('-shard-{0}', env.E2E_SHARD) || '' }}
+          name: e2e-web-failure-${{ env.E2E_BROWSER }}-${{ github.run_attempt }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}
           retention-days: 7
           include-hidden-files: true
           if-no-files-found: warn
@@ -186,35 +186,29 @@ jobs:
             .e2e/results/**/playwright-*.zip
             .e2e/logs/mock-${{ env.E2E_BROWSER }}.log
 
-  e2e-webkit-first:
-    name: e2e web gate (strict cache, webkit shard 1 of 2)
+  e2e-webkit-shards:
+    name: e2e web gate (strict cache, webkit shard ${{ matrix.shard }} of 3)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       E2E_BROWSER: webkit
-      E2E_SHARD: '1'
-    steps: *web-gate-steps
-
-  e2e-webkit-second:
-    name: e2e web gate (strict cache, webkit shard 2 of 2)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      E2E_BROWSER: webkit
-      E2E_SHARD: '2'
+      E2E_SHARD: ${{ matrix.shard }}/3
     steps: *web-gate-steps
 
   e2e-webkit:
     name: e2e web gate (strict cache, webkit)
-    needs: [e2e-webkit-first, e2e-webkit-second]
+    needs: [e2e-webkit-shards]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Require both WebKit shards to pass
+      - name: Require all WebKit shards to pass
         env:
-          FIRST_SHARD: ${{ needs.e2e-webkit-first.result }}
-          SECOND_SHARD: ${{ needs.e2e-webkit-second.result }}
+          SHARDS_RESULT: ${{ needs.e2e-webkit-shards.result }}
         run: |
-          printf 'WebKit shard 1: %s\nWebKit shard 2: %s\n' "$FIRST_SHARD" "$SECOND_SHARD"
-          [[ "$FIRST_SHARD" = success && "$SECOND_SHARD" = success ]]
+          printf 'WebKit shards: %s\n' "$SHARDS_RESULT"
+          [[ "$SHARDS_RESULT" = success ]]
