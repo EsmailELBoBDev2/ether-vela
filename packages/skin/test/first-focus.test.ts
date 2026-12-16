@@ -1,12 +1,15 @@
 import { expect, test } from 'bun:test';
 import type { Focusable } from '../src/escape';
 import { firstFocus } from '../src/first-focus';
+import { openingPressSince } from '../src/route-focus-policy';
 
 function setup() {
   const moves: Focusable[] = [];
   const pending = new Set<() => void>();
   let viewerMoved = false;
+  let time = 0;
   const focus = firstFocus({
+    now: () => time,
     move: target => { moves.push(target); },
     viewerMovedSince: () => viewerMoved,
     pressedSince: () => viewerMoved,
@@ -22,7 +25,7 @@ function setup() {
       if (pending.delete(callback)) callback();
     }
   };
-  return { focus, moves, runTimers, viewerMoves: () => { viewerMoved = true; } };
+  return { focus, moves, runTimers, advanceTo: (value: number) => { time = value; }, viewerMoves: () => { viewerMoved = true; } };
 }
 
 test('first layout focuses the primary action once and its focus event settles the route', () => {
@@ -91,4 +94,47 @@ test('the featured target can request focus through its guide and acknowledge by
   runTimers();
   expect(requests).toEqual([featured]);
   expect(moves).toEqual([]);
+});
+
+test('a title primary can replace a provisional season after a slow title read', () => {
+  const { focus, moves, runTimers, advanceTo } = setup();
+  const season = {};
+  const play = {};
+  focus.offer(season, 'select');
+  runTimers();
+  focus.focused(season);
+  advanceTo(6000);
+  focus.primaryLaidOut(play, true);
+  focus.focused(play);
+  runTimers();
+  expect(moves).toEqual([season, play]);
+});
+
+test('an automatic focus handoff to a season is corrected during opening', () => {
+  const { focus, moves, runTimers } = setup();
+  const play = {};
+  focus.primaryLaidOut(play, true);
+  focus.focused(play);
+  focus.focused({});
+  runTimers();
+  expect(moves).toEqual([play, play]);
+});
+
+test('closing the title or moving deliberately cancels its pending focus retry', () => {
+  for (const intervention of ['detach', 'direction']) {
+    const { focus, moves, runTimers, viewerMoves } = setup();
+    const play = {};
+    let attached = true;
+    focus.primaryLaidOut(play, true, () => attached);
+    if (intervention === 'detach') attached = false;
+    else viewerMoves();
+    runTimers();
+    expect(moves).toEqual([play]);
+  }
+});
+
+test('the opening Select release gets a grace period but a direction takes over immediately', () => {
+  expect(openingPressSince(1000, 0, 1100)).toBe(false);
+  expect(openingPressSince(1000, 1100, 1100)).toBe(true);
+  expect(openingPressSince(1000, 0, 1450)).toBe(true);
 });

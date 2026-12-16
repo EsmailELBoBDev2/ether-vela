@@ -16,7 +16,7 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, restartPlaybackArg, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, restartPlaybackArg, secondaryPlayAction, titleActionWrap } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widgets/library/back';
@@ -42,7 +42,7 @@ import { FocusPaintFrame, FocusPressable, GroupFocusPaint, focusPaintSignal, typ
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
-import { useRouteFocusContext, viewerPressedSince } from './route-focus';
+import { useRouteFocusContext, viewerMovedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
 import { focusAwareClipping, guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
@@ -66,7 +66,7 @@ import { liteRender } from './device-tier';
 import { homeViewportClipping } from './viewport-clipping';
 import { moveWebRowFocus } from './web-row-navigation';
 import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
-import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, viewerScrolledSince, type LibraryTopState } from './opening-scroll';
+import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
@@ -111,9 +111,10 @@ function titleAction(node: RNode, ctx: Ctx, env: Env): boolean {
 }
 
 function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css, reflow: boolean, ctx: Ctx, env: Env) {
-  if (!node.press && rows['flex-direction'] === 'row' && node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) {
-    rows['flex-wrap'] ??= 'wrap';
-    if (reflow && node.children.some(child => titleAction(child, ctx, env))) rows['flex-wrap'] = 'wrap';
+  if (node.press || rows['flex-direction'] !== 'row' || !node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) return;
+  rows['flex-wrap'] ??= 'wrap';
+  if (env.route === 'title' && node.children.some(child => titleAction(child, ctx, env))) {
+    rows['flex-wrap'] = titleActionWrap(env.small, reflow);
   }
 }
 
@@ -596,7 +597,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // shell can back its bar once the page moves under it (cleared as the route leaves).
   const routeActive = useContext(ScreenActive);
   const noteScrolled = useObservedFlag(host.setFlag, 'keep-page-scrolled', !!route && routeActive);
-  const opened = useRef(Date.now());
+  const opened = useRef(-Infinity);
   const openingMoved = useRef(false);
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
@@ -678,8 +679,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (labelContent === 'resume') fitHeroResumePart(node, rows);
   if (labelContent === 'title-action') fitTitleActionContent(rows);
   const versions = node.press?.action === 'openVersions';
+  const singleLineAction = env.route === 'title' && titleActionWrap(env.small, reflowTitle) === 'nowrap'
+    && titleAction(node, ctx, env);
+  if (singleLineAction) fitTitleActionContent(rows);
   if (versions && rows['flex-direction'] === 'row') {
-    rows['flex-wrap'] = 'wrap';
+    rows['flex-wrap'] = singleLineAction ? 'nowrap' : 'wrap';
     rows['align-content'] ??= 'center';
   }
   // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
@@ -779,6 +783,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const routeScroll = !!route && !clipsModal && !pluginFrame;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
+  const pinAtTop = () => pinOpeningScroll(opened.current, Date.now(),
+    openingMoved.current || viewerMovedSince(opened.current));
+  const resetTop = () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
+  };
   useLayoutEffect(() => {
     if (!openingAtTop || env.load !== 'ready' || openedEntry.current === env.entry) return;
     // Activity reconnects layout effects when playback closes. The retained scroller
@@ -786,13 +796,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     openedEntry.current = env.entry;
     opened.current = Date.now();
     openingMoved.current = false;
-    const top = () => {
-      if (pinOpeningScroll(opened.current, Date.now(), openingMoved.current || viewerPressedSince(opened.current) || viewerScrolledSince(opened.current))) {
-        scrollRef.current?.scrollTo({ y: 0, animated: false });
-        if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
-      }
-    };
-    top();
+    const top = () => { if (pinAtTop()) resetTop(); };
+    resetTop();
     const frame = requestAnimationFrame(top);
     const settled = setTimeout(top, 760);
     const lateContent = setTimeout(top, 1200);
@@ -928,7 +933,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       </Inherited.Provider>
     );
   }
-  if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
+  if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions && !singleLineAction ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (node.profileMenu) content = <ProfileMenuTextLayout>{content}</ProfileMenuTextLayout>;
   if (hero) content = (
     <HeroInteraction.Provider value={ownTVHero ?? true}>
@@ -1054,7 +1059,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     } : onPagerScroll;
     const onScroll = openingAtTop ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const pin = e.nativeEvent.contentOffset.y > 0
-        && pinOpeningScroll(opened.current, Date.now(), openingMoved.current || viewerPressedSince(opened.current) || viewerScrolledSince(opened.current));
+        && pinAtTop();
       if (pin) {
         scrollRef.current?.scrollTo({ y: 0, animated: false });
         // react-native-web may hand over a scroll event without its currentTarget; the element the
@@ -1090,7 +1095,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
         onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
-        onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={posterOutline ? () => posterOutline.refresh() : onPagerContent}
+        onLayout={mediaViewport?.onLayout ?? onPagerLayout}
+        onContentSizeChange={openingAtTop ? () => { if (pinAtTop()) resetTop(); }
+          : posterOutline ? () => posterOutline.refresh() : onPagerContent}
         {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
         {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
         {content}
@@ -1174,7 +1181,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const ungrid = gridCell && (cardPrimary || searchCard) && focusable && !disabled
         ? gridCell.grid.register(gridCell.index, target, findNodeHandle(target as HostInstance) ?? null) : undefined;
       if (press && !disabled && !unfocusable && node.directionalFocus !== false && selectable(node)) {
-        routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play', requestHero);
+        routeFocus?.offer(target, press.action, !!detailPlayFocusId, requestHero,
+          () => buttonRef.current === target);
       }
       // A reading stop is the route's first focus when nothing else offers itself first (a final game's panels).
       else if (!press && stop && ctx.screen) routeFocus?.offer(target, 'stop');
@@ -1300,8 +1308,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           target?.measureInWindow((_x, y, _width, height) => {
             if (height > 0 && y >= 0) titleChrome(titleControl, y + height);
           });
-        } : primaryHomeLayout ? ({ nativeEvent }) => {
-          if (nativeEvent.layout.height > 0 && buttonRef.current) routeFocus?.primaryLaidOut(buttonRef.current);
+        } : primaryHomeLayout || (detailPlayFocusId && focusable) ? ({ nativeEvent }) => {
+          const target = buttonRef.current;
+          if (nativeEvent.layout.height > 0 && target) {
+            routeFocus?.primaryLaidOut(target, !!detailPlayFocusId, () => buttonRef.current === target);
+          }
         } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
@@ -1418,7 +1429,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (node.press?.action === 'play') {
     const arg = fill(node.press.arg, ctx, env);
     const restartArg = restartPlaybackArg(arg, ctx, env.detail);
-    if (restartArg) {
+    const primaryTitle = env.route === 'title' && node.testId === 'detail-play';
+    if (restartArg || primaryTitle) {
       // On a phone the hero and an episode row have no room for the word: Resume fills the row
       // beside Restart's labelled mark. A title page whose play action spans the phone's width (the
       // Vela base's compact scale) does the same; one drawn at its own width stacks Resume and a
@@ -1426,13 +1438,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const page = env.small && !ctx.heroAct && !ctx.card && !!env.detail;
       const pair = !reflowAction && page && style.width === '100%';
       const heroTemplate = ctx.heroAct ? host.doc.heroRestart : undefined;
-      const restart = restartAction(node, heroTemplate ? undefined : secondaryPlayAction(host.doc.routes.title),
-        restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair), heroTemplate);
+      // Keep Play in the same wrapper when a refresh introduces or removes Restart.
+      const restart = restartArg ? restartAction(node, heroTemplate ? undefined : secondaryPlayAction(host.doc.routes.title),
+        restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair), heroTemplate) : undefined;
+      const restartControl = restart ? <SkinNode node={restart} ctx={ctx} /> : null;
       const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
       const stack = reflowAction || page && !pair;
       element = resumeLayout
-        ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View><SkinNode node={restart} ctx={ctx} /></View>
-        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '100%' }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;
+        ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View>{restartControl}</View>
+        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: singleLineAction ? 'nowrap' : 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>{element}{restartControl}</View>;
     }
   }
   if (cardMenu && library) element = <>{element}<LibraryContextMenu library={library}

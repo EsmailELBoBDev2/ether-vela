@@ -501,9 +501,10 @@ export class Catalogue {
 
   /**
    * A title page is on screen: its details are read, and a partial answer (parts the server is
-   * still making) is read again in place until complete. Call the returned function when it leaves.
+   * still making) is read again in place until complete. The opening read reports when it settles.
+   * Call the returned function when the page leaves.
    */
-  view(id: string): () => void {
+  view(id: string, onOpened?: () => void): () => void {
     const release = this.pending.view(id);
     const controller = new AbortController();
     this.viewControllers.add(controller);
@@ -511,7 +512,10 @@ export class Catalogue {
     const work = known?.load === 'ready'
       ? this.refreshTitle(id, controller.signal)
       : this.title(id, false, controller.signal);
-    void work.finally(() => { this.viewControllers.delete(controller); });
+    void work.finally(() => {
+      this.viewControllers.delete(controller);
+      if (!controller.signal.aborted) onOpened?.();
+    });
     return () => {
       controller.abort();
       this.viewControllers.delete(controller);

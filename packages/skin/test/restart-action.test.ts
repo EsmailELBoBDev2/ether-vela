@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction, shouldReflowTitleActions } from '../src/restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction, shouldReflowTitleActions, titleActionWrap } from '../src/restart-action';
 import { heroMore } from '../src/resolve/vela-base/home';
 import type { RNode } from '../src/resolve';
 import type { Css } from '../src/translate';
@@ -143,4 +143,10 @@ test('absent and interactive nested templates preserve the default Restart', asy
       expect(button.children[0]?.kind).toBe(compact ? 'icon' : 'text');
     }
   }
+});
+
+test('wide title toolbars keep one row and compact or large-text layouts can wrap', () => {
+  expect(titleActionWrap(false, false)).toBe('nowrap');
+  expect(titleActionWrap(true, false)).toBe('wrap');
+  expect(titleActionWrap(false, true)).toBe('wrap');
 });
