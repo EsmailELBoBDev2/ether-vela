@@ -98,6 +98,19 @@ describe('the config plugin', () => {
     expect(withSearchIntent(config())).toEqual(config());
   });
 
+  test('on Apple TV registers the project change, which adds the intent to the app target once', async () => {
+    process.env.EXPO_TV = '1';
+    const result: any = withSearchIntent(config());
+    const p = project();
+    const run = () => result.mods.ios.xcodeproj({ ...result, modResults: p, modRequest: { platform: 'ios', modName: 'xcodeproj', projectName: 'Vela' } });
+    const intentFiles = () => live(p.hash.project.objects.PBXFileReference).filter(([, file]) => String(file.path).includes('VelaSearchIntent.swift'));
+    await run();
+    expect(intentFiles()).toHaveLength(1);
+    const once = p.writeSync();
+    await run();
+    expect(p.writeSync()).toBe(once);
+  });
+
   test('on Apple TV writes the intent into the app folder', async () => {
     process.env.EXPO_TV = '1';
     const result: any = withSearchIntent(config());
