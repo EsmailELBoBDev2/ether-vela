@@ -163,6 +163,9 @@ async function probe(signal: AbortSignal): Promise<PlayerCapabilities> {
   const mediaSource = managed ?? globalThis.MediaSource;
   return {
     ...(original ? { originalPlayback: original, audioOutput: audioOutputCapabilities(channels) } : {}),
+    ...(typeof AudioContext === 'function' ? {
+      features: { audioShaping: { nightMode: true, dialogueBoost: true, loudness: typeof AudioWorkletNode === 'function' } },
+    } : {}),
     containers: [
       ...['mp4', 'webm'].filter((container) => supports(`video/${container}`)),
       ...audioContainers.filter(([, mime]) => supports(mime)).map(([name]) => name),

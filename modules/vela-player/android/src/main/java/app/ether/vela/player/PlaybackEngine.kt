@@ -40,6 +40,7 @@ internal interface PlaybackEngine {
   fun play(playing: Boolean)
   fun setForeground(foreground: Boolean)
   fun stopPlayback()
+  fun setAudioShaping(value: ShapingSettings?) {}
   fun volume(value: Float)
   fun seek(seconds: Double)
   fun seekToDefaultPosition()
@@ -74,6 +75,7 @@ internal class Media3Engine(
   private val displaySwitchActive: () -> Boolean = { false },
   private val tunneledPlayback: TunneledPlaybackRecovery = TunneledPlaybackRecovery(),
   private val canRejectVideoTrial: () -> Boolean = { false },
+  initialShaping: ShapingSettings? = null,
 ) : PlaybackEngine {
   override val state = PlayerState().also {
     it.format.displayHdr = { if (preview) emptyList() else PlayerCapabilities.displayHdr(context, activeMode = true) }
@@ -134,6 +136,7 @@ internal class Media3Engine(
   private val pcmLimit = if (preview) null else runCatching { AudioRoute.pcmLimit(context) }.getOrNull()
   private val bitstreamStall = BitstreamStall()
   private val audioRecovery = AudioSinkRecovery()
+  private val shaping = ShapingControl(initialShaping)
   private var audioFallbackPending = false
   private var released = false
   @Volatile private var videoEnded = false
@@ -153,7 +156,8 @@ internal class Media3Engine(
       },
       subtitleDelay = subtitleDelay.takeIf { !preview },
       decodeAll = output.decodeAll && !preview,
-      takesBitstream = { !audioRecovery.decodeOnly && AudioRoute.takesBitstream(context) },
+      shaping = shaping.takeUnless { preview },
+      takesBitstream = { shaping.requested == null && !audioRecovery.decodeOnly && AudioRoute.takesBitstream(context) },
       preferPcm = { mime -> tunneledStore?.policy?.preferPcm(mime) == true },
       onAudioSinkBuilt = { audioSink = it },
       onEncodedSinkError = if (preview || shared) null else ::onEncodedSinkError,
@@ -630,6 +634,12 @@ internal class Media3Engine(
         TimeshiftPlacement.Live -> player.seekToDefaultPosition()
       }
     }
+    state.audioShapingState = when {
+      preview -> null
+      shaping.requested == null -> "off"
+      shaping.applied == shaping.requested -> "applied"
+      else -> "off"
+    }
     state.audioWithoutSurface = player.isPlaying && state.audioId != null && videoSurface?.isValid != true
     state.loaded = player.playbackState in listOf(Player.STATE_READY, Player.STATE_ENDED) || state.loaded
     state.paused = !player.playWhenReady && !audioRecovery.resumeAfterNoisy
@@ -805,6 +815,23 @@ internal class Media3Engine(
     if (enabled != selector.parameters.tunnelingEnabled) {
       selector.parameters = selector.buildUponParameters().setTunnelingEnabled(enabled).build()
     }
+  }
+
+  override fun setAudioShaping(value: ShapingSettings?) {
+    if (preview || shaping.requested == value) return
+    val activeChanged = (shaping.requested == null) != (value == null)
+    val format = state.format.audio?.takeUnless { it.sampleMimeType == MimeTypes.AUDIO_RAW }
+    val previouslyDirect = activeChanged && format != null && audioSink?.supportsFormat(format) == true
+    shaping.requested = value
+    val nowDirect = activeChanged && format != null && audioSink?.supportsFormat(format) == true
+    if (previouslyDirect != nowDirect && player.currentMediaItem != null) {
+      // A retained encoded renderer cannot change its decoder by updating a PCM processor.
+      // Prepare the same item at its playhead only when crossing the passthrough boundary.
+      shaping.applied = null
+      reprepareAt(player.currentPosition)
+    }
+    // PCM-only changes reach both processor paths on the next buffer, without a seek.
+    update()
   }
 
   override fun speed(value: Double) {

@@ -26,6 +26,7 @@ final class PlayerReport {
     var muted = false
     /// A picture-in-picture window can be opened for the playing title (PictureInPicture.available).
     var pip = false
+    var audioShapingFacts: (() -> (state: String, available: Bool)?)?
     /// The viewer's playback speed, kept across sources as the web player keeps it; live reports 1×.
     var speed: Double = 1
     /// The web player's speeds (modules/vela-player/web/engine/host/telemetry.ts): AetherEngine caps video at 2×.
@@ -280,6 +281,10 @@ final class PlayerReport {
             "position": state.position,
             "playable": playable(state).map { ["start": $0.start, "end": $0.end] },
         ]
+        if confirmedPath != nil, let shaping = audioShapingFacts?() {
+            out["audioShapingState"] = shaping.state
+            out["audioShapingAvailable"] = shaping.available
+        }
         let optional: [String: Any?] = [
             "sourceId": path?.id,
             "strategy": confirmedPath?.kind,

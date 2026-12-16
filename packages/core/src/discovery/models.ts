@@ -5,6 +5,7 @@ import { isEtherNetwork } from '../adapter/ether/network-id';
 import { slotSpec } from '../wire';
 import type { ArtworkRef, Bootstrap, LibraryLiveItem, Row as WireRow, RowEntry, ScreenNavigationEntry, SurfaceContribution, SurfaceRow, Title, TitleDetail } from '../wire';
 import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row, TitleGuide, TitleGuideCategory, TitleGuideItem } from '../models';
+import { loudnessOf } from '../audio/sound';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
@@ -70,6 +71,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const yearLabel = releaseYear ? year(releaseYear) : '';
   const rating = displayRating(title.rating, title.ratingCountry);
   const media = cardMedia(title);
+  const loudness = media ? undefined : loudnessOf(title.media?.loudness);
   // A plugin's video title (a concert) names its container (the artist): its byline, and a link back.
   const container = media ? undefined : videoParents(title)[0];
   const role = media ? '' : videoRole(title) || (projectedPluginContainer(title) ? title.level?.trim() : '');
@@ -78,6 +80,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const artwork = pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media);
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
+    ...(loudness ? { loudness } : {}),
     ...(title.libraryId ? { libraryId: title.libraryId } : {}),
     ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
     ...(Array.isArray(actions) ? { viewerActions: actions } : {}),

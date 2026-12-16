@@ -62,6 +62,8 @@ export interface Card {
   entryId?: string;
   /** Music, book and audiobook facts (docs/media-kinds.md); absent for video. */
   media?: CardMedia;
+  /** Catalogue measurement for a video title. A playback plan can provide a track-specific value. */
+  loudness?: V.Loudness;
   /** The card's own cover shape ('' or absent: the row's or library's). */
   shape?: CardShape;
   cardShape?: V.LibraryCard;

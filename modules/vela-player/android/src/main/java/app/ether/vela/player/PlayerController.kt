@@ -51,6 +51,12 @@ internal class PlayerController(
     report.pictureInPicture = { ownsDisplay && engine != null && state.loaded && host.pictureInPictureSupported }
   }
   private var engine: PlaybackEngine? = null
+  private var audioShaping: ShapingSettings? = null
+
+  fun setAudioShaping(value: ShapingSettings?) {
+    audioShaping = value
+    engine?.setAudioShaping(value)
+  }
   private var foreground = true
   private val recovery = PathRecovery()
   private var tunneledPlayback = TunneledPlaybackRecovery()
@@ -350,7 +356,7 @@ internal class PlayerController(
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
     val client = Media3Engine(context, ambient, plan.live, tile != null, output,
       lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
-      tunneledPlayback = tunneledPlayback, canRejectVideoTrial = {
+      tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, canRejectVideoTrial = {
         !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
       })
     client.onNoisyPause = { if (engine === client) wantsPlay = false }

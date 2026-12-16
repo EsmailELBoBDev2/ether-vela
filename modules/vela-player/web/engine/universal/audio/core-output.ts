@@ -5,7 +5,11 @@ import type {
   AudioClockAnchor,
   AudioBufferState,
 } from '../../core/types';
+import type { AudioShapingDSP } from '@vela/player-api';
 import AudioWorkletController from 'webgpu-player/src/audio/output/AudioWorkletController';
+import { createCustomAudioWorkletModuleURL, CUSTOM_AUDIO_WORKLET_PROCESSOR_NAME } from 'webgpu-player/src/audio/output/AudioWorkletProcessorSource';
+import { CUSTOM_AUDIO_OUTPUT_CHANNEL_INTERPRETATION } from 'webgpu-player/src/audio/CustomAudioOutputPolicy';
+import { AudioShapingGraph, type AudioShapingState } from '../../audio-shaping';
 import CustomDecodeAudioBridge from 'webgpu-player/src/audio/output/CustomDecodeAudioBridge';
 import AudioDecodeWorkerClient, {
   AudioDecodeWorkerPacketBatchBuilder,
@@ -37,6 +41,7 @@ export interface CoreAudioOptions {
   assetKey?: string;
   signal?: AbortSignal;
   forceSoftware?: boolean;
+  audioShaping?: AudioShapingDSP;
   nightMode?: boolean;
   onClock: (anchor: AudioClockAnchor) => void;
   onFailure: (failure: CoreAudioFailure) => void;
@@ -91,6 +96,44 @@ function bounded<T>(promise: PromiseLike<T>, signal: AbortSignal, label: string,
 /** Core owns media extrapolation/scheduling. This module reports physical output anchors only. */
 export class CoreAudioOutput implements AudioOutput {
   private readonly context: AudioContext;
+  private shaping?: AudioShapingDSP;
+  private shapingGraph?: AudioShapingGraph;
+  private workletModule?: Promise<void>;
+
+  get audioShapingState(): AudioShapingState {
+    return this.shaping && this.shapingGraph && this.context.state === 'running' ? 'applied' : 'off';
+  }
+
+  setAudioShaping(value: AudioShapingDSP | undefined) {
+    if (this.shaping === value) return;
+    this.shaping = value;
+    this.shapingGraph?.set(value);
+  }
+
+  private async createWorklet(channels: number) {
+    if (!this.workletModule) {
+      const url = createCustomAudioWorkletModuleURL();
+      this.workletModule = this.context.audioWorklet.addModule(url).catch(error => {
+        this.workletModule = undefined;
+        throw error;
+      }).finally(() => URL.revokeObjectURL(url));
+    }
+    await this.workletModule;
+    const configuration = {
+      channelCount: channels, sampleRate: RATE, maxBufferedFrames: RATE * 2,
+      maxChunks: 128, telemetryIntervalFrames: 1024,
+    };
+    const node = new AudioWorkletNode(this.context, CUSTOM_AUDIO_WORKLET_PROCESSOR_NAME, {
+      channelCount: channels,
+      channelCountMode: 'explicit',
+      channelInterpretation: CUSTOM_AUDIO_OUTPUT_CHANNEL_INTERPRETATION,
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [channels],
+      processorOptions: configuration,
+    });
+    return { node, output: new AudioWorkletController(node, configuration) };
+  }
   private readonly lifetime = new AbortController();
   private readonly registry: ReturnType<typeof createAudioPackages>;
   private readonly worker: Worker;
@@ -119,6 +162,7 @@ export class CoreAudioOutput implements AudioOutput {
     this.registry = createAudioPackages(new URL('audio-decoders/', base).href);
     const at = new URL('webgpu-player/CustomAudioDecode.worker.js', base);
     if (options.assetKey) at.searchParams.set('v', options.assetKey);
+    this.shaping = options.audioShaping;
     this.context = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' });
     // Capture activation before metadata/decoder promises. play() reports a blocked resume later.
     void this.context.resume().catch(() => {});
@@ -309,27 +353,28 @@ export class CoreAudioOutput implements AudioOutput {
         if (previous) await bounded(previous.destroy(), operation, 'Audio output retirement', 1000);
         operation.throwIfAborted();
         configureCustomAudioDestination(this.context, channels);
-        const creation = AudioWorkletController.create(this.context, {
-          channelCount: channels,
-          maxBufferedFrames: RATE * 2,
-          maxChunks: 128,
-          telemetryIntervalFrames: 1024,
-        });
-        let created: AudioWorkletController;
+        this.shapingGraph?.dispose();
+        this.shapingGraph = undefined;
+        const creation = this.createWorklet(channels);
+        let created: Awaited<typeof creation>;
         try {
           created = await bounded(creation, operation, 'AudioWorklet creation');
         } catch (error) {
-          void creation.then((late) => late.destroy()).catch(() => {});
+          void creation.then((late) => late.output.destroy()).catch(() => {});
           throw error;
         }
         if (!this.current(state) || operation.aborted) {
-          await created.destroy();
+          await created.output.destroy();
           operation.throwIfAborted();
           throw new DOMException('Audio epoch retired', 'AbortError');
         }
-        this.output = created;
-        this.bridge = new CustomDecodeAudioBridge(created);
-        this.unsubscribe = created.onTelemetry(this.anchor);
+        const graph = new AudioShapingGraph(this.context, channels);
+        graph.attach(created.node);
+        graph.set(this.shaping);
+        this.shapingGraph = graph;
+        this.output = created.output;
+        this.bridge = new CustomDecodeAudioBridge(created.output);
+        this.unsubscribe = created.output.onTelemetry(this.anchor);
       }
       operation.throwIfAborted();
       const output = this.output!,
@@ -711,6 +756,8 @@ export class CoreAudioOutput implements AudioOutput {
     const output = this.output;
     this.output = null;
     this.bridge = null;
+    this.shapingGraph?.dispose();
+    this.shapingGraph = undefined;
     this.disposal = (async () => {
       try {
         // A worklet that never answers must not keep its AudioContext open: Chromium allows 50 per

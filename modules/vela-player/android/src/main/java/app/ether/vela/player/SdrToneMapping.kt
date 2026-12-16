@@ -8,7 +8,10 @@ import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.exoplayer.audio.AudioOutput
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -37,6 +40,7 @@ internal class VelaRenderersFactory(
   private val wantsSdr: (Format) -> Boolean,
   private val onVideoColor: (VideoOutputColor?) -> Unit,
   private val subtitleDelay: SubtitleDelay? = null,
+  private val shaping: ShapingControl? = null,
   private val decodeAll: Boolean = false,
   /** Whether the route may take a bitstream now (AudioRoute.takesBitstream): asked at each track selection. */
   private val takesBitstream: () -> Boolean = { true },
@@ -70,6 +74,12 @@ internal class VelaRenderersFactory(
         if (formatConfig.format.sampleMimeType?.let { it != MimeTypes.AUDIO_RAW && (decodeAll || preferPcm(it) || !takesBitstream()) } == true) AudioOutputProvider.FormatSupport.UNSUPPORTED
         else super.getFormatSupport(formatConfig)
 
+      override fun getAudioOutput(config: AudioOutputProvider.OutputConfig): AudioOutput {
+        val output = super.getAudioOutput(config)
+        return if (shaping != null && config.encoding == C.ENCODING_PCM_FLOAT && config.channelMask != 0)
+          ShapedFloatOutput(output, shaping, config) else output
+      }
+
       // A bitstream for the receiver plays at 1×: never ask its AudioTrack for another speed.
       override fun getOutputConfig(formatConfig: AudioOutputProvider.FormatConfig): AudioOutputProvider.OutputConfig =
         super.getOutputConfig(if (formatConfig.format.sampleMimeType == MimeTypes.AUDIO_RAW) formatConfig
@@ -80,7 +90,14 @@ internal class VelaRenderersFactory(
       .setEnableFloatOutput(enableFloatOutput && pcmLimit == null)
       .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
       .setAudioOutputProvider(provider)
-      .apply { pcmLimit?.let { setAudioProcessors(it.processors()) } }
+      .apply {
+        val processors = buildList<AudioProcessor> {
+          // Fit the route after shaping, so a stereo downmix keeps its centre dialogue lift.
+          shaping?.let { add(AudioShapingProcessor(it)) }
+          pcmLimit?.let { addAll(it.processors()) }
+        }
+        if (processors.isNotEmpty()) setAudioProcessors(processors.toTypedArray())
+      }
       .build()
     onAudioSinkBuilt(sink)
     val reportError = onEncodedSinkError ?: return sink

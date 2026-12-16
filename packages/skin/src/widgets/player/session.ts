@@ -5,9 +5,9 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import type { ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
+import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
@@ -71,6 +71,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const pictureChoice = PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
+  const titleLoudness = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.loudness : undefined);
   const airDate = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.airDate : undefined);
   const settings = useVelaState(state => state.playerSettings);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -657,7 +658,23 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       positionSeconds: snapshot.seekTarget ?? snapshot.position, paused: viewerPaused.current || snapshot.state === 'paused',
     });
   });
+  const shaping = playback.audioShaping ?? plan?.audioDefaults ?? AUDIO_SHAPING_OFF;
+  const routeAvailable = !belongs(snapshot, plan) ||
+    (snapshot?.audioShapingAvailable !== false && snapshot?.audioShapingState !== 'unavailable');
+  const shapingPaths = vela.playback.audioShapingPaths(plan, routeAvailable);
+  const measuredLUFS = (plan?.loudness ?? (plan?.audioDefaults ? undefined : titleLoudness))?.lufs;
+  const clientShaping = useMemo(() => audioShapingDSP(shapingFor(shaping, shapingPaths, 'client'), measuredLUFS),
+    [shaping.nightMode, shaping.dialogueBoost, shaping.loudness, shapingPaths.nightMode, shapingPaths.dialogueBoost, shapingPaths.loudness, measuredLUFS]);
+  const chooseShaping = useCallback((changes: Partial<AudioShaping>) => {
+    const keepPaused = viewerPaused.current || latest.current?.state === 'paused';
+    if (vela.playback.setAudioShaping(sessionId, changes, routeAvailable)) resumePaused.current = keepPaused;
+  }, [vela, sessionId, routeAvailable]);
+  useEffect(() => {
+    if (sessionId && !routeAvailable && !playback.serverAudioShaping && !versionRequest.current) chooseShaping({});
+  }, [sessionId, routeAvailable, playback.serverAudioShaping, chooseShaping]);
+
   const view: VelaPlayerProps = {
+    audioShaping: clientShaping,
     seekSteps: { back: settings.seekBack, forward: settings.seekForward,
       backLabel: msg('ui.backSeconds', { seconds: settings.seekBack }),
       forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
@@ -756,7 +773,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const observation = STEPS_DOWN && !external && !plan?.live
         ? nativeDeliveryObservation(event.sessionId, event.observation, delivery.current, Date.now())
         : event.observation;
-      vela.playback.observe(event.sessionId, observation).catch(error => {
+      const routes = Object.values(shapingPaths);
+      const serverShaping = shapingFor(shaping, shapingPaths, 'server');
+      const clientApplied = belongs(latest.current, plan) && latest.current?.audioShapingState === 'applied';
+      const appliedBy = clientShaping && clientApplied ? 'client'
+        : routes.includes('server') && (shapingActive(serverShaping) || !routes.includes('client')) ? 'server'
+        : routes.includes('client') && !clientShaping ? 'client' : undefined;
+      const audioShaping = appliedBy ? { ...AUDIO_SHAPING_OFF, ...shapingFor(shaping, shapingPaths, appliedBy), appliedBy } as const : undefined;
+      vela.playback.observe(event.sessionId, audioShaping ? { ...observation, audioShaping } : observation).catch(error => {
         const gone = error instanceof VelaError && (error.status === 404 || error.status === 410);
         if (gone) startOver(event.sessionId);
         else console.warn(`Playback observation not delivered: ${String(error)}`);
@@ -823,6 +847,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       plan: chromePlan,
       sessionCompleted: !!chromePlan && playback.phase === 'ended',
       sound,
+      audioShapingReplacing: !plan && !!playback.serverAudioShaping && matchesWatch(target, playback.target)
+        && (playback.phase === 'starting' || playback.phase === 'preparing'),
+      audioShaping: plan ? { values: shaping, paths: shapingPaths, choose: chooseShaping } : undefined,
       snapshot: playback.phase === 'preparing' ? null
         : snapshot && plan?.sourceFailure === 'version_unavailable'
           ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }

@@ -660,7 +660,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       case 'subtitles':
         return <SubtitlesMenu look={look} view={view} blocked={blocked} send={send} overlays={overlaySwitches} />;
       case 'audio':
-        return <AudioMenu look={look} view={view} blocked={blocked} send={send} />;
+        return <AudioMenu look={look} view={view} blocked={blocked} replacing={state.audioShapingReplacing} send={send} />;
       case 'quality':
         return qualityMenuRows({
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,

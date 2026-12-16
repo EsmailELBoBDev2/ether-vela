@@ -141,6 +141,9 @@ export interface LiveSnapshot {
 export interface Snapshot {
   /** Advisory target requested by the active adaptive VOD probe. */
   warmRung?: { variant: number; attempt: number };
+  audioShapingState?: 'off' | 'applied' | 'unavailable';
+  /** The current route can decode to PCM for shaping, even with the controls off. */
+  audioShapingAvailable?: boolean;
   /** The platform joined live because the saved recovery position left the loaded window. */
   timeshiftRecoveryEvicted?: boolean | null;
   sessionId: string | null;

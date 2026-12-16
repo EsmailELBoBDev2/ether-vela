@@ -1,6 +1,7 @@
 import { videoInfo } from '../video-info';
 import { configureEngineAssets } from 'webgpu-player/src/EngineAssets';
-import { createCoreAudioOutput } from '../universal/audio/core-output';
+import { CoreAudioOutput } from '../universal/audio/core-output';
+import type { AudioShapingDSP } from '@vela/player-api';
 import type { OriginalBackend, OriginalRuntimeOptions, UniversalReadout } from '../universal/loader';
 import type { OriginalMedia } from '../universal/source';
 import { acquireCoreVideo, prewarmCoreVideo } from './render/warmup';
@@ -11,7 +12,6 @@ import { PlaybackCore, type CoreState } from './runtime';
 import type { AudioTrack } from './types';
 import { canonicalAudioCodec } from '../universal/audio/packages';
 import { VideoDecoderRouter, type VideoPresentation } from './decode/video';
-import type { AudioOutput } from './types';
 import type { PlaybackFormat } from '../format-info';
 import { dolbyVisionRoute, type DolbyVisionRoute } from './dolby-vision';
 import { audioSourceFormat, videoOutputFormat, videoSourceFormat } from './format';
@@ -62,7 +62,17 @@ export class UniversalRuntime implements OriginalBackend {
   private audioSelection = 0;
   private notes: string[] = [];
   private videoRouter: VideoDecoderRouter | null = null;
-  private audioOutput: AudioOutput | null = null;
+  private audioOutput: CoreAudioOutput | null = null;
+  private shaping?: AudioShapingDSP;
+
+  setAudioShaping(value: AudioShapingDSP | undefined) {
+    this.shaping = value;
+    this.audioOutput?.setAudioShaping(value);
+  }
+
+  get audioShapingState() {
+    return this.audioOutput?.audioShapingState;
+  }
   private dolbyVision: DolbyVisionRoute = { kind: 'none' };
   constructor(private readonly options: OriginalRuntimeOptions) {
     this.volume = options.surface.video.volume;
@@ -93,7 +103,8 @@ export class UniversalRuntime implements OriginalBackend {
         dispose: () => resources.release(),
       },
       (audio) =>
-        (this.audioOutput = createCoreAudioOutput({
+        (this.audioOutput = new CoreAudioOutput({
+          audioShaping: this.shaping,
           ...audio,
           libraryBaseURL: options.assets.baseURL,
           assetKey: options.assets.assetKey,

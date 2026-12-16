@@ -14,6 +14,7 @@ internal class PlayerState {
   }
 
   var loaded = false
+  var audioShapingState: String? = null
   var hasFrame = false
   var hasVideoTrack = false
   var audioWithoutSurface = false

@@ -193,6 +193,7 @@ internal class PlayerReport(
       "seekGeneration" to (plan?.seekGeneration ?: 0),
       "timeshiftRecoveryEvicted" to state.timeshiftRecoveryEvicted.takeIf { it },
       "state" to phase,
+      "audioShapingState" to state.audioShapingState.takeIf { current && !previewing },
       "capabilities" to mapOf("pip" to (!previewing && pictureInPicture()), "fullscreen" to false, "audioSwitch" to !previewing),
       "qualityIds" to emptyList<String>(),
       "renditions" to emptyList<Any>(),
