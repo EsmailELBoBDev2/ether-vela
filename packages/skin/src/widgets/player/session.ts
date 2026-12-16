@@ -21,6 +21,7 @@ import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { seekBurst } from './seek-burst';
+import { playbackTimeline } from './timeline';
 import { watchUpNextSeek } from './up-next-model';
 
 const SEEK_BURST_MS = 90;
@@ -141,7 +142,26 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const plan = matchesWatch(target, playback.target) ? playback.plan : null;
   const sessionId = plan?.sessionId ?? '';
   const [seeks] = useState(() => seekBurst<number>(SEEK_BURST_MS));
-  useLayoutEffect(() => () => seeks.cancel(), [seeks, sessionId, plan?.sourceGeneration, focused]);
+  const sourceGeneration = plan?.sourceGeneration;
+  const timeline = useMemo(() => playbackTimeline(() => {
+    const active = vela.getState().playback.plan;
+    return !!active && active.sessionId === sessionId && active.sourceGeneration === sourceGeneration;
+  }, seeks.flush), [vela, sessionId, sourceGeneration, seeks]);
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
+  const pendingSeek = useRef<{ id: number; position: number; paused: boolean } | null>(null);
+  useLayoutEffect(() => () => {
+    timeline.discard();
+    pendingSeek.current = null;
+    seeks.cancel();
+  }, [timeline, seeks]);
+  useLayoutEffect(() => {
+    if (!focused) {
+      timeline.finishHold();
+      if (Platform.isTV) seeks.flush();
+      else seeks.cancel();
+    }
+  }, [focused, timeline, seeks]);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   // The file showing, which a track pick names a track of.
@@ -160,6 +180,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const begin = useCallback(
     (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
+      timelineRef.current.discard();
+      pendingSeek.current = null;
       seeks.cancel();
       automated.current = null;
       delivery.current = deliveryWatch();
@@ -197,6 +219,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   // A retained route can unmount after another watch has taken over.
   const stop = useCallback(() => {
+    timelineRef.current.discard();
+    pendingSeek.current = null;
     seeks.cancel();
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
   }, [vela, external, kind, id, seeks]);
@@ -224,10 +248,28 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // 'inactive' state (Control Center, a system alert) keeps it. A picture-in-picture window keeps the
   // watch while the app is away, until the viewer closes it.
   const away = useRef<ReturnType<typeof backgroundCheckpoint> | null>(null);
+  // Stopping removes the plan synchronously. If the final seek has not reached
+  // the view yet, let React commit its command before removing that view.
+  const renderedCommand = useRef<number | undefined>(undefined);
+  const stopAfterSeek = useRef(false);
+  useLayoutEffect(() => {
+    renderedCommand.current = sent.command?.id;
+    if (stopAfterSeek.current) {
+      stopAfterSeek.current = false;
+      if (away.current) stop();
+    }
+  }, [sent, stop]);
   const suspend = useCallback(() => {
-    away.current = backgroundCheckpoint(position.current, presented.current, paused.current);
-    stop();
-  }, [stop]);
+    if (Platform.isTV) {
+      timelineRef.current.onBackground();
+      seeks.flush();
+    }
+    const seek = pendingSeek.current;
+    away.current = seek ? { position: seek.position, paused: seek.paused }
+      : backgroundCheckpoint(position.current, presented.current, paused.current);
+    if (seek && (renderedCommand.current ?? 0) < seek.id) stopAfterSeek.current = true;
+    else stop();
+  }, [stop, seeks]);
   const shownAwayRef = useRef(shownAway);
   shownAwayRef.current = shownAway;
   useEffect(() => {
@@ -321,6 +363,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setRefused('');
     if (input.type === 'pause') viewerPaused.current = true;
     else if (input.type === 'play' || input.type === 'catchUp') viewerPaused.current = false;
+    if (Platform.isTV && input.type === 'seek' && current && !current.live && !current.catchUp) {
+      pendingSeek.current = { id: nextId.current, position: input.seconds,
+        paused: pendingSeek.current?.paused ?? (viewerPaused.current || paused.current) };
+    } else if (pendingSeek.current && (input.type === 'play' || input.type === 'pause')) {
+      pendingSeek.current.paused = input.type === 'pause';
+    } else if (input.type === 'seekBy') pendingSeek.current = null;
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
     if (input.type === 'quality') {
@@ -702,6 +750,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           setRollbackMessage('');
         }
         presented.current = presentedAfter(presented.current, reported.current, next);
+        // Buffering or an old clock report cannot overwrite an unconfirmed seek.
+        if (pendingSeek.current && presented.current && !next.waiting && next.seekTarget == null &&
+            (seekLanded || Math.abs(next.position - pendingSeek.current.position) < 1.5)) pendingSeek.current = null;
         if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
           setSound(previous => reportedPlaybackSound(previous, next));
         }
@@ -737,6 +788,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       else setFailure(error);
     },
     onCommand: event => {
+      if (!event.ok && event.id === pendingSeek.current?.id) pendingSeek.current = null;
       if (!event.ok && event.id === pendingQuality.current) setPendingQualityId(undefined);
       if (!event.ok && pendingAudio.current?.commandId === event.id) pendingAudio.current = null;
       if (!event.ok && pendingSubtitle.current?.commandId === event.id) pendingSubtitle.current = null;
@@ -809,6 +861,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const owned = owner && !ownedPlan ? owner : undefined;
   return {
     chrome: {
+      timeline,
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,

@@ -31,6 +31,7 @@ import { statsCardPlace } from './performance';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
+import { playbackTimeline } from './timeline';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH, skipPlacement } from './phone-layout';
@@ -734,6 +735,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown,
   });
 
+  const timeline = useMemo(() => state.timeline ?? playbackTimeline(),
+    [state.timeline, state.plan?.sessionId, state.plan?.sourceGeneration]);
   const remoteTimeline = useRef<RemoteTimeline | null>(null);
   useShortcuts({
     active: state.routeFocused !== false,
@@ -1184,6 +1187,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           visible={idle.visible && (!failed || opened === 'quality')}
           reveal={reveal}
           stepFrom={steady.stepFrom}
+          timelineOwner={timeline}
           remoteTimeline={remoteTimeline}
           onTimelineFocus={steady.timelineFocus}
           blocked={blocked}

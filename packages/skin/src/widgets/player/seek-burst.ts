@@ -4,15 +4,19 @@ export function seekBurst<T>(delayMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending: (() => void) | undefined;
 
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    const send = pending;
+    pending = undefined;
+    send?.();
+  }
+
   return {
+    flush,
     submit(target: T, dispatch: (target: T) => void) {
       pending = () => dispatch(target);
-      timer ??= setTimeout(() => {
-        timer = undefined;
-        const send = pending;
-        pending = undefined;
-        send?.();
-      }, delayMs);
+      timer ??= setTimeout(flush, delayMs);
     },
     cancel() {
       clearTimeout(timer);

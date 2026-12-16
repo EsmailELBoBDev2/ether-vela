@@ -285,6 +285,7 @@ interface BottomProps {
   reveal: Reveal;
   /** The target of a step taken a moment ago, which the engine has yet to report. */
   stepFrom(): number | null;
+  timelineOwner: import('./timeline').PlaybackTimeline;
   remoteTimeline: React.RefObject<RemoteTimeline | null>;
   /** The timeline gained or lost focus. */
   onTimelineFocus?(focused: boolean): void;
@@ -481,11 +482,12 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, timelineOwner, remoteTimeline, onTimelineFocus }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
+        key={`${state.plan?.sessionId}:${state.plan?.sourceGeneration}`}
         look={look}
         view={view}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
@@ -494,6 +496,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
         stepFrom={stepFrom}
         disabled={blocked}
         routeFocused={state.routeFocused}
+        timeline={timelineOwner}
         remoteTimeline={remoteTimeline}
         onFocusChange={onTimelineFocus}
         onSeek={seek}
@@ -515,7 +518,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live, remoteTimeline, onTimelineFocus }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live, timelineOwner, remoteTimeline, onTimelineFocus }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
@@ -533,12 +536,13 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
         disabled={blocked}
         routeFocused={state.routeFocused}
+        timeline={timelineOwner}
         remoteTimeline={remoteTimeline}
         onFocusChange={onTimelineFocus}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
         onPreviewClearance={onPreviewClearance}
-        live={{ label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
+        live={{ start: window.start, label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
       />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={[look.text(12, 400, look.inkSecondary), { fontVariant: ['tabular-nums'] }]}>

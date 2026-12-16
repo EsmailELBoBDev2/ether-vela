@@ -91,11 +91,12 @@ export type RemoteTimeline = {
   startRepeat?(direction: -1 | 1): void;
   refreshRepeat?(direction: -1 | 1): void;
   stopRepeat?(direction?: -1 | 1): void;
+  cancelPress?(direction: -1 | 1): void;
   finishHold?(): void;
   onBackground?(): void;
 };
 
-export type TimelinePress = { id?: number; direction: -1 | 1; state: 'down' | 'held' | 'interrupted' };
+export type TimelinePress = { id?: number; direction: -1 | 1; state: 'down' | 'held' | 'released' | 'interrupted' };
 
 /** Route all timeline holds through the same active listener as the picture.
  * A held arrow belongs to the timeline until up, even if the timeline unmounts. */
@@ -125,8 +126,13 @@ export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline 
   const press = presses.get(eventType);
   if (fact && press?.id !== fact.id) return true;
   if (press && timeline?.pendingPress?.current === press) timeline.pendingPress.current = null;
-  if (phase !== 'repeat') presses.delete(eventType);
   if (press?.state === 'interrupted') return true;
+  if (phase === 'cancelled') {
+    if (press) press.state = 'interrupted';
+    timeline?.cancelPress?.(direction);
+    return true;
+  }
+  if (press?.state === 'released') return true;
   if (phase === 'repeat') {
     if (focused && press) {
       if (press.state === 'down') {
@@ -138,7 +144,9 @@ export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline 
     }
     return false;
   }
-  if (press?.state === 'held' || phase === 'cancelled') {
+  const held = press?.state === 'held';
+  if (press) press.state = 'released';
+  if (held) {
     timeline?.stopRepeat?.(direction);
     return true;
   }

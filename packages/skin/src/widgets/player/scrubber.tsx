@@ -10,32 +10,23 @@
 import type { TrickplayFrame } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import type { PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { bubbleLeft, scrubPreviewClearance, scrubberReach, timecode, type PlayerView } from './present';
-import { SCRUBBER_TEST_ID, type RemoteTimeline, type TimelinePress } from './remote-actions';
+import { SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
+import type { PlaybackTimeline } from './timeline';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useTimelineFocus } from './player-focus';
 
 const PAGE_SECONDS = 60;
-/** TV: the presses stop for this long, then the timeline seeks. */
-const SETTLE_MS = 650;
-const STALE_REPEAT_MS = 500;
 /** A released target is held until the engine reports a position this close, or this long passes. */
 const CAUGHT_UP_SECONDS = 1.5;
 const HOLD_MS = 5000;
-
-interface TimelineHold {
-  direction: -1 | 1;
-  start: number;
-  timer?: ReturnType<typeof setInterval>;
-  stale?: ReturnType<typeof setTimeout>;
-}
 
 interface Props {
   look: PlayerLook;
@@ -44,6 +35,7 @@ interface Props {
   seekForward: number;
   disabled: boolean;
   routeFocused?: boolean;
+  timeline: PlaybackTimeline;
   remoteTimeline: RefObject<RemoteTimeline | null>;
   /** The timeline gained or lost focus. */
   onFocusChange?(focused: boolean): void;
@@ -58,10 +50,10 @@ interface Props {
   /** The target of a step the chrome took a moment ago, not yet reported by the engine. */
   stepFrom?(): number | null;
   /** A live rewind window: how a point reads (its distance behind live), and the live edge marked at the end. */
-  live?: { label(seconds: number): string; color: string; atEdge: boolean };
+  live?: { start: number; label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, timeline, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   // Its focus at a reveal: one entry, which decides how the host focuses it (player-focus.ts).
   const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
@@ -74,23 +66,8 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   /** The timeline's width, so the bubble can stay over it at either end. */
   const [trackWidth, setTrackWidth] = useState(0);
   const thumbX = useSharedValue(0);
-  const settle = useRef<{ timer: ReturnType<typeof setTimeout>; run(): void } | null>(null);
-  const pendingPress = useRef<TimelinePress | null>(null);
-  const repeat = useRef<TimelineHold | null>(null);
-  const stepTarget = useRef<number | null>(null);
   const duration = view.duration;
   const remoteDisabled = disabled || duration <= 0 || routeFocused === false;
-  const stopRepeat = useCallback((direction?: -1 | 1) => {
-    if (pendingPress.current && (!direction || pendingPress.current.direction === direction)) {
-      pendingPress.current.state = 'interrupted';
-      pendingPress.current = null;
-    }
-    if (!repeat.current || (direction && repeat.current.direction !== direction)) return;
-    clearInterval(repeat.current.timer);
-    clearTimeout(repeat.current.stale);
-    repeat.current = null;
-  }, []);
-
   // Let go of a released target once the engine is there (or has had its chance).
   useEffect(() => {
     if (!held) return;
@@ -99,15 +76,9 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     return () => clearTimeout(timer);
   }, [held, view.position]);
 
-  const cancelSettle = () => {
-    clearTimeout(settle.current?.timer);
-    settle.current = null;
-  };
-
-  const commit = (seconds: number, alreadySent = false) => {
+  const commit = (seconds: number, alreadySent = false, settled = false) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
-    cancelSettle();
-    stepTarget.current = null;
+    if (!settled) timeline.discard();
     setTarget(null);
     setHeld({ seconds: clamped, at: Date.now() });
     onActive(false);
@@ -142,8 +113,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   const grant = (event: GestureResponderEvent) => {
     const track = box.current;
     if (!track) return;
-    cancelSettle();
-    stepTarget.current = null;
+    timeline.discard();
     const press: ScrubGesture = { pageX: event.nativeEvent.pageX, released: false };
     gesture.current = press;
     setTarget(null);
@@ -190,72 +160,30 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
       : {};
 
   const step = (direction: -1 | 1, heldMs = 0) => {
-    if (repeat.current && repeat.current.direction !== direction) stopRepeat();
     const multiplier = Math.min(10, 1 + Math.floor(heldMs / 500));
-    const from = stepTarget.current ?? held?.seconds ?? stepFrom?.() ?? view.position;
+    const from = timeline.offset() ?? held?.seconds ?? stepFrom?.() ?? view.position;
     const next = Math.max(0, Math.min(duration, from + multiplier * (direction > 0 ? seekForward : -seekBack)));
-    stepTarget.current = next;
     // Paint the step before React reconciles the preview bubble, thumbnail, and seek state.
     thumbX.value = scrubFraction(next, duration) * trackWidth;
     onActive(true);
     setTarget(next);
-    cancelSettle();
-    // Live steps retain offsets and settle in the window of the last step.
-    const run = () => (live ? commit : latest.current.commit)(next);
-    settle.current = { timer: setTimeout(run, SETTLE_MS), run };
+    // Live steps retain the last window. A title can shorten before settlement.
+    timeline.preview(direction, next, live?.start ?? 0, offset => (live ? commit : latest.current.commit)(offset, false, true));
   };
 
-  const finishHold = () => {
-    const running = repeat.current?.timer !== undefined;
-    stopRepeat();
-    if (running && stepTarget.current !== null) commit(stepTarget.current);
-  };
-  const onBackground = () => {
-    // Before the first repeat, complete the focused down as a single tap.
-    if (pendingPress.current) step(pendingPress.current.direction);
-    stopRepeat();
-    settle.current?.run();
-  };
-  const latest = useRef({ step, commit, finishHold });
-  const runRepeat = (hold: TimelineHold) => {
-    const tick = () => latest.current.step(hold.direction, performance.now() - hold.start);
-    tick();
-    hold.timer = setInterval(tick, 150);
-  };
-  const startRepeat = (direction: -1 | 1) => {
-    if (repeat.current?.direction === direction) return;
-    stopRepeat();
-    repeat.current = { direction, start: performance.now() };
-    runRepeat(repeat.current);
-  };
-  const refreshRepeat = (direction: -1 | 1) => {
-    const hold = repeat.current;
-    if (hold?.direction !== direction) return;
-    if (hold.timer === undefined) runRepeat(hold);
-    clearTimeout(hold.stale);
-    hold.stale = setTimeout(() => {
-      // Pause ticks but retain the original ramp until release or loss of ownership.
-      clearInterval(hold.timer);
-      hold.timer = undefined;
-    }, STALE_REPEAT_MS);
-  };
+  const latest = useRef({ step, commit });
+  useLayoutEffect(() => timeline.attach((direction, ms) => latest.current.step(direction, ms)), [timeline]);
   useLayoutEffect(() => {
-    latest.current = { step, commit, finishHold };
-    if (remoteDisabled) finishHold();
-    const target = {
-      focused, disabled: remoteDisabled, pendingPress, step, startRepeat, refreshRepeat, stopRepeat, finishHold, onBackground,
-    };
+    latest.current = { step, commit };
+    if (remoteDisabled) timeline.finishHold();
+    const target = { ...timeline, focused, disabled: remoteDisabled, step };
     remoteTimeline.current = target;
     return () => {
       if (remoteTimeline.current === target) remoteTimeline.current = null;
     };
   });
 
-  useLayoutEffect(() => () => {
-    latest.current.finishHold();
-    gesture.current = null;
-    cancelSettle();
-  }, []);
+  useLayoutEffect(() => () => { gesture.current = null; }, []);
 
   const boundedTarget = live || target === null ? target : Math.min(duration, target);
   const shown = boundedTarget ?? held?.seconds ?? view.position;
@@ -360,12 +288,11 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         onBlur={() => {
           if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: false });
           onFocusChange?.(false);
-          stopRepeat();
+          timeline.finishHold();
           setFocused(false);
-          if (stepTarget.current !== null) commit(stepTarget.current);
         }}
         onPress={() => {
-          if (stepTarget.current !== null) commit(stepTarget.current);
+          timeline.finishHold();
         }}
         style={{ position: 'absolute', left: 0, right: 0, top: reach.above, bottom: reach.below, justifyContent: 'center' }}
         {...keys}

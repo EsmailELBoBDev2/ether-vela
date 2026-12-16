@@ -7,7 +7,7 @@ import type { Shortcuts } from '../../src/widgets/player/keys';
 import type { RemoteTimeline } from '../../src/widgets/player/remote-actions';
 
 // Render just the timeline and its shortcut handler, retaining hook state between input events.
-const cleanups = new Set<() => void>();
+let cleanups = new Set<() => void>();
 let cursor = 0;
 let slots: unknown[] = [];
 function ref<T>(current: T) {
@@ -24,17 +24,34 @@ function effect(run: () => void | (() => void), deps?: unknown[]) {
   if (cleanup) cleanups.add(cleanup);
   previous.current = { deps, cleanup };
 }
+function memo<T>(fn: () => T, deps: unknown[]) {
+  const slot = ref<{ deps: unknown[]; value: T } | null>(null);
+  if (!slot.current || !deps.every((value, i) => value === slot.current!.deps[i])) slot.current = { deps, value: fn() };
+  return slot.current.value;
+}
 const react = { ...await import('react') };
 mock.module('react', () => ({
-  ...react, useMemo: (fn: () => unknown) => fn(), useRef: ref, useContext: () => null, useCallback: (fn: unknown) => ref(fn).current,
+  ...react, useMemo: memo, useRef: ref, useContext: () => null, useCallback: (fn: unknown, deps: unknown[]) => memo(() => fn, deps),
   useEffect: effect, useLayoutEffect: effect,
   useState(initial: unknown) {
-    const state = ref(initial);
-    return [state.current, (value: unknown) => { state.current = value; }];
+    const state = ref(cursor in slots || typeof initial !== 'function' ? initial : initial());
+    return [state.current, (value: unknown) => { state.current = typeof value === 'function' ? value(state.current) : value; }];
   },
 }));
-const Platform = { OS: 'ios' };
-mock.module('react-native', () => ({ Platform, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View' }));
+const Platform = { OS: 'ios', isTV: true };
+const appListeners = new Set<(state: string) => void>();
+const AppState = {
+  addEventListener(_: string, listener: (state: string) => void) {
+    appListeners.add(listener);
+    return { remove: () => appListeners.delete(listener) };
+  },
+};
+let store: { getState(): unknown; client: unknown; playback: unknown };
+mock.module('@vela/core/react', () => ({
+  useVela: () => store,
+  useVelaState: (read: (state: unknown) => unknown) => read(store.getState()),
+}));
+mock.module('react-native', () => ({ Platform, AppState, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View' }));
 mock.module('react-native-reanimated', () => ({ default: { View: 'View' }, useAnimatedStyle: () => ({}), useSharedValue: () => ({}) }));
 mock.module('expo-image', () => ({ Image: 'Image' }));
 mock.module('../../src/widgets/player/stats-overlay', () => ({ STATS_CLOSE: 'player-stats-close' }));
@@ -62,9 +79,11 @@ mock.module('../../src/widgets/player/remote', () => ({
   usePlayerRemote: (_: unknown, listener: typeof listeners[number]) => listeners.push(listener),
 }));
 
+const { usePlaybackSession } = await import('../../src/widgets/player/session');
 const { setTvHostFacts } = await import('../../src/tv-focus');
 const { useShortcuts } = await import('../../src/widgets/player/keys');
 const { BottomBar } = await import('../../src/widgets/player/bars');
+const { playbackTimeline } = await import('../../src/widgets/player/timeline');
 const { Scrubber } = await import('../../src/widgets/player/scrubber');
 const { PICTURE_TEST_ID, SCRUBBER_TEST_ID } = await import('../../src/widgets/player/remote-actions');
 const advance = (ms: number) => jest.advanceTimersByTime(ms);
@@ -102,7 +121,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
   const actions = { ...intervals, remote, visible: !picture, backAction: 'exit', wake() {}, wakeOnKey() {},
     seekBy: (delta: number) => { immediate.push(delta); } } as unknown as Shortcuts;
   const props = {
-    ...intervals, remoteTimeline: timeline, disabled: false, routeFocused: true,
+    ...intervals, timeline: playbackTimeline(), remoteTimeline: timeline, disabled: false, routeFocused: true,
     onActive: mock((_active: boolean) => {}), onPreviewClearance() {},
     look: { scrim: '#000000', tv: !web, size: Number, text: () => ({}) },
     view: { duration, position: 100, buffered: [], chapters: [] },
@@ -119,7 +138,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     if (!window) return props;
     // Use the live bar's real window conversion in both directions.
     const bar = BottomBar({
-      ...props, state: { playbackChoices: intervals }, live: { live: true, window: { ...window, seekable: true },
+      ...props, timelineOwner: props.timeline, state: { playbackChoices: intervals }, live: { live: true, window: { ...window, seekable: true },
         windowStartAt: 0, windowEdgeAt: 1000000 }, seek: props.onSeek, stepFrom: () => null,
     } as unknown as Parameters<typeof BottomBar>[0]);
     const row = children(bar.props.children).find(child => child.props.onLayout)!;
@@ -129,11 +148,21 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     return children(live.type(live.props)).find(child => child.type === Scrubber)!.props;
   }
   let bubble: JSX.Element | undefined;
+  let controlsMounted = true;
+  const viewCleanups = new Set<() => void>();
+  function teardown() {
+    controlsMounted = false;
+    for (const cleanup of viewCleanups) cleanup();
+    viewCleanups.clear();
+  }
   function render() {
     cursor = 0;
     listeners = [];
     useShortcuts(actions, timeline);
+    const shortcutCleanups = cleanups;
+    cleanups = viewCleanups;
     const controls = children(Scrubber(timelineProps()));
+    cleanups = shortcutCleanups;
     bubble = controls.find(child => child.props.testID === 'player-scrub-bubble');
     return controls.find(child => child.props.testID === SCRUBBER_TEST_ID)!.props;
   }
@@ -160,7 +189,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
       send(arrow, 0, 1 + elapsed / 50);
     }
   }
-  const position = () => render().accessibilityValue.now;
+  const position = () => controlsMounted ? render().accessibilityValue.now : undefined;
   function frame() {
     render();
     const image = bubble && children(bubble).find(child => child.props.children?.props?.frame);
@@ -173,11 +202,12 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     render();
   }
   function unmount() {
+    teardown();
     listeners = [];
     for (const cleanup of cleanups) cleanup();
     cleanups.clear();
   }
-  return { actions, background: () => background(), unmount, send, right, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
+  return { actions, background: () => background(), unmount, teardown, send, right, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
 }
 
 // The host recognizes a hold. Repeated downs keep it alive without adding steps.
@@ -453,8 +483,7 @@ test('a shrinking window bounds the preview and the settled seek', () => {
 });
 
 for (const host of ['Android TV', 'Fire OS']) {
-  // Unmount cancels a pending settle after a tap (4076959a8) or release
-  // (c619cff4c). Expiry ends the hold just like a release.
+  // Removing the controls leaves the watch open and settles the preview.
   for (const end of ['expiry', 'release', 'tap']) {
     test(host + ' unmount before settlement after ' + end, () => {
       const { send, position, seeks, unmount } = player(host);
@@ -467,8 +496,9 @@ for (const host of ['Android TV', 'Fire OS']) {
       expect(position()).toBe(end === 'tap' ? 130 : 220);
       advance(100);
       unmount();
+      expect(seeks).toEqual([end === 'tap' ? 130 : 220]);
       advance(650);
-      expect(seeks).toEqual([]);
+      expect(seeks).toEqual([end === 'tap' ? 130 : 220]);
     });
   }
 
@@ -813,4 +843,213 @@ test('live steps keep the last window when a bound changes before settlement', (
     advance(650);
     expect(seeks).toEqual([230]);
   }
+});
+
+// Keep the session mounted while the controls are removed. Render the real
+// session hook against a store that records the restart and view commands.
+function watch(start: number, paused: boolean) {
+  appListeners.clear();
+  const target = { kind: 'title' as const, id: 'film' };
+  const plan = { sessionId: 'watch', sourceGeneration: 1, seekGeneration: 1, selectedPathId: 'main',
+    paths: [{ id: 'main', transport: 'hls', adaptive: true }], audioTracks: [], subtitleTracks: [] };
+  const state = { playback: { target, sessionId: plan.sessionId, phase: 'playing', plan: plan as typeof plan | null }, titles: {},
+    playerSettings: { seekBack: 5, seekForward: 30 } };
+  const starts: (number | undefined)[] = [];
+  const commands: number[] = [];
+  const seekIds = new Set<number>();
+  store = {
+    getState: () => state,
+    client: async () => ({}),
+    playback: {
+      audioShapingPaths: () => ({ nightMode: 'unavailable', dialogueBoost: 'unavailable', loudness: 'unavailable' }),
+      start: (item: { positionSeconds?: number }) => starts.push(item.positionSeconds),
+      stop() { state.playback.plan = null; }, snapshot() {}, hasFixedQuality: true, onSourceRetry: () => () => {},
+    },
+  };
+  const sessionSlots: unknown[] = [];
+  const sessionCleanups = new Set<() => void>();
+  function renderSession(focused = true) {
+    const saved = { slots, cursor, cleanups };
+    slots = sessionSlots;
+    cleanups = sessionCleanups;
+    cursor = 0;
+    const session = usePlaybackSession(target, undefined, undefined, false, undefined, focused);
+    ({ slots, cursor, cleanups } = saved);
+    const command = session.view.command;
+    if (command?.type === 'seek' && !seekIds.has(command.id)) {
+      seekIds.add(command.id);
+      commands.push(command.seconds);
+    }
+    return session;
+  }
+  const session = renderSession();
+  function report(position: number, waiting = false) {
+    session.view.onSnapshot!({ sessionId: 'watch', sourceGeneration: 1, seekGeneration: 1, position,
+      state: waiting ? 'buffering' : paused ? 'paused' : 'playing', waiting, videoPresented: !waiting,
+      seekTarget: null, duration: 9000, speed: 1, failure: null } as import('@vela/player-api').Snapshot);
+  }
+  report(start);
+  const change = (state: string) => appListeners.forEach(listener => listener(state));
+  function home() {
+    change('background');
+    renderSession();
+    expect(state.playback.plan).toBeNull();
+  }
+  function back() {
+    change('active');
+    state.playback.sessionId = 'returned';
+    state.playback.plan = { ...plan, sessionId: 'returned' };
+    renderSession();
+    const command = renderSession().view.command;
+    return { position: starts.at(-1), paused: command?.type === 'pause' };
+  }
+  return { session, state, commands, renderSession, home, back, report };
+}
+
+for (const paused of [true, false]) {
+  test('Home flushes a queued VOD seek and checkpoints its target, paused=' + paused, () => {
+    const w = watch(704, paused);
+    w.session.chrome.send({ type: 'seek', seconds: 624 });
+    w.renderSession();
+    expect(w.commands).toEqual([]);
+    w.home();
+    advance(1000);
+    w.renderSession();
+    expect([w.commands, w.back()]).toEqual([[624], { position: 624, paused }]);
+  });
+}
+
+function watchPlayer(host: string, start: number, paused: boolean) {
+  const p = player(host);
+  const w = watch(start, paused);
+  p.props.view.position = start;
+  p.props.timeline = w.session.chrome.timeline!;
+  p.props.onSeek = seconds => {
+    w.session.chrome.send({ type: 'seek', seconds });
+    return p.seeks.push(seconds);
+  };
+  p.render();
+  return { p, w };
+}
+
+const orders = ['CUB', 'CBU', 'UCB', 'UBC', 'BCU', 'BUC', 'CU', 'UC', 'CB', 'BC', 'UB', 'BU', 'C', 'U', 'B'];
+for (const host of ['Android TV', 'Fire OS']) {
+  for (const [kind, target] of [['running', 190], ['quiet', 220], ['released', 190], ['tap', 130]] as const) {
+    for (const order of orders) {
+      test(host + ' ' + kind + ' preview settles once on ' + order, () => {
+        const paused = host === 'Fire OS';
+        const { p, w } = watchPlayer(host, 100, paused);
+        p.right('began');
+        if (kind !== 'tap') {
+          p.right('repeat');
+          advance(kind === 'quiet' ? 501 : 300);
+        }
+        if (kind === 'tap' || kind === 'released') p.right('ended');
+        expect(p.position()).toBe(target);
+        expect(p.seeks).toEqual([]);
+        for (const event of order) {
+          if (event === 'C') p.right('cancelled');
+          if (event === 'U') p.teardown();
+          if (event === 'B') {
+            if (paused) w.home();
+            p.background();
+            if (!paused) w.home();
+          }
+          expect(p.seeks).toEqual([target]);
+        }
+        p.right('ended');
+        w.renderSession();
+        if (!order.includes('B')) w.home();
+        expect(w.commands).toEqual([target]);
+        advance(2000);
+        w.renderSession();
+        expect([p.seeks, p.immediate, w.commands]).toEqual([[target], [], [target]]);
+        expect(w.back()).toEqual({ position: target, paused });
+      });
+    }
+  }
+}
+
+for (const boundary of ['close', 'source', 'session']) {
+  test('discard a pending timeline seek on ' + boundary, () => {
+    const { p, w } = watchPlayer('Android TV', 100, false);
+    p.right('began');
+    p.right('repeat');
+    advance(300);
+    expect(p.position()).toBe(190);
+    if (boundary === 'close') w.session.stop();
+    else {
+      const playback = w.state.playback;
+      if (!playback.plan) throw new Error('Missing plan');
+      playback.plan = boundary === 'source' ? { ...playback.plan, sourceGeneration: 2 }
+        : { ...playback.plan, sessionId: 'replacement' };
+      w.renderSession();
+    }
+    p.teardown();
+    p.background();
+    advance(2000);
+    w.renderSession();
+    expect([p.seeks, w.commands]).toEqual([[], []]);
+  });
+}
+
+for (const [host, start, preview, paused] of [
+  ['Fire TV 4K', 704, 624, true], ['Google TV Streamer', 465, 404, false],
+] as const) {
+  test(host + ' returns from Home at the Left preview ' + (paused ? 'paused' : 'playing'), () => {
+    const { p, w } = watchPlayer(paused ? 'Fire OS' : 'Android TV', start, paused);
+    p.props.seekBack = start - preview;
+    p.render();
+    p.send('left', 0);
+    expect(p.send('left', 0, 1)).toBe(preview);
+    p.background();
+    w.home();
+    expect([p.seeks, w.commands, w.back()]).toEqual([[preview], [preview], { position: preview, paused }]);
+  });
+}
+
+for (const paused of [true, false]) {
+  test('an unconfirmed seek survives a buffering report before Home, paused=' + paused, () => {
+    const w = watch(704, paused);
+    w.session.chrome.send({ type: 'seek', seconds: 624 });
+    advance(90);
+    w.renderSession();
+    expect(w.commands).toEqual([624]);
+    w.report(704, true);
+    w.home();
+    expect(w.back()).toEqual({ position: 624, paused });
+  });
+  test('a presented seek returns checkpointing to reported progress, paused=' + paused, () => {
+    const w = watch(704, paused);
+    w.session.chrome.send({ type: 'seek', seconds: 624 });
+    advance(90);
+    w.renderSession();
+    w.report(624);
+    w.report(630);
+    w.home();
+    expect(w.back()).toEqual({ position: 630, paused });
+  });
+}
+
+test('a pause after the seek was rendered still stops at Home', () => {
+  const w = watch(704, false);
+  w.session.chrome.send({ type: 'seek', seconds: 624 });
+  advance(90);
+  w.renderSession();
+  w.session.chrome.send({ type: 'pause' });
+  w.renderSession();
+  w.home();
+  expect(w.back()).toEqual({ position: 624, paused: true });
+});
+
+test('route loss after the deadline drains the settled target before Home', () => {
+  const { p, w } = watchPlayer('Android TV', 100, false);
+  p.right('began');
+  p.right('ended');
+  advance(650);
+  expect(p.seeks).toEqual([130]);
+  w.renderSession(false);
+  w.renderSession(true);
+  w.home();
+  expect([w.commands, w.back()]).toEqual([[130], { position: 130, paused: false }]);
 });
