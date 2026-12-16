@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { artworkFitBinding, artworkPresentation } from '../src/artwork-fit';
+import { artworkFitBinding, artworkPresentation, plainArtworkFrame } from '../src/artwork-fit';
 
 test('only card, hero and detail artwork slots supply fit hints', () => {
   expect(artworkFitBinding('{card.poster}')).toBe('card.posterFit');
@@ -15,4 +15,12 @@ test('contain insets all edges equally and legacy art follows the skin', () => {
   });
   expect(artworkPresentation(undefined, 'fill')).toMatchObject({ contentFit: 'fill', inset: 0 });
   expect(artworkPresentation('cover', 'fill')).toMatchObject({ contentFit: 'cover', inset: 0 });
+});
+
+test('a decorative image can draw its layout frame only if it has no box paint', () => {
+  const frame = { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', flexShrink: 1 };
+  expect(plainArtworkFrame(frame)).toBe(true);
+  expect(plainArtworkFrame({ ...frame, position: 'relative' })).toBe(false);
+  expect(plainArtworkFrame({ ...frame, backgroundColor: '#000' })).toBe(false);
+  expect(plainArtworkFrame({ ...frame, transform: [{ scale: 1.1 }] })).toBe(false);
 });

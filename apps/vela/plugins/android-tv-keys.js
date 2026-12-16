@@ -221,7 +221,7 @@ ${focusAwareClipping}
       velaHeldPresses = 0
       return
     }
-    if (velaHeldDirection == android.view.View.FOCUS_DOWN) velaExposeFocusNeighbours(focused)
+    velaExposeFocusNeighbours(focused, velaHeldDirection)
     val spacer = velaBlockingSpacer(focused, velaHeldDirection)
     if (spacer != null) {
       velaAskToDraw(focused, spacer)
@@ -552,7 +552,10 @@ ${focusAwareClipping}
           if (focused.width > 0 && focused.height > 0) {
             focused.requestRectangleOnScreen(android.graphics.Rect(0, 0, focused.width, focused.height), true)
           }
-          velaExposeFocusNeighbours(focused)
+          velaExposeFocusNeighbours(focused, android.view.View.FOCUS_DOWN)
+        }
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && (type == "left" || type == "right")) {
+          velaExposeFocusNeighbours(focused, android.view.View.FOCUS_RIGHT)
         }
         val lazyDirection = when (type) {
           "down" -> android.view.View.FOCUS_DOWN

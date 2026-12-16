@@ -9,6 +9,9 @@
 // - Wraps the row in a TV `FocusBand` (`TVFocusGuideView autoFocus`) for focus memory.
 import { useMemo, useRef } from 'react';
 import { FlatList, Platform, View, type ViewStyle } from 'react-native';
+import { liteRender } from '../device-tier';
+import { focusAwareClipping } from '../tv-focus';
+import { homeViewportClipping } from '../viewport-clipping';
 import { measure, useHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { boxStyle } from '../translate';
@@ -164,6 +167,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
       <FlatList
         ref={scroller}
         horizontal
+        {...homeViewportClipping(host.env.route === 'home', liteRender(), focusAwareClipping())}
         data={entries}
         keyExtractor={item => item.key}
         showsHorizontalScrollIndicator={false}

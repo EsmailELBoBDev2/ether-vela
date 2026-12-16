@@ -33,7 +33,7 @@ import { CompactHeroCopy, FullWidthSection } from './render-shared';
 import { fill, holds, type RNode } from './resolve';
 import { textStyle, type Css } from './translate';
 import { VOCABULARY, type Ctx } from './vocabulary';
-import { artworkPresentation } from './artwork-fit';
+import { artworkPresentation, plainArtworkFrame } from './artwork-fit';
 import { screenImageSrc } from './screen/scope';
 import { pointerPolicy } from './pointer-policy';
 import { liteRender } from './device-tier';
@@ -197,31 +197,37 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const defaultFit = fx.contentFit ?? (node.artworkFitBinding && !ctx.screen ? 'cover' : 'fill');
   const { frame, contentFit } = artworkPresentation(contain || fit === 'cover' ? fit : undefined, defaultFit);
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
-  // The box carries the node's style and motion; the image fills it.
+  // Decorative card art in a plain frame can take its own geometry on lite Home.
+  const unwrapped = liteRender() && host.env.route === 'home' && !!ctx.row && !!ctx.card && hidden
+    && !contain && !node.fallback && Picture === Image && !needsAnimatedFrame(node) && plainArtworkFrame(style);
+  const picture = source ? (
+    <Picture
+      key={Picture === BackdropImage ? src : undefined}
+      source={source}
+      style={unwrapped ? style : frame}
+      contentFit={contentFit}
+      blurRadius={contain ? undefined : fx.imageBlur}
+      transition={node.fade && !liteRender() ? 420 : 0}
+      accessible={!hidden}
+      accessibilityLabel={hidden ? '' : alt}
+      {...(unwrapped ? { pointerEvents: 'none' as const, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const } : {})}
+      onLoadStart={probe?.onLoadStart}
+      onProgress={probe?.onProgress}
+      onDisplay={probe?.onDisplay}
+      onLoad={probe || node.fallback ? event => {
+        probe?.onLoad(event);
+        if (node.fallback) setLoadState({ src, ok: true });
+      } : undefined}
+      onError={node.fallback ? () => setLoadState({ src, ok: false }) : undefined}
+    />
+  ) : null;
+  if (unwrapped && picture) return picture;
+  // Other images fill the box carrying the node's style and motion.
   const image = (
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
       accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
-      {replacement ? <SkinNode node={replacement} ctx={ctx} /> : source ? (
-        <Picture
-          key={Picture === BackdropImage ? src : undefined}
-          source={source}
-          style={frame}
-          contentFit={contentFit}
-          blurRadius={contain ? undefined : fx.imageBlur}
-          transition={node.fade && !liteRender() ? 420 : 0}
-          accessible={!hidden}
-          accessibilityLabel={hidden ? '' : alt}
-          onLoadStart={probe?.onLoadStart}
-          onProgress={probe?.onProgress}
-          onDisplay={probe?.onDisplay}
-          onLoad={probe || node.fallback ? event => {
-            probe?.onLoad(event);
-            if (node.fallback) setLoadState({ src, ok: true });
-          } : undefined}
-          onError={node.fallback ? () => setLoadState({ src, ok: false }) : undefined}
-        />
-      ) : null}
+      {replacement ? <SkinNode node={replacement} ctx={ctx} /> : picture}
     </Frame>
   );
   return fallback ? <>{image}{fallback}</> : image;

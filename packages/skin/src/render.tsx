@@ -408,7 +408,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
   usePager(readsPager(node) ? ctx.row?.id : undefined);
-  const { env, doc, nativeGridIntent } = useHost();
+  const { env, doc, image, nativeGridIntent } = useHost();
   const loadingLibraryNav = useContext(LoadingLibraryNav);
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
@@ -467,7 +467,11 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
       const positions = contexts.map(context => railFocusable(node.item, context, env));
       return <HorizontalIntentRepeat lazy={lazy} items={contexts} draw={draw} positions={positions} />;
     }
-    if (lazy && node.over !== 'detail.related') return <LazyRepeat {...lazy} items={contexts} draw={draw} />;
+    if (lazy && node.over !== 'detail.related') {
+      const prefetch = node.over === 'home.rows' && homeShelf && liteRender()
+        ? { rows: contexts.map(context => ({ items: context.row?.items ?? [] })), image } : undefined;
+      return <LazyRepeat {...lazy} items={contexts} draw={draw} prefetch={prefetch} />;
+    }
     const drawn = contexts.map(draw);
     const TitlePanels = node.over === 'detail.related' ? surfaceSlots?.titlePanels : undefined;
     const title = TitlePanels ? env.detail?.title[0] : undefined;

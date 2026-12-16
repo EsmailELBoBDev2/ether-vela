@@ -1,3 +1,4 @@
+import { liteRender } from '../../device-tier';
 import { controlHeight } from '../../control-height';
 import { focusTarget } from '../../escape';
 // The pieces media pages are built from (docs/media-kinds.md): covers in their shapes (a square
@@ -68,7 +69,7 @@ export function Cover({ uri, fit, shape, size, title, byline, accent, lift = 1 }
   const fill = accent || '#2b2f36';
   const { frame, contentFit } = artworkPresentation(fit);
   const art = uri && !failed
-    ? <Image source={host.image(uri)} contentFit={contentFit} transition={160} onError={() => setFailed(true)} style={frame} accessibilityIgnoresInvertColors />
+    ? <Image source={host.image(uri)} contentFit={contentFit} transition={liteRender() ? 0 : 160} onError={() => setFailed(true)} style={frame} accessibilityIgnoresInvertColors />
     // A cover the server has none of: the title set as type on the cover's colour.
     : <View style={{ flex: 1, padding: Math.max(8, size / 12), justifyContent: book ? 'space-between' : 'flex-end', backgroundColor: fill }}>
         <Text numberOfLines={4} style={text({ 'font-family': '$ui.fontDisplay', 'font-size': `${Math.max(12, Math.round(size / 9))}px`, color: '#f7f2e8', 'line-height': '1.1' })}>{title}</Text>
@@ -286,7 +287,7 @@ export function VideoTile({ card, size, wide, subtitle, onPress, testID }: {
         box({ 'box-shadow': `0px ${lit ? 18 : 12}px ${lit ? 40 : 30}px -12px rgba(0, 0, 0, 0.55)` }),
         state.focus ? { outlineColor: ui.ink, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 } as ViewStyle : {}]}>
         {uri && !failed
-          ? <Image source={host.image(uri)} contentFit={contentFit} transition={160} onError={() => setFailed(true)} style={frame} accessibilityIgnoresInvertColors />
+          ? <Image source={host.image(uri)} contentFit={contentFit} transition={liteRender() ? 0 : 160} onError={() => setFailed(true)} style={frame} accessibilityIgnoresInvertColors />
           : <View style={{ flex: 1, padding: 12, justifyContent: 'flex-end' }}>
               <Text numberOfLines={3} style={text({ 'font-family': '$ui.fontDisplay', 'font-size': '16px', color: '#f7f2e8' })}>{card.name}</Text>
             </View>}
