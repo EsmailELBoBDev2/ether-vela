@@ -311,6 +311,16 @@ without upscaling. Ether's Vela image grants use canonical w/h parameters (not
 width/height aliases), capped at4000; explicit w=0 requests the source/default
 image and preserves an unmeasured-source URL against client sizing fallbacks.
 
+Home network collection entries can include `brandColor` (an opaque
+`#rrggbb` tile color) and `logoIsWordmark` (a boolean). The image uses the
+existing `artwork` entry with `kind: "logo"`. Set the flag to true for a
+transparent wordmark suitable for monochrome tinting or false for a provider
+icon. Send the flag independently of the color and preserve an explicit false.
+Unknown logo dimensions may be sent as 0/0 when the flag is present. Wordmark
+URLs should preserve transparency and serve source art at 640px wide when
+available. With older entries, clients can use measured landscape logo artwork
+or render the collection's name.
+
 ## Partial search results
 
 Descriptive search may return `descriptive.state: "partial"` with early `items`

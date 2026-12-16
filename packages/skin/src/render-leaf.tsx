@@ -208,6 +208,8 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
           source={source}
           style={frame}
           contentFit={contentFit}
+          tintColor={ctx.card?.networkLogoIsWordmark && src === ctx.card.logo
+            ? VOCABULARY['card.networkInk']?.(ctx, host.env) : undefined}
           blurRadius={contain ? undefined : fx.imageBlur}
           transition={node.fade && !liteRender() ? 420 : 0}
           accessible={!hidden}

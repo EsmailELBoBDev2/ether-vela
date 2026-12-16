@@ -17,6 +17,7 @@ export interface Card {
   itemCount?: number;
   /** A Home network represented by an Ether collection. */
   network?: true;
+  networkLogoIsWordmark?: boolean;
   thumbnail?: string;
   thumbnailFit?: V.ArtworkRef['fit'];
   posterFit?: V.ArtworkRef['fit'];

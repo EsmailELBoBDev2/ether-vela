@@ -252,10 +252,21 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
   }
   const art = pictures(item.artwork, images, artWidth, backdropWidth);
   const model = plainCard(item.targetId, item.kind, item.name, '', art, item.receiptToken);
-  if (item.kind === 'collection' && isEtherNetwork(item.targetId)) {
+  const wordmark = typeof item.logoIsWordmark === 'boolean' ? item.logoIsWordmark : undefined;
+  if (item.kind === 'collection' && (isEtherNetwork(item.targetId) || wordmark !== undefined)) {
     model.network = true;
-    const color = item.artwork.find(art => art.kind === 'logo')?.color;
-    model.accent = color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : '';
+    const logo = item.artwork.find(art => art.kind === 'logo');
+    const brandColor = item.brandColor && /^#[0-9a-f]{6}$/i.test(item.brandColor) ? item.brandColor : '';
+    // The widest tile draws a 167px wordmark. 640px covers 3x density
+    // and a 4K TV without using the hero logo's cover-oriented sizing.
+    const sizes = wordmark === undefined
+      ? logo?.sizes.filter(size => size.height > 0 && size.width >= 1.5 * size.height)
+      : logo?.sizes;
+    const width = wordmark === false ? 256 : 640;
+    model.logo = logo && sizes?.length ? artworkURL({ ...logo, sizes }, width, 1, images) ?? '' : '';
+    model.networkLogoIsWordmark = model.logo ? wordmark : undefined;
+    const color = logo?.color;
+    model.accent = brandColor || (color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : '');
   }
   if (item.kind === 'collection' && item.itemCount !== undefined) model.facts = msg(`data.collectionTitles.${plural(item.itemCount)}`, { count: number(item.itemCount) });
   return model;

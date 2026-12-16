@@ -5,6 +5,7 @@
 import { episodeSpoilerCard, episodeSpoilersFor } from './episode-spoilers';
 import { cardFacts, joinMeta, mediaFactsLine } from './meta-line';
 import { identityKeys } from './identity-keys';
+import { hexColour, luminance, parseColour } from './screen/colour';
 import { pagerBinding, pagerState } from './pager-book';
 import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, videoRoleLabel } from '@vela/core';
 import { shouldRotateHero } from './hero-rotation';
@@ -280,6 +281,12 @@ function detail(read: (d: DetailModel, e: Env) => string, none = ''): Accessor {
 }
 
 const CARD_FIELDS = ['id', 'kind', 'name', 'summary', 'yearLabel', 'rating', 'progressLabel', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
+const networkSurface = (card: Card) => card.logo && card.networkLogoIsWordmark === undefined ? '' : card.accent;
+function networkInk(card: Card): string {
+  const surface = parseColour(networkSurface(card));
+  // The contrast ratios of black and white cross at relative luminance 0.179.
+  return surface && luminance(hexColour(surface)) > 0.179 ? '#000000' : '#ffffff';
+}
 const DETAIL_FIELDS = ['id', 'kind', 'name', 'summary', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
 
 const ART_SLOTS = ['poster', 'backdrop', 'thumbnail'] as const;
@@ -329,6 +336,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.byline': from('card', x => x.media?.byline ?? ''),
   'card.hasProgress': from('card', x => yes(hasProgress(x))),
   'card.label': from('card', cardName),
+  'card.networkIcon': from('card', x => yes(x.networkLogoIsWordmark === false)),
+  'card.networkSurface': from('card', networkSurface),
+  'card.networkInk': from('card', networkInk),
   'card.kindId': (c, e) => c.card ? kindId(c.card) + (
     c.card.kind === 'collection' && c.row && e.route === 'home' && !e.query ? `||${c.row.key ?? c.row.id}` : ''
   ) : '',

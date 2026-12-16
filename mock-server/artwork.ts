@@ -1,11 +1,15 @@
 const networkLogos = new Map([
   ['network-harbor', { name: 'HARBOR TV', mark: 'M36 90l30-50 30 50zm-8 20h76' }],
-  ['network-summit', { name: 'SUMMIT', mark: 'M28 106l30-55 14 25 14-19 25 49z' }],
-  ['network-daybreak', { name: 'DAYBREAK', mark: 'M30 106h76m-65-12a27 27 0 0154 0M68 52V38m-30 28l-10-10m70 10l10-10' }],
 ]);
 
 /** Original procedural landscapes; no external art or font dependencies. */
 export function renderArtwork(id: string, kind: string, width: number): string {
+  if (id === 'network-summit') {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width}" viewBox="0 0 100 100">
+      <rect width="100" height="100" rx="18" fill="#492751"/>
+      <path d="M15 76 43 25l15 26 10-14 19 39Z" fill="#fff5d8"/>
+    </svg>`;
+  }
   if (id === 'channel-logo-fallback') {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width / 4}" viewBox="0 0 640 160">
       <rect width="640" height="160" rx="24" fill="#12345a"/>

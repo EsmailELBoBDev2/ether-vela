@@ -370,7 +370,9 @@ export interface LibraryCollectionEntry { id: ID; kind: 'collection'; receiptTok
 export interface LibraryPersonEntry { id: ID; kind: 'person'; person: Pick<PersonDetail, 'id' | 'name' | 'photo'>; itemCount: number }
 export type RowEntry = { id: ID; receiptToken: string; /** Stable playlist member identity when read from playlist contents. */ entryId?: ID } & (
   { kind: 'title'; title: Title; role?: string } | { kind: 'person'; person: LibraryPersonEntry['person']; itemCount: number } | { kind: 'channel'; channel: Channel } |
-  { kind: 'collection' | 'playlist' | 'directory'; name: string; artwork: ArtworkRef[]; targetId: ID; itemCount?: number });
+  { kind: 'collection' | 'playlist' | 'directory'; name: string; artwork: ArtworkRef[]; targetId: ID; itemCount?: number;
+    /** Optional network brand surface, as #rrggbb. */ brandColor?: string;
+    /** True for a transparent wordmark, false for the provider icon fallback. */ logoIsWordmark?: boolean });
 export type RowPurpose = 'continue' | 'nextUp' | 'recent' | 'recentlyReleased' | 'recentlyAdded' | 'collection' | 'recommendation' | 'live' | 'watchlist'
   | 'recentContexts' | 'liked';
 /** How a row draws (Ether's Recommendations pages). Unknown values draw as `standard`. */

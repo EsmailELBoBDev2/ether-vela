@@ -10,6 +10,27 @@ function art(kind: ArtworkRef['kind'], fit?: ArtworkRef['fit']): ArtworkRef {
 
 const episode: Title = { id: 'episode', name: 'Episode', kind: 'episode', summary: '', genres: [], artwork: [] };
 
+test('Home Networks select a measured wordmark and request a density-sized image', () => {
+  const targetId = '0000000000000001' + (6_850_000_000_000_000).toString(16).padStart(16, '0');
+  const network = { id: targetId, targetId, name: 'Harbor TV', kind: 'collection' as const, receiptToken: '' };
+  const images = { origin: 'https://ether.example', fitProxyWidth: true };
+  const logo = { ...art('logo'), color: '#1ce783' };
+  const square = { width: 800, height: 800, url: '/square.jpg' };
+  const unknown = { width: 0, height: 0, url: '/unknown.jpg' };
+  expect(entry({ ...network, artwork: [{ ...logo, sizes: [square, unknown] }] }, images, 390))
+    .toMatchObject({ network: true, logo: '', accent: '#1ce783' });
+  const wide = { width: 1280, height: 480, url: '/vela/v0/images/logo?w=1280' };
+  expect(entry({ ...network, artwork: [{ ...logo, sizes: [square, wide] }] }, images, 390).logo)
+    .toBe('https://ether.example/vela/v0/images/logo?w=640');
+  const unmeasured = { ...logo, sizes: [{ ...unknown, url: '/vela/v0/images/logo?w=0' }] };
+  expect(entry({ ...network, logoIsWordmark: true, artwork: [unmeasured] }, images))
+    .toMatchObject({ network: true, networkLogoIsWordmark: true, logo: 'https://ether.example/vela/v0/images/logo?w=640' });
+  expect(entry({ ...network, logoIsWordmark: false, brandColor: '#112233', artwork: [unmeasured] }, images))
+    .toMatchObject({ networkLogoIsWordmark: false, accent: '#112233', logo: 'https://ether.example/vela/v0/images/logo?w=256' });
+  expect(entry({ ...network, logoIsWordmark: false, brandColor: '#123', artwork: [{ ...unmeasured, color: undefined }] }, images))
+    .toMatchObject({ networkLogoIsWordmark: false, accent: '', logo: 'https://ether.example/vela/v0/images/logo?w=256' });
+});
+
 test('On Now channel entries preserve each artwork slot and accept older artwork', () => {
   const model = entry({ id: 'entry', kind: 'channel', receiptToken: '', channel: {
     id: 'station', number: '1', name: 'Station', kind: 'tv', favorite: false,

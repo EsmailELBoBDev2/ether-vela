@@ -614,13 +614,15 @@ const squareCollections: V.Row = {
   }),
 };
 const networkCards = [
-  { name: 'Harbor TV', logo: 'network-harbor', color: '#243b67' },
-  { name: 'Summit Channel', logo: 'network-summit', color: '#492751' },
-  { name: 'Daybreak', logo: 'network-daybreak' },
-].map(({ name, logo, color }, index): Extract<V.RowEntry, { targetId: string }> => {
+  { name: 'Harbor TV', logo: 'network-harbor', brandColor: '#243b67', logoIsWordmark: true },
+  { name: 'Summit Channel', logo: 'network-summit', brandColor: '#492751', logoIsWordmark: false },
+  { name: 'Daybreak', brandColor: '#ffc65c', logoIsWordmark: false },
+].map(({ name, logo, brandColor, logoIsWordmark }, index): Extract<V.RowEntry, { targetId: string }> => {
   const id = '0000000000000001' + (6_850_000_000_000_000 + index).toString(16).padStart(16, '0');
-  return { id, kind: 'collection', targetId: id, name, receiptToken: '',
-    artwork: [{ id: logo, tag: logo, kind: 'logo', color, sizes: [{ width: 640, height: 240, url: `/vela/v0/artwork/${logo}?kind=logo&width=640` }] }] };
+  const width = logoIsWordmark ? 640 : 256;
+  return { id, kind: 'collection', targetId: id, name, receiptToken: '', brandColor, logoIsWordmark,
+    artwork: logo ? [{ id: logo, tag: logo, kind: 'logo', sizes: [{ width, height: logoIsWordmark ? 240 : width,
+      url: `/vela/v0/artwork/${logo}?kind=logo&width=${width}` }] }] : [] };
 });
 const networks: V.Row = {
   id: 'home-networks', name: 'Networks', purpose: 'collection', role: 'collection', card: 'poster',
