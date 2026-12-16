@@ -53,6 +53,13 @@ export function lazyNear(axis: 'x' | 'y', rect: { x: number; y: number; height: 
     : rect.x < screen.width * (1 + reach) && rect.y < screen.height * (1 + reach) && rect.y + rect.height > -screen.height * reach;
 }
 
+/** Warm one nearby shelf after the last warmed shelf reaches the viewport. */
+export function homeShelfWarmTop(y: number, height: number, scrollY: number, previousTop: number | undefined): number | undefined {
+  const bottom = scrollY + height;
+  if (y < height || y >= height * 1.5 || (previousTop !== undefined && previousTop >= bottom)) return undefined;
+  return scrollY + y;
+}
+
 /** Use the normal still-time batch, trimmed to the space left on the rail. */
 export function lazyHomeBatch(axis: 'x' | 'y', batch: number, lite: boolean, pitch: number, widthLeft: number): number {
   const size = lazyBatch(axis, batch, false, lite);

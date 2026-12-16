@@ -1,3 +1,5 @@
+import type { RNode } from './resolve';
+
 // Each row pager's ends (whether the row is scrolled to its start and end), kept by row id outside
 // the host. Only the nodes that read them (a row's arrows: `pager.*` bindings) redraw when a row
 // reports: in the host's environment they redrew the row's whole route (15 000 components on a
@@ -12,6 +14,15 @@ export function pagerEnds(x: number, width: number, contentWidth: number): Pager
 
 export function pagerStep(width: number, inset = 0, peek = 0): number {
   return Math.max(200, width - 2 * inset - peek);
+}
+
+/** A disabled pager with no visible paint, layout, motion or interactive children. */
+export function canSkipDisabledPager(node: Extract<RNode, { kind: 'box' }>): boolean {
+  const action = node.press?.action;
+  return (action === 'pagePrev' || action === 'pageNext') && node.disabledStyle?.opacity === '0'
+    && node.base.style.position === 'absolute' && !node.states.length && !node.motion && !node.onChange
+    && !node.group && !node.id && !node.testId && !node.a11y
+    && node.children.every(child => child.kind === 'icon');
 }
 
 const states = new Map<string, PagerState>();
