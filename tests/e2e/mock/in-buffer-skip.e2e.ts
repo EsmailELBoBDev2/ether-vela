@@ -59,7 +59,8 @@ test('a buffered ten-second skip keeps the media and reports the new position on
     await expect.poll(() => proof.evaluate(sample => sample.targetFrame !== null), { timeout: 4_000 }).toBe(true);
     await expect.poll(() => observations.at(-1)?.positionSeconds ?? 0).toBeGreaterThan(before.positionSeconds + 9);
     const forward = observations.at(-1)!;
-    await screen.getByTestId('player-stage-input').press('j');
+    await page.getByTestId('player-stage-input').hover();
+    await screen.getByTestId('player-back-10').tap();
     await expect.poll(() => observations.at(-1)?.positionSeconds ?? Infinity).toBeLessThan(forward.positionSeconds - 7);
     expect(observations.at(-1)).toMatchObject({ seekGeneration: before.seekGeneration, sourceGeneration: before.sourceGeneration });
     expect(await proof.evaluate(sample => ({
