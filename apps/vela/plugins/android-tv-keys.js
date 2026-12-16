@@ -4,6 +4,7 @@
 // the same D-pad and media keys as the remote; Enter, the numeric pad's Enter and the headset
 // hook stand for select and play/pause, the skip keys for the ten-second steps.
 const { withMainActivity } = require('expo/config-plugins');
+const nativeFocusOutline = require('./android-native-focus-outline');
 
 module.exports = function withAndroidTVKeys(config) {
   return withMainActivity(config, mod => {
@@ -30,6 +31,7 @@ module.exports = function withAndroidTVKeys(config) {
 ` : '';
     const code = `${marker}
 ${navigationTrace}
+${nativeFocusOutline}
   private fun isVelaHeroButton(view: android.view.View?): Boolean {
     val id = view?.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
     return id?.startsWith("vela-hero-action:") == true
@@ -633,12 +635,18 @@ ${navigationTrace}
     if (!superCreate.test(mod.modResults.contents)) throw new Error('MainActivity.onCreate has no super.onCreate call');
     const openingFocus = `    if (isVelaTelevision()) {
       window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { previous, focused ->
+        velaHandoffOutline(previous, false)
+        velaHandoffOutline(focused, true)
         velaReportFocusMove(previous, focused)
         velaNoteFocus(focused)
         if (focused !== velaIntentAnchor?.get()) velaIntentAnchor = null
         velaRevealGridCard(focused)
       }
-      window.decorView.viewTreeObserver.addOnGlobalLayoutListener { velaReplayHeld() }
+      window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
+        velaHandoffOutline(currentFocus, true)
+        velaReplayHeld()
+      }
+      window.decorView.viewTreeObserver.addOnPreDrawListener { velaFinishOutlineHandoffs() }
     }
     // A physical keyboard can make Android focus the first button as the tree mounts.
     if (!isVelaTelevision()) {

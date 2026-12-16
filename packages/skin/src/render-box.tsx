@@ -42,7 +42,7 @@ import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
 import { entersSectionBody, sectionDownDestination } from './section-navigation';
@@ -239,7 +239,8 @@ function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontS
       outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth ?? 0,
       transform: style.transform ?? [] };
   };
-  return { focus: paint.focus, idle: variant(false), selected: variant(true), childFocused: paint.childFocused, hideFocus: paint.hideFocus };
+  return { focus: paint.focus, idle: variant(false), selected: variant(true), childFocused: paint.childFocused,
+    hideFocus: paint.hideFocus, nativeOutline: paint.nativeOutline };
 }
 
 function detailLabel(env: Env): string {
@@ -635,6 +636,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const paintsOwnFocus = node.base.style.outline === 'none' && !node.controlStates
     && !node.base.focus && !node.base.hover && node.states.every(({ layer }) => !layer.focus && !layer.hover);
   const nativeCardFocus = !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
+  const outlineHost = nativeCardFocus ? nativeFocusOutline() : undefined;
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
@@ -714,7 +716,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   }, [groupStore, groupUi, tvMenuOpen, nativeCardFocus]);
   const groupPaint = useMemo(() => ownFocusPaint ? {
     focus: ownFocusPaint, hover: groupUi.hover && !tvMenuOpen, childFocused, hideFocus: tvMenuOpen,
-  } : null, [ownFocusPaint, groupUi.hover, childFocused, tvMenuOpen]);
+    nativeOutline: outlineHost && groupStore ? { Outline: outlineHost.Outline, group: groupStore } : undefined,
+  } : null, [ownFocusPaint, groupUi.hover, childFocused, tvMenuOpen, outlineHost, groupStore]);
   const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
     if (kind === 'focus') setKeyOwner(on);
@@ -1304,7 +1307,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         onHoverIn={() => set('hover', true)} onHoverOut={() => set('hover', false)}
         onPressIn={() => set('active', true)} onPressOut={() => set('active', false)}
         accessibilityRole={a11y.accessibilityRole ?? (href ? 'link' : 'button')} accessibilityLabel={a11y.accessibilityLabel} accessibilityState={expanded === undefined ? a11y.accessibilityState : { ...a11y.accessibilityState, expanded }}
-        testID={a11y.testID} nativeID={guidedTV && heroButton ? 'vela-hero-action:' : undefined} />
+        testID={a11y.testID} nativeID={guidedTV && heroButton ? 'vela-hero-action:' : undefined} {...outlineHost?.targetProps} />
     ) : null;
     // On a TV a reading stop is a real focusable responder (the tvOS focus engine passes over a
     // plain focusable view): a button that does nothing, over the section, wearing the focus look.

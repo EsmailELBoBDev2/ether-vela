@@ -4,3 +4,16 @@ export function paintsFocus(native: boolean | null, fallback: boolean | undefine
   'worklet';
   return !hidden && !!(child || (native ?? fallback));
 }
+
+/** The host can apply these opacities during a native focus move until React's paint arrives. */
+export function outlineOpacity(
+  nativeFocusOutline: boolean, selected: boolean, reactFocused: boolean,
+  childFocused: boolean | undefined, hidden: boolean | undefined,
+) {
+  'worklet';
+  const opacity = Number(paintsFocus(reactFocused, false, childFocused, hidden) === selected);
+  if (!nativeFocusOutline) return { opacity };
+  const blurred = Number(paintsFocus(false, false, childFocused, hidden) === selected);
+  const focused = Number(paintsFocus(true, false, childFocused, hidden) === selected);
+  return { opacity, native: { blurred, focused } };
+}

@@ -17,6 +17,7 @@ import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
 import { preferences } from './preferences';
+import { androidFocusOutline } from './native-focus-outline';
 
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
@@ -55,6 +56,7 @@ const tvFacts: TvHostFacts = {
   androidHardwareNavigation: Platform.OS === 'android',
   outsetFocusShadow: Platform.OS !== 'android' || Number(Platform.Version) >= 28,
   nativeScrollLayout: true,
+  nativeFocusOutline: androidTv ? androidFocusOutline : undefined,
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
