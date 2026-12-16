@@ -1,4 +1,4 @@
-import { adaptiveVod, firstRungDeliveryIsSlow, rungSwitchBufferMs } from '@vela/core';
+import { adaptiveVod, rungSwitchBufferMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -471,7 +471,7 @@ export class SegmentPipeline {
     let stalled = false;
     const incompatibleSwitches = new Set<string>();
     let warmAttempt = 0;
-    let transcodeUpgradeStarted: number | undefined;
+    let encoderUpgradeSegments: number | undefined;
     const permitsVodSwitch = (next: Rendition) => next.audioGroupId === rendition.audioGroupId &&
       (next.mime === rendition.mime || (typeof this.buffer?.changeType === 'function' &&
         !!next.codec && next.codec === rendition.codec && next.dynamicRange === rendition.dynamicRange));
@@ -533,7 +533,8 @@ export class SegmentPipeline {
         stalled = waiting;
       }
       let choice = rendition;
-      if (vod && (sequence >= replaceThrough || this.abr.manual)) {
+      if (vod && (sequence >= replaceThrough || this.abr.manual) &&
+        (encoderUpgradeSegments === undefined || this.abr.manual || ahead * 1000 < adaptiveVod.unopenedUpgradeBufferMs)) {
         choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now), this.dropRatio, now);
       } else if (!vod && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
@@ -548,7 +549,6 @@ export class SegmentPipeline {
         if (bufferMs < rungSwitchBufferMs(true, speed, list.targetDuration * 1000)) choice = rendition;
       }
       if (choice.id !== rendition.id) {
-        const switchStarted = performance.now();
         const candidate = await this.playlist(choice, signal);
         const anchor = candidate.segments.find(s => list.segments.some(old => old.sequence === s.sequence));
         if (anchor) {
@@ -601,8 +601,8 @@ export class SegmentPipeline {
             }
             if (replacement || forward) {
               if (rendition.mime !== verified.mime) this.buffer.changeType(verified.mime);
-              transcodeUpgradeStarted = vod && !this.abr.manual && this.abr.usesEncoder(verified) &&
-                verified.bandwidth > rendition.bandwidth ? switchStarted : undefined;
+              encoderUpgradeSegments = vod && !this.abr.manual && this.abr.usesEncoder(verified) &&
+                verified.bandwidth > rendition.bandwidth ? 0 : undefined;
               rendition = verified;
               list = candidate;
               if (live) this.published(list);
@@ -675,7 +675,7 @@ export class SegmentPipeline {
       let bytes: ArrayBuffer;
       const lowerRenditions = switchable.filter(r => r.bandwidth < rendition.bandwidth)
         .sort((a, b) => a.bandwidth - b.bandwidth);
-      const lower = transcodeUpgradeStarted !== undefined ? lowerRenditions.at(-1)
+      const lower = encoderUpgradeSegments !== undefined ? lowerRenditions.at(-1)
         : lowerRenditions.find(r => !this.abr.needsStartup(r)) ?? lowerRenditions[0];
       const opening = vod && first && lower && !openingDeadlineUsed;
       const timeout = setTimeout(() => {
@@ -685,21 +685,23 @@ export class SegmentPipeline {
         }
         request.abort(new PlaybackFault('Segment deadline exceeded', 'network', true));
       }, opening ? Math.max(adaptiveVod.openingAbandonMinMs, next.duration * 1500) : 15000);
+      let firstByteElapsed: number | undefined;
+      let bodyMs = 0;
+      let loadMs = 0;
       try {
         bytes = replacement ?? await this.bytes(next.url, request.signal, (received, elapsed) => {
+          firstByteElapsed ??= elapsed;
+          bodyMs = elapsed - firstByteElapsed;
+          const buffered = bufferAhead(this.video);
           if (lower && (vod || (startupBuffered && !this.expensiveSwitches)) &&
-            this.abr.abandon(rendition, lower, next!.duration, received, elapsed, bufferAhead(this.video))) {
+            (encoderUpgradeSegments === undefined || buffered * 1000 / this.video.playbackRate < adaptiveVod.unopenedUpgradeBufferMs) &&
+            this.abr.abandon(rendition, lower, next!.duration, received, elapsed, buffered)) {
             abandon = lower;
             request.abort();
           }
         });
+        loadMs = performance.now() - this.segmentStarted;
         replacement = undefined;
-        if (transcodeUpgradeStarted !== undefined) {
-          if (firstRungDeliveryIsSlow(next.duration * 1000, performance.now() - transcodeUpgradeStarted)) {
-            this.abr.retreatFromSlowUpgrade(rendition);
-          }
-          transcodeUpgradeStarted = undefined;
-        }
       } catch (error) {
         cancelled(signal);
         if (!this.streamingAllowed && request.signal.aborted) continue;
@@ -707,7 +709,7 @@ export class SegmentPipeline {
         if (vod) {
           this.bandwidth.clearMedia();
           this.abr.holdAfterStall(performance.now());
-          transcodeUpgradeStarted = undefined;
+          encoderUpgradeSegments = undefined;
         }
         const candidate = await this.playlist(abandon, signal);
         const anchor = candidate.segments.find((s) =>
@@ -755,6 +757,17 @@ export class SegmentPipeline {
         this.buffer.timestampOffset = next.start - start;
       }
       await this.append(bytes, signal);
+      if (encoderUpgradeSegments !== undefined) {
+        encoderUpgradeSegments++;
+        const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+        if (shouldRetreatFromEncoderUpgrade(encoderUpgradeSegments, next.duration * 1000,
+          encoderUpgradeSegments === 1 ? bodyMs : loadMs, bufferMs)) {
+          this.abr.retreatFromSlowUpgrade(rendition);
+          encoderUpgradeSegments = undefined;
+        } else if (encoderUpgradeSegments >= 2) {
+          encoderUpgradeSegments = undefined;
+        }
+      }
       this.readCaptionSamples(bytes, next.start, next.discontinuity ||
         (previousCaptionSequence !== undefined && next.sequence !== previousCaptionSequence + 1));
       previousCaptionSequence = next.sequence;

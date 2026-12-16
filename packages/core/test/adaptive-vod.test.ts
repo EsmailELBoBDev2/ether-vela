@@ -1,10 +1,9 @@
 import { expect, test } from 'bun:test';
-import { adaptiveRungs, firstUpgradeBudget, firstRungDeliveryIsSlow, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
+import { adaptiveRungs, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
 
-test('the first budget uses one body rate, then the weaker of two, with the shared headroom', () => {
-  expect(firstUpgradeBudget(0, 0)).toBe(0);
-  expect(firstUpgradeBudget(10e6, 0)).toBe(6.5e6);
-  expect(firstUpgradeBudget(10e6, 8e6)).toBe(5.2e6);
+test('the first budget applies headroom to the peak segment body rate', () => {
+  expect(firstUpgradeBudget(0)).toBe(0);
+  expect(firstUpgradeBudget(10e6)).toBe(6.5e6);
 });
 
 test('copy can switch freely, old transcodes reserve six seconds, and known-fast transcodes reserve a startup and segment', () => {
@@ -16,13 +15,15 @@ test('copy can switch freely, old transcodes reserve six seconds, and known-fast
   expect(rungSwitchBufferMs(true, 2, 500)).toBe(3500);
 });
 
-test('the first encoded load is slow only if it takes longer than the delivered media', () => {
-  expect(firstRungDeliveryIsSlow(4000, 4001)).toBe(true);
-  expect(firstRungDeliveryIsSlow(4000, 4000)).toBe(false);
-  expect(firstRungDeliveryIsSlow(0, 4000)).toBe(false);
+test('encoder startup gets a second segment unless the buffer is below the safety floor', () => {
+  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000)).toBe(false);
+  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499)).toBe(true);
+  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000)).toBe(true);
+  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000)).toBe(false);
+  expect(shouldRetreatFromEncoderUpgrade(2, 0, 4000, 6000)).toBe(false);
 });
 
-test('ladder facts preserve zero-based master indices and leave unknown speeds probeable', () => {
+test('ladder facts preserve zero-based master indices and preserve unknown encode speeds', () => {
   const facts = adaptiveRungs([
     { height: 360, bandwidth: 700e3, copy: false },
     { height: -1 },

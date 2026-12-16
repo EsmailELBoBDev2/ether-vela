@@ -26,8 +26,7 @@ internal data class AdaptiveVodPolicy(
   val coldStartMinMs: Double,
   val coldStartTargetMultiple: Double,
 ) {
-  fun firstUpgradeBudget(latestBps: Double, confirmedBps: Double): Double =
-    (confirmedBps.takeIf { it > 0 } ?: latestBps) * bandwidthFraction
+  fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
   fun rungSwitchBufferMs(transcode: Boolean, speed: Double?, segmentMs: Long): Long = when {
     !transcode -> 0L
@@ -36,8 +35,8 @@ internal data class AdaptiveVodPolicy(
     else -> warmTranscodeStartupMs + segmentMs.coerceAtLeast(0)
   }
 
-  fun firstRungDeliveryIsSlow(durationMs: Long, elapsedMs: Long): Boolean =
-    durationMs > 0 && elapsedMs > durationMs
+  fun shouldRetreatFromEncoderUpgrade(segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long): Boolean =
+    bufferMs < unopenedUpgradeBufferMs || (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs)
 
   companion object {
     fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {

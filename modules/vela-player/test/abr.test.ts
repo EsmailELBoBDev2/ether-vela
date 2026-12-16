@@ -12,12 +12,11 @@ test('VOD segment bandwidth uses positive body reads after an encoder hold', () 
   expect(bandwidth.bps).toBe(12_800_000);
 });
 
-test('VOD bandwidth excludes tiny, single-read, sub-millisecond and cached responses', () => {
+test('VOD bandwidth excludes tiny, single-read and cached responses', () => {
   const bandwidth = new BandwidthEstimator();
   for (const [chunkBytes, durationMs, cached] of [
     [500, 40, false],
     [32_000, 0, false],
-    [32_000, 0.5, false],
     [32_000, 40, true],
   ] as const) {
     const body = new SegmentBodyTransfer();
@@ -26,6 +25,21 @@ test('VOD bandwidth excludes tiny, single-read, sub-millisecond and cached respo
     bandwidth.sampleSegment(body, 200, cached);
     expect(bandwidth.bps).toBeNull();
   }
+});
+
+test('the startup estimate keeps a verified fast body across slower encoder-paced segments', () => {
+  const bandwidth = new BandwidthEstimator();
+  const add = (durationMs: number, atMs: number) => {
+    const body = new SegmentBodyTransfer();
+    body.read(32_000, 100);
+    body.read(32_000, 100 + durationMs);
+    bandwidth.sampleSegment(body, 2000, false, atMs);
+  };
+  add(0.5, 2000);
+  add(250, 4000);
+  expect(bandwidth.vod(5000).first).toBe(332_800_000);
+  expect(bandwidth.vod(5000).latest).toBe(2_048_000);
+  expect(bandwidth.vod(14_001).first).toBeCloseTo(1_331_200);
 });
 
 const vodLadder = [
@@ -76,7 +90,7 @@ test('a transcode holds on a flat buffer or a small same-height bandwidth dip', 
   expect(abr.chooseVod(ladder, current, 2, { latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
 });
 
-test('a slow first segment retreats one rung and holds despite strong body throughput', () => {
+test('a slow encoder upgrade retreats one rung and holds despite strong body throughput', () => {
   const abr = new AdaptiveBitrate();
   const [opening, lower, upper] = vodLadder;
   const estimate = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6 };

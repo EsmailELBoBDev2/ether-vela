@@ -37,7 +37,7 @@ export class BandwidthEstimator {
     const previous = recent.at(-2)?.rate ?? 0;
     return {
       latest: latest.rate,
-      first: firstUpgradeBudget(latest.rate, Math.min(previous, latest.rate)),
+      first: firstUpgradeBudget(Math.max(...recent.map(sample => sample.rate))),
       downgrade: previous ? Math.max(previous, latest.rate) * adaptiveVod.bandwidthFraction : 0,
       sustained: recent.length >= 2 && now - this.observingSince >= adaptiveVod.upgradeDownloadMs
         ? Math.min(...recent.map(sample => sample.rate)) * adaptiveVod.bandwidthFraction : 0,
@@ -55,17 +55,18 @@ export class BandwidthEstimator {
   }
 
   sampleSegment(body: SegmentBodyTransfer, elapsedMs: number, cached: boolean, now = performance.now()) {
-    // Match Android: exclude single reads and small or sub-millisecond transfers.
-    if (cached || body.bytes < adaptiveVod.bodySampleMinBytes || body.durationMs < 1) return;
+    // A single read supplies no body interval. Bound timing precision for short bursts.
+    if (cached || body.bytes < adaptiveVod.bodySampleMinBytes || body.durationMs <= 0) return;
+    const transferMs = Math.max(body.durationMs, 1);
     // Keep the smoothing time scale independent of how quickly the body arrived.
-    this.record(body.bytes, body.durationMs, elapsedMs);
+    this.record(body.bytes, transferMs, elapsedMs);
     const previous = this.media.at(-1);
     if (!previous || now - previous.at > adaptiveVod.upgradeDownloadMs) {
       this.clearMedia();
       this.observingSince = now;
     }
     while (this.media.length && now - this.media[0].at > adaptiveVod.upgradeDownloadMs) this.media.shift();
-    this.media.push({ rate: body.bytes * 8000 / body.durationMs, at: now });
+    this.media.push({ rate: body.bytes * 8000 / transferMs, at: now });
   }
 
   private record(bytes: number, transferMs: number, observationMs: number) {

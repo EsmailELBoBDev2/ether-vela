@@ -35,8 +35,9 @@ export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined
   return speed < adaptiveVod.minRungSpeed ? Infinity : adaptiveVod.warmTranscodeStartupMs + Math.max(0, segmentMs);
 }
 
-export function firstRungDeliveryIsSlow(durationMs: number, elapsedMs: number): boolean {
-  return durationMs > 0 && elapsedMs > durationMs;
+export function shouldRetreatFromEncoderUpgrade(segmentsLoaded: number, durationMs: number, elapsedMs: number, bufferMs: number): boolean {
+  return bufferMs < adaptiveVod.unopenedUpgradeBufferMs ||
+    (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs);
 }
 
 export type AdaptiveRungFact = AdaptiveRung & { variant: number };
@@ -55,6 +56,8 @@ export function rungCanKeepUp(speed: number | undefined, copy?: boolean): boolea
   return copy === true || speed === undefined || speed >= adaptiveVod.minRungSpeed;
 }
 
-export function firstUpgradeBudget(latestBps: number, confirmedBps: number): number {
-  return (confirmedBps || latestBps) * adaptiveVod.bandwidthFraction;
+export function firstUpgradeBudget(peakBodyBps: number): number {
+  // An encoder-paced response can understate available network capacity.
+  // Preserve the fastest body in the short observation window until the first jump.
+  return peakBodyBps * adaptiveVod.bandwidthFraction;
 }
