@@ -41,7 +41,7 @@ import { msg } from '../i18n';
 import type { ArchiveRange } from '../live/timeshift';
 import type { SeriesTracks } from './series-tracks';
 import type { Session } from './session';
-import { displayLimit } from '../display-limit';
+import { displayLimit, isSDRDisplay } from '../display-limit';
 import { cappedClient, type StreamingLimit } from '../streaming';
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
@@ -620,6 +620,7 @@ export class Playback {
     let client: V.ClientCapabilities;
     let reply: V.PlaybackPlan | V.PlaybackPreparing;
     let display: Awaited<ReturnType<Session['playbackDisplay']>>;
+    let sdrViewport: V.PlaybackRequest['sdrViewport'];
     try {
       mark?.('session_wait');
       connection = await this.session.ready(mark);
@@ -678,7 +679,6 @@ export class Playback {
         if (!this.session.features?.libraryLive?.available || !hasLibraryLive(api)) throw new Error('Library live is unavailable');
         reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client, idempotencyKey: intent.key });
       } else {
-        mark?.('start_request');
         const shaping = this.box.get().playback.serverAudioShaping;
         if (shaping?.bypassClient && client.features?.audioShaping) {
           const { audioShaping: _removed, ...features } = client.features;
@@ -686,7 +686,18 @@ export class Playback {
         }
         const recoveryBitrateBps = intent.recoveryBitrateBps;
         const explicit = target.kind !== 'title' || target.audio || target.versionId || target.mediaSourceId || client.maxBitrate || this.fixedQuality;
-        const displaySample = explicit || intent.displayLimit ? undefined : this.session.playbackDisplay?.();
+        let displaySample = explicit || intent.displayLimit ? undefined : this.session.playbackDisplay?.();
+        if (displaySample && this.session.features?.sdrViewport?.available === true) {
+          // Ether decides from the source it selects, so it needs the display facts before opening the session.
+          const output = await displaySample;
+          if (this.run !== run || epoch !== this.session.epoch) return;
+          displaySample = undefined;
+          if (isSDRDisplay(output) && output.width >= 2 && output.height >= 2) {
+            sdrViewport = { maxWidth: output.width, maxHeight: output.height };
+            client = { ...withoutHDR(client), hdr: [] };
+          }
+        }
+        mark?.('start_request');
         const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
             : target.kind === 'programme' ? { channelId: target.channelId, ...(target.range ?? { programmeId: target.id, ...(target.from ? { from: target.from } : {}) }) }
@@ -699,6 +710,7 @@ export class Playback {
           client: recoveryBitrateBps === undefined ? client : {
             ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, recoveryBitrateBps),
           },
+          ...(sdrViewport ? { sdrViewport } : {}),
           ...(shaping ? { audioShaping: shaping.values, subtitleTrackId: shaping.subtitleTrackId } : {}),
           idempotencyKey: intent.key,
         }, mark, intent.playActionId);
@@ -745,7 +757,7 @@ export class Playback {
       this.startedDead(intent, plan, attempt, preparation);
       return;
     }
-    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined, !!intent.displayLimit);
+    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined, !!(intent.displayLimit || sdrViewport));
     const limit = display && !plan.live && displayLimit(display, plan, false);
     if (limit) {
       // The selected plan is the first reliable description of the source Auto chose. Replace

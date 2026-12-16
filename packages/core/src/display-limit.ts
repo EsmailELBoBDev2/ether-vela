@@ -21,10 +21,14 @@ function pixels(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+export function isSDRDisplay(display: PlaybackDisplay | null | undefined): display is PlaybackDisplay {
+  return !!display && pixels(display.width) && pixels(display.height) &&
+    !display.hdrActive && !(display.hdrSupported && display.matchDynamicRange);
+}
+
 /** Cap only automatic playback of a source that would otherwise be tone-mapped on this display. */
 export function displayLimit(display: PlaybackDisplay | null | undefined, plan: PlaybackPlan, explicit: boolean): StreamingLimit | null {
-  if (explicit || plan.rememberedChoice?.active || !display || !pixels(display.width) || !pixels(display.height) ||
-      display.hdrActive || (display.hdrSupported && display.matchDynamicRange)) return null;
+  if (explicit || plan.rememberedChoice?.active || !isSDRDisplay(display)) return null;
   const path = plan.paths.find(path => path.id === plan.selectedPathId);
   if (!path) return null;
   const quality = path.qualities.find(rung => rung.id === path.initialRenditionId) ?? path.quality;

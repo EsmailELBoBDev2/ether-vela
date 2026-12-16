@@ -1,10 +1,15 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
+import { capabilitiesOf } from '../src/adapter/advertise';
+import { EtherAdapter } from '../src/adapter/ether';
 import { displayLimit } from '../src/display-limit';
 import { Playback, initialPlayback } from '../src/store/playback';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
-import type { PlaybackPlan, PlaybackRequest } from '../src/wire';
+import type { ClientCapabilities, PlaybackPlan, PlaybackRequest } from '../src/wire';
+import { device, FakeCredentials, restoreFetch, routeFetch, type Seen } from './helpers';
+
+afterEach(restoreFetch);
 
 const display = { width: 1920, height: 1080, hdrSupported: false, hdrActive: false, matchDynamicRange: false };
 const plan: PlaybackPlan = {
@@ -55,25 +60,52 @@ test('a remux can use the playing version facts when the server omits stream dim
 });
 
 
-test('Watch stops the provisional plan and negotiates a capped plan before presenting it', async () => {
+const viewport = { maxWidth: 1920, maxHeight: 1080 };
+const hdrClient: ClientCapabilities = {
+  device, protocolVersions: [0], containers: ['mp4'], videoCodecs: ['hevc'], audioCodecs: ['aac'],
+  subtitleFormats: [], hls: true, mse: false, hdr: ['hdr10', 'dv'], dolbyVisionProfiles: ['5'],
+};
+
+test.each([
+  { name: 'supported SDR output sends the viewport on the first request', supported: true, output: display, firstViewport: viewport },
+  { name: 'an unsupported server uses a provisional plan', supported: false, output: display, provisional: true },
+  { name: 'a server omitting the feature uses a provisional plan', output: display, provisional: true },
+  { name: 'an explicit version sends no viewport', supported: true, output: display, versionId: 'chosen' },
+  { name: 'an explicit streaming quality sends no viewport', supported: true, output: display, maxBitrate: 10_000_000 },
+  { name: 'active HDR output sends no viewport', supported: true, output: { ...display, hdrActive: true } },
+  { name: 'matching into HDR sends no viewport', supported: true, output: { ...display, hdrSupported: true, matchDynamicRange: true } },
+  { name: 'matching on an SDR-only screen still sends a viewport', supported: true, output: { ...display, matchDynamicRange: true }, firstViewport: viewport },
+  { name: 'missing display facts send no viewport', supported: true, output: null },
+  { name: 'a dimension under two pixels sends no viewport', supported: true, output: { ...display, width: 1 } },
+])('Watch: $name', async ({ supported, output, firstViewport, provisional, versionId, maxBitrate }) => {
   const requests: PlaybackRequest[] = [];
   const stopped: string[] = [];
   const published: string[] = [];
   const replacement = { ...plan, sessionId: 'capped' };
-  const adapter = {
-    startPlayback: async (request: PlaybackRequest) => {
+  const features = supported === undefined ? {} : { sdrViewport: { available: supported } };
+  routeFetch({
+    'GET /vela/v0/capabilities': { features },
+    'POST /vela/v0/playback': ({ body }: Seen) => {
+      const request = body as PlaybackRequest;
       requests.push(request);
-      return request.client.maxWidth ? replacement : plan;
+      return request.client.maxWidth || request.sdrViewport ? replacement : plan;
     },
-    command: async (id: string, command: { kind: string }) => {
-      if (command.kind === 'stop') stopped.push(id);
+    'POST /vela/v0/sessions/media/commands': ({ body }: Seen) => {
+      if ((body as { kind: string }).kind === 'stop') stopped.push('media');
       return plan;
     },
+    'POST /vela/v0/sessions/capped/commands': replacement,
+  });
+  const ether = new EtherAdapter('https://ether.example', new FakeCredentials(), device.id);
+  const adapter = {
+    startPlayback: ether.startPlayback.bind(ether),
+    command: ether.command.bind(ether),
     sessionSnapshot: () => new Promise<never>(() => {}),
   };
   const session = {
     epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (plan: PlaybackPlan) => plan }),
-    negotiate: async () => {}, client: {}, playbackDisplay: async () => display,
+    negotiate: async () => {}, client: { ...hdrClient, maxBitrate }, playbackDisplay: async () => output,
+    async knowFeatures() { session.features = (await capabilitiesOf(ether)).features; },
   } as unknown as Session;
   const box = new StateBox({ playback: initialPlayback } as VelaState);
   const playback = new Playback(box, session, () => {}, () => {});
@@ -82,14 +114,21 @@ test('Watch stops the provisional plan and negotiates a capped plan before prese
     if (id) published.push(id);
   });
   try {
-    await playback.start({ kind: 'title', id: 'movie', positionSeconds: 30 });
-    expect(requests.map(request => request.client.maxWidth)).toEqual([undefined, 1920]);
-    expect(requests.map(request => request.positionSeconds)).toEqual([30, 30]);
-    expect(requests[0]?.idempotencyKey).not.toBe(requests[1]?.idempotencyKey);
-    expect(stopped).toEqual(['media']);
-    expect([...new Set(published)]).toEqual(['capped']);
-    expect(box.get().playback.plan?.sessionId).toBe('capped');
-    expect(playback.hasAutomaticDisplayLimit('capped')).toBe(true);
+    await playback.start({ kind: 'title', id: 'movie', positionSeconds: 30, versionId });
+    expect(requests.map(request => request.sdrViewport)).toEqual(provisional ? [undefined, undefined] : [firstViewport]);
+    expect(requests.map(request => request.client.maxWidth)).toEqual(provisional ? [undefined, 1920] : [undefined]);
+    expect(requests.map(request => request.positionSeconds)).toEqual(provisional ? [30, 30] : [30]);
+    expect(requests[0]?.versionId).toBe(versionId);
+    expect(requests[0]?.client.maxBitrate).toBe(maxBitrate);
+    expect(requests[0]?.client.hdr).toEqual(firstViewport ? [] : hdrClient.hdr);
+    expect(requests[0]?.client.dolbyVisionProfiles).toEqual(firstViewport ? [] : hdrClient.dolbyVisionProfiles);
+    if (provisional) expect(requests[0]?.idempotencyKey).not.toBe(requests[1]?.idempotencyKey);
+    expect(stopped).toEqual(provisional ? ['media'] : []);
+    const limited = !!(provisional || firstViewport);
+    const sessionId = limited ? 'capped' : 'media';
+    expect([...new Set(published)]).toEqual([sessionId]);
+    expect(box.get().playback.plan?.sessionId).toBe(sessionId);
+    expect(playback.hasAutomaticDisplayLimit(sessionId)).toBe(limited);
   } finally {
     unsubscribe();
     await playback.stop();
