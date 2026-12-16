@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { NOW_PLAYING_PLAY, nowPlayingDockFocus, nowPlayingFirstFocus } from '../src/widgets/media/now-playing-focus';
+import { upNextItemIndices } from '../src/widgets/media/now-playing-list';
+import { NOW_PLAYING_PLAY, nowPlayingFirstFocus, nowPlayingRouteActive } from '../src/widgets/media/now-playing-focus';
 
 test('a TV opening prefers Play immediately and requests focus after layout', () => {
   const opening = { tv: true, open: true, entered: false };
@@ -20,32 +21,24 @@ test('a later layout leaves focus alone until the next opening', () => {
   expect(nowPlayingFirstFocus({ ...laidOut, open: true, entered: false }).requestTarget).toBe(NOW_PLAYING_PLAY);
 });
 
-test.each(['system', 'guided'] as const)('the open TV dock excludes the covered route in %s focus mode until it closes', tvFocus => {
-  const tvDock = { tvFocus, fullscreen: false };
-  expect(nowPlayingDockFocus({ ...tvDock, open: false }).routeActive).toBe(true);
-  expect(nowPlayingDockFocus({ ...tvDock, open: true }).routeActive).toBe(false);
-  expect(nowPlayingDockFocus({ ...tvDock, open: true, fullscreen: true }).routeActive).toBe(false);
+test.each(['system', 'guided'] as const)('the open dock excludes the covered route in %s focus mode until it closes', tvFocus => {
+  expect(nowPlayingRouteActive(tvFocus, true)).toBe(false);
+  expect(nowPlayingRouteActive(tvFocus, false)).toBe(true);
 });
 
-test('the system-focus TV entry guide requests focus once Play attaches and clears when Play is hidden or the dock closes', () => {
-  const systemDock = { tvFocus: 'system' as const, open: true, fullscreen: false };
-  expect(nowPlayingDockFocus(systemDock)).toEqual({
-    routeActive: false, appleTV: true, guideTarget: undefined, guideAction: 'clear',
-  });
-  expect(nowPlayingDockFocus({ ...systemDock, playTag: 42 })).toEqual({
-    routeActive: false, appleTV: true, guideTarget: 42, guideAction: 'request',
-  });
-  expect(nowPlayingDockFocus({ ...systemDock, playTag: 42, fullscreen: true })).toEqual({
-    routeActive: false, appleTV: true, guideTarget: undefined, guideAction: 'clear',
-  });
-  expect(nowPlayingDockFocus({ ...systemDock, playTag: 42, open: false })).toEqual({
-    routeActive: true, appleTV: true, guideTarget: 42, guideAction: 'clear',
-  });
+test('the dock leaves the covered route active on non-TV hosts', () => {
+  expect(nowPlayingRouteActive('none', true)).toBe(true);
 });
 
-test('guided TV uses the Play control directly and non-TV hosts leave the route active', () => {
-  const openDock = { open: true, fullscreen: false, playTag: 42 };
-  const noGuide = { appleTV: false, guideTarget: undefined, guideAction: undefined };
-  expect(nowPlayingDockFocus({ ...openDock, tvFocus: 'guided' })).toEqual({ ...noGuide, routeActive: false });
-  expect(nowPlayingDockFocus({ ...openDock, tvFocus: 'none' })).toEqual({ ...noGuide, routeActive: true });
+test('upcoming queue entries keep their item indices as the playing track advances', () => {
+  const queue = { items: [], order: [2, 0, 3, 1], at: 0, repeat: 'off' as const, shuffle: true };
+  expect(upNextItemIndices(queue)).toEqual([0, 3, 1]);
+  expect(upNextItemIndices({ ...queue, at: 1 })).toEqual([3, 1]);
+  expect(upNextItemIndices({ ...queue, at: 3 })).toEqual([]);
+});
+
+test('repeat-all wraps the queue without including the playing entry', () => {
+  const queue = { items: [], order: [2, 0, 3, 1], at: 2, shuffle: true };
+  expect(upNextItemIndices({ ...queue, repeat: 'all' })).toEqual([1, 2, 0]);
+  expect(upNextItemIndices({ ...queue, repeat: 'one' })).toEqual([1]);
 });

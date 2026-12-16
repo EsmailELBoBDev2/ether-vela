@@ -6,9 +6,9 @@ import { MODAL_DIALOG_PROPS } from '../../route-focus-policy';
 import { blurSurfaceBackground, supportsBackdropBlur } from '../../backdrop-blur';
 import { controlHeight } from '../../control-height';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
-import { findNodeHandle, Platform, ScrollView, Text, TVFocusGuideView, View, type ViewStyle } from 'react-native';
-import { AUDIO_RATES, chapterEnd, clock, currentInQueue, durationLabel, msg, number, upNext, type AudioState, type Card } from '@vela/core';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { Platform, ScrollView, Text, TVFocusGuideView, View, type ViewStyle } from 'react-native';
+import { AUDIO_RATES, chapterEnd, clock, currentInQueue, durationLabel, msg, number, type AudioQueue, type AudioState, type Card } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '../../focus';
 import { focusElement, focusTarget } from '../../escape';
@@ -24,9 +24,9 @@ import { LyricsPanel } from '../../blocks/listen/lyrics';
 import { SoundBlock, SoundSection } from '../../blocks/sound';
 import { musicTV } from '../../blocks/listen/layout';
 import { nowPlayingCompactLandscape, nowPlayingSideBySide } from './window-layout';
-import { listForItem, toggleSound, type NowPlayingList } from './now-playing-list';
+import { listForItem, toggleSound, upNextItemIndices, type NowPlayingList } from './now-playing-list';
 import { NOW_PLAYING_PLAY, nowPlayingFirstFocus } from './now-playing-focus';
-import { guidedTvFocus } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus } from '../../tv-focus';
 import { usePart } from '../../blocks/listen/look';
 
 const web = Platform.OS === 'web';
@@ -228,11 +228,10 @@ function rateLabel(rate: number): string { return `${number(rate, { maximumFract
 export interface VisualizerSwitch { on: boolean; onToggle(on: boolean): void }
 
 /** Now Playing: the whole-screen player. */
-export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualizer, hidden = false, open = true, setPlayTarget, background }: {
+export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualizer, hidden = false, open = true, background }: {
   onClose(): void; panel?: 'queue' | 'lyrics' | 'sound'; onOpenVisualizer?(): void; visualizer?: VisualizerSwitch; hidden?: boolean;
   /** The dock can keep the controls drawn while it closes. */
   open?: boolean;
-  setPlayTarget?(tag: number | undefined): void;
   /** The `nowPlaying` block's background (its nowPlaying.background template: a visualizer), drawn
    *  over the artwork's wash and under the tint, taking no focus. */
   background?: ReactNode;
@@ -254,24 +253,18 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   const [controlsHeight, setControlsHeight] = useState(280);
   const [laidOut, setLaidOut] = useState(false);
   const [entered, setEntered] = useState(false);
-  const playRef = useMemo(() => {
-    if (!Platform.isTV) return undefined;
-    const register = focusTarget(NOW_PLAYING_PLAY);
-    return (target: ComponentRef<typeof Pressable> | null) => {
-      if (!target) return;
-      const forget = register(target);
-      setPlayTarget?.(findNodeHandle(target) ?? undefined);
-      return () => { forget?.(); setPlayTarget?.(undefined); };
-    };
-  }, [setPlayTarget]);
+  const tv = isTvFocus();
+  const playRef = useMemo(() => tv ? focusTarget(NOW_PLAYING_PLAY) : undefined, [tv]);
+  const finishEntry = useCallback(() => setEntered(true), []);
+  const onEntryFocus = tv && open ? finishEntry : undefined;
   useEffect(() => { if (!open) setEntered(false); }, [open]);
   const { preferPlay, requestTarget: initialFocus } = nowPlayingFirstFocus({
-    tv: Platform.isTV, open: open && !hidden && !!item, laidOut, entered,
+    tv, open: open && !hidden && !!item, laidOut, entered,
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!initialFocus) return;
     // A view can lay out during the opening fade, while tvOS still excludes it from focus.
-    // Stop at the first focus event, so moving the remote never brings Play back into focus.
+    // Stop once Play or Up Next takes focus, leaving subsequent navigation to the focus engine.
     const deadline = performance.now() + 2000;
     let frame = requestAnimationFrame(function requestPlay() {
       focusElement(initialFocus);
@@ -351,7 +344,6 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   const chapterAt = chapterIndex ? audio.chapters.indexOf(chapterIndex) : -1;
   const sleeping = audio.sleep.mode !== 'off';
   const sleepLeft = audio.sleep.mode === 'timer' ? Math.max(0, (audio.sleep.endsAt - Date.now()) / 1000) : 0;
-  const after = upNext(audio.queue);
   const launcherByTitle = handheld;
   const playSize = compactLandscape ? 60 : 76;
   const skipSize = compactLandscape ? 44 : 54;
@@ -391,8 +383,8 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
             : <RoundButton icon="previous" label={msg('media.player.previous')} onPress={() => store.audio.previous()} size={skipSize} testID="now-playing-previous" iconSize={22} />}
           {audio.unreleased ? <View style={{ width: playSize }} /> : <PlayButton playing={playing} size={playSize} onPress={() => store.audio.toggle()}
             testID={NOW_PLAYING_PLAY} nativeID={NOW_PLAYING_PLAY} preferred={preferPlay}
-            focusRef={playRef} onLayout={Platform.isTV ? () => setLaidOut(true) : undefined}
-            onFocus={Platform.isTV && open ? () => setEntered(true) : undefined} />}
+            focusRef={playRef} onLayout={tv ? () => setLaidOut(true) : undefined}
+            onFocus={onEntryFocus} />}
           {book ? <RoundButton icon="forward30" label={msg('media.player.forward30')} onPress={() => store.audio.skip(30)} size={skipSize} testID="now-playing-forward30" />
             : <RoundButton icon="next" label={msg('media.player.next')} onPress={() => store.audio.next()} size={skipSize} testID="now-playing-next" iconSize={22} />}
           {book
@@ -432,9 +424,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
     <SoundBlock tv={musicTV()} /></View>] : list === 'lyrics' ? [<View key="lyrics" style={[{ height: Math.max(320, m.height - 220), overflow: 'hidden' }, m.box({ 'mask-image': 'linear-gradient(180deg, transparent 0%, #000 9%, #000 86%, transparent 100%)' })]}><LyricsPanel card={item} large /></View>] : list === 'chapters' ? (
     audio.chapters.map((c, i) => <ListRow key={c.id} number={number(i + 1)} title={c.name} trailing={clock(c.startSeconds)} current={chapterAt === i} playing={playing}
       dim={i < chapterAt} onPress={() => store.audio.seek(c.startSeconds)} testID={`now-playing-chapter-${i}`} />)
-  ) : after.length ? after.map((card, i) => <ListRow key={`${card.id}-${i}`} number={number(i + 1)} title={card.name} subtitle={card.media?.byline}
-      trailing={card.media?.clockLabel} onPress={() => store.audio.jump(audio.queue!.items.indexOf(card))} testID={`now-playing-next-${card.id}`} />)
-    : [<Text key="none" style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet', padding: '12px 14px' })}>{msg('media.player.nothingNext')}</Text>];
+  ) : <UpNext queue={audio.queue} onFocus={onEntryFocus} />;
   const tabs = (
     <View style={[{ flexDirection: 'row', flexWrap: compactLandscape ? 'wrap' : 'nowrap', gap: 8, marginBottom: 10 }, tabsPart.box]} accessibilityRole="tablist">
       <Chip label={msg('media.player.upNext')} selected={list === 'queue'} onPress={() => setList('queue')} testID="now-playing-queue-tab" />
@@ -523,6 +513,23 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
     </View>
   );
 }
+
+/** Playback progress updates the transport while the queue keeps its mounted rows. */
+const UpNext = memo(function UpNext({ queue, onFocus }: { queue: AudioQueue; onFocus?(): void }) {
+  const m = useMediaLook();
+  const store = useVela();
+  const next = upNextItemIndices(queue);
+  if (!next.length) return <Text style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet', padding: '12px 14px' })}>{msg('media.player.nothingNext')}</Text>;
+  return (
+    <View style={{ gap: 2 }} onFocusCapture={onFocus}>
+      {next.map((itemIndex, i) => {
+        const card = queue.items[itemIndex]!;
+        return <ListRow key={`${card.id}-${itemIndex}`} number={number(i + 1)} title={card.name} subtitle={card.media?.byline}
+          trailing={card.media?.clockLabel} onPress={() => store.audio.jump(itemIndex)} testID={`now-playing-next-${card.id}`} />;
+      })}
+    </View>
+  );
+});
 
 function Artwork({ item, size, playing, style }: { item: Card; size: number; playing: boolean; style?: ViewStyle }): ReactNode {
   const m = useMediaLook();
