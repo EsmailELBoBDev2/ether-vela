@@ -15,6 +15,8 @@ export const adaptiveVod = {
   transcodeStartBufferMs: 2_500,
   holdAfterStallMs: 30_000,
   upgradeRetryCooldownMs: 3_000,
+  openingRampMs: 24_000,
+  defaultSegmentMs: 4_000,
   bandwidthFraction: HEADROOM,
   abandonAfterDurationMultiple: 2,
   unopenedUpgradeBufferMs: 3_500,
@@ -24,7 +26,6 @@ export const adaptiveVod = {
   warmTranscodeStartupMs: 3_000,
   firstCopyRepairBufferMs: 1_000,
   minTranscodeBufferGrowthMs: 150,
-  sameHeightDowngradeMargin: 1.25,
   replaceMinRungs: 2,
   retainBufferMs: 6_000,
   openingAbandonMinMs: 4_000,
@@ -40,6 +41,25 @@ export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined
   if (!transcode) return 0;
   if (speed === undefined) return adaptiveVod.legacyTranscodeBufferMs;
   return speed < adaptiveVod.minRungSpeed ? Infinity : adaptiveVod.warmTranscodeStartupMs + Math.max(0, segmentMs);
+}
+
+export function openingTranscodeBufferMs(segmentMs: number, warm: boolean): number {
+  const segment = segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs;
+  const reserve = warm ? adaptiveVod.warmTranscodeStartupMs + segment : adaptiveVod.legacyTranscodeBufferMs;
+  return reserve + segment;
+}
+
+export function canChangeRungHeight(encoder: boolean, from: number | undefined, to: number | undefined): boolean {
+  return !encoder || !from || !to || from !== to;
+}
+
+export function canCommitFirstTarget(encoder: boolean, height: number, highestEligibleHeight: number, usefulBodies: number): boolean {
+  return !encoder || height >= highestEligibleHeight || usefulBodies >= 2;
+}
+
+export function transcodeCanGrow(growthMs: number, capped: boolean, mediaMs: number, loadMs: number): boolean {
+  return growthMs >= adaptiveVod.minTranscodeBufferGrowthMs ||
+    (capped && loadMs > 0 && mediaMs - loadMs >= adaptiveVod.minTranscodeBufferGrowthMs);
 }
 
 export function shouldRetreatFromEncoderUpgrade(segmentsLoaded: number, durationMs: number, elapsedMs: number, bufferMs: number): boolean {

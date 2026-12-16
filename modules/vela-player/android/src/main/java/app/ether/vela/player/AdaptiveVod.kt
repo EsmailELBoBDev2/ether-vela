@@ -32,7 +32,10 @@ internal class AdaptiveVod {
     @Volatile var targetDurationUs = 0L
 
     val throughput = AdaptiveVodThroughput(policy)
-    var started = false
+    @Volatile var startedAtMs: Long? = null
+    @Volatile var openingQueueLimited = false
+
+    fun opening(nowMs: Long): Boolean = startedAtMs?.let { nowMs - it < policy.openingRampMs } ?: true
     @Volatile var resumeLevel = initialResumeLevel.coerceIn(policy.resumeMs.indices)
       private set
     @Volatile var lastRebufferMs = C.TIME_UNSET
@@ -78,7 +81,9 @@ internal class AdaptiveVod {
           "loadMs=$elapsedMs mediaMs=$mediaMs bufferMs=$bufferMs")
         lastLoadedBitrate = bitrate
         val previous = observation
-        val growing = previous?.bitrate == bitrate && bufferMs - previous.bufferMs >= policy.minTranscodeBufferGrowthMs
+        val growing = previous?.bitrate == bitrate && policy.transcodeCanGrow(
+          bufferMs - previous.bufferMs, openingQueueLimited && opening(completedMs), mediaMs, elapsedMs,
+        )
         observation = BufferObservation(bitrate, bufferMs, growing)
       }
     }
@@ -146,10 +151,19 @@ internal class AdaptiveVod {
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
       val current = active(parameters)
       current?.rebuffer(parameters.lastRebufferRealtimeMs)
-      if (current != null && allocator.totalBytesAllocated >= targetBytes) return false
-      return (current != null && (needsOpeningBuffer(parameters, current) ||
-        ((parameters.rebuffering || current.resumeLevel > 0) && !ready(parameters, current)))) ||
-        super.shouldContinueLoading(parameters)
+      if (current != null) {
+        if (allocator.totalBytesAllocated >= targetBytes) return false
+        if (needsOpeningBuffer(parameters, current) ||
+          ((parameters.rebuffering || current.resumeLevel > 0) && !ready(parameters, current))) return true
+        if (current.transcode && current.opening(SystemClock.elapsedRealtime())) {
+          val capUs = current.ladder.openingBufferMs(current.targetDurationUs / 1000L) * 1000L * parameters.playbackSpeed
+          if (parameters.bufferedDurationUs >= capUs) {
+            current.openingQueueLimited = true
+            return false
+          }
+        }
+      }
+      return super.shouldContinueLoading(parameters)
     }
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
@@ -162,14 +176,14 @@ internal class AdaptiveVod {
         needsOpeningBuffer(parameters, current) -> false
         else -> super.shouldStartPlayback(parameters)
       }
-      if (start) current.started = true
+      if (start && current.startedAtMs == null) current.startedAtMs = SystemClock.elapsedRealtime()
       return start
     }
 
     // Some transcodes begin with 0.5 + 0.5 + 1 second chunks. Buffer past
     // those short cuts before starting playback on a just-opened encoder.
     private fun needsOpeningBuffer(parameters: LoadControl.Parameters, current: Item): Boolean =
-      !current.started && current.transcode &&
+      current.startedAtMs == null && current.transcode &&
         parameters.bufferedDurationUs < current.policy.transcodeStartBufferMs * 1000L * parameters.playbackSpeed
 
     private fun ready(parameters: LoadControl.Parameters, current: Item): Boolean =
@@ -237,24 +251,14 @@ internal class AdaptiveVod {
           }
         }
         val bufferMs = bufferedUs / (1000.0 * speed)
-        val estimate = current.throughput.snapshot(now)
         if (openingBitrate > 0 && previousBitrate > openingBitrate && !steppedUp &&
           retry.allowsUpgrade(now, previousBitrate)) {
           steppedUp = true
           firstUpperBitrate = previousBitrate
         }
         if (replaceTarget?.let { previousBitrate >= it.bitrate } == true) replaceTarget = null
-        val from = previousFormat
-        val eligible = !retry.holding(now) && previousBitrate > 0 && previousBitrate != current.checkingEncoderBitrate &&
-          (!steppedUp || (bufferMs >= current.policy.upgradeBufferMs && current.canGrowOn(from)))
         val priorTarget = upgradeTarget
-        upgradeTarget = if (eligible && from != null) {
-          val budget = upgradeBudget(current, estimate)
-          (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).firstOrNull {
-            it.bitrate > previousBitrate && it.bitrate <= budget &&
-              retry.allowsUpgrade(now, it.bitrate) && current.canUpgrade(from, it)
-          }
-        } else null
+        upgradeTarget = replaceTarget ?: previousFormat?.let { chooseUpgrade(current, it, bufferMs, now) }
         val candidate = upgradeTarget
         if (candidate != null && candidate != priorTarget) {
           val reserveMs = current.ladder.switchBufferMs(candidate, current.transcode, current.targetDurationUs / 1000L)
@@ -306,26 +310,53 @@ internal class AdaptiveVod {
       val lower = (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).firstOrNull {
         it.bitrate in 1 until previousBitrate && it.bitrate <= confirmedBudget &&
           current.ladder.canKeepUp(it) && (!current.needsStartup(it) || risk) &&
-          (!current.transcode || it.height != previousFormat?.height ||
-            confirmedBudget * current.policy.sameHeightDowngradeMargin < previousBitrate)
+          current.policy.canChangeRungHeight(current.usesEncoder(it), previousFormat?.height ?: 0, it.height)
       }
       return format.bitrate == (lower?.bitrate ?: previousBitrate)
     }
 
-    private fun upgradeBudget(current: Item, estimate: AdaptiveVodThroughput.Estimate): Double =
-      if (steppedUp) estimate.sustainedBps * current.policy.bandwidthFraction
-      else current.policy.firstUpgradeBudget(estimate.peakBps)
+    private fun chooseUpgrade(current: Item, from: Format, bufferMs: Double, now: Long): Format? {
+      if (retry.holding(now) || from.bitrate <= 0 || from.bitrate == current.checkingEncoderBitrate ||
+        (steppedUp && (bufferMs < current.policy.upgradeBufferMs || !current.canGrowOn(from)))) return null
+      val estimate = current.throughput.snapshot(now)
+      val budget = if (steppedUp) estimate.sustainedBps * current.policy.bandwidthFraction
+        else current.policy.firstUpgradeBudget(estimate.peakBps)
+      val eligible = (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).filter {
+        it.bitrate > from.bitrate && retry.allowsUpgrade(now, it.bitrate) &&
+          current.policy.canChangeRungHeight(current.usesEncoder(it), from.height, it.height) && current.canUpgrade(from, it)
+      }
+      val target = eligible.firstOrNull { it.bitrate <= budget } ?: return null
+      if (steppedUp || current.policy.canCommitFirstTarget(
+          current.usesEncoder(target), target.height, eligible.maxOf { it.height }, estimate.usefulBodies,
+        )) return target
+      return null
+    }
 
     override fun evaluateQueueSize(playbackPositionUs: Long, queue: List<MediaChunk>): Int {
       val current = item?.takeIf { it === boundItem } ?: return queue.size
       val now = SystemClock.elapsedRealtime()
       if (retry.holding(now) || queue.size < 2) return queue.size
+      val upper = queue.last()
+      val target = upper.trackFormat ?: return queue.size
+      if (replaceTarget == null && upper.isLoadCompleted) {
+        val bufferMs = (upper.endTimeUs - playbackPositionUs) / (1000.0 * speed)
+        val candidate = chooseUpgrade(current, target, bufferMs, now)
+        if (candidate != null && current.usesEncoder(candidate)) {
+          val reserveMs = current.ladder.switchBufferMs(candidate, current.transcode, current.targetDurationUs / 1000L)
+          val count = current.policy.encoderDiscardIndex(queue.map { it.startTimeUs }, playbackPositionUs, speed, reserveMs)
+          if (count < queue.size) {
+            // Commit one switch at the retained boundary. The first new request
+            // can restart an encoder on legacy servers, so keep the full reserve.
+            replaceTarget = candidate
+            Log.d("vela-media3", "adaptive vod discard chunks=${queue.size - count} height=${candidate.height} reserveMs=$reserveMs")
+            return count
+          }
+        }
+      }
+      if (current.usesEncoder(target)) return queue.size
       val estimate = current.throughput.snapshot(now)
       val budget = current.policy.firstUpgradeBudget(estimate.peakBps)
       val bitrates = (0 until length()).map { getFormat(it).bitrate }.filter { it > 0 }.distinct().sorted()
-      val upper = queue.last()
-      val target = upper.trackFormat ?: return queue.size
-      if (current.usesEncoder(target)) return queue.size
       val targetRank = bitrates.indexOf(target.bitrate)
       val firstUpgrade = target.bitrate > openingBitrate && (!steppedUp || target.bitrate == firstUpperBitrate)
       val ranks = if (firstUpgrade) 1 else current.policy.replaceMinRungs
@@ -379,8 +410,12 @@ internal class AdaptiveVod {
     }
 
     private fun holdLower(current: Item, bitrate: Int, now: Long, adjacent: Boolean = false): Boolean {
-      val lowerFormats = (0 until length()).filter { !isTrackExcluded(it, now) }
-        .map(::getFormat).filter { it.bitrate in 1 until bitrate }
+      val formats = (0 until length()).map(::getFormat)
+      val fromHeight = formats.firstOrNull { it.bitrate == bitrate }?.height ?: 0
+      val lowerFormats = formats.filterIndexed { index, it ->
+        !isTrackExcluded(index, now) && it.bitrate in 1 until bitrate &&
+          current.policy.canChangeRungHeight(current.usesEncoder(it), fromHeight, it.height)
+      }
       val failedUpgrade = bitrate.takeIf { adjacent || it == current.checkingEncoderBitrate || it == firstUpperBitrate }
       val lower = (if (failedUpgrade != null) lowerFormats.firstOrNull()
         else lowerFormats.firstOrNull { !current.needsStartup(it) } ?: lowerFormats.firstOrNull())?.bitrate

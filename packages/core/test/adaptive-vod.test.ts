@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptiveRungs, encoderCanUpgrade, encoderPace, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
+import { adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, firstUpgradeBudget, openingTranscodeBufferMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
 
 test('the first budget applies headroom to the peak segment body rate', () => {
   expect(firstUpgradeBudget(0)).toBe(0);
@@ -57,4 +57,16 @@ test('legacy UHD needs encoder pace measured at HD resolution', () => {
   expect(encoderCanUpgrade(undefined, 2, 1080, 2160)).toBe(false);
   expect(encoderCanUpgrade(undefined, 2.5, 1080, 2160)).toBe(true);
   expect(encoderCanUpgrade(1.3, undefined, 240, 2160)).toBe(true);
+});
+
+test('opening transcodes bound the queue and confirm partial jumps', () => {
+  expect(openingTranscodeBufferMs(4000, false)).toBe(10_000);
+  expect(openingTranscodeBufferMs(0, false)).toBe(10_000);
+  expect(openingTranscodeBufferMs(4000, true)).toBe(11_000);
+  expect(canCommitFirstTarget(true, 720, 1080, 1)).toBe(false);
+  expect(canCommitFirstTarget(true, 1080, 1080, 1)).toBe(true);
+  expect(canCommitFirstTarget(true, 720, 1080, 2)).toBe(true);
+  expect(transcodeCanGrow(0, true, 4000, 1700)).toBe(true);
+  expect(transcodeCanGrow(0, true, 4000, 4100)).toBe(false);
+  expect(transcodeCanGrow(0, false, 4000, 1700)).toBe(false);
 });

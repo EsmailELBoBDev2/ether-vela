@@ -72,7 +72,7 @@ test('later upgrades require sustained throughput and eight seconds of buffer', 
   const [opening, alternate, target] = vodLadder;
   abr.loadedVod(opening, 1);
   abr.loadedVod(alternate, 4);
-  const evidence = { latest: 15e6, first: 9e6, sustained: 6e6, downgrade: 9e6 };
+  const evidence = { latest: 15e6, first: 9e6, sustained: 6e6, downgrade: 9e6, usefulBodies: 2 };
   expect(abr.chooseVod(vodLadder, alternate, 7.99, evidence, 0, 1000)).toBe(alternate);
   expect(abr.chooseVod(vodLadder, alternate, 8, { ...evidence, sustained: 0 }, 0, 1000)).toBe(alternate);
   expect(abr.chooseVod(vodLadder, alternate, 8, evidence, 0, 1000)).toBe(target);
@@ -89,14 +89,19 @@ test('a transcode holds on a flat buffer or a small same-height bandwidth dip', 
   abr.loadedVod(lower, 8);
   abr.loadedVod(current, 9);
   abr.loadedVod(current, 9.1);
-  expect(abr.chooseVod(ladder, current, 9.1, { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6 }, 0, 1000)).toBe(current);
-  expect(abr.chooseVod(ladder, current, 2, { latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
+  expect(abr.chooseVod(ladder, current, 9.1, { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6, usefulBodies: 2 }, 0, 1000)).toBe(current);
+  expect(abr.chooseVod(ladder, current, 2, { latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6, usefulBodies: 2 }, 0, 1000)).toBe(current);
+  abr.loadedVod(lower, 10, 4000, 1200);
+  abr.loadedVod(lower, 10, 4000, 1200, true, 1700);
+  const capped = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 3 };
+  expect(abr.chooseVod(ladder, lower, 10, capped, 0, 1000)).toBe(higher);
+  expect(abr.chooseVod(ladder, lower, 10, { ...capped, sustained: 8e6 }, 0, 1000)).toBe(lower);
 });
 
 test('a slow encoder upgrade retreats one rung and holds despite strong body throughput', () => {
   const abr = new AdaptiveBitrate();
   const [opening, lower, upper] = vodLadder;
-  const estimate = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6 };
+  const estimate = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 2 };
   abr.loadedVod(opening, 1);
   abr.loadedVod(upper, 6);
   abr.retreatFromSlowUpgrade(upper);
@@ -110,7 +115,7 @@ test('an encoder-paced opening rung caps upgrades when the server has no ladder 
   const [opening, nearby, high] = vodLadder;
   abr.loadedVod(opening, 4, 4000, 1600);
   abr.loadedVod(opening, 7, 4000, 1600);
-  const estimate = { latest: 20e6, first: 13e6, sustained: 0, downgrade: 13e6 };
+  const estimate = { latest: 20e6, first: 13e6, sustained: 0, downgrade: 13e6, usefulBodies: 2 };
   expect(abr.chooseVod(vodLadder, opening, 7, estimate, 0, 1000)).toBe(nearby);
   const knownLadder = vodLadder.map(rung => rung === high ? { ...rung, encodeSpeed: 1.4 } : rung);
   expect(abr.chooseVod(knownLadder, opening, 7, estimate, 0, 1000).id).toBe(high.id);

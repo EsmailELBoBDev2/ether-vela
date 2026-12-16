@@ -118,6 +118,6 @@ export type { ClientLaunch, ClientLaunchAction } from './wire';
 export { ImageSubtitleFallback, ImageSubtitleSource, PgsSubtitlePlayback, VobSubSubtitlePlayback } from './protocol/image-subtitles';
 
 export type { SwitchableProfile } from './wire';
-export { adaptiveVod, adaptiveVodPolicy, adaptiveRungs, encoderCanUpgrade, encoderPace, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, type AdaptiveRungFact } from './adaptive-vod';
+export { adaptiveVod, adaptiveVodPolicy, adaptiveRungs, canChangeRungHeight, canCommitFirstTarget, encoderCanUpgrade, encoderPace, firstUpgradeBudget, openingTranscodeBufferMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow, type AdaptiveRungFact } from './adaptive-vod';
 
 export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingDSP, shapingActive, shapingFor, type AudioShapingRoutes } from './audio/shaping';

@@ -1,4 +1,4 @@
-import { adaptiveVod, encoderCanUpgrade, encoderPace, firstUpgradeBudget, rungCanKeepUp } from '@vela/core';
+import { adaptiveVod, canChangeRungHeight, canCommitFirstTarget, encoderCanUpgrade, encoderPace, firstUpgradeBudget, rungCanKeepUp, transcodeCanGrow } from '@vela/core';
 import type { Rendition } from './model';
 
 export class SegmentBodyTransfer {
@@ -31,13 +31,15 @@ export class BandwidthEstimator {
   vod(now: number) {
     const latest = this.media.at(-1);
     if (!latest || now - latest.at > adaptiveVod.upgradeDownloadMs) {
-      return { latest: 0, first: 0, sustained: 0, downgrade: 0 };
+      return { latest: 0, first: 0, sustained: 0, downgrade: 0, usefulBodies: 0 };
     }
     const recent = this.media.filter(sample => now - sample.at <= adaptiveVod.upgradeDownloadMs);
+    const useful = recent.filter(sample => sample.bytes >= adaptiveVod.firstUpgradeMinBodyBytes);
     const previous = recent.at(-2)?.rate ?? 0;
     return {
       latest: latest.rate,
-      first: firstUpgradeBudget(Math.max(0, ...recent.filter(sample => sample.bytes >= adaptiveVod.firstUpgradeMinBodyBytes).map(sample => sample.rate))),
+      first: firstUpgradeBudget(Math.max(0, ...useful.map(sample => sample.rate))),
+      usefulBodies: useful.length,
       downgrade: previous ? Math.max(previous, latest.rate) * adaptiveVod.bandwidthFraction : 0,
       sustained: recent.length >= 2 && now - this.observingSince >= adaptiveVod.upgradeDownloadMs
         ? Math.min(...recent.map(sample => sample.rate)) * adaptiveVod.bandwidthFraction : 0,
@@ -95,7 +97,7 @@ export class AdaptiveBitrate {
   private bufferObservation?: { id: string; seconds: number; growing: boolean };
   private encoderObservation?: { id: string; pace: number };
 
-  loadedVod(rendition: Rendition, buffer: number, mediaMs = 0, headersMs?: number) {
+  loadedVod(rendition: Rendition, buffer: number, mediaMs = 0, headersMs?: number, capped = false, loadMs = 0) {
     this.loadedRenditions.add(rendition.id);
     this.openingBandwidth ??= rendition.bandwidth;
     if (rendition.bandwidth > this.openingBandwidth) this.steppedUp = true;
@@ -108,8 +110,7 @@ export class AdaptiveBitrate {
     this.bufferObservation = {
       id: rendition.id,
       seconds: buffer,
-      growing: previous?.id === rendition.id &&
-        (buffer - previous.seconds) * 1000 >= adaptiveVod.minTranscodeBufferGrowthMs,
+      growing: previous?.id === rendition.id && transcodeCanGrow((buffer - previous.seconds) * 1000, capped, mediaMs, loadMs),
     };
   }
 
@@ -145,7 +146,8 @@ export class AdaptiveBitrate {
     if (this.retreatFrom === current.id) {
       this.retreatFrom = undefined;
       this.holdAfterStall(now);
-      return sorted.filter(r => r.bandwidth < current.bandwidth && rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1) ?? current;
+      return sorted.filter(r => r.bandwidth < current.bandwidth && rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
+        canChangeRungHeight(this.usesEncoder(r), current.height, r.height)).at(-1) ?? current;
     }
     const bufferMs = buffer * 1000;
     const growing = !this.usesEncoder(current) ||
@@ -154,9 +156,13 @@ export class AdaptiveBitrate {
       now >= this.holdUntil && dropRatio <= 0.01) {
       const budget = this.steppedUp ? estimate.sustained : estimate.first;
       const observedPace = this.encoderObservation?.id === current.id ? this.encoderObservation.pace : undefined;
-      const target = sorted.filter(r => r.bandwidth > current.bandwidth && r.bandwidth <= budget &&
-        (!this.usesEncoder(r) || encoderCanUpgrade(r.encodeSpeed, observedPace, current.height, r.height))).at(-1);
-      if (target) return target;
+      const eligible = sorted.filter(r => r.bandwidth > current.bandwidth &&
+        canChangeRungHeight(this.usesEncoder(r), current.height, r.height) &&
+        (!this.usesEncoder(r) || encoderCanUpgrade(r.encodeSpeed, observedPace, current.height, r.height)));
+      const target = eligible.filter(r => r.bandwidth <= budget).at(-1);
+      if (target && (this.steppedUp || canCommitFirstTarget(
+        this.usesEncoder(target), target.height ?? 0, Math.max(0, ...eligible.map(r => r.height ?? 0)), estimate.usefulBodies,
+      ))) return target;
     }
     const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs
       ? estimate.latest * adaptiveVod.bandwidthFraction : estimate.downgrade;
@@ -165,8 +171,7 @@ export class AdaptiveBitrate {
       const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= budget &&
         rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         (!this.needsStartup(r) || bufferMs < adaptiveVod.unopenedUpgradeBufferMs) &&
-        (!this.usesEncoder(current) || !r.height || r.height !== current.height ||
-          budget * adaptiveVod.sameHeightDowngradeMargin < current.bandwidth)).at(-1);
+        canChangeRungHeight(this.usesEncoder(r), current.height, r.height)).at(-1);
       if (lower) {
         this.holdAfterStall(now);
         return lower;

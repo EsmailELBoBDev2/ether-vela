@@ -11,7 +11,10 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
   data class Body(val bytes: Long, val durationMs: Double, val rateBps: Double, val headersMs: Double?)
-  data class Estimate(val latestBps: Double, val peakBps: Double, val sustainedBps: Double, val downgradeBps: Double)
+  data class Estimate(
+    val latestBps: Double, val peakBps: Double, val sustainedBps: Double, val downgradeBps: Double,
+    val usefulBodies: Int = 0,
+  )
   @Volatile private var estimate = Estimate(0.0, 0.0, 0.0, 0.0)
   @Volatile private var sampledAtMs = 0L
   val upgradeBudgetBps get() = estimate.sustainedBps * policy.bandwidthFraction
@@ -50,8 +53,9 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     val sustained = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
       samples.minOf { it.rateBps }
     } else 0.0
-    val peak = samples.filter { it.enoughForFirstUpgrade }.maxOfOrNull { it.rateBps } ?: 0.0
-    estimate = Estimate(rate, peak, sustained, if (previous > 0) maxOf(previous, rate) else 0.0)
+    val useful = samples.filter { it.enoughForFirstUpgrade }
+    val peak = useful.maxOfOrNull { it.rateBps } ?: 0.0
+    estimate = Estimate(rate, peak, sustained, if (previous > 0) maxOf(previous, rate) else 0.0, useful.size)
     sampledAtMs = completedMs
     return body
   }

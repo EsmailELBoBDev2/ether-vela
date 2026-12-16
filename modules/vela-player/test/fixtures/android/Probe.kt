@@ -813,7 +813,7 @@ private fun adaptiveVodAbandon() {
 }
 
 private fun adaptiveVodThroughput() {
-  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 6_000, 3_000, 1_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 6_000, 3_000, 1_000, 150, 2, 6_000, 4_000, 10_000.0, 3.0)
   check(policy.firstUpgradeBudget(10_000_000.0) == 6_500_000.0)
   check(policy.encoderPace(500, 125.0) == null)
   check(policy.encoderPace(4000, 20.0) == null)
@@ -841,6 +841,29 @@ private fun adaptiveVodThroughput() {
   check(!policy.canCommitUpgrade(2000.0, legacyReserve))
   check(!policy.canCommitUpgrade(5999.9, legacyReserve))
   check(policy.canCommitUpgrade(6000.0, legacyReserve))
+  check(policy.openingTranscodeBufferMs(4000, false) == 10_000L)
+  check(policy.openingTranscodeBufferMs(0, false) == 10_000L)
+  check(policy.openingTranscodeBufferMs(4000, true) == 11_000L)
+
+  // Fire had queued 720p through 42 s with its playhead at 15 s.
+  // Google had queued the same rung through 58 s with its playhead at 19 s.
+  val fireQueue = (14..38 step 4).map { it * 1_000_000L }
+  val googleQueue = (18..54 step 4).map { it * 1_000_000L }
+  check(fireQueue[policy.encoderDiscardIndex(fireQueue, 15_000_000, 1f, legacyReserve)] == 22_000_000L)
+  check(googleQueue[policy.encoderDiscardIndex(googleQueue, 19_000_000, 1f, legacyReserve)] == 26_000_000L)
+  check(googleQueue[policy.encoderDiscardIndex(googleQueue, 19_000_000, 1.5f, legacyReserve)] == 30_000_000L)
+  check(policy.encoderDiscardIndex(fireQueue.take(2), 15_000_000, 1f, legacyReserve) == 2)
+
+  check(!policy.canCommitFirstTarget(true, 720, 1080, 1))
+  check(policy.canCommitFirstTarget(true, 1080, 1080, 1))
+  check(policy.canCommitFirstTarget(true, 720, 1080, 2))
+  check(policy.canCommitFirstTarget(false, 720, 1080, 1))
+  check(!policy.canChangeRungHeight(true, 1080, 1080))
+  check(policy.canChangeRungHeight(true, 720, 1080))
+  check(policy.canChangeRungHeight(false, 1080, 1080))
+  check(policy.transcodeCanGrow(0, true, 4000, 1750))
+  check(!policy.transcodeCanGrow(0, true, 4000, 4300))
+  check(!policy.transcodeCanGrow(0, false, 4000, 1750))
   check(policy.rungSwitchBufferMs(true, 1.2, 4000) == 7000L)
   check(policy.rungSwitchBufferMs(true, 1.1, 4000) > 7000L)
   check(!policy.shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000))
@@ -865,6 +888,7 @@ private fun adaptiveVodThroughput() {
   segment(500, 13, 18_020)
   check(throughput.snapshot(500).latestBps > 21_000_000.0)
   check(throughput.snapshot(500).peakBps == 0.0)
+  check(throughput.snapshot(500).usefulBodies == 0)
   throughput.clear()
 
   segment(1_000, 80)
@@ -873,6 +897,7 @@ private fun adaptiveVodThroughput() {
   transfer(500) // An init load has no matching video segment completion.
   segment(7_000, 20)
   check(throughput.snapshot(7_000).peakBps == 32_000_000.0)
+  check(throughput.snapshot(7_000).usefulBodies == 2)
   check(throughput.snapshot(7_000).downgradeBps == 32_000_000.0)
   check(throughput.snapshot(19_001).peakBps == 0.0)
   segment(8_000, 5, 500)
