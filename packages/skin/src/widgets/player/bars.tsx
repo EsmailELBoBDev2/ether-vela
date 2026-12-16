@@ -682,7 +682,6 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   const panel = menu && props.presentPanel ? (
     <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
-        keepPlayerBack={menu === 'audio' && !props.menuFrom}
         dialogKey={props.dialogKey} onDialogEvent={props.onDialogEvent} onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
         focus={props.menuFocus} more={menu === 'more'}
         onPanelLayout={props.onMenuLayout}>

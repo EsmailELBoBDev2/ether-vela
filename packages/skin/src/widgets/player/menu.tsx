@@ -1,6 +1,6 @@
 // A control's menu: a compact glass panel over the control bar with the menu's name above a
 // radio list. On TV focus starts on the active choice and stays inside until the menu closes.
-import { lastInput, systemTvFocus } from '../../tv-focus';
+import { lastInput } from '../../tv-focus';
 import { isFocusVisible } from '../../focus-visible';
 import { FocusPressable as Pressable } from '../../focus';
 import { focusStyle } from '../../focus-style';
@@ -44,7 +44,6 @@ export function MenuPanel({
   onBack,
   dialogKey,
   onDialogEvent,
-  keepPlayerBack,
   child,
   more,
   focus,
@@ -60,7 +59,6 @@ export function MenuPanel({
   onBack(source?: 'dialog'): void;
   dialogKey: number;
   onDialogEvent(event: 'show' | 'dismiss' | 'unmount'): void;
-  keepPlayerBack: boolean;
   child: boolean;
   more: boolean;
   focus?: string;
@@ -69,21 +67,18 @@ export function MenuPanel({
   const { viewport } = useHost();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
-  const native = Platform.OS !== 'web';
-  // Keep the focus guide and the Menu press inside the watch route's native press scope.
-  const inlineTV = keepPlayerBack && systemTvFocus();
-  const windowed = native && !inlineTV;
   useEffect(() => {
-    if (!windowed) return;
+    if (Platform.OS === 'web') return;
     let active = true;
     anchorRef.current?.measureInWindow((left, top, width) => {
       if (active) setAnchor({ left, top, width });
     });
     return () => { active = false; };
-  }, [anchorRef, viewport.width, viewport.height, windowed]);
+  }, [anchorRef, viewport.width, viewport.height]);
+  const native = Platform.OS !== 'web';
   useLayoutEffect(() => {
-    if (windowed) return () => onDialogEvent('unmount');
-  }, [windowed, onDialogEvent]);
+    if (native) return () => onDialogEvent('unmount');
+  }, [native, onDialogEvent]);
   const fullWidth = look.small && viewport.height > watchWidth(viewport);
   const preferredWidth = look.size(wide ? 420 : 320);
   const panelWidth = Math.min(preferredWidth, Math.max(0, viewport.width - look.size(24)));
@@ -119,7 +114,6 @@ export function MenuPanel({
     <View
       accessibilityRole="menu"
       accessibilityLabel={name}
-      accessibilityViewIsModal={inlineTV || undefined}
       testID="player-menu"
       onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
@@ -127,14 +121,13 @@ export function MenuPanel({
       }}
       style={{
         position: 'absolute',
-        right: windowed && anchor ? Math.max(0, watchWidth(viewport) - anchor.left - anchor.width) : 0,
-        bottom: windowed && anchor ? Math.max(0, viewport.height - anchor.top) : '100%',
+        right: native && anchor ? Math.max(0, watchWidth(viewport) - anchor.left - anchor.width) : 0,
+        bottom: native && anchor ? Math.max(0, viewport.height - anchor.top) : '100%',
         marginBottom: look.size(12),
-        left: !windowed && fullWidth ? 0 : undefined,
-        width: fullWidth ? (windowed ? anchor?.width : undefined)
-          : Math.min(panelWidth, windowed && anchor ? anchor.width : panelWidth),
-        maxHeight: windowed && anchor ? Math.min(maxHeight, Math.max(44, anchor.top - look.size(24))) : maxHeight,
-        zIndex: inlineTV ? 1 : undefined,
+        left: !native && fullWidth ? 0 : undefined,
+        width: fullWidth ? (native ? anchor?.width : undefined)
+          : Math.min(panelWidth, native && anchor ? anchor.width : panelWidth),
+        maxHeight: native && anchor ? Math.min(maxHeight, Math.max(44, anchor.top - look.size(24))) : maxHeight,
         borderRadius: Math.min(look.radiusPanel, look.size(18)),
         borderWidth: 1,
         borderColor: look.glassEdge,
@@ -172,7 +165,7 @@ export function MenuPanel({
       </FocusTrap>
     </View>
   );
-  if (!windowed) return panel;
+  if (!native) return panel;
   // A native modal owns Menu/Back at the presented controller/dialog. A JS-only overlay
   // cannot stop tvOS's native stack from receiving that same Menu press and popping the film.
   return <Modal key={dialogKey} visible={anchor !== null} transparent animationType="none"
