@@ -91,9 +91,10 @@ export const windowsPlaybackDisplay: NonNullable<VelaPlayerModule['playbackDispl
       if (message.kind !== 'playback-display' || message.requestId !== requestId) return;
       clearTimeout(timer);
       unsubscribe();
-      const mode = message.value as { width?: unknown; height?: unknown; hdrSupported?: unknown } | null;
-      resolve(mode && typeof mode.width === 'number' && typeof mode.height === 'number' && typeof mode.hdrSupported === 'boolean'
-        ? { width: mode.width, height: mode.height, hdrSupported: mode.hdrSupported } : null);
+      const mode = message.value as Awaited<ReturnType<NonNullable<VelaPlayerModule['playbackDisplay']>>>;
+      resolve(mode && typeof mode.width === 'number' && typeof mode.height === 'number' &&
+        typeof mode.hdrSupported === 'boolean' && typeof mode.hdrActive === 'boolean' &&
+        typeof mode.matchDynamicRange === 'boolean' ? mode : null);
     });
     send({ kind: 'playback-display', requestId });
   });

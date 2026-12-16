@@ -5,6 +5,8 @@ export interface PlaybackDisplay {
   width: number;
   height: number;
   hdrSupported: boolean;
+  hdrActive: boolean;
+  matchDynamicRange: boolean;
 }
 
 const hdrRanges = new Set(['hdr10', 'hdr10+', 'hlg', 'dv']);
@@ -21,7 +23,8 @@ function pixels(value: number | undefined): value is number {
 
 /** Cap only automatic playback of a source that would otherwise be tone-mapped on this display. */
 export function displayLimit(display: PlaybackDisplay | null | undefined, plan: PlaybackPlan, explicit: boolean): StreamingLimit | null {
-  if (explicit || plan.rememberedChoice?.active || display?.hdrSupported !== false || !pixels(display.width) || !pixels(display.height)) return null;
+  if (explicit || plan.rememberedChoice?.active || !display || !pixels(display.width) || !pixels(display.height) ||
+      display.hdrActive || (display.hdrSupported && display.matchDynamicRange)) return null;
   const path = plan.paths.find(path => path.id === plan.selectedPathId);
   if (!path) return null;
   const quality = path.qualities.find(rung => rung.id === path.initialRenditionId) ?? path.quality;
