@@ -22,6 +22,8 @@ export function canSkipDisabledPager(node: Extract<RNode, { kind: 'box' }>): boo
   return (action === 'pagePrev' || action === 'pageNext') && node.disabledStyle?.opacity === '0'
     && node.base.style.position === 'absolute' && !node.states.length && !node.motion && !node.onChange
     && !node.group && !node.id && !node.testId && !node.a11y
+    && [node.base.hover, node.base.focus, node.base.groupHover, node.base.groupFocus, node.active, node.disabledStyle]
+      .every(look => look?.position === undefined || look.position === 'absolute')
     && node.children.every(child => child.kind === 'icon');
 }
 

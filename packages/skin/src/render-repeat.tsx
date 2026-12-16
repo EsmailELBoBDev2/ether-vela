@@ -1,7 +1,7 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, homeShelfWarmTop, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -152,7 +152,6 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const measuring = useRef(false);
   const idle = useRef<number | undefined>(undefined);
-  const warmed = useRef<{ at: number; top: number } | undefined>(undefined);
   const heldAt = useRef<{ count: number; epoch: number } | undefined>(undefined);
   const aheadRef = useRef<(held?: boolean) => void>(() => {});
   const checkHome = useCallback(() => aheadRef.current(), []);
@@ -207,14 +206,9 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
       const lite = liteRender();
       const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite);
       const near = lazyNear(axis, rect, screen, reach);
-      const idleAvailable = typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function';
-      const previousWarm = warmed.current;
-      const warmTop = !near && !requested && idleAvailable && viewportOnly && quietAfterScroll && axis === 'y' && route
-        ? homeShelfWarmTop(y, screen.height, route.scrollY.get(), previousWarm && at > previousWarm.at ? previousWarm.top : undefined)
-        : undefined;
       // A generic horizontal request can expose a next card only in a rail already in view.
       const drawnForFocus = requested && (!quietAfterScroll || axis === 'y' || (rect.y < screen.height && rect.y + rect.height > 0));
-      if (!near && warmTop === undefined && !(drawnForFocus && lazyNear(axis, rect, screen, 1))) return;
+      if (!near && !(drawnForFocus && lazyNear(axis, rect, screen, 1))) return;
       if (viewportOnly && !requested && !lazyQuiet(quietAfterScroll)) {
         retry(quietAfterScroll ? LAZY_STILL_PIECE_MS : LAZY_STILL_MS);
         return;
@@ -238,7 +232,6 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
         const next = at + (quietAfterScroll && viewportOnly
           ? (drawnForFocus && !near ? 1 : lazyHomeBatch(axis, batch, lite, pitchRef.current, screen.width - rect.x))
           : lazyBatch(axis, batch, moving, lite));
-        if (warmTop !== undefined) warmed.current = { at, top: warmTop };
         const mount = () => setCount(n => {
           if (quietAfterScroll && (homeScrolledAt !== measuredScroll || (requested && pending?.epoch !== homeHeldEpoch))) return n;
           const current = quietAfterScroll ? n : Math.max(n, wanted);
@@ -248,19 +241,19 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
         else startTransition(mount);
       };
       const warming = !requested && (viewportOnly || (lite && !moving && !lazyNear(axis, rect, screen, 0)));
-      if (warming && idleAvailable) {
+      if (warming && typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
         if (idle.current !== undefined) return;
         idle.current = requestIdleCallback(() => {
           idle.current = undefined;
           if (deferForScroll()) return;
           if (viewportOnly && !lazyQuiet(quietAfterScroll)) retry(quietAfterScroll ? LAZY_STILL_PIECE_MS : LAZY_STILL_MS);
           else if (quietAfterScroll || Date.now() - lazyScrolledAt >= LAZY_STILL_MS) grow();
-        }, warmTop === undefined ? { timeout: 200 } : undefined);
+        }, { timeout: 200 });
       } else {
         grow();
       }
     });
-  }, [axis, batch, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry, route]);
+  }, [axis, batch, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry]);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
   const scrolled = useCallback((fillVisible: boolean) => {

@@ -1,14 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, homeShelfWarmTop, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
-
-test('only one shelf just beyond the viewport warms before scrolling', () => {
-  const warmed = homeShelfWarmTop(760, 720, 100, undefined);
-  expect(warmed).toBe(860);
-  expect(homeShelfWarmTop(930, 720, 100, warmed)).toBeUndefined();
-  expect(homeShelfWarmTop(880, 720, 145, warmed)).toBe(1025);
-  expect(homeShelfWarmTop(600, 720, 145, warmed)).toBeUndefined();
-  expect(homeShelfWarmTop(1080, 720, 145, warmed)).toBeUndefined();
-});
+import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
