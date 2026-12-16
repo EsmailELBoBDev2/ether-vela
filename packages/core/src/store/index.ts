@@ -192,8 +192,8 @@ export function createVela(options: VelaOptions): Vela {
   // before any other store has dropped what it holds.
   const libraryViews = new LibraryViews(box, session);
   const seriesTracks = new SeriesTracks(box, session);
-  const search = new Search(box, session, width, SEARCH_INTERVAL_MS, 'search', catalogue.progressCard);
-  const musicSearch = new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch', catalogue.progressCard);
+  const search = new Search(box, session, width, SEARCH_INTERVAL_MS, 'search', catalogue.progressCard, () => home.blockedLibraryIds());
+  const musicSearch = new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch', catalogue.progressCard, () => home.blockedLibraryIds());
   const publishProgress = (watched: Parameters<Catalogue['watched']>[0], media?: MediaClass) => {
     if (!catalogue.watched(watched)) return false;
     home.watched(watched, reconcilesHome(media));

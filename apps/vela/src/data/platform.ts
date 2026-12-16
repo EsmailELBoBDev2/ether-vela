@@ -5,6 +5,7 @@ import { getRandomValues } from 'expo-crypto';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import Constants from 'expo-constants';
 import { AppState, DeviceEventEmitter, Dimensions, Platform, TVEventHandler, type ViewProps } from 'react-native';
+import { canReadBooks } from '../media/experience-capabilities';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
@@ -169,6 +170,7 @@ export function platform(): VelaPlatform {
     hdrOutput: VelaPlayer.hdrOutput,
     audio: VelaPlayer.audioCapabilities(),
     downloads: velaDownloads,
+    libraryExperiences: { read: canReadBooks(), listen: true },
     clientLaunch: canLaunchPluginApp(),
     trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: Platform.isTV }) && canEmbed(),
     mock: config.mock,

@@ -6,6 +6,7 @@
 //   decoder for the track's codec and 1x speed (Web Audio cannot keep pitch at speed);
 // - otherwise <audio> elements: the current one and the next, ready, started the moment the current one
 //   ends (close, but not sample-exact: the element's own start-up sits between the tracks).
+import { canListen } from './experience-capabilities.web';
 import { sessionMetadata } from './session-metadata';
 import type { AudioEngine, AudioEngineEvent, AudioPreload, AudioSound, AudioState } from '@vela/core';
 import { createGaplessPlayer, gaplessSupported } from '@vela/player/src/gapless-audio';
@@ -136,7 +137,7 @@ export function audioDiagnostics(): unknown { return diagnose(); }
 
 /** The browser plays only URLs that carry their own authorization, so it takes no authorizer. */
 export function createAudioEngine(_authorize?: unknown): (AudioEngine & { dispose(): void }) | null {
-  if (typeof document === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!canListen()) return null;
   const element = createElementEngine();
   const gapless = gaplessSupported() ? createGaplessPlayer() : null;
   diagnose = () => gapless?.diagnostics() ?? null;

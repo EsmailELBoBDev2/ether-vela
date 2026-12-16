@@ -51,6 +51,7 @@ export class Session {
   readonly names = new Map<string, string>();
 
   private readonly platform: VelaPlatform;
+  readonly librarySupport: Pick<VelaPlatform, 'libraryExperiences' | 'clientLaunch'>;
   private readonly registry: ServerRegistry;
   private readonly connections = new Map<string, Connection>();
   private readonly resetListeners = new Set<(kind: ResetKind, refused?: boolean) => void>();
@@ -76,6 +77,7 @@ export class Session {
 
   constructor(platform: VelaPlatform & { rendererVersion?: number }, private readonly publishOwnerFeatures?: (next: OwnerFeatures) => void) {
     this.platform = platform;
+    this.librarySupport = { libraryExperiences: platform.libraryExperiences, clientLaunch: platform.clientLaunch };
     this.rendererVersion = platform.rendererVersion;
     this.registry = new ServerRegistry(platform.secrets, platform.etherOrigin ? validOrigin(platform.etherOrigin) : undefined);
     // A standalone app that starts with no server is already "on none", so the first server added

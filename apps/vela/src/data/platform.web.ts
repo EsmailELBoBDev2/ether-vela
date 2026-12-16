@@ -3,6 +3,7 @@
 // once from the address and removed from it, and what the browser engine's probe says it plays.
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { preferences } from './preferences';
+import { canListen, canReadBooks } from '../media/experience-capabilities.web';
 import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
 import { preferFocus, isTvFormFactor, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
@@ -140,6 +141,7 @@ export function platform(): VelaPlatform {
         close: () => { if (popup && !popup.closed) popup.close(); },
       };
     },
+    libraryExperiences: { read: canReadBooks(), listen: canListen() },
     clientLaunch: canLaunchPluginApp() && !!clientLaunchParentOrigin(),
     trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: isTvFormFactor() }) && canEmbed(),
     mock: config.mock,
