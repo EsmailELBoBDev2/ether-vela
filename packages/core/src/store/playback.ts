@@ -2855,10 +2855,12 @@ export class Playback {
 
     if (stale || !plan || at.sourceGeneration !== plan.sourceGeneration || at.seekGeneration !== plan.seekGeneration) return;
     const target = current.target;
+    const remembered = plan.rememberedChoice?.active || (current.versions?.sessionId === plan.sessionId &&
+      current.versions.sourceGeneration >= plan.sourceGeneration && current.versions.rememberedChoice?.active);
     const eligible = snapshot.droppedFrames != null && snapshot.totalFrames != null && current.phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId &&
       !plan.live && !plan.catchUp && !plan.sourceFailure && plan.purpose !== 'preview' && !audioOutput &&
       target?.kind === 'title' && !target.versionId && !target.mediaSourceId &&
-      !this.explicitQuality && !this.fixedQuality && !plan.rememberedChoice?.active &&
+      !this.explicitQuality && !this.fixedQuality && !remembered &&
       !this.session.client.maxBitrate && !this.viewerSwitchPending(plan.sessionId) && !this.versionSwitchPending(plan.sessionId) &&
       this.seeking.size === 0 && !this.replacementPending && !snapshot.waiting &&
       snapshot.state === 'playing' && snapshot.seekTarget == null && snapshot.videoPresented !== false &&

@@ -135,12 +135,14 @@ test.each([
   }
 });
 
-test.each(['automatic', 'explicit quality', 'remembered version'])('dropped-frame restart respects %s', async choice => {
+test.each(['automatic', 'explicit quality', 'remembered version', 'refreshed remembered version'])('dropped-frame restart respects %s', async choice => {
   const requests: PlaybackRequest[] = [];
   const notices: boolean[] = [];
+  const rememberedChoice = { active: true, label: '4K', scope: 'title' as const };
   const original = {
     ...plan,
-    ...(choice === 'remembered version' ? { rememberedChoice: { active: true, label: '4K', scope: 'title' as const } } : {}),
+    versions: [{ id: 'uhd', label: '4K', availability: 'instant' as const, recommended: true }],
+    ...(choice === 'remembered version' ? { rememberedChoice } : {}),
   };
   const replacement = { ...original, sessionId: 'capped' };
   const adapter = {
@@ -149,7 +151,9 @@ test.each(['automatic', 'explicit quality', 'remembered version'])('dropped-fram
       return request.client.maxBitrate ? { ...replacement, positionSeconds: request.positionSeconds ?? 0 } : original;
     },
     command: async (id: string) => id === 'capped' ? replacement : original,
-    sessionSnapshot: () => new Promise<never>(() => {}),
+    sessionSnapshot: () => choice === 'refreshed remembered version'
+      ? Promise.resolve({ plan: { ...original, rememberedChoice } })
+      : new Promise<never>(() => {}),
   };
   const session = {
     epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (plan: PlaybackPlan) => plan }),
@@ -178,6 +182,7 @@ test.each(['automatic', 'explicit quality', 'remembered version'])('dropped-fram
     await playback.start({ kind: 'title', id: 'movie', positionSeconds: 30 });
     expect(requests[0]?.sdrViewport).toEqual(viewport);
     if (choice === 'explicit quality') playback.markQualityChoice('media');
+    if (choice === 'refreshed remembered version') await playback.refreshVersions('media');
     feedDrops('media', 30);
     if (choice !== 'automatic') {
       expect(notices).toEqual([]);
