@@ -3,6 +3,7 @@
 // intent delivers the term) and a `vela://search?q=` link arrives the same way. The term can come
 // before React, sign-in or a chosen viewer: it waits here until the app can search, then opens
 // Search with it for whichever viewer is active by then.
+import type { AuthPhase } from '@vela/core';
 import { allowsTvRemoteSearch } from './tv-remote-search-policy';
 
 /** Routes a signed-out app shows: search waits until the viewer has left them signed in. */
@@ -11,7 +12,7 @@ const SIGNED_OUT_ROUTES = ['/sign-in', '/connect', '/sign-in-preview'];
 /** What the app is doing when a waiting term is looked at again. */
 export interface SearchGate {
   /** The session's phase (auth.phase). */
-  phase: 'starting' | 'redeeming' | 'signed-out' | 'signed-in' | 'offline';
+  phase: AuthPhase;
   /** The launch cover is gone and the screens take input. */
   interactive: boolean;
   /** A viewer is active and none is being chosen: no prompted "Who's watching?", no profile list,
