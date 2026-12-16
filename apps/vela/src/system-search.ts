@@ -1,6 +1,6 @@
 // Apple TV's in-app search from anywhere: the system hands the app a search term (a short press of
 // the remote's Siri button shows a field for the app, held it takes dictation; the app's search
-// intent delivers the term) and a `vela://search?q=` link arrives the same way. The term can come
+// intent delivers the term), and a `vela://search?q=` link carries one too. The term can come
 // before React, sign-in or a chosen viewer: it waits here until the app can search, then opens
 // Search with it for whichever viewer is active by then.
 import type { AuthPhase } from '@vela/core';
@@ -20,7 +20,10 @@ export interface SearchGate {
   pathname: string;
 }
 
-export type SearchStep = { open: string } | 'drop';
+/** Where a term came from: the system's in-app search (the remote's Siri button) or a search link. */
+export type SearchSource = 'remote' | 'link';
+
+export type SearchStep = { open: string; source: SearchSource } | 'drop';
 
 /** Where choosing a viewer stands. */
 export interface ViewerChoice {
@@ -47,8 +50,8 @@ export function viewerSettled(choice: ViewerChoice): boolean {
 }
 
 export interface SystemSearch {
-  /** A term arrived (the latest wins). Blank opens Search as it is. */
-  deliver(term: string): void;
+  /** A term arrived (the latest wins, with its source). Blank opens Search as it is. */
+  deliver(term: string, source: SearchSource): void;
   /** The app went to the background: a term still waiting is dropped (sign-in left unfinished). */
   background(): void;
   /** What to do with the waiting term now, if anything; a step taken clears it. */
@@ -58,11 +61,11 @@ export interface SystemSearch {
 }
 
 export function createSystemSearch(): SystemSearch {
-  let pending: string | undefined;
+  let pending: { term: string; source: SearchSource } | undefined;
   const listeners = new Set<() => void>();
   return {
-    deliver(term) {
-      pending = term.trim();
+    deliver(term, source) {
+      pending = { term: term.trim(), source };
       listeners.forEach(listener => listener());
     },
     background() {
@@ -71,15 +74,16 @@ export function createSystemSearch(): SystemSearch {
     next(gate) {
       if (pending === undefined) return undefined;
       // A fullscreen player or interactive app keeps the remote, as remote Search on Android TV:
-      // the term is not kept for later either, which would open Search when playback ends.
-      if (!allowsTvRemoteSearch(gate.pathname)) {
+      // the term is not kept for later either, which would open Search when playback ends. A search
+      // link still opens Search over the player, as links always have.
+      if (pending.source === 'remote' && !allowsTvRemoteSearch(gate.pathname)) {
         pending = undefined;
         return 'drop';
       }
       if (gate.phase !== 'signed-in' || !gate.interactive || !gate.viewerSettled || SIGNED_OUT_ROUTES.includes(gate.pathname)) return undefined;
-      const term = pending;
+      const step = { open: pending.term, source: pending.source };
       pending = undefined;
-      return { open: term };
+      return step;
     },
     subscribe(listener) {
       listeners.add(listener);
