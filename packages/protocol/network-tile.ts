@@ -3,6 +3,7 @@ import type { Node, Style } from './skin';
 export function networkTile(look?: { hover: Style; focus: Style; nameFocus: Style }): Node {
   const wordmark: Node = {
     type: 'text', text: '{card.name}',
+    when: [{ test: 'card.networkIcon', not: true }],
     style: { color: '{card.networkInk}', 'text-align': 'center', 'font-size': 'clamp(20px, 1.4vw, 28px)',
       'font-weight': '800', 'letter-spacing': '-0.4px', 'line-height': '1.05', 'line-clamp': '2' },
   };
@@ -30,7 +31,8 @@ export function networkTile(look?: { hover: Style; focus: Style; nameFocus: Styl
             states: [{ when: [{ test: 'card.networkIcon' }], style: { top: '18%', height: '64%' } }] },
         ],
       },
-      { type: 'text', text: '{card.name}', style: { color: '$ui.ink', 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1' },
+      { type: 'text', text: '{card.name}', when: [{ test: 'card.networkIcon' }],
+        style: { color: '$ui.ink', 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1' },
         groupFocus: look?.nameFocus },
       { type: 'text', when: [{ test: 'card.facts' }], text: '{card.facts}', style: { color: '$ui.inkSecondary', 'font-size': '12px' } },
     ],

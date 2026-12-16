@@ -5,11 +5,38 @@ import { luminance } from '../src/screen/colour';
 import type { Ctx, Env } from '../src/vocabulary';
 import type { Card, Row } from '@vela/core';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import lateNight from '@vela/protocol/fixtures/skins/latenight/document';
 import type { BoxNode } from '@vela/protocol/skin';
 
 test('only supported row shapes override the skin aspect', () => {
   expect(['poster', 'landscape', 'square'].map(rowCardAspect)).toEqual(['2 / 3', '16 / 9', '1 / 1']);
   expect([undefined, '', 'round', 'unknown'].map(rowCardAspect)).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+test('network tiles show one brand name and keep captions for square icons only', () => {
+  const env = {} as Env;
+  const name = 'Harbor TV';
+  for (const document of [cinematicDoc, lateNight]) {
+    const tile = resolveDocument(document, 1920).networkTile;
+    if (tile?.kind !== 'box') throw new Error('Expected a network tile');
+    const art = tile.children.find(node => node.kind === 'box');
+    const image = art?.children.find(node => node.kind === 'image');
+    if (image?.fallback?.kind !== 'text') throw new Error('Expected a text wordmark fallback');
+
+    for (const [logo, isWordmark, caption] of [
+      ['', undefined, false],
+      ['wordmark.png', true, false],
+      ['older-wide-logo.png', undefined, false],
+      ['provider-icon.jpg', false, true],
+    ] as const) {
+      const card = { id: 'harbor', kind: 'collection', name, logo, network: true, networkLogoIsWordmark: isWordmark } as Card;
+      const ctx = { index: 0, card } satisfies Ctx;
+      const captions = tile.children.filter(node => node.kind === 'text' && holds(node.when, ctx, env) && fill(node.text, ctx, env) === name);
+      expect(captions).toHaveLength(caption ? 1 : 0);
+      expect(holds(image.fallback.when, ctx, env)).toBe(!caption);
+      expect(fill(tile.label, ctx, env)).toBe(`Open ${name}`);
+    }
+  }
 });
 
 test('lite ranked numerals retain their shape and have ink without a text shadow', () => {

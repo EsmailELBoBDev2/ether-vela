@@ -31,21 +31,23 @@ for (const skin of ['Default', 'Late Night'] as const) {
         const rect = frame?.getBoundingClientRect();
         return !!logo?.complete && logo.naturalWidth > logo.naturalHeight
           && logo.currentSrc.includes('/artwork/network-harbor?') && new URL(logo.currentSrc).searchParams.get('width') === '640'
-          && !!rect && rect.width > rect.height && frame?.parentElement?.textContent === 'Harbor TV';
+          && !!rect && rect.width > rect.height && frame?.parentElement?.textContent === '';
       }, harbor)).toBe(true);
 
       await expect.poll(() => browser.evaluate(({ summit, daybreak }) => {
-        const icon = document.querySelector<HTMLImageElement>(`[data-testid="network-art-${summit}"] img`);
+        const iconFrame = document.querySelector(`[data-testid="network-art-${summit}"]`);
+        const icon = iconFrame?.querySelector('img');
         const fallback = document.querySelector(`[data-testid="network-art-${daybreak}"]`);
         const name = fallback?.querySelector('[dir]');
         return {
           square: !!icon?.naturalWidth && icon.naturalWidth === icon.naturalHeight,
+          squareCaption: iconFrame?.parentElement?.textContent ?? null,
           background: fallback ? getComputedStyle(fallback).backgroundColor : null,
           ink: name ? getComputedStyle(name).color : null,
-          label: fallback?.textContent ?? null,
+          label: fallback?.parentElement?.textContent ?? null,
         };
       }, { summit, daybreak })).toEqual({
-        square: true, background: 'rgb(255, 198, 92)', ink: 'rgb(0, 0, 0)', label: 'Daybreak',
+        square: true, squareCaption: 'Summit Channel', background: 'rgb(255, 198, 92)', ink: 'rgb(0, 0, 0)', label: 'Daybreak',
       });
 
       await first.press('ArrowRight');
