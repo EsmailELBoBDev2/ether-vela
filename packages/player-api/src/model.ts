@@ -138,6 +138,14 @@ export interface LiveSnapshot {
   delivery: 'available' | 'waiting-for-publication' | 'segment-delayed' | 'upstream-gap' | 'unknown';
   canCatchUp: boolean;
 }
+export interface WarmAdmission {
+  sessionId: string;
+  sourceGeneration: number;
+  seekGeneration: number;
+  variant: number;
+  attempt: number;
+  admitted: boolean;
+}
 export interface Snapshot {
   /** Advisory target requested by the active adaptive VOD probe. */
   warmRung?: { variant: number; attempt: number };

@@ -550,8 +550,6 @@ export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: bo
   /** An HLS master of several variants the player adapts across itself (features.adaptiveHLS): no initial rendition is
    * pinned and no switch is sent for bandwidth; explicit quality choices still switch paths. */
   adaptive?: boolean;
-  /** Rendition facts in HLS master order. Missing speed means the encoder rate is unknown. */
-  ladder?: AdaptiveRung[];
   /** The selected HLS path of a client that asked for adaptive HLS stays single-variant: why, as a code
    * (`transcoding_disabled`, `shared_audio_unavailable`, `no_compatible_rungs`, a limit's reason), and in the viewer's
    * language (Ether 0.3.25). */
@@ -598,6 +596,8 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   audioDefaults?: AudioShaping;
   audioShaping?: AudioShapingReport;
   paths: PlaybackPath[]; selectedPathId: ID; audioTracks: Track[]; subtitleTracks: Track[];
+  /** The selected adaptive HLS master's variants in wire order. Missing speed means the encode rate is unknown. */
+  ladder?: AdaptiveRung[];
   selectedAudioTrackId?: ID; selectedSubtitleTrackId: ID | null; chapters: Chapter[]; fallback: Fallback;
   /** Also carried by SessionSnapshot.plan and full plan events. */
   trickplay?: TrickplayMetadata;

@@ -26,6 +26,7 @@ export const adaptiveVod = {
   legacyUhdMinHeight: 2_160,
   legacyUhdMinFromHeight: 1_080,
   warmTranscodeStartupMs: 3_000,
+  warmWindowMs: 7_000,
   firstCopyRepairBufferMs: 1_000,
   minTranscodeBufferGrowthMs: 150,
   replaceMinRungs: 2,
@@ -49,15 +50,14 @@ export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined
   return speed < adaptiveVod.minRungSpeed ? Infinity : adaptiveVod.warmTranscodeStartupMs + Math.max(0, segmentMs);
 }
 
-export function openingTranscodeBufferMs(segmentMs: number, warm: boolean): number {
+export function openingTranscodeBufferMs(segmentMs: number): number {
   const segment = segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs;
-  const reserve = warm ? adaptiveVod.warmTranscodeStartupMs + segment : adaptiveVod.legacyTranscodeBufferMs;
-  return reserve + segment;
+  return adaptiveVod.legacyTranscodeBufferMs + segment;
 }
 
-export function openingTranscodeQueueFull(bufferMs: number, segmentMs: number, warm: boolean, speed: number): boolean {
+export function openingTranscodeQueueFull(bufferMs: number, segmentMs: number, speed: number): boolean {
   const segment = segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs;
-  return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment, warm) + adaptiveVod.openingQueueMarginMs;
+  return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment) + adaptiveVod.openingQueueMarginMs;
 }
 
 export function encoderPacedResponse(paced: string | null, ranges: string | null, contentLength: string | null): boolean {
@@ -135,4 +135,34 @@ export function firstUpgradeBudget(peakBodyBps: number): number {
   // An encoder-paced response can understate available network capacity.
   // Preserve the fastest body in the short observation window until the first jump.
   return peakBodyBps * adaptiveVod.bandwidthFraction;
+}
+
+let nextWarmAttempt = 0;
+
+/** Admission is scoped to one variant and one bounded server warm window. */
+export class AdaptiveWarmGate {
+  private requests = new Map<number, { attempt: number; at: number; admitted?: boolean }>();
+
+  hint(variant: number, speed: number | undefined, now: number) {
+    if (speed === undefined || speed < adaptiveVod.minRungSpeed) return;
+    if (this.requests.has(variant)) return;
+    const attempt = ++nextWarmAttempt;
+    this.requests.set(variant, { attempt, at: now });
+    return { variant, attempt };
+  }
+
+  resolve(variant: number, attempt: number, admitted: boolean) {
+    const request = this.requests.get(variant);
+    if (request?.attempt === attempt && request.admitted === undefined) {
+      request.admitted = admitted;
+    }
+  }
+
+  switchBufferMs(variant: number | undefined, speed: number | undefined, segmentMs: number, height: number, now: number): number {
+    const legacy = rungSwitchBufferMs(true, undefined, segmentMs, height);
+    const request = variant === undefined ? undefined : this.requests.get(variant);
+    // A warm hint can shorten the reserve. Pending, refused and expired hints leave the legacy switch available.
+    return request?.admitted === true && now - request.at < adaptiveVod.warmWindowMs
+      ? Math.min(legacy, rungSwitchBufferMs(true, speed, segmentMs, height)) : legacy;
+  }
 }

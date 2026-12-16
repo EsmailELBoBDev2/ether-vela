@@ -9,12 +9,11 @@ internal class AdaptiveVodLadder(
 ) {
   private val manifestBandwidth = Regex("""(?:[:,])BANDWIDTH=(\d+)""")
   private val manifestSpeed = Regex("""(?:[:,])X-ETHER-SPEED=([0-9.]+)""")
-  data class WarmHint(val variant: Int, val attempt: Int)
+  private val warmGate = AdaptiveWarmGate(policy)
 
-  @Volatile var manifest: HlsManifest? = null
-  @Volatile var warmHint: WarmHint? = null
+  @Volatile private var manifestSpeeds = emptyMap<Int, Double>()
+  @Volatile var warmHint: AdaptiveWarmGate.Hint? = null
     private set
-  private var attempt = 0
 
   private fun rung(format: Format): PlanAdaptiveRung? = facts.firstOrNull {
     it.height == format.height && (it.bandwidth == format.bitrate || it.bandwidth == format.peakBitrate)
@@ -25,29 +24,44 @@ internal class AdaptiveVodLadder(
   fun speed(format: Format): Double? {
     val fact = rung(format)
     if (fact?.copy == true) return null
-    return fact?.speed ?: manifest?.multivariantPlaylist?.tags.orEmpty().firstNotNullOfOrNull { tag ->
-      if (!tag.startsWith("#EXT-X-STREAM-INF:")) return@firstNotNullOfOrNull null
-      val bandwidth = manifestBandwidth.find(tag)?.groupValues?.get(1)?.toIntOrNull()
-      if (bandwidth != format.bitrate && bandwidth != format.peakBitrate) return@firstNotNullOfOrNull null
-      manifestSpeed.find(tag)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    val speeds = manifestSpeeds
+    return fact?.speed ?: speeds[format.peakBitrate] ?: speeds[format.bitrate]
+  }
+
+  fun setManifest(manifest: HlsManifest?) {
+    manifestSpeeds = buildMap {
+      for (tag in manifest?.multivariantPlaylist?.tags.orEmpty()) {
+        if (!tag.startsWith("#EXT-X-STREAM-INF:")) continue
+        val bandwidth = manifestBandwidth.find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+        val speed = manifestSpeed.find(tag)?.groupValues?.get(1)?.toDoubleOrNull()
+        if (speed != null && speed.isFinite() && speed > 0) putIfAbsent(bandwidth, speed)
+      }
     }
   }
 
   fun canKeepUp(format: Format): Boolean = speed(format)?.let { it >= policy.minRungSpeed } ?: true
 
-  fun switchBufferMs(format: Format, transcode: Boolean, segmentMs: Long): Long =
-    policy.rungSwitchBufferMs(usesEncoder(format, transcode), speed(format).takeIf { rung(format) != null }, segmentMs, format.height)
+  fun switchBufferMs(format: Format, transcode: Boolean, segmentMs: Long, now: Long): Long =
+    if (usesEncoder(format, transcode)) warmGate.switchBufferMs(warmVariant(format), speed(format), segmentMs, format.height, now)
+    else 0L
 
-  val hasWarmRung = facts.any { !it.copy && (it.speed ?: 0.0) >= policy.minRungSpeed }
+  val hasWarmRung: Boolean get() = facts.any {
+    !it.copy && (it.speed ?: manifestSpeeds[it.bandwidth] ?: 0.0) >= policy.minRungSpeed
+  }
 
-  @Synchronized fun warm(format: Format) {
-    val fact = rung(format)?.takeIf { !it.copy && speed(format) != null } ?: return
-    if (warmHint?.variant == fact.variant) return
-    warmHint = WarmHint(fact.variant, ++attempt)
+  @Synchronized fun warm(format: Format, now: Long) {
+    val variant = warmVariant(format) ?: return
+    warmHint = warmGate.hint(variant, speed(format), now) ?: return
     onWarm()
   }
 
+  private fun warmVariant(format: Format): Int? =
+    rung(format)?.takeIf { !it.copy && speed(format) != null }?.variant
+
+  fun resolveWarm(variant: Int, attempt: Int, admitted: Boolean) = warmGate.resolve(variant, attempt, admitted)
+
   @Synchronized fun reset() {
     warmHint = null
+    warmGate.reset()
   }
 }

@@ -1,7 +1,7 @@
 // The player view contract (docs/architecture.md). Every implementation
 // (Apple AetherEngine, Android Media3 and the WebCodecs/WebGPU core) takes these props and emits
 // these events.
-import type { Command, Failure, PlaybackSession, Snapshot } from './model';
+import type { Command, Failure, PlaybackSession, Snapshot, WarmAdmission } from './model';
 import type {
   AudioOutputFormat,
   AudioSourceFormat,
@@ -19,7 +19,7 @@ import type {
   SessionCommand,
 } from '@vela/protocol/types';
 
-export type { Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand };
+export type { Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand, WarmAdmission };
 export type {
   AudioOutputFormat,
   AudioSourceFormat,
@@ -112,6 +112,7 @@ export interface VelaPlayerProps {
   playActionId?: string;
   /** The latest command. Each id is consumed once; an id at or below the last consumed one is ignored. */
   command?: Command;
+  warmAdmission?: WarmAdmission;
   /** A muted preview (hero or live tile): no observations, no fullscreen or picture-in-picture. */
   ambient?: boolean;
   /** False leaves transport input with the containing surface, for example a rendered disc menu. */

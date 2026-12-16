@@ -35,6 +35,7 @@ internal data class AdaptiveVodPolicy(
   val defaultSegmentMs: Long = 4000,
   val openingQueueMarginMs: Long = 500,
   val legacyUhdBodySamples: Int = 3,
+  val warmWindowMs: Long = 7000,
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
@@ -56,15 +57,14 @@ internal data class AdaptiveVodPolicy(
     return segmentsNeeded <= playableMs / segment
   }
 
-  fun openingTranscodeBufferMs(segmentMs: Long, warm: Boolean): Long {
+  fun openingTranscodeBufferMs(segmentMs: Long): Long {
     val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
-    val reserve = if (warm) warmTranscodeStartupMs + segment else legacyTranscodeBufferMs
-    return reserve + segment
+    return legacyTranscodeBufferMs + segment
   }
 
-  fun openingTranscodeQueueFull(bufferMs: Double, segmentMs: Long, warm: Boolean, speed: Float): Boolean {
+  fun openingTranscodeQueueFull(bufferMs: Double, segmentMs: Long, speed: Float): Boolean {
     val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
-    return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment, warm) + openingQueueMarginMs
+    return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment) + openingQueueMarginMs
   }
 
   fun canChangeRungHeight(encoder: Boolean, from: Int, to: Int): Boolean =
@@ -133,6 +133,7 @@ internal data class AdaptiveVodPolicy(
         policy.number("defaultSegmentMs")?.toLong()?.takeIf { it > 0 } ?: 4000,
         policy.number("openingQueueMarginMs")?.toLong()?.takeIf { it >= 0 } ?: 500,
         policy.number("legacyUhdBodySamples")?.toInt()?.takeIf { it >= 2 } ?: 3,
+        policy.number("warmWindowMs")?.toLong()?.takeIf { it > 0 } ?: 7000,
       )
     }
   }
@@ -146,6 +147,7 @@ internal class PlaybackPlan(
   val positionSeconds: Double,
   val durationSeconds: Double?,
   val paths: List<PlanPath>,
+  val ladder: List<PlanAdaptiveRung> = emptyList(),
   val selectedPathId: String,
   val audioTracks: List<PlanTrack>,
   val subtitleTracks: List<PlanTrack>,
@@ -219,6 +221,7 @@ internal class PlaybackPlan(
         positionSeconds = value.number("positionSeconds") ?: 0.0,
         durationSeconds = value.number("durationSeconds"),
         paths = value.objects("paths").mapNotNull(PlanPath::from),
+        ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
         selectedVersionId = value.text("selectedVersionId"),
         selectedPathId = value.text("selectedPathId") ?: return null,
         audioTracks = value.objects("audioTracks").mapNotNull(PlanTrack::from),
@@ -258,7 +261,6 @@ internal class PlanPath(
   val originalFrameRate: Double?,
   val expectsVideo: Boolean = false,
   val timelineOriginSeconds: Double = 0.0,
-  val ladder: List<PlanAdaptiveRung> = emptyList(),
 ) {
   /** An original file the server serves by byte range: the native engine's input. */
   val isOriginalFile: Boolean
@@ -278,7 +280,6 @@ internal class PlanPath(
         originalFrameRate = value.map("originalVideo")?.number("frameRate"),
         expectsVideo = value.map("originalVideo") != null,
         timelineOriginSeconds = value.number("timelineOriginSeconds")?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
-        ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
       )
     }
   }

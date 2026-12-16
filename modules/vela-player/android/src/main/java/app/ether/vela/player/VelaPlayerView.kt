@@ -229,6 +229,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   fun setSound(sound: Map<String, Any?>?) { pendingSound = sound }
 
+  var pendingWarmAdmission: Map<String, Any?>? = null
+
   fun applyProps() {
     controller.ambient = pendingAmbient
     controller.tile = pendingTile
@@ -259,6 +261,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
         pendingPgsWindow = null
       }
     }
+    pendingWarmAdmission?.let(controller::warmAdmission)
+    pendingWarmAdmission = null
     pendingSound = null
     pendingCommand?.let { performCommand(it) }
     pendingCommand = null

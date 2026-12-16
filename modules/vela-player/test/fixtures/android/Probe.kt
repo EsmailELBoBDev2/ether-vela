@@ -862,12 +862,45 @@ private fun adaptiveVodThroughput() {
   check(!policy.canCommitUpgrade(2000.0, legacyReserve))
   check(!policy.canCommitUpgrade(5999.9, legacyReserve))
   check(policy.canCommitUpgrade(6000.0, legacyReserve))
-  check(policy.openingTranscodeBufferMs(4000, false) == 10_000L)
-  check(policy.openingTranscodeBufferMs(0, false) == 10_000L)
-  check(policy.openingTranscodeBufferMs(4000, true) == 11_000L)
-  check(!policy.openingTranscodeQueueFull(6100.0, 4000, false, 1f))
-  check(policy.openingTranscodeQueueFull(6600.0, 4000, false, 1f))
-  check(policy.openingTranscodeQueueFull(15_997.0, 4000, false, 1f))
+  check(policy.openingTranscodeBufferMs(4000) == 10_000L)
+  check(policy.openingTranscodeBufferMs(0) == 10_000L)
+  check(!policy.openingTranscodeQueueFull(6100.0, 4000, 1f))
+  check(policy.openingTranscodeQueueFull(6600.0, 4000, 1f))
+  check(policy.openingTranscodeQueueFull(15_997.0, 4000, 1f))
+  val warm = AdaptiveWarmGate(policy)
+  check(warm.hint(1, null, 1000) == null)
+  check(warm.hint(1, 1.19, 1000) == null)
+  val refused = checkNotNull(warm.hint(1, 1.2, 1000))
+  warm.resolve(1, refused.attempt, false)
+  val afterRefusal = warm.switchBufferMs(1, 1.2, 4000, 1080, 1001)
+  check(afterRefusal == legacyReserve)
+  check(!policy.canCommitUpgrade(5999.9, afterRefusal))
+  check(policy.canCommitUpgrade(6000.0, afterRefusal))
+  val unanswered = checkNotNull(warm.hint(2, 1.5, 2000))
+  check(warm.hint(1, 1.2, 4000) == null)
+  check(warm.switchBufferMs(2, 1.5, 4000, 2160, 2001) == legacyUhdReserve)
+  check(warm.switchBufferMs(2, 1.5, 4000, 2160, 9000) == legacyUhdReserve)
+  check(warm.hint(2, 1.5, 9000) == null)
+  warm.resolve(2, unanswered.attempt, true)
+  check(warm.switchBufferMs(2, 1.5, 4000, 2160, 9001) == legacyUhdReserve)
+  val admitted = checkNotNull(warm.hint(3, 1.5, 1000))
+  warm.resolve(3, admitted.attempt, true)
+  check(warm.switchBufferMs(3, 1.5, 4000, 2160, 7999) == 7000L)
+  check(warm.switchBufferMs(3, 1.5, 4000, 1080, 7999) == legacyReserve)
+  warm.reset()
+  check(warm.hint(1, 1.2, 10_000) != null)
+
+  val wireLadder = listOf(
+    mapOf("height" to 240, "bandwidth" to 464_000, "copy" to true),
+    mapOf("height" to 1080, "bandwidth" to 7_660_000, "copy" to false, "speed" to 1.8),
+  )
+  val adaptivePlan = PlaybackPlan.from(mapOf("sessionId" to "s", "revision" to 1, "sourceGeneration" to 1,
+    "seekGeneration" to 1, "selectedPathId" to "primary",
+    "paths" to listOf(mapOf("id" to "primary", "kind" to "transcode", "transport" to "hls", "readiness" to "ready")),
+    "ladder" to wireLadder))!!
+  check(adaptivePlan.ladder == listOf(PlanAdaptiveRung(0, 240, 464_000, true, null),
+    PlanAdaptiveRung(1, 1080, 7_660_000, false, 1.8)))
+
   val openingQueue = OpeningTranscodeQueue(policy)
   // Google TV was capped at 10.4 s when the first useful sample arrived.
   check(!openingQueue.allowUpgradeLoad(14_000_000L, 10_414.0, null))

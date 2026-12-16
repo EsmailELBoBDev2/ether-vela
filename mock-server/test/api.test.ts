@@ -463,7 +463,8 @@ describe('mock server: catalogue and live', () => {
       expect(started.status).toBe(200);
       const plan = await started.json() as V.PlaybackPlan;
       const path = plan.paths.find(path => path.id === plan.selectedPathId)!;
-      expect(path.ladder?.map(rung => [rung.height, rung.speed])).toEqual([[360, 2.8], [540, 1.8], [720, 0.8]]);
+      expect(path).not.toHaveProperty('ladder');
+      expect(plan.ladder?.map(rung => [rung.height, rung.speed])).toEqual([[360, 2.8], [540, 1.8], [720, 0.8]]);
       const master = await (await fetch(new URL(path.url!, `${mock.url}/vela/v0/`))).text();
       expect([...master.matchAll(/X-ETHER-SPEED=([0-9.]+)/g)].map(match => Number(match[1]))).toEqual([2.8, 1.8, 0.8]);
       const endpoint = `/sessions/${plan.sessionId}/warm`;

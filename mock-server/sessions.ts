@@ -349,7 +349,7 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     }
   } else if (faults.adaptiveRungFacts && !request.channelId && !request.extraId && converted) {
     converted.adaptive = true;
-    converted.ladder = mockAdaptiveLadder;
+    plan.ladder = mockAdaptiveLadder;
     converted.qualities = converted.qualities.map(quality => {
       const rung = mockAdaptiveLadder.find(rung => rung.height === quality.height);
       return rung ? { ...quality, bitrate: rung.bandwidth } : quality;

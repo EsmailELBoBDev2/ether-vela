@@ -1,3 +1,5 @@
+import { adaptiveVod } from '../../adaptive-vod';
+import { timeoutSignal } from '../../protocol/timeout';
 import { wait, withReadRetry } from '../../store/read-retry';
 import { parseClientLaunch } from '../../client-launch';
 import { queryString } from '../../query-string';
@@ -997,7 +999,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   warmAdaptiveRung(sessionId: string, variant: number): Promise<V.AdaptiveWarmReply> {
-    return this.http.request<V.AdaptiveWarmReply>('POST', `/sessions/${segment(sessionId)}/warm`, { variant });
+    return this.http.request<V.AdaptiveWarmReply>('POST', `/sessions/${segment(sessionId)}/warm`, { variant },
+      { signal: timeoutSignal(adaptiveVod.warmWindowMs) });
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {
