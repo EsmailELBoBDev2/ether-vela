@@ -12,7 +12,7 @@ import { declaredPageTop, PageHeaderBottom, pageViewport, usePageTopForRows } fr
 import { Image } from 'expo-image';
 import { BackdropImage } from './widgets/common/backdrop-image';
 import { use, useContext, useMemo, useState } from 'react';
-import { StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Image as StillImage, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { profileSearchImage } from './widgets/search/paint';
@@ -33,7 +33,7 @@ import { CompactHeroCopy, FullWidthSection } from './render-shared';
 import { fill, holds, type RNode } from './resolve';
 import { textStyle, type Css } from './translate';
 import { VOCABULARY, type Ctx } from './vocabulary';
-import { artworkPresentation } from './artwork-fit';
+import { artworkPresentation, plainArtworkFrame, simpleArtworkUri } from './artwork-fit';
 import { screenImageSrc } from './screen/scope';
 import { pointerPolicy } from './pointer-policy';
 import { liteRender } from './device-tier';
@@ -197,6 +197,15 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const defaultFit = fx.contentFit ?? (node.artworkFitBinding && !ctx.screen ? 'cover' : 'fill');
   const { frame, contentFit } = artworkPresentation(contain || fit === 'cover' ? fit : undefined, defaultFit);
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
+  // A static poster can use one image view inside the existing rounded surface.
+  // Keep the full image renderer for art with its own effects, fallback or semantics.
+  if (liteRender() && host.env.route === 'home' && ctx.row && ctx.card && !ctx.screen && hidden
+    && Picture === Image && !probe && !node.fallback && !fx.imageBlur && contentFit === 'cover'
+    && !needsAnimatedFrame(node) && plainArtworkFrame(style)) {
+    const uri = simpleArtworkUri(source);
+    if (uri) return <StillImage source={{ uri }} style={style} resizeMode="cover" fadeDuration={0}
+      pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+  }
   // The box carries the node's style and motion; the image fills it.
   const image = (
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
