@@ -11,7 +11,7 @@ let detachBackground = null;
 function handleKey(normalizer, event) {
   // A queued down must not start another hold after the background notification.
   const state = native.AppState.currentState;
-  if (state == null || state === 'active') normalizer?.handle(event);
+  normalizer?.handle(event, state == null || state === 'active');
 }
 
 function ensureSharedTVHandler() {

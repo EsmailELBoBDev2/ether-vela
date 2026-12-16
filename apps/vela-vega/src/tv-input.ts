@@ -5,6 +5,7 @@
 export interface VegaHWEvent {
   eventType: string;
   eventKeyAction?: number;
+  eventId?: number | string;
   tag?: number;
   body?: unknown;
   [key: string]: unknown;
@@ -49,7 +50,7 @@ export interface KeyNormalizerOptions {
 }
 
 export interface VegaKeyNormalizer {
-  handle(event: VegaHWEvent): void;
+  handle(event: VegaHWEvent, foreground?: boolean): void;
   background(): void;
   reset(): void;
 }
@@ -82,7 +83,7 @@ export function createVegaKeyNormalizer({
   repeatIntervalMs = 220,
 }: KeyNormalizerOptions): VegaKeyNormalizer {
   const active = new Map<string, HeldKey>();
-  const interrupted = new Set<string>();
+  const interrupted = new Map<string, VegaHWEvent['eventId']>();
 
   const clearEntry = (key: string, entry: HeldKey) => {
     if (entry.timer !== undefined) clearTimer(entry.timer);
@@ -115,13 +116,27 @@ export function createVegaKeyNormalizer({
   };
 
   return {
-    handle(raw) {
+    handle(raw, foreground = true) {
       if (!raw || typeof raw.eventType !== 'string') return;
       const eventType = normalizeVegaEventType(raw.eventType);
       const event: VegaHWEvent = eventType === raw.eventType ? raw : { ...raw, eventType };
       const action = raw.eventKeyAction;
-      // An up after background belongs to the interrupted press, not a new tap.
-      if (interrupted.delete(eventType) && action === 1) return;
+      // An inactive release still ends the interrupted press. Without IDs only
+      // that up can distinguish a fresh down from a repeat after resuming.
+      if (!foreground && action !== 1) return;
+      if (interrupted.has(eventType)) {
+        const id = interrupted.get(eventType);
+        if (REPEAT_TRANSPORT.has(eventType)) {
+          interrupted.delete(eventType);
+          if (action === 1) return;
+        } else if (id == null || event.eventId == null || id === event.eventId) {
+          if (action === 1) interrupted.delete(eventType);
+          return;
+        } else if (action === 1 && active.get(eventType)?.lastEvent.eventId !== event.eventId) {
+          return;
+        }
+      }
+      if (!foreground) return;
 
       if (eventType in DIRECTION_LONG) {
         if (action === 0) {
@@ -182,15 +197,15 @@ export function createVegaKeyNormalizer({
     background() {
       // The player ends its own hold on background. Do not synthesize a release first.
       for (const [key, entry] of active) {
-        interrupted.add(key);
+        interrupted.set(key, entry.lastEvent.eventId);
         clearEntry(key, entry);
       }
     },
 
     reset() {
-      interrupted.clear();
       for (const [key, entry] of [...active.entries()]) {
         const wasHeld = entry.held;
+        if (key in DIRECTION_LONG) interrupted.set(key, entry.lastEvent.eventId);
         clearEntry(key, entry);
         if (wasHeld && key in DIRECTION_LONG) {
           emit({ ...entry.lastEvent, eventType: DIRECTION_LONG[key]!, eventKeyAction: 1 });

@@ -103,8 +103,18 @@ test('Vega drops pending holds in both native input paths on background', () => 
     expect(events).toEqual(['longRight']);
     change('inactive');
     change('active');
+    hook({ eventType: 'right', eventKeyAction: 0 });
+    jest.advanceTimersByTime(320);
     hook({ eventType: 'right', eventKeyAction: 1 });
     expect(events).toEqual(['longRight']);
+
+    shared({ eventType: 'left', eventKeyAction: 0 });
+    change('inactive');
+    shared({ eventType: 'left', eventKeyAction: 1 });
+    change('active');
+    shared({ eventType: 'left', eventKeyAction: 0 });
+    jest.advanceTimersByTime(320);
+    expect(events).toEqual(['longRight', 'longLeft']);
   } finally {
     cleanup();
     subscription.remove();
