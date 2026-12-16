@@ -1,5 +1,5 @@
 import AppIntents
-import VelaSearch
+internal import VelaSearch
 
 /// Search from anywhere on Apple TV. The system offers in-app search to an app that declares this
 /// intent: a short press of the remote's Siri button shows a field for the app, held it takes
