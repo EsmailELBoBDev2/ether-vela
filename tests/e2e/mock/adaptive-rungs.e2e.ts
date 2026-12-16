@@ -3,7 +3,11 @@ import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
-test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app, browser, screen }) => {
+for (const scenario of [
+  { name: 'warm admission', delayMs: 100, rejects: 0, timeout: false },
+  { name: 'warm refusal', delayMs: 100, rejects: 1, timeout: false },
+  { name: 'warm timeout', delayMs: 2000, rejects: 0, timeout: true },
+]) test(`MSE requests the target init in order after ${scenario.name}`, async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   test.skip(!await browser.evaluate(() => 'MediaSource' in window || 'ManagedMediaSource' in window),
     'Requires a browser with a Media Source implementation');
@@ -24,6 +28,10 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
   let beforeWarm: number[] | undefined;
   let firstUpper: { sequence: number; lastLower: number } | undefined;
   const warmReplies: { warming: boolean; reason?: string }[] = [];
+  let warmAt: number | undefined;
+  let replyAt: number | undefined;
+  let upperPlaylistAt: number | undefined;
+  let upperInitAt: number | undefined;
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     const match = /\/v(360|540|720)\/seg-(\d+)\.m4s$/.exec(path);
@@ -32,10 +40,16 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
       if (match[1] === '360') openingSegments.push(Number(match[2]));
       else if (!firstUpper) firstUpper = { sequence: Number(match[2]), lastLower: Math.max(...openingSegments) };
     }
-    if (beforeWarm === undefined && /\/sessions\/[^/]+\/warm$/.test(path)) beforeWarm = [...openingSegments];
+    if (beforeWarm === undefined && /\/sessions\/[^/]+\/warm$/.test(path)) {
+      beforeWarm = [...openingSegments];
+      warmAt = performance.now();
+    }
+    if (/\/v540\/[^/]+\.m3u8$/.test(path)) upperPlaylistAt ??= performance.now();
+    if (/\/v540\/init\.mp4$/.test(path)) upperInitAt ??= performance.now();
   });
   page.on('response', async response => {
     if (/\/sessions\/[^/]+\/warm$/.test(new URL(response.url()).pathname)) {
+      replyAt = performance.now();
       const result = await response.json() as { warming: boolean; reason?: string };
       warmReplies.push(result);
     }
@@ -54,7 +68,7 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     };
   });
   try {
-    await write(faults, { adaptiveRungFacts: true, adaptiveWarmReplyDelayMs: 1000, adaptiveWarmRejects: 1 });
+    await write(faults, { adaptiveRungFacts: true, adaptiveWarmReplyDelayMs: scenario.delayMs, adaptiveWarmRejects: scenario.rejects });
     const warm = page.waitForResponse(response => /\/sessions\/[^/]+\/warm$/.test(new URL(response.url()).pathname));
     void warm.catch(() => {});
     await app.open('/vela/watch/title-1-2?positionSeconds=0');
@@ -62,7 +76,8 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     const reply = await warm;
     expect(reply.status()).toBe(202);
     expect(reply.request().postDataJSON()).toEqual({ variant: 1 });
-    expect(await reply.json()).toEqual({ warming: false, reason: 'warm_unavailable' });
+    const expectedReply = scenario.rejects ? { warming: false, reason: 'warm_unavailable' } : { warming: true };
+    expect(await reply.json()).toEqual(expectedReply);
     expect(beforeWarm).toEqual([0, 1, 2]);
     expect(openingHeaders.get(0)?.['x-ether-paced']).toBe('1');
     expect(openingHeaders.get(1)?.['accept-ranges']).toBe('none');
@@ -73,7 +88,19 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
       height: value.videoHeight, position: Math.floor(value.currentTime), state: value.readyState,
     })), { timeout: 30_000 }).toMatchObject({ height: 540 });
-    expect(warmReplies).toEqual([{ warming: false, reason: 'warm_unavailable' }]);
+    expect(warmReplies).toEqual([expectedReply]);
+    expect(warmAt).toBeDefined();
+    expect(replyAt).toBeDefined();
+    expect(upperPlaylistAt).toBeDefined();
+    expect(upperInitAt).toBeDefined();
+    expect(upperPlaylistAt!).toBeGreaterThanOrEqual(warmAt!);
+    expect(upperInitAt!).toBeGreaterThanOrEqual(upperPlaylistAt!);
+    if (scenario.timeout) {
+      expect(upperPlaylistAt! - warmAt!).toBeGreaterThanOrEqual(250);
+      expect(upperInitAt!).toBeLessThan(replyAt!);
+    } else {
+      expect(upperPlaylistAt!).toBeGreaterThanOrEqual(replyAt!);
+    }
     expect(firstUpper?.sequence).toBe((firstUpper?.lastLower ?? -2) + 1);
     expect([...segments].sort((a, b) => a - b)).toEqual([360, 540]);
   } finally {

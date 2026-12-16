@@ -17,6 +17,15 @@ internal class AdaptiveWarmGate(private val policy: AdaptiveVodPolicy) {
     requests[variant]?.takeIf { it.hint.attempt == attempt && it.admitted == null }?.admitted = admitted
   }
 
+  @Synchronized fun waitForInitMs(variant: Int?, now: Long, bufferMs: Double, reserveMs: Long): Double {
+    val request = variant?.let { requests[it] } ?: return 0.0
+    return if (request.admitted == null)
+      minOf((policy.warmInitWaitMs - (now - request.at)).toDouble(), bufferMs - reserveMs).coerceAtLeast(0.0) else 0.0
+  }
+
+  @Synchronized fun hintAgeMs(variant: Int, now: Long): Long? =
+    requests[variant]?.let { now - it.at }
+
   @Synchronized fun switchBufferMs(variant: Int?, speed: Double?, segmentMs: Long, height: Int, now: Long): Long {
     val legacy = policy.rungSwitchBufferMs(true, null, segmentMs, height)
     val request = variant?.let { requests[it] }
