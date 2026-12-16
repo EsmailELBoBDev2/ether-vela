@@ -844,6 +844,11 @@ private fun adaptiveVodThroughput() {
   check(policy.openingTranscodeBufferMs(4000, false) == 10_000L)
   check(policy.openingTranscodeBufferMs(0, false) == 10_000L)
   check(policy.openingTranscodeBufferMs(4000, true) == 11_000L)
+  // The Fire TV UHD offer is 29.26 Mbit/s. Six seconds require two whole 4 s pieces.
+  check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 16 * 1024 * 1024))
+  check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 24 * 1024 * 1024))
+  check(policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 32 * 1024 * 1024))
+  check(policy.encoderReserveFits(7_660_000, legacyReserve, 4000, 16 * 1024 * 1024))
 
   // Google TV's 1080p rewind to its retained boundary cold-started two encoders.
   check(policy.queuedRepairRetainMs(true, true) == null)

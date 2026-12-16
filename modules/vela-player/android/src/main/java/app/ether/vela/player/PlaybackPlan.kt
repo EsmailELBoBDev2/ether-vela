@@ -45,6 +45,13 @@ internal data class AdaptiveVodPolicy(
 
   fun canCommitUpgrade(bufferMs: Double, reserveMs: Long): Boolean = bufferMs >= reserveMs
 
+  fun encoderReserveFits(bitrate: Int, reserveMs: Long, segmentMs: Long, byteLimit: Int): Boolean {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    val segmentsNeeded = (reserveMs - 1).coerceAtLeast(0) / segment + 1
+    val playableMs = byteLimit * 8000L / bitrate
+    return segmentsNeeded <= playableMs / segment
+  }
+
   fun openingTranscodeBufferMs(segmentMs: Long, warm: Boolean): Long {
     val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
     val reserve = if (warm) warmTranscodeStartupMs + segment else legacyTranscodeBufferMs

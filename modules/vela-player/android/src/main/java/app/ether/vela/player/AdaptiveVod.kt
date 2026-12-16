@@ -20,7 +20,7 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.google.common.collect.ImmutableList
 
 /** Bridges Media3's synchronous selection/load-control callbacks with the media load and clock facts. */
-internal class AdaptiveVod {
+internal class AdaptiveVod(private val targetBytes: Int) {
   @Volatile var item: Item? = null
 
   class Item(
@@ -136,7 +136,7 @@ internal class AdaptiveVod {
     }
   }
 
-  fun loadControl(buffering: PlaybackBuffering, allocator: DefaultAllocator, targetBytes: Int): LoadControl = object : DefaultLoadControl(
+  fun loadControl(buffering: PlaybackBuffering, allocator: DefaultAllocator): LoadControl = object : DefaultLoadControl(
     allocator,
     buffering.minimumMs, buffering.minimumMs, buffering.maximumMs, buffering.maximumMs,
     buffering.startMs, buffering.startMs, buffering.resumeMs, buffering.resumeMs,
@@ -328,9 +328,13 @@ internal class AdaptiveVod {
       val estimate = current.throughput.snapshot(now)
       val budget = if (steppedUp) estimate.sustainedBps * current.policy.bandwidthFraction
         else current.policy.firstUpgradeBudget(estimate.peakBps)
+      val segmentMs = current.targetDurationUs / 1000L
       val eligible = (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).filter {
+        val encoder = current.usesEncoder(it)
         it.bitrate > from.bitrate && retry.allowsUpgrade(now, it.bitrate) &&
-          current.policy.canChangeRungHeight(current.usesEncoder(it), from.height, it.height) && current.canUpgrade(from, it)
+          current.policy.canChangeRungHeight(encoder, from.height, it.height) && current.canUpgrade(from, it) &&
+          (!encoder || current.policy.encoderReserveFits(it.bitrate,
+            current.ladder.switchBufferMs(it, current.transcode, segmentMs), segmentMs, targetBytes))
       }
       val target = eligible.firstOrNull { it.bitrate <= budget } ?: return null
       if (steppedUp || current.policy.canCommitFirstTarget(
