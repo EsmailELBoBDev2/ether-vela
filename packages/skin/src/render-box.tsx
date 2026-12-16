@@ -31,12 +31,12 @@ import type { ComponentRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
-import Animated, { makeMutable } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import type { Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
-import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
+import { FocusPaintFrame, FocusPressable, GroupFocusPaint, focusPaintSignal, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
@@ -67,7 +67,7 @@ import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, viewerScrolle
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
-import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
+import { GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
@@ -486,7 +486,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
   // Both sides of the header-to-hero handoff use ordinary focus and blur events.
   const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press && !inHeader && !inHero);
-  const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
+  const ownFocusPaint = useMemo(() => reportsFocusPaint ? focusPaintSignal() : null, [reportsFocusPaint]);
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const groupStoreRef = useRef<ReturnType<typeof groupLookStore>>(null);
@@ -576,9 +576,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const systemTV = systemTvFocus();
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
-  const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
+  const homeRoute = !!route && env.route === 'home';
+  const routeReveal = useMemo(() => revealHeight === undefined ? null
+    : revealer(scrollRef, offsetY, revealHeight, homeRoute ? () => noteHomeShelfScroll(scrollRef) : undefined), [revealHeight, homeRoute]);
   const parentHomeFocus = useContext(HomeScrollFocus);
-  const homePage = guidedTV && !!route && env.route === 'home';
+  const homePage = guidedTV && homeRoute;
   const homeRows = homePage ? env.home?.rows : undefined;
   const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
   useLayoutEffect(() => {
@@ -996,12 +998,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const audience = scrollAudience(!!route, horizontal, !!ctx.row);
     const routeLayout = audience === 'route' ? use(RouteLayout) : null;
     const rowScroll = audience === 'row' ? rowScrolls : null;
+    const homeScroll = homeRoute || (!!rowScroll && env.route === 'home');
     const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (homeRoute) noteHomeShelfScroll(scrollRef);
       if (routeReveal || homeLayout) offsetY.current = e.nativeEvent.contentOffset.y;
       noteScrolled(e.nativeEvent.contentOffset.y > 24);
       routeLayout?.scrollY.set(Math.max(0, e.nativeEvent.contentOffset.y));
       routeLayout?.scrolled();
     } : rowScroll ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (homeScroll) noteHomeShelfScroll(scrollRef, 'x');
       onPagerScroll?.(e);
       rowScroll.scrolled();
     } : routeLayout ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1043,6 +1048,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
+        onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef, horizontal ? 'x' : 'y') : undefined}
+        onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}>
@@ -1085,7 +1092,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       && press?.action === 'play' && node.testId === 'hero-primary' && use(ScreenActive);
     const clearFocus = () => {
       set('focus', false);
-      if (ownFocusPaint) ownFocusPaint.value = false;
+      if (ownFocusPaint) ownFocusPaint.fallback.value = false;
       if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.releaseRowFocus();
       if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
       if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
@@ -1261,7 +1268,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
             tvHero.pending = undefined;
             tvHero.focus.leave();
           } : undefined);
-          if (ownFocusPaint) ownFocusPaint.value = visible;
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);

@@ -24,6 +24,7 @@ let lastViewerPress = 0;
 let lastViewerDirection = 0;
 let lastReturnInterrupt = 0;
 let listening = false;
+const viewerPressListeners = new Set<() => void>();
 function listen(): void {
   if (listening || typeof TVEventHandler?.addListener !== 'function') return;
   listening = true;
@@ -32,7 +33,14 @@ function listen(): void {
     lastViewerPress = Date.now();
     if (interruptsReturnFocus(event.eventType)) lastReturnInterrupt = lastViewerPress;
     if (isOpeningDirection(event.eventType)) lastViewerDirection = lastViewerPress;
+    for (const listener of viewerPressListeners) listener();
   });
+}
+
+export function onViewerPress(listener: () => void): () => void {
+  if (Platform.isTV) listen();
+  viewerPressListeners.add(listener);
+  return () => { viewerPressListeners.delete(listener); };
 }
 
 /** The route's first focus for directional clients; native touch leaves focus to the viewer. */

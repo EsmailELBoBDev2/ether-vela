@@ -12,17 +12,20 @@ test('a late layout measurement cannot scroll back to an earlier focus target', 
       focus() {},
       measureLayout(_content: unknown, measure: Measure) { measurements.push(measure); },
     });
-    const commands: number[] = [];
+    const commands: (number | 'animation')[] = [];
     const content = {};
     const scroll = { current: { getInnerViewRef: () => content, scrollTo: ({ y }: { y: number }) => commands.push(y) } };
-    const reveal = revealer(scroll, { current: 250 }, 540);
+    const reveal = revealer(scroll, { current: 250 }, 540, () => commands.push('animation'));
 
     reveal(target());
     reveal(target());
     measurements[1](0, 280, 100, 40);
     measurements[0](0, 100, 100, 40);
 
-    expect(commands).toEqual([224]);
+    expect(commands).toEqual(['animation', 224]);
+    reveal(target(), false, false);
+    measurements[2](0, 100, 100, 40);
+    expect(commands).toEqual(['animation', 224, 44]);
   } finally {
     noteTopBar(0, true);
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
