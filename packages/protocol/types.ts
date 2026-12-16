@@ -164,7 +164,9 @@ export interface ServerCapabilities {
      * (trim.fadeInEndMs/fadeOutStartMs). Without the feature a client never levels or crossfades by them. */
     loudness?: Feature & { album?: boolean; fades?: boolean };
     /** The server can apply per-play audio overrides for clients that cannot shape locally. */
-    audioShaping?: Feature };
+    audioShaping?: Feature;
+    /** Title playback can cap HDR sources to an SDR display's viewport. */
+    sdrViewport?: Feature };
   skins: { id: ID; name: string }[]; defaultSkinId: ID;
 }
 export interface NegotiateRequest extends Mutation { client: ClientCapabilities }
@@ -635,6 +637,8 @@ export type PlaybackTarget = { titleId: ID; channelId?: never; extraId?: never }
 /** What a play started from, for Recently played (features.playContexts): a title (album, artist), a playlist, or a liked list by role. */
 export interface PlayContext { kind: 'title' | 'playlist' | 'favorites'; id: string }
 export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabilities;
+  /** Pixel bounds for HDR sources on an SDR output. Each dimension must be at least 2. */
+  sdrViewport?: { maxWidth: number; maxHeight: number };
   /** Only fields the client does not declare it can process. */
   audioShaping?: Partial<AudioShaping>; positionSeconds?: number; mediaSourceId?: ID; context?: PlayContext;
   versionId?: ID; audioTrackId?: ID; subtitleTrackId?: ID | null; allowTranscode?: boolean; liveMode?: 'adaptive' | 'low-delay';
