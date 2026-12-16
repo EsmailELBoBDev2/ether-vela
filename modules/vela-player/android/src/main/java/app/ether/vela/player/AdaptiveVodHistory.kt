@@ -18,7 +18,7 @@ internal class AdaptiveVodHistory(context: Context, url: Uri, private val policy
     else -> null
   }
   val unmetered = connectivity?.isActiveNetworkMetered == false && transport in listOf("wifi", "ethernet")
-  private val prefs = context.getSharedPreferences("adaptive_vod_throughput", Context.MODE_PRIVATE)
+  private val prefs = context.getSharedPreferences("adaptive_vod_verified_throughput", Context.MODE_PRIVATE)
   private val key = url.host?.takeIf { url.scheme == "https" || url.scheme == "http" }?.let { host ->
     transport?.let { "${URI(url.scheme, null, host.lowercase(), url.port, null, null, null)}|$it" }
   }
