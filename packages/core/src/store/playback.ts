@@ -3141,13 +3141,14 @@ export class Playback {
     const currentPosition = last && (!last.generations ||
       (last.generations.sourceGeneration ?? plan.sourceGeneration) === plan.sourceGeneration &&
       (last.generations.seekGeneration ?? plan.seekGeneration) === plan.seekGeneration) ? last : undefined;
-    const local: Watched | undefined = publish && (currentPosition || completeEpisode) ? {
+    const local: Watched | undefined = publish && (last || completeEpisode) ? {
       titleId, positionSeconds: currentPosition?.seconds ?? 0, finished: completeEpisode || currentPosition?.ended === true,
       durationSeconds: runtime ?? (!plan.sourceFailure ? plan.durationSeconds : undefined),
       sequence: ++this.stops, pending: true,
     } : undefined;
     const completingEnded = completeEpisode && phase === 'ended' && !held?.deferredWatch;
-    const optimistic = !completingEnded && media !== 'music' && media !== 'photo';
+    const canShowLocal = !!currentPosition || completeEpisode;
+    const optimistic = canShowLocal && !completingEnded && media !== 'music' && media !== 'photo';
     if (local && optimistic) this.watched(local, media);
     let confirmedPosition: number | undefined;
     let confirmedDuration: number | undefined;
@@ -3189,7 +3190,7 @@ export class Playback {
     }
     if (viewerChanged || epoch !== this.session.epoch || !local) return;
     if (confirmedPosition === undefined && !markedComplete) {
-      this.reconcile(optimistic ? local : { ...local, pending: undefined }, media);
+      if (canShowLocal) this.reconcile(optimistic ? local : { ...local, pending: undefined }, media);
       return;
     }
     const saved: Watched = {

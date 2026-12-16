@@ -39,6 +39,29 @@ test('stopping shows the observed cursor before reconciling to the saved resume 
   expect(reconciled).toBe(1);
 });
 
+test('a stop during a source change applies the saved cursor without showing the old source observation', async () => {
+  const published: [number, number | undefined][] = [];
+  const plan = { sessionId: 's', sourceGeneration: 1, seekGeneration: 1, state: 'playing', titleId: 't', durationSeconds: 180 } as PlaybackPlan;
+  const saved = Promise.withResolvers<{ title: { watch: { positionSeconds: number } } }>();
+  const adapter = {
+    command: async () => ({ ...plan, sourceGeneration: 2, state: 'ended' }),
+    detail: () => saved.promise,
+    reportObservation: async () => ({ accepted: true }),
+  };
+  const session = { onReset() {}, ready: async () => ({ adapter }) };
+  const box = new StateBox({ playback: { ...initialPlayback, phase: 'playing', sessionId: 's', plan } } as VelaState);
+  const playback = new Playback(box, session as unknown as Session, watched => {
+    published.push([watched.positionSeconds, watched.durationSeconds]);
+  }, () => {});
+  await playback.observe('s', { positionSeconds: 54, state: 'playing', sourceGeneration: 1, seekGeneration: 1 } as never);
+  box.update('playback', state => ({ ...state, plan: { ...plan, sourceGeneration: 2 } }));
+  const stopping = playback.stop();
+  expect(published).toEqual([]);
+  saved.resolve({ title: { watch: { positionSeconds: 45 } } });
+  await stopping;
+  expect(published).toEqual([[45, 180]]);
+});
+
 test('a stop hands the stopped title\'s media class to the reconcile, and none for an undescribed title', async () => {
   const reconciled: (string | undefined)[] = [];
   const plan = { sessionId: 's', sourceGeneration: 0, seekGeneration: 0, state: 'playing', titleId: 't' } as PlaybackPlan;
