@@ -114,6 +114,12 @@ export function platform(): VelaPlatform {
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     embeddedMedia: VelaPlayer.embeddedCapabilities,
+    playbackScreenSize: VelaPlayer.playbackDisplay ? undefined : () => {
+      if (typeof window === 'undefined') return;
+      const { width, height } = window.screen;
+      const scale = window.devicePixelRatio;
+      return { width: Math.round(Math.max(width, height) * scale), height: Math.round(Math.min(width, height) * scale) };
+    },
     playbackDisplay: VelaPlayer.playbackDisplay,
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),

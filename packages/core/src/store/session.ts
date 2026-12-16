@@ -141,6 +141,10 @@ export class Session {
     this.streamingCap = limit;
   }
 
+  playbackScreenSize() {
+    return this.platform.playbackScreenSize?.();
+  }
+
   playbackDisplay() {
     return this.platform.playbackDisplay?.().catch(() => null);
   }

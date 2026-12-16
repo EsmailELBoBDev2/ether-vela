@@ -134,3 +134,78 @@ test.each([
     await playback.stop();
   }
 });
+
+test.each(['automatic', 'explicit quality', 'remembered version', 'refreshed remembered version'])('dropped-frame restart respects %s', async choice => {
+  const requests: PlaybackRequest[] = [];
+  const notices: boolean[] = [];
+  const rememberedChoice = { active: true, label: '4K', scope: 'title' as const };
+  const original = {
+    ...plan,
+    versions: [{ id: 'uhd', label: '4K', availability: 'instant' as const, recommended: true }],
+    ...(choice === 'remembered version' ? { rememberedChoice } : {}),
+  };
+  const replacement = { ...original, sessionId: 'capped' };
+  const adapter = {
+    startPlayback: async (request: PlaybackRequest) => {
+      requests.push(request);
+      return request.client.maxBitrate ? { ...replacement, positionSeconds: request.positionSeconds ?? 0 } : original;
+    },
+    command: async (id: string) => id === 'capped' ? replacement : original,
+    sessionSnapshot: () => choice === 'refreshed remembered version'
+      ? Promise.resolve({ plan: { ...original, rememberedChoice } })
+      : new Promise<never>(() => {}),
+  };
+  const session = {
+    epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (plan: PlaybackPlan) => plan }),
+    negotiate: async () => {}, client: hdrClient, features: { sdrViewport: { available: true } },
+    playbackDisplay: async () => display,
+  } as unknown as Session;
+  const box = new StateBox({ playback: initialPlayback } as VelaState);
+  const playback = new Playback(box, session, () => {}, () => {});
+  function feedDrops(sessionId: string, at: number) {
+    const clock = Date.now;
+    const initial = clock();
+    try {
+      for (let second = 0; second <= 15; second++) {
+        Date.now = () => initial + second * 1000;
+        if (playback.snapshot({
+          sessionId, state: 'playing', live: null, videoPresented: true, position: at + second,
+          sourceGeneration: 1, seekGeneration: 1, video: { width: 3840, height: 2160 },
+          droppedFrames: second * 14, totalFrames: second * 24,
+        }, display)) notices.push(true);
+      }
+    } finally {
+      Date.now = clock;
+    }
+  }
+  try {
+    await playback.start({ kind: 'title', id: 'movie', positionSeconds: 30 });
+    expect(requests[0]?.sdrViewport).toEqual(viewport);
+    if (choice === 'explicit quality') playback.markQualityChoice('media');
+    if (choice === 'refreshed remembered version') await playback.refreshVersions('media');
+    feedDrops('media', 30);
+    if (choice !== 'automatic') {
+      expect(notices).toEqual([]);
+      expect(requests).toHaveLength(1);
+      return;
+    }
+    expect(notices).toEqual([true]);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => { unsubscribe(); reject(new Error('No capped replacement plan')); }, 3000);
+      const unsubscribe = box.subscribe(() => {
+        if (box.get().playback.plan?.sessionId !== 'capped') return;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve();
+      });
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ positionSeconds: 43, client: { ...viewport, maxBitrate: 10_000_000 } });
+    expect(requests[1]?.sdrViewport).toBeUndefined();
+    feedDrops('capped', 43);
+    expect(notices).toEqual([true]);
+    expect(requests).toHaveLength(2);
+  } finally {
+    await playback.stop();
+  }
+});
