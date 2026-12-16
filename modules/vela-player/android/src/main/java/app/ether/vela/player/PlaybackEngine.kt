@@ -333,7 +333,7 @@ internal class Media3Engine(
           val usefulBody = adaptive.loaded(loadEventInfo.dataSpec, loadEventInfo.elapsedRealtimeMs, format,
             eventTime.totalBufferedDurationMs, mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs,
             loadEventInfo.loadDurationMs)
-          if (usefulBody && adaptive.ladder.hasWarmRung) {
+          if (usefulBody && adaptive.policy.openingBudget == 0 && adaptive.ladder.hasWarmRung) {
             playbackHandler.post { adaptiveVod.warmAfterSample(adaptive) }
           }
         }
@@ -659,6 +659,7 @@ internal class Media3Engine(
       player.isTunnelingEnabled && player.isPlaying)
     val adaptive = adaptiveVod.item?.takeIf { it.id == player.currentMediaItem?.mediaId }
     if (player.isPlaying) adaptive?.playback(player.currentPosition)
+    state.adaptiveBody = adaptive?.throughput?.latestBody?.let { mapOf("bytes" to it.bytes, "bps" to it.rateBps) }
     state.warmRung = adaptive?.ladder?.warmHint?.let { mapOf("variant" to it.variant, "attempt" to it.attempt) }
     val window = if (plan?.live == true) currentWindow() else null
     val requested = timeshiftSeek

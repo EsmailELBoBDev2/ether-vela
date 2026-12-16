@@ -36,17 +36,21 @@ export class BandwidthEstimator {
     const recent = this.media.filter(sample => now - sample.at <= adaptiveVod.upgradeDownloadMs);
     const useful = recent.filter(sample => sample.bytes >= adaptiveVod.firstUpgradeMinBodyBytes);
     const sameRung = useful.filter(sample => rendition !== undefined && sample.rendition === rendition);
-    const previous = recent.at(-2)?.rate ?? 0;
+    const previous = useful.at(-2)?.rate ?? 0;
     return {
       latest: latest.rate,
       first: firstUpgradeBudget(Math.max(0, ...useful.map(sample => sample.rate))),
       usefulBodies: useful.length,
       legacyUhdBudget: sameRung.length >= adaptiveVod.legacyUhdBodySamples
         ? firstUpgradeBudget(Math.min(...sameRung.map(sample => sample.rate))) : 0,
-      downgrade: previous ? Math.max(previous, latest.rate) * adaptiveVod.bandwidthFraction : 0,
+      downgrade: previous ? Math.max(previous, useful.at(-1)!.rate) * adaptiveVod.bandwidthFraction : 0,
       sustained: recent.length >= 2 && now - this.observingSince >= adaptiveVod.upgradeDownloadMs
         ? Math.min(...recent.map(sample => sample.rate)) * adaptiveVod.bandwidthFraction : 0,
     };
+  }
+  get adaptiveBody() {
+    const body = this.media.at(-1);
+    return body && body.bytes >= adaptiveVod.firstUpgradeMinBodyBytes ? { bytes: body.bytes, bps: body.rate } : undefined;
   }
   get history() {
     return [...this.samples];
@@ -138,8 +142,11 @@ export class AdaptiveBitrate {
     this.encoderObservation = undefined;
   }
 
-  openVod(ladder: Rendition[]) {
-    return ladder.find(r => r.id === this.manual) ?? [...ladder].sort((a, b) => a.bandwidth - b.bandwidth)[0];
+  openVod(ladder: Rendition[], budget = 0) {
+    const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
+    this.steppedUp = budget > 0;
+    return sorted.find(r => r.id === this.manual) ??
+      sorted.filter(r => r.bandwidth <= budget && rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1) ?? sorted[0];
   }
 
   chooseVod(

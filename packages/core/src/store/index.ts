@@ -215,6 +215,7 @@ export function createVela(options: VelaOptions): Vela {
     downloads,
     options.markPlayStart,
     options.streamingPlaybackEvents,
+    options.playbackPreferences,
   );
   const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
   const audio = new Audio(box, session, playback);

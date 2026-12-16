@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { AdaptiveWarmGate, adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
+import type { PlaybackPlan } from '../src/wire';
+import { transcodeOpeningBudget, mayAbandonOpeningLoad, AdaptiveWarmGate, adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
 
 test('the first budget applies headroom to the peak segment body rate', () => {
   expect(firstUpgradeBudget(0)).toBe(0);
@@ -137,4 +138,25 @@ test('the target init waits for warm admission or refusal, bounded by the cap an
   expect(warm.waitForInitMs(4, 1600, 8000, 6000)).toBe(0);
   warm.resolve(4, pending.attempt, true);
   expect(warm.waitForInitMs(4, 1650, 8000, 6000)).toBe(0);
+});
+
+test('a transcode opens within the network, device, viewer and encoder ceilings', () => {
+  const plan = {
+    selectedPathId: 'auto', paths: [{ id: 'auto', kind: 'transcode', transport: 'hls', adaptive: true }],
+    ladder: [
+      { height: 2160, bandwidth: 29e6, copy: false, speed: 0.9 },
+      { height: 1080, bandwidth: 7_660_000, copy: false, speed: 1.6 },
+      { height: 720, bandwidth: 3_187_000, copy: false, speed: 2 },
+      { height: 360, bandwidth: 1e6, copy: false, speed: 3 },
+    ],
+  } as PlaybackPlan;
+  expect(transcodeOpeningBudget(plan, false)).toBe(7_660_000);
+  expect(transcodeOpeningBudget(plan, true)).toBe(3_187_000);
+  expect(transcodeOpeningBudget(plan, false, 6e6)).toBe(3_187_000);
+  expect(transcodeOpeningBudget(plan, false, 100e6, 720)).toBe(3_187_000);
+  expect(transcodeOpeningBudget(plan, true, 100e6, 2160, 1.5e6)).toBe(1e6);
+  expect(transcodeOpeningBudget(plan, false, 100e6)).toBe(7_660_000);
+  expect(transcodeOpeningBudget({ ...plan, selectedPathId: 'fixed' }, false)).toBe(0);
+  expect(mayAbandonOpeningLoad(true, false, true)).toBe(false);
+  expect(mayAbandonOpeningLoad(false, false, true)).toBe(true);
 });

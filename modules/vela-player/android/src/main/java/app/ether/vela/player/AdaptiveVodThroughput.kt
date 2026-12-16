@@ -7,6 +7,8 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   // requests after a partial failure use a subrange and cannot stand in for the whole segment.
   private val pending = LinkedHashMap<DataSpec, Body>()
   private var generation = 0L
+  @Volatile var latestBody: Body? = null
+    private set
   private data class Sample(val completedMs: Long, val bitrate: Int, val rateBps: Double, val enoughForFirstUpgrade: Boolean)
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
@@ -47,6 +49,7 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     val body = pending.remove(spec) ?: return null
     val rate = body.rateBps
     if (rate <= 0 || body.paced) return body
+    if (body.bytes >= policy.firstUpgradeMinBodyBytes) latestBody = body
     val windowMs = policy.upgradeDownloadMs
     if (samples.isEmpty() || completedMs - samples.last().completedMs > windowMs) {
       samples.clear()
@@ -55,20 +58,22 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     // Use elapsed observation time for the window. On a fast LAN, accumulating
     // 12 seconds of body reads could require most of the movie.
     while (samples.isNotEmpty() && completedMs - samples.first().completedMs > windowMs) samples.removeFirst()
-    val previous = samples.lastOrNull()?.rateBps ?: 0.0
     samples.addLast(Sample(completedMs, bitrate, rate, body.bytes >= policy.firstUpgradeMinBodyBytes))
     val sustained = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
       samples.minOf { it.rateBps }
     } else 0.0
     val useful = samples.filter { it.enoughForFirstUpgrade }
     val peak = useful.maxOfOrNull { it.rateBps } ?: 0.0
-    estimate = Estimate(rate, peak, sustained, if (previous > 0) maxOf(previous, rate) else 0.0, useful.size)
+    // The first sub-second cuts can be only a few KB, dominated by read scheduling.
+    val down = if (useful.size >= 2) maxOf(useful.last().rateBps, useful[useful.lastIndex - 1].rateBps) else 0.0
+    estimate = Estimate(rate, peak, sustained, down, useful.size)
     sampledAtMs = completedMs
     return body
   }
 
   @Synchronized fun clear() {
     generation++
+    latestBody = null
     pending.clear()
     samples.clear()
     estimate = Estimate(0.0, 0.0, 0.0, 0.0)

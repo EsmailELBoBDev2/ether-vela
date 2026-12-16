@@ -26,6 +26,8 @@ export interface VelaPlatform {
   etherOrigin?: string;
   /** Sessions, server tokens and the device ID: Keychain or Keystore natively, page storage on the web. */
   secrets: SecretStore;
+  /** Local playback preferences, without session credentials. */
+  playbackPreferences?: SecretStore;
   /** This device as servers list it ("Apple TV", "tvos"). */
   device: { name: string; platform: string };
   appVersion: string;

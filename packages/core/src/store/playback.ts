@@ -1,9 +1,10 @@
 import { hasAdaptiveRungWarming } from '../adapter/capabilities';
 import { AUDIO_SHAPING_KEYS, audioShapingDefaults, audioShapingRoutes, shapingActive, shapingFor, type AudioShapingRoutes } from '../audio/shaping';
 import type { Downloads } from './downloads';
-import { adaptiveRungs, adaptiveVodPolicy } from '../adaptive-vod';
+import { adaptiveRungs, adaptiveVod, adaptiveVodPolicy, transcodeOpeningBudget } from '../adaptive-vod';
 import { adaptivePath, playerAdapts } from '../delivery';
 import { discReachedEnd } from '../disc/playback-end';
+import type { SecretStore } from '../session';
 // Playback: the plan for a title, extra or channel; following the session while it plays (the
 // server's event stream, or snapshot reads for a server without one); the player's session
 // commands and observations; and stopping. Media credentials never enter state: the trusted host
@@ -273,7 +274,47 @@ export function withoutHDR(client: V.ClientCapabilities): V.ClientCapabilities {
   };
 }
 
+type DeliveryRate = { bps: number; at: number };
+
 export class Playback {
+  private readonly deliveryHistory = new Map<string, DeliveryRate>();
+  private opening?: {
+    sessionId: string; sourceGeneration: number; seekGeneration: number; key: string; openingBudget: number;
+    observed?: { bytes: number; bps: number }; savedAt?: number;
+  };
+
+  openingBudget(plan: V.PlaybackPlan): number {
+    const state = this.opening;
+    return state && state.sessionId === plan.sessionId && state.sourceGeneration === plan.sourceGeneration &&
+      state.seekGeneration === plan.seekGeneration ? state.openingBudget : 0;
+  }
+
+  observeAdaptiveBody(sessionId: string, sourceGeneration: number, seekGeneration: number, sample: { bytes: number; bps: number }) {
+    const state = this.opening;
+    const plan = this.box.get().playback.plan;
+    if (!state || !plan || state.sessionId !== sessionId || state.sourceGeneration !== sourceGeneration ||
+      state.seekGeneration !== seekGeneration || plan.sessionId !== sessionId || plan.sourceGeneration !== sourceGeneration ||
+      plan.seekGeneration !== seekGeneration || !Number.isFinite(sample.bps) || sample.bps <= 0 ||
+      !Number.isFinite(sample.bytes) || sample.bytes < adaptiveVod.firstUpgradeMinBodyBytes ||
+      (state.observed?.bytes === sample.bytes && state.observed.bps === sample.bps)) return;
+    state.observed = sample;
+    const previous = this.deliveryHistory.get(state.key);
+    const rate = { bps: previous ? previous.bps * 0.7 + sample.bps * 0.3 : sample.bps, at: Date.now() };
+    this.deliveryHistory.set(state.key, rate);
+    if (!state.savedAt || rate.at - state.savedAt >= 15_000) {
+      state.savedAt = rate.at;
+      try { this.playbackPreferences?.set(state.key, JSON.stringify(rate)); } catch { /* History is optional. */ }
+    }
+  }
+
+  private priorDeliveryRate(key: string): DeliveryRate | undefined {
+    try {
+      const saved = this.deliveryHistory.get(key) ?? JSON.parse(this.playbackPreferences?.get(key) ?? 'null') as DeliveryRate | null;
+      if (saved && Number.isFinite(saved.bps) && saved.bps > 0 &&
+        saved.at <= Date.now() && Date.now() - saved.at < 24 * 60 * 60_000) return saved;
+    } catch { /* History is optional. */ }
+  }
+
   async warmAdaptiveRung(sessionId: string, sourceGeneration: number, variant: number, seekGeneration: number): Promise<boolean> {
     const plan = this.box.get().playback.plan;
     if (!plan || plan.sessionId !== sessionId || plan.sourceGeneration !== sourceGeneration || plan.seekGeneration !== seekGeneration) return false;
@@ -452,6 +493,7 @@ export class Playback {
     private readonly downloads?: Downloads,
     private readonly markPlayStart?: (actionId: string, event: string) => void,
     private readonly streamingPlaybackEvents = true,
+    private readonly playbackPreferences?: SecretStore,
   ) {
     this.trickplay.subscribe(() => this.trickplayChanged());
     session.onReset(kind => {
@@ -986,6 +1028,17 @@ export class Playback {
     const notice = evicted ? msg('catchUp.recoveredLive') : '';
     if (notice) this.liveRecoveryNotice = { sessionId: plan.sessionId, text: notice };
     this.pendingTimeshiftRecovery = timeshiftRecovery;
+    this.opening = undefined;
+    if (adaptiveVodPolicy(plan)) {
+      const key = `abr.body.${connection.record.origin}.${this.box.get().playerSettings.metered ? 'metered' : 'unmetered'}`;
+      const maxHeight = Math.min(client.maxHeight ?? Infinity, display?.height || this.session.playbackScreenSize?.()?.height || Infinity,
+        sdrViewport?.maxHeight ?? Infinity);
+      const prior = this.priorDeliveryRate(key);
+      const openingBudget = transcodeOpeningBudget(plan, this.box.get().playerSettings.metered,
+        prior?.bps, maxHeight, client.maxBitrate);
+      this.opening = { sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration,
+        seekGeneration: plan.seekGeneration, key, openingBudget };
+    }
     this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
     this.snapshot({ sessionId: plan.sessionId, live: null, position: plan.positionSeconds ?? 0, state: 'loading' });
     if (notice) this.clearLiveRecoveryNotice(plan.sessionId, notice);

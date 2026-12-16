@@ -64,8 +64,8 @@ test.each([
       return next;
     },
   };
-  const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
-  const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }),
+  const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
+  const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, record: { origin: 'https://ether.test' }, plan: (p: PlaybackPlan) => p }),
     negotiate: async () => {}, key: () => 'pick', client: {} };
   const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
   try {

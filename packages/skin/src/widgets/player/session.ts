@@ -702,12 +702,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const recovery = playback.timeshiftRecovery;
   const enginePlan = useMemo(() => {
     if (!plan) return undefined;
-    const adaptiveVod = adaptiveVodPolicy(plan);
+    const policy = adaptiveVodPolicy(plan);
+    const adaptiveVod = policy && { ...policy, openingBudget: vela.playback.openingBudget(plan) };
     const timeshiftRecoveryAtMs = Platform.OS === 'android' && recovery?.sessionId === plan.sessionId && recovery.seekGeneration === plan.seekGeneration
       ? recovery.at : undefined;
     if (!adaptiveVod && timeshiftRecoveryAtMs === undefined) return plan;
     return { ...plan, adaptiveVod, timeshiftRecoveryAtMs };
-  }, [plan, recovery]);
+  }, [plan, recovery, vela]);
   const lastWarmRung = useRef("");
   const [warmAdmission, setWarmAdmission] = useState<WarmAdmission>();
   const actionError = playback.phase === 'playing' ? playback.error : '';
@@ -770,6 +771,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       if (observeVersionSwitch.current?.(next)) return;
       const previousSeekCount = upNextSeek.current?.landed ?? 0;
       const accepted = belongs(next, plan);
+      if (accepted && next.adaptiveBody && next.sessionId) {
+        vela.playback.observeAdaptiveBody(next.sessionId, next.sourceGeneration, next.seekGeneration, next.adaptiveBody);
+      }
       if (accepted && next.warmRung && next.sessionId) {
         const { variant, attempt } = next.warmRung;
         const { sessionId, sourceGeneration, seekGeneration } = next;

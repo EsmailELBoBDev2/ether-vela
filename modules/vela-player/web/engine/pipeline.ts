@@ -1,4 +1,4 @@
-import { AdaptiveWarmGate, adaptiveVod, canChangeRungHeight, encoderPacedResponse, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
+import { AdaptiveWarmGate, adaptiveVod, canChangeRungHeight, encoderPacedResponse, mayAbandonOpeningLoad, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -122,6 +122,7 @@ export class SegmentPipeline {
   livePlaybackRate = 1;
   expensiveSwitches = false;
   adaptiveVod = false;
+  openingBudget = 0;
   private warmGate = new AdaptiveWarmGate();
   warmRung?: { variant: number; attempt: number };
   resolveWarm(variant: number, attempt: number, admitted: boolean) {
@@ -389,7 +390,7 @@ export class SegmentPipeline {
     });
     cancelled(signal);
     const vod = this.adaptiveVod && !live && candidates.length > 1;
-    let rendition = (vod ? this.abr.openVod(candidates) : undefined) ?? candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
+    let rendition = (vod ? this.abr.openVod(candidates, this.openingBudget) : undefined) ?? candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
     this.abr.expensive = this.expensiveSwitches;
     const shifted = !live && this.timelineOriginSeconds > 0;
     let startupBuffered = false;
@@ -543,7 +544,7 @@ export class SegmentPipeline {
         permitsVodSwitch(r) && (!codecKnown(r) || playable.includes(r))) : compatibleRenditions;
       const now = performance.now();
       if (played) firstPlayingAt ??= now;
-      const ramping = vod && this.abr.usesEncoder(rendition) &&
+      const ramping = vod && !this.openingBudget && this.abr.usesEncoder(rendition) &&
         (firstPlayingAt === undefined || now - firstPlayingAt < adaptiveVod.openingRampMs);
       const openingCapReached = ramping && openingTranscodeQueueFull(ahead * 1000, observedSegmentMs, this.video.playbackRate);
       if (vod) {
@@ -567,7 +568,7 @@ export class SegmentPipeline {
       if (vod && this.abr.usesEncoder(choice) && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
         const variant = choice.adaptiveVariant;
         const speed = variant !== undefined ? choice.encodeSpeed : undefined;
-        if (variant !== undefined && speed !== undefined) {
+        if (!this.openingBudget && variant !== undefined && speed !== undefined) {
           const hint = this.warmGate.hint(variant, speed, now);
           if (hint) {
             this.warmRung = hint;
@@ -734,7 +735,8 @@ export class SegmentPipeline {
         .sort((a, b) => a.bandwidth - b.bandwidth);
       const lower = encoderUpgradeSegments !== undefined ? lowerRenditions.at(-1)
         : lowerRenditions.find(r => !this.abr.needsStartup(r)) ?? lowerRenditions[0];
-      const opening = vod && first && lower && !openingDeadlineUsed;
+      const opening = vod && first && lower && !openingDeadlineUsed &&
+        mayAbandonOpeningLoad(played, !first, this.abr.usesEncoder(rendition));
       const timeout = setTimeout(() => {
         if (opening) {
           abandon = lower;

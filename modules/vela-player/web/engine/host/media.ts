@@ -157,6 +157,7 @@ export async function activateSource(
       pipeline.maxLiveDrift = context.session.current?.liveMaxDrift ?? 45;
       pipeline.abr.manual = context.quality.manual;
       const live = !!context.session.current?.live;
+      pipeline.openingBudget = source.openingBudget ?? 0;
       pipeline.adaptiveVod = !live && source.adaptive === true;
       pipeline.startupPositionPending = 'ManagedMediaSource' in globalThis &&
         (live ? !!context.session.pendingSeek : position === 0);

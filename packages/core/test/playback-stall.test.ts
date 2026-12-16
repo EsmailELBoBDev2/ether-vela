@@ -377,8 +377,8 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
         return { accepted: true };
       },
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: { maxBitrate: options.maxBitrate } };
-    const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, record: { origin: 'https://ether.test' }, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: { maxBitrate: options.maxBitrate } };
+    const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
     await run({ playback, box, advance, now: () => clock, requests, bitrateCaps, startPositions, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
