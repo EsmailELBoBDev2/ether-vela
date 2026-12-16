@@ -2,7 +2,7 @@ import { mockAdaptiveLadder } from './adaptive-rungs';
 import { cloneJson } from '@vela/protocol/clone-json';
 import type { AudioShaping, LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
-import { liveWindow, liveFaults, plutoWindow, videoOnlyLive } from './live';
+import { liveWindow, liveFaults, plutoWindow, videoOnlyLive, liveHandoffPathId } from './live';
 import { refreshLive } from './catch-up';
 import { imageSubtitleFixture, imageSubtitleTrack } from './image-subtitles';
 import { mseFixture } from './mse';
@@ -290,6 +290,9 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
   const trickplay = !request.channelId && !originalFixture.name && available ? await trickplayOffer() : null;
   if (trickplay) plan.trickplay = trickplay;
   if (request.channelId) {
+    const handoffFile = faults.liveHandoffFixture && request.channelId === 'channel-2' &&
+      !request.programmeId && !request.startAt && !request.multiview
+      ? plan.paths.find(path => path.id === 'direct') : undefined;
     plan.durationSeconds = undefined;
     plan.live = { ...liveWindow(), mode: request.liveMode ?? 'adaptive' };
     plan.positionSeconds = 0;
@@ -299,7 +302,16 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     plan.audioTracks = videoOnlyLive ? [] : [tracks[0]];
     plan.selectedAudioTrackId = videoOnlyLive ? undefined : tracks[0].id;
     plan.subtitleTracks = []; plan.selectedSubtitleTrackId = null; plan.chapters = [];
-    if (liveFaults.pluto) {
+    // The handoff gate checks session ownership and mute while the video is
+    // actually playing. Use a fixed file to keep HLS recovery out of that flow.
+    if (handoffFile) {
+      plan.live = { mode: 'adaptive', windowStartSeconds: 0, liveEdgeSeconds: fixtureDurationSeconds,
+        timeshift: { maxMinutes: fixtureDurationSeconds / 60 } };
+      plan.paths = [{ ...handoffFile, id: liveHandoffPathId }];
+      plan.selectedPathId = liveHandoffPathId;
+      plan.audioTracks = [tracks[0]!];
+      plan.selectedAudioTrackId = tracks[0]!.id;
+    } else if (liveFaults.pluto) {
       plan.live = plutoWindow();
       plan.paths[0] = { ...plan.paths[0]!, readiness: 'ready', sourceId: 'synthetic-pluto', timelineId: 'synthetic-pluto', url: `${base}/live/pluto/index.m3u8`, qualities: [] };
       plan.audioTracks = [];

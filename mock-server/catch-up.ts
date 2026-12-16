@@ -4,7 +4,7 @@
 // rewind window (live.ts). VELA_MOCK_CATCHUP=0 turns all of it off; VELA_MOCK_CATCHUP_UNAVAILABLE
 // lists channel ids whose provider refuses archive requests (catchup_unavailable).
 import type * as V from '@vela/protocol/types';
-import { archiveWindow, catchUpEnabled, liveWindow, sequenceAt, timeshiftMinutes } from './live';
+import { archiveWindow, catchUpEnabled, liveHandoffPathId, liveWindow, sequenceAt, timeshiftMinutes } from './live';
 
 const DAY = 86_400_000;
 export const archiveDays = Math.max(1, Math.min(30, Number(process.env.VELA_MOCK_ARCHIVE_DAYS ?? 3) || 3));
@@ -80,7 +80,7 @@ const archives = new Map<string, { startSeq: number; endSeq: number | null }>();
 
 /** Before a plan is published: the live window as it is now (Ether's refreshLiveWindow), and how far behind it the viewer is. */
 export function refreshLive(plan: V.PlaybackPlan): void {
-  if (!plan.live) return;
+  if (!plan.live || plan.selectedPathId === liveHandoffPathId) return;
   const archive = archives.get(plan.sessionId);
   if (plan.live.mode === 'startOver' && archive) {
     const window = archiveWindow(archive.startSeq, archive.endSeq);
