@@ -67,6 +67,7 @@ internal class PlayerController(
   private var readRetry: Runnable? = null
   private var state = PlayerState()
   private var plan: PlaybackPlan? = null
+  private var trackContinuation: Pair<String, AdaptiveContinuation>? = null
   private var activeSource = ""
   private var startedLiveSession = ""
   private var lastCommand = -1
@@ -232,13 +233,19 @@ internal class PlayerController(
       val reload = path.url?.let(MediaAccessStore::resolve)
       if (previous != null && !next.live && client != null && reload != null && path.readiness == "ready" &&
         (next.renderableSidecarIds() - previous.renderableSidecarIds()).isNotEmpty()) {
-        client.load(reload, next, state.position)
+        client.load(reload, next, state.position, keepAdaptive = true)
         client.play(wantsPlay)
         report.publish(state, pendingSeek, force = true)
         return
       }
       applyTracks()
       return
+    }
+    val trackReload = previous != null && previous.sessionId == next.sessionId && !next.live && tracksChanged &&
+      previous.selectedVersionId == next.selectedVersionId && previous.selectedPath?.id == path.id &&
+      previous.selectedPath?.sourceId == path.sourceId
+    if (trackReload) {
+      (engine as? Media3Engine)?.adaptiveContinuation()?.let { trackContinuation = source to it }
     }
     val url = path.url?.let(MediaAccessStore::resolve)
     if (path.readiness != "ready" || url == null) {
@@ -249,8 +256,9 @@ internal class PlayerController(
     val firstJoin = next.live && startedLiveSession != next.sessionId
     val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin }
     if (next.live) startedLiveSession = next.sessionId
+    val continuation = trackContinuation?.takeIf { it.first == source }?.second
     start(next, path, url, source, next.positionForLoad(firstJoin),
-      recoveryAtMs = recoveryAtMs)
+      recoveryAtMs = recoveryAtMs, continuation = continuation)
     if (firstJoin && next.startOver) pendingLiveStart = next.positionSeconds
   }
 
@@ -343,7 +351,7 @@ internal class PlayerController(
   // Playback
 
   private fun start(plan: PlaybackPlan, path: PlanPath, url: Uri, source: String, position: Double?,
-                    recoveryAtMs: Double? = null, windowOffset: Boolean = false) {
+                    recoveryAtMs: Double? = null, windowOffset: Boolean = false, continuation: AdaptiveContinuation? = null) {
     if (activeSource != source) { readRetryStarted = 0L; readRetryAttempt = 0 }
     stop()
     activeSource = source
@@ -356,7 +364,7 @@ internal class PlayerController(
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
     val client = Media3Engine(context, ambient, plan.live, tile != null, output,
       lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
-      tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, canRejectVideoTrial = {
+      tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, continuation = continuation, canRejectVideoTrial = {
         !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
       })
     client.onNoisyPause = { if (engine === client) wantsPlay = false }
@@ -461,6 +469,7 @@ internal class PlayerController(
   }
 
   private fun stop() {
+    trackContinuation = null
     report.clearSource()
     state = PlayerState()
     readRetry?.let { main.removeCallbacks(it) }
@@ -533,7 +542,6 @@ internal class PlayerController(
   /** Selects the plan's chosen audio and subtitle streams by their source stream index. */
   private fun applyTracks() {
     val plan = plan ?: return
-    val path = plan.selectedPath ?: return
     val subtitle = plan.subtitleTrack(report.subtitleTrackId)
     val window = subtitle?.takeIf { it.isWindowedSubtitle }?.externalUrl?.let(MediaAccessStore::resolve)
     engine?.windowedSubtitle(window)
@@ -543,13 +551,11 @@ internal class PlayerController(
     }
     engine?.imageSubtitle(subtitle?.isImageWindow == true, image)
     if (subtitle?.isImageWindow == true) engine?.select("sub", null)
-    if (state.tracks.isEmpty() || !localSubtitleSelection(path.isOriginalFile, subtitle, report.subtitleClientOnly)) return
-    val audioIndex = plan.audioTrack(report.audioTrackId)?.streamIndex
-    val audioId = audioIndex?.let { state.trackId("audio", it) }
-    if (path.isOriginalFile && audioId != null && state.audioId != audioId) {
+    val audioId = state.carriedTrackId("audio", report.audioTrackId)
+    if (audioId != null && state.audioId != audioId) {
       engine?.select("audio", audioId)
     }
-    if (window != null || subtitle?.isImageWindow == true) return
+    if (state.tracks.isEmpty() || window != null || subtitle?.isImageWindow == true || subtitle?.deliveryKind == "burn-in") return
     val subtitleId = report.subtitleTrackId?.let { id ->
       if (subtitle != null) localSubtitleId(id) else discoveredSubtitleEngineId(id)
     }
@@ -557,7 +563,7 @@ internal class PlayerController(
       if (state.subtitleId != subtitleId) {
         engine?.select("sub", subtitleId)
       }
-    } else if (subtitle == null) {
+    } else if (report.subtitleTrackId == null) {
       engine?.select("sub", null)
     }
   }
@@ -725,8 +731,8 @@ internal class PlayerController(
 
   private fun selectAudio(id: String?): String? {
     if (id == report.audioTrackId) return null
-    val track = plan?.audioTrack(id ?: return "No such audio track") ?: return "No such audio track"
-    val engineId = track.streamIndex?.takeIf { playsOriginal }?.let { state.trackId("audio", it) }
+    if (plan?.audioTrack(id ?: return "No such audio track") == null) return "No such audio track"
+    val engineId = state.carriedTrackId("audio", id)
     if (engineId == null) {
       report.sessionCommand(mapOf("kind" to "tracks", "audioTrackId" to id))
       return null
@@ -738,13 +744,17 @@ internal class PlayerController(
   }
 
   private fun localSubtitleId(id: String): Long? =
-    state.tracks.firstOrNull { it["type"] == "sub" && it["plan-id"] == id }?.get("id") as? Long
+    state.carriedTrackId("sub", id)
 
   private fun discoveredSubtitleEngineId(id: String): Long? =
     state.tracks.firstOrNull { it.discoveredSubtitleId(playsOriginal) == id }?.get("id") as? Long
 
   private fun selectSubtitle(id: String?): String? {
     if (id == report.subtitleTrackId) return null
+    if (!report.subtitleClientOnly && plan?.subtitleTrack(report.subtitleTrackId)?.deliveryKind == "burn-in") {
+      report.sessionCommand(mapOf("kind" to "tracks", "subtitleTrackId" to id))
+      return null
+    }
     val local = id?.let(::discoveredSubtitleEngineId)
     if (local != null) {
       report.subtitleTrackId = id
@@ -757,12 +767,14 @@ internal class PlayerController(
     }
     if (id == null) {
       val previous = plan?.subtitleTrack(report.subtitleTrackId)
-      if (previous?.isImageWindow == true || !localSubtitleSelection(playsOriginal, previous, report.subtitleClientOnly)) {
+      if (!localSubtitleSelection(playsOriginal, previous, report.subtitleClientOnly) &&
+        previous?.isImageWindow != true && report.subtitleTrackId?.let(::localSubtitleId) == null) {
         report.sessionCommand(mapOf("kind" to "tracks", "subtitleTrackId" to null))
         return null
       }
       report.subtitleTrackId = null
       report.subtitleClientOnly = true
+      engine?.imageSubtitle(false, null)
       engine?.windowedSubtitle(null)
       engine?.select("sub", null)
       return null
@@ -790,7 +802,7 @@ internal class PlayerController(
       }
       return null
     }
-    val engineId = if (playsOriginal) localSubtitleId(id) else null
+    val engineId = localSubtitleId(id)
     if (engineId == null) {
       report.sessionCommand(mapOf("kind" to "tracks", "subtitleTrackId" to id))
       return null

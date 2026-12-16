@@ -243,6 +243,23 @@ internal class MediaTimeline(origin: Double = 0.0) {
   }
 }
 
+/** Match a carried rendition without assuming its position in an HLS group is a source index. */
+internal fun carriedTrack(tracks: List<PlanTrack>, formatId: String?, label: String?, language: String?): PlanTrack? {
+  tracks.singleOrNull { it.id == formatId }?.let { return it }
+  val named = label?.takeIf { it.isNotBlank() } ?: return null
+  val renderedLanguage = renditionLanguage(language)
+  return tracks.singleOrNull {
+    val trackLanguage = renditionLanguage(it.language)
+    (it.id == named || it.name.equals(named, ignoreCase = true)) &&
+      (renderedLanguage == null || trackLanguage == null || renderedLanguage == trackLanguage)
+  }
+}
+
+private fun renditionLanguage(value: String?): String? {
+  val code = value?.lowercase(java.util.Locale.ROOT)?.substringBefore('-')?.takeIf { it.isNotBlank() && it != "und" } ?: return null
+  return runCatching { java.util.Locale.forLanguageTag(code).isO3Language }.getOrNull()?.takeIf { it.isNotBlank() } ?: code
+}
+
 internal class PlanTrack(
   val id: String,
   val name: String,

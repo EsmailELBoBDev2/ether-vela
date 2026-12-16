@@ -4,7 +4,7 @@ import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { PlaybackPlan, Track } from '../src/wire';
+import type { PlaybackPlan, PlayerObservation, Track } from '../src/wire';
 import type { SeriesTrackPreference } from '../src/series-tracks';
 import type { SeriesTracks } from '../src/store/series-tracks';
 
@@ -34,7 +34,7 @@ const planOf = (sessionId: string, file: File): PlaybackPlan => ({
 });
 
 interface Lab {
-  playback: Playback; box: StateBox<VelaState>; commands: any[];
+  playback: Playback; box: StateBox<VelaState>; commands: any[]; observations: PlayerObservation[];
   /** The start requests sent. */
   starts: any[];
   /** The sessions a stop was sent to. */
@@ -64,6 +64,7 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
   globalThis.clearTimeout = ((id: number) => { timers.delete(id); }) as never;
   try {
     const commands: any[] = [];
+    const observations: PlayerObservation[] = [];
     const starts: any[] = [];
     const stops: string[] = [];
     const stopCommands: any[] = [];
@@ -99,6 +100,12 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
       startPlayback: async (request: any) => { starts.push(request); const id = `s${++n}`; files.set(id, queue[n - 1]!); return plan(id); },
       sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
       changeTracks: async (id: string, c: any) => tracks(id, c),
+      reportObservation: async (id: string, observation: PlayerObservation) => {
+        observations.push(observation);
+        const now = files.get(id)!;
+        if (now.ether && (observation.sourceGeneration !== (now.generation ?? 0) || observation.seekGeneration !== (now.seek ?? 0))) throw stale(now);
+        return { accepted: true };
+      },
       command: async (id: string, c: any) => {
         if (c.kind === 'stop') { stops.push(id); stopCommands.push({ sessionId: id, ...c }); }
         return c.kind === 'tracks' ? tracks(id, c) : plan(id);
@@ -129,7 +136,7 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
       for (const [id, timer] of [...timers]) if (timers.has(id) && (ms === undefined || timer.ms === ms)) { timers.delete(id); await timer.fire(); }
       for (let i = 0; i < 20; i++) await Promise.resolve();
     };
-    await body({ playback, box, commands, starts, stops, stopCommands, files, run, holdSwitch: until => { switchHeld = until; } });
+    await body({ playback, box, commands, observations, starts, stops, stopCommands, files, run, holdSwitch: until => { switchHeld = until; } });
     await playback.stop();
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; }
 }
@@ -4652,3 +4659,53 @@ for (const ether of [false, true]) for (const reopens of [1, 2]) {
     });
   });
 }
+
+test('progress survives a track reload whose reply arrives after the stale observation', async () => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await lab([{ source: 'movie-file', ether: true, transcode: true, audioTracks: [audio('one', 'eng'), audio('two', 'fre')],
+    selectedAudioTrackId: 'one', subtitleTracks: [] }], async ({ playback, files, observations }) => {
+    await playback.start({ kind: 'title', id: 'movie' });
+    const change = playback.command('s1', { kind: 'tracks', audioTrackId: 'two',
+      idempotencyKey: 'tracks', sourceGeneration: 0, seekGeneration: 0 });
+    for (let tick = 0; tick < 20 && files.get('s1')?.generation !== 1; tick++) await Promise.resolve();
+    const progress: PlayerObservation = { idempotencyKey: 'progress', sequence: 7, observedAt: '2026-12-15T00:00:00Z',
+      sourceGeneration: 0, seekGeneration: 0, selectedPathId: 'p', positionSeconds: 183, state: 'playing', playableRanges: [], audioTrackId: 'one' };
+    const reported = playback.observe('s1', progress);
+    try {
+      expect(files.get('s1')?.generation).toBe(1);
+      for (let tick = 0; tick < 20 && observations.length < 1; tick++) await Promise.resolve();
+      expect(observations[0]).toEqual(progress);
+    } finally {
+      release();
+    }
+    await change;
+    expect(await reported).toEqual({ accepted: true });
+    expect(observations).toHaveLength(2);
+    expect(observations[1]).toMatchObject({ sourceGeneration: 1, seekGeneration: 1, positionSeconds: 183, sequence: 7 });
+    expect(observations[1]?.audioTrackId).toBeUndefined();
+    expect(observations[1]?.idempotencyKey).not.toBe('progress');
+  }, () => false, () => held);
+});
+
+test.each([['consecutive reloads', false], ['later seek', true]] as const)('progress across two track reloads with %s', async (_scenario, seek) => {
+  await lab([{ source: 'movie-file', ether: true, transcode: true, audioTracks: [audio('one', 'eng'), audio('two', 'fre')],
+    selectedAudioTrackId: 'one', subtitleTracks: [] }], async ({ playback, files, observations }) => {
+    await playback.start({ kind: 'title', id: 'movie' });
+    await playback.command('s1', { kind: 'tracks', audioTrackId: 'two',
+      idempotencyKey: 'first', sourceGeneration: 0, seekGeneration: 0 });
+    await playback.command('s1', { kind: 'tracks', audioTrackId: 'one',
+      idempotencyKey: 'second', sourceGeneration: 1, seekGeneration: 1 });
+    if (seek) files.get('s1')!.seek = 3;
+    const reported = playback.observe('s1', { idempotencyKey: 'progress', sequence: 8, observedAt: '2026-12-15T00:00:00Z',
+      sourceGeneration: 0, seekGeneration: 0, selectedPathId: 'p', positionSeconds: 183, state: 'playing', playableRanges: [] });
+    if (seek) {
+      await expect(reported).rejects.toThrow('stale generation');
+      expect(observations).toHaveLength(1);
+    } else {
+      expect(await reported).toEqual({ accepted: true });
+      expect(observations).toHaveLength(2);
+      expect(observations[1]).toMatchObject({ sourceGeneration: 2, seekGeneration: 2, positionSeconds: 183, sequence: 8 });
+    }
+  });
+});

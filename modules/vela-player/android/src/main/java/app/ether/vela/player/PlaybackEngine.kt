@@ -1,5 +1,7 @@
 package app.ether.vela.player
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.net.Uri
@@ -35,7 +37,7 @@ internal interface PlaybackEngine {
   var onChange: () -> Unit
   var onFailure: (Int, Boolean, Boolean, Long?) -> Unit
   var onSubtitleCues: (CueGroup) -> Unit
-  fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean = false, recoveryAtMs: Double? = null, windowOffset: Boolean = false)
+  fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean = false, recoveryAtMs: Double? = null, windowOffset: Boolean = false, keepAdaptive: Boolean = false)
   fun attach(surface: Surface?)
   fun play(playing: Boolean)
   fun setForeground(foreground: Boolean)
@@ -76,6 +78,7 @@ internal class Media3Engine(
   private val tunneledPlayback: TunneledPlaybackRecovery = TunneledPlaybackRecovery(),
   private val canRejectVideoTrial: () -> Boolean = { false },
   initialShaping: ShapingSettings? = null,
+  private var continuation: AdaptiveContinuation? = null,
 ) : PlaybackEngine {
   override val state = PlayerState().also {
     it.format.displayHdr = { if (preview) emptyList() else PlayerCapabilities.displayHdr(context, activeMode = true) }
@@ -90,6 +93,14 @@ internal class Media3Engine(
   private val grant = MediaAccessStore.current
   /** Media bytes this engine has received (the snapshot's loadProgress). */
   private val received = java.util.concurrent.atomic.AtomicLong()
+  private val allocator = androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
+  private val memoryCallbacks = object : ComponentCallbacks2 {
+    override fun onConfigurationChanged(newConfig: Configuration) = Unit
+    override fun onLowMemory() = allocator.reset()
+    override fun onTrimMemory(level: Int) {
+      if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) onLowMemory()
+    }
+  }
   private val buffering = playbackBuffering(preview || shared, live, lowLatency)
   private val subtitleDelay = SubtitleDelay()
   /** A full-screen player on a TV tunnels its video at 1× (a tunneled AudioTrack cannot change speed). */
@@ -189,8 +200,8 @@ internal class Media3Engine(
           return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
       }))
-    .setLoadControl(adaptiveVod.loadControl(buffering,
-      if (preview) 8 * 1024 * 1024 else if (shared) 16 * 1024 * 1024 else 64 * 1024 * 1024))
+    .setLoadControl(adaptiveVod.loadControl(buffering, allocator,
+      playbackBufferBytes(preview, shared, context.getSystemService(ActivityManager::class.java)?.memoryClass)))
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
   override val sessionPlayer: Player get() = player
@@ -252,6 +263,7 @@ internal class Media3Engine(
   }
 
   init {
+    context.applicationContext.registerComponentCallbacks(memoryCallbacks)
     ass?.onFirstTrack = { main.post(::loadAttachedFonts) }
     if (!preview) Log.i("vela-media3", "dolby vision decoder profiles 0x${Integer.toHexString(taps.dolbyVisionDecoderProfiles.fold(0) { a, b -> a or b })}; " +
       "profile 7 conversion ${taps.convertsDolbyVision}; float output ${!shared && pcmLimit == null}; pcm limit $pcmLimit")
@@ -486,7 +498,13 @@ internal class Media3Engine(
     main.post(tick)
   }
 
-  override fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean, recoveryAtMs: Double?, windowOffset: Boolean) {
+  fun adaptiveContinuation(): AdaptiveContinuation? = adaptiveVod.item?.let { item ->
+    val rung = player.videoFormat?.let { VideoRung(it.height, it.bitrate) }
+      ?.takeIf { it.height > 0 && it.bitrate > 0 }
+    AdaptiveContinuation(rung ?: item.currentRung, item.resumeLevel)
+  }
+
+  override fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean, recoveryAtMs: Double?, windowOffset: Boolean, keepAdaptive: Boolean) {
     windowedSubtitle(null)
     this.plan = plan
     tracedVideoLoad = false
@@ -509,6 +527,8 @@ internal class Media3Engine(
     startupHasFrame = false
     val builder = MediaItem.Builder().setUri(url)
     val adaptivePolicy = plan?.adaptiveVod?.takeUnless { preview || shared }
+    val resume = continuation ?: adaptiveContinuation().takeIf { keepAdaptive }
+    continuation = null
     adaptiveVod.item = null
     if (startupSelector != null || adaptivePolicy != null) {
       val id = UUID.randomUUID().toString()
@@ -516,7 +536,7 @@ internal class Media3Engine(
       adaptiveVod.item = adaptivePolicy?.let {
         val transcode = plan?.selectedPath?.kind == "transcode"
         val ladder = AdaptiveVodLadder(it, plan?.selectedPath?.ladder.orEmpty()) { main.post(::update) }
-        AdaptiveVod.Item(id, it, transcode, ladder)
+        AdaptiveVod.Item(id, it, transcode, ladder, resume?.rung, resume?.resumeLevel ?: 0)
       }
       builder.setMediaId(id)
     }
@@ -594,14 +614,18 @@ internal class Media3Engine(
         val planned = when {
           captionId != null -> null
           external != null -> external
-          type == "sub" -> embeddedSubtitles.getOrNull(ordinal)
-          else -> plan?.audioTracks.orEmpty().sortedBy { it.streamIndex ?: Int.MAX_VALUE }.getOrNull(ordinal)
+          originalUri != null && type == "sub" -> embeddedSubtitles.getOrNull(ordinal)
+          originalUri != null -> plan?.audioTracks.orEmpty().sortedBy { it.streamIndex ?: Int.MAX_VALUE }.getOrNull(ordinal)
+          else -> carriedTrack(
+            if (type == "sub") embeddedSubtitles else plan?.audioTracks.orEmpty(),
+            format.id, format.label, format.language,
+          )
         }
         if (group.isTrackSelected(index)) {
           if (type == "audio") state.audioId = id else state.subtitleId = id
         }
         mapOf("id" to id, "type" to type, "ff-index" to planned?.streamIndex?.toLong(), "external" to (external != null),
-          "plan-id" to planned?.id, "title" to format.label, "lang" to format.language, "codec" to codec,
+          "plan-id" to planned?.id, "supported" to group.isTrackSupported(index), "title" to format.label, "lang" to format.language, "codec" to codec,
           "caption-id" to captionId, "caption-service" to captionService)
       }
     }
@@ -888,10 +912,13 @@ internal class Media3Engine(
   }
   override fun release() {
     released = true
+    context.applicationContext.unregisterComponentCallbacks(memoryCallbacks)
+    imageWindow.release()
     main.removeCallbacks(tick)
     windowed.release()
     startupSelector?.finish()
     player.release()
+    allocator.trim()
     fontLoader?.shutdownNow()
     ass?.release()
   }
@@ -904,7 +931,7 @@ internal class Media3Engine(
     released = true
     onChange = {}
     onFailure = { _, _, _, _ -> }
-    imageWindow.release()
+    imageSubtitle(false, null)
     onSubtitleCues = {}
     main.removeCallbacks(tick)
     windowedSubtitle(null)

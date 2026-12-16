@@ -17,3 +17,20 @@ internal fun playbackBuffering(preview: Boolean, live: Boolean, lowLatency: Bool
     prioritizeTime = live,
   )
 }
+
+internal fun playbackBufferBytes(preview: Boolean, shared: Boolean, memoryClassMb: Int?): Int {
+  val mib = when {
+    preview -> 8
+    shared -> 16
+    memoryClassMb != null -> (memoryClassMb / 4).coerceIn(16, 64)
+    else -> 64
+  }
+  return mib * 1024 * 1024
+}
+
+internal data class VideoRung(val height: Int, val bitrate: Int)
+internal data class AdaptiveContinuation(val rung: VideoRung?, val resumeLevel: Int)
+
+internal fun resumeVideoRung(previous: VideoRung, available: List<VideoRung>): VideoRung? =
+  available.filter { it.height in 1..previous.height && it.bitrate > 0 }
+    .maxWithOrNull(compareBy<VideoRung> { it.height }.thenBy { -kotlin.math.abs(it.bitrate.toLong() - previous.bitrate) })

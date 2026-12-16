@@ -25,12 +25,14 @@ internal class AdaptiveVod {
 
   class Item(
     val id: String, val policy: AdaptiveVodPolicy, val transcode: Boolean, val ladder: AdaptiveVodLadder,
+    val openingRung: VideoRung? = null, initialResumeLevel: Int = 0,
   ) {
+    @Volatile var currentRung = openingRung
     val abandon = AdaptiveVodAbandon(policy)
     @Volatile var targetDurationUs = 0L
 
     val throughput = AdaptiveVodThroughput(policy)
-    @Volatile var resumeLevel = 0
+    @Volatile var resumeLevel = initialResumeLevel.coerceIn(policy.resumeMs.indices)
       private set
     @Volatile var lastRebufferMs = C.TIME_UNSET
       private set
@@ -119,8 +121,8 @@ internal class AdaptiveVod {
     }
   }
 
-  fun loadControl(buffering: PlaybackBuffering, targetBytes: Int): LoadControl = object : DefaultLoadControl(
-    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+  fun loadControl(buffering: PlaybackBuffering, allocator: DefaultAllocator, targetBytes: Int): LoadControl = object : DefaultLoadControl(
+    allocator,
     buffering.minimumMs, buffering.minimumMs, buffering.maximumMs, buffering.maximumMs,
     buffering.startMs, buffering.startMs, buffering.resumeMs, buffering.resumeMs,
     targetBytes, buffering.prioritizeTime, buffering.prioritizeTime,
@@ -140,16 +142,17 @@ internal class AdaptiveVod {
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
       val current = active(parameters)
       current?.rebuffer(parameters.lastRebufferRealtimeMs)
-      // The default byte target can stop loading before the requested resume time.
-      return (current != null && parameters.rebuffering && !ready(parameters, current)) ||
+      if (current != null && allocator.totalBytesAllocated >= targetBytes) return false
+      return (current != null && (parameters.rebuffering || current.resumeLevel > 0) && !ready(parameters, current)) ||
         super.shouldContinueLoading(parameters)
     }
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
       val current = active(parameters)
-      if (current == null || !parameters.rebuffering) return super.shouldStartPlayback(parameters)
+      if (current == null || (!parameters.rebuffering && current.resumeLevel == 0)) return super.shouldStartPlayback(parameters)
       current.rebuffer(parameters.lastRebufferRealtimeMs)
-      return ready(parameters, current)
+      return ready(parameters, current) ||
+        (allocator.totalBytesAllocated >= targetBytes && parameters.bufferedDurationUs > 0)
     }
 
     private fun ready(parameters: LoadControl.Parameters, current: Item): Boolean =
@@ -248,6 +251,9 @@ internal class AdaptiveVod {
           "bufferMs=${bufferedUs / 1000} queueChunks=${queue.size}")
       }
       if (openingBitrate <= 0) openingBitrate = selectedFormat.bitrate
+      if (selectedFormat.bitrate > 0 && selectedFormat.height > 0) {
+        item?.takeIf { it === boundItem }?.currentRung = VideoRung(selectedFormat.height, selectedFormat.bitrate)
+      }
       // Keep the lowest rung actually chosen during the hold.
       if (now < holdUntilMs) lowerCap = minOf(lowerCap, selectedFormat.bitrate)
     }
@@ -262,7 +268,14 @@ internal class AdaptiveVod {
       }
       val estimate = current.throughput.snapshot(now)
       // On first selection Media3 falls back to the lowest non-excluded track.
-      if (previousBitrate <= 0) return openingBitrate > 0 && format == selectedFormat
+      if (previousBitrate <= 0) {
+        if (openingBitrate > 0) return format == selectedFormat
+        val rung = current.currentRung ?: return false
+        val available = (0 until length()).filterNot { isTrackExcluded(it, now) }.map {
+          getFormat(it).let { candidate -> VideoRung(candidate.height, candidate.bitrate) }
+        }
+        return VideoRung(format.height, format.bitrate) == resumeVideoRung(rung, available)
+      }
       val bufferMs = bufferedUs / (1000.0 * speed)
       if (format.bitrate > previousBitrate) {
         return format == replaceTarget || (format == upgradeTarget &&

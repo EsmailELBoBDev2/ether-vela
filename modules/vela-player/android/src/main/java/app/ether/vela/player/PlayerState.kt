@@ -66,10 +66,11 @@ internal class PlayerState {
       else -> Phase.PLAYING
     }
 
-  /** The engine track id of a source stream (the plan stream index). */
-  fun trackId(type: String, streamIndex: Int): Long? {
-    val track = tracks.firstOrNull { it["type"] == type && (it["ff-index"] as? Long)?.toInt() == streamIndex }
-    return track?.get("id") as? Long
+  /** Only a supported, identified track is eligible for in-place selection. */
+  fun carriedTrackId(type: String, planId: String?): Long? {
+    if (planId == null) return null
+    return tracks.singleOrNull { it["type"] == type && it["plan-id"] == planId && it["supported"] != false }
+      ?.get("id") as? Long
   }
 
   /** sdr, hdr10, hlg or dv from the decoded video's parameters. */
