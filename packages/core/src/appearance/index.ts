@@ -6,7 +6,7 @@ import type { EventHandler } from '../protocol/sse';
 import { fetchBounded, readJsonBody } from '../protocol/timeout';
 
 /** Compiled engines a pack may style. A pack for any other engine is not offered. */
-const ENGINES = ['cinematic', 'mochi', 'marquee', 'jellytwin', 'index', 'lounge', 'latenight', 'kids', 'broadcast', 'ribbon', 'hubline', 'gallery'];
+const ENGINES = ['cinematic', 'mochi', 'marquee', 'jellytwin', 'index', 'lounge', 'latenight', 'kids', 'broadcast', 'ribbon', 'hubline', 'gallery', 'prism'];
 const COLOUR = /^#[0-9a-f]{6}([0-9a-f]{2})?$/;
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const TOKEN = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/;
