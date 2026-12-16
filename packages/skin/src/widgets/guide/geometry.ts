@@ -1,5 +1,5 @@
-// Guide grid geometry in points. Minutes become points at `minuteWidth` per minute: zoom 0, 1
-// and 2 show about 4.5, 3 and 2 hours across a laptop panel; phones keep one scale.
+// Guide grid geometry in points. Zoom fits the selected duration between the channel rail and
+// the right edge of the timeline. Phones keep one scale.
 import type { GuideChannel, GuideProgramme } from '@vela/core';
 
 export type Zoom = 0 | 1 | 2;
@@ -11,9 +11,11 @@ export function isLandscapePhone(width: number, height: number, largeDevice = fa
   return !largeDevice && width > height && width <= 1000 && height > 0 && height < 500;
 }
 
-export function minuteWidth(small: boolean, zoom: Zoom): number {
+const ZOOM_MINUTES = [270, 180, 120] as const;
+
+export function minuteWidth(small: boolean, zoom: Zoom, timelineWidth: number): number {
   if (small) return 4;
-  return zoom === 0 ? 4 : zoom === 2 ? 9 : 6;
+  return (timelineWidth > 0 ? timelineWidth : 1080) / ZOOM_MINUTES[zoom];
 }
 
 export function rowHeight(small: boolean, tv = false): number {

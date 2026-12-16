@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel } from '@vela/core';
 import { airingGuideRow, guideHeroSelection } from '../src/widgets/guide/focus-selection';
+import { minuteWidth } from '../src/widgets/guide/geometry';
 import { programmeSelection } from '../src/widgets/guide/selection';
 
 test('every airing selection opens full screen independently of the preview channel', () => {
@@ -53,4 +54,13 @@ test('the guide header follows the visible lineup without carrying over an exclu
   expect(guideHeroSelection([], undefined, selected)).toBeUndefined();
   expect(guideHeroSelection([news, sports], undefined, { channel: news.id, programme: '' }))
     .toEqual({ channel: news, programme: undefined });
+});
+
+test('guide zoom fits the advertised duration after the timeline changes width', () => {
+  for (const timeline of [760, 1080, 1540]) {
+    expect(timeline / minuteWidth(false, 0, timeline)).toBeCloseTo(270);
+    expect(timeline / minuteWidth(false, 1, timeline)).toBeCloseTo(180);
+    expect(timeline / minuteWidth(false, 2, timeline)).toBeCloseTo(120);
+  }
+  expect(minuteWidth(true, 2, 320)).toBe(4);
 });

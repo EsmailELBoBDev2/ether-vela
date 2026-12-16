@@ -3,7 +3,7 @@ import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { nativeGuideChannels, nativeGuideLineup } from './native-data';
 import { msg } from '@vela/core';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType } from 'react';
-import type { StyleProp, ViewStyle } from 'react-native';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
@@ -34,7 +34,9 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   const navigation = useGuideNavigation();
   const now = useGuideMinute(model.nowMinute);
   const epoch = useGuideClockEpoch();
-  const scale = minuteWidth(small, zoom), row = rowHeight(small, true), rail = railWidth(small, true);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const row = rowHeight(small, true), rail = railWidth(small, true);
+  const scale = minuteWidth(small, zoom, (measuredWidth || props.initialWidth) - rail);
   const [viewport, setViewport] = useState({ first: Math.max(0, rows.findIndex(c => c.id === props.landing.channelId) - 1), last: 12, from: Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 });
   const reportedWindow = useRef<typeof viewport | null>(null);
   const [command, setCommand] = useState({ serial: 0, channel: props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: props.active });
@@ -150,6 +152,8 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
     if (e.navigation) { navigation?.top(); return; }
     navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection]);
-  return <Surface channels={channels} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={[surfaceStyle, { backgroundColor: look.page }]} data={data} command={command} active={props.active}
-    onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />;
+  return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
+    <Surface channels={channels} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={[surfaceStyle, { backgroundColor: look.page }]} data={data} command={command} active={props.active}
+      onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
+  </View>;
 }
