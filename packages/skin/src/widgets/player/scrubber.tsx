@@ -17,7 +17,7 @@ import { msg } from '@vela/core';
 import type { PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { bubbleLeft, scrubPreviewClearance, scrubberReach, timecode, type PlayerView } from './present';
-import { SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
+import { SCRUBBER_TEST_ID, type RemoteTimeline, type TimelinePress } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useTimelineFocus } from './player-focus';
@@ -74,12 +74,17 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   /** The timeline's width, so the bubble can stay over it at either end. */
   const [trackWidth, setTrackWidth] = useState(0);
   const thumbX = useSharedValue(0);
-  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const settle = useRef<{ timer: ReturnType<typeof setTimeout>; run(): void } | null>(null);
+  const pendingPress = useRef<TimelinePress | null>(null);
   const repeat = useRef<TimelineHold | null>(null);
   const stepTarget = useRef<number | null>(null);
   const duration = view.duration;
   const remoteDisabled = disabled || duration <= 0 || routeFocused === false;
   const stopRepeat = useCallback((direction?: -1 | 1) => {
+    if (pendingPress.current && (!direction || pendingPress.current.direction === direction)) {
+      pendingPress.current.state = 'interrupted';
+      pendingPress.current = null;
+    }
     if (!repeat.current || (direction && repeat.current.direction !== direction)) return;
     clearInterval(repeat.current.timer);
     clearTimeout(repeat.current.stale);
@@ -94,9 +99,14 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     return () => clearTimeout(timer);
   }, [held, view.position]);
 
+  const cancelSettle = () => {
+    clearTimeout(settle.current?.timer);
+    settle.current = null;
+  };
+
   const commit = (seconds: number, alreadySent = false) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
-    clearTimeout(settle.current);
+    cancelSettle();
     stepTarget.current = null;
     setTarget(null);
     setHeld({ seconds: clamped, at: Date.now() });
@@ -132,7 +142,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   const grant = (event: GestureResponderEvent) => {
     const track = box.current;
     if (!track) return;
-    clearTimeout(settle.current);
+    cancelSettle();
     stepTarget.current = null;
     const press: ScrubGesture = { pageX: event.nativeEvent.pageX, released: false };
     gesture.current = press;
@@ -189,15 +199,22 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     thumbX.value = scrubFraction(next, duration) * trackWidth;
     onActive(true);
     setTarget(next);
-    clearTimeout(settle.current);
+    cancelSettle();
     // Live steps retain offsets and settle in the window of the last step.
-    settle.current = setTimeout(() => (live ? commit : latest.current.commit)(next), SETTLE_MS);
+    const run = () => (live ? commit : latest.current.commit)(next);
+    settle.current = { timer: setTimeout(run, SETTLE_MS), run };
   };
 
-  const finishHold = (includePending = false) => {
+  const finishHold = () => {
     const running = repeat.current?.timer !== undefined;
     stopRepeat();
-    if ((running || includePending) && stepTarget.current !== null) commit(stepTarget.current);
+    if (running && stepTarget.current !== null) commit(stepTarget.current);
+  };
+  const onBackground = () => {
+    // Before the first repeat, complete the focused down as a single tap.
+    if (pendingPress.current) step(pendingPress.current.direction);
+    stopRepeat();
+    settle.current?.run();
   };
   const latest = useRef({ step, commit, finishHold });
   const runRepeat = (hold: TimelineHold) => {
@@ -226,8 +243,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     latest.current = { step, commit, finishHold };
     if (remoteDisabled) finishHold();
     const target = {
-      focused, disabled: remoteDisabled, step, startRepeat, refreshRepeat, stopRepeat, finishHold,
-      onBackground: () => finishHold(true),
+      focused, disabled: remoteDisabled, pendingPress, step, startRepeat, refreshRepeat, stopRepeat, finishHold, onBackground,
     };
     remoteTimeline.current = target;
     return () => {
@@ -238,7 +254,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   useLayoutEffect(() => () => {
     latest.current.finishHold();
     gesture.current = null;
-    clearTimeout(settle.current);
+    cancelSettle();
   }, []);
 
   const boundedTarget = live || target === null ? target : Math.min(duration, target);

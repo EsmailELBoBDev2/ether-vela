@@ -15,7 +15,7 @@ const AppState = {
   },
 };
 mock.module('react-native', () => ({
-  Platform, AppState, DeviceEventEmitter: { addListener() {} }, TVEventHandler: { addListener() {} },
+  Platform, AppState, View: 'View', DeviceEventEmitter: { addListener() {} }, TVEventHandler: { addListener() {} },
 }));
 mock.module('../../src/render-tier', () => ({ screenArtWidth() {} }));
 mock.module('../../../../modules/vela-player/src/vega/index', () => ({ VelaPlayer: {} }));

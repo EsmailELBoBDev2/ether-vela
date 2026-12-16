@@ -491,6 +491,63 @@ for (const host of ['Android TV', 'Fire OS']) {
     });
   }
 
+  for (const identified of [true, false]) {
+    test(host + ' Home before the first repeat commits one tap, identified=' + identified, () => {
+      const { right, send, background, seeks, immediate, render, props } = player(host);
+      expect(identified ? right('began') : send('right', 0)).toBe(100);
+      advance(200);
+      background();
+      const atHome = seeks.slice();
+      props.onActive.mockClear();
+      render();
+      advance(200);
+      if (identified) {
+        right('repeat');
+        right('ended');
+      } else {
+        send('right', 0, 1);
+        send('right', 1);
+      }
+      advance(1000);
+      expect([atHome, seeks, immediate]).toEqual([[130], [130], []]);
+      expect(props.onActive).not.toHaveBeenCalledWith(true);
+    });
+  }
+
+  test(host + ' Home discards a down outside the timeline before focus returns', () => {
+    const { send, background, render, seeks, immediate } = player(host, 9000, true);
+    send('right', 0);
+    background();
+    render().onFocus();
+    render();
+    send('right', 0, 1);
+    send('right', 1);
+    advance(1000);
+    expect([seeks, immediate]).toEqual([[], []]);
+  });
+
+  for (const loss of ['blur', 'disable', 'route', 'listener']) {
+    test(host + ' loses the press before the first repeat on ' + loss, () => {
+      const { right, render, props, actions, seeks, immediate } = player(host);
+      right('began');
+      if (loss === 'blur') render().onBlur();
+      if (loss === 'disable') props.disabled = true;
+      if (loss === 'route') props.routeFocused = false;
+      if (loss === 'listener') actions.active = false;
+      render();
+      if (loss === 'blur') render().onFocus();
+      props.disabled = false;
+      props.routeFocused = true;
+      actions.active = true;
+      render();
+      advance(400);
+      expect(right('repeat')).toBe(100);
+      right('ended');
+      advance(1000);
+      expect([seeks, immediate]).toEqual([[], []]);
+    });
+  }
+
   for (const first of [400, 501]) {
     test(host + ' 450 ms press with first repeat due at ' + first + ' ms steps once', () => {
       const { right, seeks } = player(host);
@@ -631,9 +688,9 @@ for (const host of ['Android TV', 'Fire OS']) {
   }
 }
 
-function liveKeys(host: string, keys: string[], settleFirst = false) {
+function liveKeys(host: string, keys: string[], settleFirst = false, home = false) {
   const window = { start: 100, position: 200, edge: 900 };
-  const { render, send, actions, seeks, unmount } = player(host, 9000, false, window);
+  const { render, send, actions, seeks, unmount, background } = player(host, 9000, false, window);
   // The web arrows issue relative shortcuts. All other entries are absolute seeks.
   if (host === 'web') actions.seekBy = delta => { seeks.push(delta); };
   for (const [i, key] of keys.entries()) {
@@ -652,7 +709,8 @@ function liveKeys(host: string, keys: string[], settleFirst = false) {
     window.start = 102;
     render();
   }
-  advance(650);
+  if (home) background();
+  else advance(650);
   unmount();
   return seeks;
 }
@@ -660,12 +718,17 @@ function liveKeys(host: string, keys: string[], settleFirst = false) {
 // Recorded by running liveKeys on c0a0f4165. Retain the offset across renders
 // and use the window of the last step when the presses settle.
 for (const host of tvHosts) {
-  test(host + ' live presses across a moving window match main', () => {
+  test(host + ' live presses across a moving window match main and settle identically at Home', () => {
+    function check(keys: string[], expected: number[], settleFirst = false) {
+      const settled = liveKeys(host, keys, settleFirst);
+      expect(settled).toEqual(expected);
+      expect(liveKeys(host, keys, settleFirst, true)).toEqual(settled);
+    }
     for (const [first, single, left, right] of [['left', 195, 192, 227], ['right', 230, 227, 262]] as const) {
-      expect(liveKeys(host, [first])).toEqual([single]);
+      check([first], [single]);
       for (const [second, target] of [['left', left], ['right', right]] as const) {
-        expect(liveKeys(host, [first, second])).toEqual([target]);
-        expect(liveKeys(host, [first, second], true)).toEqual([single, target]);
+        check([first, second], [target]);
+        check([first, second], [single, target], true);
       }
     }
   });
@@ -719,6 +782,23 @@ for (const hold of [false, true]) {
     advance(650);
     expect(seeks).toEqual([hold ? 290 : 230]);
     expect(preview).toBe(hold ? 190 : 130);
+  });
+}
+
+for (const host of tvHosts) {
+  test(host + ' Home uses the last live step window during a hold', () => {
+    const window = { start: 100, position: 200, edge: 900 };
+    const { send, position, seeks, background } = player(host, 9000, false, window);
+    send(host === 'tvOS' ? 'longRight' : 'right', 0);
+    if (host === 'Vega') advance(320);
+    if (host === 'Android TV' || host === 'Fire OS') send('right', 0, 1);
+    advance(300);
+    window.start = 102;
+    expect(position()).toBe(190);
+    background();
+    expect(seeks).toEqual([290]);
+    advance(1000);
+    expect(seeks).toEqual([290]);
   });
 }
 

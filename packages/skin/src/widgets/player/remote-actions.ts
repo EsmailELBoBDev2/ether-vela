@@ -86,6 +86,7 @@ export type StepHandoff = { until: number };
 export type RemoteTimeline = {
   focused: boolean;
   disabled: boolean;
+  pendingPress?: { current: TimelinePress | null };
   step(direction: -1 | 1): void;
   startRepeat?(direction: -1 | 1): void;
   refreshRepeat?(direction: -1 | 1): void;
@@ -94,7 +95,7 @@ export type RemoteTimeline = {
   onBackground?(): void;
 };
 
-export type TimelinePress = { id?: number; captured: boolean };
+export type TimelinePress = { id?: number; direction: -1 | 1; state: 'down' | 'held' | 'interrupted' };
 
 /** Route all timeline holds through the same active listener as the picture.
  * A held arrow belongs to the timeline until up, even if the timeline unmounts. */
@@ -116,15 +117,20 @@ export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline 
   const phase = fact?.phase ?? (pressed(event) ? 'ended' : (event.repeatCount ?? 0) > 0 ? 'repeat' : 'began');
   if (phase === 'began') {
     timeline?.stopRepeat?.();
-    presses.set(eventType, { id: fact?.id, captured: false });
+    const press: TimelinePress = { id: fact?.id, direction, state: 'down' };
+    presses.set(eventType, press);
+    if (focused && timeline.pendingPress) timeline.pendingPress.current = press;
     return false;
   }
   const press = presses.get(eventType);
   if (fact && press?.id !== fact.id) return true;
+  if (press && timeline?.pendingPress?.current === press) timeline.pendingPress.current = null;
+  if (phase !== 'repeat') presses.delete(eventType);
+  if (press?.state === 'interrupted') return true;
   if (phase === 'repeat') {
     if (focused && press) {
-      if (!press.captured) {
-        press.captured = true;
+      if (press.state === 'down') {
+        press.state = 'held';
         timeline.startRepeat?.(direction);
       }
       // A captured up stays ours even when the timeline has lost the hold.
@@ -132,8 +138,7 @@ export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline 
     }
     return false;
   }
-  presses.delete(eventType);
-  if (press?.captured || phase === 'cancelled') {
+  if (press?.state === 'held' || phase === 'cancelled') {
     timeline?.stopRepeat?.(direction);
     return true;
   }

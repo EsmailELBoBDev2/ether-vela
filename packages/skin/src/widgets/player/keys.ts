@@ -385,7 +385,12 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       takeBackSteps();
     });
     // The scope forgets its presses when the app leaves the foreground.
-    const background = remote.onBackground(() => { steps.reset(); timeline.current?.onBackground?.(); });
+    const background = remote.onBackground(() => {
+      steps.reset();
+      timeline.current?.onBackground?.();
+      // Keep the old ups suppressed even if focus changes before they arrive.
+      for (const press of heldArrows.current.values()) press.state = 'interrupted';
+    });
     // The shared code ends a hand-off: native's arrow window that Menu press opened closes.
     const resolve = steps.onResolve(press => remote.claims?.resolve(press.claim, press.id));
     return () => { facts(); background(); steps.reset(); resolve(); };
