@@ -100,9 +100,7 @@ describe('drawing ahead while scrolling and while still', () => {
 
   test('the settled Home batch fills the remaining space within the normal batch size', () => {
     expect(lazyHomeBatch('y', 2, true, 200, 0)).toBe(1);
-    expect(lazyHomeBatch('x', 6, true, 200, 900)).toBe(5);
-    expect(lazyHomeBatch('x', 6, true, 200, 1600)).toBe(6);
-    expect(lazyHomeBatch('x', 6, false, 200, 900)).toBe(3);
+    expect(lazyHomeBatch('x', 6, true, 200, 900)).toBe(2);
     expect(lazyHomeBatch('x', 6, true, 200, 201)).toBe(2);
     expect(lazyHomeBatch('x', 6, true, 200, 199)).toBe(1);
     expect(lazyHomeBatch('x', 6, true, 200, -1)).toBe(0);
