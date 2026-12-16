@@ -5,7 +5,14 @@ import { luminance } from '../src/screen/colour';
 import type { Ctx, Env } from '../src/vocabulary';
 import type { Card, Row } from '@vela/core';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
+import index from '@vela/protocol/fixtures/skins/index/document';
+import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
+import kids from '@vela/protocol/fixtures/skins/kids/document';
 import lateNight from '@vela/protocol/fixtures/skins/latenight/document';
+import lounge from '@vela/protocol/fixtures/skins/lounge/document';
+import marquee from '@vela/protocol/fixtures/skins/marquee/document';
+import mochi from '@vela/protocol/fixtures/skins/mochi/document';
 import type { BoxNode } from '@vela/protocol/skin';
 
 test('only supported row shapes override the skin aspect', () => {
@@ -16,8 +23,9 @@ test('only supported row shapes override the skin aspect', () => {
 test('network tiles show one brand name and keep captions for square icons only', () => {
   const env = {} as Env;
   const name = 'Harbor TV';
-  for (const document of [cinematicDoc, lateNight]) {
-    const tile = resolveDocument(document, 1920).networkTile;
+  const skins = [cinematicDoc, broadcast, index, jellytwin, kids, lateNight, lounge, marquee, mochi];
+  for (const { document, width } of skins.flatMap(document => [390, 1920].map(width => ({ document, width })))) {
+    const tile = resolveDocument(document, width).networkTile;
     if (tile?.kind !== 'box') throw new Error('Expected a network tile');
     const art = tile.children.find(node => node.kind === 'box');
     const image = art?.children.find(node => node.kind === 'image');

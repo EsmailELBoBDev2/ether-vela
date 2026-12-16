@@ -2,10 +2,11 @@ import type { Node, Style } from './skin';
 
 export function networkTile(look?: { hover: Style; focus: Style; nameFocus: Style }): Node {
   const wordmark: Node = {
-    type: 'text', text: '{card.name}',
+    type: 'text', text: '{card.name}', testId: 'network-name-{card.id}',
     when: [{ test: 'card.networkIcon', not: true }],
     style: { color: '{card.networkInk}', 'text-align': 'center', 'font-size': 'clamp(20px, 1.4vw, 28px)',
-      'font-weight': '800', 'letter-spacing': '-0.4px', 'line-height': '1.05', 'line-clamp': '2' },
+      'font-weight': '800', 'letter-spacing': '-0.4px', 'line-height': '1.05',
+      'max-width': '100%', 'white-space': 'nowrap', 'line-clamp': '1', 'text-overflow': 'ellipsis' },
   };
   return {
     type: 'box', group: true, press: { action: 'select', arg: '{card.kindId}' },

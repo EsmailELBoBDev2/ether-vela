@@ -625,6 +625,7 @@ const networkCards = [
   { name: 'Harbor TV', logo: 'network-harbor', brandColor: '#243b67', logoIsWordmark: true },
   { name: 'Summit Channel', logo: 'network-summit', brandColor: '#492751', logoIsWordmark: false },
   { name: 'Daybreak', brandColor: '#ffc65c', logoIsWordmark: false },
+  { name: 'AstrophotographyNetwork', brandColor: '#273c60', logoIsWordmark: false },
 ].map(({ name, logo, brandColor, logoIsWordmark }, index): Extract<V.RowEntry, { targetId: string }> => {
   const id = '0000000000000001' + (6_850_000_000_000_000 + index).toString(16).padStart(16, '0');
   const width = logoIsWordmark ? 640 : 256;

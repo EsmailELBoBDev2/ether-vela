@@ -130,6 +130,7 @@ export interface Env {
 export interface Ctx {
   contextPart?: Card['contextParts'][number];
   card?: Card;
+  networkWordmark?: boolean;
   hero?: Card;
   heroAct?: HeroAction;
   row?: Row;

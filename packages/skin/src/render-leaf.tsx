@@ -119,7 +119,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
       {value}{spans}
     </Line>
   );
-  const fittedKind = menuHeading ? 'menuHeading' : node.titleText;
+  const fittedKind = menuHeading ? 'menuHeading' : ctx.networkWordmark && node.titleText === 'card' ? 'wordmark' : node.titleText;
   if (!fittedKind || avatar || actionLabel || (multilineLabel && !menuHeading) || spans?.length) return placed;
   return <FittedTitle kind={fittedKind} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
     height={ctx.hero && env.route === 'home' && env.small ? Math.max(60, host.viewport.height * 0.2) : undefined}
@@ -187,6 +187,8 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const failed = !source || state === false;
   if (ctx.screen && node.fallback && failed) return <SkinNode node={node.fallback} ctx={ctx} />;
   const replacement = !ctx.screen && failed ? node.fallback : undefined;
+  const replacementContext = replacement && ctx.card?.network && src === ctx.card.logo
+    ? { ...ctx, networkWordmark: true } : ctx;
   const fallback = ctx.screen && node.fallback && state === undefined && node.fallback.base.style.position === 'absolute' ? <SkinNode node={node.fallback} ctx={ctx} /> : null;
   const alt = node.alt ? fill(node.alt, ctx, host.env) : '';
   const hidden = labelContent || !alt;
@@ -202,7 +204,7 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
       accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
-      {replacement ? <SkinNode node={replacement} ctx={ctx} /> : source ? (
+      {replacement ? <SkinNode node={replacement} ctx={replacementContext} /> : source ? (
         <Picture
           key={Picture === BackdropImage ? src : undefined}
           source={source}
