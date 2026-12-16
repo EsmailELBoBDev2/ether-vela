@@ -30,9 +30,17 @@ const UI = path.resolve(process.env.VELA_UI || path.join(process.resourcesPath |
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
 ]);
+// The native player needs an X11 window, and Ozone must be chosen on the real command line: on a
+// Wayland session this run starts Vela again with it, and does nothing else (linux/ozone.js).
+const x11Relaunch = process.platform === 'linux' && nativeAdapter ? require('./linux/ozone').x11Relaunch({
+  argv: process.argv, env: process.env, execPath: process.execPath,
+}) : null;
 if (process.platform === 'linux') {
   // Chromium keeps WebGPU behind a switch on Linux; without it the page uses the server's other paths.
-  if (nativeAdapter) app.commandLine.appendSwitch('ozone-platform', 'x11');
+  if (nativeAdapter && !x11Relaunch) app.commandLine.appendSwitch('ozone-platform', 'x11');
+  // Sign-in needs real OS credential storage, which Chromium skips on desktops it does not know.
+  const store = require('./linux/password-store').passwordStore({ argv: process.argv, env: process.env });
+  if (store) app.commandLine.appendSwitch('password-store', store);
   app.commandLine.appendSwitch('enable-unsafe-webgpu');
   app.commandLine.appendSwitch('enable-features', 'Vulkan,VaapiVideoDecoder');
 }
@@ -242,7 +250,10 @@ async function checkForUpdates(asked = false) {
 
 // ---- Lifecycle ----
 
-if (!app.requestSingleInstanceLock()) {
+if (x11Relaunch) {
+  app.relaunch(x11Relaunch);
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
