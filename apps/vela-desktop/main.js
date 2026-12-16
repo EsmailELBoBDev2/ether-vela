@@ -38,6 +38,9 @@ const x11Relaunch = process.platform === 'linux' && nativeAdapter ? require('./l
 if (process.platform === 'linux') {
   // Chromium keeps WebGPU behind a switch on Linux; without it the page uses the server's other paths.
   if (nativeAdapter && !x11Relaunch) app.commandLine.appendSwitch('ozone-platform', 'x11');
+  // Sign-in needs real OS credential storage, which Chromium skips on desktops it does not know.
+  const store = require('./linux/password-store').passwordStore({ argv: process.argv, env: process.env });
+  if (store) app.commandLine.appendSwitch('password-store', store);
   app.commandLine.appendSwitch('enable-unsafe-webgpu');
   app.commandLine.appendSwitch('enable-features', 'Vulkan,VaapiVideoDecoder');
 }
