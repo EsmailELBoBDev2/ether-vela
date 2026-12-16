@@ -5,7 +5,7 @@ import { SearchField } from './widgets/search/search-field';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
 import { HomeSecondaryContent } from './home-secondary-content';
-import { pagerState, readsPager, subscribePager } from './pager-book';
+import { canSkipDisabledPager, pagerState, readsPager, subscribePager } from './pager-book';
 import { sameRouteHost } from './route-host';
 import { routeLoading } from './route-loading';
 import { visibleRowItems } from './row-visible';
@@ -417,6 +417,8 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
   if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
     && !use(HomeSecondaryContent)) return null;
   if (env.route === 'home' && node.kind === 'widget' && node.widget === 'searchInput') return null;
+  if (env.route === 'home' && env.tv && ctx.row && liteRender() && node.kind === 'box'
+    && canSkipDisabledPager(node) && holds(node.disabled, ctx, env)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
