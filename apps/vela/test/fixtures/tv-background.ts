@@ -14,8 +14,10 @@ const AppState = {
     return { remove: () => changes.delete(listener) };
   },
 };
+// Use the shared exports without loading the native runtime in Bun.
 mock.module('react-native', () => ({
-  Platform, AppState, View: 'View', DeviceEventEmitter: { addListener() {} }, TVEventHandler: { addListener() {} },
+  ...require('react-native-web'),
+  Platform, AppState, DeviceEventEmitter: { addListener() {} }, TVEventHandler: { addListener() {} },
 }));
 mock.module('../../src/render-tier', () => ({ screenArtWidth() {} }));
 mock.module('../../../../modules/vela-player/src/vega/index', () => ({ VelaPlayer: {} }));
