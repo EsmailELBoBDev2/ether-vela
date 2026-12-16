@@ -69,12 +69,30 @@ test('signing out from a Jellyfin library and returning to Ether opens Ether Hom
   await signInMockViewer(app, screen);
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
+  // The Jellyfin fixture lives on its own origin. Forward its Jellyfin API to the
+  // mock data while keeping the Ether capabilities probe on this origin a miss.
+  const jellyfinOrigin = new URL(origin);
+  jellyfinOrigin.hostname = 'localhost';
+  await page.route(url => url.origin === jellyfinOrigin.origin, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const cors = {
+      'access-control-allow-origin': origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*',
+      'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
+    };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (!url.pathname.startsWith('/jellyfin/')) return route.fulfill({ status: 404, headers: cors });
+    const response = await route.fetch({ url: new URL(url.pathname + url.search, origin).href });
+    return route.fulfill({ response, headers: { ...response.headers(), ...cors } });
+  });
 
   await screen.getByTestId('profile-menu').tap();
   await screen.getByTestId('server-add').first().click();
   await screen.getByTestId('auth-add').click();
   await screen.getByTestId('connect-address-open').click();
-  await screen.getByRole('textbox', 'Server address').fill(`${origin}/jellyfin`);
+  await screen.getByRole('textbox', 'Server address').fill(`${jellyfinOrigin.origin}/jellyfin`);
   await screen.getByTestId('connect-continue').click();
   await screen.getByRole('textbox', 'Username').fill('demo');
   await screen.getByRole('textbox', 'Password').fill('vela');
