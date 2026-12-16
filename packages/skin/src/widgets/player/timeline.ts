@@ -1,5 +1,7 @@
 // The playback source owns the pending remote seek. Button steps settle after
-// a quiet period, while an explicitly grabbed timeline waits for Select.
+// a quiet period, while an explicitly grabbed timeline waits for Select. Holds
+// move either preview; only Select commits a grabbed one, and every other way
+// out drops it.
 import type { TimelinePress } from './remote-actions';
 
 type Direction = -1 | 1;
@@ -33,16 +35,21 @@ export function playbackTimeline(current = () => true, sessionBackground = false
   let settling = false;
   const pendingPress = { current: null as TimelinePress | null };
 
+  function stopHold() {
+    if (!hold) return;
+    clearInterval(hold.timer);
+    clearTimeout(hold.stale);
+    hold = undefined;
+    if (pending) pending.kind = 'released';
+  }
+
   function stopRepeat(direction?: Direction) {
     if (pendingPress.current && (!direction || pendingPress.current.direction === direction)) {
       pendingPress.current.state = 'interrupted';
       pendingPress.current = null;
     }
     if (!hold || (direction && hold.direction !== direction)) return;
-    clearInterval(hold.timer);
-    clearTimeout(hold.stale);
-    hold = undefined;
-    if (pending) pending.kind = 'released';
+    stopHold();
   }
 
   function take(reason: 'commit' | 'replace' | 'abandon') {
@@ -67,6 +74,12 @@ export function playbackTimeline(current = () => true, sessionBackground = false
     }
   }
 
+  /** Leaving without Select: an ordinary preview commits, a grabbed one is dropped. */
+  function settleOrDrop() {
+    if (pending?.explicit) take('abandon');
+    else consume();
+  }
+
   function stopForBackground() {
     if (pendingPress.current) step?.(pendingPress.current.direction);
     stopRepeat();
@@ -86,7 +99,7 @@ export function playbackTimeline(current = () => true, sessionBackground = false
         if (step !== report) return;
         step = undefined;
         stopRepeat();
-        if (commitOnDetach) consume();
+        if (commitOnDetach) settleOrDrop();
         else take('abandon');
       };
     },
@@ -118,25 +131,29 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       }, STALE_REPEAT_MS);
     },
     stopRepeat,
+    /** Select: the running hold ends; a press still down keeps its own release. */
+    stopHold,
     cancelPress(direction: Direction) {
       stopRepeat(direction);
-      if (pending?.direction === direction) consume();
+      if (pending?.direction === direction && !pending.explicit) consume();
     },
     consume,
     finishHold() {
       stopRepeat();
-      if (pending?.explicit) take('abandon');
-      else consume();
+      settleOrDrop();
     },
     isSettling: () => settling,
     onBackground() {
       stopForBackground();
-      if (!sessionBackground) consume();
+      if (pending?.explicit) take('abandon');
+      else if (!sessionBackground) consume();
     },
+    /** The restart position at Home. A grabbed preview was never chosen. */
     takeForBackground() {
       stopForBackground();
+      const grabbed = pending?.explicit;
       const target = take('abandon');
-      return target && current() ? target.position : undefined;
+      return target && !grabbed && current() ? target.position : undefined;
     },
     discard(reason: 'abandon' | 'replace' = 'abandon') {
       take(reason);

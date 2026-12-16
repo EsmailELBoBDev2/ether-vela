@@ -324,6 +324,7 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
         }}
         onPress={() => {
           if (!remoteFocus || remoteDisabled) return;
+          timeline.stopHold();
           if (timeline.offset() !== undefined) timeline.consume();
           else showRemotePreview(scrubStep(base(), 0, duration), true);
         }}

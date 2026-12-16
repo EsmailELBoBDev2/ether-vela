@@ -1903,3 +1903,137 @@ for (const [os, tv, expected] of [
     }
   });
 }
+
+// Held Left/Right accelerates the preview in both paths. Only an ordinary preview
+// commits by itself; a grabbed timeline commits on Select and is dropped otherwise.
+const modes = ['ordinary', 'grabbed'] as const;
+type Mode = typeof modes[number];
+function holdInMode(p: ReturnType<typeof player>, host: string, mode: Mode, viaFacts = false) {
+  if (mode === 'grabbed') {
+    p.render().onPress();
+    expect([p.position(), p.seeks]).toEqual([100, []]);
+  }
+  const arrow = host === 'tvOS' ? 'longRight' : 'right';
+  if (viaFacts) {
+    p.right('began');
+    p.right('repeat');
+    advance(300);
+  } else {
+    p.send(arrow, 0);
+    if (host !== 'tvOS') advance(320);
+    if (host === 'Android TV' || host === 'Fire OS') p.send(arrow, 0, 1);
+    p.holdFor(arrow, 300);
+  }
+  expect(p.position()).toBe(190);
+  return arrow;
+}
+
+// Seeks after the ending, the key's release and two quiet seconds; whether the
+// controls are still held up; then the seeks after one more Select where the
+// timeline is still focused and enabled.
+const holdEndings: Record<string, Record<Mode, [number[], boolean, number[]?]>> = {
+  release: { ordinary: [[190], false, [190]], grabbed: [[], true, [190]] },
+  Select: { ordinary: [[190], false, [190]], grabbed: [[190], false, [190]] },
+  swipe: { ordinary: [[], true, [220]], grabbed: [[], true, [220]] },
+  cancel: { ordinary: [[190], false, [190]], grabbed: [[], true, [190]] },
+  blur: { ordinary: [[190], false], grabbed: [[], false] },
+  Back: { ordinary: [[190], false], grabbed: [[], false] },
+  disable: { ordinary: [[190], false], grabbed: [[], false] },
+  route: { ordinary: [[190], false], grabbed: [[], false] },
+  listener: { ordinary: [[190], false], grabbed: [[], false] },
+  background: { ordinary: [[190], false], grabbed: [[], false] },
+  unmount: { ordinary: [[190], false], grabbed: [[], false] },
+};
+for (const host of tvHosts) {
+  const captured = host === 'Android TV' || host === 'Fire OS';
+  for (const [ending, rows] of Object.entries(holdEndings)) {
+    // Press facts with a cancelled phase come from the captured remotes; Vega has no touch surface.
+    if ((ending === 'cancel' && !captured) || (ending === 'swipe' && host === 'Vega')) continue;
+    for (const mode of modes) {
+      test(host + ' ' + mode + ' hold then ' + ending, () => {
+        const p = player(host);
+        const arrow = holdInMode(p, host, mode, ending === 'cancel');
+        switch (ending) {
+          case 'Select': p.render().onPress(); break;
+          case 'swipe': p.send('swipeRight', 0); break;
+          case 'cancel': p.right('cancelled'); break;
+          case 'blur': p.render().onBlur(); break;
+          case 'Back': p.hide(); break;
+          case 'disable': p.props.disabled = true; break;
+          case 'route': p.props.routeFocused = false; break;
+          case 'listener': p.actions.active = false; break;
+          case 'background': p.background(); break;
+          case 'unmount': p.unmount(); break;
+        }
+        if (ending !== 'unmount') p.render();
+        // The key stays down a little longer: nothing may restart the hold.
+        if (!['release', 'unmount', 'cancel'].includes(ending)) p.holdFor(arrow, 300);
+        if (ending === 'cancel') p.right('ended');
+        else if (ending !== 'unmount') p.send(arrow, 1);
+        advance(2000);
+        if (ending !== 'unmount') p.render();
+        const [settled, active, afterSelect] = rows[mode];
+        expect([p.seeks, p.props.onActive.mock.calls.at(-1)?.[0]]).toEqual([settled, active]);
+        if (afterSelect) {
+          p.render().onPress();
+          advance(2000);
+          p.render();
+          expect(p.seeks).toEqual(afterSelect);
+        }
+        expect(p.immediate).toEqual([]);
+      });
+    }
+  }
+}
+
+// Home in either event order. An ordinary preview is the restart position; a
+// grabbed one is dropped and the watch returns where playback was.
+for (const mode of modes) {
+  for (const paused of [true, false]) {
+    for (const [host, order] of [
+      ['Android TV', 'remote first'], ['Android TV', 'app first'], ['Fire OS', 'remote first'], ['Fire OS', 'app first'],
+      ['tvOS', 'blur first'],
+    ] as const) {
+      test(host + ' ' + mode + ' hold then Home, ' + order + ', paused=' + paused, () => {
+        const { p, w } = watchPlayer(host, 100, paused);
+        holdInMode(p, host, mode, host !== 'tvOS');
+        if (order === 'blur first') {
+          p.render().onBlur();
+          p.background();
+          w.home();
+        } else if (order === 'remote first') {
+          p.background();
+          w.home();
+        } else {
+          w.home();
+          p.background();
+        }
+        p.teardown();
+        const queued = mode === 'ordinary' && order === 'blur first' ? [190] : [];
+        expect([p.seeks, w.commands]).toEqual([queued, []]);
+        expect(w.back()).toEqual({ position: mode === 'ordinary' ? 190 : 100, paused });
+        advance(2000);
+        w.renderSession();
+        expect([p.seeks, w.commands]).toEqual([queued, []]);
+      });
+    }
+  }
+}
+
+// A live preview commits in the window that painted it, grabbed or not.
+for (const mode of modes) {
+  test('tvOS ' + mode + ' live hold commits in the window of its last step', () => {
+    const window = { start: 100, position: 200, edge: 900 };
+    const p = player('tvOS', 9000, false, window);
+    holdInMode(p, 'tvOS', mode);
+    window.start = 102;
+    p.render();
+    p.send('longRight', 1);
+    advance(2000);
+    if (mode === 'grabbed') {
+      expect(p.seeks).toEqual([]);
+      p.render().onPress();
+    }
+    expect(p.seeks).toEqual([290]);
+  });
+}
