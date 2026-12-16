@@ -841,13 +841,15 @@ test('the compact Movies header fits all labels and controls before and after sc
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), total: 25_852 } });
     });
-    await page.goto(origin + etherMovies);
-    await firstRow(page).waitFor();
-    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
     const toolbar = page.getByTestId('library-toolbar');
     const labels = ['For You', 'Library', 'Collections'];
     for (const width of [320, 375, 430]) {
+      // Load each phone viewport at its final width. This exercises the initial
+      // compact layout and its scrolled state with the same signed-in viewer.
       await page.setViewportSize({ width, height: 844 });
+      await page.goto(origin + etherMovies);
+      await firstRow(page).waitFor();
+      await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
       await scrollBy(page, -100_000);
       for (const scrolled of [false, true]) {
         if (scrolled) {
@@ -922,9 +924,24 @@ test('the compact Movies header fits all labels and controls before and after sc
       }
     }
   } catch (error) {
-    const path = new URL(page.url()).pathname;
     if (error instanceof Error) {
-      error.message += `\nCompact test page: ${path}. Auth responses: ${authFailures.join(', ') || 'none'}.`;
+      const diagnostic = await page.evaluate(() => {
+        const toolbar = document.querySelector('[data-testid="library-toolbar"]');
+        const segmented = document.querySelector('[data-testid="library-segmented-tabs"]');
+        const scrolling = document.querySelector('[data-testid="library-scrolling-tabs"]');
+        return {
+          width: window.innerWidth,
+          toolbarWidth: toolbar?.getBoundingClientRect().width ?? null,
+          segmented: !!segmented,
+          scrolling: !!scrolling,
+          tabs: [...(segmented ?? scrolling)?.querySelectorAll('[role="tab"]') ?? []]
+            .map(tab => tab.getAttribute('aria-label')),
+          search: !!toolbar?.querySelector('input[aria-label="Search this library"]'),
+          filters: !!toolbar?.querySelector('[data-testid="library-filters"]'),
+          sort: !!toolbar?.querySelector('[data-testid="library-sort"]'),
+        };
+      }).catch(() => undefined);
+      error.message += `\nCompact test page: ${new URL(page.url()).pathname}. Auth responses: ${authFailures.join(', ') || 'none'}. Layout: ${JSON.stringify(diagnostic)}.`;
     }
     throw error;
   } finally {
