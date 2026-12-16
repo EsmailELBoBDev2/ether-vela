@@ -52,7 +52,7 @@ test('a pinned lost original holds position and offers versions without ending',
 });
 
 test('a late original-loss snapshot cannot restore the origin cleared by a newer plan', async () => {
-  const opening = plan(1, { sourceOrigin: 'Usenet' });
+  const opening = plan(1, { sourceOrigin: 'Network share' });
   const latest = plan(1, { revision: 3, state: 'paused' });
   const reading = Promise.withResolvers<void>();
   const stale = Promise.withResolvers<PlaybackPlan>();
@@ -65,7 +65,7 @@ test('a late original-loss snapshot cannot restore the origin cleared by a newer
   h.adapter.startPlayback.mockImplementation(async () => opening);
   await h.start();
   const lost = h.playback.originalLost('watch', 46.5);
-  const oldPlan = plan(1, { revision: 2, sourceOrigin: 'Usenet', sourceFailure: 'version_unavailable' });
+  const oldPlan = plan(1, { revision: 2, sourceOrigin: 'Network share', sourceFailure: 'version_unavailable' });
   try {
     await reading.promise;
     expect(await h.playback.command('watch', { kind: 'pause', sourceGeneration: 1,

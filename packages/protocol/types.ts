@@ -511,7 +511,7 @@ export interface VersionItem {
   source?: 'Remux' | 'Blu-ray' | 'WEB-DL' | 'WEBRip' | 'HDTV' | 'DVD' | 'Local';
   edition?: string; sizeBytes?: number; languages?: string[];
   /** Verified running time of this release, when known. */ durationSeconds?: number;
-  /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
+  /** Release title for remote sources, file basename for local sources, or plugin title.
    * Sent to signed-in viewers. Never a server path, URL or token. */
   releaseName?: string;
   availability: VersionAvailability; note?: string;
@@ -559,7 +559,7 @@ export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: bo
   decisionReasonCode?: string;
   mimeType: string; sourceId?: ID; timelineId?: ID; edition?: string;
   timelineOriginSeconds?: number; initialRenditionId?: ID; audioRenditions?: AudioRendition[];
-  /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
+  /** Release title for remote sources, file basename for local sources, or plugin title.
    * Sent to signed-in viewers. Never a server path, URL or token. */
   releaseName?: string;
   /** Output target metadata; readiness remains independent. */

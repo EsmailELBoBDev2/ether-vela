@@ -121,16 +121,16 @@ test('Ether still preparing a title is waited out on its own attempt count and w
 test('a title Ether is still preparing keeps waiting with each answer\'s message, then plays', async () => {
   const { box, playback, requests } = harness([
     async () => { throw preparing('Finding a source…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
-    async () => { throw preparing('Waiting for the download service (queued at TorBox behind 3 active downloads)…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
-    async () => { throw preparing('Waiting for the download service (queued at TorBox behind 2 active downloads)…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
-    async () => { throw preparing('Waiting for the download service (queued at TorBox behind 1 active downloads)…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
+    async () => { throw preparing('Waiting for the download service (queued at the provider behind 3 active downloads)…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
+    async () => { throw preparing('Waiting for the download service (queued at the provider behind 2 active downloads)…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
+    async () => { throw preparing('Waiting for the download service (queued at the provider behind 1 active downloads)…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
     async () => { throw preparing('Waiting for the download service…', { allowed: true, afterSeconds: 1, maxAttempts: 40 }, '1'); },
     async () => titlePlan('s6'),
   ]);
   await playback.start({ kind: 'title', id: 'movie' });
   expect(box.get().playback).toMatchObject({ phase: 'failed', errorCode: 'preparing', retryAfterSeconds: 1, error: 'Finding a source…' });
   await wait(1100);
-  expect(box.get().playback.error).toBe('Waiting for the download service (queued at TorBox behind 3 active downloads)…');
+  expect(box.get().playback.error).toBe('Waiting for the download service (queued at the provider behind 3 active downloads)…');
   // Past the five attempts a plain refusal gets, still waiting rather than failed.
   await wait(3300);
   expect(requests()).toBe(5);
