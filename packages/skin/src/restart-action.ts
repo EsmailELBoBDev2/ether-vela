@@ -102,7 +102,13 @@ export function secondaryPlayAction(root: RNode | undefined): Box | undefined {
 const drawn = (node: RNode): boolean => node.kind !== 'box' || node.children.some(drawn);
 
 /** `compact` draws the restart mark alone in a 44px circle, for a row with no room for words. */
-export function restartAction(primary: Box, secondary: Box | undefined, arg: string, label: string, compact = false): Box {
+export function restartAction(primary: Box, secondary: Box | undefined, arg: string, label: string, compact = false, heroTemplate?: Box): Box {
+  // Authored hero controls choose their own compact layout. Playback and the
+  // accessible name always come from the same host decision as the default.
+  if (heroTemplate) return {
+    ...heroTemplate, when: [], disabled: undefined, label, press: { action: 'play', arg },
+    children: heroTemplate.children.map(child => child.kind === 'text' ? { ...child, text: label } : child),
+  };
   const template = secondary ?? primary;
   let labelled = false;
   const content = (node: RNode): RNode[] => {

@@ -164,6 +164,8 @@ export interface ResolvedDocument {
   seriesTitle: RNode;
   collectionRows?: RNode;
   networkTile?: RNode;
+  /** Optional appearance of the Restart control beside a resumable Home hero. */
+  heroRestart?: Extract<RNode, { kind: 'box' }>;
   /** The title page with the media page in its scroll region, for music, book and audiobook
    * titles (resolve/media-title.ts); none when the title page has no such region. */
   mediaTitle?: RNode;
@@ -1143,6 +1145,14 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
       const scope = { ...r, count: 0, titleRoute: true };
       return withTitleActions(withEpisodeTargets(convert(velaBase.routes!.title!, 1, scope), scope), scope);
     };
+    const restartTemplate = doc.templates?.velaHeroRestart;
+    const drawRestart = () => {
+      if (!restartTemplate) return;
+      const node = convert(restartTemplate, 1, { ...r, count: 0 });
+      // Restart is a single host action. A nested control must never intercept it.
+      if (node.kind === 'box' && node.children.length &&
+          node.children.every(child => child.kind === 'icon' || child.kind === 'text')) return node;
+    };
     const resolved: ResolvedDocument = {
       get networkTile() {
         const tile = convert(doc.templates?.velaNetworkTile ?? defaultNetworkTile, 1, { ...r, count: 0 });
@@ -1171,6 +1181,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
       keyframes: documentKeyframes(doc.keyframes),
       unsupported: [],
     };
+    if (restartTemplate && !options.lazy) resolved.heroRestart = drawRestart();
     if (!options.lazy) {
       for (const [name, tree] of others) routes[name] = route(name, tree);
       resolved.collectionRows = collectionShelves();
@@ -1182,6 +1193,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
       let value: { v: T } | undefined;
       return () => (value ??= { v: make() }).v;
     };
+    if (restartTemplate) Object.defineProperty(resolved, 'heroRestart', { enumerable: true, get: once(drawRestart) });
     Object.defineProperty(resolved, 'shell', { enumerable: true, get: once(drawShell) });
     Object.defineProperty(resolved, 'libraryViews', { enumerable: true, get: once(drawLibraryViews) });
     Object.defineProperty(resolved, 'libraryLetters', { enumerable: true, get: once(drawLibraryLetters) });

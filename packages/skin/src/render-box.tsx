@@ -1425,7 +1425,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       // labelled Restart full width, as that document laid them out.
       const page = env.small && !ctx.heroAct && !ctx.card && !!env.detail;
       const pair = !reflowAction && page && style.width === '100%';
-      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair));
+      const heroTemplate = ctx.heroAct ? host.doc.heroRestart : undefined;
+      const restart = restartAction(node, heroTemplate ? undefined : secondaryPlayAction(host.doc.routes.title),
+        restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair), heroTemplate);
       const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
       const stack = reflowAction || page && !pair;
       element = resumeLayout
