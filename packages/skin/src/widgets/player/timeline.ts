@@ -14,6 +14,7 @@ type Preview = {
   direction: Direction;
   kind: 'tap' | 'running' | 'quiet' | 'released';
   commit(offset: number): void;
+  abandon(): void;
 };
 
 const SETTLE_MS = 650;
@@ -41,18 +42,20 @@ export function playbackTimeline(current = () => true, sessionBackground = false
     if (preview) preview.kind = 'released';
   }
 
-  function take() {
+  function take(reason: 'commit' | 'replace' | 'abandon') {
     const target = preview;
     preview = undefined;
     clearTimeout(settle);
     settle = undefined;
+    if (reason === 'abandon') target?.abandon();
     return target;
   }
 
   // The target may belong to an earlier press than the one now down.
   function consume() {
-    const target = take();
-    if (!target || !current()) return;
+    const valid = current();
+    const target = take(valid ? 'commit' : 'abandon');
+    if (!target || !valid) return;
     settling = true;
     try {
       target.commit(target.position - target.windowStart);
@@ -81,16 +84,16 @@ export function playbackTimeline(current = () => true, sessionBackground = false
         step = undefined;
         stopRepeat();
         if (commitOnDetach) consume();
-        else take();
+        else take('abandon');
       };
     },
     offset() {
       return preview && preview.position - preview.windowStart;
     },
-    preview(direction: Direction, seconds: number, windowStart: number, commit: Preview['commit']) {
+    preview(direction: Direction, seconds: number, windowStart: number, commit: Preview['commit'], abandon: Preview['abandon']) {
       if (hold && hold.direction !== direction) stopRepeat();
-      take();
-      preview = { direction, position: windowStart + seconds, windowStart, commit, kind: hold ? 'running' : 'tap' };
+      take('replace');
+      preview = { direction, position: windowStart + seconds, windowStart, commit, abandon, kind: hold ? 'running' : 'tap' };
       settle = setTimeout(() => consume(), SETTLE_MS);
     },
     startRepeat(direction: Direction) {
@@ -127,11 +130,11 @@ export function playbackTimeline(current = () => true, sessionBackground = false
     },
     takeForBackground() {
       stopForBackground();
-      const target = take();
+      const target = take('abandon');
       return target && current() ? target.position : undefined;
     },
-    discard() {
-      take();
+    discard(reason: 'abandon' | 'replace' = 'abandon') {
+      take(reason);
       stopRepeat();
     },
   };

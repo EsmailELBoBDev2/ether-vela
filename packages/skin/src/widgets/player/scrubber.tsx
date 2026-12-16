@@ -78,7 +78,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
 
   const commit = (seconds: number, alreadySent = false, settled = false) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
-    if (!settled) timeline.discard();
+    if (!settled) timeline.discard('replace');
     setTarget(null);
     setHeld({ seconds: clamped, at: Date.now() });
     onActive(false);
@@ -113,7 +113,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   const grant = (event: GestureResponderEvent) => {
     const track = box.current;
     if (!track) return;
-    timeline.discard();
+    timeline.discard('replace');
     const press: ScrubGesture = { pageX: event.nativeEvent.pageX, released: false };
     gesture.current = press;
     setTarget(null);
@@ -168,7 +168,9 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     onActive(true);
     setTarget(next);
     // Live steps retain the last window. A title can shorten before settlement.
-    timeline.preview(direction, next, live?.start ?? 0, offset => (live ? commit : latest.current.commit)(offset, false, true));
+    timeline.preview(direction, next, live?.start ?? 0,
+      offset => (live ? commit : latest.current.commit)(offset, false, true),
+      () => { if (!gesture.current) cancelGesture(); });
   };
 
   const latest = useRef({ step, commit });

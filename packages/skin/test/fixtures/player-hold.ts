@@ -81,6 +81,10 @@ mock.module('../../src/widgets/player/remote', () => ({
 
 const { usePlaybackSession } = await import('../../src/widgets/player/session');
 const { setTvHostFacts } = await import('../../src/tv-focus');
+const { useIdle } = await import('../../src/widgets/player/idle');
+const { holdsChrome } = await import('../../src/widgets/player/hold');
+const { playbackSkip } = await import('../../src/widgets/player/skip-model');
+const { defaultPlaybackChoices } = await import('@vela/core');
 const { useShortcuts } = await import('../../src/widgets/player/keys');
 const { BottomBar } = await import('../../src/widgets/player/bars');
 const { playbackTimeline } = await import('../../src/widgets/player/timeline');
@@ -1050,7 +1054,9 @@ for (const os of ['ios', 'web']) {
       before.onResponderGrant({ nativeEvent: { pageX: 80 } });
       before.onResponderMove({ nativeEvent: { pageX: 200 } });
       w.replace('source');
-      track().onResponderRelease({ nativeEvent: { pageX: 300 } });
+      const after = track();
+      expect(active).toEqual([true]);
+      after.onResponderRelease({ nativeEvent: { pageX: 300 } });
       advance(90);
       w.renderSession();
       expect([active, w.commands]).toEqual([[true, false], [750]]);
@@ -1058,6 +1064,52 @@ for (const os of ['ios', 'web']) {
       Platform.isTV = true;
       Platform.OS = 'ios';
     }
+  });
+}
+
+for (const end of ['Home during hold', 'Home during tap', 'source', 'title', 'close'] as const) {
+  test(end + ' releases scrub activity for idle and automatic skip', () => {
+    const { p, w } = watchPlayer('Fire OS', 100, false);
+    p.send('left', 0);
+    if (end === 'Home during hold') {
+      p.send('left', 0, 1);
+      p.holdFor('left', 300);
+    } else p.send('left', 1);
+    const activity = () => p.props.onActive.mock.calls.map(([value]) => value);
+    expect(activity()).toContain(true);
+    expect(activity()).not.toContain(false);
+    if (end === 'source' || end === 'title') w.replace(end);
+    else if (end === 'close') w.session.stop();
+    else {
+      p.background();
+      w.home();
+      w.back();
+    }
+    if (end !== 'close') {
+      p.props.timeline = w.renderSession().chrome.timeline!;
+      p.render();
+    }
+    const active = activity().at(-1)!;
+    expect(activity().filter(value => !value)).toHaveLength(1);
+    expect(active).toBe(false);
+    if (end === 'close') return;
+
+    // With playback running and no panel or pending seek, only scrubbing
+    // can keep the controls up or block an automatic intro skip.
+    slots = [];
+    cursor = 0;
+    const idle = useIdle(holdsChrome({ state: 'playing', started: true, panelOpen: false, failed: false, active }));
+    advance(5999);
+    expect(idle.hiddenBy()).toBeNull();
+    advance(1);
+    expect(idle.hiddenBy()).toBe('idle');
+    expect(w.commands).toEqual([]);
+    const skip = playbackSkip([{ kind: 'intro', startSeconds: 80, endSeconds: 120 }], 100,
+      { ...defaultPlaybackChoices, skipIntro: 'automatic' }, false, null, new Set());
+    if (!active && skip?.mode === 'automatic') w.renderSession().chrome.send({ type: 'seek', seconds: skip.action.toSeconds });
+    advance(90);
+    w.renderSession();
+    expect(w.commands).toEqual([120]);
   });
 }
 
