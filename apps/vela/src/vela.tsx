@@ -114,6 +114,7 @@ export interface Vela {
   setWatchReady(ready: boolean): void;
   viewerReady: boolean;
   launchSettings: ReturnType<typeof useLaunchSettings>;
+  viewerPrompt: ReturnType<typeof useViewerPrompt>;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
   openTitle(id: string): () => void;
@@ -665,7 +666,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   useEffect(() => {
     if (groupPrompt === state.auth.revision && state.auth.phase === 'signed-in') openViewerPicker();
   }, [groupPrompt, state.auth.revision, state.auth.phase, openViewerPicker]);
-  const [viewerPromptSettings, setViewerPromptSettings] = useViewerPrompt(promptViewer);
+  const viewerPrompt = useViewerPrompt(promptViewer);
+  const [viewerPromptSettings, setViewerPromptSettings] = viewerPrompt;
   const closeViewerPicker = () => {
     setViewerPickerOpen(false);
     setViewerPrompted(false);
@@ -827,8 +829,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const viewerReady = state.auth.phase === 'signed-in' && !!state.auth.viewerId
     && !viewerPickerOpen && !profiles && !state.auth.plexSwitching;
   const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings }),
-    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings],
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings, viewerPrompt }),
+    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings, viewerPrompt],
   );
   const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
   return (

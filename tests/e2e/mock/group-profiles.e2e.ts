@@ -30,20 +30,20 @@ for (const scenario of [
       if (!scenario.offered.length) {
         await expect(picker).toBeHidden();
         await open();
-        await expect(profile('Outside Viewer · 1 profile ✓')).toBeVisible();
+        await expect(profile('Outside Viewer, Current')).toBeVisible();
         for (const name of ['Demo Viewer', 'Second Viewer', 'Library Viewer']) await expect(profile(name)).toBeHidden();
         await app.screenshot('group-picker-no-shared-profiles');
         return;
       }
 
       await expect(picker).toBeVisible();
-      await expect(profile(`${scenario.active} ✓`)).toBeVisible();
-      for (const name of scenario.offered) await expect(profile(name)).toBeVisible();
+      await expect(profile(`${scenario.active}, Current`)).toBeVisible();
+      for (const name of scenario.offered) await expect(profile(name === 'Second Viewer' ? 'Second Viewer, PIN required' : name)).toBeVisible();
       await expect(profile('Outside Viewer')).toBeHidden();
       if (scenario.groups === 1) {
         await expect(screen.getByRole('link', 'TV Shows', { exact: true })).toBeVisible();
         await expect(profile('Library Viewer')).toBeHidden();
-        await profile('Second Viewer').click();
+        await profile('Second Viewer, PIN required').click();
         const pin = picker.getByRole('textbox', 'PIN for Second Viewer');
         await expect(pin).toBeVisible();
         await pin.fill('1235');
@@ -64,13 +64,13 @@ for (const scenario of [
 
       await open();
       const switched = scenario.groups === 1 ? 'Second Viewer' : 'Library Viewer';
-      await expect(profile(`${switched} ✓`)).toBeVisible();
-      if (scenario.groups === 2) await expect(profile('Second Viewer')).toBeHidden();
+      await expect(profile(`${switched}, Current`)).toBeVisible();
+      if (scenario.groups === 2) await expect(profile('Second Viewer, PIN required')).toBeHidden();
       await profile('Demo Viewer').click();
       await expect(picker).toBeHidden();
       await expect(screen.getByRole('link', 'Home')).toBeVisible();
       await open();
-      await expect(profile('Demo Viewer ✓')).toBeVisible();
+      await expect(profile('Demo Viewer, Current')).toBeVisible();
       await expect(profile('Outside Viewer')).toBeHidden();
     } finally {
       expect(await configure(0)).toBe(200);
