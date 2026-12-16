@@ -252,7 +252,7 @@ internal class PlayerReport(
       "droppedFrames" to state.droppedFrames,
       "totalFrames" to state.totalFrames,
       "audioTrackId" to if (current) (audioTrackId ?: plan?.audioTracks?.firstOrNull { track ->
-        state.audioId != null && track.streamIndex?.let { state.trackId("audio", it) } == state.audioId
+        state.audioId != null && state.carriedTrackId("audio", track.id) == state.audioId
       }?.id) else null,
       "pendingAudioTrackId" to null,
       "subtitleTrackId" to subtitleTrackId,

@@ -413,6 +413,7 @@ export class Playback {
 
   /** The last progress report in flight, so a stop is followed by a read of what it recorded. */
   private reporting: Promise<V.Ack | undefined> = Promise.resolve(undefined);
+  private observationReloads: { command: V.Generations; before: V.PlaybackPlan; reply: Promise<V.PlaybackPlan> }[] = [];
 
   /** The last position the player reported for the current session. */
   private lastPosition: LastPosition | undefined;
@@ -1707,15 +1708,23 @@ export class Playback {
       } : undefined;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry, seekRetry })
-        .catch(error => {
-          if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
-          if (pick) {
-            pick.inFlight = false;
-            if (serverRefused(error) || !this.eligible(pick).length) this.dropPick(pick);
-          }
-          throw error;
-        });
+      const reload = at && command.kind === 'tracks' && !at.live ? { command: command as V.Generations, before: at } : undefined;
+      const reply = this.send(connection.adapter, sessionId, command, origin, {
+        trackPlan: at, pickKinds: retry, trackCursor, canRetry, seekRetry,
+        onRetry: reload ? again => { reload.command = again; } : onRetry,
+      });
+      if (reload) {
+        this.observationReloads = [...this.observationReloads.filter(entry => entry.before.sessionId === sessionId),
+          Object.assign(reload, { reply })].slice(-8);
+      }
+      const plan = await reply.catch(error => {
+        if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
+        if (pick) {
+          pick.inFlight = false;
+          if (serverRefused(error) || !this.eligible(pick).length) this.dropPick(pick);
+        }
+        throw error;
+      });
       if (pick) this.dropPick(pick);
       answered(plan);
       if (qualityPath && qualitySwitch === this.qualitySwitch && this.run === run &&
@@ -2547,6 +2556,10 @@ export class Playback {
       try {
         return await adapter.reportObservation(sessionId, observation);
       } catch (error) {
+        if (staleGeneration(error) && !ended && !observation.error) {
+          const retry = await this.observationAfterTrackReload(sessionId, observation, error.detail.currentGenerations);
+          if (retry) return adapter.reportObservation(sessionId, retry);
+        }
         // Ether can retire the archive media before it publishes Go live's new generations.
         // An observation of that archive must not restart and stop the retuned session.
         if (error instanceof VelaError && (error.status === 404 || error.status === 410)) {
@@ -2564,6 +2577,31 @@ export class Playback {
     // A session may go on past the player's end (a multi-part title's next part): show its plan at once.
     if (ended) void sent.then(() => this.followNow?.(sessionId), () => undefined);
     return sent;
+  }
+
+  private async observationAfterTrackReload(sessionId: string, observation: V.PlayerObservation, current: V.Generations | undefined) {
+    let from: V.Generations & { selectedPathId: string } = observation;
+    for (const { before, command, reply } of this.observationReloads) {
+      if (before.sessionId !== sessionId || from.selectedPathId !== before.selectedPathId ||
+          from.sourceGeneration !== command.sourceGeneration || from.seekGeneration !== command.seekGeneration) continue;
+      const after = await reply.catch(() => undefined);
+      const file = fileOf(before);
+      if (!after || after.sessionId !== sessionId || !file || fileOf(after) !== file ||
+          before.selectedVersionId !== after.selectedVersionId || after.sourceGeneration <= from.sourceGeneration) continue;
+      from = after;
+      if (current && current.sourceGeneration === from.sourceGeneration && current.seekGeneration === from.seekGeneration) break;
+    }
+    const active = this.box.get().playback.plan;
+    if (from === observation ||
+        (current && (current.sourceGeneration !== from.sourceGeneration || current.seekGeneration !== from.seekGeneration)) ||
+        (active && active.sessionId === sessionId && (active.sourceGeneration > from.sourceGeneration ||
+          active.seekGeneration > from.seekGeneration))) return undefined;
+    // Track IDs and playable ranges described the retired delivery. Keep the clock and sequence.
+    return {
+      positionSeconds: observation.positionSeconds, state: observation.state, sequence: observation.sequence,
+      observedAt: observation.observedAt, playableRanges: [], idempotencyKey: this.session.key(),
+      sourceGeneration: from.sourceGeneration, seekGeneration: from.seekGeneration, selectedPathId: from.selectedPathId,
+    };
   }
 
   /** A disc transition can release the media session as soon as the VM receives its input. */

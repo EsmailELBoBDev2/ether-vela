@@ -7,6 +7,7 @@ import { useCallback, useRef, useState, type ComponentRef, type ReactNode, type 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   findNodeHandle,
+  Image as NativeImage,
   ScrollView,
   StyleSheet,
   Text,
@@ -21,7 +22,7 @@ import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
 import { SheetModal, useSheetEntryFocus } from '@vela/skin/src/widgets/common/sheet-modal';
 import { lastInput, guidedTvFocus, isTvFocus } from '@vela/skin/src/tv-focus';
 import { FocusBoundary } from './focus-boundary';
-import { pickerRevealOffset } from './picker-scroll';
+import { pickerPreviewSource, pickerPreviewVisible, pickerRevealOffset } from './picker-scroll';
 
 interface Props {
   documents: SkinDocument[];
@@ -52,7 +53,9 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
   // focuses an offscreen card without moving the grid, which would leave no focus on screen.
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const view = useRef({ y: 0, height: 0 });
+  const [viewport, setViewport] = useState(view.current);
   const cards = useRef<Record<number, { y: number; height: number }>>({});
+  const [layouts, setLayouts] = useState<typeof cards.current>({});
   // Focus can arrive before layout: keep the request until both sizes are known.
   const pending = useRef<number | undefined>(undefined);
   const reveal = (index: number) => {
@@ -76,13 +79,14 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
             </Choice>
           </View>
           {locked ? <Text style={styles.tagline}>Appearance is set by the server owner.</Text> : null}
-          <ScrollView ref={scroller} style={styles.scroller} contentContainerStyle={styles.grid} scrollEventThrottle={16}
-            onLayout={event => { view.current.height = event.nativeEvent.layout.height; if (pending.current !== undefined) reveal(pending.current); }}
-            onScroll={event => { view.current.y = event.nativeEvent.contentOffset.y; }}>
+          <ScrollView ref={scroller} style={styles.scroller} contentContainerStyle={styles.grid} scrollEventThrottle={32}
+            onLayout={event => { setViewport(view.current = { ...view.current, height: event.nativeEvent.layout.height }); if (pending.current !== undefined) reveal(pending.current); }}
+            onScroll={event => { setViewport(view.current = { ...view.current, y: event.nativeEvent.contentOffset.y }); }}>
             {documents.map((doc, index) => (
               <DocumentCard
                 key={doc.id}
                 doc={doc}
+                loadArtwork={pickerPreviewVisible(layouts[index], viewport)}
                 preview={doc.preview ? image(doc.preview) : undefined}
                 branding={branding}
                 selected={index === current}
@@ -91,7 +95,11 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
                 buttonRef={guided && !locked && index === 0 ? linkFirstCard : undefined}
                 small={small}
                 onPress={() => { if (!locked) onPick(index); }}
-                onLayout={layout => { cards.current[index] = layout; if (pending.current === index) reveal(index); }}
+                onLayout={layout => {
+                  cards.current[index] = layout;
+                  setLayouts(previous => ({ ...previous, [index]: layout }));
+                  if (pending.current === index) reveal(index);
+                }}
                 onFocus={() => reveal(index)}
               />
             ))}
@@ -104,6 +112,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
 
 interface DocumentCardProps {
   doc: SkinDocument;
+  loadArtwork: boolean;
   preview: ImageSource | number | undefined;
   branding?: Props['branding'];
   selected: boolean;
@@ -117,8 +126,9 @@ interface DocumentCardProps {
 }
 
 /** One document: its preview, name, tagline and up to six swatches. */
-function DocumentCard({ doc, preview, branding, selected, preferred, disabled, buttonRef, small, onPress, onLayout, onFocus }: DocumentCardProps) {
+function DocumentCard({ doc, loadArtwork, preview, branding, selected, preferred, disabled, buttonRef, small, onPress, onLayout, onFocus }: DocumentCardProps) {
   const ownerMark = branding?.wordmark?.dark || branding?.wordmark?.url;
+  const artwork = loadArtwork ? pickerPreviewSource(typeof preview === 'number' ? NativeImage.resolveAssetSource(preview) : preview) : undefined;
   return (
     <Choice
       label={doc.name}
@@ -133,8 +143,10 @@ function DocumentCard({ doc, preview, branding, selected, preferred, disabled, b
       cardOutline
     >
       <View style={styles.preview}>
-        {preview ? <Image source={preview} style={styles.previewImage} contentFit="cover" /> : null}
-        {ownerMark ? <View style={styles.previewBrand}><Image source={{ uri: ownerMark }} style={styles.previewWordmark} contentFit="contain" /></View>
+        {artwork ? <Image source={artwork} style={styles.previewImage} contentFit="cover"
+          allowDownscaling enforceEarlyResizing cachePolicy="disk" /> : null}
+        {ownerMark ? (loadArtwork ? <View style={styles.previewBrand}><Image source={{ uri: ownerMark }}
+          style={styles.previewWordmark} contentFit="contain" allowDownscaling enforceEarlyResizing cachePolicy="disk" /></View> : null)
           : branding?.name ? <View style={styles.previewBrand}><Text style={styles.previewName} numberOfLines={1}>{branding.name}</Text></View> : null}
       </View>
       <View style={styles.meta}>
