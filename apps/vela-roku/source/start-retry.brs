@@ -1,19 +1,21 @@
 ' Mirrors core's startRetry. The first request counts toward the server's attempt limit.
-function playbackRetryDelay(detail as dynamic, retryAfter as dynamic, retries as integer) as integer
+function playbackRetryDelay(detail as dynamic, retryAfter as dynamic, retries as integer) as dynamic
     if Type(detail) <> "roAssociativeArray" then return 0
     if detail.code = "title_unreleased" or Type(detail.retry) <> "roAssociativeArray" then return 0
     retry = detail.retry
     if not (Type(retry.allowed) = "Boolean" or Type(retry.allowed) = "roBoolean") then return 0
     if not retry.allowed then return 0
 
-    preparing = detail.code = "preparing" or detail.code = "preparation_pending"
+    pending = detail.code = "preparation_pending"
+    preparing = detail.code = "preparing" or pending
     attemptLimit = 5
     if preparing then attemptLimit = 120
-    attempts = retryNumber(retry.maxAttempts, 3)
+    attempts = Int(retryNumber(retry.maxAttempts, 3))
     if attempts > attemptLimit then attempts = attemptLimit
     if attempts < retries + 2 then return 0
 
     seconds = 1
+    if pending then seconds = 0
     if not preparing
         exponent = retries
         if exponent > 5 then exponent = 5
@@ -31,10 +33,12 @@ function playbackRetryDelay(detail as dynamic, retryAfter as dynamic, retries as
             if hint > seconds then seconds = hint
         end if
     end if
+    if pending and seconds = 0 then seconds = 0.1
     if seconds > 60
         if preparing then return 60
         return 0
     end if
+    if pending then return seconds
     return -Int(-seconds)
 end function
 
