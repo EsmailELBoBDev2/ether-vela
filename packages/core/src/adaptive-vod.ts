@@ -62,9 +62,16 @@ export function transcodeCanGrow(growthMs: number, capped: boolean, mediaMs: num
     (capped && loadMs > 0 && mediaMs - loadMs >= adaptiveVod.minTranscodeBufferGrowthMs);
 }
 
-export function shouldRetreatFromEncoderUpgrade(segmentsLoaded: number, durationMs: number, elapsedMs: number, bufferMs: number): boolean {
+export function queuedRepairRetainMs(encoder: boolean, firstUpgrade: boolean): number | undefined {
+  if (encoder) return undefined;
+  return firstUpgrade ? adaptiveVod.firstCopyRepairBufferMs : adaptiveVod.retainBufferMs;
+}
+
+export function shouldRetreatFromEncoderUpgrade(
+  segmentsLoaded: number, durationMs: number, elapsedMs: number, bufferMs: number, previousSlow: boolean,
+): boolean {
   return bufferMs < adaptiveVod.unopenedUpgradeBufferMs ||
-    (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs);
+    (segmentsLoaded >= 2 && previousSlow && durationMs > 0 && elapsedMs > durationMs);
 }
 
 export type AdaptiveRungFact = AdaptiveRung & { variant: number };

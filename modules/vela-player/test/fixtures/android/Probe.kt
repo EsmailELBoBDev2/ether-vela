@@ -845,14 +845,11 @@ private fun adaptiveVodThroughput() {
   check(policy.openingTranscodeBufferMs(0, false) == 10_000L)
   check(policy.openingTranscodeBufferMs(4000, true) == 11_000L)
 
-  // Fire had queued 720p through 42 s with its playhead at 15 s.
-  // Google had queued the same rung through 58 s with its playhead at 19 s.
-  val fireQueue = (14..38 step 4).map { it * 1_000_000L }
-  val googleQueue = (18..54 step 4).map { it * 1_000_000L }
-  check(fireQueue[policy.encoderDiscardIndex(fireQueue, 15_000_000, 1f, legacyReserve)] == 22_000_000L)
-  check(googleQueue[policy.encoderDiscardIndex(googleQueue, 19_000_000, 1f, legacyReserve)] == 26_000_000L)
-  check(googleQueue[policy.encoderDiscardIndex(googleQueue, 19_000_000, 1.5f, legacyReserve)] == 30_000_000L)
-  check(policy.encoderDiscardIndex(fireQueue.take(2), 15_000_000, 1f, legacyReserve) == 2)
+  // Google TV's 1080p rewind to its retained boundary cold-started two encoders.
+  check(policy.queuedRepairRetainMs(true, true) == null)
+  check(policy.queuedRepairRetainMs(true, false) == null)
+  check(policy.queuedRepairRetainMs(false, true) == 1000L)
+  check(policy.queuedRepairRetainMs(false, false) == 6000L)
 
   check(!policy.canCommitFirstTarget(true, 720, 1080, 1))
   check(policy.canCommitFirstTarget(true, 1080, 1080, 1))
@@ -866,10 +863,11 @@ private fun adaptiveVodThroughput() {
   check(!policy.transcodeCanGrow(0, false, 4000, 1750))
   check(policy.rungSwitchBufferMs(true, 1.2, 4000) == 7000L)
   check(policy.rungSwitchBufferMs(true, 1.1, 4000) > 7000L)
-  check(!policy.shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000))
-  check(policy.shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499))
-  check(policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000))
-  check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000))
+  check(!policy.shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000, false))
+  check(policy.shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499, false))
+  check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 5200, 6000, false))
+  check(policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000, true))
+  check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000, true))
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
   fun transfer(bodyMs: Long, chunkBytes: Int = 40_000): DataSpec {

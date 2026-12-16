@@ -61,13 +61,13 @@ internal data class AdaptiveVodPolicy(
     growthMs >= minTranscodeBufferGrowthMs ||
       (capped && loadMs > 0 && mediaMs - loadMs >= minTranscodeBufferGrowthMs)
 
-  fun encoderDiscardIndex(chunkStartsUs: List<Long>, positionUs: Long, speed: Float, reserveMs: Long): Int {
-    val safeStart = positionUs + (reserveMs * 1000.0 * speed).toLong()
-    return (1 until chunkStartsUs.size).firstOrNull { chunkStartsUs[it] >= safeStart } ?: chunkStartsUs.size
-  }
+  fun queuedRepairRetainMs(encoder: Boolean, firstUpgrade: Boolean): Long? =
+    if (encoder) null else if (firstUpgrade) firstCopyRepairBufferMs else retainBufferMs
 
-  fun shouldRetreatFromEncoderUpgrade(segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long): Boolean =
-    bufferMs < unopenedUpgradeBufferMs || (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs)
+  fun shouldRetreatFromEncoderUpgrade(
+    segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long, previousSlow: Boolean,
+  ): Boolean = bufferMs < unopenedUpgradeBufferMs ||
+    (segmentsLoaded >= 2 && previousSlow && durationMs > 0 && elapsedMs > durationMs)
 
   fun encoderPace(mediaMs: Long, headersMs: Double?): Double? =
     if (mediaMs >= minEncoderPaceSampleMs && headersMs != null && headersMs >= minEncoderWaitSampleMs) mediaMs / headersMs else null

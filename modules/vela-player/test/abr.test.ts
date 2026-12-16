@@ -109,6 +109,15 @@ test('a slow encoder upgrade retreats one rung and holds despite strong body thr
   expect(abr.chooseVod(vodLadder, lower, 12, estimate, 0, 4000)).toBe(lower);
 });
 
+test('a single slow body does not force an encoder switch at low buffer', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const [, lower, upper] = vodLadder;
+  const intermittent = { latest: 1e6, first: 9e6, sustained: 0, downgrade: 7e6, usefulBodies: 3 };
+  expect(abr.chooseVod(vodLadder, upper, 2, intermittent, 0, 1000)).toBe(upper);
+  expect(abr.chooseVod(vodLadder, upper, 2, { ...intermittent, downgrade: 2.5e6 }, 0, 1000)).toBe(lower);
+});
+
 test('an encoder-paced opening rung caps upgrades when the server has no ladder facts', () => {
   const abr = new AdaptiveBitrate();
   abr.expensive = true;

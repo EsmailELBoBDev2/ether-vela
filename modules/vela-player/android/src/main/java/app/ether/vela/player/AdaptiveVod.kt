@@ -45,6 +45,7 @@ internal class AdaptiveVod {
     private data class BufferObservation(val bitrate: Int, val bufferMs: Long, val growing: Boolean)
     private var lastLoadedBitrate = 0
     private var encoderUpgradeSegments = 0
+    private var previousUpgradeSegmentSlow = false
     @Volatile private var encoderPace: Pair<Int, Double>? = null
     @Volatile var checkingEncoderBitrate = 0
       private set
@@ -60,19 +61,23 @@ internal class AdaptiveVod {
           encoderPace = null
           checkingEncoderBitrate = if (lastLoadedBitrate > 0 && bitrate > lastLoadedBitrate && usesEncoder(format)) bitrate else 0
           encoderUpgradeSegments = 0
+          previousUpgradeSegmentSlow = false
         } else if (usesEncoder(format)) {
           policy.encoderPace(mediaMs, body?.headersMs)?.let { encoderPace = bitrate to it }
         }
         if (checkingEncoderBitrate == bitrate) {
           encoderUpgradeSegments++
           val deliveryMs = if (encoderUpgradeSegments == 1) body?.durationMs?.toLong() ?: 0 else elapsedMs
-          if (policy.shouldRetreatFromEncoderUpgrade(encoderUpgradeSegments, mediaMs, deliveryMs, bufferMs)) {
+          if (policy.shouldRetreatFromEncoderUpgrade(
+              encoderUpgradeSegments, mediaMs, deliveryMs, bufferMs, previousUpgradeSegmentSlow,
+            )) {
             slowUpgrade = completedMs to bitrate
             Log.d("vela-media3", "adaptive vod slow upgrade bitrate=$bitrate segment=$encoderUpgradeSegments mediaMs=$mediaMs loadMs=$deliveryMs bufferMs=$bufferMs")
             checkingEncoderBitrate = 0
           } else if (encoderUpgradeSegments >= 2) {
             checkingEncoderBitrate = 0
           }
+          previousUpgradeSegmentSlow = mediaMs > 0 && deliveryMs > mediaMs
         }
         val estimate = throughput.snapshot(completedMs)
         Log.d("vela-media3", "adaptive vod segment bitrate=$bitrate bytes=${body?.bytes} bodyMs=${body?.durationMs} " +
@@ -124,6 +129,7 @@ internal class AdaptiveVod {
       lastLoadedBitrate = 0
       checkingEncoderBitrate = 0
       encoderUpgradeSegments = 0
+      previousUpgradeSegmentSlow = false
       encoderPace = null
       slowUpgrade = null
       throughput.clear()
@@ -305,7 +311,8 @@ internal class AdaptiveVod {
       }
       val risk = bufferMs < current.policy.unopenedUpgradeBufferMs
       if (!risk && previousBitrate == current.checkingEncoderBitrate) return format.bitrate == previousBitrate
-      val confirmedBudget = (if (risk) estimate.latestBps else estimate.downgradeBps) * current.policy.bandwidthFraction
+      val currentEncoder = previousFormat?.let(current::usesEncoder) == true
+      val confirmedBudget = (if (risk && !currentEncoder) estimate.latestBps else estimate.downgradeBps) * current.policy.bandwidthFraction
       if (confirmedBudget <= 0 || previousBitrate <= confirmedBudget) return format.bitrate == previousBitrate
       val lower = (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).firstOrNull {
         it.bitrate in 1 until previousBitrate && it.bitrate <= confirmedBudget &&
@@ -338,34 +345,19 @@ internal class AdaptiveVod {
       if (retry.holding(now) || queue.size < 2) return queue.size
       val upper = queue.last()
       val target = upper.trackFormat ?: return queue.size
-      if (replaceTarget == null && upper.isLoadCompleted) {
-        val bufferMs = (upper.endTimeUs - playbackPositionUs) / (1000.0 * speed)
-        val candidate = chooseUpgrade(current, target, bufferMs, now)
-        if (candidate != null && current.usesEncoder(candidate)) {
-          val reserveMs = current.ladder.switchBufferMs(candidate, current.transcode, current.targetDurationUs / 1000L)
-          val count = current.policy.encoderDiscardIndex(queue.map { it.startTimeUs }, playbackPositionUs, speed, reserveMs)
-          if (count < queue.size) {
-            // Commit one switch at the retained boundary. The first new request
-            // can restart an encoder on legacy servers, so keep the full reserve.
-            replaceTarget = candidate
-            Log.d("vela-media3", "adaptive vod discard chunks=${queue.size - count} height=${candidate.height} reserveMs=$reserveMs")
-            return count
-          }
-        }
-      }
-      if (current.usesEncoder(target)) return queue.size
+      val firstUpgrade = target.bitrate > openingBitrate && (!steppedUp || target.bitrate == firstUpperBitrate)
+      // Encoder-backed changes must move forward. Going back for a chunk can start the new encoder again.
+      val reserveMs = current.policy.queuedRepairRetainMs(current.usesEncoder(target), firstUpgrade) ?: return queue.size
       val estimate = current.throughput.snapshot(now)
       val budget = current.policy.firstUpgradeBudget(estimate.peakBps)
       val bitrates = (0 until length()).map { getFormat(it).bitrate }.filter { it > 0 }.distinct().sorted()
       val targetRank = bitrates.indexOf(target.bitrate)
-      val firstUpgrade = target.bitrate > openingBitrate && (!steppedUp || target.bitrate == firstUpperBitrate)
       val ranks = if (firstUpgrade) 1 else current.policy.replaceMinRungs
       if (!upper.isLoadCompleted || (!firstUpgrade && !current.canGrowOn(target)) ||
         targetRank < ranks || bitrates[targetRank] > budget) return queue.size
       val selected = (0 until length()).firstOrNull {
         !isTrackExcluded(it, now) && getFormat(it).bitrate == target.bitrate && getFormat(it).height == target.height
       } ?: return queue.size
-      val reserveMs = if (firstUpgrade) current.policy.firstCopyRepairBufferMs else current.policy.retainBufferMs
       val retainUs = reserveMs * 1000L * speed
       // The new rendition has delivered a segment. Refill an earlier boundary only while
       // enough playable lower-rung video remains and we can move the upgrade forward.

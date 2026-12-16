@@ -164,7 +164,7 @@ export class AdaptiveBitrate {
         this.usesEncoder(target), target.height ?? 0, Math.max(0, ...eligible.map(r => r.height ?? 0)), estimate.usefulBodies,
       ))) return target;
     }
-    const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs
+    const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs && !this.usesEncoder(current)
       ? estimate.latest * adaptiveVod.bandwidthFraction : estimate.downgrade;
     if (dropRatio > 0.05 || (downBudget > 0 && current.bandwidth > downBudget)) {
       const budget = dropRatio > 0.05 ? current.bandwidth - 1 : downBudget;
