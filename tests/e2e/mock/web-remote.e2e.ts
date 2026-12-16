@@ -1515,13 +1515,15 @@ test('webOS 1080p hands off between the pointer and D-pad across the TV routes',
     await app.screenshot('profile-dpad-scope');
     const settings = panel.getByTestId('profile-settings');
     await settings.click();
-    await page.getByTestId('settings-back').waitFor();
+    const settingsBack = page.getByTestId('settings-back');
+    // Down from outside Settings enters at Back. Wait for route entry focus before moving to a radio.
+    await focused(settingsBack);
     await press('ArrowDown');
     await focused(page.getByRole('radio', { name: 'Home', exact: true }));
     await press('ArrowRight');
     await focused(page.getByRole('radio', { name: 'Live TV', exact: true }));
     await press('ArrowUp');
-    await focused(page.getByTestId('settings-back'));
+    await focused(settingsBack);
     await remoteBack(page);
     await expect(screen.getByTestId('settings-screen')).toBeHidden();
 
