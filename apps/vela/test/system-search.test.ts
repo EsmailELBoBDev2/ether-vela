@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createSystemSearch, fieldSeed, searchLinkTerm, type SearchGate } from '../src/system-search';
+import { createSystemSearch, fieldSeed, searchLinkTerm, viewerSettled, type SearchGate, type ViewerChoice } from '../src/system-search';
 
 const ready: SearchGate = { phase: 'signed-in', interactive: true, viewerSettled: true, pathname: '/' };
 
@@ -101,6 +101,37 @@ describe('a search term from the system', () => {
     stop();
     search.deliver('b');
     expect(heard).toBe(1);
+  });
+});
+
+describe('a settled viewer', () => {
+  const settled: ViewerChoice = { viewerId: 'viewer-a', pickerOpen: false, profileList: false, plexSwitching: false,
+    addingViewer: false, groupOfferPending: false, groupOfferDue: false };
+
+  test('is an active viewer with none being chosen', () => {
+    expect(viewerSettled(settled)).toBe(true);
+    const unsettled: [string, Partial<ViewerChoice>][] = [
+      ['no viewer yet', { viewerId: '' }],
+      ['"Who\'s watching?" open, prompted or opened by the viewer', { pickerOpen: true }],
+      ['a server\'s profile list or PIN', { profileList: true }],
+      ['a Plex profile switch', { plexSwitching: true }],
+      ['a viewer being added', { addingViewer: true }],
+      ['just signed in: still reading whether to offer "Who\'s watching?"', { groupOfferPending: true }],
+      ['"Who\'s watching?" offered but not open yet', { groupOfferDue: true }],
+    ];
+    for (const [, change] of unsettled) expect(viewerSettled({ ...settled, ...change })).toBe(false);
+  });
+
+  test('signed out: the term waits through sign-in and the offered profile choice, then opens for the chosen viewer', () => {
+    const search = createSystemSearch();
+    const gate = (choice: Partial<ViewerChoice>, phase: SearchGate['phase'] = 'signed-in', pathname = '/') =>
+      search.next({ phase, interactive: true, pathname, viewerSettled: viewerSettled({ ...settled, ...choice }) });
+    search.deliver('arrival');
+    expect(gate({ viewerId: '' }, 'signed-out', '/sign-in')).toBeUndefined();
+    expect(gate({ viewerId: 'viewer-a', groupOfferPending: true })).toBeUndefined();
+    expect(gate({ viewerId: 'viewer-a', groupOfferDue: true })).toBeUndefined();
+    expect(gate({ viewerId: 'viewer-a', pickerOpen: true })).toBeUndefined();
+    expect(gate({ viewerId: 'viewer-b' })).toEqual({ open: 'arrival' });
   });
 });
 

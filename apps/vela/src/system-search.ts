@@ -15,13 +15,36 @@ export interface SearchGate {
   phase: AuthPhase;
   /** The launch cover is gone and the screens take input. */
   interactive: boolean;
-  /** A viewer is active and none is being chosen: no prompted "Who's watching?", no profile list,
-   * PIN or Plex profile switch, no viewer being added. */
+  /** A viewer is active and none is being chosen (viewerSettled). */
   viewerSettled: boolean;
   pathname: string;
 }
 
 export type SearchStep = { open: string } | 'drop';
+
+/** Where choosing a viewer stands. */
+export interface ViewerChoice {
+  viewerId: string;
+  /** "Who's watching?" is open, prompted or opened by the viewer. */
+  pickerOpen: boolean;
+  /** A server's own profile list (and its PIN). */
+  profileList: boolean;
+  plexSwitching: boolean;
+  addingViewer: boolean;
+  /** Just signed in: the group's profiles are being read to decide whether to offer "Who's watching?". */
+  groupOfferPending: boolean;
+  /** "Who's watching?" was offered after sign-in and has not opened yet. */
+  groupOfferDue: boolean;
+}
+
+/** A term waits while any viewer choice is open or coming, so it is searched for the viewer chosen:
+ * choosing another viewer resets the screens, which would close a Search opened before. (Remote
+ * Search on Android TV closes a "Who's watching?" the viewer opened instead; its press comes after
+ * the viewer has seen the picker, a delivered term may come before it opens.) */
+export function viewerSettled(choice: ViewerChoice): boolean {
+  return !!choice.viewerId && !choice.pickerOpen && !choice.profileList && !choice.plexSwitching
+    && !choice.addingViewer && !choice.groupOfferPending && !choice.groupOfferDue;
+}
 
 export interface SystemSearch {
   /** A term arrived (the latest wins). Blank opens Search as it is. */
