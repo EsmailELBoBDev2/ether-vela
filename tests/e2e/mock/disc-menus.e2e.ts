@@ -412,22 +412,31 @@ describe('Disc menus deterministic release gate', () => {
         await app.open('/vela/title/disc-hdmv');
         expect((await faults(2000)).status()).toBe(200);
         await focusDiscMenu(page);
-        await page.keyboard.press('Enter');
         const label = 'Preparing this disc for the first time…';
         const progress = screen.getByTestId('disc-preparation-progress');
-        await expect(screen.getByText(label, { exact: true })).toBeVisible();
-        await expect(screen.getByRole('heading', 'Blue Meridian')).toBeVisible();
-        await expect(screen.getByText('Blu-ray', { exact: true })).toBeVisible();
-        await expect(screen.getByText('Next time this disc opens in seconds.', { exact: true })).toBeVisible();
-        await expect(progress).toHaveAttribute('role', 'progressbar');
-        await expect(progress).toHaveAttribute('aria-valuenow', '0');
-        await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
+        // Sample browser frames while the first increment is animating. The UI
+        // reads below can take long enough to miss that increment on CI.
+        await Promise.all([
+          page.waitForFunction(() => {
+            const track = document.querySelector('[data-testid="disc-preparation-progress"][aria-valuenow="25"]');
+            const fill = track?.querySelector('[data-testid="disc-preparation-fill"]');
+            if (!track || !fill) return false;
+            const fraction = fill.getBoundingClientRect().width / track.getBoundingClientRect().width;
+            return fraction > 0.02 && fraction < 0.23;
+          }, undefined, { timeout: 4000 }).then(handle => handle.dispose()),
+          (async () => {
+            await page.keyboard.press('Enter');
+            await expect(screen.getByText(label, { exact: true })).toBeVisible();
+            await expect(screen.getByRole('heading', 'Blue Meridian')).toBeVisible();
+            await expect(screen.getByText('Blu-ray', { exact: true })).toBeVisible();
+            await expect(screen.getByText('Next time this disc opens in seconds.', { exact: true })).toBeVisible();
+            await expect(progress).toHaveAttribute('role', 'progressbar');
+            await expect(progress).toHaveAttribute('aria-valuenow', '0');
+            await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
+          })(),
+        ]);
         const fill = () => page.getByTestId('disc-preparation-fill').evaluate(element =>
           element.getBoundingClientRect().width / element.parentElement!.getBoundingClientRect().width);
-        await expect.poll(async () => {
-          const fraction = await fill();
-          return fraction > 0.02 && fraction < 0.23;
-        }, { interval: 40, timeout: 4000 }).toBe(true);
         await expect(progress).toHaveAttribute('aria-valuenow', '50');
         await expect.poll(fill, { timeout: 1500 }).toBeCloseTo(0.5, 2);
         await app.screenshot('disc-indexing-progress');
