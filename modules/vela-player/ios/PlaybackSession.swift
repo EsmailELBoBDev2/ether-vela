@@ -59,6 +59,7 @@ final class PlaybackSession {
         state.rendering && localSeekRequest != nil ? nil : pendingSeek
     }
     private var wantsPlay = true
+    private var preroll = false
     private var ambient = false
     private var systemMediaControls = true
     /// One tile of a multiview grid (`tile`): audible only by a mute command, never the system's media owner.
@@ -196,6 +197,14 @@ final class PlaybackSession {
 
     func setAmbient(_ value: Bool) {
         ambient = value
+    }
+
+    func setPreroll(_ value: Bool) {
+        guard preroll != value else { return }
+        preroll = value
+        wantsPlay = !value
+        if !value, player != nil { host.activateAudio() }
+        player?.set("pause", flag: value)
     }
 
     func setSystemMediaControls(_ value: Bool) {
@@ -442,7 +451,7 @@ final class PlaybackSession {
         pendingLiveStart = plan.explicitLiveStart
         report.bindSource(plan, path: path)
         report.backend = path.isOriginalFile ? "aether-original" : "aether-hls"
-        if !ambient {
+        if !ambient, !preroll {
             host.activateAudio()
         }
         sidecar.forget()

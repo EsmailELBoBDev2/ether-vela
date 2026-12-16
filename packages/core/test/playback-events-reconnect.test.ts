@@ -263,6 +263,27 @@ test('an expired session is replaced at the advancing playback position without 
   } finally { h.restore(); }
 });
 
+test('a host that can pre-render gets an overlap point and the outgoing session identity', async () => {
+  const h = await harness(async () => {});
+  const disable = h.playback.enableSessionHandoff();
+  try {
+    h.media.bufferAheadSeconds = 110;
+    h.failSnapshots(() => new TypeError('network is unreachable'));
+    await h.advance(30_000);
+    h.failSnapshots(refusal(404));
+    await h.advance(10_000);
+    expect(h.starts).toHaveLength(2);
+    expect((h.starts[1] as { positionSeconds: number }).positionSeconds).toBeGreaterThan(140);
+    expect(h.box.get().playback.handoffFrom).toBe('s1');
+    expect(h.box.get().playback.plan?.sessionId).toBe('s2');
+    await h.playback.stop();
+    expect(h.box.get().playback.handoffFrom).toBeUndefined();
+  } finally {
+    disable();
+    h.restore();
+  }
+});
+
 test('an outage may enter recovery once buffered VOD runs dry', async () => {
   const h = await harness(async () => {});
   try {

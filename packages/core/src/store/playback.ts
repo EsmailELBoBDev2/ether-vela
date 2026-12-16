@@ -83,6 +83,8 @@ export interface PlaybackState {
   /** The plan the player receives (`plan` prop), every media URL validated for its server. */
   plan: V.PlaybackPlan | null;
   sessionId: string;
+  /** A recovered VOD session may stage its first frame while this session keeps presenting. */
+  handoffFrom?: string;
   /** The saved broadcast instant for a replacement's accepted timeshift seek. */
   timeshiftRecovery?: { sessionId: string; seekGeneration: number; at: number };
   error: string;
@@ -111,6 +113,7 @@ export const initialPlayback: PlaybackState = {
   target: null,
   plan: null,
   sessionId: '',
+  handoffFrom: undefined,
   error: '',
   errorCode: '',
   errorClass: '',
@@ -210,6 +213,7 @@ interface Intent {
   displayLimit?: StreamingLimit;
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
+  stageHandoff?: boolean;
   /** The recovery timer already sampled the Apple TV output while waiting. */
   outputSampled?: boolean;
 }
@@ -470,6 +474,8 @@ export class Playback {
   private reporting: Promise<V.Ack | undefined> = Promise.resolve(undefined);
   private queuedObservation: { sessionId: string; observation: V.PlayerObservation } | undefined;
   private bufferedRecovery = false;
+  private handoffHost: object | undefined;
+  private handoffUntil = 0;
   private observationReloads: { command: V.Generations; before: V.PlaybackPlan; reply: Promise<V.PlaybackPlan> }[] = [];
 
   /** The last position the player reported for the current session. */
@@ -720,7 +726,12 @@ export class Playback {
       if (intent.atRestart && hasResumePosition(target)) {
         // A restart asks at the restart position as it is now (a seek answered while it waited counts); retried
         // under the same key, it sends the same request.
-        intent.target = target = { ...target, positionSeconds: this.restartAt() };
+        const position = this.restartAt();
+        const canStage = this.handoffHost && this.bufferedRecovery && this.bufferedVod(this.abandoned?.sessionId) &&
+          (this.stall?.marks?.ahead ?? 0) >= 16 &&
+          (this.abandoned?.durationSeconds == null || this.abandoned.durationSeconds - position > 16);
+        intent.target = target = { ...target, positionSeconds: position + (canStage ? 8 : 0) };
+        intent.stageHandoff = !!canStage;
         intent.atRestart = false;
         const currentTarget = this.box.get().playback.target;
         if (hasResumePosition(currentTarget)) this.patch({ target: { ...currentTarget, positionSeconds: target.positionSeconds } });
@@ -1019,6 +1030,9 @@ export class Playback {
       this.startedDead(intent, plan, attempt, preparation);
       return;
     }
+    const handoffFrom = intent.stageHandoff && this.handoffHost && this.bufferedVod(this.abandoned?.sessionId)
+      ? this.abandoned?.sessionId : undefined;
+    this.handoffUntil = handoffFrom ? Date.now() + 17_000 : 0;
     this.abandoned = null;
     this.bufferedRecovery = false;
     this.recovering = false;
@@ -1054,7 +1068,7 @@ export class Playback {
       this.opening = { sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration,
         seekGeneration: plan.seekGeneration, key, openingBudget, openingId: preferred?.id, openingHeight: preferred?.height };
     }
-    this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
+    this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, handoffFrom, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
     this.snapshot({ sessionId: plan.sessionId, live: null, position: plan.positionSeconds ?? 0, state: 'loading' });
     if (notice) this.clearLiveRecoveryNotice(plan.sessionId, notice);
     this.followSession(run, connection, plan.sessionId);
@@ -1150,6 +1164,13 @@ export class Playback {
     const { plan, phase } = this.box.get().playback;
     return phase === 'playing' && !!plan && plan.sessionId === sessionId && !plan.live && !this.discOwned &&
       bufferedPlaybackContinues(this.stall, Date.now());
+  }
+
+  /** The focused view can keep one picture while it stages the replacement. */
+  enableSessionHandoff(): () => void {
+    const host = {};
+    this.handoffHost = host;
+    return () => { if (this.handoffHost === host) this.handoffHost = undefined; };
   }
 
   /** Follow the session until it ends or playback stops: events when the server streams them, else snapshots. */
@@ -2916,6 +2937,7 @@ export class Playback {
     }
     const hasPresented = mediaPresented(snapshot) === true;
     if (plan && !stale && this.watch?.session === snapshot.sessionId && hasPresented) {
+      this.handoffUntil = 0;
       this.watch.presented = true;
       this.watch.sessionPresented = true;
       this.watch.presentedSource = at.sourceGeneration;
@@ -3314,8 +3336,9 @@ export class Playback {
   }
 
   private stallDeadlineFor(watch: StallWatch, plan: V.PlaybackPlan | null): number | null {
-    return stallDeadline(watch, !!plan?.live, !!adaptiveVodPolicy(plan) &&
+    const deadline = stallDeadline(watch, !!plan?.live, !!adaptiveVodPolicy(plan) &&
       plan?.paths.find(path => path.id === plan.selectedPathId)?.kind === 'transcode');
+    return deadline === null ? null : Math.max(deadline, this.handoffUntil);
   }
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
@@ -3525,6 +3548,7 @@ export class Playback {
     this.abandoned = null;
     this.recovering = false;
     this.bufferedRecovery = false;
+    this.handoffUntil = 0;
     this.established = false;
     this.recoveryAttempt = 0;
     this.stall = undefined;

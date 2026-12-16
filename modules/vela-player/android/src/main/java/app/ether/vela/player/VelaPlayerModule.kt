@@ -277,6 +277,9 @@ class VelaPlayerModule : Module() {
       Prop("plan") { view: VelaPlayerView, plan: Map<String, Any?>? ->
         view.setPlan(plan)
       }
+      Prop("preroll") { view: VelaPlayerView, enabled: Boolean? ->
+        view.setPreroll(enabled == true)
+      }
       Prop("preview") { view: VelaPlayerView, preview: Map<String, Any?>? ->
         view.setPreview(preview)
       }

@@ -109,6 +109,8 @@ export interface VelaPlayerProps {
   session?: PlaybackSession;
   /** A server plan, translated by the implementation; used instead of `session`. */
   plan?: PlaybackPlan;
+  /** Prepare one paused frame without claiming audio focus or the foreground picture. */
+  preroll?: boolean;
   playActionId?: string;
   /** The latest command. Each id is consumed once; an id at or below the last consumed one is ignored. */
   command?: Command;

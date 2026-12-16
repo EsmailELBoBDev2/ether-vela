@@ -70,6 +70,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private var previewDirty = false
   private var pendingPlan: Map<String, Any?>? = null
   private var planDirty = false
+  private var pendingPreroll = false
   private var previewHasPts = false
   private var previewHasFrame = false
   private val report = PlayerReport(
@@ -229,6 +230,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   fun setSound(sound: Map<String, Any?>?) { pendingSound = sound }
 
+  fun setPreroll(enabled: Boolean) { pendingPreroll = enabled }
+
   var pendingWarmAdmission: Map<String, Any?>? = null
 
   fun applyProps() {
@@ -245,6 +248,14 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       }
     }
     if (!previewMode) {
+      controller.setPreroll(pendingPreroll)
+      if (android.os.Build.VERSION.SDK_INT >= 34) {
+        // Separate the surfaces while both decoders run. Transparent, overlapping
+        // SurfaceViews beneath the window can expose the wrong buffer.
+        video.setSurfaceLifecycle(if (pendingPreroll) SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT
+          else SurfaceView.SURFACE_LIFECYCLE_DEFAULT)
+        video.translationX = if (pendingPreroll) 32_768f else 0f
+      }
       pendingSound?.let(controller::setSound)
       if (shapingDirty) {
         shapingDirty = false
