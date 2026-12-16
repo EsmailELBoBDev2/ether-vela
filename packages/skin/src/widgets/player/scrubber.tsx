@@ -30,6 +30,13 @@ const STALE_REPEAT_MS = 500;
 const CAUGHT_UP_SECONDS = 1.5;
 const HOLD_MS = 5000;
 
+interface TimelineHold {
+  direction: -1 | 1;
+  start: number;
+  timer?: ReturnType<typeof setInterval>;
+  stale?: ReturnType<typeof setTimeout>;
+}
+
 interface Props {
   look: PlayerLook;
   view: PlayerView;
@@ -68,7 +75,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   const [trackWidth, setTrackWidth] = useState(0);
   const thumbX = useSharedValue(0);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const repeat = useRef<{ timer: ReturnType<typeof setInterval>; stale?: ReturnType<typeof setTimeout>; direction: -1 | 1 } | null>(null);
+  const repeat = useRef<TimelineHold | null>(null);
   const stepTarget = useRef<number | null>(null);
   const duration = view.duration;
   const remoteDisabled = disabled || duration <= 0 || routeFocused === false;
@@ -187,29 +194,41 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     settle.current = setTimeout(() => (live ? commit : latest.current.commit)(next), SETTLE_MS);
   };
 
-  const finishHold = () => {
-    if (!repeat.current) return;
+  const finishHold = (includePending = false) => {
+    const running = repeat.current?.timer !== undefined;
     stopRepeat();
-    if (stepTarget.current !== null) commit(stepTarget.current);
+    if ((running || includePending) && stepTarget.current !== null) commit(stepTarget.current);
   };
   const latest = useRef({ step, commit, finishHold });
+  const runRepeat = (hold: TimelineHold) => {
+    const tick = () => latest.current.step(hold.direction, performance.now() - hold.start);
+    tick();
+    hold.timer = setInterval(tick, 150);
+  };
   const startRepeat = (direction: -1 | 1) => {
     if (repeat.current?.direction === direction) return;
-    const start = performance.now();
-    step(direction);
-    const timer = setInterval(() => latest.current.step(direction, performance.now() - start), 150);
-    repeat.current = { timer, direction };
+    stopRepeat();
+    repeat.current = { direction, start: performance.now() };
+    runRepeat(repeat.current);
   };
   const refreshRepeat = (direction: -1 | 1) => {
     const hold = repeat.current;
     if (hold?.direction !== direction) return;
+    if (hold.timer === undefined) runRepeat(hold);
     clearTimeout(hold.stale);
-    hold.stale = setTimeout(() => stopRepeat(direction), STALE_REPEAT_MS);
+    hold.stale = setTimeout(() => {
+      // Pause ticks but retain the original ramp until release or loss of ownership.
+      clearInterval(hold.timer);
+      hold.timer = undefined;
+    }, STALE_REPEAT_MS);
   };
   useLayoutEffect(() => {
     latest.current = { step, commit, finishHold };
     if (remoteDisabled) finishHold();
-    const target = { focused, disabled: remoteDisabled, step, startRepeat, refreshRepeat, stopRepeat, finishHold };
+    const target = {
+      focused, disabled: remoteDisabled, step, startRepeat, refreshRepeat, stopRepeat, finishHold,
+      onBackground: () => finishHold(true),
+    };
     remoteTimeline.current = target;
     return () => {
       if (remoteTimeline.current === target) remoteTimeline.current = null;

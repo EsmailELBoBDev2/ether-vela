@@ -147,6 +147,11 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     else emit({ eventType, eventKeyAction, repeatCount, focus: picture ? PICTURE_TEST_ID : SCRUBBER_TEST_ID });
     return position();
   }
+  function right(phase: 'began' | 'repeat' | 'ended' | 'cancelled', id = 1) {
+    emit({ eventType: 'right', eventKeyAction: phase === 'ended' ? 1 : 0, repeatCount: phase === 'repeat' ? 1 : 0,
+      directionPress: { direction: 'right', id, phase } });
+    return position();
+  }
   // Captured arrows keep reporting downs after the first repeat starts the hold.
   function holdFor(arrow: string, ms: number) {
     if (!capturedRemote) return advance(ms);
@@ -172,7 +177,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     for (const cleanup of cleanups) cleanup();
     cleanups.clear();
   }
-  return { actions, background: () => background(), unmount, send, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
+  return { actions, background: () => background(), unmount, send, right, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
 }
 
 // The host recognizes a hold. Repeated downs keep it alive without adding steps.
@@ -244,6 +249,19 @@ for (const host of ['tvOS', 'Android TV', 'Fire OS', 'Vega']) {
 
 const tvHosts = ['tvOS', 'Android TV', 'Fire OS', 'Vega'];
 for (const host of tvHosts) {
+  test(host + ' commits a pending tap at Home and never again', () => {
+    const { send, seeks, background } = player(host);
+    if (host !== 'tvOS') send('right', 0);
+    send('right', 1);
+    advance(501);
+    expect(seeks).toEqual([]);
+    background();
+    expect(seeks).toEqual([130]);
+    background();
+    advance(1000);
+    expect(seeks).toEqual([130]);
+  });
+
   test(host + ' holds for five seconds with the host input stream', () => {
     const { send, holdFor, position, seeks } = player(host);
     const arrow = host === 'tvOS' ? 'longRight' : 'right';
@@ -473,19 +491,124 @@ for (const host of ['Android TV', 'Fire OS']) {
     });
   }
 
-  test(host + ' refreshes at 499 ms but ignores a repeat after expiry', () => {
+  for (const first of [400, 501]) {
+    test(host + ' 450 ms press with first repeat due at ' + first + ' ms steps once', () => {
+      const { right, seeks } = player(host);
+      right('began');
+      const repeat = setTimeout(() => right('repeat'), first);
+      advance(450);
+      clearTimeout(repeat);
+      expect(right('ended')).toBe(130);
+      advance(650);
+      expect(seeks).toEqual([130]);
+    });
+  }
+
+  for (const [delay, target, commits] of [[600, 280, [280]], [1200, 310, [220, 310]]] as const) {
+    test(host + ' delayed repeat at ' + delay + ' ms resumes the original ramp', () => {
+      const { right, seeks, position } = player(host);
+      right('began');
+      right('repeat');
+      advance(delay);
+      expect(position()).toBe(220);
+      expect(seeks).toEqual(delay < 1100 ? [] : [220]);
+      expect(right('repeat')).toBe(target);
+      right('ended');
+      advance(649);
+      expect(seeks).toHaveLength(commits.length - 1);
+      advance(1);
+      expect(seeks).toEqual(commits);
+    });
+  }
+
+  test(host + ' Home resolves a suspended hold before settlement', () => {
+    const { right, background, seeks } = player(host);
+    right('began');
+    right('repeat');
+    advance(501);
+    expect(seeks).toEqual([]);
+    background();
+    expect(seeks).toEqual([220]);
+    background();
+    right('repeat');
+    right('ended');
+    advance(1200);
+    expect(seeks).toEqual([220]);
+  });
+
+  test(host + ' a different press cannot resume or release a suspended hold', () => {
+    const { right, seeks } = player(host);
+    right('began');
+    right('repeat');
+    advance(600);
+    expect(right('repeat', 2)).toBe(220);
+    right('ended', 2);
+    expect(right('repeat')).toBe(280);
+    right('ended');
+    advance(1000);
+    expect(seeks).toEqual([280]);
+  });
+
+  for (const end of ['ended', 'cancelled', 'blur', 'disable', 'route', 'listener', 'background', 'reverse']) {
+    test(host + ' cannot resume a suspended press after ' + end, () => {
+      const { right, render, props, actions, send, background, seeks } = player(host);
+      right('began');
+      right('repeat');
+      advance(550);
+      if (end === 'ended' || end === 'cancelled') right(end);
+      if (end === 'blur') {
+        render().onBlur();
+        render().onFocus();
+      }
+      if (end === 'disable') props.disabled = true;
+      if (end === 'route') props.routeFocused = false;
+      if (end === 'listener') actions.active = false;
+      if (end === 'background') background();
+      if (end === 'reverse') {
+        send('left', 0);
+        send('left', 1);
+      }
+      render();
+      props.disabled = false;
+      props.routeFocused = true;
+      actions.active = true;
+      render();
+      const target = end === 'reverse' ? 215 : 220;
+      expect(right('repeat')).toBe(target);
+      if (end !== 'ended' && end !== 'cancelled') right('ended');
+      advance(1500);
+      expect(seeks).toEqual([target]);
+    });
+  }
+
+  test(host + ' refreshes at 499 ms and resumes after 501 ms of quiet', () => {
     const { send, position, seeks } = player(host);
     send('right', 0);
     send('right', 0, 1);
     advance(499);
     send('right', 0, 2);
     advance(501);
-    send('right', 0, 3);
-    advance(150);
     expect(position()).toBe(400);
+    expect(send('right', 0, 3)).toBe(490);
+    advance(150);
+    expect(position()).toBe(580);
+    // The resumed motion also suspends after 500 ms without another down.
+    advance(450);
+    expect(position()).toBe(760);
     send('right', 1);
     advance(650);
-    expect(seeks).toEqual([400]);
+    expect(seeks).toEqual([760]);
+  });
+
+  test(host + ' ignores a repeat after a release without a press ID', () => {
+    const { send, seeks } = player(host);
+    send('right', 0);
+    send('right', 0, 1);
+    advance(501);
+    send('right', 1);
+    send('right', 0, 2);
+    advance(1500);
+    expect(seeks).toEqual([220]);
   });
 
   for (const [extra, last, target] of [[0, 450, 220], [200, 600, 280]] as const) {
