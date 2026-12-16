@@ -52,6 +52,7 @@ internal class PlayerReport(
   private var previewing = false
   private var sequence = 0
   private var lastSnapshot = 0L
+  private var lastWarmRung: Map<String, Int>? = null
   private var lastPhase = ""
   private var lastVideoPresented = false
   private var lastObservation = 0L
@@ -147,9 +148,12 @@ internal class PlayerReport(
     // During settled playback the clock displays whole seconds. Send phase changes, seeks and
     // explicit command results promptly without serializing the full track list four times a second.
     val snapshotInterval = if (phase == "playing" && videoPresented && seekTarget == null) 1_000L else 250L
-    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
+    val warmRung = state.warmRung.takeIf { current }
+    // A new warm hint must reach the controller before the rendition's first network requests.
+    if (force || (warmRung != null && warmRung != lastWarmRung) || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
       now - lastSnapshot >= snapshotInterval) {
       lastSnapshot = now
+      lastWarmRung = warmRung
       lastPhase = phase
       lastVideoPresented = videoPresented
       val payload = snapshot(plan, state, phase, seekTarget, current, failure)

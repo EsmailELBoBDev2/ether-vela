@@ -563,6 +563,7 @@ export class SegmentPipeline {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
       }
       let encoderForwardLoad = false;
+      let warmInitVariant: number | undefined;
       if (vod && this.abr.usesEncoder(choice) && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
         const variant = choice.adaptiveVariant;
         const speed = variant !== undefined ? choice.encodeSpeed : undefined;
@@ -573,11 +574,29 @@ export class SegmentPipeline {
             this.onWarmRung?.();
           }
         }
-        const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
-        const reserveMs = this.warmGate.switchBufferMs(variant, speed, list.targetDuration * 1000, choice.height ?? 0, now);
+        const segmentMs = list.targetDuration * 1000;
+        let at = performance.now();
+        let bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+        let reserveMs = this.warmGate.switchBufferMs(variant, speed, segmentMs, choice.height ?? 0, at);
+        let waitMs = this.warmGate.waitForInitMs(variant, at, bufferMs, reserveMs);
+        while (waitMs > 0) {
+          await delay(Math.min(20, waitMs), signal);
+          at = performance.now();
+          bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+          reserveMs = this.warmGate.switchBufferMs(variant, speed, segmentMs, choice.height ?? 0, at);
+          waitMs = this.warmGate.waitForInitMs(variant, at, bufferMs, reserveMs);
+        }
         if (bufferMs < reserveMs) choice = rendition;
-        else encoderForwardLoad = true;
+        else {
+          encoderForwardLoad = true;
+          warmInitVariant = variant;
+        }
       }
+      const logWarmInit = () => {
+        const gap = this.warmGate.hintAgeMs(warmInitVariant, performance.now());
+        if (gap !== undefined) console.debug("adaptive vod warm to init", { variant: warmInitVariant, hintToInitMs: Math.round(gap) });
+        warmInitVariant = undefined;
+      };
       const previousRendition = rendition;
       if (choice.id !== rendition.id) {
         const candidate = await this.playlist(choice, signal);
@@ -604,6 +623,7 @@ export class SegmentPipeline {
           let verified: Rendition | undefined = choice;
           if (!codecKnown(choice)) {
             try {
+              logWarmInit();
               const bytes = await this.bytes(entry.init, signal);
               verified = await this.verified(choice, signal);
               preparedInit = { url: entry.init, bytes };
@@ -690,6 +710,7 @@ export class SegmentPipeline {
       }
       const newInit = next.init !== init;
       if (newInit) {
+        logWarmInit();
         const bytes = preparedInit?.url === next.init ? preparedInit.bytes : await this.bytes(next.init, signal);
         // A stream's encoder can change under it, so read the new map's codecs.
         if (this.stream && init) rendition = this.updateStreamInit(rendition, bytes);

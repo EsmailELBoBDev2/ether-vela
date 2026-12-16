@@ -1,5 +1,7 @@
 package app.ether.vela.player
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.exoplayer.hls.HlsManifest
 
@@ -12,6 +14,8 @@ internal class AdaptiveVodLadder(
   private val warmGate = AdaptiveWarmGate(policy)
 
   @Volatile private var manifestSpeeds = emptyMap<Int, Double>()
+  @Volatile private var initDirectories = emptyMap<Int, String>()
+  private var pendingInit: Pair<Int, String>? = null
   @Volatile var warmHint: AdaptiveWarmGate.Hint? = null
     private set
 
@@ -29,6 +33,13 @@ internal class AdaptiveVodLadder(
   }
 
   fun setManifest(manifest: HlsManifest?) {
+    initDirectories = buildMap {
+      for (variant in manifest?.multivariantPlaylist?.variants.orEmpty()) {
+        val path = variant.url.path ?: continue
+        val fact = rung(variant.format) ?: continue
+        putIfAbsent(fact.variant, path.substringBeforeLast('/'))
+      }
+    }
     manifestSpeeds = buildMap {
       for (tag in manifest?.multivariantPlaylist?.tags.orEmpty()) {
         if (!tag.startsWith("#EXT-X-STREAM-INF:")) continue
@@ -55,6 +66,24 @@ internal class AdaptiveVodLadder(
     onWarm()
   }
 
+  fun waitsForInit(format: Format, now: Long, bufferMs: Double, reserveMs: Long): Boolean =
+    warmGate.waitForInitMs(warmVariant(format), now, bufferMs, reserveMs) > 0
+
+  @Synchronized fun selected(format: Format) {
+    val variant = warmVariant(format) ?: return
+    val directory = initDirectories[variant] ?: return
+    pendingInit = variant to directory
+  }
+
+  @Synchronized fun initRequested(path: String?) {
+    val (variant, directory) = pendingInit ?: return
+    if (path != "$directory/init.mp4") return
+    pendingInit = null
+    warmGate.hintAgeMs(variant, SystemClock.elapsedRealtime())?.let {
+      Log.i("vela-media3", "adaptive vod warm to init variant=$variant hintToInitMs=$it")
+    }
+  }
+
   private fun warmVariant(format: Format): Int? =
     rung(format)?.takeIf { !it.copy && speed(format) != null }?.variant
 
@@ -62,6 +91,7 @@ internal class AdaptiveVodLadder(
 
   @Synchronized fun reset() {
     warmHint = null
+    pendingInit = null
     warmGate.reset()
   }
 }
