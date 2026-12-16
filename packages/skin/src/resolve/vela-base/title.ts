@@ -1071,8 +1071,6 @@ export const titleLoading: Node = {
 // The close button's strip across the frame's top.
 const closeStrip: BoxNode = {
   type: 'box',
-  role: 'group',
-  label: '{t:ui.close}',
   style: {
     position: 'absolute',
     top: '0px',
@@ -1104,6 +1102,8 @@ const closeStrip: BoxNode = {
         'background-color': '$ui.glass',
         'backdrop-filter': 'blur(20px) saturate(1.3)',
       },
+      hover: { 'background-color': '$ui.controlHover' },
+      focus: { 'box-shadow': focusRing },
       children: [{ type: 'icon', symbol: 'close', style: { width: '18px', height: '18px' } }],
     },
   ],
