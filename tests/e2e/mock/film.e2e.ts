@@ -142,10 +142,19 @@ describe('Film deterministic release gate', () => {
       const searchCard = screen.getByTestId(`title-${title}`).first();
       await searchCard.tap();
       await expect(screen.getByText(/90\s+min/).first()).toBeVisible();
+      await screen.getByRole('button', 'Versions').tap();
+      await screen.getByRole('radio', /^Auto\./).tap();
+      await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const started = page.waitForResponse(response => response.ok() && response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/vela/v0/playback');
       await screen.getByTestId('detail-play').tap();
+      const start = await started;
+      const autoId = title + '-0000-4000-8000-000000000000';
+      expect(start.request().postDataJSON().versionId).toBe(autoId);
+      expect((await start.json() as PlaybackPlan).selectedVersionId).toBe(autoId);
       await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      const page = runningBrowserPage(new URL(await browser.url()).origin);
       const observed = page.waitForResponse(response => {
         const request = response.request();
         if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/observations')) return false;

@@ -150,8 +150,7 @@ export function titleVersionArg(titleId: string, version: VersionItem | undefine
   if (id !== titleId || source) return arg;
   if (action === 'openDiscMenu') return version.disc && version.disc.menus !== 'none' ? `${id}|${version.id}` : arg;
   if (action !== 'play' || explicit) return arg;
-  // Auto is a server choice, so Play leaves the version unspecified for this row.
-  if (isAutomaticVersion(version)) return arg;
+  // An explicit Auto choice must override a remembered release for this play.
   return `${id}||${audio ?? ''}|${start ?? ''}|${version.id}`;
 }
 
