@@ -174,18 +174,26 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         if (current.transcode && current.opening(now)) {
           val bufferMs = parameters.bufferedDurationUs / 1000.0
           val warm = current.ladder.hasWarmRung
+          val playableMs = bufferMs / parameters.playbackSpeed
           if (current.policy.openingTranscodeQueueFull(bufferMs, current.observedSegmentMs, warm, parameters.playbackSpeed)) {
             if (!current.openingQueueLimited) {
               val cap = current.policy.openingTranscodeBufferMs(current.observedSegmentMs, warm)
               Log.i("vela-media3", "adaptive vod opening queue bufferMs=${bufferMs.toLong()} capMs=$cap nextSegmentMs=${current.observedSegmentMs}")
             }
             current.openingQueueLimited = true
-            val playableMs = bufferMs / parameters.playbackSpeed
             if (!warm && current.openingQueue.allowUpgradeLoad(
                 parameters.playbackPositionUs + parameters.bufferedDurationUs, playableMs,
                 videoSelection?.firstUpgradeReserve(current, playableMs, now),
               )) return true
             return false
+          }
+          if (!warm && parameters.playWhenReady && current.openingRung == null && current.resumeLevel == 0) {
+            val queue = current.openingQueue
+            val alreadyPaused = queue.pauseStartedAtMs != null
+            if (queue.pauseForSample(now, playableMs, current.throughput.snapshot(now).usefulBodies > 0)) {
+              if (!alreadyPaused) Log.i("vela-media3", "adaptive vod opening sample pause bufferMs=${playableMs.toLong()}")
+              return false
+            }
           }
         }
       }
