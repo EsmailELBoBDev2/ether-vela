@@ -1,7 +1,6 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
 import type { PlaybackPlan } from '@vela/protocol/types';
-import { guide } from '@vela/protocol/fixtures/catalogue';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
@@ -33,15 +32,15 @@ async function holdTune(page: ReturnType<typeof runningBrowserPage>, channel: st
 }
 
 async function guideFixture(page: ReturnType<typeof runningBrowserPage>, gap: boolean) {
-  const programmeStart = Math.floor(Date.now() / 60_000) - 30;
+  const programmeStartMinute = Math.floor(Date.now() / 60_000) - 30;
   const set = async (epoch: number, gap: boolean) => {
     const ok = await page.evaluate(async fixture => (await fetch('/__admin/faults', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fixture),
     })).ok, { guideMidnightEpochMinute: epoch, guideFirstChannelGap: gap });
     expect(ok).toBe(true);
   };
-  await set(programmeStart, gap);
-  return async () => { await set(0, false); };
+  await set(programmeStartMinute, gap);
+  return { programmeStart: programmeStartMinute * 60_000, reset: () => set(0, false) };
 }
 
 describe('Live TV catch-up release gate', () => {
@@ -55,7 +54,7 @@ describe('Live TV catch-up release gate', () => {
       const channel = request.postDataJSON()?.channelId;
       if (typeof channel === 'string') starts.push(channel);
     });
-    const reset = await guideFixture(page, false);
+    const { reset } = await guideFixture(page, false);
     try {
       await app.open('/vela/live');
       await waitForLaunchDismissal(screen);
@@ -117,7 +116,7 @@ describe('Live TV catch-up release gate', () => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    const reset = await guideFixture(page, true);
+    const { reset } = await guideFixture(page, true);
     try {
       await app.open('/vela/live');
       const hero = page.getByRole('region', { name: 'Selected programme' });
@@ -162,28 +161,29 @@ describe('Live TV catch-up release gate', () => {
         const channel = request.postDataJSON()?.channelId;
         if (typeof channel === 'string') starts.push(channel);
       });
-      await app.open('/vela/live');
-      await waitForLaunchDismissal(screen);
-      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
-      await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
-      await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
-      if (explicitMute) {
-        await screen.getByRole('button', 'Unmute preview').tap();
-        await screen.getByRole('button', 'Mute preview').tap();
-        await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
-      }
-      // The previous on-demand watch left the browser's sound preference muted.
-      await page.evaluate(() => {
-        localStorage.setItem('vela.player.muted', 'true');
-        localStorage.setItem('vela.player.volume', '0');
-        Reflect.set(globalThis, Symbol.for('vela.e2e.reportMediaMute'), true);
-      });
-      expect(starts).toEqual(['channel-1']);
+      // Both channels need an airing programme throughout the preview and tune.
+      const { programmeStart, reset } = await guideFixture(page, false);
       try {
-        const channel = 'channel-3';
-        const now = Date.now();
-        const programme = guide(now, now + 1, [channel])[0]!;
-        const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
+        await app.open('/vela/live');
+        await waitForLaunchDismissal(screen);
+        await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
+        await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
+        if (explicitMute) {
+          await screen.getByRole('button', 'Unmute preview').tap();
+          await screen.getByRole('button', 'Mute preview').tap();
+          await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
+        }
+        // The previous on-demand watch left the browser's sound preference muted.
+        await page.evaluate(() => {
+          localStorage.setItem('vela.player.muted', 'true');
+          localStorage.setItem('vela.player.volume', '0');
+          Reflect.set(globalThis, Symbol.for('vela.e2e.reportMediaMute'), true);
+        });
+        expect(starts).toEqual(['channel-1']);
+        const channel = 'channel-2';
+        const programmeId = `${channel}:${programmeStart}`;
+        const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programmeId)}`);
         const mute = screen.getByTestId('player-mute');
         const label = explicitMute ? 'Unmute' : 'Mute';
         await holdTune(page, channel, async () => {
@@ -208,11 +208,12 @@ describe('Live TV catch-up release gate', () => {
         await screen.getByTestId('player-close').tap();
         await expect(screen.getByTestId('watch-stage')).toBeHidden();
         const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
-        await expect.poll(() => heading.innerText()).toBe(programme.name);
+        await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
         await expect.poll(() => cell.evaluate(node => node === document.activeElement)).toBe(true);
         expect(starts).toEqual(['channel-1', channel]);
       } finally {
-        await app.open('/vela/');
+        try { await app.open('/vela/'); }
+        finally { await reset(); }
       }
     });
   }
