@@ -6,7 +6,7 @@ import { Dialog } from '@vela/skin/src/widgets/common/dialog';
 import { ProfileGrid } from '@vela/skin/src/widgets/auth/connect/profile-grid';
 import { tvControlScale } from '@vela/skin/src/tv-scale';
 import { isTvFormFactor } from '@vela/skin/src/tv-focus';
-import { DismissScope } from '@vela/skin/src/escape';
+import { DismissScope, focusElement } from '@vela/skin/src/escape';
 import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel, type ViewerPromptSettings } from './viewer-prompt-settings';
 import { viewerChoices, type SavedViewerChoice, type ViewerChoice, type ViewerServer } from './viewer-choices';
 
@@ -58,6 +58,13 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
     return () => { live = false; };
   }, [store, revision]);
 
+  const manageFocus = servers.length ? `viewer-add-${servers[0]!.id}` : 'viewer-add-server';
+  const controlFocus = challenge ? undefined : removing ? 'viewer-picker-close' : editingSettings ? 'viewer-ask-on-open' :
+    managing ? manageFocus : undefined;
+  useEffect(() => {
+    if (controlFocus) focusElement(controlFocus, true);
+  }, [controlFocus]);
+
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -106,7 +113,7 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
         })} testID="viewer-remove-confirm" />
       </> : editingSettings ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
         <Pill label={`${viewerOnOpenLabel} · ${settings.onOpen ? 'On' : 'Off'}`}
-          onPress={() => void run(async () => onSettings({ ...settings, onOpen: !settings.onOpen }))} testID="viewer-ask-on-open" />
+          onPress={() => void run(async () => onSettings({ ...settings, onOpen: !settings.onOpen }))} testID="viewer-ask-on-open" preferFocus />
         <Label>Ask after time away</Label>
         {VIEWER_AWAY_HOURS.map(hours => <Pill key={hours}
           label={`${viewerAwayLabel(hours)}${hours === settings.awayHours ? ' ✓' : ''}`}
@@ -114,15 +121,16 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
       </ScrollView> : managing ? <ScrollView contentContainerStyle={{ gap: sectionGap }}>
         {servers.map(server => <View key={server.id} style={{ gap: sectionGap }}>
           <Label>{server.name}</Label>
+          <Pill label="Add account" disabled={busy} onPress={() => void run(() => onAdd(server.id))}
+            testID={`viewer-add-${server.id}`} preferFocus={manageFocus === `viewer-add-${server.id}`} />
           {server.accounts.flatMap(account => account.profiles.map(profile =>
             <Pill key={JSON.stringify([account.id, profile.id])} label={`Remove ${profile.name}`} disabled={busy}
               onPress={() => setRemoving({ serverId: server.id, selection: { accountId: account.id, profileId: profile.id }, profile })} />
           ))}
           {canBrowse && server.id === activeServer &&
             <Pill label="More profiles" disabled={busy} onPress={onBrowse} testID="viewer-more-profiles" />}
-          <Pill label="Add account" disabled={busy} onPress={() => void run(() => onAdd(server.id))} testID={`viewer-add-${server.id}`} />
         </View>)}
-        <Pill label="Add server" disabled={busy} onPress={onAddServer} testID="viewer-add-server" />
+        <Pill label="Add server" disabled={busy} onPress={onAddServer} testID="viewer-add-server" preferFocus={manageFocus === 'viewer-add-server'} />
         <Pill label="Who's watching settings" disabled={busy} onPress={() => setEditingSettings(true)} testID="viewer-settings" />
       </ScrollView> : <>
         <ProfileGrid profiles={choices} width={width - 32} height={height} tv={tv} simple busy={busy}
@@ -139,7 +147,7 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
         </View>}
       </>}
       {error ? <Alert>{error}</Alert> : null}
-      {!grid && <Pill label="Back" onPress={back} disabled={busy} testID="viewer-picker-close" />}
+      {!grid && <Pill label="Back" onPress={back} disabled={busy} testID="viewer-picker-close" preferFocus={!!removing} />}
     </Dialog>
   </DismissScope>;
 }
