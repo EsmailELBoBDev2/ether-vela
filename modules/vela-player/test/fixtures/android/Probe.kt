@@ -570,6 +570,10 @@ private fun tunneledStartupRecovery() {
   fun next(policy: TunneledStartupPolicy, vararg interrupted: TunneledAudio) =
     TunneledStartupPolicy.restore("v1", "v1", policy.counts, interrupted.toList())
 
+  check(!initial.canTunnel(aac, 6))
+  check(initial.canTunnel(aac, 2))
+  check(initial.canTunnel(aac.copy(passthrough = true), 6))
+  check(initial.canTunnel(eac3, 6))
   val oneAac = next(initial, aac, aac) // Multiple markers left by one process death count once.
   check(oneAac.canTunnel(aac) && oneAac.count(aac) == 1)
   val twoAac = next(oneAac, aac)
