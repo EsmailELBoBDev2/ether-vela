@@ -79,6 +79,8 @@ export const ASSETS: Record<string, number | string> = {
   "/vela/v0/appearance/skins/kids/1.2.36/cloud.svg": require("../../../packages/protocol/fixtures/skins/kids/assets/cloud.svg"),
   "/vela/v0/appearance/skins/kids/1.2.36/sleepy.svg": require("../../../packages/protocol/fixtures/skins/kids/assets/sleepy.svg"),
   "/vela/v0/appearance/skins/kids/1.2.36/moon.svg": require("../../../packages/protocol/fixtures/skins/kids/assets/moon.svg"),
+  "/vela/v0/appearance/skins/hubline/1.0.0/preview.jpg": require("../../../packages/protocol/fixtures/skins/hubline/assets/preview.jpg"),
+  "/vela/v0/appearance/skins/hubline/1.0.0/dm-sans.ttf": require("../../../packages/protocol/fixtures/skins/hubline/assets/dm-sans.ttf"),
   "/vela/v0/appearance/skins/broadcast/1.0.15/preview.jpg": require("../../../packages/protocol/fixtures/skins/broadcast/assets/preview.jpg"),
   "/vela/v0/appearance/skins/broadcast/1.0.15/standby.svg": require("../../../packages/protocol/fixtures/skins/broadcast/assets/standby.svg"),
   "/vela/v0/appearance/skins/broadcast/1.0.15/barlow-condensed-600.ttf": require("../../../packages/protocol/fixtures/skins/broadcast/assets/barlow-condensed-600.ttf"),
