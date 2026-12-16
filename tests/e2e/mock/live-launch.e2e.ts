@@ -38,7 +38,7 @@ test('cold launch opens the Live TV guide or resumes a channel, with Home undern
     await coldLaunch('/vela/sign-in');
     await expect(guide).toBeVisible();
     await expect.poll(path).toBe('/vela/live');
-    const programme = page.locator('[data-testid^="guide-programme-"]').filter({ visible: true }).first();
+    const programme = page.getByTestId(/^guide-programme-[^|]+\|/).filter({ visible: true }).first();
     await programme.waitFor();
     await waitForLaunchDismissal(screen);
     await app.screenshot('launch-live-guide');
