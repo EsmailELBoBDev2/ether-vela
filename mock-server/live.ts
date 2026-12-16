@@ -33,6 +33,8 @@ export function archiveWindow(startSeq: number, endSeq: number | null) {
   const edgeSeq = Math.min(edgeSequence(), endSeq ?? Infinity);
   return { edge: Math.max(0, edgeSeq - startSeq) * 4, edgeAt: new Date(epoch + edgeSeq * 4000).toISOString(), ended: endSeq !== null && endSeq <= edgeSequence() };
 }
+export const liveHandoffPathId = 'live-handoff';
+
 const headers = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' };
 
 // The muted browser gate exercises the video timeline with the generated video-only

@@ -31,16 +31,16 @@ async function holdTune(page: ReturnType<typeof runningBrowserPage>, channel: st
   }
 }
 
-async function guideFixture(page: ReturnType<typeof runningBrowserPage>, gap: boolean) {
+async function guideFixture(page: ReturnType<typeof runningBrowserPage>, gap: boolean, handoff = false) {
   const programmeStartMinute = Math.floor(Date.now() / 60_000) - 30;
-  const set = async (epoch: number, gap: boolean) => {
+  const set = async (epoch: number, gap: boolean, liveHandoffFixture: boolean) => {
     const ok = await page.evaluate(async fixture => (await fetch('/__admin/faults', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fixture),
-    })).ok, { guideMidnightEpochMinute: epoch, guideFirstChannelGap: gap });
+    })).ok, { guideMidnightEpochMinute: epoch, guideFirstChannelGap: gap, liveHandoffFixture });
     expect(ok).toBe(true);
   };
-  await set(programmeStartMinute, gap);
-  return { programmeStart: programmeStartMinute * 60_000, reset: () => set(0, false) };
+  await set(programmeStartMinute, gap, handoff);
+  return { programmeStart: programmeStartMinute * 60_000, reset: () => set(0, false, false) };
 }
 
 describe('Live TV catch-up release gate', () => {
@@ -162,7 +162,7 @@ describe('Live TV catch-up release gate', () => {
         if (typeof channel === 'string') starts.push(channel);
       });
       // Both channels need an airing programme throughout the preview and tune.
-      const { programmeStart, reset } = await guideFixture(page, false);
+      const { programmeStart, reset } = await guideFixture(page, false, true);
       try {
         await app.open('/vela/live');
         await waitForLaunchDismissal(screen);
@@ -193,12 +193,11 @@ describe('Live TV catch-up release gate', () => {
           await expect(mute).toHaveAttribute('aria-label', label);
           await app.screenshot(explicitMute ? 'guide-other-channel-muted-starting' : 'guide-other-channel-unmuted-starting');
         });
-        const scrubber = page.getByTestId('player-scrub');
         await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
         await expect(screen.getByTestId('player-scrub')).toBeEnabled();
-        const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
-        const start = await position();
-        await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
+        await expect.poll(async () => (await videoState(browser)).hasFrame).toBe(true);
+        const start = (await videoState(browser)).position;
+        await expect.poll(async () => (await videoState(browser)).position, { timeout: 20_000 }).toBeGreaterThan(start);
         await expect.poll(async () => (await videoState(browser)).muted).toBe(explicitMute);
         expect((await videoState(browser)).volume).toBe(1);
         await browser.mouse.move(720, 440);
