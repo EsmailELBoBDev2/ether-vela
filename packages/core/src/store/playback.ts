@@ -1027,7 +1027,7 @@ export class Playback {
     this.opening = undefined;
     if (adaptiveVodPolicy(plan)) {
       const key = `abr.body.${connection.record.origin}.${this.box.get().playerSettings.metered ? 'metered' : 'unmetered'}`;
-      const maxHeight = Math.min(client.maxHeight ?? Infinity, display?.height ?? Infinity,
+      const maxHeight = Math.min(client.maxHeight ?? Infinity, display?.height || this.session.playbackScreenSize?.()?.height || Infinity,
         sdrViewport?.maxHeight ?? Infinity);
       const prior = this.priorDeliveryRate(key);
       const openingBudget = transcodeOpeningBudget(plan, this.box.get().playerSettings.metered,

@@ -58,14 +58,15 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     // Use elapsed observation time for the window. On a fast LAN, accumulating
     // 12 seconds of body reads could require most of the movie.
     while (samples.isNotEmpty() && completedMs - samples.first().completedMs > windowMs) samples.removeFirst()
-    val previous = samples.lastOrNull()?.rateBps ?: 0.0
     samples.addLast(Sample(completedMs, bitrate, rate, body.bytes >= policy.firstUpgradeMinBodyBytes))
     val sustained = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
       samples.minOf { it.rateBps }
     } else 0.0
     val useful = samples.filter { it.enoughForFirstUpgrade }
     val peak = useful.maxOfOrNull { it.rateBps } ?: 0.0
-    estimate = Estimate(rate, peak, sustained, if (previous > 0) maxOf(previous, rate) else 0.0, useful.size)
+    // The first sub-second cuts can be only a few KB, dominated by read scheduling.
+    val down = if (useful.size >= 2) maxOf(useful.last().rateBps, useful[useful.lastIndex - 1].rateBps) else 0.0
+    estimate = Estimate(rate, peak, sustained, down, useful.size)
     sampledAtMs = completedMs
     return body
   }

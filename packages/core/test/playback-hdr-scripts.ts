@@ -101,7 +101,7 @@ export async function harness(path: Path, output: () => 'sdr' | 'sdrRefused' | '
   });
   let asked = 0;
   const session = {
-    epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {},
+    epoch: 0, onReset() {}, ready: async () => ({ adapter, record: { origin: 'https://ether.test' }, plan: (p: PlaybackPlan) => p }), negotiate: async () => {},
     key: () => 'key', client,
     playbackHDROutput: async () => output(),
     hdrOutput: async () => {
@@ -110,7 +110,7 @@ export async function harness(path: Path, output: () => 'sdr' | 'sdrRefused' | '
     },
     get reportsHDROutput() { return output() !== undefined; },
   };
-  const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
+  const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
   box.subscribe(() => {
     const { phase, sessionId, plan, error, retryAfterSeconds } = box.get().playback;
     record('state', phase, sessionId, plan?.selectedPathId, error, retryAfterSeconds);

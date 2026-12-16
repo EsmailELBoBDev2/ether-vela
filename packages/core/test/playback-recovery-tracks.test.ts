@@ -127,9 +127,9 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
           files.set(id, versions[c.versionId]!); const reply = plan(id); await switchHeld; return reply;
         } } : {}),
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p, record: { id: 'server' } }), negotiate: async () => {}, key: () => 'key', client: { audioCodecs: [] },
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p, record: { id: 'server', origin: 'https://ether.test' } }), negotiate: async () => {}, key: () => 'key', client: { audioCodecs: [] },
       ...(series ? { tokens: async () => ({ viewer: { id: 'viewer' } }) } : {}) };
-    const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
+    const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
     const seriesTracks = series ? { get: () => series, hasForViewer: () => true, rememberAudio() {}, rememberSubtitle() {} } as unknown as SeriesTracks : undefined;
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {}, seriesTracks);
     const run = async (ms?: number) => {
