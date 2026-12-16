@@ -274,6 +274,8 @@ internal class PlayerController(
     report.publish(state, null, force = true, planFailure = true)
   }
 
+  fun warmAdmission(fields: Map<String, Any?>) { engine?.warmAdmission(fields) }
+
   fun setSound(sound: Map<String, Any?>) {
     val muted = sound["muted"] as? Boolean
     val volume = sound.number("volume")?.coerceIn(0.0, 1.0)

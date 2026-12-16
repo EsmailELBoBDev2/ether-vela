@@ -1,4 +1,4 @@
-import { adaptiveVod, canChangeRungHeight, encoderPacedResponse, openingTranscodeQueueFull, queuedRepairRetainMs, rungSwitchBufferMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
+import { AdaptiveWarmGate, adaptiveVod, canChangeRungHeight, encoderPacedResponse, openingTranscodeQueueFull, queuedRepairRetainMs, rungSwitchBufferMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -122,7 +122,11 @@ export class SegmentPipeline {
   livePlaybackRate = 1;
   expensiveSwitches = false;
   adaptiveVod = false;
+  private warmGate = new AdaptiveWarmGate();
   warmRung?: { variant: number; attempt: number };
+  resolveWarm(variant: number, attempt: number, admitted: boolean) {
+    this.warmGate.resolve(variant, attempt, admitted);
+  }
   onWarmRung?: () => void;
   initialRenditionId?: string;
   timelineOriginSeconds = 0;
@@ -482,7 +486,8 @@ export class SegmentPipeline {
     let observedSegmentMs: number = adaptiveVod.defaultSegmentMs;
     let stalled = false;
     const incompatibleSwitches = new Set<string>();
-    let warmAttempt = 0;
+    this.warmGate = new AdaptiveWarmGate();
+    this.warmRung = undefined;
     let encoderUpgradeSegments: number | undefined;
     let previousEncoderUpgradeSlow = false;
     const permitsVodSwitch = (next: Rendition) => next.audioGroupId === rendition.audioGroupId &&
@@ -559,15 +564,26 @@ export class SegmentPipeline {
       } else if (!vod && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
       }
+      let warmForwardLoad = false;
       if (vod && this.abr.usesEncoder(choice) && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
-        const speed = choice.adaptiveVariant !== undefined ? choice.encodeSpeed : undefined;
-        if (speed !== undefined && choice.adaptiveVariant !== undefined && this.warmRung?.variant !== choice.adaptiveVariant) {
-          this.warmRung = { variant: choice.adaptiveVariant, attempt: ++warmAttempt };
-          this.onWarmRung?.();
+        const variant = choice.adaptiveVariant;
+        const speed = variant !== undefined ? choice.encodeSpeed : undefined;
+        if (variant !== undefined && speed !== undefined) {
+          const hint = this.warmGate.hint(variant, speed, now);
+          if (hint) {
+            this.warmRung = hint;
+            this.onWarmRung?.();
+          }
+          warmForwardLoad = this.warmGate.ready(variant, now);
         }
         const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
-        if (bufferMs < rungSwitchBufferMs(true, speed, list.targetDuration * 1000, choice.height)) choice = rendition;
+        if ((speed !== undefined && !warmForwardLoad) ||
+          bufferMs < rungSwitchBufferMs(true, speed, list.targetDuration * 1000, choice.height)) {
+          choice = rendition;
+          warmForwardLoad = false;
+        }
       }
+      const previousRendition = rendition;
       if (choice.id !== rendition.id) {
         const candidate = await this.playlist(choice, signal);
         const anchor = candidate.segments.find(s => list.segments.some(old => old.sequence === s.sequence));
@@ -635,6 +651,7 @@ export class SegmentPipeline {
         }
       }
       if (vod && (openingCapReached || (!ramping && ahead >= target)) &&
+        !(warmForwardLoad && rendition.id !== previousRendition.id) &&
         sequence >= replaceThrough && !replacement && seekingTo === null) {
         if (openingCapReached) openingQueueLimited = true;
         if (!first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);

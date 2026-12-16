@@ -26,6 +26,7 @@ export const adaptiveVod = {
   legacyUhdMinHeight: 2_160,
   legacyUhdMinFromHeight: 1_080,
   warmTranscodeStartupMs: 3_000,
+  warmWindowMs: 7_000,
   firstCopyRepairBufferMs: 1_000,
   minTranscodeBufferGrowthMs: 150,
   replaceMinRungs: 2,
@@ -135,4 +136,33 @@ export function firstUpgradeBudget(peakBodyBps: number): number {
   // An encoder-paced response can understate available network capacity.
   // Preserve the fastest body in the short observation window until the first jump.
   return peakBodyBps * adaptiveVod.bandwidthFraction;
+}
+
+let nextWarmAttempt = 0;
+
+/** Admission is scoped to one variant and one bounded server warm window. */
+export class AdaptiveWarmGate {
+  private request?: { variant: number; attempt: number; at: number; admitted?: boolean };
+
+  hint(variant: number, speed: number | undefined, now: number) {
+    if (speed === undefined || speed < adaptiveVod.minRungSpeed) return;
+    const last = this.request;
+    if (last?.variant === variant && now - last.at <
+      (last.admitted === false ? adaptiveVod.upgradeRetryCooldownMs : adaptiveVod.warmWindowMs)) return;
+    const attempt = ++nextWarmAttempt;
+    this.request = { variant, attempt, at: now };
+    return { variant, attempt };
+  }
+
+  resolve(variant: number, attempt: number, admitted: boolean) {
+    const request = this.request;
+    if (request?.variant === variant && request.attempt === attempt && request.admitted === undefined) {
+      request.admitted = admitted;
+    }
+  }
+
+  ready(variant: number, now: number): boolean {
+    const request = this.request;
+    return request?.variant === variant && request.admitted === true && now - request.at < adaptiveVod.warmWindowMs;
+  }
 }

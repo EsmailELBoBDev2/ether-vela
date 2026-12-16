@@ -110,6 +110,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
         else void engine.load(session);
       }
     }
+    if (next.warmAdmission) engine.setWarmAdmission(next.warmAdmission);
     if (next.command) await applyCommand(next.command);
   }
 
@@ -122,6 +123,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
     engine.setImageSubtitleWindows(next.pgsWindow, next.vobSubWindow);
     const captionOnly = next.captionInsets !== props.captionInsets &&
       next.plan === props.plan && next.session === props.session && next.command === props.command &&
+      next.warmAdmission === props.warmAdmission &&
       next.serverError === props.serverError && next.sound === props.sound && next.audioShaping === props.audioShaping && next.videoFill === props.videoFill;
     props = next;
     if (captionOnly) return;

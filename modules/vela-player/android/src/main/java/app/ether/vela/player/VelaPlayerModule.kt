@@ -272,6 +272,9 @@ class VelaPlayerModule : Module() {
       Prop("sound") { view: VelaPlayerView, sound: Map<String, Any?>? ->
         view.setSound(sound)
       }
+      Prop("warmAdmission") { view: VelaPlayerView, result: Map<String, Any?>? ->
+        view.pendingWarmAdmission = result
+      }
       Prop("command") { view: VelaPlayerView, command: Map<String, Any?>? ->
         view.setCommand(command)
       }

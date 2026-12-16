@@ -8,7 +8,7 @@ import { AppState, Platform } from 'react-native';
 import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
-import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
+import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
@@ -646,6 +646,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     return { ...plan, adaptiveVod, timeshiftRecoveryAtMs };
   }, [plan, recovery]);
   const lastWarmRung = useRef("");
+  const [warmAdmission, setWarmAdmission] = useState<WarmAdmission>();
   const actionError = playback.phase === 'playing' ? playback.error : '';
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
   const [imageSubtitleFormats, setImageSubtitleFormats] = useState<ImageSubtitleFormat[]>();
@@ -683,6 +684,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       backLabel: msg('ui.backSeconds', { seconds: settings.seekBack }),
       forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
     plan: versionFailure ? undefined : enginePlan,
+    warmAdmission,
     playActionId: playback.playActionId,
     pgsWindow: imageSubtitles.pgsWindow,
     vobSubWindow: imageSubtitles.vobSubWindow,
@@ -702,10 +704,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const accepted = belongs(next, plan);
       if (accepted && next.warmRung && next.sessionId) {
         const { variant, attempt } = next.warmRung;
-        const hint = `${next.sessionId}/${next.sourceGeneration}/${variant}/${attempt}`;
+        const { sessionId, sourceGeneration, seekGeneration } = next;
+        const hint = `${sessionId}/${sourceGeneration}/${seekGeneration}/${variant}/${attempt}`;
         if (hint !== lastWarmRung.current) {
           lastWarmRung.current = hint;
-          void vela.playback.warmAdaptiveRung(next.sessionId, next.sourceGeneration, variant);
+          void vela.playback.warmAdaptiveRung(sessionId, sourceGeneration, variant, seekGeneration).then(admitted => {
+            if (lastWarmRung.current === hint) {
+              setWarmAdmission({ sessionId, sourceGeneration, seekGeneration, variant, attempt, admitted });
+            }
+          });
         }
       }
       if (accepted) upNextSeek.current = watchUpNextSeek(upNextSeek.current, next);

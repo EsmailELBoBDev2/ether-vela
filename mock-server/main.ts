@@ -1931,7 +1931,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         fail('request', 'invalid_variant', 'Provide one rendition variant or height');
       }
       const path = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
-      const result = adaptiveWarm(path?.ladder, { variant, height }, Date.now() - (s.adaptiveWarmAt ?? 0) < 2000);
+      if (faults.adaptiveWarmReplyDelayMs > 0) await Bun.sleep(faults.adaptiveWarmReplyDelayMs);
+      const rejected = faults.adaptiveWarmRejects > 0;
+      if (rejected) faults.adaptiveWarmRejects--;
+      const result = adaptiveWarm(path?.ladder, { variant, height }, rejected || Date.now() - (s.adaptiveWarmAt ?? 0) < 2000);
       if (result.warming) s.adaptiveWarmAt = Date.now();
       return Response.json(result, { status: 202, headers: { 'Cache-Control': 'no-store' } });
     }

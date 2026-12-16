@@ -11,7 +11,7 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
   const page = runningBrowserPage(origin);
   const faults = origin + '/__admin/faults';
   const watch = origin + '/__admin/download-watch/title-1-2';
-  const saved = await (await fetch(faults)).json() as { adaptiveRungFacts: boolean };
+  const saved = await (await fetch(faults)).json() as { adaptiveRungFacts: boolean; adaptiveWarmReplyDelayMs: number; adaptiveWarmRejects: number };
   const savedWatch = await (await fetch(watch)).json();
   const write = async (url: string, value: unknown, method = 'POST') => {
     expect((await fetch(url, {
@@ -22,16 +22,27 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
   const openingSegments: number[] = [];
   const openingHeaders = new Map<number, Record<string, string>>();
   let beforeWarm: number[] | undefined;
+  let upperRequestedBeforeAdmission = false;
+  let admitted = false;
+  let firstUpper: { sequence: number; lastLower: number } | undefined;
+  const warmReplies: { warming: boolean; reason?: string }[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     const match = /\/v(360|540|720)\/seg-(\d+)\.m4s$/.exec(path);
     if (match) {
       segments.add(Number(match[1]));
       if (match[1] === '360') openingSegments.push(Number(match[2]));
+      else if (!firstUpper) firstUpper = { sequence: Number(match[2]), lastLower: Math.max(...openingSegments) };
     }
+    if (/\/v540\//.test(path) && !admitted) upperRequestedBeforeAdmission = true;
     if (beforeWarm === undefined && /\/sessions\/[^/]+\/warm$/.test(path)) beforeWarm = [...openingSegments];
   });
-  page.on('response', response => {
+  page.on('response', async response => {
+    if (/\/sessions\/[^/]+\/warm$/.test(new URL(response.url()).pathname)) {
+      const result = await response.json() as { warming: boolean; reason?: string };
+      admitted ||= result.warming;
+      warmReplies.push(result);
+    }
     const match = /\/v360\/seg-(\d+)\.m4s$/.exec(new URL(response.url()).pathname);
     if (match) openingHeaders.set(Number(match[1]), response.headers());
   });
@@ -47,7 +58,7 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     };
   });
   try {
-    await write(faults, { adaptiveRungFacts: true });
+    await write(faults, { adaptiveRungFacts: true, adaptiveWarmReplyDelayMs: 1000, adaptiveWarmRejects: 1 });
     const warm = page.waitForResponse(response => /\/sessions\/[^/]+\/warm$/.test(new URL(response.url()).pathname));
     void warm.catch(() => {});
     await app.open('/vela/watch/title-1-2?positionSeconds=0');
@@ -55,7 +66,7 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     const reply = await warm;
     expect(reply.status()).toBe(202);
     expect(reply.request().postDataJSON()).toEqual({ variant: 1 });
-    expect(await reply.json()).toEqual({ warming: true });
+    expect(await reply.json()).toEqual({ warming: false, reason: 'warm_unavailable' });
     expect(beforeWarm).toEqual([0, 1, 2]);
     expect(openingHeaders.get(0)?.['x-ether-paced']).toBe('1');
     expect(openingHeaders.get(1)?.['accept-ranges']).toBe('none');
@@ -66,10 +77,14 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
       height: value.videoHeight, position: Math.floor(value.currentTime), state: value.readyState,
     })), { timeout: 30_000 }).toMatchObject({ height: 540 });
+    expect(warmReplies).toEqual([{ warming: false, reason: 'warm_unavailable' }, { warming: true }]);
+    expect(upperRequestedBeforeAdmission).toBe(false);
+    expect(firstUpper?.sequence).toBe((firstUpper?.lastLower ?? -2) + 1);
     expect([...segments].sort((a, b) => a - b)).toEqual([360, 540]);
   } finally {
     await app.open('/vela/');
-    await write(faults, { adaptiveRungFacts: saved.adaptiveRungFacts });
+    await write(faults, { adaptiveRungFacts: saved.adaptiveRungFacts,
+      adaptiveWarmReplyDelayMs: saved.adaptiveWarmReplyDelayMs, adaptiveWarmRejects: saved.adaptiveWarmRejects });
     await write(watch, savedWatch, 'PUT');
   }
 });

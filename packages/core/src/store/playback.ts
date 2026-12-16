@@ -272,19 +272,21 @@ export function withoutHDR(client: V.ClientCapabilities): V.ClientCapabilities {
 }
 
 export class Playback {
-  async warmAdaptiveRung(sessionId: string, sourceGeneration: number, variant: number): Promise<void> {
+  async warmAdaptiveRung(sessionId: string, sourceGeneration: number, variant: number, seekGeneration: number): Promise<boolean> {
     const plan = this.box.get().playback.plan;
-    if (!plan || plan.sessionId !== sessionId || plan.sourceGeneration !== sourceGeneration) return;
+    if (!plan || plan.sessionId !== sessionId || plan.sourceGeneration !== sourceGeneration || plan.seekGeneration !== seekGeneration) return false;
     const path = plan.paths.find(candidate => candidate.id === plan.selectedPathId);
     const rung = adaptiveRungs(path?.ladder).find(candidate => candidate.variant === variant);
-    if (!rung || rung.copy || !adaptiveVodPolicy(plan)) return;
+    if (!rung || rung.copy || !adaptiveVodPolicy(plan)) return false;
     try {
       const { adapter } = await this.session.ready();
       const active = this.box.get().playback.plan;
-      if (active?.sessionId === sessionId && active.sourceGeneration === sourceGeneration && hasAdaptiveRungWarming(adapter)) {
-        await adapter.warmAdaptiveRung(sessionId, variant);
+      if (active?.sessionId === sessionId && active.sourceGeneration === sourceGeneration &&
+        active.seekGeneration === seekGeneration && active.selectedPathId === plan.selectedPathId && hasAdaptiveRungWarming(adapter)) {
+        return (await adapter.warmAdaptiveRung(sessionId, variant)).warming;
       }
-    } catch { /* The probe continues when a warm hint is unsupported or rejected. */ }
+    } catch { /* Refusal leaves the active rendition available for playback. */ }
+    return false;
   }
 
   private pressedStart?: { actionId: string; target: Extract<PlaybackTarget, { kind: 'title' }>; expires: ReturnType<typeof setTimeout> };

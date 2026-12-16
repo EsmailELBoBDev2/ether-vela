@@ -87,6 +87,7 @@ interface NativeViewProps {
   active?: boolean;
   metadata?: PlayerMetadata;
   command?: Command;
+  warmAdmission?: VelaPlayerViewProps['warmAdmission'];
   audioShaping?: VelaPlayerViewProps['audioShaping'];
   sound?: VelaPlayerViewProps['sound'];
   ambient?: boolean;
@@ -347,6 +348,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     active: props.active,
     metadata: props.metadata,
     command: sent.current,
+    ...(Platform.OS === 'android' ? { warmAdmission: props.warmAdmission } : {}),
     audioShaping: props.audioShaping,
     sound: props.sound,
     ambient: props.ambient,

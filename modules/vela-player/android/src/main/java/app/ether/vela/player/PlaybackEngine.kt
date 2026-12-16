@@ -43,6 +43,7 @@ internal interface PlaybackEngine {
   fun setForeground(foreground: Boolean)
   fun stopPlayback()
   fun setAudioShaping(value: ShapingSettings?) {}
+  fun warmAdmission(fields: Map<String, Any?>) {}
   fun volume(value: Float)
   fun seek(seconds: Double)
   fun seekToDefaultPosition()
@@ -208,6 +209,7 @@ internal class Media3Engine(
   override val sessionPlayer: Player get() = player
   override fun titleSeconds(mediaSeconds: Double): Double =
     timeshiftStart()?.plus(mediaSeconds) ?: timeline.titleTime(mediaSeconds)
+  private val playbackHandler by lazy { Handler(player.playbackLooper) }
   private var plan: PlaybackPlan? = null
   private var timeline = MediaTimeline()
   private var windowedTrack: Uri? = null
@@ -318,9 +320,12 @@ internal class Media3Engine(
             mediaLoadData.mediaEndTimeMs > mediaLoadData.mediaStartTimeMs &&
             !eventTime.timeline.isEmpty && eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId == adaptive.id) {
           adaptive.abandon.loaded(format?.id, loadEventInfo.bytesLoaded)
-          adaptive.loaded(loadEventInfo.dataSpec, loadEventInfo.elapsedRealtimeMs, format,
+          val usefulBody = adaptive.loaded(loadEventInfo.dataSpec, loadEventInfo.elapsedRealtimeMs, format,
             eventTime.totalBufferedDurationMs, mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs,
             loadEventInfo.loadDurationMs)
+          if (usefulBody && adaptive.ladder.hasWarmRung) {
+            playbackHandler.post { adaptiveVod.warmAfterSample(adaptive) }
+          }
         }
         if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
           trace("startup_video_loaded", "formatId" to format?.id, "loadMs" to loadEventInfo.loadDurationMs,
@@ -415,7 +420,7 @@ internal class Media3Engine(
           // Ether's renditions share a target duration. Publish it to the playback thread.
           val manifest = player.currentManifest as? HlsManifest
           adaptive.targetDurationUs = manifest?.mediaPlaylist?.targetDurationUs ?: 0
-          adaptive.ladder.manifest = manifest
+          adaptive.ladder.setManifest(manifest)
         }
         if (plan?.live != true || loggedLiveWindow || timeline.isEmpty) return
         val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
@@ -863,6 +868,16 @@ internal class Media3Engine(
     updateTunneling(value.toFloat())
     player.playbackParameters = PlaybackParameters(value.toFloat())
   }
+  override fun warmAdmission(fields: Map<String, Any?>) {
+    val active = plan ?: return
+    if (fields["sessionId"] != active.sessionId || fields.int("sourceGeneration") != active.sourceGeneration ||
+      fields.int("seekGeneration") != active.seekGeneration) return
+    val variant = fields.int("variant") ?: return
+    val attempt = fields.int("attempt") ?: return
+    val admitted = fields["admitted"] as? Boolean ?: return
+    adaptiveVod.item?.ladder?.resolveWarm(variant, attempt, admitted)
+  }
+
   override fun seek(seconds: Double) {
     val target = timeshiftStart()?.let { (seconds - it).coerceAtLeast(0.0) } ?: timeline.mediaTime(seconds)
     player.seekTo((target * 1000).toLong())

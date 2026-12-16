@@ -24,6 +24,10 @@ internal class AdaptiveVod(private val targetBytes: Int) {
   @Volatile var item: Item? = null
   private var videoSelection: VideoSelection? = null
 
+  fun warmAfterSample(current: Item) {
+    videoSelection?.firstUpgradeReserve(current, null, SystemClock.elapsedRealtime())
+  }
+
   class Item(
     val id: String, val policy: AdaptiveVodPolicy, val transcode: Boolean, val ladder: AdaptiveVodLadder,
     val openingRung: VideoRung? = null, initialResumeLevel: Int = 0,
@@ -57,7 +61,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       private set
     @Volatile private var observation: BufferObservation? = null
 
-    @Synchronized fun loaded(spec: DataSpec, completedMs: Long, format: Format?, bufferMs: Long, mediaMs: Long, elapsedMs: Long) {
+    @Synchronized fun loaded(spec: DataSpec, completedMs: Long, format: Format?, bufferMs: Long, mediaMs: Long, elapsedMs: Long): Boolean {
       val bitrate = format?.bitrate ?: 0
       val body = throughput.loaded(spec, completedMs, bitrate)
       if (format != null && bitrate > 0) {
@@ -100,6 +104,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         )
         observation = BufferObservation(bitrate, bufferMs, growing)
       }
+      return body != null && !body.paced && body.rateBps > 0 && body.bytes >= policy.firstUpgradeMinBodyBytes
     }
 
     fun canGrowOn(format: Format?): Boolean =
@@ -181,7 +186,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
               Log.i("vela-media3", "adaptive vod opening queue bufferMs=${bufferMs.toLong()} capMs=$cap nextSegmentMs=${current.observedSegmentMs}")
             }
             current.openingQueueLimited = true
-            if (!warm && current.openingQueue.allowUpgradeLoad(
+            if (current.openingQueue.allowUpgradeLoad(
                 parameters.playbackPositionUs + parameters.bufferedDurationUs, playableMs,
                 videoSelection?.firstUpgradeReserve(current, playableMs, now),
               )) return true
@@ -301,7 +306,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
           Log.d("vela-media3", "adaptive vod target height=${candidate.height} bitrate=${candidate.bitrate} " +
             "bufferMs=${bufferMs.toLong()} reserveMs=$reserveMs")
         }
-        if (candidate != null && current.usesEncoder(candidate)) current.ladder.warm(candidate)
+        if (candidate != null && current.usesEncoder(candidate)) current.ladder.warm(candidate, now)
       }
       super.updateSelectedTrack(playbackPositionUs, bufferedDurationUs, availableDurationUs, queue, mediaChunkIterators)
       if (upgradeTarget == selectedFormat && selectedFormat.bitrate > previousBitrate) {
@@ -317,10 +322,12 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       retry.selected(now, selectedFormat.bitrate)
     }
 
-    fun firstUpgradeReserve(current: Item, bufferMs: Double, now: Long): Long? {
+    fun firstUpgradeReserve(current: Item, bufferMs: Double?, now: Long): Long? {
       val from = previousFormat ?: return null
-      if (current !== boundItem || steppedUp || from.bitrate != openingBitrate) return null
-      val target = chooseUpgrade(current, from, bufferMs, now) ?: return null
+      if (item !== current || current !== boundItem || steppedUp || from.bitrate != openingBitrate) return null
+      val target = chooseUpgrade(current, from, bufferMs ?: bufferedUs / (1000.0 * speed), now) ?: return null
+      current.ladder.warm(target, now)
+      if (!current.ladder.upgradeAdmitted(target, now)) return null
       return current.ladder.switchBufferMs(target, current.transcode, current.targetDurationUs / 1000L)
     }
 
@@ -343,7 +350,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       }
       val bufferMs = bufferedUs / (1000.0 * speed)
       if (format.bitrate > previousBitrate) {
-        return format == replaceTarget || (format == upgradeTarget &&
+        return format == replaceTarget || (format == upgradeTarget && current.ladder.upgradeAdmitted(format, now) &&
           current.policy.canCommitUpgrade(bufferMs, current.ladder.switchBufferMs(format, current.transcode, current.targetDurationUs / 1000L)))
       }
       val risk = bufferMs < current.policy.unopenedUpgradeBufferMs
