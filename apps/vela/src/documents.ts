@@ -12,13 +12,14 @@ import latenight from '@vela/protocol/fixtures/skins/latenight/document';
 import lounge from '@vela/protocol/fixtures/skins/lounge/document';
 import marquee from '@vela/protocol/fixtures/skins/marquee/document';
 import mochi from '@vela/protocol/fixtures/skins/mochi/document';
+import starlit from '@vela/protocol/fixtures/skins/starlit/document';
 import { resolveAssetSource } from './asset-source';
 import { ASSETS } from './assets.generated';
 import { config } from './data/config';
 
 /** The built-in documents the appearance picker offers, Cinematic first. Each draws over the
  * Vela base (the resolver inherits it), so none needs to draw every route. */
-export const DOCUMENTS: SkinDocument[] = [cinematicDoc, mochi, marquee, jellytwin, index, lounge, latenight, kids, broadcast] as SkinDocument[];
+export const DOCUMENTS: SkinDocument[] = [cinematicDoc, mochi, marquee, jellytwin, index, lounge, latenight, kids, broadcast, starlit] as SkinDocument[];
 
 /** The app's own faces, which the Vela base's display type names. */
 export const APP_FONTS = {

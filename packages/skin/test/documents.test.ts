@@ -617,7 +617,7 @@ test.each([
   for (const [name, doc] of documents) {
     const resolved = resolveDocument(doc, width);
     const { headers } = shellHeader(resolved.shell!, { index: 0 }, { small: width < 600, flags: [] } as unknown as Env);
-    if (name === 'index' && width > 390) {
+    if ((name === 'index' && width > 390) || name === 'starlit') {
       expect(headers, name).toHaveLength(0);
       continue;
     }

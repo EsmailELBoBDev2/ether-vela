@@ -61,7 +61,7 @@ function visible(doc: SkinDocument, e: Env, predicate: (node: RNode) => boolean)
 // Jelly Twin offers the entries in its header's menu and its phone drawer alike.
 const SURFACES: Record<string, string[][]> = {
   cinematic: [['menu']], broadcast: [['menu']], index: [['menu']], jellytwin: [['menu'], ['drawer']], kids: [['gate', 'parent']],
-  latenight: [['menu']], lounge: [['menu']], marquee: [['menu']], mochi: [['menu']],
+  latenight: [['menu']], lounge: [['menu']], marquee: [['menu']], mochi: [['menu']], starlit: [['menu']],
 };
 
 describe('the entries', () => {
