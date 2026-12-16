@@ -662,9 +662,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const routeAvailable = !belongs(snapshot, plan) ||
     (snapshot?.audioShapingAvailable !== false && snapshot?.audioShapingState !== 'unavailable');
   const shapingPaths = vela.playback.audioShapingPaths(plan, routeAvailable);
-  const measuredLoudness = plan?.loudness ?? (plan?.audioDefaults ? undefined : titleLoudness);
-  const clientShaping = useMemo(() => audioShapingDSP(shapingFor(shaping, shapingPaths, 'client'), measuredLoudness),
-    [shaping, shapingPaths.nightMode, shapingPaths.dialogueBoost, shapingPaths.loudness, measuredLoudness]);
+  const measuredLUFS = (plan?.loudness ?? (plan?.audioDefaults ? undefined : titleLoudness))?.lufs;
+  const clientShaping = useMemo(() => audioShapingDSP(shapingFor(shaping, shapingPaths, 'client'), measuredLUFS),
+    [shaping.nightMode, shaping.dialogueBoost, shaping.loudness, shapingPaths.nightMode, shapingPaths.dialogueBoost, shapingPaths.loudness, measuredLUFS]);
   const chooseShaping = useCallback((changes: Partial<AudioShaping>) => {
     const keepPaused = viewerPaused.current || latest.current?.state === 'paused';
     if (vela.playback.setAudioShaping(sessionId, changes, routeAvailable)) resumePaused.current = keepPaused;
