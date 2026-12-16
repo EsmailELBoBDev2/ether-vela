@@ -34,6 +34,14 @@ import { admitTile, createGroup, endGroup, initSports, liveEventOnChannel, place
 import { screensAdmin, screensApi, screensBootstrap } from './screens';
 import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedFeature } from './trailer-embed';
 import { counterRetryRefusal, counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter, type CounterSource } from './client-launch';
+
+const sessionOutages = new WeakMap<Session, { until: number; media: boolean }>();
+
+function duringSessionOutage(session: Session, media = false): boolean {
+  const outage = sessionOutages.get(session);
+  return !!outage && Date.now() < outage.until && (!media || outage.media);
+}
+
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
 const logoFallbackChannel: V.Channel = {
@@ -1923,6 +1931,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(stopPreview(preview));
     }
     const s = currentSession(match[1], g);
+    if (duringSessionOutage(s)) fail('transient', 'network', 'Mock server outage', {}, 503);
     if (method === 'POST' && match[2] === 'warm') {
       const { variant, height } = body;
       if ((variant === undefined) === (height === undefined) ||
@@ -2175,9 +2184,24 @@ async function dispatch(req: Request): Promise<Response> {
       const plan = sessions.get(subtitleSelection[1]!)?.plan;
       return plan ? json({ trackId: plan.selectedSubtitleTrackId ?? null }) : new Response(null, { status: 404 });
     }
-    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version|switch-before-seek)$/.exec(url.pathname);
+    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version|switch-before-seek|outage)$/.exec(url.pathname);
+    if (req.method === 'DELETE' && sessionFault?.[2] === 'outage') {
+      const session = sessions.get(sessionFault[1]!);
+      if (session) sessionOutages.delete(session);
+      return new Response(null, { status: 204 });
+    }
     if (req.method === 'POST' && sessionFault) {
       const session = sessions.get(sessionFault[1]!);
+      if (sessionFault[2] === 'outage') {
+        if (!session) return new Response(null, { status: 404 });
+        const { durationMs, media } = await req.json();
+        if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 300_000) {
+          return new Response(null, { status: 400 });
+        }
+        sessionOutages.set(session, { until: Date.now() + durationMs, media: media !== false });
+        for (const disconnect of [...session.listeners.values()]) disconnect();
+        return new Response(null, { status: 204 });
+      }
       if (sessionFault[2] === 'switch-before-seek') {
         if (!session) return new Response(null, { status: 404 });
         switchBeforeSeek.add(session);
@@ -2312,6 +2336,7 @@ async function dispatch(req: Request): Promise<Response> {
     }
     const s = sessions.get(media[1]), g = s && grants.get(s.owner);
     if (!s || !g || g.revoked || g.expires < Date.now() || s.expires <= Date.now() || s.mediaToken !== media[2] || s.plan.state === 'ended') fail('auth', 'invalid_media_grant', 'Invalid media grant');
+    if (duringSessionOutage(s, true)) fail('transient', 'network', 'Mock media outage', {}, 503);
     if (media[3].startsWith('disc/') && (req.method === 'GET' || req.method === 'HEAD')) return discMedia(req, s, media[3].slice(5));
     if (s.plan.media === 'audio') return serveAudioSession(req, s, media[3]);
     const found = /^found-subtitles\/([^/]+)\.vtt$/.exec(media[3]);
