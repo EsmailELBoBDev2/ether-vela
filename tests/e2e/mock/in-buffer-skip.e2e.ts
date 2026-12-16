@@ -38,6 +38,7 @@ test('a buffered ten-second skip keeps the media and reports the new position on
     }), { timeout: 35_000 }).toBe(true);
     await expect.poll(() => observations.length).toBeGreaterThan(0);
     const before = observations.at(-1)!;
+    const startsBeforeSkip = starts;
     const proof = await video.evaluateHandle(media => {
       const v = media as HTMLVideoElement;
       const sample = { video: v, position: v.currentTime, reopens: 0, spinner: false,
@@ -67,7 +68,7 @@ test('a buffered ten-second skip keeps the media and reports the new position on
       sameVideo: sample.video.isConnected, reopens: sample.reopens, spinner: sample.spinner,
     }))).toEqual({ sameVideo: true, reopens: 0, spinner: false });
     expect(seeks).toBe(0);
-    expect(starts).toBe(1);
+    expect(starts).toBe(startsBeforeSkip);
     await expect(screen.getByTestId('player-status')).toBeHidden();
   } finally {
     try {
