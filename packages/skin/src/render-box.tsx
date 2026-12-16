@@ -1043,9 +1043,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
     // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
     const letterHandle = route && handleOn;
+    // Keep the shelf state in React while offscreen Home rows leave the native draw tree.
+    const clipHomeRows = homeRoute && liteRender();
     const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
+        removeClippedSubviews={clipHomeRows ? true : undefined}
         // Let the search clear button receive taps while the keyboard is open.
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
