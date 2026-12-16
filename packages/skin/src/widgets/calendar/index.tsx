@@ -10,6 +10,7 @@ import { points } from '../../css';
 import { usePageTop } from '../../page-header';
 import { gutter, gutterSmall } from '../../resolve/vela-base/look';
 import { navBase } from '../../resolve/vela-base/shell';
+import { calendarEventText } from './event-label';
 import { titleLines } from './title-lines';
 import { monthEventSplit } from './month-capacity';
 import { focusPressed, notePress, trackButton } from '../../escape';
@@ -320,6 +321,7 @@ const MonthCell = memo(function MonthCell({ day, today, outside, events, locale,
     justifyContent: 'center', paddingHorizontal: gap } as const;
   const dateTextNode = <Text numberOfLines={1} style={{ ...look.font(770), fontSize: 15 * scale,
     color: today ? look.accent : outside ? look.inkQuiet : look.ink }}>{date}</Text>;
+  const fullDate = dayLabel(locale, day, today);
   const inspect = () => showDay(day);
   return <View style={{
     flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', padding: gap,
@@ -328,7 +330,7 @@ const MonthCell = memo(function MonthCell({ day, today, outside, events, locale,
   }}>
     <View style={{ flexDirection: 'row', flexShrink: 0 }}>
       {events.length ? <Control {...controls} testID={`calendar-day-${day}`}
-        label={dayLabel(locale, day, today)} style={{ ...style, flex: 1 }} onPress={inspect}>{dateTextNode}</Control>
+        label={fullDate} style={{ ...style, flex: 1 }} onPress={inspect}>{dateTextNode}</Control>
         : <View style={style}>{dateTextNode}</View>}
       {more > 0 ? <Control {...controls} testID={`calendar-more-${day}`}
         label={msg('calendar.more', { count: number(more) })} onPress={inspect}
@@ -338,24 +340,20 @@ const MonthCell = memo(function MonthCell({ day, today, outside, events, locale,
         </Text>
       </Control> : null}
     </View>
-    {events.slice(0, shown).map(event => <MonthEvent key={event.id} {...controls} event={event} height={itemHeight} width={width - 2 * gap - 2} open={open} />)}
+    {events.slice(0, shown).map(event => <MonthEvent key={event.id} {...controls} event={event} date={fullDate} height={itemHeight} width={width - 2 * gap - 2} open={open} />)}
   </View>;
 });
 
-function eventName(event: CalendarItem) {
-  return event.show?.name ?? event.title.name;
-}
-
-const MonthEvent = memo(function MonthEvent({ event, height, width, open, ...controls }: Controls & {
-  event: DisplayEvent; height: number; width: number; open(target: string): void;
+const MonthEvent = memo(function MonthEvent({ event, date, height, width, open, ...controls }: Controls & {
+  event: DisplayEvent; date: string; height: number; width: number; open(target: string): void;
 }) {
   const { look, scale } = controls;
-  const title = eventName(event);
+  const { title, label } = calendarEventText(event);
   const narrow = width < 55;
   const art = event.artwork ? Math.min(width * (narrow ? 0.15 : 0.2), 23 * scale) : 0;
   const gap = narrow ? 1 : 3 * scale;
   const padding = narrow ? 1 : 2 * scale;
-  return <Control {...controls} testID={`calendar-chip-${event.id}`} label={title} onPress={() => open(event.target)} style={{
+  return <Control {...controls} testID={`calendar-chip-${event.id}`} label={label(date)} onPress={() => open(event.target)} style={{
     height, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap, paddingHorizontal: padding,
     borderWidth: 1, borderColor: look.edge, borderRadius: 5 * scale, backgroundColor: look.control,
   }}>
@@ -372,24 +370,17 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
   event: DisplayEvent; locale: string; timezone: string; open(target: string): void; sheet?: boolean; width: number;
 }) {
   const { look, scale } = controls;
-  const title = eventName(event);
+  const { title, episode, availability, watched, badges, label } = calendarEventText(event);
   const titleWidth = width - 2 - (sheet ? 130 * scale : 6 * scale);
   const narrow = !sheet && titleWidth < 60;
-  const episode = event.season == null ? '' : event.episode == null
-    ? msg('calendar.season', { season: number(event.season) })
-    : msg('calendar.episode', { season: number(event.season), episode: number(event.episode) });
   const episodeText = narrow && event.season != null && event.episode == null
     ? msg('calendar.seasonShort', { season: number(event.season) })
     : episode;
   const air = event.airAt ? Date.parse(event.airAt) : NaN;
   const time = Number.isFinite(air) ? dateText(locale, { timeZone: timezone, hour: 'numeric', minute: '2-digit' }, air, 'minute') : '';
-  const availability = msg(event.available ? 'calendar.available' : 'calendar.upcoming');
-  const watched = event.watched ? msg('calendar.watched') : '';
-  const badges = (event.badges ?? []).map(badge => ['new', 'premiere', 'finale'].includes(badge) ? msg(`calendar.badge.${badge}`) : badge);
-  const label = [title, episode, event.episodeName, time, availability, watched, ...badges].filter(Boolean).join(', ');
   const details = sheet ? [time, availability, watched, ...badges].filter(Boolean).join(' · ') : time;
   const availabilityBadge = narrow ? msg(event.available ? 'calendar.ready' : 'calendar.soon') : availability;
-  return <Control {...controls} testID={`calendar-event-${event.id}`} label={label} onPress={() => open(event.target)}
+  return <Control {...controls} testID={`calendar-event-${event.id}`} label={label(time)} onPress={() => open(event.target)}
     style={{ borderWidth: 1, borderColor: look.edge, borderRadius: look.radiusTile, flexShrink: 0,
       overflow: 'hidden', backgroundColor: look.control, flexDirection: sheet ? 'row' : 'column',
       ...(sheet && { alignItems: 'center', padding: 6 * scale, gap: 10 * scale }) }}>
@@ -409,6 +400,7 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
       {!sheet ? <View accessibilityElementsHidden style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 * scale }}>
         <StatusBadge text={availabilityBadge} look={look} scale={scale} accent={event.available} />
         {watched ? <StatusBadge text={watched} look={look} scale={scale} /> : null}
+        {badges.map((badge, index) => <StatusBadge key={index} text={badge} look={look} scale={scale} />)}
       </View> : null}
     </View>
   </Control>;
