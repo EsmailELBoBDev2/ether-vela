@@ -435,6 +435,25 @@ test('a shrinking window bounds the preview and the settled seek', () => {
 });
 
 for (const host of ['Android TV', 'Fire OS']) {
+  // Unmount cancels a pending settle after a tap (4076959a8) or release
+  // (c619cff4c). Expiry ends the hold just like a release.
+  for (const end of ['expiry', 'release', 'tap']) {
+    test(host + ' unmount before settlement after ' + end, () => {
+      const { send, position, seeks, unmount } = player(host);
+      send('right', 0);
+      // Queue the release before the guard so it wins at the same deadline.
+      if (end === 'release') setTimeout(() => send('right', 1), 500);
+      if (end === 'tap') send('right', 1);
+      else send('right', 0, 1);
+      advance(500);
+      expect(position()).toBe(end === 'tap' ? 130 : 220);
+      advance(100);
+      unmount();
+      advance(650);
+      expect(seeks).toEqual([]);
+    });
+  }
+
   for (const duration of [150, 600]) {
     test(host + ' a late release cannot cancel a reversal held for ' + duration + ' ms', () => {
       const { send, holdFor, position, seeks } = player(host);
