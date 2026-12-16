@@ -19,9 +19,21 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     })).status).toBe(200);
   };
   const segments = new Set<number>();
+  const openingSegments: number[] = [];
+  const openingHeaders = new Map<number, Record<string, string>>();
+  let beforeWarm: number[] | undefined;
   page.on('request', request => {
-    const height = /\/v(360|540|720)\/seg-\d+\.m4s$/.exec(new URL(request.url()).pathname)?.[1];
-    if (height) segments.add(Number(height));
+    const path = new URL(request.url()).pathname;
+    const match = /\/v(360|540|720)\/seg-(\d+)\.m4s$/.exec(path);
+    if (match) {
+      segments.add(Number(match[1]));
+      if (match[1] === '360') openingSegments.push(Number(match[2]));
+    }
+    if (beforeWarm === undefined && /\/sessions\/[^/]+\/warm$/.test(path)) beforeWarm = [...openingSegments];
+  });
+  page.on('response', response => {
+    const match = /\/v360\/seg-(\d+)\.m4s$/.exec(new URL(response.url()).pathname);
+    if (match) openingHeaders.set(Number(match[1]), response.headers());
   });
   await page.addInitScript(() => {
     Object.defineProperty(window, 'VideoDecoder', { configurable: true, value: undefined });
@@ -44,6 +56,13 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     expect(reply.status()).toBe(202);
     expect(reply.request().postDataJSON()).toEqual({ variant: 1 });
     expect(await reply.json()).toEqual({ warming: true });
+    expect(beforeWarm).toEqual([0, 1, 2]);
+    expect(openingHeaders.get(0)?.['x-ether-paced']).toBe('1');
+    expect(openingHeaders.get(1)?.['accept-ranges']).toBe('none');
+    expect(openingHeaders.get(1)?.['content-length']).toBeUndefined();
+    expect(openingHeaders.get(1)?.['x-ether-paced']).toBeUndefined();
+    expect(openingHeaders.get(2)?.['x-ether-paced']).toBeUndefined();
+    expect(openingHeaders.get(2)?.['accept-ranges']).toBe('bytes');
     await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
       height: value.videoHeight, position: Math.floor(value.currentTime), state: value.readyState,
     })), { timeout: 30_000 }).toMatchObject({ height: 540 });

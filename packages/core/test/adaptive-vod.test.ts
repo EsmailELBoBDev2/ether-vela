@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, firstUpgradeBudget, openingTranscodeBufferMs, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
+import { adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
 
 test('the first budget applies headroom to the peak segment body rate', () => {
   expect(firstUpgradeBudget(0)).toBe(0);
@@ -64,6 +64,9 @@ test('opening transcodes bound the queue and confirm partial jumps', () => {
   expect(openingTranscodeBufferMs(4000, false)).toBe(10_000);
   expect(openingTranscodeBufferMs(0, false)).toBe(10_000);
   expect(openingTranscodeBufferMs(4000, true)).toBe(11_000);
+  expect(openingTranscodeQueueFull(6100, 4000, false, 1)).toBe(false);
+  expect(openingTranscodeQueueFull(6600, 4000, false, 1)).toBe(true);
+  expect(openingTranscodeQueueFull(15_997, 4000, false, 1)).toBe(true);
   expect(canCommitFirstTarget(true, 720, 1080, 1)).toBe(false);
   expect(canCommitFirstTarget(true, 1080, 1080, 1)).toBe(true);
   expect(canCommitFirstTarget(true, 720, 1080, 2)).toBe(true);
@@ -77,4 +80,11 @@ test('queue repair only rewrites copy playback', () => {
   expect(queuedRepairRetainMs(true, false)).toBeUndefined();
   expect(queuedRepairRetainMs(false, true)).toBe(1000);
   expect(queuedRepairRetainMs(false, false)).toBe(6000);
+});
+
+test('paced markers prefer the explicit header and recognize legacy chunked keepalives', () => {
+  expect(encoderPacedResponse('1', 'bytes', '177486')).toBe(true);
+  expect(encoderPacedResponse(null, 'none', null)).toBe(true);
+  expect(encoderPacedResponse(null, 'none', '177486')).toBe(false);
+  expect(encoderPacedResponse(null, 'bytes', null)).toBe(false);
 });

@@ -66,7 +66,8 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
         if (status !in 200..299) throw MediaHttpFailure(status,
           originalLostResponse(status, conn.getHeaderField("X-Ether-Playback-Error")),
           mediaRetryAfter(conn.getHeaderField("Retry-After"))?.let { (System.nanoTime() / 1_000_000) + it.coerceAtMost(Long.MAX_VALUE / 2) })
-        body?.headers()
+        val contentLength = conn.getHeaderField("Content-Length")
+        body?.headers(encoderPacedResponse(conn.getHeaderField("X-Ether-Paced"), conn.getHeaderField("Accept-Ranges"), contentLength))
         if (status == 206) {
           val range = conn.getHeaderField("Content-Range")?.let { Regex("bytes (\\d+)-(\\d+)/(?:\\d+|\\*)").matchEntire(it) }
           if (range == null || range.groupValues[1].toLongOrNull() != dataSpec.position) throw IOException("Invalid media range response")
@@ -81,7 +82,7 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
             skip -= count
           }
         }
-        val length = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: C.LENGTH_UNSET.toLong()
+        val length = contentLength?.toLongOrNull() ?: C.LENGTH_UNSET.toLong()
         val available = if (length >= 0) (length - if (status == 200) dataSpec.position else 0).coerceAtLeast(0) else length
         remaining = when {
           dataSpec.length == C.LENGTH_UNSET.toLong() -> available

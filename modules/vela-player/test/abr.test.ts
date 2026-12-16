@@ -72,7 +72,7 @@ test('later upgrades require sustained throughput and eight seconds of buffer', 
   const [opening, alternate, target] = vodLadder;
   abr.loadedVod(opening, 1);
   abr.loadedVod(alternate, 4);
-  const evidence = { latest: 15e6, first: 9e6, sustained: 6e6, downgrade: 9e6, usefulBodies: 2 };
+  const evidence = { latest: 15e6, first: 9e6, sustained: 6e6, downgrade: 9e6, usefulBodies: 2, legacyUhdBudget: 0 };
   expect(abr.chooseVod(vodLadder, alternate, 7.99, evidence, 0, 1000)).toBe(alternate);
   expect(abr.chooseVod(vodLadder, alternate, 8, { ...evidence, sustained: 0 }, 0, 1000)).toBe(alternate);
   expect(abr.chooseVod(vodLadder, alternate, 8, evidence, 0, 1000)).toBe(target);
@@ -89,11 +89,13 @@ test('a transcode holds on a flat buffer or a small same-height bandwidth dip', 
   abr.loadedVod(lower, 8);
   abr.loadedVod(current, 9);
   abr.loadedVod(current, 9.1);
-  expect(abr.chooseVod(ladder, current, 9.1, { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6, usefulBodies: 2 }, 0, 1000)).toBe(current);
-  expect(abr.chooseVod(ladder, current, 2, { latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6, usefulBodies: 2 }, 0, 1000)).toBe(current);
+  const evidence = { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6, usefulBodies: 2, legacyUhdBudget: 0 };
+  expect(abr.chooseVod(ladder, current, 9.1, evidence, 0, 1000)).toBe(current);
+  expect(abr.chooseVod(ladder, current, 2, { ...evidence, latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
   abr.loadedVod(lower, 10, 4000, 1200);
   abr.loadedVod(lower, 10, 4000, 1200, true, 1700);
-  const capped = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 3 };
+  const capped = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 3, legacyUhdBudget: 13e6 };
+  expect(abr.chooseVod(ladder, lower, 10, { ...capped, legacyUhdBudget: 0 }, 0, 1000)).toBe(lower);
   expect(abr.chooseVod(ladder, lower, 10, capped, 0, 1000)).toBe(higher);
   expect(abr.chooseVod(ladder, lower, 10, { ...capped, sustained: 8e6 }, 0, 1000)).toBe(lower);
 });
@@ -101,7 +103,7 @@ test('a transcode holds on a flat buffer or a small same-height bandwidth dip', 
 test('a slow encoder upgrade retreats one rung and holds despite strong body throughput', () => {
   const abr = new AdaptiveBitrate();
   const [opening, lower, upper] = vodLadder;
-  const estimate = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 2 };
+  const estimate = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 2, legacyUhdBudget: 0 };
   abr.loadedVod(opening, 1);
   abr.loadedVod(upper, 6);
   abr.retreatFromSlowUpgrade(upper);
@@ -113,7 +115,7 @@ test('a single slow body does not force an encoder switch at low buffer', () => 
   const abr = new AdaptiveBitrate();
   abr.expensive = true;
   const [, lower, upper] = vodLadder;
-  const intermittent = { latest: 1e6, first: 9e6, sustained: 0, downgrade: 7e6, usefulBodies: 3 };
+  const intermittent = { latest: 1e6, first: 9e6, sustained: 0, downgrade: 7e6, usefulBodies: 3, legacyUhdBudget: 0 };
   expect(abr.chooseVod(vodLadder, upper, 2, intermittent, 0, 1000)).toBe(upper);
   expect(abr.chooseVod(vodLadder, upper, 2, { ...intermittent, downgrade: 2.5e6 }, 0, 1000)).toBe(lower);
 });
@@ -124,8 +126,27 @@ test('an encoder-paced opening rung caps upgrades when the server has no ladder 
   const [opening, nearby, high] = vodLadder;
   abr.loadedVod(opening, 4, 4000, 1600);
   abr.loadedVod(opening, 7, 4000, 1600);
-  const estimate = { latest: 20e6, first: 13e6, sustained: 0, downgrade: 13e6, usefulBodies: 2 };
+  const estimate = { latest: 20e6, first: 13e6, sustained: 0, downgrade: 13e6, usefulBodies: 2, legacyUhdBudget: 0 };
   expect(abr.chooseVod(vodLadder, opening, 7, estimate, 0, 1000)).toBe(nearby);
   const knownLadder = vodLadder.map(rung => rung === high ? { ...rung, encodeSpeed: 1.4 } : rung);
   expect(abr.chooseVod(knownLadder, opening, 7, estimate, 0, 1000).id).toBe(high.id);
+});
+
+test('paced bodies do not enter the first or same-rendition UHD estimate', () => {
+  const estimator = new BandwidthEstimator();
+  const add = (rendition: string, at: number, paced: boolean) => {
+    const body = new SegmentBodyTransfer();
+    body.read(60_000, 0);
+    body.read(60_000, 14);
+    estimator.sampleSegment(body, 1200, false, at, { rendition, paced });
+  };
+  add('240', 1000, true);
+  expect(estimator.vod(1500).first).toBe(0);
+  add('720', 2000, false);
+  add('1080', 3000, false);
+  add('1080', 4000, false);
+  add('1080', 5000, true);
+  expect(estimator.vod(5000, '1080').legacyUhdBudget).toBe(0);
+  add('1080', 6000, false);
+  expect(estimator.vod(6000, '1080').legacyUhdBudget).toBeGreaterThan(29_260_000);
 });

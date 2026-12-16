@@ -1,4 +1,4 @@
-import { adaptiveVod, canChangeRungHeight, openingTranscodeBufferMs, queuedRepairRetainMs, rungSwitchBufferMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
+import { adaptiveVod, canChangeRungHeight, encoderPacedResponse, openingTranscodeQueueFull, queuedRepairRetainMs, rungSwitchBufferMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -194,7 +194,8 @@ export class SegmentPipeline {
     signal: AbortSignal,
     segmentProgress?: (bytes: number, elapsed: number) => void,
     timeoutMs = 12000,
-    segmentHeaders?: (elapsedMs: number) => void,
+    segmentHeaders?: (elapsedMs: number, paced: boolean) => void,
+    rendition?: string,
   ): Promise<ArrayBuffer> {
     const started = performance.now();
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -252,19 +253,21 @@ export class SegmentPipeline {
       (!noStore && sameOrigin && !!(timing && timing.transferSize === 0 && timing.decodedBodySize > 0));
     const elapsedMs = performance.now() - started;
     if (body) {
-      this.bandwidth.sampleSegment(body, elapsedMs, cached);
-      if (!cached) segmentHeaders?.(headersMs);
+      const paced = encoderPacedResponse(response.headers.get('X-Ether-Paced'), response.headers.get('Accept-Ranges'),
+        response.headers.get('Content-Length'));
+      this.bandwidth.sampleSegment(body, elapsedMs, cached, performance.now(), { rendition, paced });
+      if (!cached) segmentHeaders?.(headersMs, paced);
     }
     else this.bandwidth.sample(size, elapsedMs, cached);
     return bytes.buffer;
   }
   private async bytes(url: string, signal: AbortSignal, segmentProgress?: (bytes: number, elapsed: number) => void,
-    segmentHeaders?: (elapsedMs: number) => void) {
+    segmentHeaders?: (elapsedMs: number, paced: boolean) => void, rendition?: string) {
     const deadline = performance.now() + 12000;
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await this.fetchBytes(url, signal, segmentProgress, undefined, segmentHeaders);
+          return await this.fetchBytes(url, signal, segmentProgress, undefined, segmentHeaders, rendition);
         } catch (error) {
           cancelled(signal);
           const retryable = error instanceof TypeError ||
@@ -476,6 +479,7 @@ export class SegmentPipeline {
     let openingDeadlineUsed = false;
     let firstPlayingAt: number | undefined;
     let openingQueueLimited = false;
+    let observedSegmentMs: number = adaptiveVod.defaultSegmentMs;
     let stalled = false;
     const incompatibleSwitches = new Set<string>();
     let warmAttempt = 0;
@@ -536,11 +540,9 @@ export class SegmentPipeline {
       if (played) firstPlayingAt ??= now;
       const ramping = vod && this.abr.usesEncoder(rendition) &&
         (firstPlayingAt === undefined || now - firstPlayingAt < adaptiveVod.openingRampMs);
-      const openingCap = ramping
-        ? openingTranscodeBufferMs(list.targetDuration * 1000, this.ladder.some(r =>
-          r.adaptiveVariant !== undefined && (r.encodeSpeed ?? 0) >= adaptiveVod.minRungSpeed,
-        )) * this.video.playbackRate / 1000
-        : target;
+      const openingCapReached = ramping && openingTranscodeQueueFull(ahead * 1000, observedSegmentMs, this.ladder.some(r =>
+        r.adaptiveVariant !== undefined && (r.encodeSpeed ?? 0) >= adaptiveVod.minRungSpeed,
+      ), this.video.playbackRate);
       if (vod) {
         const waiting = played && !this.video.paused && this.video.readyState < 3 && bufferAhead(this.video) < 0.1;
         if (waiting && !stalled) {
@@ -552,7 +554,8 @@ export class SegmentPipeline {
       let choice = rendition;
       if (vod && (sequence >= replaceThrough || this.abr.manual) &&
         (encoderUpgradeSegments === undefined || this.abr.manual || ahead * 1000 < adaptiveVod.unopenedUpgradeBufferMs)) {
-        choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now), this.dropRatio, now);
+        choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now, rendition.id),
+          this.dropRatio, now, ramping);
       } else if (!vod && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
       }
@@ -631,8 +634,9 @@ export class SegmentPipeline {
           }
         }
       }
-      if (vod && ahead >= openingCap && sequence >= replaceThrough && !replacement && seekingTo === null) {
-        if (ramping) openingQueueLimited = true;
+      if (vod && (openingCapReached || (!ramping && ahead >= target)) &&
+        sequence >= replaceThrough && !replacement && seekingTo === null) {
+        if (openingCapReached) openingQueueLimited = true;
         if (!first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
         await delay(250, signal);
         continue;
@@ -709,6 +713,7 @@ export class SegmentPipeline {
       let bodyMs = 0;
       let loadMs = 0;
       let headersMs: number | undefined;
+      let paced = false;
       try {
         bytes = replacement ?? await this.bytes(next.url, request.signal, (received, elapsed) => {
           firstByteElapsed ??= elapsed;
@@ -720,7 +725,7 @@ export class SegmentPipeline {
             abandon = lower;
             request.abort();
           }
-        }, vod ? elapsed => { headersMs = elapsed; } : undefined);
+        }, vod ? (elapsed, encoderPaced) => { headersMs = elapsed; paced = encoderPaced; } : undefined, vod ? rendition.id : undefined);
         loadMs = performance.now() - this.segmentStarted;
         replacement = undefined;
       } catch (error) {
@@ -795,8 +800,12 @@ export class SegmentPipeline {
         (previousCaptionSequence !== undefined && next.sequence !== previousCaptionSequence + 1));
       previousCaptionSequence = next.sequence;
       await this.audio?.fill(next.start, next.start + next.duration, list, signal);
-      if (vod) this.abr.loadedVod(rendition, bufferAhead(this.video), next.duration * 1000, headersMs,
-        ramping && openingQueueLimited, loadMs);
+      if (vod) {
+        const mediaMs = next.duration * 1000;
+        if (mediaMs >= adaptiveVod.defaultSegmentMs / 2) observedSegmentMs = mediaMs;
+        this.abr.loadedVod(rendition, bufferAhead(this.video), mediaMs, paced ? loadMs : headersMs,
+          ramping && openingQueueLimited, loadMs);
+      }
       if (first && live && this.liveWindowStart === null && this.buffer.buffered.length) {
         const offset = this.buffer.buffered.start(0) - next.start;
         list.segments.forEach((s) => {

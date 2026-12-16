@@ -17,6 +17,8 @@ export const adaptiveVod = {
   upgradeRetryCooldownMs: 3_000,
   openingRampMs: 24_000,
   defaultSegmentMs: 4_000,
+  openingQueueMarginMs: 500,
+  legacyUhdBodySamples: 3,
   bandwidthFraction: HEADROOM,
   abandonAfterDurationMultiple: 2,
   unopenedUpgradeBufferMs: 3_500,
@@ -47,6 +49,16 @@ export function openingTranscodeBufferMs(segmentMs: number, warm: boolean): numb
   const segment = segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs;
   const reserve = warm ? adaptiveVod.warmTranscodeStartupMs + segment : adaptiveVod.legacyTranscodeBufferMs;
   return reserve + segment;
+}
+
+export function openingTranscodeQueueFull(bufferMs: number, segmentMs: number, warm: boolean, speed: number): boolean {
+  const segment = segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs;
+  return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment, warm) + adaptiveVod.openingQueueMarginMs;
+}
+
+export function encoderPacedResponse(paced: string | null, ranges: string | null, contentLength: string | null): boolean {
+  // Legacy Ether starts with a keepalive free box before the media fragment exists.
+  return paced !== null ? paced.trim() === '1' : ranges?.trim().toLowerCase() === 'none' && contentLength === null;
 }
 
 export function canChangeRungHeight(encoder: boolean, from: number | undefined, to: number | undefined): boolean {

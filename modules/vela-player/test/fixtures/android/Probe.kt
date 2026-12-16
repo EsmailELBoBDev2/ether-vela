@@ -318,6 +318,12 @@ fun main(args: Array<String>) {
       request.responseHeaders.add("Content-Range", "bytes 0-3/10")
       request.sendResponseHeaders(206, 4)
       request.responseBody.write("0123".toByteArray())
+    } else if (request.requestURI.path in listOf("/media/paced", "/media/legacy-paced")) {
+      val legacy = request.requestURI.path == "/media/legacy-paced"
+      if (legacy) request.responseHeaders.add("Accept-Ranges", "none")
+      else request.responseHeaders.add("X-Ether-Paced", "1")
+      request.sendResponseHeaders(200, if (legacy) 0 else 10)
+      request.responseBody.write("0123456789".toByteArray())
     } else if (next != null) {
       request.responseHeaders.add("Location", next)
       request.sendResponseHeaders(302, -1)
@@ -357,9 +363,9 @@ fun main(args: Array<String>) {
     check(seen.takeLast(3).map { it.second } == listOf("fixture", null, null))
     check(read("/media/file", 3, 4) == "3456")
     check(read("/media/range", 3, 4) == "3456")
-    val observed = mutableListOf<Pair<DataSpec, Long>>()
+    val observed = mutableListOf<Triple<DataSpec, Long, Boolean>>()
     val measured = ScopedMediaDataSource(grant, bodyTransfer = { spec ->
-      MediaBodyTransfer { bytes, _, _ -> observed.add(spec to bytes) }
+      MediaBodyTransfer { bytes, _, _, paced -> observed.add(Triple(spec, bytes, paced)) }
     })
     val segment = DataSpec(Uri.parse("$origin/media/file"))
     val buffer = ByteArray(5)
@@ -372,7 +378,15 @@ fun main(args: Array<String>) {
       measured.open(segment)
       while (measured.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {}
     } finally { measured.close() }
-    check(observed.single() == (segment to 10L))
+    check(observed.single() == Triple(segment, 10L, false))
+    for (path in listOf("/media/paced", "/media/legacy-paced")) {
+      val pacedSegment = DataSpec(Uri.parse(origin + path))
+      try {
+        measured.open(pacedSegment)
+        while (measured.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {}
+      } finally { measured.close() }
+      check(observed.last() == Triple(pacedSegment, 10L, true))
+    }
     for (path in listOf("/media/attachment", "/media/file")) {
       val source = ScopedMediaDataSource(grant, isOriginal = { true })
       try {
@@ -844,6 +858,9 @@ private fun adaptiveVodThroughput() {
   check(policy.openingTranscodeBufferMs(4000, false) == 10_000L)
   check(policy.openingTranscodeBufferMs(0, false) == 10_000L)
   check(policy.openingTranscodeBufferMs(4000, true) == 11_000L)
+  check(!policy.openingTranscodeQueueFull(6100.0, 4000, false, 1f))
+  check(policy.openingTranscodeQueueFull(6600.0, 4000, false, 1f))
+  check(policy.openingTranscodeQueueFull(15_997.0, 4000, false, 1f))
   // The Fire TV UHD offer is 29.26 Mbit/s. Six seconds require two whole 4 s pieces.
   check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 16 * 1024 * 1024))
   check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 24 * 1024 * 1024))
@@ -875,9 +892,10 @@ private fun adaptiveVodThroughput() {
   check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000, true))
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
-  fun transfer(bodyMs: Long, chunkBytes: Int = 40_000): DataSpec {
+  fun transfer(bodyMs: Long, chunkBytes: Int = 40_000, paced: Boolean = false): DataSpec {
     val spec = DataSpec(uri)
     throughput.open(spec).apply {
+      headers(paced)
       read(0, 0)
       read(chunkBytes, 8_000_000_000)
       if (bodyMs > 0) read(chunkBytes, 8_000_000_000 + bodyMs * 1_000_000)
@@ -885,13 +903,30 @@ private fun adaptiveVodThroughput() {
     }
     return spec
   }
-  fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 40_000) =
-    throughput.loaded(transfer(bodyMs, chunkBytes), completedMs)
+  fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 40_000, paced: Boolean = false, bitrate: Int = 0) =
+    throughput.loaded(transfer(bodyMs, chunkBytes, paced), completedMs, bitrate)
 
   segment(500, 13, 18_020)
   check(throughput.snapshot(500).latestBps > 21_000_000.0)
   check(throughput.snapshot(500).peakBps == 0.0)
   check(throughput.snapshot(500).usefulBodies == 0)
+  throughput.clear()
+
+  // Google TV's two early 240p bodies started with keepalive padding,
+  // followed by a complete unpadded body late enough for a real network sample.
+  check(segment(1000, 155, 88_743, paced = true)?.paced == true)
+  check(segment(2600, 394, 100_750, paced = true)?.paced == true)
+  check(throughput.snapshot(2600).peakBps == 0.0)
+  segment(3600, 15, 52_161, bitrate = 464_000)
+  segment(4200, 13, 53_948, bitrate = 464_000)
+  check(throughput.snapshot(4200).peakBps > 65_000_000.0)
+  segment(5000, 12, 60_000, bitrate = 7_660_000)
+  segment(6000, 13, 60_000, bitrate = 7_660_000)
+  segment(7000, 12, 60_000, paced = true, bitrate = 7_660_000)
+  check(throughput.legacyUhdBudget(7000, 7_660_000) == 0.0)
+  segment(8000, 14, 60_000, bitrate = 7_660_000)
+  check(throughput.legacyUhdBudget(8000, 7_660_000) > 29_260_000.0)
+  check(throughput.legacyUhdBudget(17_001, 7_660_000) == 0.0)
   throughput.clear()
 
   segment(1_000, 80)

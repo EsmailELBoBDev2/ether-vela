@@ -33,6 +33,8 @@ internal data class AdaptiveVodPolicy(
   val legacyUhdMinFromHeight: Int = 1080,
   val openingRampMs: Long = 24_000,
   val defaultSegmentMs: Long = 4000,
+  val openingQueueMarginMs: Long = 500,
+  val legacyUhdBodySamples: Int = 3,
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
@@ -56,6 +58,11 @@ internal data class AdaptiveVodPolicy(
     val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
     val reserve = if (warm) warmTranscodeStartupMs + segment else legacyTranscodeBufferMs
     return reserve + segment
+  }
+
+  fun openingTranscodeQueueFull(bufferMs: Double, segmentMs: Long, warm: Boolean, speed: Float): Boolean {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment, warm) + openingQueueMarginMs
   }
 
   fun canChangeRungHeight(encoder: Boolean, from: Int, to: Int): Boolean =
@@ -122,6 +129,8 @@ internal data class AdaptiveVodPolicy(
         policy.number("legacyUhdMinFromHeight")?.toInt()?.takeIf { it > 0 } ?: 1080,
         policy.number("openingRampMs")?.toLong()?.takeIf { it > 0 } ?: 24_000,
         policy.number("defaultSegmentMs")?.toLong()?.takeIf { it > 0 } ?: 4000,
+        policy.number("openingQueueMarginMs")?.toLong()?.takeIf { it >= 0 } ?: 500,
+        policy.number("legacyUhdBodySamples")?.toInt()?.takeIf { it >= 2 } ?: 3,
       )
     }
   }
