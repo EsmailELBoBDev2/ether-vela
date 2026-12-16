@@ -5,6 +5,7 @@
 // hook stand for select and play/pause, the skip keys for the ten-second steps.
 const { withMainActivity } = require('expo/config-plugins');
 const nativeFocusOutline = require('./android-native-focus-outline');
+const focusAwareClipping = require('./android-focus-aware-clipping');
 
 module.exports = function withAndroidTVKeys(config) {
   return withMainActivity(config, mod => {
@@ -32,6 +33,7 @@ module.exports = function withAndroidTVKeys(config) {
     const code = `${marker}
 ${navigationTrace}
 ${nativeFocusOutline}
+${focusAwareClipping}
   private fun isVelaHeroButton(view: android.view.View?): Boolean {
     val id = view?.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
     return id?.startsWith("vela-hero-action:") == true
@@ -219,6 +221,7 @@ ${nativeFocusOutline}
       velaHeldPresses = 0
       return
     }
+    if (velaHeldDirection == android.view.View.FOCUS_DOWN) velaExposeFocusNeighbours(focused)
     val spacer = velaBlockingSpacer(focused, velaHeldDirection)
     if (spacer != null) {
       velaAskToDraw(focused, spacer)
@@ -545,8 +548,11 @@ ${nativeFocusOutline}
         // A press moves from where focus is on screen: a control focused as its row was drawn may not be
         // there yet (it is brought on screen before the next frame), and the scroll would jump past it.
         if (event.action == android.view.KeyEvent.ACTION_DOWN && (type == "up" || type == "down") && focused != null
-          && velaScrollAround(focused, android.view.View.FOCUS_DOWN) != null && focused.width > 0 && focused.height > 0) {
-          focused.requestRectangleOnScreen(android.graphics.Rect(0, 0, focused.width, focused.height), true)
+          && velaScrollAround(focused, android.view.View.FOCUS_DOWN) != null) {
+          if (focused.width > 0 && focused.height > 0) {
+            focused.requestRectangleOnScreen(android.graphics.Rect(0, 0, focused.width, focused.height), true)
+          }
+          velaExposeFocusNeighbours(focused)
         }
         val lazyDirection = when (type) {
           "down" -> android.view.View.FOCUS_DOWN

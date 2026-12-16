@@ -2,6 +2,7 @@ import { useSyncExternalStore, type ComponentRef, type ComponentType } from 'rea
 import type { TVFocusGuideView, ViewProps } from 'react-native';
 
 import type { LibraryDirectionPress } from './widgets/library/jump-model';
+import type { FocusAwareClipping } from './viewport-clipping';
 
 export interface LibraryPressScopeProps extends ViewProps {
   enabled: boolean;
@@ -67,6 +68,8 @@ export interface TvHostFacts {
   imperativeNativeProps?: boolean;
   /** Apply skin-provided outline opacity during native focus dispatch, ahead of React paint. */
   nativeFocusOutline?: NativeFocusOutlineHost;
+  /** Detach distant scroll children while keeping the requested focus neighbours available. */
+  focusAwareClipping?: FocusAwareClipping;
   /** Scroll commands in this host must run on the UI thread after native layout. */
   nativeScrollLayout?: boolean;
   /** Programmatic child focus can change a scroller's offset on this host. */
@@ -104,6 +107,10 @@ export function libraryPressScope() {
 
 export function nativeFocusOutline() {
   return facts.nativeFocusOutline;
+}
+
+export function focusAwareClipping() {
+  return facts.focusAwareClipping;
 }
 
 export function modalFocus() {

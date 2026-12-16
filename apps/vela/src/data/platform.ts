@@ -57,6 +57,9 @@ const tvFacts: TvHostFacts = {
   outsetFocusShadow: Platform.OS !== 'android' || Number(Platform.Version) >= 28,
   nativeScrollLayout: true,
   nativeFocusOutline: androidTv ? androidFocusOutline : undefined,
+  focusAwareClipping: androidTv ? neighbours => ({
+    nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: true,
+  }) : undefined,
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
