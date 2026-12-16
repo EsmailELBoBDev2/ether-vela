@@ -6,6 +6,7 @@ import { signInMockViewer } from './sign-in';
 const harbor = '0000000000000001' + (6_850_000_000_000_000).toString(16).padStart(16, '0');
 const summit = '0000000000000001' + (6_850_000_000_000_001).toString(16).padStart(16, '0');
 const daybreak = '0000000000000001' + (6_850_000_000_000_002).toString(16).padStart(16, '0');
+const longNetwork = '0000000000000001' + (6_850_000_000_000_003).toString(16).padStart(16, '0');
 
 for (const skin of ['Default', 'Late Night', 'Starlit'] as const) {
   test(`${skin} Home opens a Networks tile with the server's ranked collection`, async ({ app, browser, screen }) => {
@@ -33,21 +34,23 @@ for (const skin of ['Default', 'Late Night', 'Starlit'] as const) {
         const rect = frame?.getBoundingClientRect();
         return !!logo?.complete && logo.naturalWidth > logo.naturalHeight
           && logo.currentSrc.includes('/artwork/network-harbor?') && new URL(logo.currentSrc).searchParams.get('width') === '640'
-          && !!rect && rect.width > rect.height && (starlit ? frame?.parentElement?.textContent === '' : frame?.parentElement?.textContent === 'Harbor TV');
+          && !!rect && rect.width > rect.height && frame?.parentElement?.textContent === '';
       }, { id: harbor, starlit })).toBe(true);
 
       await expect.poll(() => browser.evaluate(({ summit, daybreak }) => {
-        const icon = document.querySelector<HTMLImageElement>(`[data-testid="network-art-${summit}"] img`);
+        const iconFrame = document.querySelector(`[data-testid="network-art-${summit}"]`);
+        const icon = iconFrame?.querySelector('img');
         const fallback = document.querySelector(`[data-testid="network-art-${daybreak}"]`);
-        const name = fallback?.querySelector('[dir]');
+        const name = fallback?.querySelector(`[data-testid="network-name-${daybreak}"]`);
         return {
           square: !!icon?.naturalWidth && icon.naturalWidth === icon.naturalHeight,
+          squareCaption: iconFrame?.parentElement?.textContent ?? null,
           background: fallback ? getComputedStyle(fallback).backgroundColor : null,
           ink: name ? getComputedStyle(name).color : null,
-          label: fallback?.textContent ?? null,
+          label: name?.textContent ?? null,
         };
       }, { summit, daybreak })).toEqual({
-        square: true, background: 'rgb(255, 198, 92)', ink: 'rgb(0, 0, 0)', label: 'Daybreak',
+        square: true, squareCaption: 'Summit Channel', background: 'rgb(255, 198, 92)', ink: 'rgb(0, 0, 0)', label: 'Daybreak',
       });
 
       await first.press('ArrowRight');
@@ -91,6 +94,16 @@ for (const skin of ['Default', 'Late Night', 'Starlit'] as const) {
           return !!rect && rect.top >= 0 && rect.bottom <= window.innerHeight;
         }, harbor)).toBe(true);
         await app.screenshot('latenight-network-row-390');
+        const longName = screen.getByTestId(`network-name-${longNetwork}`);
+        await longName.scrollIntoView();
+        await expect.poll(() => browser.evaluate(id => {
+          const label = document.querySelector<HTMLElement>(`[data-testid="network-name-${id}"]`);
+          return label ? {
+            truncatedOnOneLine: /^Astro\w*…$/.test(label.textContent ?? ''),
+            fits: label.scrollWidth <= label.clientWidth + 1,
+          } : null;
+        }, longNetwork)).toEqual({ truncatedOnOneLine: true, fits: true });
+        await app.screenshot('latenight-network-long-name-390');
       }
     } catch (error) {
       await app.screenshot('network-flow-failure');

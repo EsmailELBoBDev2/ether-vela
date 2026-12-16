@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { versionsAction } from '../src/resolve/vela-base/title';
-import { compactHeroText, fitTitle, menuHeadingScale, titleGridColumns, titleTextKind, TITLE_SCALE_FLOOR } from '../src/title-text';
+import { compactHeroText, fitTitle, fitWordmark, menuHeadingScale, titleGridColumns, titleTextKind, TITLE_SCALE_FLOOR } from '../src/title-text';
 import { accessor } from '../src/vocabulary';
 
 const fit = (value: string, width: number, lines = 2, height?: number) => {
@@ -16,6 +16,20 @@ test('a heading uses both lines before reducing its font size', () => {
   expect(title.text).toBe('The Hunchback,\nSoul of Paris');
   expect(title.scale).toBeGreaterThan(TITLE_SCALE_FLOOR);
   expect(title.scale).toBeLessThan(1);
+});
+
+test('a network wordmark shrinks before wrapping and never breaks a single word', () => {
+  // A phone tile is 132px wide and its wordmark uses 68% of that space.
+  const width = 132 * 0.68;
+  const wordmark = (words: string[], widths: number[]) => fitWordmark({ words, widths, width, space: 5, ellipsis: 10, lineHeight: 22 });
+  const daybreak = wordmark(['Daybreak'], [100]);
+  expect(daybreak.text).toBe('Daybreak');
+  expect(daybreak.scale).toBeLessThan(1);
+  expect(wordmark(['Classic', 'Broadcast', 'Media'], [53, 70, 46]).text).toBe('Classic\nBroadcast Media');
+  const long = wordmark(['AstrophotographyNetwork'], [230]);
+  expect(long.scale).toBe(TITLE_SCALE_FLOOR);
+  expect(long.text).toMatch(/^Astro\w*…$/);
+  expect(long.text).not.toContain('\n');
 });
 
 test('a leading zero stays with the rest of a wrapped heading', () => {

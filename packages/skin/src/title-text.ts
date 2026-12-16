@@ -146,3 +146,10 @@ export function fitTitle({ words, widths, adjoining, firstWordWidths, space, ell
   }
   return { text, scale: low };
 }
+
+/** Use a single line through the font floor before trying a line break at a space. */
+export function fitWordmark(options: Omit<TitleFit, 'lines' | 'adjoining'>) {
+  const single = fitTitle({ ...options, lines: 1 });
+  if (single.text === options.words.join(' ') || options.widths[0]! * TITLE_SCALE_FLOOR > options.width) return single;
+  return fitTitle({ ...options, lines: 2 });
+}
