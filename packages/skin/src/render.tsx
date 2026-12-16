@@ -259,7 +259,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
       {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
-        ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
+        ? <HomeWarmup host={host} /> : null}
       {showSlowHome ? (
         <View style={StyleSheet.absoluteFill}>
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>
