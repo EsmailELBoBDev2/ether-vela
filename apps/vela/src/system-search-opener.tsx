@@ -12,7 +12,7 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
   store: Store;
   phase: SearchGate['phase'];
   viewerSettled: boolean;
-  /** Menus and pickers over the page close for a remote term, as for remote Search on Android TV. */
+  /** Menus and pickers over the page close, as for remote Search on Android TV. */
   closeOverlays(): void;
 }) {
   const pathname = usePathname();
@@ -25,7 +25,7 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
     const arrived = () => setArrivals(count => count + 1);
     const take = () => {
       const term = systemSearchRequests?.take();
-      if (term !== undefined) systemSearch.deliver(term, 'remote');
+      if (term !== undefined) systemSearch.deliver(term);
     };
     const stopQueue = systemSearch.subscribe(arrived);
     const stopNative = systemSearchRequests?.subscribe(take);
@@ -42,8 +42,7 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
     const step = systemSearch.next({ phase, interactive, viewerSettled, pathname });
     if (!step || step === 'drop') return;
     const term = step.open;
-    // A link leaves menus as links always have.
-    if (step.source === 'remote') close.current();
+    close.current();
     if (term) {
       store.search.submit(term);
       seedSearchField(term);

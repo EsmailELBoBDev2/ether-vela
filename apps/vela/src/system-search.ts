@@ -20,10 +20,7 @@ export interface SearchGate {
   pathname: string;
 }
 
-/** Where a term came from: the system's in-app search (the remote's Siri button) or a search link. */
-export type SearchSource = 'remote' | 'link';
-
-export type SearchStep = { open: string; source: SearchSource } | 'drop';
+export type SearchStep = { open: string } | 'drop';
 
 /** Where choosing a viewer stands. */
 export interface ViewerChoice {
@@ -50,8 +47,8 @@ export function viewerSettled(choice: ViewerChoice): boolean {
 }
 
 export interface SystemSearch {
-  /** A term arrived (the latest wins, with its source). Blank opens Search as it is. */
-  deliver(term: string, source: SearchSource): void;
+  /** A term arrived (the latest wins). Blank opens Search as it is, except over a player. */
+  deliver(term: string): void;
   /** The app went to the background: a term still waiting is dropped (sign-in left unfinished). */
   background(): void;
   /** What to do with the waiting term now, if anything; a step taken clears it. */
@@ -61,11 +58,11 @@ export interface SystemSearch {
 }
 
 export function createSystemSearch(): SystemSearch {
-  let pending: { term: string; source: SearchSource } | undefined;
+  let pending: string | undefined;
   const listeners = new Set<() => void>();
   return {
-    deliver(term, source) {
-      pending = { term: term.trim(), source };
+    deliver(term) {
+      pending = term.trim();
       listeners.forEach(listener => listener());
     },
     background() {
@@ -73,17 +70,17 @@ export function createSystemSearch(): SystemSearch {
     },
     next(gate) {
       if (pending === undefined) return undefined;
-      // A fullscreen player or interactive app keeps the remote, as remote Search on Android TV:
-      // the term is not kept for later either, which would open Search when playback ends. A search
-      // link still opens Search over the player, as links always have.
-      if (pending.source === 'remote' && !allowsTvRemoteSearch(gate.pathname)) {
+      // Over a player or interactive app a term opens Search on top, as a search link always has, so
+      // the viewer can search from inside a show. An empty one leaves the player alone and is not
+      // kept for later. (Remote Search on Android TV is off over a player.)
+      if (!pending && !allowsTvRemoteSearch(gate.pathname)) {
         pending = undefined;
         return 'drop';
       }
       if (gate.phase !== 'signed-in' || !gate.interactive || !gate.viewerSettled || SIGNED_OUT_ROUTES.includes(gate.pathname)) return undefined;
-      const step = { open: pending.term, source: pending.source };
+      const term = pending;
       pending = undefined;
-      return step;
+      return { open: term };
     },
     subscribe(listener) {
       listeners.add(listener);
