@@ -72,7 +72,10 @@ mock.module('../../src/widgets/player/menus', () => ({
   AudioMenu() {}, PreferencesMenu() {}, qualityMenuRows() {}, SleepMenu() {}, SpeedMenu() {}, SubtitlesMenu() {},
 }));
 mock.module('../../src/widgets/player/volume', () => ({ Volume() {}, volumeSliderWidth() {} }));
-mock.module('../../src/widgets/player/player-focus', () => ({ PlayerRemoteContext: {}, useTimelineFocus: () => ({}) }));
+// The focus adapter supplies the host's remote facts to the scrubber.
+mock.module('../../src/widgets/player/player-focus', () => ({
+  PlayerRemoteContext: {}, useTimelineFocus: () => ({ remoteFocus: Platform.isTV && Platform.OS !== 'web', trackProps: {} }),
+}));
 let listeners: ((event: VegaHWEvent) => void)[] = [];
 mock.module('../../src/widgets/player/remote', () => ({
   fromViewer: () => true,
@@ -125,7 +128,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
   const actions = { ...intervals, remote, visible: !picture, backAction: 'exit', wake() {}, wakeOnKey() {},
     seekBy: (delta: number) => { immediate.push(delta); } } as unknown as Shortcuts;
   const props = {
-    ...intervals, timeline: playbackTimeline(), remoteTimeline: timeline, disabled: false, routeFocused: true,
+    ...intervals, timelineOwner: playbackTimeline(), remoteTimeline: timeline, disabled: false, routeFocused: true,
     onActive: mock((_active: boolean) => {}), onPreviewClearance() {},
     look: { scrim: '#000000', tv: Platform.isTV && !web, size: Number, text: () => ({}) },
     view: { duration, position: 100, buffered: [], chapters: [] },
@@ -142,7 +145,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     if (!window) return props;
     // Use the live bar's real window conversion in both directions.
     const bar = BottomBar({
-      ...props, timelineOwner: props.timeline, state: { playbackChoices: intervals }, live: { live: true, window: { ...window, seekable: true },
+      ...props, state: { playbackChoices: intervals, timeline: props.timelineOwner }, live: { live: true, window: { ...window, seekable: true },
         windowStartAt: 0, windowEdgeAt: 1000000 }, seek: props.onSeek, stepFrom: () => null,
     } as unknown as Parameters<typeof BottomBar>[0]);
     const row = children(bar.props.children).find(child => child.props.onLayout)!;
@@ -870,6 +873,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
     client: async () => ({}),
     playback: {
       audioShapingPaths: () => ({ nightMode: 'unavailable', dialogueBoost: 'unavailable', loudness: 'unavailable' }),
+      openingSelection: () => ({}),
       async liveTransport(_: string, command: { kind: string; positionSeconds: number }) {
         if (command.kind === 'seek') commands.push(command.positionSeconds);
         return true;
@@ -953,7 +957,7 @@ function watchPlayer(host: string, start: number, paused: boolean, programme?: '
   const p = player(host, 9000, false, programme ? { start: 100, position: start, edge: 900 } : undefined);
   const w = watch(start, paused, programme);
   p.props.view.position = start;
-  p.props.timeline = w.session.chrome.timeline!;
+  p.props.timelineOwner = w.session.chrome.timeline!;
   p.props.onSeek = seconds => {
     w.session.chrome.send({ type: 'seek', seconds });
     return p.seeks.push(seconds);
@@ -1023,7 +1027,7 @@ for (const os of ['ios', 'web']) {
         slots = barSlots;
         cursor = 0;
         const bar = BottomBar({
-          state: session.chrome, live: { live: false }, timelineOwner: session.chrome.timeline,
+          state: session.chrome, live: { live: false },
           remoteTimeline: { current: null }, look: { tv: false, touch: os === 'ios', size: Number, text: () => ({}) },
           view: { duration: 1000, position: 100, buffered: [], chapters: [] },
           seek: (seconds: number) => session.chrome.send({ type: 'seek', seconds }),
@@ -1086,7 +1090,7 @@ for (const end of ['Home during hold', 'Home during tap', 'source', 'title', 'cl
       w.back();
     }
     if (end !== 'close') {
-      p.props.timeline = w.renderSession().chrome.timeline!;
+      p.props.timelineOwner = w.renderSession().chrome.timeline!;
       p.render();
     }
     const active = activity().at(-1)!;
@@ -1117,7 +1121,7 @@ test('a retained TV scrubber drops the previous source preview', () => {
   const { p, w } = watchPlayer('Android TV', 100, false);
   p.right('began');
   expect(p.right('ended')).toBe(130);
-  p.props.timeline = w.replace('source').chrome.timeline!;
+  p.props.timelineOwner = w.replace('source').chrome.timeline!;
   p.props.view.position = 200;
   p.render();
   expect(p.position()).toBe(200);
@@ -1651,7 +1655,7 @@ for (const boundary of ['title', 'session', 'source'] as const) {
     const next = w.replace(boundary);
     w.report(100, false, false);
     const p = player('Android TV');
-    p.props.timeline = next.chrome.timeline!;
+    p.props.timelineOwner = next.chrome.timeline!;
     p.props.onSeek = seconds => {
       next.chrome.send({ type: 'seek', seconds });
       return p.seeks.push(seconds);
@@ -1774,7 +1778,7 @@ test('session writes to the playback cursor stay identical to main', async () =>
     'presented.current = presentedAfter(presented.current, reported.current, next);',
     "if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;",
     "paused.current = next.state === 'paused';",
-    "if (event.command.kind === 'seek') presented.current = false;",
+    'presented.current = false;',
     'position.current = held;',
   ]);
 });

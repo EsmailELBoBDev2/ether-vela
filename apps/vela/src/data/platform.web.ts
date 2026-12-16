@@ -2,6 +2,8 @@
 // build may point elsewhere; a desktop shell implies no server), secrets in the page's storage, a sign-in link's one-time code read
 // once from the address and removed from it, and what the browser engine's probe says it plays.
 import { Dimensions, PixelRatio, Platform } from 'react-native';
+import { preferences } from './preferences';
+import { canListen, canReadBooks } from '../media/experience-capabilities.web';
 import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
 import { preferFocus, isTvFormFactor, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
@@ -108,12 +110,20 @@ export function platform(): VelaPlatform {
     // is missing (vela-app://app) must still reach sign-in rather than fail on its own origin.
     etherOrigin: development || (desktop || standalone || host ? undefined : pageServerOrigin(location.origin)),
     secrets,
+    playbackPreferences: preferences,
     device: desktop
       ? { name: `Vela for ${DESKTOP_NAMES[desktop.platform]}`, platform: desktop.platform === 'mac' ? 'macos' : desktop.platform }
       : { name: host?.name ?? 'Vela browser', platform: 'web' },
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     embeddedMedia: VelaPlayer.embeddedCapabilities,
+    playbackScreenSize: VelaPlayer.playbackDisplay ? undefined : () => {
+      if (typeof window === 'undefined') return;
+      const { width, height } = window.screen;
+      const scale = window.devicePixelRatio;
+      return { width: Math.round(Math.max(width, height) * scale), height: Math.round(Math.min(width, height) * scale) };
+    },
+    playbackDisplay: VelaPlayer.playbackDisplay,
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
     page: host ? undefined : { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },
@@ -131,6 +141,7 @@ export function platform(): VelaPlatform {
         close: () => { if (popup && !popup.closed) popup.close(); },
       };
     },
+    libraryExperiences: { read: canReadBooks(), listen: canListen() },
     clientLaunch: canLaunchPluginApp() && !!clientLaunchParentOrigin(),
     trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: isTvFormFactor() }) && canEmbed(),
     mock: config.mock,

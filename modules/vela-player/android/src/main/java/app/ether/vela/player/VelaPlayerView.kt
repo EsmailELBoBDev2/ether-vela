@@ -70,6 +70,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private var previewDirty = false
   private var pendingPlan: Map<String, Any?>? = null
   private var planDirty = false
+  private var pendingPreroll = false
   private var previewHasPts = false
   private var previewHasFrame = false
   private val report = PlayerReport(
@@ -217,9 +218,21 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     pgsWindowDirty = true
   }
 
+  private var pendingShaping: ShapingSettings? = null
+  private var shapingDirty = false
+
+  fun setAudioShaping(fields: Map<String, Any?>?) {
+    pendingShaping = ShapingSettings.from(fields)
+    shapingDirty = true
+  }
+
   private var pendingSound: Map<String, Any?>? = null
 
   fun setSound(sound: Map<String, Any?>?) { pendingSound = sound }
+
+  fun setPreroll(enabled: Boolean) { pendingPreroll = enabled }
+
+  var pendingWarmAdmission: Map<String, Any?>? = null
 
   fun applyProps() {
     controller.ambient = pendingAmbient
@@ -235,7 +248,19 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       }
     }
     if (!previewMode) {
+      controller.setPreroll(pendingPreroll)
+      if (android.os.Build.VERSION.SDK_INT >= 34) {
+        // Separate the surfaces while both decoders run. Transparent, overlapping
+        // SurfaceViews beneath the window can expose the wrong buffer.
+        video.setSurfaceLifecycle(if (pendingPreroll) SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT
+          else SurfaceView.SURFACE_LIFECYCLE_DEFAULT)
+        video.translationX = if (pendingPreroll) 32_768f else 0f
+      }
       pendingSound?.let(controller::setSound)
+      if (shapingDirty) {
+        shapingDirty = false
+        controller.setAudioShaping(pendingShaping)
+      }
       // Caption and command props can arrive without a plan change.
       if (planDirty) {
         planDirty = false
@@ -247,6 +272,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
         pendingPgsWindow = null
       }
     }
+    pendingWarmAdmission?.let(controller::warmAdmission)
+    pendingWarmAdmission = null
     pendingSound = null
     pendingCommand?.let { performCommand(it) }
     pendingCommand = null
@@ -257,6 +284,10 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   fun setServerError(failure: Map<String, Any?>?) = controller.setServerError(failure)
 
   fun setCommand(command: Map<String, Any?>?) { pendingCommand = command }
+
+  fun bufferedSeek(seek: Map<String, Any?>) {
+    if (isAttachedToWindow && !preview.isSet) controller.bufferedSeek(seek)?.let { onCommand(it) }
+  }
 
   private fun performCommand(command: Map<String, Any?>?) {
     if (!preview.isSet) {

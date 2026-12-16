@@ -123,14 +123,21 @@ export function defaultHlsVariant(text: string, base: string, resolve = resolveR
 
 /** Read the variant references in server order. Each reference is scoped before it can be fetched. */
 export function hlsVariants(text: string, base: string): string[] {
+  return hlsVariantReferences(text, base).map(variant => variant.url);
+}
+
+export interface HlsVariantReference { url: string; speed?: number }
+
+export function hlsVariantReferences(text: string, base: string): HlsVariantReference[] {
   if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS manifest');
   const origin = new URL(base).origin;
-  return Array.from(text.matchAll(/^\s*#EXT-X-STREAM-INF:[^\r\n]*(?:\r?\n[ \t]*)+([^\r\n]*)/gm), match => {
-    const uri = match[1].trim();
+  return Array.from(text.matchAll(/^\s*#EXT-X-STREAM-INF:([^\r\n]*)(?:\r?\n[ \t]*)+([^\r\n]*)/gm), match => {
+    const uri = match[2].trim();
     if (!uri || uri.startsWith('#')) throw new Error('HLS variant is missing');
     const url = new URL(uri, base);
     if (url.origin !== origin || url.username || url.password) throw new Error('HLS variant outside broker origin');
-    return url.href;
+    const speed = Number(/(?:^|,)X-ETHER-SPEED=([0-9.]+)(?:,|$)/.exec(match[1])?.[1]);
+    return { url: url.href, ...(Number.isFinite(speed) && speed > 0 ? { speed } : {}) };
   });
 }
 

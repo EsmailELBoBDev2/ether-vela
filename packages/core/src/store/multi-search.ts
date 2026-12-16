@@ -1,6 +1,6 @@
 import type { Connection } from '../adapter/connection';
 import type { Card } from '../models';
-import type { Viewer } from '../wire';
+import type { SearchKind, Viewer } from '../wire';
 import type { VelaState } from './index';
 
 export interface SearchResult {
@@ -52,11 +52,11 @@ export async function searchDeadline<T>(parent: AbortSignal, ms: number, read: (
 }
 
 /** All-server title search uses each adapter's fast lane and its own cursor. */
-export async function searchServer(connection: Connection, query: string, generation: number, idempotencyKey: string, cursor: string | undefined, signal: AbortSignal) {
+export async function searchServer(connection: Connection, query: string, generation: number, idempotencyKey: string, cursor: string | undefined, kind: SearchKind | undefined, signal: AbortSignal) {
   const tokens = await connection.credentials.get();
   signal.throwIfAborted();
   if (!tokens) throw new Error('Session ended');
-  const page = await connection.adapter.search({ query, generation, idempotencyKey, cursor }, signal);
+  const page = await connection.adapter.search({ query, generation, idempotencyKey, cursor, kind }, signal);
   signal.throwIfAborted();
   const images = await connection.images();
   signal.throwIfAborted();

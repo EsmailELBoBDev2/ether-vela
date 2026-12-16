@@ -11,8 +11,8 @@ import { HostContext } from '@vela/skin/src/host';
 import { MediaActionsContext } from '@vela/skin/src/widgets/media';
 import { MiniPlayerInset } from '@vela/skin/src/widgets/media/mini-player-inset';
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from '@vela/skin/src/widgets/media/player';
-import { NOW_PLAYING_PLAY, nowPlayingDockFocus } from '@vela/skin/src/widgets/media/now-playing-focus';
-import { tvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
+import { NOW_PLAYING_PLAY, nowPlayingRouteActive } from '@vela/skin/src/widgets/media/now-playing-focus';
+import { isTvFocus, tvFocus } from '@vela/skin/src/tv-focus';
 import { MOTION, Presence } from '@vela/skin/src/presence';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { focusElement } from '@vela/skin/src/escape';
@@ -50,33 +50,11 @@ const Above = Platform.OS === 'ios' && !Platform.isTV ? FullWindowOverlay : Frag
 
 /** On a TV, Now Playing draws over a page that stays in the focus engine: while open it takes the
  * focus and keeps it (the remote's presses never reach the page beneath), and gives it back on close. */
-function TVFocusTrap({ open, playTarget, guideAction, children }: {
-  open: boolean; playTarget?: number; guideAction: ReturnType<typeof nowPlayingDockFocus>['guideAction']; children: ReactNode;
-}) {
-  const guide = useRef<TvFocusGuideRef>(null);
-  const destinations = useMemo(() => playTarget === undefined ? undefined : [playTarget], [playTarget]);
-  const restore = useRef<number>(0);
-  const cancelRestore = useCallback(() => cancelAnimationFrame(restore.current), []);
-  useEffect(() => cancelRestore, [open, playTarget, cancelRestore]);
-  // A native route transition can reset the focus system while the overlay is open.
-  // The guide points to Play on entry. Recover only if focus has left its whole subtree.
-  const recover = open && playTarget !== undefined ? () => {
-    cancelRestore();
-    restore.current = requestAnimationFrame(() => focusElement(NOW_PLAYING_PLAY));
-  } : undefined;
-  useEffect(() => {
-    if (!guideAction) return;
-    if (guideAction === 'clear') {
-      guide.current?.setDestinations?.([]);
-      return;
-    }
-    const frame = requestAnimationFrame(() => guide.current?.requestTVFocus?.());
-    return () => cancelAnimationFrame(frame);
-  }, [open, playTarget, guideAction]);
-  if (!Platform.isTV) return <>{children}</>;
+function TVFocusTrap({ open, children }: { open: boolean; children: ReactNode }) {
+  if (!isTvFocus()) return <>{children}</>;
+  // Now Playing owns the request to focus Play on entry. The dock only confines focus.
   return (
-    <TVFocusGuideView ref={guide} style={fill} focusable={open} destinations={destinations}
-      onFocusEnter={recover ? cancelRestore : undefined} onFocusLeave={recover}
+    <TVFocusGuideView style={fill} focusable={open}
       trapFocusUp={open} trapFocusDown={open} trapFocusLeft={open} trapFocusRight={open}>
       {children}
     </TVFocusGuideView>
@@ -142,7 +120,6 @@ export function AudioDock({ children }: { children: ReactNode }) {
   const pageColor = useMemo(() => resolveUi(ui).page, [ui]);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [playTarget, setPlayTarget] = useState<number>();
   const [panel, setPanel] = useState<NowPlayingPanel | undefined>(undefined);
   useEffect(() => onOpenNowPlaying(next => { setPanel(next); setExpanded(false); setOpen(true); }), []);
   useEffect(() => attachAudioEngine(store), [store]);
@@ -240,13 +217,10 @@ export function AudioDock({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [fullscreen, leaveVisualizer]);
   const nowPlayingOpen = playing && open;
-  const { routeActive, appleTV, guideTarget, guideAction } = nowPlayingDockFocus({
-    tvFocus: tvFocus(), open: nowPlayingOpen, fullscreen, playTag: playTarget,
-  });
+  const routeActive = nowPlayingRouteActive(tvFocus(), nowPlayingOpen);
   const dock = useMemo<ListenDock>(() => ({
     close, openVisualizer: readyToOpen ? openVisualizer : undefined, visualizer: visualizerSwitch, hidden: fullscreen, open: nowPlayingOpen,
-    setPlayTarget: appleTV ? setPlayTarget : undefined,
-  }), [close, readyToOpen, openVisualizer, visualizerSwitch, fullscreen, nowPlayingOpen, appleTV]);
+  }), [close, readyToOpen, openVisualizer, visualizerSwitch, fullscreen, nowPlayingOpen]);
   const noBack = useCallback(() => undefined, []);
   const noParams = useCallback(() => undefined, []);
   const screenActions = useAppScreenActions({ host: host ?? null, back: noBack, setParams: noParams });
@@ -267,7 +241,7 @@ export function AudioDock({ children }: { children: ReactNode }) {
   // tabs above the screen.
   const nowPlaying = (
     <Presence shown={nowPlayingOpen} still={still} offstage={Platform.isTV ? { opacity: 0 } : { y: fromBar, opacity: 0 }} enterMs={NOW_PLAYING_ENTER} exitMs={NOW_PLAYING_EXIT} style={fill}>
-      <TVFocusTrap open={nowPlayingOpen} playTarget={guideTarget} guideAction={guideAction}>
+      <TVFocusTrap open={nowPlayingOpen}>
         <View collapsable={false} style={[fill, visuals && { backgroundColor: pageColor }]} testID={fullscreen ? 'visualizer-page' : undefined}
           {...(fullscreen ? { ...MODAL_DIALOG_PROPS, accessibilityLabel: msg('visualizer.setting') } : { accessibilityViewIsModal: true })}>
           <ListenDockContext.Provider value={dock}>

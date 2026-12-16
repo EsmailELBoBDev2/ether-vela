@@ -16,10 +16,11 @@ function fixture() {
     servers: { ...initialServers, selectedId: 'a', list: ['a', 'b'].map(id => ({
       id, name: id.toUpperCase(), status: 'ready', origin: `https://${id}.example`, selected: id === 'a',
     })) },
-    search: initialSearch, home: {}, titles: {}, related: {}, rows: {}, library: {}, collections: {}, libraries: idle(),
+    search: { ...initialSearch, searchKinds: ['show'] }, home: {}, titles: {}, related: {}, rows: {}, library: {}, collections: {}, libraries: idle(),
   } as unknown as VelaState);
-  const reply = ({ query, generation }: CatalogueSearch) => ({
-    generation, items: [{ id: '42', kind: 'movie', name: query, genres: [], artwork: [] }],
+  const reply = ({ query, generation, kind }: CatalogueSearch) => ({
+    generation, items: kind === 'show' ? [{ id: '43', kind: 'show', name: query, genres: [], artwork: [] }]
+      : [{ id: '42', kind: 'movie', name: query, genres: [], artwork: [] }],
   });
   const viewers = { a: 'viewer-a', b: 'viewer-b' };
   const writes: string[] = [];
@@ -144,4 +145,31 @@ test('a deadline aborts an unresponsive server and parent cancellation wins imme
   controller.abort(new Error('New query'));
   await expect(pending).rejects.toThrow('New query');
   expect(signal?.aborted).toBe(true);
+});
+
+test('All Servers sends the selected kind on each first page and cursor request', async () => {
+  const f = fixture();
+  f.search.setAll(true);
+  f.search.setQuery('Meridian');
+  await settle();
+
+  const resume = f.pause();
+  f.search.setOptions({ kind: 'show' });
+  expect(f.box.get().search.filtering).toBe(true);
+  expect(f.box.get().search.sections?.map(s => s.results[0]?.card.kind)).toEqual(['movie', 'movie']);
+  await settle();
+  expect(f.box.get().search.sections?.map(s => s.results[0]?.card.kind)).toEqual(['show', 'movie']);
+  expect(f.box.get().search.filtering).toBe(true);
+  resume();
+  await settle();
+  expect(f.box.get().search.filtering).toBe(false);
+  expect(f.box.get().search.sections?.map(s => s.results.map(r => r.card.kind))).toEqual([['show'], ['show']]);
+
+  f.search.serverPage('a');
+  await settle();
+  expect(f.requests.map(({ id, request }) => [id, request.kind, request.cursor])).toEqual([
+    ['a', undefined, undefined], ['b', undefined, undefined],
+    ['a', 'show', undefined], ['b', 'show', undefined], ['a', 'show', 'next-a'],
+  ]);
+  f.search.clear();
 });

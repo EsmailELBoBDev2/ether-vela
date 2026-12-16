@@ -2,17 +2,23 @@
 // (packages/player-api).
 package app.ether.vela.player
 
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.facebook.react.uimanager.UIManagerHelper
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class VelaPlayerModule : Module() {
+  private val main = Handler(Looper.getMainLooper())
   private val discSounds = LinkedHashMap<Int, ExoPlayer>()
 
   private fun stopDiscSound(id: Int) {
@@ -43,6 +49,35 @@ class VelaPlayerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VelaPlayer")
     Constant("liveScrubSeek") { true }
+
+    Function("bufferedSeek") { viewTag: Int, seek: Map<String, Any?> ->
+      // ExoPlayer belongs to the main looper. Enqueue directly from the synchronous
+      // Expo call so the command does not wait for React to render and mount props.
+      main.post {
+        val react = appContext.runtime.reactContext ?: return@post
+        val view = runCatching {
+          UIManagerHelper.getUIManagerForReactTag(react, viewTag)?.resolveView(viewTag)
+        }.getOrNull() as? VelaPlayerView
+        view?.bufferedSeek(seek)
+      }
+      Unit
+    }
+
+    Function("hasHardwareKeyboard") {
+      appContext.reactContext?.let {
+        InputDevice.getDeviceIds().any { id ->
+          val device = InputDevice.getDevice(id) ?: return@any false
+          isHardwareKeyboard(
+            virtual = device.isVirtual,
+            alphabetic = device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC,
+            // Older Android versions lack the external-device flag, but report USB/Bluetooth IDs.
+            external = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else null,
+            hasHardwareId = device.vendorId != 0 && device.productId != 0,
+            directional = device.supportsSource(InputDevice.SOURCE_DPAD),
+          )
+        }
+      }
+    }
 
     // Local playback of downloads needs the downloads root's scope even before any downloads call.
     OnCreate {
@@ -242,14 +277,23 @@ class VelaPlayerModule : Module() {
       Prop("plan") { view: VelaPlayerView, plan: Map<String, Any?>? ->
         view.setPlan(plan)
       }
+      Prop("preroll") { view: VelaPlayerView, enabled: Boolean? ->
+        view.setPreroll(enabled == true)
+      }
       Prop("preview") { view: VelaPlayerView, preview: Map<String, Any?>? ->
         view.setPreview(preview)
       }
       Prop("active") { view: VelaPlayerView, active: Boolean? ->
         view.setActive(active ?: true)
       }
+      Prop("audioShaping") { view: VelaPlayerView, shaping: Map<String, Any?>? ->
+        view.setAudioShaping(shaping)
+      }
       Prop("sound") { view: VelaPlayerView, sound: Map<String, Any?>? ->
         view.setSound(sound)
+      }
+      Prop("warmAdmission") { view: VelaPlayerView, result: Map<String, Any?>? ->
+        view.pendingWarmAdmission = result
       }
       Prop("command") { view: VelaPlayerView, command: Map<String, Any?>? ->
         view.setCommand(command)

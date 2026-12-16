@@ -20,6 +20,7 @@ export async function followSession(
   signal?: AbortSignal,
   onLiveEvent?: (liveEvent: LiveEventRef | null) => void,
   onActivity?: () => void,
+  onSnapshot?: (snapshot: SessionSnapshot) => void,
 ): Promise<void> {
   let snapshot: SessionSnapshot = await api.sessionSnapshot(sessionId, signal);
   let revision = snapshot.revision;
@@ -28,6 +29,7 @@ export async function followSession(
   let planRevision = revision;
   const planCursors = new Set<string>();
   signal?.throwIfAborted();
+  onSnapshot?.(snapshot);
   onPlan(present(withPlaying(snapshot.plan, snapshot)));
   if (snapshot.liveEvent !== undefined) onLiveEvent?.(liveEventRef(snapshot.liveEvent));
   await api.streamSession(sessionId, snapshot.cursor, async event => {
@@ -43,6 +45,7 @@ export async function followSession(
     switch (value.type) {
       case 'snapshot':
         snapshot = { ...value.snapshot, plan: withPlaying(withPlaying(value.snapshot.plan, value.snapshot), value) };
+        onSnapshot?.(snapshot);
         break;
       case 'plan':
         if (value.revision !== planRevision) {
@@ -64,6 +67,7 @@ export async function followSession(
         throw new VelaError(value.error, 200);
       default:
         snapshot = await api.sessionSnapshot(sessionId, signal);
+        onSnapshot?.(snapshot);
         break;
     }
     revision = snapshot.revision;

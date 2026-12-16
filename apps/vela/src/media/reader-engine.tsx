@@ -6,7 +6,7 @@
 // TV has no reader (books offer no Read there, widgets/media/pages.tsx): null, as for any host
 // without a web view.
 import { useRef } from 'react';
-import { Platform } from 'react-native';
+import { canReadBooks } from './experience-capabilities';
 import { fetch as download } from 'expo/fetch';
 import type { ReaderBook, ReaderEngine, ReaderLocation, ReaderSettings } from '@vela/skin/src/blocks/read/reader-engine';
 import { readerChunk } from '@vela/skin/src/blocks/read/reader-bytes';
@@ -16,7 +16,7 @@ type Input = Parameters<Parameters<ReaderEngine['onInput']>[0]>[0];
 const INPUTS: readonly string[] = ['next', 'previous', 'toggle-chrome', 'show-chrome', 'escape'];
 
 export function createReaderEngine(): ReaderEngine | null {
-  if (Platform.isTV || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return null;
+  if (!canReadBooks()) return null;
   // Loaded only where a reader is drawn: TV builds carry no DOM web view.
   const ReaderSurface = (require('./reader-surface') as typeof import('./reader-surface')).default;
 

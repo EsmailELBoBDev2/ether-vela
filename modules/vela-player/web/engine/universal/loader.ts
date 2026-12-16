@@ -60,6 +60,8 @@ export interface OriginalBackend {
   resume(): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
+  readonly audioShapingState?: import('../audio-shaping').AudioShapingState;
+  setAudioShaping?(value: import('@vela/player-api').AudioShapingDSP | undefined): void;
   readonly audioTrackIds: string[];
   readonly pendingAudioTrackId: string | null;
   readonly audioTracks?: Track[];

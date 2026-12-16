@@ -1,3 +1,4 @@
+import { AdaptiveWarmGate, adaptiveVod, canChangeRungHeight, encoderPacedResponse, mayAbandonOpeningLoad, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -110,16 +111,28 @@ export class SegmentPipeline {
   startLiveAtEdge = true;
   startupPositionPending = false;
   initialPositionPlaced = false;
-  private pendingLiveSeek: number | null = null;
+  private pendingSeek: { position: number; positioned?: () => void } | null = null;
 
-  seekLive(position: number): boolean {
+  seekPublished(position: number, positioned?: () => void): boolean {
     if (this.publishedStart === null || this.publishedEdge === null || !Number.isFinite(position)
       || position < this.publishedStart || position >= this.publishedEdge) return false;
-    this.pendingLiveSeek = position;
+    this.pendingSeek = { position, positioned };
     return true;
+  }
+
+  seekLive(position: number): boolean {
+    return this.seekPublished(position);
   }
   livePlaybackRate = 1;
   expensiveSwitches = false;
+  adaptiveVod = false;
+  openingBudget = 0;
+  private warmGate = new AdaptiveWarmGate();
+  warmRung?: { variant: number; attempt: number };
+  resolveWarm(variant: number, attempt: number, admitted: boolean) {
+    this.warmGate.resolve(variant, attempt, admitted);
+  }
+  onWarmRung?: () => void;
   initialRenditionId?: string;
   timelineOriginSeconds = 0;
   liveWindowStart: number | null = null;
@@ -190,6 +203,8 @@ export class SegmentPipeline {
     signal: AbortSignal,
     segmentProgress?: (bytes: number, elapsed: number) => void,
     timeoutMs = 12000,
+    segmentHeaders?: (elapsedMs: number, paced: boolean) => void,
+    rendition?: string,
   ): Promise<ArrayBuffer> {
     const started = performance.now();
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -197,6 +212,7 @@ export class SegmentPipeline {
       signal: AbortSignal.any([signal, timeout]),
       credentials: 'same-origin',
     });
+    const headersMs = performance.now() - started;
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
       if (transientMediaHttpStatus(response.status)) throw MediaHttpError.from(response);
@@ -245,16 +261,22 @@ export class SegmentPipeline {
       response.headers.get('X-Cache')?.toLowerCase() === 'hit' ||
       (!noStore && sameOrigin && !!(timing && timing.transferSize === 0 && timing.decodedBodySize > 0));
     const elapsedMs = performance.now() - started;
-    if (body) this.bandwidth.sampleSegment(body, elapsedMs, cached);
+    if (body) {
+      const paced = encoderPacedResponse(response.headers.get('X-Ether-Paced'), response.headers.get('Accept-Ranges'),
+        response.headers.get('Content-Length'));
+      this.bandwidth.sampleSegment(body, elapsedMs, cached, performance.now(), { rendition, paced });
+      if (!cached) segmentHeaders?.(headersMs, paced);
+    }
     else this.bandwidth.sample(size, elapsedMs, cached);
     return bytes.buffer;
   }
-  private async bytes(url: string, signal: AbortSignal, segmentProgress?: (bytes: number, elapsed: number) => void) {
+  private async bytes(url: string, signal: AbortSignal, segmentProgress?: (bytes: number, elapsed: number) => void,
+    segmentHeaders?: (elapsedMs: number, paced: boolean) => void, rendition?: string) {
     const deadline = performance.now() + 12000;
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await this.fetchBytes(url, signal, segmentProgress);
+          return await this.fetchBytes(url, signal, segmentProgress, undefined, segmentHeaders, rendition);
         } catch (error) {
           cancelled(signal);
           const retryable = error instanceof TypeError ||
@@ -371,7 +393,8 @@ export class SegmentPipeline {
       if (signal.aborted) abort();
     });
     cancelled(signal);
-    let rendition = candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
+    const vod = this.adaptiveVod && !live && candidates.length > 1;
+    let rendition = (vod ? this.abr.openVod(candidates, this.openingBudget, this.initialRenditionId) : undefined) ?? candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
     this.abr.expensive = this.expensiveSwitches;
     const shifted = !live && this.timelineOriginSeconds > 0;
     let startupBuffered = false;
@@ -410,8 +433,8 @@ export class SegmentPipeline {
       list.lowLatency.parts.some(part => part.independent && !part.gap);
     if (live) {
       shiftPlaylist(list, this.liveWindowStart ?? 0);
-      this.published(list, useParts);
     }
+    this.published(list, useParts);
     // Lazy encoders do not know their RFC6381 tokens until this exact init exists.
     // Starting one selected init is preparation, never speculative ABR probing.
     let preparedInit: { url: string; bytes: ArrayBuffer } | undefined;
@@ -459,12 +482,29 @@ export class SegmentPipeline {
       played = false,
       playlistAdvanced = true;
     let seekingTo: number | null = null;
+    let seekPositioned: (() => void) | undefined;
     let previousCaptionSequence: number | undefined;
+    let replacement: ArrayBuffer | undefined;
+    let replaceThrough = 0;
+    let openingDeadlineUsed = false;
+    let firstPlayingAt: number | undefined;
+    let openingQueueLimited = false;
+    let observedSegmentMs: number = adaptiveVod.defaultSegmentMs;
+    let stalled = false;
+    const incompatibleSwitches = new Set<string>();
+    this.warmGate = new AdaptiveWarmGate();
+    this.warmRung = undefined;
+    let encoderUpgradeSegments: number | undefined;
+    let previousEncoderUpgradeSlow = false;
+    const permitsVodSwitch = (next: Rendition) => next.audioGroupId === rendition.audioGroupId &&
+      (next.mime === rendition.mime || (typeof this.buffer?.changeType === 'function' &&
+        !!next.codec && next.codec === rendition.codec && next.dynamicRange === rendition.dynamicRange));
     // Live sliding manifests are anchored by overlapping sequence, never reset to zero.
     while (!signal.aborted) {
-      if (this.pendingLiveSeek !== null) {
-        const desired = this.pendingLiveSeek;
-        this.pendingLiveSeek = null;
+      if (this.pendingSeek !== null) {
+        const { position: desired, positioned } = this.pendingSeek;
+        this.pendingSeek = null;
+        seekPositioned = positioned;
         const targetSegment = list.segments.find(segment => segment.start + segment.duration > desired);
         if (targetSegment) {
           const seek = Math.max(targetSegment.start, desired);
@@ -476,6 +516,8 @@ export class SegmentPipeline {
           if (landing) {
             this.video.currentTime = landing.position;
             seekingTo = null;
+            seekPositioned?.();
+            seekPositioned = undefined;
             sequence = list.segments.find(segment => segment.start + segment.duration > landing.bufferedEnd + 0.05)?.sequence
               ?? list.segments.at(-1)!.sequence + 1;
           } else {
@@ -489,7 +531,7 @@ export class SegmentPipeline {
       const ahead = live ? bufferAhead(this.video)
         : playableBufferAhead(this.video.currentTime, timeRanges(this.video.buffered));
       const target = live ? this.liveTargetSeconds + this.nominalSegmentSeconds * 2 : 30;
-      if (seekingTo === null && (ahead >= target || !this.streamingAllowed)) {
+      if (seekingTo === null && ((!vod && ahead >= target) || !this.streamingAllowed)) {
         if (!live && !first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
         await delay(250, signal);
         continue;
@@ -504,35 +546,141 @@ export class SegmentPipeline {
       }
       if (ahead >= 12 && this.video.readyState >= 3 && !this.video.paused) startupBuffered = true;
       const playable = this.playable();
-      const proposed = this.abr.choose(
-        playable.filter((r) => r.mime === rendition.mime && r.audioGroupId === rendition.audioGroupId),
-        rendition,
-        ahead,
-        this.bandwidth.bps,
-        this.dropRatio,
-        performance.now(),
-      );
-      const choice = startupBuffered || this.abr.manual ? proposed : rendition;
+      const compatibleRenditions = playable.filter(r => r.mime === rendition.mime && r.audioGroupId === rendition.audioGroupId);
+      // A lazy transcode's exact RFC6381 tokens arrive after its init is requested.
+      const switchable = vod ? this.ladder.filter(r => !incompatibleSwitches.has(r.id) &&
+        permitsVodSwitch(r) && (!codecKnown(r) || playable.includes(r))) : compatibleRenditions;
+      const now = performance.now();
+      if (played) firstPlayingAt ??= now;
+      const ramping = vod && !this.openingBudget && this.abr.usesEncoder(rendition) &&
+        (firstPlayingAt === undefined || now - firstPlayingAt < adaptiveVod.openingRampMs);
+      const openingCapReached = ramping && openingTranscodeQueueFull(ahead * 1000, observedSegmentMs, this.video.playbackRate);
+      if (vod) {
+        const waiting = played && !this.video.paused && this.video.readyState < 3 && bufferAhead(this.video) < 0.1;
+        if (waiting && !stalled) {
+          this.bandwidth.clearMedia();
+          this.abr.holdAfterStall(now);
+        }
+        stalled = waiting;
+      }
+      let choice = rendition;
+      if (vod && (sequence >= replaceThrough || this.abr.manual) &&
+        (encoderUpgradeSegments === undefined || this.abr.manual || ahead * 1000 < adaptiveVod.unopenedUpgradeBufferMs)) {
+        choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now, rendition.id),
+          this.dropRatio, now, ramping);
+      } else if (!vod && (startupBuffered || this.abr.manual)) {
+        choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
+      }
+      let encoderForwardLoad = false;
+      let warmInitVariant: number | undefined;
+      if (vod && this.abr.usesEncoder(choice) && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
+        const variant = choice.adaptiveVariant;
+        const speed = variant !== undefined ? choice.encodeSpeed : undefined;
+        if (!this.openingBudget && variant !== undefined && speed !== undefined) {
+          const hint = this.warmGate.hint(variant, speed, now);
+          if (hint) {
+            this.warmRung = hint;
+            this.onWarmRung?.();
+          }
+        }
+        const segmentMs = list.targetDuration * 1000;
+        let at = performance.now();
+        let bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+        let reserveMs = this.warmGate.switchBufferMs(variant, speed, segmentMs, choice.height ?? 0, at);
+        let waitMs = this.warmGate.waitForInitMs(variant, at, bufferMs, reserveMs);
+        while (waitMs > 0) {
+          await delay(Math.min(20, waitMs), signal);
+          at = performance.now();
+          bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+          reserveMs = this.warmGate.switchBufferMs(variant, speed, segmentMs, choice.height ?? 0, at);
+          waitMs = this.warmGate.waitForInitMs(variant, at, bufferMs, reserveMs);
+        }
+        if (bufferMs < reserveMs) choice = rendition;
+        else {
+          encoderForwardLoad = true;
+          warmInitVariant = variant;
+        }
+      }
+      const logWarmInit = () => {
+        const gap = this.warmGate.hintAgeMs(warmInitVariant, performance.now());
+        if (gap !== undefined) console.debug("adaptive vod warm to init", { variant: warmInitVariant, hintToInitMs: Math.round(gap) });
+        warmInitVariant = undefined;
+      };
+      const previousRendition = rendition;
       if (choice.id !== rendition.id) {
         const candidate = await this.playlist(choice, signal);
-        const compatible = candidate.segments.find((s) => s.sequence === sequence);
-        // Plans promise aligned sequences; reject playlists lacking the boundary.
-        if (compatible) {
-          const anchor = candidate.segments.find((s) =>
-            list.segments.some((old) => old.sequence === s.sequence),
-          );
-          if (!anchor) throw new PlaybackFault('Rendition lost timeline overlap', 'source');
-          const offset = list.segments.find((s) => s.sequence === anchor.sequence)!.start - anchor.start;
-          candidate.segments.forEach((s) => {
-            s.start += offset;
-          });
-          rendition = choice;
-          list = candidate;
-          if (live) this.published(list);
-          this.current = choice;
-          this.onRendition(choice);
-          init = '';
+        const anchor = candidate.segments.find(s => list.segments.some(old => old.sequence === s.sequence));
+        if (anchor) {
+          const offset = list.segments.find(s => s.sequence === anchor.sequence)!.start - anchor.start;
+          candidate.segments.forEach(s => { s.start += offset; });
         }
+        const rank = [...new Set(switchable.map(r => r.bandwidth))].sort((a, b) => a - b);
+        const firstUpgrade = this.abr.firstUpgradePending && choice.bandwidth > rendition.bandwidth;
+        const retainMs = queuedRepairRetainMs(this.abr.usesEncoder(choice), firstUpgrade);
+        const replace = vod && !this.abr.manual && retainMs !== undefined && (firstUpgrade ||
+          rank.indexOf(choice.bandwidth) - rank.indexOf(rendition.bandwidth) >= adaptiveVod.replaceMinRungs);
+        const retained = () => this.video.currentTime + (retainMs ?? 0) / 1000 * this.video.playbackRate;
+        const prefetchMs = adaptiveVod.unopenedUpgradeBufferMs;
+        const boundary = replace ? list.segments.find(s =>
+          s.sequence < sequence && s.start >= retained() + (firstUpgrade ? 0 : prefetchMs / 1000 * this.video.playbackRate) &&
+          s.start < this.video.currentTime + bufferAhead(this.video)) : undefined;
+        const refill = boundary && candidate.segments.find(s =>
+          s.sequence === boundary.sequence && !s.gap && !s.discontinuity && Math.abs(s.start - boundary.start) < 0.001);
+        const forward = candidate.segments.find(s => s.sequence === sequence);
+        const entry = anchor && (refill || forward);
+        if (entry) {
+          let verified: Rendition | undefined = choice;
+          if (!codecKnown(choice)) {
+            try {
+              logWarmInit();
+              const bytes = await this.bytes(entry.init, signal);
+              verified = await this.verified(choice, signal);
+              preparedInit = { url: entry.init, bytes };
+            } catch {
+              cancelled(signal);
+              incompatibleSwitches.add(choice.id);
+              verified = undefined;
+            }
+          }
+          if (verified && (vod ? permitsVodSwitch(verified) : verified.mime === rendition.mime)) {
+            if (refill && refill.start >= retained()) {
+              // Fetch both pieces before mutating MSE, so a slow encoder cannot drain the safe buffer.
+              const prefetch = AbortSignal.any([signal, AbortSignal.timeout(prefetchMs)]);
+              const refillInit = preparedInit?.url === refill.init ? preparedInit.bytes
+                : await this.fetchBytes(refill.init, prefetch).catch(() => undefined);
+              const bytes = refillInit && await this.fetchBytes(refill.url, prefetch).catch(() => undefined);
+              cancelled(signal);
+              if (bytes && refillInit && refill.start >= retained()) {
+                // MSE replaces overlapping coded frames as the new fragments arrive.
+                // Leave the existing tail playable until its replacements are appended.
+                replaceThrough = sequence;
+                preparedInit = { url: refill.init, bytes: refillInit };
+                sequence = refill.sequence;
+                replacement = bytes;
+              }
+            }
+            if (replacement || forward) {
+              if (rendition.mime !== verified.mime) this.buffer.changeType(verified.mime);
+              encoderUpgradeSegments = vod && !this.abr.manual && this.abr.usesEncoder(verified) &&
+                verified.bandwidth > rendition.bandwidth ? 0 : undefined;
+              previousEncoderUpgradeSlow = false;
+              rendition = verified;
+              list = candidate;
+              if (live) this.published(list);
+              this.current = verified;
+              this.onRendition(verified);
+              init = '';
+            }
+          }
+        }
+      }
+      if (vod && (openingCapReached || (!ramping && ahead >= target)) &&
+        !(encoderForwardLoad && rendition.id !== previousRendition.id) &&
+        sequence >= replaceThrough && !replacement && seekingTo === null) {
+        if (openingCapReached) openingQueueLimited = true;
+        if (!first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
+        await delay(250, signal);
+        continue;
       }
       next = list.segments.find((s) => s.sequence === sequence);
       if (!next) {
@@ -571,6 +719,7 @@ export class SegmentPipeline {
       }
       const newInit = next.init !== init;
       if (newInit) {
+        logWarmInit();
         const bytes = preparedInit?.url === next.init ? preparedInit.bytes : await this.bytes(next.init, signal);
         // A stream's encoder can change under it, so read the new map's codecs.
         if (this.stream && init) rendition = this.updateStreamInit(rendition, bytes);
@@ -589,34 +738,48 @@ export class SegmentPipeline {
       signal.addEventListener('abort', abort, { once: true });
       let abandon: Rendition | undefined;
       let bytes: ArrayBuffer;
-      const timeout = setTimeout(
-        () => request.abort(new PlaybackFault('Segment deadline exceeded', 'network', true)),
-        15000,
-      );
+      const lowerRenditions = switchable.filter(r => r.bandwidth < rendition.bandwidth &&
+        (!vod || canChangeRungHeight(this.abr.usesEncoder(r), rendition.height, r.height)))
+        .sort((a, b) => a.bandwidth - b.bandwidth);
+      const lower = encoderUpgradeSegments !== undefined ? lowerRenditions.at(-1)
+        : lowerRenditions.find(r => !this.abr.needsStartup(r)) ?? lowerRenditions[0];
+      const opening = vod && first && lower && !openingDeadlineUsed &&
+        mayAbandonOpeningLoad(played, !first, this.abr.usesEncoder(rendition));
+      const timeout = setTimeout(() => {
+        if (opening) {
+          abandon = lower;
+          openingDeadlineUsed = true;
+        }
+        request.abort(new PlaybackFault('Segment deadline exceeded', 'network', true));
+      }, opening ? Math.max(adaptiveVod.openingAbandonMinMs, next.duration * 1500) : 15000);
+      let firstByteElapsed: number | undefined;
+      let bodyMs = 0;
+      let loadMs = 0;
+      let headersMs: number | undefined;
+      let paced = false;
       try {
-        bytes = await this.bytes(next.url, request.signal, (received, elapsed) => {
-          const lower = [...playable]
-            .filter(
-              (r) =>
-                r.mime === rendition.mime &&
-                r.audioGroupId === rendition.audioGroupId &&
-                r.bandwidth < rendition.bandwidth,
-            )
-            .sort((a, b) => a.bandwidth - b.bandwidth)[0];
-          if (
-            startupBuffered &&
-            !this.expensiveSwitches &&
-            lower &&
-            this.abr.abandon(rendition, lower, next!.duration, received, elapsed, bufferAhead(this.video))
-          ) {
+        bytes = replacement ?? await this.bytes(next.url, request.signal, (received, elapsed) => {
+          firstByteElapsed ??= elapsed;
+          bodyMs = elapsed - firstByteElapsed;
+          const buffered = bufferAhead(this.video);
+          if (lower && (vod || (startupBuffered && !this.expensiveSwitches)) &&
+            (encoderUpgradeSegments === undefined || buffered * 1000 / this.video.playbackRate < adaptiveVod.unopenedUpgradeBufferMs) &&
+            this.abr.abandon(rendition, lower, next!.duration, received, elapsed, buffered)) {
             abandon = lower;
             request.abort();
           }
-        });
+        }, vod ? (elapsed, encoderPaced) => { headersMs = elapsed; paced = encoderPaced; } : undefined, vod ? rendition.id : undefined);
+        loadMs = performance.now() - this.segmentStarted;
+        replacement = undefined;
       } catch (error) {
         cancelled(signal);
         if (!this.streamingAllowed && request.signal.aborted) continue;
         if (!abandon) throw request.signal.reason instanceof PlaybackFault ? request.signal.reason : error;
+        if (vod) {
+          this.bandwidth.clearMedia();
+          this.abr.holdAfterStall(performance.now());
+          encoderUpgradeSegments = undefined;
+        }
         const candidate = await this.playlist(abandon, signal);
         const anchor = candidate.segments.find((s) =>
           list.segments.some((old) => old.sequence === s.sequence),
@@ -627,6 +790,16 @@ export class SegmentPipeline {
         candidate.segments.forEach((s) => {
           s.start += offset;
         });
+        if (!codecKnown(abandon)) {
+          const entry = candidate.segments.find(s => s.sequence === sequence)!;
+          const bytes = await this.bytes(entry.init, signal);
+          abandon = await this.verified(abandon, signal);
+          preparedInit = { url: entry.init, bytes };
+        }
+        if (abandon.mime !== rendition.mime) {
+          if (!vod || !permitsVodSwitch(abandon)) throw new PlaybackFault('Replacement codec changed', 'source');
+          this.buffer.changeType(abandon.mime);
+        }
         rendition = abandon;
         list = candidate;
         this.current = rendition;
@@ -653,10 +826,29 @@ export class SegmentPipeline {
         this.buffer.timestampOffset = next.start - start;
       }
       await this.append(bytes, signal);
+      if (encoderUpgradeSegments !== undefined) {
+        encoderUpgradeSegments++;
+        const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+        const deliveryMs = encoderUpgradeSegments === 1 ? bodyMs : loadMs;
+        if (shouldRetreatFromEncoderUpgrade(encoderUpgradeSegments, next.duration * 1000,
+          deliveryMs, bufferMs, previousEncoderUpgradeSlow)) {
+          this.abr.retreatFromSlowUpgrade(rendition);
+          encoderUpgradeSegments = undefined;
+        } else if (encoderUpgradeSegments >= 2) {
+          encoderUpgradeSegments = undefined;
+        }
+        previousEncoderUpgradeSlow = next.duration > 0 && deliveryMs > next.duration * 1000;
+      }
       this.readCaptionSamples(bytes, next.start, next.discontinuity ||
         (previousCaptionSequence !== undefined && next.sequence !== previousCaptionSequence + 1));
       previousCaptionSequence = next.sequence;
       await this.audio?.fill(next.start, next.start + next.duration, list, signal);
+      if (vod) {
+        const mediaMs = next.duration * 1000;
+        if (mediaMs >= adaptiveVod.defaultSegmentMs / 2) observedSegmentMs = mediaMs;
+        this.abr.loadedVod(rendition, bufferAhead(this.video), mediaMs, paced ? loadMs : headersMs,
+          ramping && openingQueueLimited, loadMs);
+      }
       if (first && live && this.liveWindowStart === null && this.buffer.buffered.length) {
         const offset = this.buffer.buffered.start(0) - next.start;
         list.segments.forEach((s) => {
@@ -671,6 +863,8 @@ export class SegmentPipeline {
           continue;
         }
         this.video.currentTime = landing.position;
+        seekPositioned?.();
+        seekPositioned = undefined;
         seekingTo = null;
         first = false;
       }
@@ -752,9 +946,9 @@ export class SegmentPipeline {
           if (landing) this.video.currentTime = landing.position;
         }
       }
-      if (this.pendingLiveSeek !== null) {
-        playingPosition = this.pendingLiveSeek;
-        this.pendingLiveSeek = null;
+      if (this.pendingSeek !== null) {
+        playingPosition = this.pendingSeek.position;
+        this.pendingSeek = null;
         if (!land()) previous = undefined;
       }
       if (!this.streamingAllowed || (playingPosition === null && bufferAhead(this.video) >= mode.holdBack + mode.partTarget)) {

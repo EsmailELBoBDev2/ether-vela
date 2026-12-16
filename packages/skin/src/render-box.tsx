@@ -1,5 +1,7 @@
+import { focusWithinTracker } from './focus-within';
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
+import { HomePosterGroup, HomePosterOutline, HomePosterRing, LitePosterSurface, homePosterOutline } from './home-poster';
 import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
@@ -14,7 +16,7 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, restartPlaybackArg, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, restartPlaybackArg, secondaryPlayAction, titleActionWrap } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widgets/library/back';
@@ -31,18 +33,18 @@ import type { ComponentRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
-import Animated, { makeMutable } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import type { Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
-import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
+import { FocusPaintFrame, FocusPressable, GroupFocusPaint, focusPaintSignal, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
-import { useRouteFocusContext, viewerPressedSince } from './route-focus';
+import { useRouteFocusContext, viewerMovedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { focusAwareClipping, guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
 import { entersSectionBody, sectionDownDestination } from './section-navigation';
@@ -61,13 +63,14 @@ import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
 import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } from './scroll-styles';
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
+import { homeViewportClipping } from './viewport-clipping';
 import { moveWebRowFocus } from './web-row-navigation';
 import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
-import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, viewerScrolledSince, type LibraryTopState } from './opening-scroll';
+import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
-import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
+import { GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
@@ -108,9 +111,10 @@ function titleAction(node: RNode, ctx: Ctx, env: Env): boolean {
 }
 
 function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css, reflow: boolean, ctx: Ctx, env: Env) {
-  if (!node.press && rows['flex-direction'] === 'row' && node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) {
-    rows['flex-wrap'] ??= 'wrap';
-    if (reflow && node.children.some(child => titleAction(child, ctx, env))) rows['flex-wrap'] = 'wrap';
+  if (node.press || rows['flex-direction'] !== 'row' || !node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) return;
+  rows['flex-wrap'] ??= 'wrap';
+  if (env.route === 'title' && node.children.some(child => titleAction(child, ctx, env))) {
+    rows['flex-wrap'] = titleActionWrap(env.small, reflow);
   }
 }
 
@@ -239,7 +243,8 @@ function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontS
       outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth ?? 0,
       transform: style.transform ?? [] };
   };
-  return { focus: paint.focus, idle: variant(false), selected: variant(true), childFocused: paint.childFocused, hideFocus: paint.hideFocus };
+  return { focus: paint.focus, idle: variant(false), selected: variant(true), childFocused: paint.childFocused,
+    hideFocus: paint.hideFocus, nativeOutline: paint.nativeOutline };
 }
 
 function detailLabel(env: Env): string {
@@ -382,9 +387,13 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
-  const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
+  const paintsGroupFocus = supportsGroupFocusPaint(node);
+  const posterOutline = node.cardFrame && ctx.card && paintsGroupFocus ? use(HomePosterOutline) : null;
+  const posterGroup = posterOutline ? use(HomePosterGroup) : null;
+  const posterRow = posterGroup ? use(RowScroll) : null;
+  const focusPaint = paintsGroupFocus && !posterGroup ? use(GroupFocusPaint) : null;
   // The native worklet owns visual focus. Subscribe to React focus only when it changes layout or text.
-  const group = useGroupLook(focusPaint ? undefined : node);
+  const group = useGroupLook(focusPaint || posterGroup ? undefined : node);
   const parentGroup = focusPaint ? { hover: focusPaint.hover, focus: false } : group;
   const band = useContext(Band);
   const labelContent = useContext(PressLabelContent);
@@ -415,9 +424,21 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
     {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
   </>;
   if (node.profileMenu) children = <ProfileMenuTextLayout>{children}</ProfileMenuTextLayout>;
-  let element: ReactNode = paint
-    ? <FocusPaintFrame {...frame} paint={paint}>{children}</FocusPaintFrame>
-    : <Frame {...frame}>{children}</Frame>;
+  let element: ReactNode;
+  if (posterOutline && posterGroup) {
+    const { own } = split(rowsFor(node, ctx, env, IDLE, { hover: false, focus: true }, disabled));
+    const focused = translatedBox(own, host.viewport, text.fontSize, stableRadiusFor(node)).style;
+    const { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius } = style;
+    element = <LitePosterSurface {...frame} outline={posterOutline} group={posterGroup} row={posterRow}
+      style={{ ...frame.style, outlineWidth: 0, boxShadow: undefined }}
+      paint={{ borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
+        outlineColor: focused.outlineColor ?? uiOf(host.doc).ink, outlineStyle: focused.outlineStyle ?? 'solid',
+        outlineWidth: focused.outlineWidth || 2, outlineOffset: focused.outlineOffset ?? 0 }}>{children}</LitePosterSurface>;
+  } else {
+    element = paint
+      ? <FocusPaintFrame {...frame} paint={paint}>{children}</FocusPaintFrame>
+      : <Frame {...frame}>{children}</Frame>;
+  }
   element = <Direction.Provider value={direction}>{element}</Direction.Provider>;
   // Inside a band the box is no band of its own (Box's Band provider).
   if (band) element = <Band.Provider value={false}>{element}</Band.Provider>;
@@ -467,6 +488,8 @@ export function PreviewCardBox({ node, ctx, renderNode }: { node: Extract<RNode,
   return <Box renderNode={renderNode} node={node} ctx={ctx} />;
 }
 
+const FocusWithin = createContext<ReturnType<typeof focusWithinTracker> | undefined>(undefined);
+
 export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; renderNode: RenderNode }) {
   const host = useHost();
   const measuring = useContext(Measuring);
@@ -486,9 +509,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
   // Both sides of the header-to-hero handoff use ordinary focus and blur events.
   const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press && !inHeader && !inHero);
-  const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
+  const ownFocusPaint = useMemo(() => reportsFocusPaint ? focusPaintSignal() : null, [reportsFocusPaint]);
+  const parentWithin = useContext(FocusWithin);
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
+  const within = useMemo(() => node.focusWithin
+    ? focusWithinTracker(focus => setUi(old => old.focus === focus ? old : { ...old, focus }), parentWithin)
+    : undefined, [node.focusWithin, parentWithin]);
   const groupStoreRef = useRef<ReturnType<typeof groupLookStore>>(null);
   const groupStore = node.group ? (groupStoreRef.current ??= groupLookStore()) : null;
   const nativeFocused = useRef(false);
@@ -570,15 +597,23 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // shell can back its bar once the page moves under it (cleared as the route leaves).
   const routeActive = useContext(ScreenActive);
   const noteScrolled = useObservedFlag(host.setFlag, 'keep-page-scrolled', !!route && routeActive);
-  const opened = useRef(Date.now());
+  const opened = useRef(-Infinity);
   const openingMoved = useRef(false);
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
-  const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
+  const homeRoute = !!route && env.route === 'home';
+  const parentPosterOutline = useContext(HomePosterOutline);
+  const usePosterOutline = homeRoute && liteRender() && env.tv;
+  const posterOutline = useMemo(() => usePosterOutline
+    ? homePosterOutline(() => (scrollRef.current?.getInnerViewRef?.() as HostInstance | null) ?? null)
+    : null, [usePosterOutline]);
+  useLayoutEffect(() => () => posterOutline?.dispose(), [posterOutline]);
+  const routeReveal = useMemo(() => revealHeight === undefined ? null
+    : revealer(scrollRef, offsetY, revealHeight, homeRoute ? () => noteHomeShelfScroll(scrollRef) : undefined), [revealHeight, homeRoute]);
   const parentHomeFocus = useContext(HomeScrollFocus);
-  const homePage = guidedTV && !!route && env.route === 'home';
+  const homePage = guidedTV && homeRoute;
   const homeRows = homePage ? env.home?.rows : undefined;
   const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
   useLayoutEffect(() => {
@@ -632,7 +667,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // Cards with an artwork-owned ring and no independent button look already paint focus natively.
   const paintsOwnFocus = node.base.style.outline === 'none' && !node.controlStates
     && !node.base.focus && !node.base.hover && node.states.every(({ layer }) => !layer.focus && !layer.hover);
-  const nativeCardFocus = !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
+  const sharedPosterFocus = !!(parentPosterOutline && groupStore && ctx.card && ctx.row && canFocusHome && paintsOwnFocus);
+  const nativeCardFocus = sharedPosterFocus || !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
+  const outlineHost = nativeCardFocus && !sharedPosterFocus ? nativeFocusOutline() : undefined;
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
@@ -642,8 +679,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (labelContent === 'resume') fitHeroResumePart(node, rows);
   if (labelContent === 'title-action') fitTitleActionContent(rows);
   const versions = node.press?.action === 'openVersions';
+  const singleLineAction = env.route === 'title' && titleActionWrap(env.small, reflowTitle) === 'nowrap'
+    && titleAction(node, ctx, env);
+  if (singleLineAction) fitTitleActionContent(rows);
   if (versions && rows['flex-direction'] === 'row') {
-    rows['flex-wrap'] = 'wrap';
+    rows['flex-wrap'] = singleLineAction ? 'nowrap' : 'wrap';
     rows['align-content'] ??= 'center';
   }
   // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
@@ -705,6 +745,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
+  useLayoutEffect(() => {
+    if (parentWithin && !within && ui.focus) return parentWithin();
+  }, [parentWithin, within, ui.focus]);
   const childFocused = groupUi.focus && !ui.focus;
   useLayoutEffect(() => {
     groupStore?.publish(!tvMenuOpen && groupUi.hover,
@@ -712,7 +755,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   }, [groupStore, groupUi, tvMenuOpen, nativeCardFocus]);
   const groupPaint = useMemo(() => ownFocusPaint ? {
     focus: ownFocusPaint, hover: groupUi.hover && !tvMenuOpen, childFocused, hideFocus: tvMenuOpen,
-  } : null, [ownFocusPaint, groupUi.hover, childFocused, tvMenuOpen]);
+    nativeOutline: outlineHost && groupStore ? { Outline: outlineHost.Outline, group: groupStore } : undefined,
+  } : null, [ownFocusPaint, groupUi.hover, childFocused, tvMenuOpen, outlineHost, groupStore]);
   const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
     if (kind === 'focus') setKeyOwner(on);
@@ -733,9 +777,18 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
   const homeSides = (route || hero || mainHeader) && env.route === 'home' && use(FullWidthSection)
     ? selectViewport(host, 'home-sides', viewport => viewport.sides) : undefined;
-  const routeScroll = !!route && !clipsModal;
+  // A plugin detail page has its own scroll outlet. An outer route scroller would carry its Back
+  // header offscreen when native focus reveals the game's first action.
+  const pluginFrame = !!route && env.route === 'screen' && node === host.doc.pluginPage;
+  const routeScroll = !!route && !clipsModal && !pluginFrame;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
+  const pinAtTop = () => pinOpeningScroll(opened.current, Date.now(),
+    openingMoved.current || viewerMovedSince(opened.current));
+  const resetTop = () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
+  };
   useLayoutEffect(() => {
     if (!openingAtTop || env.load !== 'ready' || openedEntry.current === env.entry) return;
     // Activity reconnects layout effects when playback closes. The retained scroller
@@ -743,13 +796,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     openedEntry.current = env.entry;
     opened.current = Date.now();
     openingMoved.current = false;
-    const top = () => {
-      if (pinOpeningScroll(opened.current, Date.now(), openingMoved.current || viewerPressedSince(opened.current) || viewerScrolledSince(opened.current))) {
-        scrollRef.current?.scrollTo({ y: 0, animated: false });
-        if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
-      }
-    };
-    top();
+    const top = () => { if (pinAtTop()) resetTop(); };
+    resetTop();
     const frame = requestAnimationFrame(top);
     const settled = setTimeout(top, 760);
     const lateContent = setTimeout(top, 1200);
@@ -885,7 +933,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       </Inherited.Provider>
     );
   }
-  if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
+  if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions && !singleLineAction ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (node.profileMenu) content = <ProfileMenuTextLayout>{content}</ProfileMenuTextLayout>;
   if (hero) content = (
     <HeroInteraction.Provider value={ownTVHero ?? true}>
@@ -950,7 +998,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     ? { onMouseEnter: () => set('hover', true), onMouseLeave: () => set('hover', false) } : {};
 
   let element: ReactNode;
-  if (routeScroll || fx.scrollX || fx.scrollY) {
+  if (routeScroll || (!pluginFrame && (fx.scrollX || fx.scrollY))) {
     const horizontal = !route && !!fx.scrollX && !fx.scrollY;
     const [contentStyle, scrollerStyle] = scrollStyles(boxStyleFinal, !!route, web);
     if (route && homeSides) {
@@ -993,21 +1041,25 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const audience = scrollAudience(!!route, horizontal, !!ctx.row);
     const routeLayout = audience === 'route' ? use(RouteLayout) : null;
     const rowScroll = audience === 'row' ? rowScrolls : null;
+    const homeScroll = homeRoute || (!!rowScroll && env.route === 'home');
     const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (homeRoute) noteHomeShelfScroll(scrollRef);
       if (routeReveal || homeLayout) offsetY.current = e.nativeEvent.contentOffset.y;
       noteScrolled(e.nativeEvent.contentOffset.y > 24);
       routeLayout?.scrollY.set(Math.max(0, e.nativeEvent.contentOffset.y));
       routeLayout?.scrolled();
     } : rowScroll ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (homeScroll) noteHomeShelfScroll(scrollRef);
       onPagerScroll?.(e);
       rowScroll.scrolled();
+      parentPosterOutline?.refresh(rowScroll);
     } : routeLayout ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       onPagerScroll?.(e);
       routeLayout.scrolled();
     } : onPagerScroll;
     const onScroll = openingAtTop ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const pin = e.nativeEvent.contentOffset.y > 0
-        && pinOpeningScroll(opened.current, Date.now(), openingMoved.current || viewerPressedSince(opened.current) || viewerScrolledSince(opened.current));
+        && pinAtTop();
       if (pin) {
         scrollRef.current?.scrollTo({ y: 0, animated: false });
         // react-native-web may hand over a scroll event without its currentTarget; the element the
@@ -1040,10 +1092,16 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
+        onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
+        onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
-        onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
-        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}>
+        onLayout={mediaViewport?.onLayout ?? onPagerLayout}
+        onContentSizeChange={openingAtTop ? () => { if (pinAtTop()) resetTop(); }
+          : posterOutline ? () => posterOutline.refresh() : onPagerContent}
+        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
+        {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
         {content}
+        {posterOutline && <HomePosterRing outline={posterOutline} />}
       </AScroll>
     );
     element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
@@ -1068,6 +1126,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     }
     // Preserve the scroller's sticky header children and the row guide's styled child.
     if (!web) element = <ImpressionClips.Provider value={impressionClip}>{element}</ImpressionClips.Provider>;
+    if (posterOutline) element = <HomePosterOutline.Provider value={posterOutline}>{element}</HomePosterOutline.Provider>;
   } else {
     // A press box is the schema's full-size transparent button over its content: the button takes
     // focus (keyboard, tvOS focus engine, D-pad) and carries the label; the box keeps its motion.
@@ -1082,7 +1141,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       && press?.action === 'play' && node.testId === 'hero-primary' && use(ScreenActive);
     const clearFocus = () => {
       set('focus', false);
-      if (ownFocusPaint) ownFocusPaint.value = false;
+      if (ownFocusPaint) ownFocusPaint.fallback.value = false;
       if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.releaseRowFocus();
       if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
       if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
@@ -1122,7 +1181,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const ungrid = gridCell && (cardPrimary || searchCard) && focusable && !disabled
         ? gridCell.grid.register(gridCell.index, target, findNodeHandle(target as HostInstance) ?? null) : undefined;
       if (press && !disabled && !unfocusable && node.directionalFocus !== false && selectable(node)) {
-        routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play', requestHero);
+        routeFocus?.offer(target, press.action, !!detailPlayFocusId, requestHero,
+          () => buttonRef.current === target);
       }
       // A reading stop is the route's first focus when nothing else offers itself first (a final game's panels).
       else if (!press && stop && ctx.screen) routeFocus?.offer(target, 'stop');
@@ -1248,8 +1308,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           target?.measureInWindow((_x, y, _width, height) => {
             if (height > 0 && y >= 0) titleChrome(titleControl, y + height);
           });
-        } : primaryHomeLayout ? ({ nativeEvent }) => {
-          if (nativeEvent.layout.height > 0 && buttonRef.current) routeFocus?.primaryLaidOut(buttonRef.current);
+        } : primaryHomeLayout || (detailPlayFocusId && focusable) ? ({ nativeEvent }) => {
+          const target = buttonRef.current;
+          if (nativeEvent.layout.height > 0 && target) {
+            routeFocus?.primaryLaidOut(target, !!detailPlayFocusId, () => buttonRef.current === target);
+          }
         } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
@@ -1258,7 +1321,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
             tvHero.pending = undefined;
             tvHero.focus.leave();
           } : undefined);
-          if (ownFocusPaint) ownFocusPaint.value = visible;
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
@@ -1295,7 +1357,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         onHoverIn={() => set('hover', true)} onHoverOut={() => set('hover', false)}
         onPressIn={() => set('active', true)} onPressOut={() => set('active', false)}
         accessibilityRole={a11y.accessibilityRole ?? (href ? 'link' : 'button')} accessibilityLabel={a11y.accessibilityLabel} accessibilityState={expanded === undefined ? a11y.accessibilityState : { ...a11y.accessibilityState, expanded }}
-        testID={a11y.testID} nativeID={guidedTV && heroButton ? 'vela-hero-action:' : undefined} />
+        testID={a11y.testID} nativeID={guidedTV && heroButton ? 'vela-hero-action:' : undefined} {...outlineHost?.targetProps} />
     ) : null;
     // On a TV a reading stop is a real focusable responder (the tvOS focus engine passes over a
     // plain focusable view): a button that does nothing, over the section, wearing the focus look.
@@ -1367,19 +1429,24 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (node.press?.action === 'play') {
     const arg = fill(node.press.arg, ctx, env);
     const restartArg = restartPlaybackArg(arg, ctx, env.detail);
-    if (restartArg) {
+    const primaryTitle = env.route === 'title' && node.testId === 'detail-play';
+    if (restartArg || primaryTitle) {
       // On a phone the hero and an episode row have no room for the word: Resume fills the row
       // beside Restart's labelled mark. A title page whose play action spans the phone's width (the
       // Vela base's compact scale) does the same; one drawn at its own width stacks Resume and a
       // labelled Restart full width, as that document laid them out.
       const page = env.small && !ctx.heroAct && !ctx.card && !!env.detail;
       const pair = !reflowAction && page && style.width === '100%';
-      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair));
+      const heroTemplate = ctx.heroAct ? host.doc.heroRestart : undefined;
+      // Keep Play in the same wrapper when a refresh introduces or removes Restart.
+      const restart = restartArg ? restartAction(node, heroTemplate ? undefined : secondaryPlayAction(host.doc.routes.title),
+        restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair), heroTemplate) : undefined;
+      const restartControl = restart ? <SkinNode node={restart} ctx={ctx} /> : null;
       const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
       const stack = reflowAction || page && !pair;
       element = resumeLayout
-        ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View><SkinNode node={restart} ctx={ctx} /></View>
-        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '100%' }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;
+        ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View>{restartControl}</View>
+        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: singleLineAction ? 'nowrap' : 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>{element}{restartControl}</View>;
     }
   }
   if (cardMenu && library) element = <>{element}<LibraryContextMenu library={library}
@@ -1414,9 +1481,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
   if (node.group) provided = (
     <GroupReporter.Provider value={report}>
-      <Group.Provider value={groupStore}><GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
+      <Group.Provider value={groupStore}>
+        <HomePosterGroup.Provider value={sharedPosterFocus ? groupStore : null}>
+          <GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider>
+        </HomePosterGroup.Provider>
+      </Group.Provider>
     </GroupReporter.Provider>
   );
+  if (within) provided = <FocusWithin.Provider value={within}>{provided}</FocusWithin.Provider>;
   const drawnBox = (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={pointer.content}>{provided}</PointerInheritance.Provider>

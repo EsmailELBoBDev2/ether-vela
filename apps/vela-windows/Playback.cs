@@ -38,6 +38,12 @@ internal sealed class Playback : IDisposable
     bool disposed, fullscreen;
     double? pendingSeek, earliestEnd, vodSeekTarget;
     double lastPosition;
+    AudioShaping? audioShaping;
+    string? audioFilters;
+    bool shapingUnavailable;
+    DateTime lastLevelAt;
+    double levelGainDB;
+    string AudioShapingState => shapingUnavailable ? "unavailable" : audioShaping == null || audioFilters == null ? "off" : "applied";
     string appliedAudio = "", appliedSubtitle = "", matchedSource = "";
     // Live timeshift: when the plan arrived (a Start over edge grows from then), the behind-live verdict held
     // between snapshots, and a local live seek in flight (on the axis of the reported position).
@@ -189,6 +195,11 @@ internal sealed class Playback : IDisposable
             var nextAttachment = Str(props, "attachmentKey");
             earliestEnd = Get(props, "earliestEnd") is { ValueKind: JsonValueKind.Number } boundary && boundary.TryGetDouble(out var minimum)
                 && double.IsFinite(minimum) && minimum > 0 ? minimum : null;
+            var nextShaping = AudioShaping.Read(Get(props, "audioShaping"));
+            var shapingChanged = nextShaping != audioShaping;
+            var bypassChanged = (nextShaping == null) != (audioShaping == null);
+            audioShaping = nextShaping;
+            if (shapingChanged) shapingUnavailable = false;
             var cmd = Get(props,"command");
             bool retry = source == key && attachmentKey == nextAttachment && !LiveTimeline.IsLive(plan)
                 && Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand;
@@ -204,7 +215,8 @@ internal sealed class Playback : IDisposable
                 offset = Num(path,"timelineOriginSeconds");
                 // The receiver may have been switched or replaced since the last title.
                 endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
-                mpv.TrySet("audio-spdif", Spdif(settings, endpoint));
+                mpv.TrySet("audio-spdif", audioShaping == null ? Spdif(settings, endpoint) : "");
+                ApplyAudioShaping(0, null);
                 source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = "";
                 // The server probed the original: switch the display before the first frame. A transcode's
                 // range may differ from the original's, so it waits for the decoded stream.
@@ -228,6 +240,11 @@ internal sealed class Playback : IDisposable
                 load.Begin(mpv.LoadFile(LiveTimeline.LoadCommand(url, plan, start, offset)), Str(path, "kind"));
                 // keep-open pauses mpv at EOF. Replacing that file must restore the viewer's intent.
                 mpv.TrySet("pause", controls.Paused ? "yes" : "no");
+            }
+            if (!opening && bypassChanged)
+            {
+                if (audioShaping == null) ApplyAudioShaping(0, null);
+                mpv.TrySet("audio-spdif", audioShaping == null ? Spdif(settings, endpoint) : "");
             }
             if (opening || seek != seekKey)
             {
@@ -429,6 +446,50 @@ internal sealed class Playback : IDisposable
     double Read(string property) => double.TryParse(mpv.Property(property),NumberStyles.Float,CultureInfo.InvariantCulture,out var n) && double.IsFinite(n) ? n : 0;
     double? Maybe(string property) => double.TryParse(mpv.Property(property),NumberStyles.Float,CultureInfo.InvariantCulture,out var n) && double.IsFinite(n) ? n : null;
 
+    void ApplyAudioShaping(int channels, string? layout)
+    {
+        var filters = audioShaping?.Filters(channels, layout) ?? "";
+        if (filters == audioFilters || shapingUnavailable) return;
+        if (mpv.TrySet("af", filters))
+        {
+            audioFilters = filters;
+            lastLevelAt = DateTime.UtcNow;
+            levelGainDB = 0;
+        }
+        else
+        {
+            shapingUnavailable = true;
+            mpv.TrySet("af", "");
+            mpv.TrySet("audio-spdif", Spdif(settings, endpoint));
+            audioFilters = null;
+        }
+    }
+
+    void UpdateLocalLoudness()
+    {
+        if (audioShaping?.Meter is not { } meter || shapingUnavailable) return;
+        var now = DateTime.UtcNow;
+        var seconds = (now - lastLevelAt).TotalSeconds;
+        if (seconds < 0.25) return;
+        lastLevelAt = now;
+        var metadata = mpv.Node("af-metadata/vela-meter");
+        if (metadata is not JsonElement values ||
+            !double.TryParse(Str(values, "lavfi.r128.I"), NumberStyles.Float, CultureInfo.InvariantCulture, out var measured) ||
+            !double.IsFinite(measured) || measured <= meter.Gate) return;
+        var target = Math.Clamp(meter.Target - measured, 0, meter.MaxGain);
+        var next = levelGainDB + (target - levelGainDB) * (1 - Math.Exp(-Math.Min(seconds, 0.5) / meter.AdjustmentSeconds));
+        if (Math.Abs(next - levelGainDB) < 0.005) return;
+        try
+        {
+            mpv.Command("af-command", "vela-level", "volume", Format(Math.Pow(10, next / 20)));
+            levelGainDB = next;
+        }
+        catch (InvalidOperationException)
+        {
+            // The meter can publish one final frame while mpv reconfigures the selected audio.
+        }
+    }
+
     /// <summary>mpv's own description of the stream and both outputs, for the info card
     /// (modules/vela-player/src/windows/mpv-format.ts maps it). Read once a second.</summary>
     void Describe()
@@ -457,7 +518,7 @@ internal sealed class Playback : IDisposable
         string? frameRateMatch = !settings.MatchFrameRate ? "off" : mode == null || fps == null ? null
             : DisplayMatch.Multiple(mode.RefreshRate, fps.Value) > 0 ? "matched" : display.FrameRateState == "unsupported" ? "unsupported" : "unmatched";
         string? rangeMatch = !settings.MatchDynamicRange ? "off" : mode == null || hdr == null ? null
-            : !mode.HdrSupported ? "unsupported" : mode.HdrOn == hdr ? "matched" : "unmatched";
+            : mode.HdrSupported != true ? "unsupported" : mode.HdrOn == hdr ? "matched" : "unmatched";
         load.Output = new Dictionary<string, object?>
         {
             ["display"] = mode == null ? null : new { width = mode.Width, height = mode.Height, refreshRate = mode.RefreshRate, hdr = mode.HdrOn },
@@ -533,6 +594,11 @@ internal sealed class Playback : IDisposable
                 return;
             }
             ApplyTrack("audio", Str(plan, "selectedAudioTrackId"));
+            if (audioShaping != null && mpv.Node("audio-params") is JsonElement audio)
+            {
+                ApplyAudioShaping((int)Num(audio, "channel-count"), Str(audio, "channels"));
+                UpdateLocalLoudness();
+            }
             ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
             double position = Read("time-pos") + offset;
             double? ahead = Maybe("demuxer-cache-duration");
@@ -571,9 +637,12 @@ internal sealed class Playback : IDisposable
             double? trustedDuration = live == null && duration > 0 && duration >= (earliestEnd ?? 0) ? duration : null;
             var video = hasFrame ? load.PresentedVideo(hasFrame, mpv.Node("video-out-params"), mpv.Property("video-format")) : null;
             var (_, facts, output) = load.ConfirmedFacts;
+            // mpv estimates the current frame from timestamps and source FPS. Only deltas
+            // within one continuous playback window are meaningful.
+            var totalFrames = Maybe("estimated-frame-number");
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
-                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Maybe("frame-drop-count"),mpv=facts,output });
+                state,audioShapingState=AudioShapingState,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Maybe("frame-drop-count"),totalFrames,mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
                 controls = controls with { Sequence = sequence };

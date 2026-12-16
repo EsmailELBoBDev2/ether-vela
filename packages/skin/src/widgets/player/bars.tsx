@@ -21,7 +21,7 @@ import { FactChip, MenuAction, MenuPanel } from './menu';
 import type { Menu } from './menu-stack';
 import { AudioMenu, PreferencesMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
-import { scrubberReach, type PlayerView } from './present';
+import { scrubberReach, seekPreviewSource, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import type { RemoteTimeline } from './remote-actions';
@@ -285,7 +285,6 @@ interface BottomProps {
   reveal: Reveal;
   /** The target of a step taken a moment ago, which the engine has yet to report. */
   stepFrom(): number | null;
-  timelineOwner: import('./timeline').PlaybackTimeline;
   remoteTimeline: React.RefObject<RemoteTimeline | null>;
   /** The timeline gained or lost focus. */
   onTimelineFocus?(focused: boolean): void;
@@ -482,20 +481,21 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, timelineOwner, remoteTimeline, onTimelineFocus }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
         look={look}
         view={view}
+        source={seekPreviewSource(state.plan)}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={stepFrom}
         disabled={blocked}
         routeFocused={state.routeFocused}
-        timeline={timelineOwner}
+        timelineOwner={state.timeline}
         remoteTimeline={remoteTimeline}
         onFocusChange={onTimelineFocus}
         onSeek={seek}
@@ -517,7 +517,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live, timelineOwner, remoteTimeline, onTimelineFocus }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live, remoteTimeline, onTimelineFocus }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
@@ -528,13 +528,14 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
       <Scrubber
         look={look}
         view={relative}
+        source={seekPreviewSource(state.plan)}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
         disabled={blocked}
         routeFocused={state.routeFocused}
-        timeline={timelineOwner}
+        timelineOwner={state.timeline}
         remoteTimeline={remoteTimeline}
         onFocusChange={onTimelineFocus}
         onSeek={seconds => seek(window.start + seconds)}
@@ -662,7 +663,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       case 'subtitles':
         return <SubtitlesMenu look={look} view={view} blocked={blocked} send={send} overlays={overlaySwitches} />;
       case 'audio':
-        return <AudioMenu look={look} view={view} blocked={blocked} send={send} />;
+        return <AudioMenu look={look} view={view} blocked={blocked} replacing={state.audioShapingReplacing} send={send} />;
       case 'quality':
         return qualityMenuRows({
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,

@@ -214,6 +214,10 @@
         "focus": {
           "$ref": "#/$defs/Style"
         },
+        "focusWithin": {
+          "description": "Renderer 34: a non-pressable container applies its focus style while a descendant control has focus.",
+          "type": "boolean"
+        },
         "fold": {
           "$ref": "#/$defs/Style",
           "description": "Renderer 20: on a foldable held partly open (env.fold), after `tv`."
@@ -3474,7 +3478,7 @@
       "type": "object"
     },
     "Renderer": {
-      "const": 32,
+      "const": 37,
       "description": "The RENDERER_VERSION this schema describes."
     },
     "RepeatNode": {
@@ -6563,6 +6567,9 @@
               "type": "string"
             },
             "panSections": {
+              "type": "boolean"
+            },
+            "progressFirst": {
               "type": "boolean"
             },
             "splashOnPaper": {

@@ -27,6 +27,15 @@ fun main(args: Array<String>) {
     }
     return
   }
+  // The TX1's built-in IR driver advertises an alphabetic keyboard, and so does Android's virtual one.
+  check(!isHardwareKeyboard(virtual = false, alphabetic = true, external = false, hasHardwareId = false, directional = true))
+  check(!isHardwareKeyboard(virtual = true, alphabetic = true, external = false, hasHardwareId = false, directional = true))
+  check(!isHardwareKeyboard(virtual = false, alphabetic = false, external = true, hasHardwareId = true, directional = false))
+  check(isHardwareKeyboard(virtual = false, alphabetic = true, external = true, hasHardwareId = true, directional = true))
+  // API 25 has no external flag. Require device IDs and leave D-pad devices on the on-screen default.
+  check(isHardwareKeyboard(virtual = false, alphabetic = true, external = null, hasHardwareId = true, directional = false))
+  check(!isHardwareKeyboard(virtual = false, alphabetic = true, external = null, hasHardwareId = true, directional = true))
+  check(!isHardwareKeyboard(virtual = false, alphabetic = true, external = null, hasHardwareId = false, directional = false))
   mediaButtonStarts()
   adaptiveVodAbandon()
   adaptiveVodThroughput()
@@ -114,6 +123,48 @@ fun main(args: Array<String>) {
     check(policy.resumeMs == if (live) 5000 else 1000)
     check(policy.prioritizeTime == live)
   }
+  check(playbackBufferBytes(preview = false, shared = false, memoryClassMb = 128) == 32 * 1024 * 1024)
+  check(playbackBufferBytes(preview = false, shared = false, memoryClassMb = 512) == 64 * 1024 * 1024)
+  check(playbackBufferBytes(preview = true, shared = false, memoryClassMb = null) == 8 * 1024 * 1024)
+  val mib = 1024 * 1024
+  check(playbackBufferBytes(false, false, 256, 96L * mib + 4) == 24 * mib + 1)
+  check(playbackBufferBytes(false, false, 128, 512L * mib) == 32 * mib)
+  check(playbackBufferBytes(false, false, 256, 20L * mib) == 16 * mib)
+  check(playbackBufferBytes(false, false, 63, 80L * mib) == 16 * mib)
+  check(playbackBufferBytes(false, false, null, 80L * mib) == 20 * mib)
+  check(playbackBufferBytes(false, true, 512, 512L * mib) == 16 * mib)
+  val vod = playbackBuffering(preview = false, live = false)
+  val budget = 64 * mib
+  check(vod.maximumMs(budget, 4_000_000) == 134_217)
+  check(vod.maximumMs(budget, 50_000_000) == 50_000)
+  check(vod.maximumMs(budget, 500_000) == 240_000)
+  val fixedPath = mapOf("id" to "fixed", "kind" to "transcode", "transport" to "hls", "readiness" to "ready")
+  check(PlanPath.from(fixedPath + ("quality" to mapOf("bitrate" to 4_000_000)))?.qualityBitrate == 4_000_000)
+  check(PlanPath.from(fixedPath + ("quality" to mapOf("bitrate" to 0)))?.qualityBitrate == null)
+  check(PlanPath.from(fixedPath)?.qualityBitrate == null)
+  for (unknown in listOf(null, 0, -1)) check(vod.maximumMs(budget, unknown) == 50_000)
+  check(playbackBuffering(false, true).maximumMs(budget, 4_000_000) == 50_000)
+  check(playbackBuffering(true, false).maximumMs(budget, 4_000_000) == 5_000)
+  check(vod.continueVodLoading(60_000_000, 1f, 30 * mib, budget, 4_000_000, true))
+  check(!vod.continueVodLoading(134_217_000, 1f, 30 * mib, budget, 4_000_000, true))
+  check(!vod.continueVodLoading(60_000_000, 1f, 30 * mib, budget, 4_000_000, false))
+  check(!vod.continueVodLoading(60_000_000, 1f, 30 * mib, budget, 0, true))
+  check(vod.continueVodLoading(20_000_000, 2f, 10 * mib, budget, 4_000_000, false))
+  check(!vod.continueVodLoading(1_000_000, 1f, budget, budget, 4_000_000, true))
+  val low = VideoRung(176, 400_000)
+  val medium = VideoRung(720, 3_000_000)
+  val high = VideoRung(1080, 6_000_000)
+  check(resumeVideoRung(medium, listOf(low, high, medium)) == medium)
+  check(resumeVideoRung(medium, listOf(low, high)) == low)
+  check(resumeVideoRung(medium, listOf(high)) == null)
+  val english = PlanTrack("a1", "English", "en", null, null, null, null, null, null, null, null)
+  val commentary = PlanTrack("a2", "Commentary", "en", null, null, null, null, null, null, null, null)
+  check(carriedTrack(listOf(english, commentary), null, "Commentary", "eng") == commentary)
+  check(carriedTrack(listOf(english, commentary), "hls:English", "English", "fr") == null)
+  check(carriedTrack(listOf(english, commentary), "hls:a2", "a2", "en") == commentary)
+  check(carriedTrack(listOf(english, commentary), "a1", null, null) == english)
+  check(carriedTrack(listOf(english, commentary), null, null, "en") == null)
+  check(carriedTrack(listOf(english, english), null, "English", "en") == null)
   check(playbackBuffering(true, true).maximumMs == 20000)
   check(playbackBuffering(true, false).maximumMs == 5000)
 
@@ -292,6 +343,12 @@ fun main(args: Array<String>) {
       request.responseHeaders.add("Content-Range", "bytes 0-3/10")
       request.sendResponseHeaders(206, 4)
       request.responseBody.write("0123".toByteArray())
+    } else if (request.requestURI.path in listOf("/media/paced", "/media/legacy-paced")) {
+      val legacy = request.requestURI.path == "/media/legacy-paced"
+      if (legacy) request.responseHeaders.add("Accept-Ranges", "none")
+      else request.responseHeaders.add("X-Ether-Paced", "1")
+      request.sendResponseHeaders(200, if (legacy) 0 else 10)
+      request.responseBody.write("0123456789".toByteArray())
     } else if (next != null) {
       request.responseHeaders.add("Location", next)
       request.sendResponseHeaders(302, -1)
@@ -331,9 +388,9 @@ fun main(args: Array<String>) {
     check(seen.takeLast(3).map { it.second } == listOf("fixture", null, null))
     check(read("/media/file", 3, 4) == "3456")
     check(read("/media/range", 3, 4) == "3456")
-    val observed = mutableListOf<Pair<DataSpec, Long>>()
+    val observed = mutableListOf<Triple<DataSpec, Long, Boolean>>()
     val measured = ScopedMediaDataSource(grant, bodyTransfer = { spec ->
-      MediaBodyTransfer { bytes, _ -> observed.add(spec to bytes) }
+      MediaBodyTransfer { bytes, _, _, paced -> observed.add(Triple(spec, bytes, paced)) }
     })
     val segment = DataSpec(Uri.parse("$origin/media/file"))
     val buffer = ByteArray(5)
@@ -346,7 +403,15 @@ fun main(args: Array<String>) {
       measured.open(segment)
       while (measured.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {}
     } finally { measured.close() }
-    check(observed.single() == (segment to 10L))
+    check(observed.single() == Triple(segment, 10L, false))
+    for (path in listOf("/media/paced", "/media/legacy-paced")) {
+      val pacedSegment = DataSpec(Uri.parse(origin + path))
+      try {
+        measured.open(pacedSegment)
+        while (measured.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {}
+      } finally { measured.close() }
+      check(observed.last() == Triple(pacedSegment, 10L, true))
+    }
     for (path in listOf("/media/attachment", "/media/file")) {
       val source = ScopedMediaDataSource(grant, isOriginal = { true })
       try {
@@ -530,6 +595,10 @@ private fun tunneledStartupRecovery() {
   fun next(policy: TunneledStartupPolicy, vararg interrupted: TunneledAudio) =
     TunneledStartupPolicy.restore("v1", "v1", policy.counts, interrupted.toList())
 
+  check(!initial.canTunnel(aac, 6))
+  check(initial.canTunnel(aac, 2))
+  check(initial.canTunnel(aac.copy(passthrough = true), 6))
+  check(initial.canTunnel(eac3, 6))
   val oneAac = next(initial, aac, aac) // Multiple markers left by one process death count once.
   check(oneAac.canTunnel(aac) && oneAac.count(aac) == 1)
   val twoAac = next(oneAac, aac)
@@ -782,17 +851,156 @@ private fun adaptiveVodAbandon() {
   check(!expired(2_001, id = "other"))
   check(!AdaptiveVodAbandon(policy).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 
+  val opened = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to
+    legacy + mapOf("openingBudget" to 7507000.0, "openingHeight" to 532.0)))!!
+  check(opened.openingBudget == 7507000 && opened.openingHeight == 532)
   val older = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to legacy))!!
+  check(older.openingHeight == 0 && older.openingBudget == 0)
   check(AdaptiveVodAbandon(older).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 }
 
 private fun adaptiveVodThroughput() {
-  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 10_000.0, 3.0)
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 6_000, 3_000, 1_000, 150, 2, 6_000, 4_000, 10_000.0, 3.0)
+  check(policy.mayAbandonOpeningLoad(false, false, true))
+  check(!policy.mayAbandonOpeningLoad(true, false, true))
+  check(!policy.mayAbandonOpeningLoad(false, true, true))
+  check(policy.firstUpgradeBudget(10_000_000.0) == 6_500_000.0)
+  check(policy.encoderPace(500, 125.0) == null)
+  check(policy.encoderPace(4000, 20.0) == null)
+  check(policy.encoderPace(4000, 1600.0) == 2.5)
+  check(!policy.encoderCanUpgrade(null, 2.5, 240, 1080))
+  check(policy.encoderCanUpgrade(null, 2.5, 240, 720))
+  check(policy.encoderCanUpgrade(2.0, 1.0, 240, 1080))
+  check(!policy.encoderCanUpgrade(1.1, 5.0, 240, 1080))
+  // Lab.21 Fire TV: 240p segments 3–4 looked fast over the wire but only the
+  // latter measured live encoder pace. The 2160p encoder then stalled playback.
+  val fireBodyRate = maxOf(177_470 * 8000.0 / (15.8 - 0.19), 201_484 * 8000.0 / (906.9 - 902.9))
+  val fireEncoderPace = policy.encoderPace(4000, 902.9)
+  check(policy.firstUpgradeBudget(fireBodyRate) > 29_260_000)
+  check(!policy.encoderCanUpgrade(null, fireEncoderPace, 240, 2160))
+  check(policy.encoderCanUpgrade(null, fireEncoderPace, 240, 1080))
+  check(!policy.encoderCanUpgrade(null, null, 1080, 2160))
+  check(!policy.encoderCanUpgrade(null, 2.0, 1080, 2160))
+  check(policy.encoderCanUpgrade(null, 2.5, 1080, 2160))
+  check(policy.encoderCanUpgrade(1.3, null, 240, 2160))
+  check(PlanAdaptiveRung.from(3, mapOf("height" to 1080, "bandwidth" to 8_000_000, "copy" to true, "speed" to 1.1)) ==
+    PlanAdaptiveRung(3, 1080, 8_000_000, true, null))
+  check(policy.rungSwitchBufferMs(false, null, 4000) == 0L)
+  check(policy.rungSwitchBufferMs(true, null, 4000) == 6000L)
+  val legacyReserve = policy.rungSwitchBufferMs(true, null, 4000)
+  val legacyUhdReserve = policy.rungSwitchBufferMs(true, null, 4000, 2160)
+  // A 6.5 s HD queue drained on the first cold UHD fragment on Google TV.
+  check(policy.rungSwitchBufferMs(true, null, 4000, 1080) == legacyReserve)
+  check(!policy.canCommitUpgrade(6499.0, legacyUhdReserve))
+  check(policy.canCommitUpgrade(10_036.0, legacyUhdReserve))
+  check(legacyUhdReserve == policy.rungSwitchBufferMs(true, null, 0, 2160))
+  check(policy.rungSwitchBufferMs(true, 1.2, 4000, 2160) == 7000L)
+  check(!policy.canCommitUpgrade(2000.0, legacyReserve))
+  check(!policy.canCommitUpgrade(5999.9, legacyReserve))
+  check(policy.canCommitUpgrade(6000.0, legacyReserve))
+  check(policy.openingTranscodeBufferMs(4000) == 10_000L)
+  check(policy.openingTranscodeBufferMs(0) == 10_000L)
+  check(!policy.openingTranscodeQueueFull(6100.0, 4000, 1f))
+  check(policy.openingTranscodeQueueFull(6600.0, 4000, 1f))
+  check(policy.openingTranscodeQueueFull(15_997.0, 4000, 1f))
+  val warm = AdaptiveWarmGate(policy)
+  check(warm.hint(1, null, 1000) == null)
+  check(warm.hint(1, 1.19, 1000) == null)
+  val refused = checkNotNull(warm.hint(1, 1.2, 1000))
+  check(warm.waitForInitMs(1, 1000, 8000.0, 6000) == 300.0)
+  check(warm.waitForInitMs(1, 1000, 6000.0, 6000) == 0.0)
+  check(warm.waitForInitMs(1, 1000, 6075.0, 6000) == 75.0)
+  warm.resolve(1, refused.attempt, false)
+  check(warm.waitForInitMs(1, 1001, 8000.0, 6000) == 0.0)
+  val afterRefusal = warm.switchBufferMs(1, 1.2, 4000, 1080, 1001)
+  check(afterRefusal == legacyReserve)
+  check(!policy.canCommitUpgrade(5999.9, afterRefusal))
+  check(policy.canCommitUpgrade(6000.0, afterRefusal))
+  val unanswered = checkNotNull(warm.hint(2, 1.5, 2000))
+  check(warm.waitForInitMs(2, 2299, 12_000.0, 10_000) == 1.0)
+  check(warm.waitForInitMs(2, 2300, 12_000.0, 10_000) == 0.0)
+  check(warm.hint(1, 1.2, 4000) == null)
+  check(warm.switchBufferMs(2, 1.5, 4000, 2160, 2001) == legacyUhdReserve)
+  check(warm.switchBufferMs(2, 1.5, 4000, 2160, 9000) == legacyUhdReserve)
+  check(warm.hint(2, 1.5, 9000) == null)
+  warm.resolve(2, unanswered.attempt, true)
+  check(warm.switchBufferMs(2, 1.5, 4000, 2160, 9001) == legacyUhdReserve)
+  val admitted = checkNotNull(warm.hint(3, 1.5, 1000))
+  check(warm.waitForInitMs(3, 1001, 12_000.0, 10_000) == 299.0)
+  warm.resolve(3, admitted.attempt, true)
+  check(warm.waitForInitMs(3, 1002, 12_000.0, 10_000) == 0.0)
+  check(warm.switchBufferMs(3, 1.5, 4000, 2160, 7999) == 7000L)
+  check(warm.switchBufferMs(3, 1.5, 4000, 1080, 7999) == legacyReserve)
+  warm.reset()
+  check(warm.hint(1, 1.2, 10_000) != null)
+
+  val wireLadder = listOf(
+    mapOf("height" to 240, "bandwidth" to 464_000, "copy" to true),
+    mapOf("height" to 1080, "bandwidth" to 7_660_000, "copy" to false, "speed" to 1.8),
+  )
+  val adaptivePlan = PlaybackPlan.from(mapOf("sessionId" to "s", "revision" to 1, "sourceGeneration" to 1,
+    "seekGeneration" to 1, "selectedPathId" to "primary",
+    "paths" to listOf(mapOf("id" to "primary", "kind" to "transcode", "transport" to "hls", "readiness" to "ready")),
+    "ladder" to wireLadder))!!
+  check(adaptivePlan.ladder == listOf(PlanAdaptiveRung(0, 240, 464_000, true, null),
+    PlanAdaptiveRung(1, 1080, 7_660_000, false, 1.8)))
+
+  val openingQueue = OpeningTranscodeQueue(policy)
+  // Google TV was capped at 10.4 s when the first useful sample arrived.
+  check(!openingQueue.allowUpgradeLoad(14_000_000L, 10_414.0, null))
+  check(!openingQueue.allowUpgradeLoad(14_000_000L, 5_999.0, legacyReserve))
+  check(openingQueue.allowUpgradeLoad(14_000_000L, 10_414.0, legacyReserve))
+  check(openingQueue.allowUpgradeLoad(14_000_000L, 7_200.0, legacyReserve))
+  // A lower-rung load can win the first boundary while the warm reply is pending.
+  check(openingQueue.allowUpgradeLoad(18_000_000L, 11_200.0, legacyReserve))
+  openingQueue.upgradeSelected()
+  check(openingQueue.allowUpgradeLoad(18_000_000L, 10_000.0, legacyReserve))
+  check(!openingQueue.allowUpgradeLoad(22_000_000L, 11_200.0, legacyReserve))
+  val openingPause = OpeningTranscodeQueue(policy)
+  check(!openingPause.pauseForSample(2_000, 2_000.0, false))
+  check(!openingPause.pauseForSample(2_500, 6_000.0, true))
+  check(!openingPause.pauseForSample(3_000, 8_500.0, false))
+  check(openingPause.pauseForSample(4_290, 6_000.0, false))
+  check(openingPause.pauseForSample(4_639, 5_651.0, false))
+  check(!openingPause.pauseForSample(4_639, 5_651.0, true))
+  check(!openingPause.pauseForSample(4_639, 3_499.0, false))
+  check(!openingPause.pauseForSample(4_640, 5_650.0, false))
+  check(!openingPause.pauseForSample(8_000, 6_000.0, false))
+  // The Fire TV UHD offer is 29.26 Mbit/s. Six seconds require two whole 4 s pieces.
+  check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 16 * 1024 * 1024))
+  check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 24 * 1024 * 1024))
+  check(policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 32 * 1024 * 1024))
+  check(policy.encoderReserveFits(7_660_000, legacyReserve, 4000, 16 * 1024 * 1024))
+
+  // Google TV's 1080p rewind to its retained boundary cold-started two encoders.
+  check(policy.queuedRepairRetainMs(true, true) == null)
+  check(policy.queuedRepairRetainMs(true, false) == null)
+  check(policy.queuedRepairRetainMs(false, true) == 1000L)
+  check(policy.queuedRepairRetainMs(false, false) == 6000L)
+
+  check(!policy.canCommitFirstTarget(true, 720, 1080, 1))
+  check(policy.canCommitFirstTarget(true, 1080, 1080, 1))
+  check(policy.canCommitFirstTarget(true, 720, 1080, 2))
+  check(policy.canCommitFirstTarget(false, 720, 1080, 1))
+  check(!policy.canChangeRungHeight(true, 1080, 1080))
+  check(policy.canChangeRungHeight(true, 720, 1080))
+  check(policy.canChangeRungHeight(false, 1080, 1080))
+  check(policy.transcodeCanGrow(0, true, 4000, 1750))
+  check(!policy.transcodeCanGrow(0, true, 4000, 4300))
+  check(!policy.transcodeCanGrow(0, false, 4000, 1750))
+  check(policy.rungSwitchBufferMs(true, 1.2, 4000) == 7000L)
+  check(policy.rungSwitchBufferMs(true, 1.1, 4000) > 7000L)
+  check(!policy.shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000, false))
+  check(policy.shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499, false))
+  check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 5200, 6000, false))
+  check(policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000, true))
+  check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000, true))
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
-  fun transfer(bodyMs: Long, chunkBytes: Int = 32_000): DataSpec {
+  fun transfer(bodyMs: Long, chunkBytes: Int = 40_000, paced: Boolean = false): DataSpec {
     val spec = DataSpec(uri)
     throughput.open(spec).apply {
+      headers(paced)
       read(0, 0)
       read(chunkBytes, 8_000_000_000)
       if (bodyMs > 0) read(chunkBytes, 8_000_000_000 + bodyMs * 1_000_000)
@@ -800,19 +1008,55 @@ private fun adaptiveVodThroughput() {
     }
     return spec
   }
-  fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 32_000) =
-    throughput.loaded(transfer(bodyMs, chunkBytes), completedMs)
+  fun segment(completedMs: Long, bodyMs: Long, chunkBytes: Int = 40_000, paced: Boolean = false, bitrate: Int = 0) =
+    throughput.loaded(transfer(bodyMs, chunkBytes, paced), completedMs, bitrate)
+
+  // Google TV opened with two sub-second cuts. They cannot establish a downgrade.
+  segment(100, 6, 3_142)
+  segment(200, 4, 5_126)
+  check(throughput.snapshot(200).downgradeBps == 0.0)
+  check(throughput.latestBody == null)
+  throughput.clear()
+  segment(500, 13, 18_020)
+  check(throughput.snapshot(500).latestBps > 21_000_000.0)
+  check(throughput.snapshot(500).peakBps == 0.0)
+  check(throughput.snapshot(500).usefulBodies == 0)
+  throughput.clear()
+
+  // Google TV's two early 240p bodies started with keepalive padding,
+  // followed by a complete unpadded body late enough for a real network sample.
+  check(segment(1000, 155, 88_743, paced = true)?.paced == true)
+  check(segment(2600, 394, 100_750, paced = true)?.paced == true)
+  check(throughput.snapshot(2600).peakBps == 0.0)
+  segment(3600, 15, 52_161, bitrate = 464_000)
+  segment(4200, 13, 53_948, bitrate = 464_000)
+  check(throughput.snapshot(4200).peakBps > 65_000_000.0)
+  segment(5000, 12, 60_000, bitrate = 7_660_000)
+  segment(6000, 13, 60_000, bitrate = 7_660_000)
+  segment(7000, 12, 60_000, paced = true, bitrate = 7_660_000)
+  check(throughput.legacyUhdBudget(7000, 7_660_000) == 0.0)
+  segment(8000, 14, 60_000, bitrate = 7_660_000)
+  check(throughput.legacyUhdBudget(8000, 7_660_000) > 29_260_000.0)
+  check(throughput.legacyUhdBudget(17_001, 7_660_000) == 0.0)
+  throughput.clear()
 
   segment(1_000, 80)
+  check(throughput.snapshot(1_000).peakBps == 8_000_000.0)
+  check(throughput.snapshot(1_000).downgradeBps == 0.0)
   transfer(500) // An init load has no matching video segment completion.
   segment(7_000, 20)
+  check(throughput.snapshot(7_000).peakBps == 32_000_000.0)
+  check(throughput.snapshot(7_000).usefulBodies == 2)
+  check(throughput.snapshot(7_000).downgradeBps == 32_000_000.0)
+  check(throughput.snapshot(19_001).peakBps == 0.0)
   segment(8_000, 5, 500)
   segment(9_000, 0)
   check(throughput.upgradeBudgetBps == 0.0)
   segment(13_000, 40)
-  check(throughput.upgradeBudgetBps == 4_160_000.0)
+  check(throughput.snapshot(13_000).peakBps == 32_000_000.0)
+  check(throughput.upgradeBudgetBps == 5_200_000.0)
   segment(14_000, 20)
-  check(throughput.upgradeBudgetBps == 8_320_000.0)
+  check(throughput.upgradeBudgetBps == 10_400_000.0)
 
   val stale = DataSpec(uri)
   val oldTransfer = throughput.open(stale)
@@ -821,4 +1065,19 @@ private fun adaptiveVodThroughput() {
   throughput.loaded(stale, 15_000)
   segment(27_000, 40)
   check(throughput.upgradeBudgetBps == 0.0)
+
+  val retry = AdaptiveVodRetry(policy)
+  val failed = 7_660_000
+  val belowFailed = 6_260_000
+  check(!retry.retreat(1_000, null))
+  check(retry.allowsUpgrade(1_000, failed))
+  check(retry.retreat(2_000, belowFailed, failed))
+  check(retry.lowerCap == belowFailed)
+  check(!retry.allowsUpgrade(4_999, belowFailed))
+  throughput.clear()
+  segment(5_000, 14, 52_161)
+  check(policy.firstUpgradeBudget(throughput.snapshot(5_000).peakBps) > failed)
+  check(retry.allowsUpgrade(5_000, belowFailed))
+  check(!retry.allowsUpgrade(5_000, failed))
+  check(retry.allowsUpgrade(17_000, failed))
 }

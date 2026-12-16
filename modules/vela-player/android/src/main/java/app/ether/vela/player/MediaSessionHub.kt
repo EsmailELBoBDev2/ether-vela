@@ -65,7 +65,7 @@ internal data class SessionInfo(val title: String, val artist: String, val album
 internal interface SessionOwner {
   /** The player whose state (position, playing, duration) the system shows. Main-looper ExoPlayer. */
   val sessionPlayer: Player?
-  val sessionIsOnDemandVideo: Boolean get() = false
+  val sessionHasTitleTimeline: Boolean get() = false
   val sessionPositionOffsetMs: Long get() = 0
   val videoSeekSteps: SessionSeekSteps? get() = null
   val sessionStyle: SessionStyle
@@ -79,23 +79,31 @@ internal data class SessionSeekSteps(
 )
 
 internal object MediaSessionHub {
-  private var owner: SessionOwner? = null
+  private var foregroundOwner: SessionOwner? = null
+  private var musicOwner: SessionOwner? = null
+  private val owner: SessionOwner? get() = foregroundOwner ?: musicOwner
   private var session: MediaSession? = null
   private var player: SessionPlayer? = null
   private var controller: ListenableFuture<MediaController>? = null
 
   /** Makes `owner` the player the system's controls show and reach (the last to claim wins). */
   fun claim(context: Context, owner: SessionOwner) {
-    this.owner = owner
+    if (owner === AudioPlayback) {
+      musicOwner = owner
+      foregroundOwner = null
+    } else {
+      foregroundOwner = owner
+    }
     connect(context)
     follow()
   }
 
   /** Gives the session up, if `owner` holds it; it falls back to the (usually empty) audio player. */
   fun release(owner: SessionOwner) {
-    if (this.owner !== owner) return
-    this.owner = null
-    follow()
+    val shown = this.owner === owner
+    if (foregroundOwner === owner) foregroundOwner = null
+    if (musicOwner === owner) musicOwner = null
+    if (shown) follow()
   }
 
   /** The owner's metadata or style changed. */
@@ -106,7 +114,7 @@ internal object MediaSessionHub {
   fun owns(owner: SessionOwner): Boolean = this.owner === owner
 
   internal fun command(command: String, seconds: Double?) { owner?.sessionCommand(command, seconds) }
-  internal val onDemandVideo: Boolean get() = owner?.sessionIsOnDemandVideo == true
+  internal val hasTitleTimeline: Boolean get() = owner?.sessionHasTitleTimeline == true
   internal val positionOffsetMs: Long get() = owner?.sessionPositionOffsetMs ?: 0
   internal val style: SessionStyle get() = owner?.sessionStyle ?: SessionStyle.MUSIC
   internal val seekSteps: SessionSeekSteps get() =
@@ -206,19 +214,19 @@ internal class SessionPlayer(val context: Context, player: Player) : ForwardingS
   private var sourceTimeline: Timeline? = null
   private var adjustedTimeline: Timeline? = null
   private var timelineOffsetMs = 0L
-  private var timelineOnDemand = false
+  private var titleTimeline = false
 
   private fun titlePosition(positionMs: Long, offsetMs: Long): Long =
     if (positionMs == C.TIME_UNSET || positionMs == C.TIME_END_OF_SOURCE) positionMs
     else (positionMs + offsetMs).coerceAtLeast(0)
 
   private fun sessionTimeline(timeline: Timeline, offsetMs: Long): Timeline {
-    val onDemand = MediaSessionHub.onDemandVideo
+    val onDemand = MediaSessionHub.hasTitleTimeline
     if (!onDemand && offsetMs == 0L) return timeline
-    if (sourceTimeline !== timeline || timelineOffsetMs != offsetMs || timelineOnDemand != onDemand) {
+    if (sourceTimeline !== timeline || timelineOffsetMs != offsetMs || titleTimeline != onDemand) {
       sourceTimeline = timeline
       timelineOffsetMs = offsetMs
-      timelineOnDemand = onDemand
+      titleTimeline = onDemand
       adjustedTimeline = object : ForwardingTimeline(timeline) {
         override fun getWindow(index: Int, window: Timeline.Window, projectionUs: Long): Timeline.Window =
           super.getWindow(index, window, projectionUs).apply {
@@ -257,9 +265,9 @@ internal class SessionPlayer(val context: Context, player: Player) : ForwardingS
       .setSeekBackIncrementMs((MediaSessionHub.seekSteps.back * 1000).toLong())
       .setSeekForwardIncrementMs((MediaSessionHub.seekSteps.forward * 1000).toLong())
     // The notification's seek bar shares the app's title clock, even when a new HLS
-    // source begins at the resume or seek point. Keep the live suppliers so the position
-    // advances between events. A growing VOD or Start over playlist also needs its live
-    // flag cleared here, since the platform bridge hides position for live windows.
+    // source begins at the resume or seek point. Keep the position suppliers so the position
+    // advances between events. On-demand audio, growing VOD and Start over playlists also need
+    // the live flag cleared, since the platform bridge hides duration and position for live windows.
     val offsetMs = MediaSessionHub.positionOffsetMs
     if (offsetMs != 0L) {
       builder.setContentPositionMs { titlePosition(state.contentPositionMsSupplier.get(), offsetMs) }

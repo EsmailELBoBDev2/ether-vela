@@ -13,7 +13,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   const fixtures = join(import.meta.dir, 'fixtures/android');
   try {
-    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'TunneledStartup', 'PlaybackPlan', 'AdaptiveVodAbandon', 'AdaptiveVodThroughput', 'MediaBodyTransfer', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock', 'MediaButtonStart', 'PlayStartLog'].map(f => join(source, f + '.kt'));
+    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'TunneledStartup', 'PlaybackPlan', 'AdaptiveVodAbandon', 'AdaptiveVodRetry', 'AdaptiveVodThroughput', 'OpeningTranscodeQueue', 'AdaptiveWarmGate', 'MediaBodyTransfer', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock', 'MediaButtonStart', 'PlayStartLog', 'HardwareKeyboard'].map(f => join(source, f + '.kt'));
     const stubs = ['Uri', 'Common', 'DataSource', 'Probe', 'Json', 'report/Clock', 'report/Log'].map(f => join(fixtures, f + '.kt'));
     const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', join(scratch, 'probe.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
@@ -129,5 +129,21 @@ const cxx = Bun.which('c++');
       join(import.meta.dir, 'fixtures/android/VisualizerCommands.cpp'), '-o', exe], { stderr: 'pipe' });
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
     expect(await Bun.spawn([exe]).exited).toBe(0);
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+}, 60_000);
+
+(compiler ? test : test.skip)('Android audio shaping accepts empty pipeline polls and preserves PCM processing', async () => {
+  const scratch = await mkdtemp(join(scratchRoot, 'vela-android-shaping-'));
+  const sources = ['AudioShapingDsp', 'AudioShapingProcessor']
+    .map(file => join(import.meta.dir, '../android/src/main/java/app/ether/vela/player', file + '.kt'));
+  const fixtures = ['AudioShapingProbe', 'Common', 'report/Log', 'shaping/AudioFormat', 'shaping/Media3Audio', 'shaping/Media3Output']
+    .map(file => join(import.meta.dir, 'fixtures/android', file + '.kt'));
+  const jar = join(scratch, 'shaping.jar');
+  try {
+    const compile = Bun.spawn([compiler!, ...sources, ...fixtures, '-include-runtime', '-d', jar], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    const runtime = process.env.VELA_KOTLIN_STDLIB;
+    const run = Bun.spawn(['java', '-cp', [jar, runtime].filter(Boolean).join(':'), 'app.ether.vela.player.AudioShapingProbeKt'], { stderr: 'pipe' });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }, 60_000);

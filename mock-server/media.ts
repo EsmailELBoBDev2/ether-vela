@@ -1,3 +1,5 @@
+import { adaptiveMaster } from './adaptive-rungs';
+import type { AdaptiveRung } from '@vela/protocol/types';
 import { serveAudioFixture } from './audio-fixtures';
 import type { OriginalVideo, Track } from '@vela/protocol/types';
 import { homedir } from 'node:os';
@@ -39,6 +41,8 @@ export const originalFixtureName = /^[\w.()-]+\.(mkv|webm|mp4|mov)$/;
 export interface Faults {
   imageSubtitleWindows: boolean;
   subtitleWindowFailures: number;
+  publishedSeek: boolean;
+  publishedSeekEvictsOnce: boolean;
   audioLanguageVersions: boolean;
   limit4kDelivery: boolean;
   failVersionSwitchOnce: boolean;
@@ -63,6 +67,10 @@ export interface Faults {
   discPrepareDelayMs: number;
   discIndexStepMs: number;
   discPrepareTimeouts: number;
+  adaptiveRungFacts: boolean;
+  adaptiveWarmReplyDelayMs: number;
+  adaptiveWarmRejects: number;
+  serverOwnedRungStart: boolean;
   rangeFailSeconds: number; bandwidthBps: number; failEvery: number; truncateEvery: number; stallMs: number; fallbackUnavailable: boolean; capacityExhausted: boolean;
   /** Buffering observations at the same generations before the fixture completes an adaptive handoff. Zero disables it. */
   serverHandoffObservations: number;
@@ -97,6 +105,7 @@ export interface Faults {
    * are not refused.
    */
   audioStartPending: number;
+  musicSecondTrackUnavailable: boolean;
   videoStartPending: number;
   endVideoAtStart: number;
   endVideoOnTerminalSeek: boolean;
@@ -121,6 +130,8 @@ export interface Faults {
   /** Local midnight as an epoch minute for the deterministic two-channel schedule. */
   guideMidnightEpochMinute: number;
   guideFirstChannelGap: boolean;
+  /** Give the handoff suite a fixed media source on channel 2. */
+  liveHandoffFixture: boolean;
   /**
    * The next this many playback starts are answered with the viewer's most recently stopped session,
    * its state shown as `ready`, as Ether rc.15's broker reused a stopped session (main.ts).
@@ -138,14 +149,22 @@ export interface Faults {
   watchOrderFixture: boolean;
   /** Episode credits end before a scene that runs to the end, and none is the tail credits. */
   creditsBeforeScene: boolean;
+  searchFilterDelayMs: number;
   typeAheadSearch: boolean;
   typeAheadUpdateDelayMs: number;
 }
-export const faults: Faults = { imageSubtitleWindows: false, subtitleWindowFailures: 0, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discJavaUnavailable: false, discPointerUnsupported: false, discCapacityFailures: 0, discHDMVOnly: false, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, transcodedDownloads: process.env.VELA_MOCK_TRANSCODED_DOWNLOADS === '1', downloadPrepareFailure: false, downloadPrepareHold: false, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, markHomeTrailerPicture: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, titleGuideFixture: 0, plexHomeProfiles: false, profileGroups: Number(process.env.VELA_MOCK_PROFILE_GROUPS) || 0, overlappingHomeProgress: false, watchOrderFixture: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250, versionSwitchCapacityOnce: false, videoStartBusyOnce: false, creditsBeforeScene: false };
+export const faults: Faults = { adaptiveRungFacts: false, adaptiveWarmReplyDelayMs: 0, adaptiveWarmRejects: 0, serverOwnedRungStart: false, imageSubtitleWindows: false, subtitleWindowFailures: 0, publishedSeek: false, publishedSeekEvictsOnce: false, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discJavaUnavailable: false, discPointerUnsupported: false, discCapacityFailures: 0, discHDMVOnly: false, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, transcodedDownloads: process.env.VELA_MOCK_TRANSCODED_DOWNLOADS === '1', downloadPrepareFailure: false, downloadPrepareHold: false, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, musicSecondTrackUnavailable: false, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, markHomeTrailerPicture: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, liveHandoffFixture: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, titleGuideFixture: 0, plexHomeProfiles: false, profileGroups: Number(process.env.VELA_MOCK_PROFILE_GROUPS) || 0, overlappingHomeProgress: false, watchOrderFixture: false, searchFilterDelayMs: Number(process.env.VELA_MOCK_SEARCH_FILTER_DELAY_MS) || 0, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250, versionSwitchCapacityOnce: false, videoStartBusyOnce: false, creditsBeforeScene: false };
 let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;
-export async function serveMedia(req: Request, resource: string, truncateOriginal = false, etag?: string): Promise<Response> {
+export async function serveMedia(req: Request, resource: string, truncateOriginal = false, etag?: string, ladder?: readonly AdaptiveRung[]): Promise<Response> {
+  if (resource === 'master.m3u8' && ladder) {
+    const file = Bun.file(join(mediaRoot, resource));
+    if (!await file.exists()) return new Response(null, { status: 404 });
+    return new Response(req.method === 'HEAD' ? null : adaptiveMaster(await file.text(), ladder), {
+      headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' },
+    });
+  }
   if (resource.startsWith('cea/')) return serveCaptionFixture(req, resource.slice(4));
   if (faults.rangeFailSeconds !== rangeFailureSetting) {
     rangeFailureSetting = faults.rangeFailSeconds;
@@ -237,14 +256,25 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   if (start >= readLimit) return new Response('Injected original range read failure', { status: 502 });
   const length = end - start + 1;
   headers.set('Content-Length', String(length));
+  // The adaptive fixture starts with one explicit paced response and one legacy
+  // chunked response. Subsequent fragments are complete when requested.
+  const legacyPaced = !!ladder && !range && resource === 'v360/seg-001.m4s';
+  if (ladder && !range && resource === 'v360/seg-000.m4s') headers.set('X-Ether-Paced', '1');
+  if (legacyPaced) {
+    headers.set('Accept-Ranges', 'none');
+    headers.delete('Content-Length');
+  }
   if (req.method === 'HEAD') return new Response(null, { status, headers });
   const truncate = end >= readLimit || truncateOriginal || (segment && f.truncateEvery > 0 && count % f.truncateEvery === 0);
   // Bun automatically applies Range to a file-backed response. Use the chunk reader below
   // when If-Range rejected the client's validator and the full original must be sent.
-  if (!ignoreRange && !f.bandwidthBps && !f.stallMs && !truncate) return new Response(file.slice(start, end + 1), { status, headers });
+  // Force separated body reads in the adaptive fixture so throughput is measurable on localhost.
+  const bandwidthBps = f.bandwidthBps || (ladder && segment ? 8_000_000 : 0);
+  if (!ignoreRange && !bandwidthBps && !f.stallMs && !truncate) return new Response(file.slice(start, end + 1), { status, headers });
   // Bun sends ReadableStream responses chunked, dropping Content-Length.
   // The local gate proxy can preserve the known size for native media loaders.
-  if (!truncate && process.env.VELA_MOCK_PROXY_MEDIA_LENGTH === '1') headers.set('X-Vela-Mock-Media-Length', String(length));
+  if (!legacyPaced && !truncate && process.env.VELA_MOCK_PROXY_MEDIA_LENGTH === '1')
+    headers.set('X-Vela-Mock-Media-Length', String(length));
   const stop = end >= readLimit ? readLimit : truncate ? start + Math.floor(length / 2) : end + 1;
   let pos = start, first = true, cancelled = false;
   const wait = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(done, ms); function done() { clearTimeout(timer); req.signal.removeEventListener('abort', done); resolve(); } req.signal.addEventListener('abort', done, { once: true }); if (req.signal.aborted) done(); });
@@ -258,9 +288,9 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
         else controller.close();
         return;
       }
-      const size = f.bandwidthBps ? Math.max(1, Math.min(16384, Math.floor(f.bandwidthBps / 8 / 10))) : 16384;
+      const size = bandwidthBps ? Math.max(1, Math.min(16384, Math.floor(bandwidthBps / 8 / 10))) : 16384;
       const next = Math.min(stop, pos + size), bytes = new Uint8Array(await file.slice(pos, next).arrayBuffer());
-      if (f.bandwidthBps) await wait(bytes.length * 8000 / f.bandwidthBps);
+      if (bandwidthBps) await wait(bytes.length * 8000 / bandwidthBps);
       if (cancelled) return;
       pos = next; controller.enqueue(bytes);
     }, cancel() { cancelled = true; },

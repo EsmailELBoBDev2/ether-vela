@@ -1,7 +1,30 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPath, PlaybackPlan } from '@vela/protocol/types';
 import type { Snapshot } from '../web/engine/model';
+import lab22 from './fixtures/lab22-adaptive-plan.json';
 import { observation, sessionFromPlan } from '../web/engine/protocol';
+
+test('a lab.22 plan maps the top-level master order to the supported renditions and warm selector', () => {
+  const plan = lab22.plan as PlaybackPlan;
+  const selected = plan.paths.find(path => path.id === plan.selectedPathId);
+  expect(selected).not.toHaveProperty('ladder');
+  expect(plan.ladder?.map(rung => rung.height)).toEqual([720, 2160, 1080, 480, 360, 240]);
+  expect(plan.ladder?.map(rung => rung.speed)).toEqual(lab22.masterSpeeds);
+
+  const source = sessionFromPlan(plan, 'https://ether.test/vela/').sources.find(path => path.id === plan.selectedPathId);
+  expect(source?.renditions?.map(rung => [rung.height, rung.adaptiveVariant, rung.encodeSpeed])).toEqual([
+    [2160, 1, lab22.masterSpeeds[1]],
+    [1080, 2, lab22.masterSpeeds[2]],
+    [720, 0, lab22.masterSpeeds[0]],
+    [480, 3, lab22.masterSpeeds[3]],
+    [360, 4, lab22.masterSpeeds[4]],
+    [240, 5, lab22.masterSpeeds[5]],
+  ]);
+  const target = source?.renditions?.find(rung => rung.adaptiveVariant === lab22.warmRequest.variant);
+  expect(target).toMatchObject({ height: 240, bandwidth: 464000, copyRung: false });
+  expect(lab22.warmStatus).toBe(202);
+  expect(lab22.warmReply).toEqual({ warming: true });
+});
 
 test('a version plan carries its selected transport and external subtitle into the web session', () => {
   const plan = {

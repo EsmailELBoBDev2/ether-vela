@@ -194,6 +194,7 @@ export class Audio {
    * position the run started at (it never comes round to that item again). */
   private skipped = 0;
   private skipStart = -1;
+  private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   /** The queue item the viewer picked themselves (`itemKey`), until it plays: never passed over. */
   private pinned = '';
 
@@ -436,6 +437,7 @@ export class Audio {
   private async load(startSeconds: number): Promise<void> {
     const item = current(this.state.queue);
     if (!item) return;
+    clearTimeout(this.unavailableTimer);
     // The item prepared ahead (the viewer skipped to it, or an engine without gapless playback ended
     // the one before): its session is already there.
     const prepared = startSeconds === 0 && this.prepared?.id === item.id && this.prepared.plan ? this.prepared : undefined;
@@ -481,15 +483,21 @@ export class Audio {
     }
     const code = mine ? playback.errorCode : '';
     if (noPlayableCopy(code) && this.passOver()) return;
-    this.patch({ phase: 'failed', error: playback.error || 'This item could not be played', reason: refusalWords(code),
+    const unavailableMusic = code === 'playback_unavailable' && current(this.state.queue)?.media?.class === 'music';
+    this.patch({ phase: 'failed', error: playback.error || 'This item could not be played',
+      reason: refusalWords(unavailableMusic ? 'source_unavailable' : code),
       unreleased: mine && code === 'title_unreleased' });
+    if (unavailableMusic) {
+      // Give Now Playing time to show the refusal. Another load or a stop cancels the advance.
+      this.unavailableTimer = setTimeout(() => {
+        if (this.box.get().playback === playback && this.state.phase === 'failed') this.passOver();
+      }, 1600);
+    }
   }
 
   /**
-   * The server has no copy of the item (`noPlayableCopy`): go on to the next one in the queue, as the end of
-   * the item would have, unless the viewer picked this item themselves (`pinned`: it says why and
-   * stays), that comes back round to where the passing over began, or `MAX_SKIPPED` items in a row
-   * have been passed over already. False when nothing was passed over.
+   * Move past a refused item unless the viewer picked it explicitly, the next item would
+   * come back round to the start of the skipped run, or the skip limit has been reached.
    */
   private passOver(): boolean {
     const queue = this.state.queue;
@@ -902,6 +910,7 @@ export class Audio {
   }
 
   private halt(): void {
+    clearTimeout(this.unavailableTimer);
     this.forget();
     this.loadToken = undefined;
     this.starting = undefined;

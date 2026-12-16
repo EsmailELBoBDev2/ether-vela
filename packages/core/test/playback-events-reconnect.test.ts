@@ -17,7 +17,7 @@ type Request = (request: number, signal: AbortSignal | undefined, activity: (() 
  * An Ether-like server whose events stream behaves as `connect` says, under a deterministic
  * clock (no wall-clock sleeps). Media keeps playing on the player throughout unless a test says otherwise.
  */
-async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title', id: 'movie' }, first: Request | null = null, disc = false, streamingPlaybackEvents = true) {
+async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title', id: 'movie' }, first: Request | null = null, disc = false, streamingPlaybackEvents = true, pathId?: string) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 1_000_000;
@@ -29,12 +29,19 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
   const starts: unknown[] = [], stops: string[] = [], cursors: string[] = [];
   let snapshotFailure: (() => Error) | null = null, snapshotWait = 0, snapshotHang = false, streamHang = false, connections = 0;
   let startFailure: (() => Error) | null = null;
+  let waitStart: Promise<void> | undefined;
+  const observations: { id: string; sequence: number }[] = [];
   let request: Request | null = first, held: (() => void)[] | null = null, answer: ((id: string) => PlaybackPlan) | null = null;
   const snapshotSignals: (AbortSignal | undefined)[] = [];
-  const plan = (id: string, extra: Partial<PlaybackPlan> = {}) => ({ sessionId: id, state: 'playing', positionSeconds: 0, audioTracks: [], subtitleTracks: [], sourceGeneration: 1, seekGeneration: 1, ...extra } as PlaybackPlan);
+  const plan = (id: string, extra: Partial<PlaybackPlan> = {}) => ({ sessionId: id, state: 'playing', positionSeconds: 0, audioTracks: [], subtitleTracks: [], sourceGeneration: 1, seekGeneration: 1, selectedPathId: pathId, ...extra } as PlaybackPlan);
   const server: { plan: PlaybackPlan; cursor: number; liveEvent?: LiveEventRef } = { plan: plan('s1'), cursor: 1 };
   const adapter = {
-    startPlayback: async (request: unknown) => { if (startFailure) throw startFailure(); starts.push(request); return plan(`s${starts.length}`); },
+    startPlayback: async (request: { positionSeconds?: number }) => {
+      if (startFailure) throw startFailure();
+      starts.push(request);
+      if (waitStart) await waitStart;
+      return plan(`s${starts.length}`, { positionSeconds: request.positionSeconds ?? 0 });
+    },
     sessionSnapshot: async (id: string, signal?: AbortSignal) => {
       if (id === 's1') snapshotSignals.push(signal);
       if (snapshotHang && id === 's1') return new Promise(() => {});
@@ -63,7 +70,11 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
       // Like Ether, only what follows the requested cursor is sent.
       return connect(async frame => { activity?.(); const { id: at } = frame as { id?: string }; if (!at || Number(at) > Number(cursor)) await emit(frame); }, ++connections, () => activity?.());
     },
-    reportObservation: async () => ({}),
+    reportObservation: async (id: string, report: { sequence: number }) => {
+      if (snapshotFailure) throw snapshotFailure();
+      observations.push({ id, sequence: report.sequence });
+      return { accepted: true };
+    },
     command: async (id: string, c: { kind: string }) => { if (c.kind === 'stop') stops.push(id); return answer?.(id) ?? plan(id); },
   };
   const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
@@ -71,14 +82,14 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
   const playback = new Playback(box, session as unknown as Session, () => {}, () => {}, undefined, undefined, undefined, streamingPlaybackEvents);
   let position = 100, received = 0;
   /** `trickle`: not moving, but bytes keep arriving (an engine reloading or refreshing its playlist behind a frozen picture). */
-  const media = { moving: true, paused: false, trickle: false };
+  const media = { moving: true, paused: false, trickle: false, bufferAheadSeconds: undefined as number | undefined };
   const play = () => playback.snapshot(media.paused
     ? { sessionId: 's1', live: null, position, videoPresented: true, state: 'paused' }
     : media.trickle
     ? { sessionId: 's1', live: null, position, state: 'loading', loadProgress: received += 4000 }
     : media.moving
-    ? { sessionId: 's1', live: null, position: position += 1, videoPresented: true, state: 'playing' }
-    : { sessionId: 's1', live: null, position, state: 'buffering' });
+    ? { sessionId: 's1', live: null, position: position += 1, videoPresented: true, state: 'playing', bufferAheadSeconds: media.bufferAheadSeconds }
+    : { sessionId: 's1', live: null, position, state: 'buffering', bufferAheadSeconds: media.bufferAheadSeconds });
   /** Moves the clock `ms` on, firing what falls due on the way, with media advancing each second. */
   const advance = async (ms: number) => {
     const until = clock + ms;
@@ -103,7 +114,12 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
   play();
   await settle();
   return {
-    box, playback, media, starts, stops, cursors, server, advance, settle, restore, plan, timers, snapshotSignals,
+    box, playback, media, starts, stops, cursors, server, advance, settle, restore, plan, timers, snapshotSignals, observations,
+    holdStart: () => {
+      let release!: () => void;
+      waitStart = new Promise<void>(resolve => { release = resolve; });
+      return release;
+    },
     connections: () => connections,
     failSnapshots: (failure: (() => Error) | null, afterMs = 0) => { snapshotFailure = failure; snapshotWait = afterMs; },
     failStarts: (failure: (() => Error) | null) => { startFailure = failure; },
@@ -191,6 +207,95 @@ test('a ten second outage is bridged with backoff, then the stream is followed a
     await h.advance(30_000);
     expect(h.starts).toHaveLength(1);
     expect(h.stops).toEqual([]);
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('buffered VOD keeps its plan through 120 seconds offline and flushes the latest report to the same session', async () => {
+  const h = await harness(async (_emit, attempt) => { if (attempt > 1) await new Promise(() => {}); }, undefined, null, false, true, 'original');
+  try {
+    h.media.bufferAheadSeconds = 220;
+    h.failSnapshots(() => new TypeError('network is unreachable'));
+    await h.advance(1_000);
+    const plan = h.box.get().playback.plan;
+    for (const sequence of [1, 2]) {
+      await h.advance(60_000);
+      const report = await h.playback.observe('s1', {
+        observedAt: new Date().toISOString(), idempotencyKey: `progress-${sequence}`, sequence, sourceGeneration: 1,
+        seekGeneration: 1, selectedPathId: 'original', positionSeconds: 100 + sequence * 60, state: 'playing', playableRanges: [],
+      });
+      expect(report.accepted).toBe(true);
+      expect(h.box.get().playback.plan).toBe(plan);
+      expect(h.box.get().playback.error).toBe('');
+    }
+    expect(h.observations).toEqual([]);
+    h.failSnapshots(null);
+    await h.advance(16_000);
+    expect(h.connections()).toBe(2);
+    expect(h.starts).toHaveLength(1);
+    expect(h.observations).toEqual([{ id: 's1', sequence: 2 }]);
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('an expired session is replaced at the advancing playback position without withdrawing its buffered plan', async () => {
+  const h = await harness(async () => {});
+  try {
+    h.media.bufferAheadSeconds = 110;
+    h.failSnapshots(() => new TypeError('network is unreachable'));
+    await h.advance(30_000);
+    const plan = h.box.get().playback.plan;
+    const reply = h.holdStart();
+    h.failSnapshots(refusal(404));
+    const advancing = h.advance(17_000);
+    for (let step = 0; step < 50 && h.starts.length < 2; step++) await h.settle();
+    expect(h.starts).toHaveLength(2);
+    expect(Number((h.starts[1] as { positionSeconds: number }).positionSeconds)).toBeGreaterThan(130);
+    expect(h.box.get().playback.plan).toBe(plan);
+    expect(h.box.get().playback.phase).toBe('playing');
+    expect(h.stops).toEqual([]);
+    reply();
+    await advancing;
+    await h.settle();
+    expect(h.box.get().playback.plan?.sessionId).toBe('s2');
+    expect(h.box.get().playback.phase).toBe('playing');
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('a host that can pre-render gets an overlap point and the outgoing session identity', async () => {
+  const h = await harness(async () => {});
+  const disable = h.playback.enableSessionHandoff();
+  try {
+    h.media.bufferAheadSeconds = 110;
+    h.failSnapshots(() => new TypeError('network is unreachable'));
+    await h.advance(30_000);
+    h.failSnapshots(refusal(404));
+    await h.advance(10_000);
+    expect(h.starts).toHaveLength(2);
+    expect((h.starts[1] as { positionSeconds: number }).positionSeconds).toBeGreaterThan(140);
+    expect(h.box.get().playback.handoffFrom).toBe('s1');
+    expect(h.box.get().playback.plan?.sessionId).toBe('s2');
+    await h.playback.stop();
+    expect(h.box.get().playback.handoffFrom).toBeUndefined();
+  } finally {
+    disable();
+    h.restore();
+  }
+});
+
+test('an outage may enter recovery once buffered VOD runs dry', async () => {
+  const h = await harness(async () => {});
+  try {
+    h.media.bufferAheadSeconds = 30;
+    h.failSnapshots(() => new TypeError('network is unreachable'));
+    await h.advance(20_000);
+    expect(h.box.get().playback.phase).toBe('playing');
+    h.media.bufferAheadSeconds = 0;
+    h.media.moving = false;
+    h.failStarts(() => new TypeError('network is unreachable'));
+    await h.advance(15_000);
+    expect(h.box.get().playback.phase).toBe('preparing');
     await h.playback.stop();
   } finally { h.restore(); }
 });

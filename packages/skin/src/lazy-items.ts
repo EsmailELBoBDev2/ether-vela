@@ -21,6 +21,18 @@ export function railFocusSlots(eligible: readonly boolean[]) {
 
 export interface LazySample { count: number; at: number }
 
+export interface LazyFocusDemand {
+  axis?: 'x' | 'y';
+  spacerTag?: number;
+  count?: number;
+}
+
+/** Focus may still be waiting after a slot mounts. A request applies to its reported prefix only. */
+export function matchesLazyDemand(axis: 'x' | 'y', spacerTag: number | null | undefined, count: number, demand: LazyFocusDemand): boolean {
+  return demand.axis === axis && (demand.spacerTag === undefined || demand.spacerTag === spacerTag)
+    && (demand.count === undefined || demand.count === count);
+}
+
 /** The items' pitch from the spacer's offset after the drawn items: its movement between two drawn
  * counts, or, along a row (whose items start its content), its offset over the drawn count. */
 export function lazyPitch(previous: LazySample | null, shown: number, at: number, axis: 'x' | 'y'): number | undefined {
@@ -41,13 +53,30 @@ export function lazyNear(axis: 'x' | 'y', rect: { x: number; y: number; height: 
     : rect.x < screen.width * (1 + reach) && rect.y < screen.height * (1 + reach) && rect.y + rect.height > -screen.height * reach;
 }
 
-/** Warm the next shelf with its initial card. Fill other card slots only in the viewport. */
-export function lazyHomeAhead(axis: 'x' | 'y', rect: { x: number; y: number; height: number }, screen: { width: number; height: number }): boolean {
-  return axis === 'y' ? rect.y < screen.height * 1.5 : lazyNear(axis, rect, screen, 0);
+/** Use the normal still-time batch, trimmed to the space left on the rail. */
+export function lazyHomeBatch(axis: 'x' | 'y', batch: number, lite: boolean, pitch: number, widthLeft: number): number {
+  const size = lazyBatch(axis, batch, false, lite);
+  if (axis === 'y') return size;
+  if (widthLeft <= 0) return 0;
+  return Math.min(size, pitch > 0 ? Math.ceil(widthLeft / pitch) : 1);
+}
+
+/** Reuse the elements already drawn from this item list when a repeat extends its prefix. */
+export function extendLazyPrefix<T, R>(prefix: R[], items: readonly T[], draw: (item: T, slot: number) => R, count: number): R[] {
+  for (let slot = prefix.length; slot < count; slot++) prefix.push(draw(items[slot]!, slot));
+  return prefix.slice(0, count);
 }
 
 /** A scroll is moving until this long after its last scroll event. */
 export const LAZY_STILL_MS = 200;
+
+/** Scroll events can stop before a focus reveal has fully settled. Leave time after the last
+ * observed motion before mounting Home rows and their artwork. */
+export function homeShelfScrollDelay(lastScroll: number | undefined, now: number, endedAt?: number): number {
+  if (lastScroll === undefined) return 0;
+  const settled = endedAt !== undefined && endedAt >= lastScroll ? endedAt : lastScroll + LAZY_STILL_MS;
+  return Math.max(0, settled + 150 - now);
+}
 
 /** How far past the screen's edge, in screen lengths, items are drawn ahead. Drawing a batch holds
  * the UI thread for a few frames (creating and first drawing a row of cards), so while the viewer

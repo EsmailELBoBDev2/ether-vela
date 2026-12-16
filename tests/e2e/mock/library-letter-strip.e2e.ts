@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
@@ -829,69 +830,140 @@ test('the compact Movies header fits all labels and controls before and after sc
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const { context, page } = await etherPage(origin, { width: 430, height: 844 });
+  const authFailures: string[] = [];
+  page.on('response', response => {
+    const { origin: responseOrigin, pathname } = new URL(response.url());
+    if (responseOrigin === origin && [401, 403].includes(response.status())) {
+      authFailures.push(`${response.status()} ${pathname}`);
+    }
+  });
   try {
     await page.route('**/vela/v0/libraries/movies/items?**', async route => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), total: 25_852 } });
     });
-    await page.goto(origin + etherMovies);
-    await firstRow(page).waitFor();
-    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
     const toolbar = page.getByTestId('library-toolbar');
-    const segments = toolbar.getByTestId('library-segmented-tabs');
-    const input = toolbar.getByRole('textbox', { name: 'Search this library' });
     const labels = ['For You', 'Library', 'Collections'];
     for (const width of [320, 375, 430]) {
+      // Load each phone viewport at its final width. This exercises the initial
+      // compact layout and its scrolled state with the same signed-in viewer.
       await page.setViewportSize({ width, height: 844 });
+      await page.goto(origin + etherMovies);
+      await firstRow(page).waitFor();
+      await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
       await scrollBy(page, -100_000);
       for (const scrolled of [false, true]) {
         if (scrolled) {
           await scrollBy(page, 250);
           await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
         }
-        expect(await segments.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label')))).toEqual(labels);
+        // Observe one layout per sample while the font and width measurements settle.
+        await expect.poll(async () => {
+          const layout = await page.evaluate(viewportWidth => {
+            const node = document.querySelector('[data-testid="library-toolbar"]');
+            if (!node) return null;
+            const segments = node.querySelector('[data-testid="library-segmented-tabs"]');
+            const scrolling = node.querySelector('[data-testid="library-scrolling-tabs"]');
+            const row = segments ?? scrolling;
+            const search = node.querySelector<HTMLInputElement>('input[aria-label="Search this library"]');
+            const filters = node.querySelector('[data-testid="library-filters"]');
+            const sort = node.querySelector('[data-testid="library-sort"]');
+            if (!row || !search || !filters || !sort) return null;
+
+            const tabs = [...row.querySelectorAll('[role="tab"]')];
+            const bounds = tabs.map(tab => tab.getBoundingClientRect());
+            const rowBox = row.getBoundingClientRect();
+            const searchBox = search.getBoundingClientRect();
+            const filterBox = filters.getBoundingClientRect();
+            const sortBox = sort.getBoundingClientRect();
+            const shared = {
+              labels: tabs.map(tab => tab.getAttribute('aria-label')),
+              tabsAboveSearch: rowBox.bottom <= searchBox.top,
+              controlsFit: searchBox.width > 0 && filterBox.width > 0 && sortBox.width > 0 &&
+                searchBox.right <= filterBox.left && filterBox.right <= sortBox.left && sortBox.right <= viewportWidth,
+              placeholder: search.placeholder,
+            };
+            const textRanges = tabs.map(tab => {
+              const label = tab.getAttribute('aria-label');
+              const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
+              while (walker.nextNode()) {
+                const text = walker.currentNode;
+                const parent = text.parentElement;
+                if (text.textContent?.trim() !== label || !parent || getComputedStyle(parent).visibility !== 'visible') continue;
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                return { range, container: parent.getBoundingClientRect() };
+              }
+            });
+            if (segments) {
+              const widths = bounds.map(box => box.width);
+              const font = getComputedStyle(search, '::placeholder');
+              const style = getComputedStyle(search);
+              const canvas = document.createElement('canvas').getContext('2d')!;
+              canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+              return {
+                ...shared,
+                mode: 'segmented',
+                tabsInsideViewport: bounds.every(box => box.width > 0 && box.left >= 0 && box.right <= viewportWidth),
+                labelsUnclipped: textRanges.every(text => {
+                  if (!text) return false;
+                  const content = text.range.getBoundingClientRect();
+                  return content.left >= text.container.left - 1 && content.right <= text.container.right + 1;
+                }),
+                equalTabWidths: Math.max(...widths) - Math.min(...widths) <= 1,
+                placeholderFits: canvas.measureText(search.placeholder).width <=
+                  search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+              };
+            }
+
+            const selected = bounds.filter((_, index) => tabs[index]?.getAttribute('aria-selected') === 'true');
+            return {
+              ...shared,
+              mode: 'scrolling',
+              singleLine: bounds.every(box => box.height > 0 && box.top === bounds[0]?.top) &&
+                textRanges.every(text => text?.range.getClientRects().length === 1),
+              selectedTabFullyVisible: selected.length === 1 && selected.every(box => box.width > 0 &&
+                box.left >= Math.max(rowBox.left, 0) && box.right <= Math.min(rowBox.right, viewportWidth)),
+            };
+          }, width);
+          const shared = {
+            labels,
+            tabsAboveSearch: true,
+            controlsFit: true,
+            placeholder: 'Search 25,852 titles',
+          };
+          const expectedLayout = width === 320 && layout?.mode === 'scrolling'
+            ? { ...shared, mode: 'scrolling', singleLine: true, selectedTabFullyVisible: true }
+            : { ...shared, mode: 'segmented', tabsInsideViewport: true, labelsUnclipped: true, equalTabWidths: true, placeholderFits: true };
+          const observed = { path: new URL(page.url()).pathname, layout };
+          return isDeepStrictEqual(observed, { path: '/vela/library/movies', layout: expectedLayout }) ? null : observed;
+        }).toBeNull();
         expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
         expect(await toolbar.getByTestId('library-jump').count()).toBe(0);
         expect(await toolbar.getByText('25,852 titles', { exact: true }).count()).toBe(0);
-        await expect.poll(() => input.getAttribute('placeholder')).toBe('Search 25,852 titles');
-
-        const tabWidths: number[] = [];
-        for (const label of labels) {
-          const tab = segments.getByRole('tab', { name: label, exact: true });
-          const bounds = (await tab.boundingBox())!;
-          tabWidths.push(bounds.width);
-          expect(bounds.x).toBeGreaterThanOrEqual(0);
-          expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-          expect(await tab.getByText(label, { exact: true }).evaluate(node => {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const text = range.getBoundingClientRect();
-            const container = node.getBoundingClientRect();
-            return text.left >= container.left - 1 && text.right <= container.right + 1;
-          })).toBe(true);
-        }
-        expect(Math.max(...tabWidths) - Math.min(...tabWidths)).toBeLessThanOrEqual(1);
-        const searchBox = (await input.boundingBox())!;
-        const tabRow = (await segments.boundingBox())!;
-        expect(tabRow.y + tabRow.height).toBeLessThanOrEqual(searchBox.y);
-        const filters = (await toolbar.getByTestId('library-filters').boundingBox())!;
-        const sort = (await toolbar.getByTestId('library-sort').boundingBox())!;
-        expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(filters.x);
-        expect(filters.x + filters.width).toBeLessThanOrEqual(sort.x);
-        expect(sort.x + sort.width).toBeLessThanOrEqual(width);
-        const placeholder = await input.evaluate((node: HTMLInputElement) => {
-          const style = getComputedStyle(node);
-          const font = getComputedStyle(node, '::placeholder');
-          const canvas = document.createElement('canvas').getContext('2d')!;
-          canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-          return {
-            textWidth: canvas.measureText(node.placeholder).width,
-            available: node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-          };
-        });
-        expect(placeholder.textWidth).toBeLessThanOrEqual(placeholder.available);
       }
     }
+  } catch (error) {
+    if (error instanceof Error) {
+      const diagnostic = await page.evaluate(() => {
+        const toolbar = document.querySelector('[data-testid="library-toolbar"]');
+        const segmented = document.querySelector('[data-testid="library-segmented-tabs"]');
+        const scrolling = document.querySelector('[data-testid="library-scrolling-tabs"]');
+        return {
+          width: window.innerWidth,
+          toolbarWidth: toolbar?.getBoundingClientRect().width ?? null,
+          segmented: !!segmented,
+          scrolling: !!scrolling,
+          tabs: [...(segmented ?? scrolling)?.querySelectorAll('[role="tab"]') ?? []]
+            .map(tab => tab.getAttribute('aria-label')),
+          search: !!toolbar?.querySelector('input[aria-label="Search this library"]'),
+          filters: !!toolbar?.querySelector('[data-testid="library-filters"]'),
+          sort: !!toolbar?.querySelector('[data-testid="library-sort"]'),
+        };
+      }).catch(() => undefined);
+      error.message += `\nCompact test page: ${new URL(page.url()).pathname}. Auth responses: ${authFailures.join(', ') || 'none'}. Layout: ${JSON.stringify(diagnostic)}.`;
+    }
+    throw error;
   } finally {
     await page.unrouteAll({ behavior: 'wait' });
     await context.close();

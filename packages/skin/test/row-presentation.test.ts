@@ -5,11 +5,46 @@ import { luminance } from '../src/screen/colour';
 import type { Ctx, Env } from '../src/vocabulary';
 import type { Card, Row } from '@vela/core';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
+import index from '@vela/protocol/fixtures/skins/index/document';
+import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
+import kids from '@vela/protocol/fixtures/skins/kids/document';
+import lateNight from '@vela/protocol/fixtures/skins/latenight/document';
+import lounge from '@vela/protocol/fixtures/skins/lounge/document';
+import marquee from '@vela/protocol/fixtures/skins/marquee/document';
+import mochi from '@vela/protocol/fixtures/skins/mochi/document';
 import type { BoxNode } from '@vela/protocol/skin';
 
 test('only supported row shapes override the skin aspect', () => {
   expect(['poster', 'landscape', 'square'].map(rowCardAspect)).toEqual(['2 / 3', '16 / 9', '1 / 1']);
   expect([undefined, '', 'round', 'unknown'].map(rowCardAspect)).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+test('network tiles show one brand name and keep captions for square icons only', () => {
+  const env = {} as Env;
+  const name = 'Harbor TV';
+  const skins = [cinematicDoc, broadcast, index, jellytwin, kids, lateNight, lounge, marquee, mochi];
+  for (const { document, width } of skins.flatMap(document => [390, 1920].map(width => ({ document, width })))) {
+    const tile = resolveDocument(document, width).networkTile;
+    if (tile?.kind !== 'box') throw new Error('Expected a network tile');
+    const art = tile.children.find(node => node.kind === 'box');
+    const image = art?.children.find(node => node.kind === 'image');
+    if (image?.fallback?.kind !== 'text') throw new Error('Expected a text wordmark fallback');
+
+    for (const [logo, isWordmark, caption] of [
+      ['', undefined, false],
+      ['wordmark.png', true, false],
+      ['older-wide-logo.png', undefined, false],
+      ['provider-icon.jpg', false, true],
+    ] as const) {
+      const card = { id: 'harbor', kind: 'collection', name, logo, network: true, networkLogoIsWordmark: isWordmark } as Card;
+      const ctx = { index: 0, card } satisfies Ctx;
+      const captions = tile.children.filter(node => node.kind === 'text' && holds(node.when, ctx, env) && fill(node.text, ctx, env) === name);
+      expect(captions).toHaveLength(caption ? 1 : 0);
+      expect(holds(image.fallback.when, ctx, env)).toBe(!caption);
+      expect(fill(tile.label, ctx, env)).toBe(`Open ${name}`);
+    }
+  }
 });
 
 test('lite ranked numerals retain their shape and have ink without a text shadow', () => {

@@ -5,6 +5,7 @@ import { isEtherNetwork } from '../adapter/ether/network-id';
 import { slotSpec } from '../wire';
 import type { ArtworkRef, Bootstrap, LibraryLiveItem, Row as WireRow, RowEntry, ScreenNavigationEntry, SurfaceContribution, SurfaceRow, Title, TitleDetail } from '../wire';
 import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row, TitleGuide, TitleGuideCategory, TitleGuideItem } from '../models';
+import { loudnessOf } from '../audio/sound';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
@@ -70,6 +71,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const yearLabel = releaseYear ? year(releaseYear) : '';
   const rating = displayRating(title.rating, title.ratingCountry);
   const media = cardMedia(title);
+  const loudness = media ? undefined : loudnessOf(title.media?.loudness);
   // A plugin's video title (a concert) names its container (the artist): its byline, and a link back.
   const container = media ? undefined : videoParents(title)[0];
   const role = media ? '' : videoRole(title) || (projectedPluginContainer(title) ? title.level?.trim() : '');
@@ -78,6 +80,8 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const artwork = pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media);
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
+    ...(loudness ? { loudness } : {}),
+    ...(title.clientLaunch || title.media?.role === 'game' || title.level === 'game' ? { interactive: true } : {}),
     ...(title.libraryId ? { libraryId: title.libraryId } : {}),
     ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
     ...(Array.isArray(actions) ? { viewerActions: actions } : {}),
@@ -249,10 +253,21 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
   }
   const art = pictures(item.artwork, images, artWidth, backdropWidth);
   const model = plainCard(item.targetId, item.kind, item.name, '', art, item.receiptToken);
-  if (item.kind === 'collection' && isEtherNetwork(item.targetId)) {
+  const wordmark = typeof item.logoIsWordmark === 'boolean' ? item.logoIsWordmark : undefined;
+  if (item.kind === 'collection' && (isEtherNetwork(item.targetId) || wordmark !== undefined)) {
     model.network = true;
-    const color = item.artwork.find(art => art.kind === 'logo')?.color;
-    model.accent = color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : '';
+    const logo = item.artwork.find(art => art.kind === 'logo');
+    const brandColor = item.brandColor && /^#[0-9a-f]{6}$/i.test(item.brandColor) ? item.brandColor : '';
+    // The widest tile draws a 167px wordmark. 640px covers 3x density
+    // and a 4K TV without using the hero logo's cover-oriented sizing.
+    const sizes = wordmark === undefined
+      ? logo?.sizes.filter(size => size.height > 0 && size.width >= 1.5 * size.height)
+      : logo?.sizes;
+    const width = wordmark === false ? 256 : 640;
+    model.logo = logo && sizes?.length ? artworkURL({ ...logo, sizes }, width, 1, images) ?? '' : '';
+    model.networkLogoIsWordmark = model.logo ? wordmark : undefined;
+    const color = logo?.color;
+    model.accent = brandColor || (color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : '');
   }
   if (item.kind === 'collection' && item.itemCount !== undefined) model.facts = msg(`data.collectionTitles.${plural(item.itemCount)}`, { count: number(item.itemCount) });
   return model;
@@ -347,7 +362,7 @@ function heroAction(hero: WireHero, rows: WireRow[]): HeroAction {
   // The decoration reads the playback target's own watch state. The action names no position;
   // the server resolves where to resume, so a cached Home never replays a stale position.
   const position = action.kind === 'resume' ? target.watch?.positionSeconds : undefined;
-  const duration = target.durationSeconds;
+  const duration = knownPlaybackDuration(target.watch?.durationSeconds) ?? target.durationSeconds;
   const remaining = position !== undefined && duration !== undefined && duration > position && position >= 0
     ? duration - position
     : undefined;

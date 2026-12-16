@@ -42,7 +42,9 @@ describe('Sports deterministic release gate', () => {
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const setArtwork = (guideProgrammeArtwork: boolean) => browser.evaluate(async guideProgrammeArtwork => {
       const response = await fetch('/__admin/faults', { method: 'POST',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guideProgrammeArtwork }) });
+        // Anchor the guide half an hour back so channel-1 is on air whatever the wall clock says.
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guideProgrammeArtwork,
+          guideMidnightEpochMinute: guideProgrammeArtwork ? Math.floor(Date.now() / 60_000) - 30 : 0 }) });
       return (await response.json() as { guideProgrammeArtwork: boolean }).guideProgrammeArtwork;
     }, guideProgrammeArtwork);
     // Start the preview explicitly, then exercise the route change with motion enabled.
@@ -314,6 +316,39 @@ describe('Sports deterministic release gate', () => {
     } finally {
       await context.unroute(href);
       expect(await setPlainLink(false)).toBe(false);
+    }
+  });
+
+  test('the game header keeps Back clear of the venue and close-score badge', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const appearance = (defaultSkinId: string, force: boolean) =>
+      page.request.post(new URL('/__admin/appearance', page.url()).href, { data: { defaultSkinId, force } });
+    try {
+      expect((await appearance('lounge', true)).status()).toBe(200);
+      await app.open('/vela/screen/sports/game?event=event%3Asports%3Asports%3Anfl-nyg-phi');
+      const meta = screen.getByTestId('sports-game-meta');
+      await expect(meta).toHaveText('NFL · Lincoln Financial Field, Philadelphia');
+      await expect(screen.getByTestId('sports-game-close-score')).toHaveText('Close game');
+      const back = page.getByTestId('detail-back');
+      await expect(screen.getByTestId('detail-back')).toBeVisible();
+      await expect.poll(async () => {
+        const [button, venue, badge] = await Promise.all([
+          back.boundingBox(),
+          page.getByTestId('sports-game-meta').boundingBox(),
+          page.getByTestId('sports-game-close-score').boundingBox(),
+        ]);
+        return !!button && !!venue && !!badge && button.y + button.height <= Math.min(venue.y, badge.y)
+          && venue.x + venue.width <= badge.x;
+      }).toBe(true);
+      await waitForLaunchDismissal(screen);
+      await app.screenshot('sports-game-header-spacing');
+      const before = await back.boundingBox();
+      const bottom = page.getByTestId('sports-game').locator('[data-testid^="sports-table-"]').last();
+      await bottom.scrollIntoViewIfNeeded();
+      await expect.poll(async () => (await back.boundingBox())?.y).toBe(before?.y);
+    } finally {
+      expect((await appearance('cinematic', false)).status()).toBe(200);
     }
   });
 

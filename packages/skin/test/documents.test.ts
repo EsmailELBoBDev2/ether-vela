@@ -613,11 +613,11 @@ test('Home artwork frames use the declared row aspect at TV width', async () => 
 test.each([
   ['phone', 390], ['tablet', 1024], ['desktop', 1440], ['TV', 1920],
 ] as const)('the %s shell recognizes top bars and skips rails, drawers and docks', (_device, width) => {
-  const overlays = new Set(['cinematic', 'kids', 'latenight', 'lounge']);
+  const overlays = new Set(['cinematic', 'gallery', 'kids', 'latenight', 'lounge']);
   for (const [name, doc] of documents) {
     const resolved = resolveDocument(doc, width);
     const { headers } = shellHeader(resolved.shell!, { index: 0 }, { small: width < 600, flags: [] } as unknown as Env);
-    if (name === 'index' && width > 390) {
+    if (name === 'prism' || name === 'starlit' || (name === 'index' && width > 390) || (name === 'gallery' && width >= 980)) {
       expect(headers, name).toHaveLength(0);
       continue;
     }

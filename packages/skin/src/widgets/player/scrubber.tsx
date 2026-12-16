@@ -2,8 +2,8 @@
 // or touch) moves the thumb at once, with limited seeks during a drag on capable hosts.
 // The final seek lands on release; the thumb stays where it was let go
 // until the engine's position catches up, so it never jumps back. On TV the focused timeline
-// takes left and right as the chosen intervals and seeks when the presses stop. On the web the
-// timeline is a focusable slider: the arrows use the same intervals (the chrome's shortcuts), Page Up and
+// steps with left and right. Select grabs or commits the timeline, and a swipe grabs and
+// moves it. On the web the timeline is a focusable slider: the arrows use the same intervals (the chrome's shortcuts), Page Up and
 // Page Down a minute, Home and End go to the start and the end. A bubble over the thumb shows the
 // target time and, once a session offers trickplay, its frame: while dragging, and on TV while the
 // remote steps and until the picture gets there.
@@ -16,11 +16,11 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 import { msg } from '@vela/core';
 import type { PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
-import { bubbleLeft, scrubPreviewClearance, scrubberReach, timecode, type PlayerView } from './present';
+import { bubbleLeft, scrubPreviewClearance, scrubberReach, seekPreviewOnSource, timecode, type PlayerView } from './present';
 import { SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
-import type { PlaybackTimeline } from './timeline';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
+import { playbackTimeline, scrubStep, type PlaybackTimeline } from './timeline';
 import { useTimelineFocus } from './player-focus';
 
 const PAGE_SECONDS = 60;
@@ -31,11 +31,12 @@ const HOLD_MS = 5000;
 interface Props {
   look: PlayerLook;
   view: PlayerView;
+  source: string;
   seekBack: number;
   seekForward: number;
   disabled: boolean;
   routeFocused?: boolean;
-  timeline: PlaybackTimeline;
+  timelineOwner?: PlaybackTimeline;
   remoteTimeline: RefObject<RemoteTimeline | null>;
   /** The timeline gained or lost focus. */
   onFocusChange?(focused: boolean): void;
@@ -53,7 +54,7 @@ interface Props {
   live?: { start: number; label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, timeline, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, source, seekBack, seekForward, disabled, routeFocused, timelineOwner, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   // Its focus at a reveal: one entry, which decides how the host focuses it (player-focus.ts).
   const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
@@ -61,14 +62,21 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
-  const [held, setHeld] = useState<{ seconds: number; at: number } | null>(null);
+  const [released, setHeld] = useState<{ seconds: number; at: number; source: string } | null>(null);
+  const held = seekPreviewOnSource(released, source);
   const [focused, setFocused] = useState(false);
   /** The timeline's width, so the bubble can stay over it at either end. */
   const [trackWidth, setTrackWidth] = useState(0);
   const thumbX = useSharedValue(0);
+  const localTimeline = useMemo(playbackTimeline, [source]);
+  const timeline = timelineOwner ?? localTimeline;
   const duration = view.duration;
+  const { remoteFocus } = focus;
   const remoteDisabled = disabled || duration <= 0 || routeFocused === false;
   // Let go of a released target once the engine is there (or has had its chance).
+  useEffect(() => {
+    if (released && !held) setHeld(null);
+  }, [released, held]);
   useEffect(() => {
     if (!held) return;
     if (Math.abs(view.position - held.seconds) < CAUGHT_UP_SECONDS) setHeld(null);
@@ -76,11 +84,19 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     return () => clearTimeout(timer);
   }, [held, view.position]);
 
+  // A preview belongs to the release that painted it.
+  const previewSource = useRef(source);
+  useLayoutEffect(() => {
+    if (previewSource.current === source) return;
+    previewSource.current = source;
+    timeline.discard();
+  }, [source, timeline]);
+
   const commit = (seconds: number, alreadySent = false, settled = false) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
     if (!settled) timeline.discard('replace');
     setTarget(null);
-    setHeld({ seconds: clamped, at: Date.now() });
+    setHeld({ seconds: clamped, at: Date.now(), source });
     onActive(false);
     if (!alreadySent) onSeek(clamped);
   };
@@ -159,18 +175,22 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         }
       : {};
 
-  const step = (direction: -1 | 1, heldMs = 0) => {
-    const multiplier = Math.min(10, 1 + Math.floor(heldMs / 500));
-    const from = timeline.offset() ?? held?.seconds ?? stepFrom?.() ?? view.position;
-    const next = Math.max(0, Math.min(duration, from + multiplier * (direction > 0 ? seekForward : -seekBack)));
+  const base = () => timeline.offset() ?? held?.seconds ?? stepFrom?.() ?? view.position;
+
+  const showRemotePreview = (next: number, explicit: boolean, direction?: -1 | 1) => {
     // Paint the step before React reconciles the preview bubble, thumbnail, and seek state.
     thumbX.value = scrubFraction(next, duration) * trackWidth;
     onActive(true);
     setTarget(next);
     // Live steps retain the last window. A title can shorten before settlement.
-    timeline.preview(direction, next, live?.start ?? 0,
+    timeline.preview(next, live?.start ?? 0,
       offset => (live ? commit : latest.current.commit)(offset, false, true),
-      () => { if (!gesture.current) cancelGesture(); });
+      () => { if (!gesture.current) cancelGesture(); }, explicit, direction);
+  };
+
+  const step = (direction: -1 | 1, heldMs = 0, explicit = timeline.isScrubbing()) => {
+    const multiplier = Math.min(10, 1 + Math.floor(heldMs / 500));
+    showRemotePreview(scrubStep(base(), multiplier * (direction > 0 ? seekForward : -seekBack), duration), explicit, direction);
   };
 
   const latest = useRef({ step, commit });
@@ -180,12 +200,13 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
       setTarget(null);
       setHeld(null);
     }
-    return timeline.attach((direction, ms) => latest.current.step(direction, ms), look.tv);
-  }, [timeline, look.tv]);
+    return timeline.attach((direction, ms) => latest.current.step(direction, ms), !!remoteFocus);
+  }, [timeline, remoteFocus]);
   useLayoutEffect(() => {
     latest.current = { step, commit };
     if (remoteDisabled) timeline.finishHold();
-    const target = { ...timeline, focused, disabled: remoteDisabled, step };
+    const target = { ...timeline, focused, disabled: remoteDisabled,
+      step: (direction: -1 | 1, explicit?: boolean) => step(direction, 0, explicit) };
     remoteTimeline.current = target;
     return () => {
       if (remoteTimeline.current === target) remoteTimeline.current = null;
@@ -262,8 +283,9 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         justifyContent: 'center',
         ...(reach.above || reach.below ? { marginBottom: -reach.below, zIndex: 1 } : {}),
       }}
-      onStartShouldSetResponderCapture={() => !disabled && duration > 0}
-      onMoveShouldSetResponderCapture={() => !disabled && duration > 0}
+      {...focus.trackProps}
+      onStartShouldSetResponderCapture={() => !remoteFocus && !remoteDisabled}
+      onMoveShouldSetResponderCapture={() => !remoteFocus && !remoteDisabled}
       onResponderTerminationRequest={() => false}
       onResponderGrant={grant}
       onResponderMove={event => updatePointer(event, false)}
@@ -282,8 +304,8 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         onAccessibilityAction={e =>
           commit(shown + (e.nativeEvent.actionName === 'increment' ? seekForward : -seekBack))
         }
-        disabled={disabled || duration <= 0}
-        focusable={(look.tv || Platform.OS === 'web') && !disabled && duration > 0}
+        disabled={remoteDisabled}
+        focusable={(remoteFocus || Platform.OS === 'web') && !remoteDisabled}
         testID={SCRUBBER_TEST_ID}
         ref={pressRef}
         hasTVPreferredFocus={focus.hasTVPreferredFocus}
@@ -300,7 +322,11 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
           timeline.finishHold();
           setFocused(false);
         }}
-        onPress={() => timeline.consume()}
+        onPress={() => {
+          if (!remoteFocus || remoteDisabled) return;
+          if (timeline.offset() !== undefined) timeline.consume();
+          else showRemotePreview(scrubStep(base(), 0, duration), true);
+        }}
         style={{ position: 'absolute', left: 0, right: 0, top: reach.above, bottom: reach.below, justifyContent: 'center' }}
         {...keys}
       >

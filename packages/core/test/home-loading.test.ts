@@ -620,10 +620,10 @@ test('an ambient Home read that moves a progress shelf tells library pages, and 
   await home.refresh('ambient', time);
   expect(box.get().home.value!.rows[0]!.id).toBe('continue-1');
   expect(box.get().home.progressRevision).toBe(0);
-  // Only a row that is not a progress shelf changed.
+  // A new ranking leaves the recommendation already on screen in place.
   suggested = 'other';
   await home.refresh('ambient', time + HOME_REFRESH_SPACING_MS);
-  expect(box.get().home.value!.rows[1]!.items[0]!.id).toBe('other');
+  expect(box.get().home.value!.rows[1]!.items[0]!.id).toBe('ordinary');
   expect(box.get().home.progressRevision).toBe(0);
   // Watched further on another device.
   position = 42;

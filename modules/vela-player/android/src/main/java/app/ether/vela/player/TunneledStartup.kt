@@ -34,7 +34,11 @@ internal class TunneledStartupPolicy private constructor(val counts: Map<Tunnele
 
   fun stable(audio: TunneledAudio) = TunneledStartupPolicy(counts - audio.normalized())
 
-  fun canTunnel(audio: TunneledAudio) = count(audio) < audio.interruptionLimit
+  // A decoder advertising tunneled AAC does not guarantee a tunneled multichannel PCM output.
+  // A rejected 5.1 AudioTrack costs an entire second prepare. Keep the channels on the normal sink.
+  fun canTunnel(audio: TunneledAudio, channels: Int = -1) =
+    !(audio.mime == "audio/mp4a-latm" && !audio.passthrough && channels > 2) &&
+      count(audio) < audio.interruptionLimit
 
   fun preferPcm(mime: String): Boolean {
     val encoded = TunneledAudio(mime, passthrough = true).normalized()

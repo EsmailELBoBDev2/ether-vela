@@ -8,7 +8,7 @@ namespace Vela.Windows;
 /// by <see cref="Restore"/>.</summary>
 internal sealed class DisplayMatch
 {
-    internal sealed record Mode(int Width, int Height, double RefreshRate, bool HdrSupported, bool HdrOn, string Device);
+    internal sealed record Mode(int Width, int Height, double RefreshRate, bool? HdrSupported, bool HdrOn, string Device);
 
     private bool fullscreen;
     private string? switchedDevice;
@@ -27,7 +27,7 @@ internal sealed class DisplayMatch
             if (!EnumDisplaySettingsExW(device, EnumCurrentSettings, ref mode, 0)) return null;
             var target = Target(device);
             double refresh = target is { Refresh: var r } && r > 0 ? r : mode.dmDisplayFrequency;
-            var (supported, on) = target is { } t ? Hdr(t.Adapter, t.Id) : (false, false);
+            var (supported, on) = target is { } t ? Hdr(t.Adapter, t.Id) : (null, false);
             return new((int)mode.dmPelsWidth, (int)mode.dmPelsHeight, Math.Round(refresh, 3), supported, on, device);
         }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return null; }
@@ -36,7 +36,7 @@ internal sealed class DisplayMatch
     /// <summary>Any connected monitor can show HDR (Windows HDR is on or can be switched on).</summary>
     internal static bool AnyHdrDisplay()
     {
-        try { return Targets().Any(t => Hdr(t.Adapter, t.Id).Supported); }
+        try { return Targets().Any(t => Hdr(t.Adapter, t.Id).Supported == true); }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
@@ -100,7 +100,7 @@ internal sealed class DisplayMatch
     {
         if (Target(device) is not { } target) return "unsupported";
         var (supported, on) = Hdr(target.Adapter, target.Id);
-        if (!supported) return "unsupported";
+        if (supported != true) return "unsupported";
         if (on == hdr) return "matched";
         if (!SetHdr(target.Adapter, target.Id, hdr)) return "unmatched";
         switchedHdr ??= (target.Adapter, target.Id, on);
@@ -123,7 +123,7 @@ internal sealed class DisplayMatch
         if (switchedHdr is { } hdr)
         {
             var (supported, on) = Hdr(hdr.Adapter, hdr.Id);
-            if (!supported || on != hdr.WasOn) SetHdr(hdr.Adapter, hdr.Id, hdr.WasOn);
+            if (supported != true || on != hdr.WasOn) SetHdr(hdr.Adapter, hdr.Id, hdr.WasOn);
             switchedHdr = null;
         }
         if (FrameRateState == "matched") FrameRateState = "off";
@@ -171,12 +171,12 @@ internal sealed class DisplayMatch
     }
 
     /// <summary>HDR support and state; Windows 11 24H2's HDR-specific query first, then advanced colour.</summary>
-    private static (bool Supported, bool On) Hdr(Luid adapter, uint id)
+    private static (bool? Supported, bool On) Hdr(Luid adapter, uint id)
     {
         var info2 = new AdvancedColor2 { Header = new() { Type = 15, Size = (uint)Marshal.SizeOf<AdvancedColor2>(), Adapter = adapter, Id = id } };
         if (DisplayConfigGetDeviceInfo(ref info2) == 0) return ((info2.Value & 0x10) != 0, info2.ActiveColorMode == 2);
         var info = new AdvancedColor { Header = new() { Type = 9, Size = (uint)Marshal.SizeOf<AdvancedColor>(), Adapter = adapter, Id = id } };
-        return DisplayConfigGetDeviceInfo(ref info) == 0 ? ((info.Value & 1) != 0 && (info.Value & 8) == 0, (info.Value & 2) != 0) : (false, false);
+        return DisplayConfigGetDeviceInfo(ref info) == 0 ? ((info.Value & 1) != 0 && (info.Value & 8) == 0, (info.Value & 2) != 0) : (null, false);
     }
 
     private static bool SetHdr(Luid adapter, uint id, bool on)

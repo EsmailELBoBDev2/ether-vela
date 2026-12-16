@@ -52,6 +52,8 @@ internal class PlayerReport(
   private var previewing = false
   private var sequence = 0
   private var lastSnapshot = 0L
+  private var lastAdaptiveBody: Map<String, Number>? = null
+  private var lastWarmRung: Map<String, Int>? = null
   private var lastPhase = ""
   private var lastVideoPresented = false
   private var lastObservation = 0L
@@ -147,9 +149,15 @@ internal class PlayerReport(
     // During settled playback the clock displays whole seconds. Send phase changes, seeks and
     // explicit command results promptly without serializing the full track list four times a second.
     val snapshotInterval = if (phase == "playing" && videoPresented && seekTarget == null) 1_000L else 250L
-    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
+    val warmRung = state.warmRung.takeIf { current }
+    val adaptiveBody = state.adaptiveBody.takeIf { current }
+    val firstBody = lastAdaptiveBody == null && adaptiveBody != null
+    // A new warm hint must reach the controller before the rendition's first network requests.
+    if (force || firstBody || (warmRung != null && warmRung != lastWarmRung) || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
       now - lastSnapshot >= snapshotInterval) {
       lastSnapshot = now
+      lastWarmRung = warmRung
+      lastAdaptiveBody = adaptiveBody
       lastPhase = phase
       lastVideoPresented = videoPresented
       val payload = snapshot(plan, state, phase, seekTarget, current, failure)
@@ -188,11 +196,15 @@ internal class PlayerReport(
     val waiting = phase == "loading" || phase == "buffering"
     return mapOf(
       "sessionId" to (plan?.sessionId ?: ""),
+      "warmRung" to state.warmRung.takeIf { current },
+      "adaptiveBody" to state.adaptiveBody.takeIf { current },
       "sourceGeneration" to (plan?.sourceGeneration ?: 0),
       "seekGeneration" to (plan?.seekGeneration ?: 0),
       "timeshiftRecoveryEvicted" to state.timeshiftRecoveryEvicted.takeIf { it },
       "state" to phase,
-      "capabilities" to mapOf("pip" to (!previewing && pictureInPicture()), "fullscreen" to false, "audioSwitch" to !previewing),
+      "audioShapingState" to state.audioShapingState.takeIf { current && !previewing },
+      "capabilities" to mapOf("pip" to (!previewing && pictureInPicture()), "fullscreen" to false,
+        "audioSwitch" to !previewing, "publishedSeek" to (!previewing && current)),
       "qualityIds" to emptyList<String>(),
       "renditions" to emptyList<Any>(),
       "audioTracks" to plan?.audioTracks.orEmpty().map { it.snapshot },
@@ -225,6 +237,9 @@ internal class PlayerReport(
       "volume" to volume,
       "muted" to muted,
       "position" to (seekTarget ?: state.position),
+      "localSeekRanges" to state.localSeekRange?.takeIf { current && !previewing }?.let {
+        listOf(mapOf("start" to it.first, "end" to it.second))
+      },
       "playable" to playable(state).map { mapOf("start" to it.first, "end" to it.second) },
       "sourceId" to pathId.takeIf { current && it.isNotEmpty() },
       "strategy" to plan?.selectedPath?.kind?.takeIf { current },
@@ -250,7 +265,7 @@ internal class PlayerReport(
       "droppedFrames" to state.droppedFrames,
       "totalFrames" to state.totalFrames,
       "audioTrackId" to if (current) (audioTrackId ?: plan?.audioTracks?.firstOrNull { track ->
-        state.audioId != null && track.streamIndex?.let { state.trackId("audio", it) } == state.audioId
+        state.audioId != null && state.carriedTrackId("audio", track.id) == state.audioId
       }?.id) else null,
       "pendingAudioTrackId" to null,
       "subtitleTrackId" to subtitleTrackId,

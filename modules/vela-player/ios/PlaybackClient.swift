@@ -111,6 +111,20 @@ final class PlaybackClient {
     /// Halved each time the volume still ran out under the budget (storageExhausted), at most twice.
     private var cacheShrink = 1.0
     private var formatDescription: NSDictionary?
+    private var audioShaping = AudioShaping()
+
+    var audioShapingFacts: (state: String, available: Bool)? {
+        guard engineLoaded, let engine else { return nil }
+        let state = engine.audioShapingState
+        return (state.rawValue, state != .unavailable && engine.videoRoute != .remoteBypass)
+    }
+
+    func setAudioShaping(_ value: AudioShaping) {
+        guard audioShaping != value else { return }
+        audioShaping = value
+        if engineLoaded { engine?.setAudioShaping(value) }
+    }
+
     private var preferences = PlaybackPreferences.current
     /// A full-screen watch: not a preview or a multiview tile. Only it takes the viewer's delivery choices.
     private var fullScreen: Bool { !preview && tile == nil }
@@ -361,6 +375,17 @@ final class PlaybackClient {
         if name == "volume" { volume = Float(double / 100) }
         if name == "volume" { engine?.volume = outputVolume }
     }
+    var bufferedSeekRanges: [Range<Double>] {
+        guard remoteHLS, let item = engine?.currentAVPlayer?.currentItem else { return [] }
+        return item.loadedTimeRanges.compactMap { value in
+            let range = value.timeRangeValue
+            let start = range.start.seconds
+            let end = CMTimeRangeGetEnd(range).seconds
+            guard start.isFinite, end.isFinite, start < end else { return nil }
+            return start..<end
+        }
+    }
+
     func command(_ args: [String], seekRequest: UUID? = nil) {
         switch args.first {
         case "loadfile":
@@ -663,6 +688,7 @@ final class PlaybackClient {
                     opts.matchContentEnabled = false
                 }
                 self.preferences.configure(&opts, fullScreen: self.fullScreen)
+                opts.audioShaping = self.audioShaping
                 if self.declinesSoftwareEscalation { opts.escalatesToSoftwarePath = false }
                 self.configureCache(&opts)
                 // libass draws ASS/SSA as authored from the raw events, header and container fonts.
@@ -691,6 +717,7 @@ final class PlaybackClient {
                     guard !Task.isCancelled, !self.dead, !self.failed else { return }
                 }
                 self.loadPhase = .loaded
+                if opts.audioShaping != self.audioShaping { engine.setAudioShaping(self.audioShaping) }
                 if self.remoteHLS, let item = engine.currentAVPlayer?.currentItem, self.captionItem !== item {
                     self.observeHLSCaptions(item)
                 }

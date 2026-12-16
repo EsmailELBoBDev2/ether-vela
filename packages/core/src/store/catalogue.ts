@@ -2,6 +2,7 @@
 // and filters, and a collection read page by page. Each is kept by key for the current session
 // and dropped when the session or server changes.
 import type * as V from '../wire';
+import type { CollectionOrder } from '../adapter';
 import { isEtherNetwork } from '../adapter/ether/network-id';
 import { mediaClass } from '../media';
 import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
@@ -15,10 +16,10 @@ import { capabilitiesOf } from '../adapter/advertise';
 import { hasDiscMenus, supportsDiscMenu } from '../adapter/capabilities';
 import { hasLibraryFacets, hasLibraryJumpIndex, hasLibraryJumpKeys, supportsLibraryBrowse, hasLibraryLive, hasLibraryRecommendations, hasPersonFilmography, hasVersions } from '../adapter/capabilities';
 import { personDates } from '../discovery/person-date';
-import { adoptRows } from '../discovery/progress';
+import { adoptRows, refreshRows } from '../discovery/progress';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { detailModel, entry, feedRow, knownPlaybackDuration, libraryLiveCard, pluginVideoItem, withDateDisplay, withPluginChildren } from '../discovery/models';
-import { detailCard, detailWatched, recorded, type Watched } from '../discovery/progress';
+import { detailCard, detailWatched, recorded, watchedProgressCard, watchedCard, type Watched } from '../discovery/progress';
 import type { Card, Choice, CollectionModel, CollectionRowsModel, DetailModel, LibraryJumpBucket, LibraryLiveModel, LibraryModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
 import { msg } from '../i18n';
@@ -112,8 +113,8 @@ const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringi
 
 export class Catalogue {
   private readonly launchPreparation = new ClientLaunchPreparation();
-  private playbackDurations = new Map<string, number>();
-  private playbackDurationsEpoch = -1;
+  private progressEpoch = -1;
+  private readonly progress = new Map<string, Watched>();
 
   prepareClientApp(id: string, parentOrigin?: string): (() => void) | undefined {
     return this.launchPreparation.prepare(this.launchKey(id, parentOrigin), signal => this.launchClientApp(id, { parentOrigin, intent: 'prefetch' }, signal));
@@ -143,10 +144,25 @@ export class Catalogue {
     return { ...launch, intent };
   }
 
-  private titleWithPlaybackDuration(title: V.Title): V.Title {
-    if (knownPlaybackDuration(title.watch?.durationSeconds) !== undefined || this.playbackDurationsEpoch !== this.session.epoch) return title;
-    const seconds = this.playbackDurations.get(title.id);
-    return seconds === undefined ? title : { ...title, durationSeconds: seconds };
+  progressCard = (card: Card): Card => {
+    const watched = this.progressEpoch === this.session.epoch ? this.progress.get(card.id) : undefined;
+    if (!watched || Date.parse(card.lastViewedAt ?? '') > Date.parse(watched.viewedAt ?? '')) return card;
+    return watchedProgressCard(card, watched);
+  };
+
+  private projectDetail(model: DetailModel, answer: V.TitleDetail): DetailModel {
+    const cards = [...model.title, ...model.episodes, ...(model.nextUp ?? [])];
+    const wire = new Map([answer.title, ...(answer.episodes ?? []), ...(answer.nextUp ? [answer.nextUp] : [])]
+      .map(title => [title.id, title]));
+    for (const card of cards) {
+      const watched = this.progress.get(card.id);
+      if (!watched || this.progressCard(card) === card) continue;
+      const persisted = wire.get(card.id)?.watch;
+      const durationSeconds = !watched.pending && persisted?.positionSeconds === watched.positionSeconds
+        ? knownPlaybackDuration(persisted.durationSeconds) ?? watched.durationSeconds : watched.durationSeconds;
+      model = detailWatched(model, { ...watched, durationSeconds });
+    }
+    return model;
   }
 
   async titleVersions(id: string, signal?: AbortSignal): Promise<V.TitleVersions | null> {
@@ -204,6 +220,12 @@ export class Catalogue {
         const state = optimisticWatchState(this.box.get(), id, feedback, !this.home);
         if (this.home) this.home.feedback(id, feedback, state);
         else this.box.replace(state);
+      }
+      if (change.played !== undefined || change.continueWatching === false) {
+        for (const watchedId of this.progress.keys()) {
+          const card = this.box.get().titles[watchedId]?.value?.title[0];
+          if (watchedId === id || card?.showId === id || card?.seasonId === id) this.progress.delete(watchedId);
+        }
       }
       void this.title(id, true);
       if (feedbackChange && this.box.get().titleFeedback) {
@@ -390,8 +412,10 @@ export class Catalogue {
   private readonly librarySnapshots = new Map<string, { cursor?: string; seen: Set<string>; indices: Map<string, number>; library: string; jump: LibraryJump }>();
   /** Moves on each time a library's jump keys are dropped: a keyed read begun before it is stale. */
   private readonly jumpGenerations = new Map<string, number>();
+  private readonly collectionOrders = new Map<string, CollectionOrder>();
+  private readonly collectionRequests = new Map<string, AbortController>();
   /** What each collection has read so far, and where the server said to continue. */
-  private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string }>();
+  private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string; order?: CollectionOrder }>();
   /** Titles on screen whose answer was partial, read again until complete. */
   private readonly reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly pending = new PendingTitles((id, signal) => void this.refreshTitle(id, signal, true));
@@ -415,8 +439,11 @@ export class Catalogue {
       this.viewControllers.clear();
       this.libraryReads.clear();
       this.librarySnapshots.clear();
+      for (const request of this.collectionRequests.values()) request.abort();
+      this.collectionRequests.clear();
+      this.collectionOrders.clear();
       this.collectionReads.clear();
-      this.playbackDurations.clear();
+      this.progress.clear();
       this.parts.update('held', () => new Map());
       this.rowsDue.clear();
       this.pending.clear();
@@ -467,16 +494,17 @@ export class Catalogue {
     const known = this.box.get().titles[id];
     if (known && known.load !== 'failed' && !refresh) return;
     await this.read('titles', id, async connection => {
-      const { model } = await this.detail(connection, id, signal);
-      return preserveSeasonCounts(model, this.box.get().titles[id]?.value);
+      const { model, answer } = await this.detail(connection, id, signal);
+      return preserveSeasonCounts(this.projectDetail(model, answer), this.box.get().titles[id]?.value);
     }, false, signal);
   }
 
   /**
    * A title page is on screen: its details are read, and a partial answer (parts the server is
-   * still making) is read again in place until complete. Call the returned function when it leaves.
+   * still making) is read again in place until complete. The opening read reports when it settles.
+   * Call the returned function when the page leaves.
    */
-  view(id: string): () => void {
+  view(id: string, onOpened?: () => void): () => void {
     const release = this.pending.view(id);
     const controller = new AbortController();
     this.viewControllers.add(controller);
@@ -484,7 +512,10 @@ export class Catalogue {
     const work = known?.load === 'ready'
       ? this.refreshTitle(id, controller.signal)
       : this.title(id, false, controller.signal);
-    void work.finally(() => { this.viewControllers.delete(controller); });
+    void work.finally(() => {
+      this.viewControllers.delete(controller);
+      if (!controller.signal.aborted) onOpened?.();
+    });
     return () => {
       controller.abort();
       this.viewControllers.delete(controller);
@@ -499,9 +530,9 @@ export class Catalogue {
     try {
       connection = await this.session.ready();
       if (signal?.aborted) return;
-      const { model } = await this.detail(connection, id, signal, fresh);
+      const { model, answer } = await this.detail(connection, id, signal, fresh);
       if (epoch === this.session.epoch && !signal?.aborted) this.box.update('titles', titles => ({
-        ...titles, [id]: ready(preserveSeasonCounts(model, titles[id]?.value)),
+        ...titles, [id]: ready(preserveSeasonCounts(this.projectDetail(model, answer), titles[id]?.value)),
       }));
     } catch (error) {
       if (signal?.aborted || epoch !== this.session.epoch) return;
@@ -520,9 +551,7 @@ export class Catalogue {
     const images = await connection.images();
     const features = capabilities.features;
     let model = detailModel(
-      { ...answer, title: this.titleWithPlaybackDuration(answer.title),
-        episodes: answer.episodes?.map(title => this.titleWithPlaybackDuration(title)),
-        nextUp: answer.nextUp ? this.titleWithPlaybackDuration(answer.nextUp) : answer.nextUp },
+      answer,
       images,
       this.artWidth(),
       features.extraPlayback?.available === true,
@@ -597,26 +626,27 @@ export class Catalogue {
   }
 
   /** Where the viewer left a title, applied at once to every title page drawn that shows it. */
-  watched(watched: Watched): void {
-    const seconds = knownPlaybackDuration(watched.durationSeconds);
-    if (seconds !== undefined) {
-      if (this.playbackDurationsEpoch !== this.session.epoch) {
-        this.playbackDurations.clear();
-        this.playbackDurationsEpoch = this.session.epoch;
-      }
-      this.playbackDurations.set(watched.titleId, seconds);
+  watched(watched: Watched): boolean {
+    if (this.progressEpoch !== this.session.epoch) {
+      this.progress.clear();
+      this.progressEpoch = this.session.epoch;
     }
+    const latest = this.progress.get(watched.titleId);
+    if ((latest?.sequence ?? 0) > (watched.sequence ?? 0) ||
+        (watched.pending === false && latest?.sequence !== watched.sequence)) return false;
+    this.progress.set(watched.titleId, watched);
     this.box.update('titles', titles => {
       let changed = false;
       const next: typeof titles = {};
       for (const [id, known] of Object.entries(titles)) {
         const value = known.value;
-        const shows = !!value && (id === watched.titleId || value.episodes.some(card => card.id === watched.titleId));
+        const shows = !!value && !!detailCard(value, watched.titleId);
         next[id] = shows ? { ...known, value: detailWatched(value!, watched) } : known;
         changed ||= shows;
       }
       return changed ? next : titles;
     });
+    return true;
   }
 
   /**
@@ -624,34 +654,44 @@ export class Catalogue {
    * yet record where the viewer left it keeps the page as drawn and is asked again (after 2, 4
    * and 8 seconds); after that the server's answer stands.
    */
-  reconcile(watched: Watched, attempt = 0): void {
-    for (const [id, known] of Object.entries(this.box.get().titles)) {
-      const value = known.value;
-      if (!value || !detailCard(value, watched.titleId)) continue;
-      void this.reconcileTitle(id, watched, attempt, this.session.epoch);
-    }
+  reconcile(watched: Watched, publish: (saved: Watched) => void, attempt = 0): void {
+    const titles = this.box.get().titles;
+    const ids = Object.keys(titles).filter(id => {
+      const value = titles[id]?.value;
+      return value && detailCard(value, watched.titleId);
+    });
+    if (watched.pending && !ids.includes(watched.titleId)) ids.push(watched.titleId);
+    for (const id of ids) void this.reconcileTitle(id, watched, publish, attempt, this.session.epoch);
   }
 
-  private async reconcileTitle(id: string, watched: Watched, attempt: number, epoch: number): Promise<void> {
-    if (epoch !== this.session.epoch) return;
+  private async reconcileTitle(id: string, watched: Watched, publish: (saved: Watched) => void, attempt: number, epoch: number): Promise<void> {
+    const current = () => epoch === this.session.epoch && this.progress.get(watched.titleId) === watched;
+    if (!current()) return;
+    const retry = () => {
+      if (!current() || attempt >= RECONCILE_ATTEMPTS) return false;
+      const timer = setTimeout(() => {
+        this.reconcileTimers.delete(timer);
+        void this.reconcileTitle(id, watched, publish, attempt + 1, epoch);
+      }, 2000 * 2 ** attempt);
+      this.reconcileTimers.add(timer);
+      return true;
+    };
     try {
       const connection = await this.session.ready();
-      if (epoch !== this.session.epoch) return;
-      const { model } = await this.detail(connection, id);
-      if (epoch !== this.session.epoch) return;
-      if (!recorded(detailCard(model, watched.titleId), watched) && attempt < RECONCILE_ATTEMPTS) {
-        const timer = setTimeout(() => {
-          this.reconcileTimers.delete(timer);
-          void this.reconcileTitle(id, watched, attempt + 1, epoch);
-        }, 2000 * 2 ** attempt);
-        this.reconcileTimers.add(timer);
-        return;
+      if (!current()) return;
+      const { model, answer } = await this.detail(connection, id, undefined, true);
+      if (!current()) return;
+      const card = detailCard(model, watched.titleId);
+      if (!recorded(card, watched) && retry()) return;
+      if (watched.pending && card && id === watched.titleId) {
+        publish({ ...watchedCard(card), played: card.played, sequence: watched.sequence, pending: false,
+          durationSeconds: knownPlaybackDuration(answer.title.watch?.durationSeconds) ?? watched.durationSeconds ?? card.durationSeconds });
       }
       this.box.update('titles', titles => ({
-        ...titles, [id]: ready(preserveSeasonCounts(model, titles[id]?.value)),
+        ...titles, [id]: ready(preserveSeasonCounts(this.projectDetail(model, answer), titles[id]?.value)),
       }));
     } catch {
-      // The page keeps what it shows; the next read brings it up to date.
+      if (watched.pending) retry();
     }
   }
 
@@ -683,16 +723,16 @@ export class Catalogue {
       ]);
       const display = this.dateDisplay(id);
       return { rows: value.map(row => { const model = feedRow(row, images, this.artWidth()); return { ...model, items: model.items.map(item => withDateDisplay(item, display)) }; }) };
-    });
+    }, refreshRows);
     return page?.rows;
   }
 
   /**
    * A library's recommended rows on show, read again quietly as the viewer returns to them (the app
-   * foregrounded, the section focused; store.ambient): the policy Home's ambient refresh follows,
+   * foregrounded; store.ambient): the policy Home's ambient refresh follows,
    * per library and tab. Any read of the rows spaces the next by HOME_REFRESH_SPACING_MS, a failed
    * one by HOME_REFRESH_FAILURE_FLOOR_MS from its failure, and a return while one is read asks
-   * nothing more. Only rows already held are read again; the answer replaces them (adoptRows).
+   * nothing more. An ambient read updates the rows already held in place.
    * `moved`: the page's rows are behind the progress revision (a stop, a confirmed change), so
    * they read at once, held or not, held back only by a failure's floor. Undefined when nothing was read.
    */
@@ -706,12 +746,12 @@ export class Catalogue {
 
   /** Library Recommended and designed collections share their held rows and read lifecycle. */
   private readPageRows(key: string, refresh: boolean, signal: AbortSignal | undefined,
-    work: (connection: Connection, signal: AbortSignal) => Promise<PageRows | null | undefined>) {
+    work: (connection: Connection, signal: AbortSignal) => Promise<PageRows | null | undefined>, mergeRows = adoptRows) {
     const revision = this.box.get().home?.progressRevision ?? 0;
     return this.part('rows', key, revision, refresh, signal, async (connection, shared) => {
       const page = await work(connection, shared);
       const previous = this.heldPart<PageRows | null>(key)?.value;
-      return page && previous ? { ...page, rows: adoptRows(previous.rows, page.rows) } : page;
+      return page && previous ? { ...page, rows: mergeRows(previous.rows, page.rows) } : page;
     });
   }
 
@@ -1012,31 +1052,62 @@ export class Catalogue {
     return result ?? null;
   }
 
-  /** A collection's first page, or with `more` its next one, continued from the server's cursor. */
-  async collection(id: string, more = false): Promise<void> {
+  sortCollection(id: string, sort: string, direction?: string): Promise<void> | undefined {
+    const browse = this.box.get().collections[id]?.value?.browse;
+    const option = browse?.sorts.find(choice => choice.id === sort);
+    if (!browse || !option) return;
+    const requested = direction ?? browse.direction;
+    const nextDirection = option.directions.find(value => value === requested) ?? option.directions[0];
+    if (!nextDirection) return;
+    const active = this.collectionOrders.get(id);
+    if ((active?.sort ?? browse.sort) === sort && (active?.direction ?? browse.direction) === nextDirection) return;
+    this.collectionOrders.set(id, { sort: option.id, direction: nextDirection });
+    return this.collection(id, false, true);
+  }
+
+  /** A collection's first page, or its next page with the same ordering. */
+  async collection(id: string, more = false, restart = false): Promise<void> {
     const known = this.box.get().collections[id];
-    if (known?.load === 'loading' || (known?.load === 'ready' && !more)) return;
+    if (!restart && (known?.load === 'loading' || (known?.load === 'ready' && !more))) return;
     const previous = more ? this.collectionReads.get(id) : undefined;
-    if (more && previous?.continuation !== 'more') return;
-    await this.read('collections', id, async connection => {
-      const cursor = previous?.cursor;
-      const data = await this.retrying(() => connection.adapter.collection(id, cursor, PAGE));
-      if (data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) {
-        throw new Error('Invalid collection continuation');
-      }
-      const items = [...(previous?.items ?? []), ...data.items];
-      this.collectionReads.set(id, { items, cursor: data.nextCursor, continuation: data.continuation });
-      const images = await connection.images();
-      const seen = new Set<string>();
-      const unique = items.filter(item => !seen.has(item.id) && !!seen.add(item.id));
-      // Only an exhausted collection is complete; an unknown end is never presented as the whole.
-      return {
-        name: data.collection.name,
-        items: unique.map(item => entry(item, images, this.artWidth())),
-        more: data.continuation === 'more',
-        complete: data.continuation === 'exhausted',
-      };
-    });
+    if (more && (previous?.continuation !== 'more' || known?.load !== 'ready')) return;
+    this.collectionRequests.get(id)?.abort();
+    const request = new AbortController();
+    this.collectionRequests.set(id, request);
+    const epoch = this.session.epoch;
+    const order = previous ? previous.order : this.collectionOrders.get(id);
+    const cursor = previous?.cursor;
+    try {
+      await this.read('collections', id, async connection => {
+        const data = await this.retrying(() => connection.adapter.collection(id, cursor, PAGE, order), request.signal);
+        if (data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) {
+          throw new Error('Invalid collection continuation');
+        }
+        const items = [...(previous?.items ?? []), ...data.items];
+        const images = await connection.images();
+        const seen = new Set<string>();
+        const unique = items.filter(item => !seen.has(item.id) && !!seen.add(item.id));
+        const browse = more ? known?.value?.browse : data.browse && {
+          sorts: data.browse.sorts.map(choice => ({ ...choice, label: msg(`library.sort.${choice.id}`) })),
+          sort: order?.sort ?? data.browse.defaultSort,
+          direction: order?.direction ?? data.browse.defaultDirection,
+        };
+        const model = {
+          name: data.collection.name,
+          items: unique.map(item => entry(item, images, this.artWidth())),
+          more: data.continuation === 'more',
+          complete: data.continuation === 'exhausted',
+          browse,
+        };
+        if (epoch === this.session.epoch && !request.signal.aborted) {
+          this.collectionReads.set(id, { items, cursor: data.nextCursor, continuation: data.continuation, order });
+          if (!browse) this.collectionOrders.delete(id);
+        }
+        return model;
+      }, false, request.signal);
+    } finally {
+      if (this.collectionRequests.get(id) === request) this.collectionRequests.delete(id);
+    }
   }
 
   /** Read one keyed value into its slice, dropping the answer if the session moved on meanwhile. */

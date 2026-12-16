@@ -515,6 +515,7 @@ internal object AudioPlayback : SessionOwner {
   // SessionOwner
 
   override val sessionPlayer: Player? get() = active?.player
+  override val sessionHasTitleTimeline: Boolean get() = true
   override val sessionStyle: SessionStyle get() = if (spoken) SessionStyle.SPOKEN else SessionStyle.MUSIC
   override val sessionMetadata: MediaMetadata get() = info?.metadata(spoken, video = false) ?: SessionInfo("", "", "", null).metadata(spoken, false)
 

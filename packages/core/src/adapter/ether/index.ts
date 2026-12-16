@@ -1,3 +1,5 @@
+import { adaptiveVod } from '../../adaptive-vod';
+import { timeoutSignal } from '../../protocol/timeout';
 import { wait, withReadRetry } from '../../store/read-retry';
 import { parseClientLaunch } from '../../client-launch';
 import { queryString } from '../../query-string';
@@ -6,7 +8,7 @@ import { etherCatalogueFacets, etherCatalogueFacetValues } from './facets';
 import type * as V from '../../wire';
 import type { SkinDocument } from '../../wire';
 import type { EventHandler } from '../../protocol/sse';
-import type { CatalogueSearch, Credentials, Home, ServerAdapter, ServerDescription, TransportCommand } from '../index';
+import type { CatalogueSearch, CollectionOrder, Credentials, Home, ServerAdapter, ServerDescription, TransportCommand } from '../index';
 import type {
   AiSearch,
   Appearance,
@@ -722,8 +724,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     }
   }
 
-  collection(id: string, cursor?: string, limit?: number) {
-    const path = `/collections/${segment(id)}${query({ cursor, limit })}`;
+  collection(id: string, cursor?: string, limit?: number, order?: CollectionOrder) {
+    const path = `/collections/${segment(id)}${query({ cursor, limit, ...order })}`;
     return this.http.request<V.CollectionContents>('GET', path, undefined, CACHED);
   }
 
@@ -994,6 +996,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.PlaybackPlan | V.PlaybackPreparing>('POST', '/playback',
       { ...request, client, ...(archive ? { kind: 'channel' } : {}) },
       { mark, signal, finishResponse: true, ...(playActionId ? { headers: { 'X-Ether-Perf-Tag': playActionId } } : {}) });
+  }
+
+  warmAdaptiveRung(sessionId: string, variant: number): Promise<V.AdaptiveWarmReply> {
+    return this.http.request<V.AdaptiveWarmReply>('POST', `/sessions/${segment(sessionId)}/warm`, { variant },
+      { signal: timeoutSignal(adaptiveVod.warmWindowMs) });
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {

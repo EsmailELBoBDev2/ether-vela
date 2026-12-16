@@ -5,7 +5,7 @@ import type { AppearanceModel } from '../appearance';
 import type { GuideModel } from '../live/guide';
 import type { CollectionModel, Destination, DetailModel, LibraryModel, Row } from '../models';
 import { setLocale, type LocaleContext } from '../i18n';
-import type { ClientCapabilities } from '../wire';
+import type { ClientCapabilities, MediaClass } from '../wire';
 import { Appearance } from './appearance';
 import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
@@ -192,24 +192,30 @@ export function createVela(options: VelaOptions): Vela {
   // before any other store has dropped what it holds.
   const libraryViews = new LibraryViews(box, session);
   const seriesTracks = new SeriesTracks(box, session);
-  // What the viewer watched changes their resume positions, Continue Watching and the hero:
-  // applied locally only from the server-confirmed stop position. Detail and Home's progress
-  // shelves are then reconciled in place; navigation and playback never repeat the full bootstrap.
+  const search = new Search(box, session, width, SEARCH_INTERVAL_MS, 'search', catalogue.progressCard, () => home.blockedLibraryIds());
+  const musicSearch = new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch', catalogue.progressCard, () => home.blockedLibraryIds());
+  const publishProgress = (watched: Parameters<Catalogue['watched']>[0], media?: MediaClass) => {
+    if (!catalogue.watched(watched)) return false;
+    home.watched(watched, reconcilesHome(media));
+    search.refreshProgress();
+    musicSearch.refreshProgress();
+    return true;
+  };
   const playback = new Playback(
     box,
     session,
+    publishProgress,
     (watched, media) => {
-      catalogue.watched(watched);
-      home.watched(watched, reconcilesHome(media));
-    },
-    (watched, media) => {
-      catalogue.reconcile(watched);
-      if (reconcilesHome(media)) void home.reconcile(watched);
+      catalogue.reconcile(watched, saved => {
+        if (publishProgress(saved, media) && reconcilesHome(media)) void home.reconcile(saved);
+      });
+      if (!watched.pending && reconcilesHome(media)) void home.reconcile(watched);
     },
     seriesTracks,
     downloads,
     options.markPlayStart,
     options.streamingPlaybackEvents,
+    options.playbackPreferences,
   );
   const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
   const audio = new Audio(box, session, playback);
@@ -260,8 +266,8 @@ export function createVela(options: VelaOptions): Vela {
     calendar: new Calendar(box, session),
     music,
     rows: new Rows(box, session, width, row => home.resolveRow(row), undefined, () => home.libraryTrust(), id => home.openedFromHome(id)),
-    search: new Search(box, session, width),
-    musicSearch: new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch'),
+    search,
+    musicSearch,
     playback,
     disc,
     live: new Live(box, session, playback),

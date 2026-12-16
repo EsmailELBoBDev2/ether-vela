@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import index from '@vela/protocol/fixtures/skins/index/document';
+import hubline from '@vela/protocol/fixtures/skins/hubline/document';
+import gallery from '@vela/protocol/fixtures/skins/gallery/document';
 import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
 import kids from '@vela/protocol/fixtures/skins/kids/document';
 import latenight from '@vela/protocol/fixtures/skins/latenight/document';
@@ -14,6 +16,8 @@ for (const [skin, expected] of [
   [broadcast, '#121821'],
   [cinematicDoc, '#111419'],
   [index, '#ffffff'],
+  [hubline, '#192933'],
+  [gallery, '#141b28'],
   [jellytwin, '#202020'],
   [kids, '#ffffff'],
   [latenight, '#1224a8'],

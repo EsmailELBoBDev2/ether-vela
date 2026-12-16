@@ -1,3 +1,5 @@
+// The playback source owns the pending remote seek. Button steps settle after
+// a quiet period, while an explicitly grabbed timeline waits for Select.
 import type { TimelinePress } from './remote-actions';
 
 type Direction = -1 | 1;
@@ -11,7 +13,8 @@ type Hold = {
 type Preview = {
   position: number;
   windowStart: number;
-  direction: Direction;
+  explicit: boolean;
+  direction?: Direction;
   kind: 'tap' | 'running' | 'quiet' | 'released';
   commit(offset: number): void;
   abandon(): void;
@@ -23,7 +26,7 @@ const STALE_REPEAT_MS = 500;
 /** One timeline per playback source. Controls can disappear while the watch
  * stays open. Every way out takes the same last step before calling the player. */
 export function playbackTimeline(current = () => true, sessionBackground = false) {
-  let preview: Preview | undefined;
+  let pending: Preview | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
   let hold: Hold | undefined;
   let step: Step | undefined;
@@ -39,12 +42,12 @@ export function playbackTimeline(current = () => true, sessionBackground = false
     clearInterval(hold.timer);
     clearTimeout(hold.stale);
     hold = undefined;
-    if (preview) preview.kind = 'released';
+    if (pending) pending.kind = 'released';
   }
 
   function take(reason: 'commit' | 'replace' | 'abandon') {
-    const target = preview;
-    preview = undefined;
+    const target = pending;
+    pending = undefined;
     clearTimeout(settle);
     settle = undefined;
     if (reason === 'abandon') target?.abandon();
@@ -88,13 +91,14 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       };
     },
     offset() {
-      return preview && preview.position - preview.windowStart;
+      return pending && pending.position - pending.windowStart;
     },
-    preview(direction: Direction, seconds: number, windowStart: number, commit: Preview['commit'], abandon: Preview['abandon']) {
-      if (hold && hold.direction !== direction) stopRepeat();
+    isScrubbing: () => pending?.explicit === true,
+    preview(seconds: number, windowStart: number, commit: Preview['commit'], abandon: Preview['abandon'], explicit = false, direction?: Direction) {
+      if (hold && direction && hold.direction !== direction) stopRepeat();
       take('replace');
-      preview = { direction, position: windowStart + seconds, windowStart, commit, abandon, kind: hold ? 'running' : 'tap' };
-      settle = setTimeout(() => consume(), SETTLE_MS);
+      pending = { position: windowStart + seconds, windowStart, commit, abandon, explicit, direction, kind: hold ? 'running' : 'tap' };
+      if (!explicit) settle = setTimeout(consume, SETTLE_MS);
     },
     startRepeat(direction: Direction) {
       if (hold?.direction === direction) return;
@@ -110,18 +114,19 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       active.stale = setTimeout(() => {
         clearInterval(active.timer);
         active.timer = undefined;
-        if (preview) preview.kind = 'quiet';
+        if (pending) pending.kind = 'quiet';
       }, STALE_REPEAT_MS);
     },
     stopRepeat,
     cancelPress(direction: Direction) {
       stopRepeat(direction);
-      if (preview?.direction === direction) consume();
+      if (pending?.direction === direction) consume();
     },
     consume,
     finishHold() {
       stopRepeat();
-      consume();
+      if (pending?.explicit) take('abandon');
+      else consume();
     },
     isSettling: () => settling,
     onBackground() {
@@ -141,3 +146,7 @@ export function playbackTimeline(current = () => true, sessionBackground = false
 }
 
 export type PlaybackTimeline = ReturnType<typeof playbackTimeline>;
+
+export function scrubStep(from: number, delta: number, duration: number): number {
+  return Math.max(0, Math.min(duration, from + delta));
+}

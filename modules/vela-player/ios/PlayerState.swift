@@ -18,6 +18,7 @@ struct PlayerState {
     var endReached = false
     /// Seconds of media read ahead of the position.
     var cacheAhead: Double?
+    var localSeekRanges: [Range<Double>] = []
     /// Bytes per second the cache fills at.
     var cacheSpeed: Int64?
     /// Grows while loading gets somewhere (PlaybackClient.loadProgress).

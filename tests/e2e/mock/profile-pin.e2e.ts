@@ -25,7 +25,7 @@ test('the fourth profile PIN digit submits once, clears on error, and allows ret
   try {
     await page.getByTestId('profile-menu').click();
     await page.getByRole('button', { name: "Who's watching?", exact: true }).click();
-    await page.getByRole('button', { name: /^Demo Viewer · 1 profile/ }).click();
+    await page.getByTestId('viewer-manage').click();
     await page.getByTestId('viewer-more-profiles').click();
     const dialog = screen.getByRole('dialog', 'Switch Plex Home profile');
     await expect(dialog).toBeVisible();

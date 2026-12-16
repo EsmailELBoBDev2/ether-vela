@@ -5,7 +5,7 @@ import { SearchField } from './widgets/search/search-field';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
 import { HomeSecondaryContent } from './home-secondary-content';
-import { pagerState, readsPager, subscribePager } from './pager-book';
+import { canSkipDisabledPager, pagerState, readsPager, subscribePager } from './pager-book';
 import { sameRouteHost } from './route-host';
 import { routeLoading } from './route-loading';
 import { visibleRowItems } from './row-visible';
@@ -259,7 +259,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
       {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
-        ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
+        ? <HomeWarmup host={host} /> : null}
       {showSlowHome ? (
         <View style={StyleSheet.absoluteFill}>
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>
@@ -277,14 +277,19 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     : <View style={{ flex: 1 }}>{content}</View>;
 }
 
-function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
+function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0] & {
+  prepareTitle?: boolean;
+  openingTitleReadPending?: boolean;
+}) {
   const { host } = props;
   return host.env.route === 'title'
-    ? <TitleVersionsScope key={host.env.entry} id={host.env.detail?.title[0]?.id ?? ''} host={host}>{scoped => <SkinRouteView {...props} host={scoped} />}</TitleVersionsScope>
+    ? <TitleVersionsScope key={host.env.entry} id={host.env.detail?.title[0]?.id ?? (props.prepareTitle ? host.env.entry : '')} host={host}
+        prepare={props.prepareTitle} openingReadPending={props.openingTitleReadPending}>{scoped => <SkinRouteView {...props} host={scoped} />}</TitleVersionsScope>
     : <SkinRouteView {...props} />;
 }
 
 export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.searchEntry === b.searchEntry && a.lead === b.lead && a.ctx === b.ctx
+  && a.prepareTitle === b.prepareTitle && a.openingTitleReadPending === b.openingTitleReadPending
   && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
   && sameRouteHost(a.host, b.host, [b.node, b.host.doc.libraryViews, b.host.doc.libraryLetters]));
 
@@ -417,6 +422,8 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
   if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
     && !use(HomeSecondaryContent)) return null;
   if (env.route === 'home' && node.kind === 'widget' && node.widget === 'searchInput') return null;
+  if (env.route === 'home' && env.tv && ctx.row && liteRender() && node.kind === 'box'
+    && canSkipDisabledPager(node) && holds(node.disabled, ctx, env)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
@@ -444,7 +451,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
     // directly between controls instead of routing each move through JS.
     const rail = horizontal && nativeGridIntent && node.over === 'row.items';
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
-    const contexts = items(node, ctx, env).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
+    const contexts = items(node, ctx, env, doc.document.traits?.progressFirst).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
     const draw = (c: Ctx) => {
       const key = steadyHero ? `hero-shown-${shown++}` : itemKey(node, c, env);
       // Plugin rows supply their own surface in place of the skin's row template.
@@ -456,9 +463,11 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
     };
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
     const repeat = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
+    const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
     const lazy = repeat && {
       ...repeat,
-      idleAhead: env.route === 'home' && liteRender() && (node.over === 'home.rows' || node.over === 'row.items'),
+      viewportOnly: homeShelf && liteRender(),
+      quietAfterScroll: homeShelf,
       laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
     };
     if (rail) {

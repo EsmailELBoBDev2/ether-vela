@@ -14,5 +14,10 @@
  * Renderer 29 adds the shared title crew section.
  * Renderer 30 adds localized library.countLabel and collection.countLabel bindings.
  * Renderer 31 adds network shelves, collection artwork and the ranked collection hero.
- * Renderer 32 adds blur-surface(colour) for legibility surfaces. */
-export const RENDERER_VERSION = 32;
+ * Renderer 32 adds blur-surface(colour) for legibility surfaces.
+ * Renderer 33 adds network icon and wordmark presentation bindings.
+ * Renderer 34 adds focusWithin to non-pressable boxes.
+ * Renderer 35 adds the progressFirst Home ordering trait.
+ * Renderer 36 adds the optional velaHeroRestart template.
+ * Renderer 37 adds destination media and experience bindings. */
+export const RENDERER_VERSION = 37;

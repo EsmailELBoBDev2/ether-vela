@@ -12,9 +12,98 @@ internal data class AdaptiveVodPolicy(
   val holdAfterStallMs: Long,
   val bandwidthFraction: Double,
   val abandonAfterDurationMultiple: Double,
+  val minRungSpeed: Double,
+  val bodySampleMinBytes: Long,
+  val unopenedUpgradeBufferMs: Long,
+  val legacyTranscodeBufferMs: Long,
+  val warmTranscodeStartupMs: Long,
+  val firstCopyRepairBufferMs: Long,
+  val minTranscodeBufferGrowthMs: Long,
+  val replaceMinRungs: Int,
+  val retainBufferMs: Long,
+  val openingAbandonMinMs: Long,
   val coldStartMinMs: Double,
   val coldStartTargetMultiple: Double,
+  val minEncoderPaceSampleMs: Long = 1000,
+  val minEncoderWaitSampleMs: Long = 100,
+  val firstUpgradeMinBodyBytes: Long = 65_536,
+  val transcodeStartBufferMs: Long = 2500,
+  val upgradeRetryCooldownMs: Long = 3000,
+  val legacyUhdMinHeight: Int = 2160,
+  val legacyUhdMinFromHeight: Int = 1080,
+  val openingRampMs: Long = 24_000,
+  val defaultSegmentMs: Long = 4000,
+  val openingQueueMarginMs: Long = 500,
+  val legacyUhdBodySamples: Int = 3,
+  val warmWindowMs: Long = 7000,
+  val warmInitWaitMs: Long = 300,
+  val openingBudget: Int = 0,
+  val openingHeight: Int = 0,
 ) {
+  fun mayAbandonOpeningLoad(played: Boolean, completed: Boolean, encoder: Boolean): Boolean =
+    !completed && (!played || !encoder)
+
+  fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
+
+  fun rungSwitchBufferMs(transcode: Boolean, speed: Double?, segmentMs: Long, height: Int = 0): Long = when {
+    !transcode -> 0L
+    speed == null && height >= legacyUhdMinHeight ->
+      legacyTranscodeBufferMs + (segmentMs.takeIf { it > 0 } ?: defaultSegmentMs)
+    speed == null -> legacyTranscodeBufferMs
+    speed < minRungSpeed -> Long.MAX_VALUE / 1000
+    else -> warmTranscodeStartupMs + segmentMs.coerceAtLeast(0)
+  }
+
+  fun canCommitUpgrade(bufferMs: Double, reserveMs: Long): Boolean = bufferMs >= reserveMs
+
+  fun encoderReserveFits(bitrate: Int, reserveMs: Long, segmentMs: Long, byteLimit: Int): Boolean {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    val segmentsNeeded = (reserveMs - 1).coerceAtLeast(0) / segment + 1
+    val playableMs = byteLimit * 8000L / bitrate
+    return segmentsNeeded <= playableMs / segment
+  }
+
+  fun openingTranscodeBufferMs(segmentMs: Long): Long {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    return legacyTranscodeBufferMs + segment
+  }
+
+  fun openingTranscodeQueueFull(bufferMs: Double, segmentMs: Long, speed: Float): Boolean {
+    val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
+    return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment) + openingQueueMarginMs
+  }
+
+  fun canChangeRungHeight(encoder: Boolean, from: Int, to: Int): Boolean =
+    !encoder || from <= 0 || to <= 0 || from != to
+
+  fun canCommitFirstTarget(encoder: Boolean, height: Int, highestEligibleHeight: Int, usefulBodies: Int): Boolean =
+    !encoder || height >= highestEligibleHeight || usefulBodies >= 2
+
+  fun transcodeCanGrow(growthMs: Long, capped: Boolean, mediaMs: Long, loadMs: Long): Boolean =
+    growthMs >= minTranscodeBufferGrowthMs ||
+      (capped && loadMs > 0 && mediaMs - loadMs >= minTranscodeBufferGrowthMs)
+
+  fun queuedRepairRetainMs(encoder: Boolean, firstUpgrade: Boolean): Long? =
+    if (encoder) null else if (firstUpgrade) firstCopyRepairBufferMs else retainBufferMs
+
+  fun shouldRetreatFromEncoderUpgrade(
+    segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long, previousSlow: Boolean,
+  ): Boolean = bufferMs < unopenedUpgradeBufferMs ||
+    (segmentsLoaded >= 2 && previousSlow && durationMs > 0 && elapsedMs > durationMs)
+
+  fun encoderPace(mediaMs: Long, headersMs: Double?): Double? =
+    if (mediaMs >= minEncoderPaceSampleMs && headersMs != null && headersMs >= minEncoderWaitSampleMs) mediaMs / headersMs else null
+
+  fun encoderCanUpgrade(advertisedSpeed: Double?, observedSpeed: Double?, currentHeight: Int, targetHeight: Int): Boolean {
+    if (advertisedSpeed != null) return advertisedSpeed >= minRungSpeed
+    if (targetHeight >= legacyUhdMinHeight) {
+      return observedSpeed != null && currentHeight >= legacyUhdMinFromHeight &&
+        observedSpeed >= minRungSpeed * maxOf(1.0, targetHeight.toDouble() / currentHeight)
+    }
+    if (observedSpeed == null || currentHeight <= 0 || targetHeight <= 0) return true
+    return observedSpeed >= minRungSpeed * kotlin.math.sqrt(maxOf(1.0, targetHeight.toDouble() / currentHeight))
+  }
+
   companion object {
     fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
       val policy = plan.map("adaptiveVod") ?: return null
@@ -27,8 +116,33 @@ internal data class AdaptiveVodPolicy(
         policy.number("holdAfterStallMs")?.toLong() ?: return null,
         policy.number("bandwidthFraction") ?: return null,
         policy.number("abandonAfterDurationMultiple") ?: return null,
+        policy.number("minRungSpeed")?.takeIf { it > 0 } ?: 1.2,
+        policy.number("bodySampleMinBytes")?.toLong()?.takeIf { it > 0 } ?: 16_384L,
+        policy.number("unopenedUpgradeBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
+        policy.number("legacyTranscodeBufferMs")?.toLong() ?: 6000L,
+        policy.number("warmTranscodeStartupMs")?.toLong() ?: 3000L,
+        policy.number("firstCopyRepairBufferMs")?.toLong() ?: 1000L,
+        policy.number("minTranscodeBufferGrowthMs")?.toLong() ?: 0L,
+        policy.number("replaceMinRungs")?.toInt() ?: Int.MAX_VALUE,
+        policy.number("retainBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
+        policy.number("openingAbandonMinMs")?.toLong() ?: Long.MAX_VALUE / 1000,
         policy.number("coldStartMinMs")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
         policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+        policy.number("minEncoderPaceSampleMs")?.toLong() ?: 1000,
+        policy.number("minEncoderWaitSampleMs")?.toLong() ?: 100,
+        policy.number("firstUpgradeMinBodyBytes")?.toLong()?.takeIf { it > 0 } ?: 65_536,
+        policy.number("transcodeStartBufferMs")?.toLong()?.takeIf { it >= 0 } ?: 2500,
+        policy.number("upgradeRetryCooldownMs")?.toLong()?.takeIf { it > 0 } ?: 3000,
+        policy.number("legacyUhdMinHeight")?.toInt()?.takeIf { it > 0 } ?: 2160,
+        policy.number("legacyUhdMinFromHeight")?.toInt()?.takeIf { it > 0 } ?: 1080,
+        policy.number("openingRampMs")?.toLong()?.takeIf { it > 0 } ?: 24_000,
+        policy.number("defaultSegmentMs")?.toLong()?.takeIf { it > 0 } ?: 4000,
+        policy.number("openingQueueMarginMs")?.toLong()?.takeIf { it >= 0 } ?: 500,
+        policy.number("legacyUhdBodySamples")?.toInt()?.takeIf { it >= 2 } ?: 3,
+        policy.number("warmWindowMs")?.toLong()?.takeIf { it > 0 } ?: 7000,
+        policy.number("warmInitWaitMs")?.toLong()?.coerceIn(0, 300) ?: 300,
+        policy.number("openingBudget")?.toInt() ?: 0,
+        policy.number("openingHeight")?.toInt() ?: 0,
       )
     }
   }
@@ -42,6 +156,7 @@ internal class PlaybackPlan(
   val positionSeconds: Double,
   val durationSeconds: Double?,
   val paths: List<PlanPath>,
+  val ladder: List<PlanAdaptiveRung> = emptyList(),
   val selectedPathId: String,
   val audioTracks: List<PlanTrack>,
   val subtitleTracks: List<PlanTrack>,
@@ -115,6 +230,7 @@ internal class PlaybackPlan(
         positionSeconds = value.number("positionSeconds") ?: 0.0,
         durationSeconds = value.number("durationSeconds"),
         paths = value.objects("paths").mapNotNull(PlanPath::from),
+        ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
         selectedVersionId = value.text("selectedVersionId"),
         selectedPathId = value.text("selectedPathId") ?: return null,
         audioTracks = value.objects("audioTracks").mapNotNull(PlanTrack::from),
@@ -124,6 +240,19 @@ internal class PlaybackPlan(
         fallbackState = value.map("fallback")?.text("state"),
         chapters = value.objects("chapters").mapNotNull(PlanChapter::from),
       )
+    }
+  }
+}
+
+internal data class PlanAdaptiveRung(val variant: Int, val height: Int, val bandwidth: Int, val copy: Boolean, val speed: Double?) {
+  companion object {
+    fun from(variant: Int, raw: Any?): PlanAdaptiveRung? {
+      val value = raw as? Map<*, *> ?: return null
+      val height = (value["height"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
+      val bandwidth = (value["bandwidth"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
+      val copy = value["copy"] as? Boolean ?: return null
+      val speed = (value["speed"] as? Number)?.toDouble()?.takeIf { !copy && it.isFinite() && it > 0 }
+      return PlanAdaptiveRung(variant, height, bandwidth, copy, speed)
     }
   }
 }
@@ -139,6 +268,7 @@ internal class PlanPath(
   val original: Boolean,
   /** The original's verified frame rate (OriginalVideo), for display matching before the first frame. */
   val originalFrameRate: Double?,
+  val qualityBitrate: Int? = null,
   val expectsVideo: Boolean = false,
   val timelineOriginSeconds: Double = 0.0,
 ) {
@@ -158,6 +288,7 @@ internal class PlanPath(
         url = value.text("url"),
         original = value["original"] == true,
         originalFrameRate = value.map("originalVideo")?.number("frameRate"),
+        qualityBitrate = value.map("quality")?.number("bitrate")?.takeIf { it in 1.0..Int.MAX_VALUE.toDouble() }?.toInt(),
         expectsVideo = value.map("originalVideo") != null,
         timelineOriginSeconds = value.number("timelineOriginSeconds")?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
       )
@@ -179,6 +310,23 @@ internal class MediaTimeline(origin: Double = 0.0) {
     fun of(plan: PlaybackPlan?, path: PlanPath? = plan?.selectedPath) =
       if (plan != null && path != null && applies(plan, path)) MediaTimeline(path.timelineOriginSeconds) else MediaTimeline()
   }
+}
+
+/** Match a carried rendition without assuming its position in an HLS group is a source index. */
+internal fun carriedTrack(tracks: List<PlanTrack>, formatId: String?, label: String?, language: String?): PlanTrack? {
+  tracks.singleOrNull { it.id == formatId }?.let { return it }
+  val named = label?.takeIf { it.isNotBlank() } ?: return null
+  val renderedLanguage = renditionLanguage(language)
+  return tracks.singleOrNull {
+    val trackLanguage = renditionLanguage(it.language)
+    (it.id == named || it.name.equals(named, ignoreCase = true)) &&
+      (renderedLanguage == null || trackLanguage == null || renderedLanguage == trackLanguage)
+  }
+}
+
+private fun renditionLanguage(value: String?): String? {
+  val code = value?.lowercase(java.util.Locale.ROOT)?.substringBefore('-')?.takeIf { it.isNotBlank() && it != "und" } ?: return null
+  return runCatching { java.util.Locale.forLanguageTag(code).isO3Language }.getOrNull()?.takeIf { it.isNotBlank() } ?: code
 }
 
 internal class PlanTrack(

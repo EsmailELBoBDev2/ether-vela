@@ -219,18 +219,22 @@ test('a title view can restart an aborted detail read immediately', async () => 
     async ready() { return { adapter: { detail: () => ++calls === 1 ? first.promise : replacement.promise } }; },
   };
   const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
-  const closeFirst = catalogue.view('movie');
+  const openings: string[] = [];
+  const closeFirst = catalogue.view('movie', () => openings.push('cancelled'));
   await Promise.resolve();
   closeFirst();
-  const closeReplacement = catalogue.view('movie');
+  const closeReplacement = catalogue.view('movie', () => openings.push('replacement'));
   await Promise.resolve();
   expect(calls).toBe(2);
   first.reject(new Error('Late response'));
   await Promise.resolve();
   expect(box.get().titles.movie?.load).toBe('loading');
+  expect(openings).toEqual([]);
   closeReplacement();
   replacement.reject(new Error('Cancelled'));
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(box.get().titles.movie).toBeUndefined();
+  expect(openings).toEqual([]);
 });
 
 test('interactive launch uses the adapter operation without requiring an Ether instance', async () => {

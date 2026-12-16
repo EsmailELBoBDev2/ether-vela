@@ -534,7 +534,7 @@ test('library changes abort old requests, reset paging and survive kind and sort
   search.setOptions({ library: 'movies' });
   expect(signals[0]!.aborted).toBe(true);
   expect(state().fast.nextCursor).toBeUndefined();
-  expect(state().fast.items).toEqual([]);
+  expect(state().fast.items.map(item => item.id)).toEqual(['all']);
   await settle();
   expect(calls.at(-1)).toMatchObject({ library: 'movies', generation: 2 });
   expect(calls.at(-1)!.cursor).toBeUndefined();
@@ -1131,4 +1131,35 @@ describe('type-ahead search v1', () => {
     expect(mergeSearchUpdates(merged, local, [first, second], project).sources).toBe(merged.sources);
     expect(mergeSearchUpdates(merged, [...local, project(lean('a'))], [], project).sources.map(source => source.items.map(card => card.id))).toEqual([['b'], []]);
   });
+});
+
+test('filtering preserves the visible page until the latest response, even when it is empty', async () => {
+  const shows = Promise.withResolvers<void>();
+  const movies = Promise.withResolvers<void>();
+  const show: V.Title = { ...title('show'), kind: 'show' };
+  const { search, state } = harness({
+    search: async r => {
+      if (r.kind === 'show') { await shows.promise; return answer(r, [show]); }
+      if (r.kind === 'movie') { await movies.promise; return answer(r, []); }
+      return answer(r, [title('movie'), show]);
+    },
+  }, false, { searchKinds: ['movie', 'show'] });
+  search.setQuery('fixture');
+  await settle();
+  const mixed = searchList(state()).items;
+
+  search.setOptions({ kind: 'show' });
+  await settle();
+  search.setOptions({ kind: 'movie' });
+  await settle();
+  expect(state().filtering).toBe(true);
+  expect(searchList(state()).items).toBe(mixed);
+
+  movies.resolve();
+  await settle();
+  expect(state().filtering).toBe(false);
+  expect(searchList(state()).items).toEqual([]);
+  shows.resolve();
+  await settle();
+  expect(searchList(state()).items).toEqual([]);
 });

@@ -26,6 +26,7 @@ export { DetailSystemBars } from './modal-route';
 interface Props {
   route: RouteName;
   entry: string;
+  openingTitleReadPending?: boolean;
   library?: string;
   page?: (host: SkinHost) => SkinHost;
   sharedShell?: boolean;
@@ -36,15 +37,13 @@ interface Props {
   libraryOpeningFocus?: boolean;
   /** Frame controls a TV route prefers when opened. The first visible control wins. */
   initialTVFocus?: readonly string[];
-  /** A staged detail route already owns a modal frame. */
-  insideModal?: boolean;
-  /** Keep a season handoff inside the current detail frame. */
-  modalContent?: (content: ReactNode) => ReactNode;
-  /** A tree drawn in place of the document's own for the route (a media title's page). */
+  /** The title route already knows this entry belongs to the series layout. */
+  seriesTitle?: boolean;
+  /** A tree drawn in place of the document's own for the route. */
   node?: RNode;
 }
 
-export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, insideModal = false, modalContent }: Props) {
+export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, seriesTitle, openingTitleReadPending }: Props) {
   const vela = useVela();
   const modal = route === 'title' || route === 'person';
   const app = vela.host(route, entry, library);
@@ -104,7 +103,8 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   }, [entry, host?.env.load, initialTVFocus, isCurrent]);
   const detail = contentHost?.env.detail;
   const kind = detail?.title[0]?.kind;
-  const sharedTitle = route === 'title' && (detail?.pluginContainer || kind === 'show' || kind === 'season');
+  const prepareTitle = route === 'title' && openingTitleReadPending !== undefined;
+  const sharedTitle = route === 'title' && (seriesTitle || detail?.pluginContainer || kind === 'show' || kind === 'season');
   const doc = contentHost?.doc;
   const tree = node ?? (sharedTitle ? doc?.seriesTitle : doc?.routes[route]);
   if (vela.docError) {
@@ -119,17 +119,17 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   }
   if (!host || !contentHost || !tree) return <View style={{ flex: 1 }} />;
   const content = route === 'library' ? <LibraryScenes host={contentHost} node={tree} openingFocus={libraryOpeningFocus}
-    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} />;
+    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} prepareTitle={prepareTitle}
+      openingTitleReadPending={openingTitleReadPending} />;
   const shell = route === 'title' || route === 'person' || sharedShell ? undefined : doc?.shell;
   const mainId = `vela-main-${route}-${library ?? 'all'}`.replace(/[^a-z0-9_-]/gi, '-');
   const main = <View nativeID={mainId} accessibilityRole={Platform.OS === 'web' ? 'main' as never : undefined} {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})} style={{ flex: 1 }}>{wrap ? wrap(content, contentHost, isCurrent) : content}</View>;
   // The transparent navigator modal fills the viewport, including the section shell's header.
   // Keep the scrim outside the skin's scrolling/frame geometry on web and native hosts alike.
-  if (modal && insideModal) return content;
   if (modal) return (
     <ModalRouteFrame active={isCurrent} still={host.env.still} entry={entry} ready={host.env.load === 'ready'}
-      enterWhenReady={!initialTVFocus?.length}>
-      {modalContent ? modalContent(content) : content}
+      enterWhenReady={!prepareTitle && !initialTVFocus?.length}>
+      {content}
     </ModalRouteFrame>
   );
   // Activity reaches the page's moving parts (motion, in-view checks, Escape scopes) in the same

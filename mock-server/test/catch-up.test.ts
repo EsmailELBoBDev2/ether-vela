@@ -68,6 +68,30 @@ describe('catch-up capability and guide', () => {
 });
 
 describe.skipIf(!mediaGenerated)('catch-up playback', () => {
+  test('the handoff fixture keeps the destination live with fixed media and resets to HLS', async () => {
+    const setFixture = (enabled: boolean) => fetch(`${mock.url}/__admin/faults`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ liveHandoffFixture: enabled }),
+    });
+    const tune = async (channelId: string) =>
+      (await post('/playback', { channelId, client, idempotencyKey: key() })).json() as Promise<V.PlaybackPlan>;
+
+    expect((await setFixture(true)).ok).toBe(true);
+    try {
+      expect((await tune('channel-1')).paths[0]?.transport).toBe('hls');
+      const plan = await tune('channel-2');
+      expect(plan.channelId).toBe('channel-2');
+      expect(plan.live).toEqual({ mode: 'adaptive', windowStartSeconds: 0, liveEdgeSeconds: 180, timeshift: { maxMinutes: 3 } });
+      expect(plan.paths.map(path => [path.id, path.transport, path.mimeType]))
+        .toEqual([['live-handoff', 'file', 'video/mp4']]);
+      const current = await get<V.SessionSnapshot>(`/sessions/${plan.sessionId}`);
+      expect(current.plan.live).toEqual(plan.live);
+    } finally {
+      expect((await setFixture(false)).ok).toBe(true);
+    }
+    expect((await tune('channel-2')).paths[0]?.transport).toBe('hls');
+  });
+
   test('an ended programme plays as on-demand media named only in catchUp', async () => {
     const { ended } = await programmes('channel-1');
     const plan = await (await post('/playback', { channelId: 'channel-1', programmeId: ended.id, client, idempotencyKey: key() })).json() as V.PlaybackPlan;

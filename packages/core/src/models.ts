@@ -17,6 +17,7 @@ export interface Card {
   itemCount?: number;
   /** A Home network represented by an Ether collection. */
   network?: true;
+  networkLogoIsWordmark?: boolean;
   thumbnail?: string;
   thumbnailFit?: V.ArtworkRef['fit'];
   posterFit?: V.ArtworkRef['fit'];
@@ -62,12 +63,16 @@ export interface Card {
   entryId?: string;
   /** Music, book and audiobook facts (docs/media-kinds.md); absent for video. */
   media?: CardMedia;
+  /** Catalogue measurement for a video title. A playback plan can provide a track-specific value. */
+  loudness?: V.Loudness;
   /** The card's own cover shape ('' or absent: the row's or library's). */
   shape?: CardShape;
   cardShape?: V.LibraryCard;
   viewerActions?: V.TitleViewerAction[];
   /** A plugin's video child's own role (a concert; features.pluginLevels); absent for other titles. */
   videoRole?: string;
+  /** The title needs a host that can launch an interactive plugin. */
+  interactive?: true;
   /** The library the title is in, when the server names it; absent otherwise. */
   libraryId?: string;
 }
@@ -346,6 +351,7 @@ export interface CollectionRowsModel {
 }
 
 export interface CollectionModel {
+  browse?: Pick<LibraryModel, 'sort' | 'direction'> & { sorts: (SortChoice & { id: V.LibrarySort })[] };
   id?: string;
   kind?: string;
   name: string;

@@ -119,7 +119,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
       {value}{spans}
     </Line>
   );
-  const fittedKind = menuHeading ? 'menuHeading' : node.titleText;
+  const fittedKind = menuHeading ? 'menuHeading' : ctx.networkWordmark && node.titleText === 'card' ? 'wordmark' : node.titleText;
   if (!fittedKind || avatar || actionLabel || (multilineLabel && !menuHeading) || spans?.length) return placed;
   return <FittedTitle kind={fittedKind} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
     height={ctx.hero && env.route === 'home' && env.small ? Math.max(60, host.viewport.height * 0.2) : undefined}
@@ -176,7 +176,10 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const src = fx.hidden ? '' : fill(node.src, ctx, host.env);
   const path = ctx.screen ? screenImageSrc(src) : src;
   const { image: resolveImage } = host;
-  const source = useMemo(() => src ? resolveImage(path) : undefined, [resolveImage, path, src]);
+  const artwork = ctx.searchResult?.card;
+  const searchServerId = !ctx.screen && artwork && [artwork.poster, artwork.backdrop, artwork.logo, artwork.thumbnail].includes(src)
+    ? ctx.searchSection?.id : undefined;
+  const source = useMemo(() => src ? resolveImage(path, searchServerId) : undefined, [resolveImage, path, src, searchServerId]);
   if (fx.hidden) return null;
   // Keep the skin's image frame when swapping in text or alternative artwork. Screen fallbacks
   // own their geometry, and absolute screen fallbacks can also show during loading.
@@ -184,6 +187,8 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const failed = !source || state === false;
   if (ctx.screen && node.fallback && failed) return <SkinNode node={node.fallback} ctx={ctx} />;
   const replacement = !ctx.screen && failed ? node.fallback : undefined;
+  const replacementContext = replacement && ctx.card?.network && src === ctx.card.logo
+    ? { ...ctx, networkWordmark: true } : ctx;
   const fallback = ctx.screen && node.fallback && state === undefined && node.fallback.base.style.position === 'absolute' ? <SkinNode node={node.fallback} ctx={ctx} /> : null;
   const alt = node.alt ? fill(node.alt, ctx, host.env) : '';
   const hidden = labelContent || !alt;
@@ -199,12 +204,14 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
       accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
-      {replacement ? <SkinNode node={replacement} ctx={ctx} /> : source ? (
+      {replacement ? <SkinNode node={replacement} ctx={replacementContext} /> : source ? (
         <Picture
           key={Picture === BackdropImage ? src : undefined}
           source={source}
           style={frame}
           contentFit={contentFit}
+          tintColor={ctx.card?.networkLogoIsWordmark && src === ctx.card.logo
+            ? VOCABULARY['card.networkInk']?.(ctx, host.env) : undefined}
           blurRadius={contain ? undefined : fx.imageBlur}
           transition={node.fade && !liteRender() ? 420 : 0}
           accessible={!hidden}

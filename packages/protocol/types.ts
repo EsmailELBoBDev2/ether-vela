@@ -28,6 +28,14 @@ export interface AudioOutputCapabilities {
   /** Lossless codecs (TrueHD, DTS-HD MA, FLAC, ALAC, PCM) reach the output without loss, bitstream or PCM. */
   lossless: boolean;
 }
+export interface AudioShaping {
+  nightMode: boolean;
+  dialogueBoost: 'off' | 'low' | 'high';
+  loudness: boolean;
+}
+export type AudioShapingCapabilities = Partial<{ [K in keyof AudioShaping]: boolean }>;
+export type AudioShapingReport = AudioShaping & { appliedBy: 'client' | 'server' };
+
 export interface ClientCapabilities {
   originalPlayback?: OriginalPlaybackCapabilities;
   device: Device; protocolVersions: number[]; containers: string[]; videoCodecs: string[];
@@ -37,7 +45,7 @@ export interface ClientCapabilities {
   maxWidth?: number; maxHeight?: number; maxBitrate?: number;
   /** What the player does beyond playing a path: `adaptiveHLS`, it adapts across a multi-variant HLS master itself
    * (sent only to a server that offers features.adaptiveHLS). `recapPreviewMarkers` opts into recap and preview ranges. */
-  features?: { adaptiveHLS?: boolean; recapPreviewMarkers?: boolean };
+  features?: { adaptiveHLS?: boolean; recapPreviewMarkers?: boolean; audioShaping?: AudioShapingCapabilities };
   /** Ranges the device shows as such: 'hdr10', 'hdr10+', 'hlg', 'dv'. */
   hdr?: string[];
   /** Dolby Vision profiles shown as Dolby Vision, natively or after the client's own conversion ('5', '7',
@@ -154,7 +162,11 @@ export interface ServerCapabilities {
     /** Loudness levelling and AutoMix markers: TitleMedia.loudness and PlaybackPlan.loudness. A sub-flag
      * absent or false means that part is never sent: `album` (albumGainDb/albumPeak), `fades`
      * (trim.fadeInEndMs/fadeOutStartMs). Without the feature a client never levels or crossfades by them. */
-    loudness?: Feature & { album?: boolean; fades?: boolean } };
+    loudness?: Feature & { album?: boolean; fades?: boolean };
+    /** The server can apply per-play audio overrides for clients that cannot shape locally. */
+    audioShaping?: Feature;
+    /** Title playback can cap HDR sources to an SDR display's viewport. */
+    sdrViewport?: Feature };
   skins: { id: ID; name: string }[]; defaultSkinId: ID;
 }
 export interface NegotiateRequest extends Mutation { client: ClientCapabilities }
@@ -358,7 +370,9 @@ export interface LibraryCollectionEntry { id: ID; kind: 'collection'; receiptTok
 export interface LibraryPersonEntry { id: ID; kind: 'person'; person: Pick<PersonDetail, 'id' | 'name' | 'photo'>; itemCount: number }
 export type RowEntry = { id: ID; receiptToken: string; /** Stable playlist member identity when read from playlist contents. */ entryId?: ID } & (
   { kind: 'title'; title: Title; role?: string } | { kind: 'person'; person: LibraryPersonEntry['person']; itemCount: number } | { kind: 'channel'; channel: Channel } |
-  { kind: 'collection' | 'playlist' | 'directory'; name: string; artwork: ArtworkRef[]; targetId: ID; itemCount?: number });
+  { kind: 'collection' | 'playlist' | 'directory'; name: string; artwork: ArtworkRef[]; targetId: ID; itemCount?: number;
+    /** Optional network brand surface, as #rrggbb. */ brandColor?: string;
+    /** True for a transparent wordmark, false for the provider icon fallback. */ logoIsWordmark?: boolean });
 export type RowPurpose = 'continue' | 'nextUp' | 'recent' | 'recentlyReleased' | 'recentlyAdded' | 'collection' | 'recommendation' | 'live' | 'watchlist'
   | 'recentContexts' | 'liked';
 /** How a row draws (Ether's Recommendations pages). Unknown values draw as `standard`. */
@@ -499,7 +513,7 @@ export interface VersionItem {
   source?: 'Remux' | 'Blu-ray' | 'WEB-DL' | 'WEBRip' | 'HDTV' | 'DVD' | 'Local';
   edition?: string; sizeBytes?: number; languages?: string[];
   /** Verified running time of this release, when known. */ durationSeconds?: number;
-  /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
+  /** Release title for remote sources, file basename for local sources, or plugin title.
    * Sent to signed-in viewers. Never a server path, URL or token. */
   releaseName?: string;
   availability: VersionAvailability; note?: string;
@@ -532,6 +546,8 @@ export interface SwitchBoundary { atSeconds: number; independent: boolean; timel
   /** Source replacement requires this compatibility proof, not just a matching title. */
   compatibility: 'same-source' | 'verified-timeline'; audioTrackIds: ID[]; subtitleTrackIds: ID[] }
 export interface OriginalVideo { isInterlaced?: boolean; fieldOrder?: 'progressive' | 'tt' | 'bb' | 'tb' | 'bt'; rotation?: number; codec?: string; width?: number; height?: number; bitDepth?: number; profile?: string; level?: number; frameRate?: number; colorPrimaries?: string; colorTransfer?: string; colorSpace?: string; colorRange?: string; dvProfile?: number; dvLevel?: number; dvBlSignalCompatibilityId?: number; rpuPresent?: boolean; elPresent?: boolean; blPresent?: boolean }
+export interface AdaptiveRung { height: number; bandwidth: number; copy: boolean; speed?: number }
+export type AdaptiveWarmReply = { warming: true } | { warming: false; reason: string };
 export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: boolean; range?: boolean; byteLength?: number; id: ID; kind: 'direct' | 'remux' | 'transcode'; transport: 'file' | 'hls';
   /** An HLS master of several variants the player adapts across itself (features.adaptiveHLS): no initial rendition is
    * pinned and no switch is sent for bandwidth; explicit quality choices still switch paths. */
@@ -545,7 +561,7 @@ export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: bo
   decisionReasonCode?: string;
   mimeType: string; sourceId?: ID; timelineId?: ID; edition?: string;
   timelineOriginSeconds?: number; initialRenditionId?: ID; audioRenditions?: AudioRendition[];
-  /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
+  /** Release title for remote sources, file basename for local sources, or plugin title.
    * Sent to signed-in viewers. Never a server path, URL or token. */
   releaseName?: string;
   /** Output target metadata; readiness remains independent. */
@@ -575,11 +591,19 @@ export interface TrickplayMetadata {
  * `final` applies only to the last credits range, which may be followed by a preview. */
 export interface SkipMarker { kind: 'intro' | 'credits' | 'recap' | 'preview'; startSeconds: number; endSeconds: number; final?: boolean }
 export interface PlaybackPlan extends Generations { sessionId: ID; revision: number; titleId?: ID; channelId?: ID; extraId?: ID; libraryId?: ID; liveItemId?: ID; title?: string; purpose?: 'playback' | 'preview';
+  /** The server accepts a generation-preserving seek within its published ranges. */
+  publishedSeek?: true;
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
   /** Reason supplied by the server for a terminal session. */ endReason?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
   /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness;
+  audioDefaults?: AudioShaping;
+  audioShaping?: AudioShapingReport;
   paths: PlaybackPath[]; selectedPathId: ID; audioTracks: Track[]; subtitleTracks: Track[];
+  /** The selected adaptive HLS master's variants in wire order. Missing speed means the encode rate is unknown. */
+  ladder?: AdaptiveRung[];
+  /** First master variant prepared by Ether. The localized reason is for display only. */
+  openingVariant?: { id: ID; height: number; bitrateKbps: number; mode: 'transcode' | 'copy'; reason: string };
   selectedAudioTrackId?: ID; selectedSubtitleTrackId: ID | null; chapters: Chapter[]; fallback: Fallback;
   /** Also carried by SessionSnapshot.plan and full plan events. */
   trickplay?: TrickplayMetadata;
@@ -618,14 +642,21 @@ export type PlaybackTarget = { titleId: ID; channelId?: never; extraId?: never }
   { extraId: ID; titleId?: never; channelId?: never };
 /** What a play started from, for Recently played (features.playContexts): a title (album, artist), a playlist, or a liked list by role. */
 export interface PlayContext { kind: 'title' | 'playlist' | 'favorites'; id: string }
-export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabilities; positionSeconds?: number; mediaSourceId?: ID; context?: PlayContext;
+export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabilities;
+  /** Pixel bounds for HDR sources on an SDR output. Each dimension must be at least 2. */
+  sdrViewport?: { maxWidth: number; maxHeight: number };
+  /** Auto video opening. Rate includes headroom and is independent of the hard client cap. */
+  abr?: { sustainableBitrateKbps: number; estimateSource: 'history' | 'seed'; networkClass: 'metered' | 'unmetered';
+    viewport: { width: number; height: number } };
+  /** Only fields the client does not declare it can process. */
+  audioShaping?: Partial<AudioShaping>; positionSeconds?: number; mediaSourceId?: ID; context?: PlayContext;
   versionId?: ID; audioTrackId?: ID; subtitleTrackId?: ID | null; allowTranscode?: boolean; liveMode?: 'adaptive' | 'low-delay';
   /** A live-channel tile of a multiview group (features.multiview). */ multiview?: MultiviewTile;
   /** features.queuedPlayback: the next queued track, opened ahead of time (gapless). It leaves the
    * device's playing session alone until it is first observed playing; an ordinary request still
    * supersedes it, and a newer queued one replaces an older unplayed one. */ queued?: boolean };
 export type SessionCommand = Mutation & Generations & (
-  { kind: 'seek'; positionSeconds: number } | { kind: 'pause' | 'resume' | 'stop' } |
+  { kind: 'seek'; positionSeconds: number; reusePublishedOutput?: { throughObservationSequence: number } } | { kind: 'pause' | 'resume' | 'stop' } |
   /** A live session jumps to the live edge; a start-over session switches to the channel's live session. */
   { kind: 'goLive' } |
   { kind: 'tracks'; audioTrackId?: ID; subtitleTrackId?: ID | null; burnImageSubtitles?: boolean } |
@@ -642,6 +673,8 @@ export interface PlayerObservation extends Mutation, Generations { sequence: num
   positionSeconds: number; state: 'playing' | 'paused' | 'buffering' | 'ended'; playableRanges: TimeRange[];
   throughputBps?: number; droppedFrames?: number; totalFrames?: number; selectedPathId: ID;
   audioTrackId?: ID; subtitleTrackId?: ID | null; transferredBytes?: number;
+  /** Informational state. This observation never requests server processing. */
+  audioShaping?: AudioShapingReport;
   error?: { class: 'source' | 'decoder' | 'transient'; message: string } }
 export interface SessionSnapshot extends PlayingRelease { cursor: Cursor; revision: number; plan: PlaybackPlan;
   /** Server publication does not prove transfer, accepted buffer, or playback progress. */
@@ -756,7 +789,7 @@ export interface WatchRequest extends Mutation { played?: boolean; favorite?: bo
 
 export interface Collection { id: ID; kind: 'collection' | 'playlist' | 'directory'; name: string; summary?: string; artwork: ArtworkRef[];
   /** Playlist-only fields. */ smart?: boolean; entryCount?: number; updatedAt?: Timestamp }
-export interface CollectionContents extends Page<RowEntry> { collection: Collection }
+export interface CollectionContents extends Page<RowEntry> { collection: Collection; browse?: LibraryBrowseOptions }
 export interface CollectionPage {
   collection: { id: ID; kind: 'collection'; name: string; summary: string; artwork?: ArtworkRef[] };
   /** A Home collection layout omits the Home feed's purpose. */
@@ -845,8 +878,8 @@ export interface FacetValue { id: string; label: string; count?: number }
 export interface LibraryBrowseOptions {
   sorts: { id: LibrarySort; directions: SortDirection[] }[];
   defaultSort: LibrarySort; defaultDirection: SortDirection;
-  /** Boolean fields declare support; kind lists supported values. */
-  filters: { facets?: LibraryFacet[]; kind?: TitleKind[]; genre?: boolean; genres?: string[]; year?: boolean; played?: boolean; favorite?: boolean; collectionId?: boolean };
+  /** Libraries declare supported filters. Collections may omit this field. */
+  filters?: { facets?: LibraryFacet[]; kind?: TitleKind[]; genre?: boolean; genres?: string[]; year?: boolean; played?: boolean; favorite?: boolean; collectionId?: boolean };
 }
 export interface LibraryLevel {
   key: string; label: string; parent?: string; media?: MediaClass; role?: string;
@@ -855,7 +888,7 @@ export interface LibraryLevel {
 export interface Library { /** Omitted: 'video'. */ media?: MediaClass;
   levels?: LibraryLevel[];
   /** How the library opens (features.libraryExperiences); omitted: chosen by `media` and `kind`. */ experience?: LibraryExperience;
-  presentation?: { card: LibraryCard }; dateDisplay?: 'year' | 'date'; tabs?: LibraryTab[]; id: ID; name: string; kind: 'movies' | 'shows' | 'live' | 'mixed'; artwork: ArtworkRef[]; browse: LibraryBrowseOptions }
+  presentation?: { card: LibraryCard }; dateDisplay?: 'year' | 'date'; tabs?: LibraryTab[]; id: ID; name: string; kind: 'movies' | 'shows' | 'live' | 'mixed'; artwork: ArtworkRef[]; browse: Required<LibraryBrowseOptions> }
 export interface LibrariesQuery { cursor?: Cursor; limit?: number }
 export interface LibraryBrowseQuery extends LibrariesQuery {
   tab?: string; query?: string; facets?: Record<string, string[]>;

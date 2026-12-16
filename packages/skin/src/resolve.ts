@@ -1,5 +1,6 @@
 import { networkTile } from '@vela/protocol/network-tile';
 import { artworkFitBinding } from './artwork-fit';
+import { gutter, gutterSmall } from './resolve/vela-base/look';
 import { collectionRows } from './resolve/vela-base/collection';
 import { flagBinding } from './route-host';
 import { selectEnv } from './host-source';
@@ -106,7 +107,7 @@ export interface RPress {
 }
 
 export type RNode = Common & (
-  | { kind: 'box'; children: RNode[]; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; readingStop?: true; profileMenu?: true;
+  | { kind: 'box'; children: RNode[]; cardFrame?: true; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; focusWithin?: true; readingStop?: true; profileMenu?: true;
     /** Screens: a reading stop only while these hold (`vela:panel` with a bound `focusable`). */
     readingStopWhen?: Test[]; controlStates: boolean }
   | { kind: 'text'; text: Template; summary?: boolean; avatar?: boolean;
@@ -164,6 +165,8 @@ export interface ResolvedDocument {
   seriesTitle: RNode;
   collectionRows?: RNode;
   networkTile?: RNode;
+  /** Optional appearance of the Restart control beside a resumable Home hero. */
+  heroRestart?: Extract<RNode, { kind: 'box' }>;
   /** The title page with the media page in its scroll region, for music, book and audiobook
    * titles (resolve/media-title.ts); none when the title page has no such region. */
   mediaTitle?: RNode;
@@ -601,6 +604,8 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
       if (children.some(child => child.order !== 0)) children.sort((a, b) => a.order - b.order);
       return { ...common, kind: 'box', children, controlStates: node.controlStates !== false,
         press: node.press && pressOf(node.press, r), pager: node.pager,
+        ...(node.focusWithin === true && !node.press ? { focusWithin: true as const } : {}),
+        ...(cardFrame ? { cardFrame: true as const } : {}),
         ...(node.fit === 'nav' ? { fit: 'nav' as const } : {}), ...(node.readingStop && !node.press ? { readingStop: true as const } : {}) };
     }
     // Legacy and new documents get the same safe synopsis control from this binding.
@@ -985,14 +990,18 @@ function hasSentinel(node: RNode, on: string): boolean {
     || node.kind === 'repeat' && hasSentinel(node.item, on);
 }
 
-/** Older collection documents omitted continuation; row grids must always scroll through all pages. */
-function collectionContinuation(tree: RNode, r: Context): RNode {
-  if (hasSentinel(tree, 'collection')) return tree;
-  const sentinel = convert({ type: 'widget', widget: 'sentinel', params: { on: 'collection' },
-    when: [{ test: 'collection.more' }, { test: 'env.collectionMoreLoading', not: true }], style: { height: '1px', width: '100%' } }, 1, r);
+/** Give all collection grids sorting and continuation, including older skin documents. */
+function collectionControls(tree: RNode, r: Context): RNode {
+  const sort = convert({ type: 'widget', widget: 'collectionSort', when: [{ test: 'collection.canSort' }],
+    style: gutter, small: gutterSmall }, 1, r);
+  const sentinel = hasSentinel(tree, 'collection') ? undefined
+    : convert({ type: 'widget', widget: 'sentinel', params: { on: 'collection' },
+      when: [{ test: 'collection.more' }, { test: 'env.collectionMoreLoading', not: true }], style: { height: '1px', width: '100%' } }, 1, r);
+  const isGrid = (node: RNode) => node.kind === 'box'
+    && node.children.some(child => child.kind === 'repeat' && child.over === 'collection.items');
   const add = (node: RNode): RNode => node.kind !== 'box' ? node : { ...node, children:
-    node.children.some(child => child.kind === 'repeat' && child.over === 'collection.items')
-      ? [...node.children, sentinel] : node.children.map(add) };
+    isGrid(node) && sentinel ? [...node.children, sentinel]
+      : node.children.flatMap(child => isGrid(child) ? [sort, add(child)] : [add(child)]) };
   return add(tree);
 }
 
@@ -1122,7 +1131,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
         return withContinuation;
       }
       if (name === 'title') return withTitleLoading(withTitleActions(withEpisodeTargets(resolved, scope), scope), scope);
-      return name === 'collection' ? collectionContinuation(resolved, scope) : resolved;
+      return name === 'collection' ? collectionControls(resolved, scope) : resolved;
     };
     const media = () => {
       const resolved = mediaTree && convert(mediaTree, 1, { ...r, count: 0 });
@@ -1140,6 +1149,14 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     const series = () => {
       const scope = { ...r, count: 0, titleRoute: true };
       return withTitleActions(withEpisodeTargets(convert(velaBase.routes!.title!, 1, scope), scope), scope);
+    };
+    const restartTemplate = doc.templates?.velaHeroRestart;
+    const drawRestart = () => {
+      if (!restartTemplate) return;
+      const node = convert(restartTemplate, 1, { ...r, count: 0 });
+      // Restart is a single host action. A nested control must never intercept it.
+      if (node.kind === 'box' && node.children.length &&
+          node.children.every(child => child.kind === 'icon' || child.kind === 'text')) return node;
     };
     const resolved: ResolvedDocument = {
       get networkTile() {
@@ -1169,6 +1186,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
       keyframes: documentKeyframes(doc.keyframes),
       unsupported: [],
     };
+    if (restartTemplate && !options.lazy) resolved.heroRestart = drawRestart();
     if (!options.lazy) {
       for (const [name, tree] of others) routes[name] = route(name, tree);
       resolved.collectionRows = collectionShelves();
@@ -1180,6 +1198,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
       let value: { v: T } | undefined;
       return () => (value ??= { v: make() }).v;
     };
+    if (restartTemplate) Object.defineProperty(resolved, 'heroRestart', { enumerable: true, get: once(drawRestart) });
     Object.defineProperty(resolved, 'shell', { enumerable: true, get: once(drawShell) });
     Object.defineProperty(resolved, 'libraryViews', { enumerable: true, get: once(drawLibraryViews) });
     Object.defineProperty(resolved, 'libraryLetters', { enumerable: true, get: once(drawLibraryLetters) });

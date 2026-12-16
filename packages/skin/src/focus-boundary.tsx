@@ -33,7 +33,14 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
     });
     return () => cancelAnimationFrame(frame);
   }, [guidedTV, usesGuide, active, enterWhenReady]);
-  const common = { ...props, collapsable: false, pointerEvents: active ? 'auto' as const : 'none' as const };
+  const common = {
+    ...props,
+    collapsable: false,
+    pointerEvents: active ? 'auto' as const : 'none' as const,
+    accessibilityElementsHidden: !active || props.accessibilityElementsHidden,
+    importantForAccessibility: active ? props.importantForAccessibility : 'no-hide-descendants' as const,
+    'aria-hidden': !active || props['aria-hidden'],
+  };
   if (!usesGuide) return <View {...common} />;
   // Keep autoFocus stable. The native guide is reconciled on layout, which can be unchanged
   // when a retained page returns. Switching only selectability preserves its attachment.

@@ -4,7 +4,7 @@
 // and year control lives in Filters; a facet's values open in the same panel, with a way back.
 import { useEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import { msg, number, type LibraryJumpBucket } from '@vela/core';
+import { msg, number, type LibraryJumpBucket, type LibraryModel } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import type { FacetValue, LibraryFacet } from '@vela/protocol/types';
 import { blurSurfaceBackground, supportsBackdropBlur } from '../../backdrop-blur';
@@ -42,7 +42,7 @@ const facetField = {
 
 function usePlacement(anchor: Anchor | undefined): Placement {
   const host = useHost();
-  if (Platform.isTV) return 'centre';
+  if (host.env.isTV) return 'centre';
   if (host.viewport.width < 600) return 'sheet';
   return anchor && Platform.OS === 'web' ? 'popover' : 'centre';
 }
@@ -365,11 +365,11 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
   </Panel>;
 }
 
-/** The sorts a library offers, and the direction when the sort in force has two. */
-export function SortPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClose(): void; onJump?(): void }) {
+/** The sorts the server offers, and the direction when the sort in force has two. */
+export function SortPanel({ model, anchor, onClose, onJump }: {
+  model: Pick<LibraryModel, 'sorts' | 'sort' | 'direction'>; anchor?: Anchor; onClose(): void; onJump?(): void;
+}) {
   const host = useHost();
-  const model = host.env.library?.model;
-  if (!model) return null;
   const current = model.sorts.find(sort => sort.id === model.sort);
   return <Panel label={msg('library.sort')} anchor={anchor} onClose={onClose} width={320}>
     <PanelHeader title={msg('library.sort')} onDone={onClose} />

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BandwidthEstimator, SegmentBodyTransfer } from '../web/engine/abr';
+import { AdaptiveBitrate, BandwidthEstimator, SegmentBodyTransfer } from '../web/engine/abr';
 
 test('VOD segment bandwidth uses positive body reads after an encoder hold', () => {
   const body = new SegmentBodyTransfer();
@@ -12,12 +12,11 @@ test('VOD segment bandwidth uses positive body reads after an encoder hold', () 
   expect(bandwidth.bps).toBe(12_800_000);
 });
 
-test('VOD bandwidth excludes tiny, single-read, sub-millisecond and cached responses', () => {
+test('VOD bandwidth excludes tiny, single-read and cached responses', () => {
   const bandwidth = new BandwidthEstimator();
   for (const [chunkBytes, durationMs, cached] of [
     [500, 40, false],
     [32_000, 0, false],
-    [32_000, 0.5, false],
     [32_000, 40, true],
   ] as const) {
     const body = new SegmentBodyTransfer();
@@ -26,4 +25,149 @@ test('VOD bandwidth excludes tiny, single-read, sub-millisecond and cached respo
     bandwidth.sampleSegment(body, 200, cached);
     expect(bandwidth.bps).toBeNull();
   }
+});
+
+test('the startup estimate keeps a verified fast body across slower encoder-paced segments', () => {
+  const bandwidth = new BandwidthEstimator();
+  const add = (durationMs: number, atMs: number, chunkBytes = 40_000) => {
+    const body = new SegmentBodyTransfer();
+    body.read(chunkBytes, 100);
+    body.read(chunkBytes, 100 + durationMs);
+    bandwidth.sampleSegment(body, 2000, false, atMs);
+  };
+  add(13, 1000, 18_020);
+  expect(bandwidth.vod(1000).latest).toBeGreaterThan(21e6);
+  expect(bandwidth.vod(1000).first).toBe(0);
+  add(0.5, 2000);
+  add(250, 4000);
+  expect(bandwidth.vod(5000).first).toBe(416_000_000);
+  expect(bandwidth.vod(5000).latest).toBe(2_560_000);
+  expect(bandwidth.vod(14_001).first).toBeCloseTo(1_664_000);
+});
+
+const vodLadder = [
+  { id: '240', height: 240, bandwidth: 0.4e6 },
+  { id: '720', height: 720, bandwidth: 2e6 },
+  { id: '1080', height: 1080, bandwidth: 5e6 },
+  { id: '2160', height: 2160, bandwidth: 8e6, encodeSpeed: 1.1 },
+].map(rung => ({ ...rung, mime: 'video/mp4', url: '/test' }));
+
+test('adaptive VOD opens low and chooses the highest usable rung from the first body sample', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const [opening, alternate, target] = vodLadder;
+  const bandwidth = new BandwidthEstimator();
+  const body = new SegmentBodyTransfer();
+  body.read(40_000, 0);
+  body.read(40_000, 34);
+  bandwidth.sampleSegment(body, 2200, false, 1000);
+  expect(abr.openVod([...vodLadder].reverse())).toBe(opening);
+  expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(target);
+  const tooSlow = vodLadder.map(rung => rung === target ? { ...rung, encodeSpeed: 1.1 } : rung);
+  expect(abr.chooseVod(tooSlow, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(alternate);
+});
+
+test('later upgrades require sustained throughput and eight seconds of buffer', () => {
+  const abr = new AdaptiveBitrate();
+  const [opening, alternate, target] = vodLadder;
+  abr.loadedVod(opening, 1);
+  abr.loadedVod(alternate, 4);
+  const evidence = { latest: 15e6, first: 9e6, sustained: 6e6, downgrade: 9e6, usefulBodies: 2, legacyUhdBudget: 0 };
+  expect(abr.chooseVod(vodLadder, alternate, 7.99, evidence, 0, 1000)).toBe(alternate);
+  expect(abr.chooseVod(vodLadder, alternate, 8, { ...evidence, sustained: 0 }, 0, 1000)).toBe(alternate);
+  expect(abr.chooseVod(vodLadder, alternate, 8, evidence, 0, 1000)).toBe(target);
+  expect(abr.chooseVod(vodLadder, alternate, 1, { ...evidence, latest: 0.9e6 }, 0, 1000)).toBe(opening);
+});
+
+test('a transcode holds on a flat buffer or a small same-height bandwidth dip', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const lower = { id: '1080-low', url: '/low', mime: 'video/mp4', height: 1080, bandwidth: 4.8e6 };
+  const current = { ...lower, id: '1080-high', bandwidth: 6e6 };
+  const higher = { ...lower, id: '4k', height: 2160, bandwidth: 12e6 };
+  const ladder = [lower, current, higher];
+  abr.loadedVod(lower, 8);
+  abr.loadedVod(current, 9);
+  abr.loadedVod(current, 9.1);
+  const evidence = { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6, usefulBodies: 2, legacyUhdBudget: 0 };
+  expect(abr.chooseVod(ladder, current, 9.1, evidence, 0, 1000)).toBe(current);
+  expect(abr.chooseVod(ladder, current, 2, { ...evidence, latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
+  abr.loadedVod(lower, 10, 4000, 1200);
+  abr.loadedVod(lower, 10, 4000, 1200, true, 1700);
+  const capped = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 3, legacyUhdBudget: 13e6 };
+  expect(abr.chooseVod(ladder, lower, 10, { ...capped, legacyUhdBudget: 0 }, 0, 1000)).toBe(lower);
+  expect(abr.chooseVod(ladder, lower, 10, capped, 0, 1000)).toBe(higher);
+  expect(abr.chooseVod(ladder, lower, 10, { ...capped, sustained: 8e6 }, 0, 1000)).toBe(lower);
+});
+
+test('a slow encoder upgrade retreats one rung and holds despite strong body throughput', () => {
+  const abr = new AdaptiveBitrate();
+  const [opening, lower, upper] = vodLadder;
+  const estimate = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 2, legacyUhdBudget: 0 };
+  abr.loadedVod(opening, 1);
+  abr.loadedVod(upper, 6);
+  abr.retreatFromSlowUpgrade(upper);
+  expect(abr.chooseVod(vodLadder, upper, 6, estimate, 0, 1000)).toBe(lower);
+  expect(abr.chooseVod(vodLadder, lower, 12, estimate, 0, 4000)).toBe(lower);
+});
+
+test('a single slow body does not force an encoder switch at low buffer', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const [, lower, upper] = vodLadder;
+  const intermittent = { latest: 1e6, first: 9e6, sustained: 0, downgrade: 7e6, usefulBodies: 3, legacyUhdBudget: 0 };
+  expect(abr.chooseVod(vodLadder, upper, 2, intermittent, 0, 1000)).toBe(upper);
+  expect(abr.chooseVod(vodLadder, upper, 2, { ...intermittent, downgrade: 2.5e6 }, 0, 1000)).toBe(lower);
+});
+
+test('an encoder-paced opening rung caps upgrades when the server has no ladder facts', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const [opening, nearby, high] = vodLadder;
+  abr.loadedVod(opening, 4, 4000, 1600);
+  abr.loadedVod(opening, 7, 4000, 1600);
+  const estimate = { latest: 20e6, first: 13e6, sustained: 0, downgrade: 13e6, usefulBodies: 2, legacyUhdBudget: 0 };
+  expect(abr.chooseVod(vodLadder, opening, 7, estimate, 0, 1000)).toBe(nearby);
+  const knownLadder = vodLadder.map(rung => rung === high ? { ...rung, encodeSpeed: 1.4 } : rung);
+  expect(abr.chooseVod(knownLadder, opening, 7, estimate, 0, 1000).id).toBe(high.id);
+});
+
+test('paced bodies do not enter the first or same-rendition UHD estimate', () => {
+  const estimator = new BandwidthEstimator();
+  const add = (rendition: string, at: number, paced: boolean) => {
+    const body = new SegmentBodyTransfer();
+    body.read(60_000, 0);
+    body.read(60_000, 14);
+    estimator.sampleSegment(body, 1200, false, at, { rendition, paced });
+  };
+  add('240', 1000, true);
+  expect(estimator.vod(1500).first).toBe(0);
+  add('720', 2000, false);
+  add('1080', 3000, false);
+  add('1080', 4000, false);
+  add('1080', 5000, true);
+  expect(estimator.vod(5000, '1080').legacyUhdBudget).toBe(0);
+  add('1080', 6000, false);
+  expect(estimator.vod(6000, '1080').legacyUhdBudget).toBeGreaterThan(29_260_000);
+});
+
+test('initial VOD budget is intersected with playable tracks and encoder speed', () => {
+  const abr = new AdaptiveBitrate();
+  expect(abr.openVod(vodLadder, 10e6).height).toBe(1080);
+  expect(abr.openVod(vodLadder.slice(0, 2), 10e6).height).toBe(720);
+  expect(abr.openVod(vodLadder, 3e6).height).toBe(720);
+  abr.manual = '240';
+  expect(abr.openVod(vodLadder, 10e6).height).toBe(240);
+});
+
+test('tiny startup cuts cannot force a downgrade or populate history on a high opening rung', () => {
+  const estimator = new BandwidthEstimator();
+  for (const [half, ms] of [[3142, 6], [5126, 4]]) {
+    const body = new SegmentBodyTransfer();
+    body.read(half, 0);
+    body.read(half, ms);
+    estimator.sampleSegment(body, 200, false, half);
+  }
+  expect(estimator.vod(5200).downgrade).toBe(0);
+  expect(estimator.adaptiveBody).toBeUndefined();
 });

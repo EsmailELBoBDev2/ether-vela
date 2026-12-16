@@ -5,6 +5,8 @@ import type { SkinHost } from '../src/host';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import mochi from '@vela/protocol/fixtures/skins/mochi/document';
 import marquee from '@vela/protocol/fixtures/skins/marquee/document';
+import hubline from '@vela/protocol/fixtures/skins/hubline/document';
+import gallery from '@vela/protocol/fixtures/skins/gallery/document';
 import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
 import index from '@vela/protocol/fixtures/skins/index/document';
 import lounge from '@vela/protocol/fixtures/skins/lounge/document';
@@ -15,7 +17,7 @@ import { holds } from '../src/resolve';
 import type { RNode } from '../src/resolve';
 
 test('built-in home routes remain independent of the shell profile menu', () => {
-  for (const document of [cinematicDoc, mochi, marquee, jellytwin, index, lounge, latenight, kids, broadcast]) {
+  for (const document of [cinematicDoc, mochi, marquee, hubline, jellytwin, index, lounge, latenight, kids, broadcast, gallery]) {
     const doc = resolveDocument(document, 1280);
     const a = { doc, env: { flags: [] } } as unknown as SkinHost;
     const b = { ...a, env: { ...a.env, flags: ['menu'] } };

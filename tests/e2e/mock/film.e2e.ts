@@ -133,17 +133,28 @@ async function preserveWatchState(browser: Browser, titles: string[]) {
 
 describe('Film deterministic release gate', () => {
   // Every case signs in afresh: an earlier case can rotate the server-side grant.
-  test('the title keeps the played runtime and remaining time after Back', async ({ app, browser, screen }) => {
+  test('the title keeps the played runtime and remaining time after Back and updates cached Search and Continue Watching', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
     try {
-      await app.open(`/vela/title/${title}`);
+      await app.open('/vela/search?q=The%20Last%20Observatory');
+      const searchCard = screen.getByTestId(`title-${title}`).first();
+      await searchCard.tap();
       await expect(screen.getByText(/90\s+min/).first()).toBeVisible();
+      await screen.getByRole('button', 'Versions').tap();
+      await screen.getByRole('radio', /^Auto\./).tap();
+      await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const started = page.waitForResponse(response => response.ok() && response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/vela/v0/playback');
       await screen.getByTestId('detail-play').tap();
+      const start = await started;
+      const autoId = title + '-0000-4000-8000-000000000000';
+      expect(start.request().postDataJSON().versionId).toBe(autoId);
+      expect((await start.json() as PlaybackPlan).selectedVersionId).toBe(autoId);
       await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      const page = runningBrowserPage(new URL(await browser.url()).origin);
       const observed = page.waitForResponse(response => {
         const request = response.request();
         if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/observations')) return false;
@@ -158,6 +169,25 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByTestId('detail-play')).toHaveAttribute('aria-label', 'Resume · 2 min left');
       await expect(screen.getByText(/\b3\s+min\b/).first()).toBeVisible();
       await app.screenshot('film-title-played-runtime');
+      const saved = await browser.evaluate(async id => {
+        const response = await fetch('/__admin/download-watch/' + id);
+        if (!response.ok) throw new Error('Reading the saved watch position failed');
+        return response.json() as Promise<{ positionSeconds: number }>;
+      }, title);
+      expect(saved.positionSeconds).toBeGreaterThan(65);
+      const percent = Math.round(saved.positionSeconds / 180 * 100);
+      const progress = (label: string | null) => label?.match(/\b\d+% complete\b/)?.[0];
+      await screen.getByTestId('detail-close').tap();
+      await expect.poll(async () => progress(await page.getByTestId(`title-${title}`).first().getAttribute('aria-label')))
+        .toBe(`${percent}% complete`);
+      await app.screenshot('film-search-saved-progress');
+
+      await screen.getByRole('link', 'Home', { exact: true }).tap();
+      const continueCard = page.getByRole('heading', { name: 'Continue Watching', exact: true })
+        .locator('xpath=ancestor::*[.//a[contains(@href, "/vela/title/")]][1]').getByTestId(`title-${title}`);
+      await expect.poll(async () => progress(await continueCard.getAttribute('aria-label'))).toBe(`${percent}% complete`);
+      await expect(screen.getByText('2 min left', { exact: true })).toBeVisible();
+      await app.screenshot('film-continue-saved-progress');
     } catch (error) {
       await app.screenshot('film-title-runtime-failure');
       throw error;
@@ -341,7 +371,7 @@ describe('Film deterministic release gate', () => {
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
     await screen.getByRole('button', 'Versions').tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
-    await expect(screen.getByText('Your choice')).toBeVisible();
+    await expect(screen.getByText('Remembered')).toBeVisible();
     await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
     await expect(screen.getByRole('radio', /Director’s Cut/)).toBeDisabled();
     await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
@@ -436,8 +466,9 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible();
       await screen.getByTestId('player-quality-button').tap();
       await waitForVideoPlayback(browser, screen);
-      expect(await position(screen.getByTestId('player-scrub'))).toBeLessThan(110);
       expect(seekRequests).toEqual([first.sourceGeneration]);
+      expect((await videoState(browser)).position).toBeLessThan(110);
+      expect(await position(screen.getByTestId('player-scrub'))).toBeLessThan(110);
       await app.screenshot('stale-seek-keeps-replacement-position');
     } finally {
       await app.open('/vela/');
@@ -817,14 +848,9 @@ describe('Film deterministic release gate', () => {
   test('a server stop while paused in final credits interrupts the episode', async ({ app, browser, screen }) => {
     await signInForNativeOriginal(app, browser, screen);
     const restore = await preserveWatchState(browser, EPISODES);
-    const page = runningBrowserPage(new URL(await browser.url()).origin);
     try {
       expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
-      const started = page.waitForResponse(response => response.ok() && response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === '/vela/v0/playback');
       await app.open(`/vela/watch/${PRESSURE_DROP}?positionSeconds=45`);
-      const { sessionId } = await (await started).json();
-      expect(typeof sessionId).toBe('string');
       await waitForVideoPlayback(browser, screen);
       await browser.mouse.move(720, 440);
       await screen.getByTestId('player-toggle').press('Enter');
@@ -834,6 +860,16 @@ describe('Film deterministic release gate', () => {
         const video = await videoState(browser);
         return video.paused && !video.seeking && video.position >= 165 && video.position < 174.6;
       }).toBe(true);
+      // The initial plan can be replaced as the player picks a playable route.
+      // End the mock session actually supplying the paused credits frame.
+      const sessionId = await browser.evaluate<string | null>(() => {
+        for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
+          const video = element.shadowRoot?.querySelector('video');
+          if (video?.currentSrc) return new URL(video.currentSrc).pathname.match(/\/sessions\/media\/([^/]+)/)?.[1] ?? null;
+        }
+        return null;
+      });
+      if (!sessionId) throw new Error('Expected the paused video to have a mock playback session');
       expect(await admin(browser, 'end-playback', { sessionId })).toBe(200);
       await expect(screen.getByText('Playback interrupted', { exact: true })).toBeVisible();
       await expect(screen.getByTestId('player-up-next')).toBeHidden();
@@ -1041,18 +1077,22 @@ describe('Film deterministic release gate', () => {
         return video.hasFrame && !video.seeking ? video.position : 0;
       }, { timeout: 10_000 }).toBeGreaterThan(55);
 
-      expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: false })).toBe(200);
+      expect(await admin(browser, 'faults', { originalLost409: 1, originalLostAfterSeek: true, originalLostVersionUnavailable: false })).toBe(200);
       await browser.mouse.move(720, 700);
       await seekFraction(scrubber, 0.55);
       await expect.poll(() => originalLostRemaining(browser)).toBe(0);
       await browser.mouse.move(720, 700);
       await screen.getByTestId('player-quality-button').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(90);
       await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(90);
       await screen.getByTestId('player-quality-button').tap();
       await screen.getByRole('button', 'Close player').tap();
     } finally {
-      await admin(browser, 'faults', { bandwidthBps: 0, originalLost409: 0, originalLostTruncate: 0, originalLostVersionUnavailable: false });
+      await admin(browser, 'faults', { bandwidthBps: 0, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalLostVersionUnavailable: false });
       await admin(browser, 'sidecar', { enabled: false });
     }
   });
@@ -1127,7 +1167,7 @@ describe('Film deterministic release gate', () => {
     try {
       await app.open('/vela/watch/title-1-1?positionSeconds=0');
       await expect(screen.getByTestId('player-preparing')).toBeVisible({ timeout: 30_000 });
-      await expect(screen.getByTestId('player-preparing')).toHaveText(/queued at TorBox behind \d active downloads/);
+      await expect(screen.getByTestId('player-preparing')).toHaveText(/queued at the provider behind \d active downloads/);
       await expect(screen.getByText('Finding a source…')).toBeVisible({ timeout: 30_000 });
       await expect(screen.getByTestId('player-retrying')).toBeHidden();
       await waitForVideoReady(browser, screen);

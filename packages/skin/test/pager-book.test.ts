@@ -1,5 +1,20 @@
 import { expect, test } from 'bun:test';
-import { pagerBinding, pagerState, readsPager, reportPager, subscribePager } from '../src/pager-book';
+import { canSkipDisabledPager, pagerBinding, pagerState, readsPager, reportPager, subscribePager } from '../src/pager-book';
+import type { RNode } from '../src/resolve';
+
+test('a hidden disabled pager can skip its view only when it is an absolute decoration', () => {
+  const arrow: Extract<RNode, { kind: 'box' }> = {
+    kind: 'box', base: { style: { position: 'absolute' } }, disabledStyle: { opacity: '0' },
+    children: [], press: { action: 'pagePrev' }, when: [], states: [], group: false, controlStates: false, order: 0,
+  };
+  expect(canSkipDisabledPager(arrow)).toBe(true);
+  expect(canSkipDisabledPager({ ...arrow, disabledStyle: { opacity: '0.4' } })).toBe(false);
+  expect(canSkipDisabledPager({ ...arrow, base: { style: { position: 'relative' } } })).toBe(false);
+  expect(canSkipDisabledPager({ ...arrow, children: [arrow] })).toBe(false);
+  expect(canSkipDisabledPager({ ...arrow, states: [{ when: [], layer: { style: { position: 'relative' } } }] })).toBe(false);
+  expect(canSkipDisabledPager({ ...arrow, disabledStyle: { opacity: '0', position: 'relative' } })).toBe(false);
+  expect(canSkipDisabledPager({ ...arrow, base: { ...arrow.base, groupFocus: { position: 'relative' } } })).toBe(false);
+});
 
 test('a row report reaches only that row, and only when its ends change', () => {
   const calls: string[] = [];

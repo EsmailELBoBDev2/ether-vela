@@ -51,6 +51,7 @@ export class Session {
   readonly names = new Map<string, string>();
 
   private readonly platform: VelaPlatform;
+  readonly librarySupport: Pick<VelaPlatform, 'libraryExperiences' | 'clientLaunch'>;
   private readonly registry: ServerRegistry;
   private readonly connections = new Map<string, Connection>();
   private readonly resetListeners = new Set<(kind: ResetKind, refused?: boolean) => void>();
@@ -76,6 +77,7 @@ export class Session {
 
   constructor(platform: VelaPlatform & { rendererVersion?: number }, private readonly publishOwnerFeatures?: (next: OwnerFeatures) => void) {
     this.platform = platform;
+    this.librarySupport = { libraryExperiences: platform.libraryExperiences, clientLaunch: platform.clientLaunch };
     this.rendererVersion = platform.rendererVersion;
     this.registry = new ServerRegistry(platform.secrets, platform.etherOrigin ? validOrigin(platform.etherOrigin) : undefined);
     // A standalone app that starts with no server is already "on none", so the first server added
@@ -139,6 +141,14 @@ export class Session {
   /** The viewer's streaming cap on the network in use (null: the original); later starts declare it. */
   setStreamingLimit(limit: StreamingLimit | null): void {
     this.streamingCap = limit;
+  }
+
+  playbackScreenSize() {
+    return this.platform.playbackScreenSize?.();
+  }
+
+  playbackDisplay() {
+    return this.platform.playbackDisplay?.().catch(() => null);
   }
 
   /** Whether the player reports its HDR output (Apple TV only). */
@@ -578,5 +588,6 @@ export function serverFeatures(client: V.ClientCapabilities, features: Partial<V
   if (!client.features) return client;
   const { features: declared, ...rest } = client;
   const adaptiveHLS = declared.adaptiveHLS && features?.adaptiveHLS?.available === true;
-  return adaptiveHLS ? { ...rest, features: { adaptiveHLS: true } } : rest;
+  const audioShaping = declared.audioShaping;
+  return adaptiveHLS || audioShaping ? { ...rest, features: { ...(adaptiveHLS ? { adaptiveHLS: true } : {}), ...(audioShaping ? { audioShaping } : {}) } } : rest;
 }

@@ -17,7 +17,8 @@ test('replayed plans are delivered once while same-revision plans and snapshots 
   const alternate = { ...plan, cursor: '3' };
   const refresh = {
     type: 'snapshot', sessionId, revision: 2, cursor: '2',
-    snapshot: { ...snapshot, revision: 2, cursor: '2', plan: plan.plan },
+    snapshot: { ...snapshot, revision: 2, cursor: '2', plan: plan.plan,
+      publishedRanges: [{ startSeconds: 20, endSeconds: 30 }] },
   };
   const api = {
     sessionSnapshot: async () => snapshot,
@@ -29,6 +30,9 @@ test('replayed plans are delivered once while same-revision plans and snapshots 
     },
   } satisfies Pick<ServerAdapter, 'sessionSnapshot'> & Pick<EventStream, 'streamSession'>;
   const seen: number[] = [];
-  await followSession(api as unknown as ServerAdapter & EventStream, plan => plan, sessionId, plan => seen.push(plan.revision));
+  const ranges: SessionSnapshot['publishedRanges'][] = [];
+  await followSession(api as unknown as ServerAdapter & EventStream, plan => plan, sessionId, plan => seen.push(plan.revision),
+    undefined, undefined, undefined, snapshot => ranges.push(snapshot.publishedRanges));
   expect(seen).toEqual([1, 2, 2, 2]);
+  expect(ranges).toEqual([[], [{ startSeconds: 20, endSeconds: 30 }]]);
 });

@@ -12,7 +12,8 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type Person, type PlaybackTarget } from '@vela/core';
-import { liveScrubSeek, pictureInPicture, VelaPlayer, VelaPlayerView } from '@vela/player';
+import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } from '@vela/player';
+import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
 import type { DetailModel } from '@vela/skin';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
@@ -29,6 +30,7 @@ import { watchAllowed } from '../../src/watch-gate';
 import { TrailerEmbedWatch } from '../../src/trailer-embed';
 import { useVela } from '../../src/vela';
 import { extraWatchTitle, watchExtra } from '../../src/watch-extra';
+import { WatchSessionHandoff } from '../../src/watch-session-handoff';
 
 /** "S1 · E2 · Name" for an episode, the name otherwise. */
 function heading(detail: DetailModel | undefined): string {
@@ -128,7 +130,18 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const skin = host('watch', id);
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, skin?.primaryInput === 'touch', false).compact;
   const focused = useIsFocused();
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia);
+  const playerView = useRef<PlayerViewHandle>(null);
+  const bufferedSeek = useCallback((seek: BufferedSeek) => playerView.current?.bufferedSeek?.(seek), []);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek);
+  const handoffFrom = useVelaState(state => state.playback.handoffFrom);
+  const stageReplacement = focused && !owned && target.kind === 'title' && sessionHandoffSupported();
+  useEffect(() => stageReplacement ? store.playback.enableSessionHandoff() : undefined, [stageReplacement, store]);
+  const previousChrome = useRef(session.chrome);
+  const oldPlan = previousChrome.current.plan;
+  const holdingPicture = stageReplacement && !!handoffFrom && oldPlan?.sessionId === handoffFrom &&
+    session.chrome.snapshot?.sessionId !== session.view.plan?.sessionId;
+  const chrome = holdingPicture ? { ...session.chrome, plan: oldPlan, snapshot: previousChrome.current.snapshot } : session.chrome;
+  if (!holdingPicture) previousChrome.current = session.chrome;
   // The desktop shells draw their native video beneath the page while it plays.
   const selectVersion = (versionId?: string) => router.setParams({ versionId, audioTrackId: undefined, mediaSourceId: undefined });
   const startVersion = session.chrome.startVersion ?? (target.kind === 'title' ? { selected: target.versionId, choose: selectVersion } : undefined);
@@ -308,10 +321,11 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   if (!skin) return <View style={styles.stage} />;
   return (
     <ScopedBackProvider value={scopedHost}>
-      <RouteSurface host={skin} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+      <RouteSurface host={skin} state={{ ...chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
         {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
           <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
-            <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
+            <WatchSessionHandoff {...session.view} ref={playerView} handoffFrom={stageReplacement ? handoffFrom : undefined}
+              onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} />
           </View>
         ) : null}
       </RouteSurface>

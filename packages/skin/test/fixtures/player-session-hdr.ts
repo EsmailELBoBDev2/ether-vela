@@ -20,6 +20,8 @@ function session() {
     paths: [{ id: pathId, transport: 'hls', adaptive: true }], audioTracks: [], subtitleTracks: [] };
   const state = { playback: { target, sessionId, phase: 'playing', plan }, titles: {}, playerSettings: { seekBack: 10, seekForward: 10 } };
   const playback = {
+    openingSelection: () => ({ openingBudget: 0 }),
+    audioShapingPaths: () => ({ nightMode: 'unavailable', dialogueBoost: 'unavailable', loudness: 'unavailable' }),
     recoverDecoder: mock<Vela['playback']['recoverDecoder']>(() => true),
     command: mock<Vela['playback']['command']>(async () => false),
   };

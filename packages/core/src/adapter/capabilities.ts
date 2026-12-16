@@ -733,3 +733,12 @@ export function supportsDiscMenu(feature?: V.DiscMenusFeature, disc?: V.TitleDis
   if (disc.menuFormat !== undefined) return formats.includes(disc.menuFormat);
   return disc.format === 'dvd' ? formats.includes('dvd') : formats.includes('hdmv') || formats.includes('bdj');
 }
+
+
+export interface AdaptiveRungWarming {
+  warmAdaptiveRung(sessionId: string, variant: number): Promise<V.AdaptiveWarmReply>;
+}
+
+export function hasAdaptiveRungWarming(adapter: ServerAdapter): adapter is ServerAdapter & AdaptiveRungWarming {
+  return 'warmAdaptiveRung' in adapter && typeof adapter.warmAdaptiveRung === 'function';
+}

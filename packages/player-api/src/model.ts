@@ -25,6 +25,9 @@ export interface Rendition {
   bandwidth: number;
   mime: string;
   height?: number;
+  encodeSpeed?: number;
+  copyRung?: boolean;
+  adaptiveVariant?: number;
   width?: number;
   codec?: string;
   dynamicRange?: DynamicRange;
@@ -50,6 +53,7 @@ export interface Source {
   timelineOriginSeconds?: number;
   audioRenditions?: AudioRendition[];
   adaptive?: boolean;
+  openingBudget?: number;
   /** A startup preference within the server's ladder. */
   initialRenditionId?: string;
   renditions?: Rendition[];
@@ -95,7 +99,8 @@ export type Command = { id: number } & (
   | { type: 'play' | 'pause' | 'pip' | 'fullscreen' | 'catchUp' | 'retry' }
   | { type: 'seekBy'; seconds: number }
   | { type: 'switchPath'; pathId: string }
-  | { type: 'seek'; seconds: number }
+  | { type: 'seek'; seconds: number; local?: boolean; preferSync?: boolean }
+  | { type: 'seekPublished'; seconds: number; sourceGeneration: number; seekGeneration: number; pathId: string }
   | { type: 'volume'; value: number }
   | { type: 'mute'; muted?: boolean }
   | { type: 'audio'; trackId: string }
@@ -135,7 +140,22 @@ export interface LiveSnapshot {
   delivery: 'available' | 'waiting-for-publication' | 'segment-delayed' | 'upstream-gap' | 'unknown';
   canCatchUp: boolean;
 }
+export interface WarmAdmission {
+  sessionId: string;
+  sourceGeneration: number;
+  seekGeneration: number;
+  variant: number;
+  attempt: number;
+  admitted: boolean;
+}
 export interface Snapshot {
+  /** Advisory target requested by the active adaptive VOD probe. */
+  warmRung?: { variant: number; attempt: number };
+  /** Rate of a completed, unpaced media body, scoped to this load. */
+  adaptiveBody?: { bytes: number; bps: number };
+  audioShapingState?: 'off' | 'applied' | 'unavailable';
+  /** The current route can decode to PCM for shaping, even with the controls off. */
+  audioShapingAvailable?: boolean;
   /** The platform joined live because the saved recovery position left the loaded window. */
   timeshiftRecoveryEvicted?: boolean | null;
   sessionId: string | null;
@@ -153,6 +173,8 @@ export interface Snapshot {
     pipReady?: boolean;
     fullscreen: boolean;
     audioSwitch: boolean;
+    /** The host can seek within an existing published stream, beyond its local buffer. */
+    publishedSeek?: boolean;
   };
   lockedQuality: string | null;
   audioTracks: Track[];
@@ -203,6 +225,8 @@ export interface Snapshot {
   position: number;
   duration: number | null;
   playable: { start: number; end: number }[];
+  /** Title-time ranges the current engine can seek within without opening another source. */
+  localSeekRanges?: readonly { start: number; end: number }[];
   throughputBps: number | null;
   droppedFrames: number | null;
   totalFrames: number | null;

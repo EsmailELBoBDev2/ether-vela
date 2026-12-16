@@ -17,20 +17,20 @@ export interface Watched {
   viewedAt?: string;
   /** Orders stops of one title that carry the same values (a replay to the same place). */
   sequence?: number;
+  pending?: boolean;
 }
 
-function card(value: Card, watched: Watched): Card {
+export function watchedProgressCard(value: Card, watched: Watched, reset = false): Card {
   if (value.id !== watched.titleId) return value;
-  value = withPlaybackDuration(value, watched.durationSeconds);
-  const position = watched.finished ? 0 : watched.positionSeconds;
-  const duration = value.durationSeconds;
-  return {
-    ...value,
-    progressSeconds: position,
-    played: watched.finished || value.played,
-    progressLabel: duration ? percent(Math.min(1, Math.max(0, position / duration))) : '',
-    ...(watched.viewedAt ? { lastViewedAt: watched.viewedAt } : {}),
-  };
+  const next = withPlaybackDuration(value, watched.durationSeconds);
+  const progressSeconds = watched.finished ? 0 : watched.positionSeconds;
+  const played = watched.played ?? (watched.finished || next.played);
+  const progressLabel = !reset && next.durationSeconds
+    ? percent(Math.min(1, Math.max(0, progressSeconds / next.durationSeconds))) : '';
+  const lastViewedAt = watched.played === undefined ? watched.viewedAt ?? next.lastViewedAt : watched.viewedAt;
+  return next.progressSeconds === progressSeconds && next.played === played &&
+    next.progressLabel === progressLabel && next.lastViewedAt === lastViewedAt
+    ? next : { ...next, progressSeconds, played, progressLabel, lastViewedAt };
 }
 
 /** Where a server card says the viewer is in its title. */
@@ -39,31 +39,34 @@ export function watchedCard(value: Card): Watched {
     ...(value.durationSeconds ? { durationSeconds: value.durationSeconds } : {}), ...(value.lastViewedAt ? { viewedAt: value.lastViewedAt } : {}) };
 }
 
-/** A resume hero's decoration at `watched`, when `watched` is its playback target (the hero's own
- * title, or the episode a show hero resumes); `target`: that title's card. */
-function heroAction(action: HeroAction, target: Card | undefined, watched: Watched): HeroAction {
-  if ((action.targetId || action.heroId) !== watched.titleId || action.action !== 'resume' || !target) return action;
-  const duration = target.durationSeconds;
+/** Project the action and remaining time for the hero's actual playback target. */
+export function watchedHeroAction(action: HeroAction, target: Card | undefined, watched: Watched): HeroAction {
+  if ((action.targetId || action.heroId) !== watched.titleId ||
+      (action.action !== 'resume' && action.action !== 'play')) return action;
   const position = watched.finished ? 0 : watched.positionSeconds;
-  const remaining = duration > position ? duration - position : 0;
-  return {
-    ...action,
-    progress: duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0,
-    actionDetail: remaining > 0 ? msg('hero.detail.remaining', { time: timeLeft(remaining) }) : '',
-  };
+  const kind = position > 0 ? 'resume' : 'play';
+  const duration = watched.durationSeconds ?? target?.durationSeconds ?? 0;
+  const progress = duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
+  const actionDetail = position > 0 && duration > position ? msg('hero.detail.remaining', { time: timeLeft(duration - position) }) : '';
+  const actionLabel = kind === action.action ? action.actionLabel
+    : target?.kind === 'episode' && target.seasonNumberLabel && target.episodeNumberLabel
+      ? msg(`hero.action.${kind}Episode`, { season: target.seasonNumberLabel, episode: target.episodeNumberLabel })
+      : msg(`hero.action.${kind}`);
+  return kind === action.action && progress === action.progress && actionDetail === action.actionDetail
+    ? action : { ...action, action: kind, actionLabel, progress, actionDetail };
 }
 
 export function homeWatched(home: HomeModel, watched: Watched): HomeModel {
-  const hero = home.hero.map(value => card(value, watched));
+  const hero = home.hero.map(value => watchedProgressCard(value, watched));
   // Rows that do not show the title keep their objects, so only what changed draws again.
   const rows = home.rows.map(row => {
     if (!row.items.some(value => value.id === watched.titleId)) return row;
-    return { ...row, items: row.items.map(value => card(value, watched)) };
+    return { ...row, items: row.items.map(value => watchedProgressCard(value, watched)) };
   });
   return {
     ...home,
     hero,
-    heroActions: home.heroActions.map(action => heroAction(action, [...hero, ...rows.flatMap(row => row.items)].find(each => each.id === watched.titleId), watched)),
+    heroActions: home.heroActions.map(action => watchedHeroAction(action, [...hero, ...rows.flatMap(row => row.items)].find(each => each.id === watched.titleId), watched)),
     rows,
   };
 }
@@ -104,7 +107,7 @@ export function freshRow(shown: Row | undefined, fresh: Row): Row {
 function withProgress(shown: Card, fresh: Card | undefined): Card {
   if (!fresh) return shown;
   const media = shown.media && fresh.media ? { ...shown.media, readingFraction: fresh.media.readingFraction, readingLocator: fresh.media.readingLocator, readingLabel: fresh.media.readingLabel } : shown.media;
-  const next: Card = { ...shown, progressSeconds: fresh.progressSeconds, progressLabel: fresh.progressLabel, played: fresh.played, lastViewedAt: fresh.lastViewedAt, ...(media ? { media } : {}) };
+  const next: Card = { ...withPlaybackDuration(shown, fresh.durationSeconds), progressSeconds: fresh.progressSeconds, progressLabel: fresh.progressLabel, played: fresh.played, lastViewedAt: fresh.lastViewedAt, ...(media ? { media } : {}) };
   return sameValue(shown, next) ? shown : next;
 }
 
@@ -177,13 +180,41 @@ export function adoptRows(current: Row[], fresh: Row[]): Row[] {
   return rows.length === current.length && rows.every((row, index) => row === current[index]) ? current : rows;
 }
 
+/** Update cards already on screen. Their slots and impression receipts belong to the
+ * displayed list, including cards from pages the fresh read did not cover. */
+export function refreshCards(current: Card[], fresh: Card[]): Card[] {
+  const byId = new Map(fresh.map(card => [card.id, card]));
+  const items = current.map(card => {
+    const next = byId.get(card.id);
+    return next ? freshCard(card, { ...next, receipt: card.receipt }) : card;
+  });
+  return items.every((card, index) => card === current[index]) ? current : items;
+}
+
+/** Refresh a displayed feed in place. A matching row can pick up a new server id and
+ * cursor for paging while its renderer key and the order and membership of its cards stay fixed. */
+export function refreshRows(current: Row[], fresh: Row[]): Row[] {
+  const incoming = new Map([...matchRows(current, fresh)].map(([next, shown]) => [shown, next]));
+  const rows = current.map(row => {
+    const next = incoming.get(row);
+    if (!next) return row;
+    const items = refreshCards(row.items, next.items);
+    if (items === row.items && next.id === row.id && next.name === row.name
+      && next.nextCursor === row.nextCursor && next.continuation === row.continuation) return row;
+    const key = drawnAs(row);
+    return { ...row, id: next.id, name: next.name, nextCursor: next.nextCursor, continuation: next.continuation, items,
+      ...(next.id !== row.id ? { drawnAs: key } : {}) };
+  });
+  return rows.every((row, index) => row === current[index]) ? current : rows;
+}
+
 /**
  * A fresh Home read (its first page and any further pages read to cover what is shown) over Home on
- * show: the rows are the server's (adoptRows), with its cursor for the next page; the hero
- * carousel keeps its titles and order, taking their progress, library and resume actions from the read.
+ * show, with the new cursor for the next page. Ambient reads refresh the displayed rows in
+ * place. The hero carousel keeps its titles and order, taking progress, library and resume data from the read.
  */
-export function adoptHome(current: HomeModel, fresh: HomeModel): HomeModel {
-  const rows = adoptRows(current.rows, fresh.rows);
+export function adoptHome(current: HomeModel, fresh: HomeModel, keepLayout = false): HomeModel {
+  const rows = (keepLayout ? refreshRows : adoptRows)(current.rows, fresh.rows);
   const freshHeroes = new Map(fresh.hero.map(hero => [hero.id, hero]));
   const hero = current.hero.map(value => {
     const next = freshHeroes.get(value.id);
@@ -225,7 +256,7 @@ export function reconcileShelves(current: HomeModel, shelves: Row[]): HomeModel 
   // A resume hero follows its playback target's place on the shelves read.
   const actions = current.heroActions.map(action => {
     const target = cards.get(action.targetId);
-    return target ? heroAction(action, target, watchedCard(target)) : action;
+    return target ? watchedHeroAction(action, target, watchedCard(target)) : action;
   });
   const heroActions = actions.every((value, index) => sameValue(value, current.heroActions[index])) ? current.heroActions : actions;
   const same = rows.length === current.rows.length && rows.every((row, index) => row === current.rows[index])
@@ -261,8 +292,9 @@ export function detailWatched(detail: DetailModel, watched: Watched): DetailMode
   const position = watched.finished ? 0 : watched.positionSeconds;
   return {
     ...detail,
-    title: detail.title.map(value => card(value, watched)),
-    episodes: detail.episodes.map(value => card(value, watched)),
+    title: detail.title.map(value => watchedProgressCard(value, watched)),
+    episodes: detail.episodes.map(value => watchedProgressCard(value, watched)),
+    nextUp: detail.nextUp?.map(value => watchedProgressCard(value, watched)),
     ...(own ? { resumeSeconds: position, resumePosition: clock(position) } : {}),
   };
 }
@@ -282,5 +314,5 @@ export function recorded(value: Card | undefined, watched: Watched): boolean {
 
 /** The card for the watched title among a detail's own and its episodes, if it shows one. */
 export function detailCard(detail: DetailModel, titleId: string): Card | undefined {
-  return detail.title.find(card => card.id === titleId) ?? detail.episodes.find(card => card.id === titleId);
+  return detail.title.find(card => card.id === titleId) ?? detail.episodes.find(card => card.id === titleId) ?? detail.nextUp?.find(card => card.id === titleId);
 }

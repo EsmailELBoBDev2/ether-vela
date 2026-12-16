@@ -1,5 +1,7 @@
 import type * as V from '../wire';
 
+export interface CollectionOrder { sort: V.LibrarySort; direction: V.SortDirection }
+
 /**
  * The core contract: what every media server offers, in the v0 shapes. Anything only some
  * servers offer is an optional capability (`./capabilities`), found by presence, never a
@@ -21,7 +23,7 @@ export interface ServerAdapter {
   row(id: string, cursor?: string, limit?: number): Promise<V.Row>;
   libraries(query: V.LibrariesQuery): Promise<V.Page<V.Library>>;
   library(id: string, query: V.LibraryBrowseQuery, options?: { fresh?: boolean; snapshot?: boolean }): Promise<V.LibraryContents>;
-  collection(id: string, cursor?: string, limit?: number): Promise<V.CollectionContents>;
+  collection(id: string, cursor?: string, limit?: number, order?: CollectionOrder): Promise<V.CollectionContents>;
   /** Ether's optional Home row collection layout. A missing page returns null. */
   collectionPage?(id: string, rowId: string, signal?: AbortSignal): Promise<V.CollectionPage | null>;
   detail(id: string, fresh?: boolean): Promise<V.TitleDetail>;

@@ -19,6 +19,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
   let planSession = '';
   let planRevision = -1;
   let lastSound: VelaPlayerProps['sound'];
+  let lastShaping: VelaPlayerProps['audioShaping'];
   let lastServerError: VelaPlayerProps['serverError'];
   const ambient = props.ambient === true;
   const localPlan = (value: VelaPlayerProps) => value.plan?.sessionId.startsWith('local-') === true;
@@ -71,6 +72,8 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
     if (next.plan || next.session) engine.setSoundPersistence(usesSavedPlaybackSound(next.plan, next.session));
     if (next.sound && next.sound !== lastSound) engine.setSound(next.sound);
     lastSound = next.sound;
+    if (next.audioShaping !== lastShaping) engine.setAudioShaping(next.audioShaping);
+    lastShaping = next.audioShaping;
     const input = next.plan ?? next.session;
     if (!input && lastInput) {
       engine.retireMediaAuthorization();
@@ -107,6 +110,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
         else void engine.load(session);
       }
     }
+    if (next.warmAdmission) engine.setWarmAdmission(next.warmAdmission);
     if (next.command) await applyCommand(next.command);
   }
 
@@ -119,7 +123,8 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
     engine.setImageSubtitleWindows(next.pgsWindow, next.vobSubWindow);
     const captionOnly = next.captionInsets !== props.captionInsets &&
       next.plan === props.plan && next.session === props.session && next.command === props.command &&
-      next.serverError === props.serverError && next.sound === props.sound && next.videoFill === props.videoFill;
+      next.warmAdmission === props.warmAdmission &&
+      next.serverError === props.serverError && next.sound === props.sound && next.audioShaping === props.audioShaping && next.videoFill === props.videoFill;
     props = next;
     if (captionOnly) return;
     const currentRevision = ++revision;

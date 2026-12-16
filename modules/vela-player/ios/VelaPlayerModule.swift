@@ -456,6 +456,9 @@ public final class VelaPlayerModule: Module {
             Prop("systemMediaControls") { (view: VelaPlayerView, enabled: Bool?) in
                 view.setSystemMediaControls(enabled ?? true)
             }
+            Prop("preroll") { (view: VelaPlayerView, enabled: Bool?) in
+                view.setPreroll(enabled ?? false)
+            }
             Prop("tile") { (view: VelaPlayerView, tile: Int?) in
                 view.setTile(tile)
             }
@@ -485,6 +488,9 @@ public final class VelaPlayerModule: Module {
             }
             Prop("mediaAuthorization") { (view: VelaPlayerView, result: [String: Any]?) in
                 view.setMediaAuthorization(result)
+            }
+            Prop("audioShaping") { (view: VelaPlayerView, shaping: [String: Any]?) in
+                view.setAudioShaping(shaping)
             }
             Prop("sound") { (view: VelaPlayerView, sound: [String: Any]?) in
                 view.setSound(sound)

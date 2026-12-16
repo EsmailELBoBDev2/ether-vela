@@ -8,6 +8,7 @@
 // HLS retains (pause, rewind, catch up), whatever path plays it. A refused media request asks for a fresh
 // plan (onSessionRefresh).
 // Before an original's first frame, the display is asked for its dynamic range and frame rate.
+import AetherEngine
 import Foundation
 import QuartzCore
 
@@ -58,6 +59,7 @@ final class PlaybackSession {
         state.rendering && localSeekRequest != nil ? nil : pendingSeek
     }
     private var wantsPlay = true
+    private var preroll = false
     private var ambient = false
     private var systemMediaControls = true
     /// One tile of a multiview grid (`tile`): audible only by a mute command, never the system's media owner.
@@ -140,6 +142,25 @@ final class PlaybackSession {
 
     func setSound(_ sound: [String: Any]?) { pendingSound = sound }
 
+    private var audioShaping = AudioShaping()
+    private var shapingChanged = false
+
+    func setAudioShaping(_ fields: [String: Any]?) {
+        func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+        let compressor: AudioShaping.Compressor? = (fields?["compressor"] as? [String: Any]).flatMap { value in
+            guard let threshold = number(value["thresholdDB"]), let ratio = number(value["ratio"]),
+                  let makeup = number(value["makeupGainDB"]), let attack = number(value["attackMilliseconds"]),
+                  let release = number(value["releaseMilliseconds"]), let knee = number(value["kneeDB"]) else { return nil }
+            return .init(thresholdDB: threshold, ratio: ratio, makeupGainDB: makeup,
+                         attackMilliseconds: attack, releaseMilliseconds: release, kneeDB: knee)
+        }
+        let next = AudioShaping(dialogueGainDB: number(fields?["dialogueGainDB"]) ?? 0, compressor: compressor,
+                                loudnessTargetLUFS: number(fields?["loudnessTargetLUFS"]))
+        guard next != audioShaping else { return }
+        audioShaping = next
+        shapingChanged = true
+    }
+
     private var pendingCommand: [String: Any]?
     private var pgsWindow: PgsPlaybackWindow?
     private var pgsWindowChanged = false
@@ -163,6 +184,10 @@ final class PlaybackSession {
             let next = pendingPlan; pendingPlan = nil
             applyPlan(next)
         }
+        if shapingChanged {
+            shapingChanged = false
+            player?.setAudioShaping(audioShaping)
+        }
         if pgsWindowChanged {
             pgsWindowChanged = false
             applySidecar()
@@ -172,6 +197,14 @@ final class PlaybackSession {
 
     func setAmbient(_ value: Bool) {
         ambient = value
+    }
+
+    func setPreroll(_ value: Bool) {
+        guard preroll != value else { return }
+        preroll = value
+        wantsPlay = !value
+        if !value, player != nil { host.activateAudio() }
+        player?.set("pause", flag: value)
     }
 
     func setSystemMediaControls(_ value: Bool) {
@@ -418,7 +451,7 @@ final class PlaybackSession {
         pendingLiveStart = plan.explicitLiveStart
         report.bindSource(plan, path: path)
         report.backend = path.isOriginalFile ? "aether-original" : "aether-hls"
-        if !ambient {
+        if !ambient, !preroll {
             host.activateAudio()
         }
         sidecar.forget()
@@ -429,6 +462,8 @@ final class PlaybackSession {
                                     prefersOpeningVariant: plan.prefersOpeningVariant(path),
                                     openingHDR10FrameRate: plan.openingHDR10FrameRate(path))
         player = client
+        client.setAudioShaping(audioShaping)
+        report.audioShapingFacts = { [weak client] in client?.audioShapingFacts }
         #if os(tvOS)
         if !ambient, tile == nil {
             // The output state of the latest probe: what the player declares now. The plan's declaration was
@@ -627,6 +662,9 @@ final class PlaybackSession {
             askForFreshPlan("original lost", originalLost: true, position: position)
         case .presentation(let position, let waiting, let seeking, let rendering, let landed):
             state.position = timeline.titleTime(position)
+            state.localSeekRanges = (player?.bufferedSeekRanges ?? []).map {
+                timeline.titleTime($0.lowerBound)..<timeline.titleTime($0.upperBound)
+            }
             state.pausedForCache = waiting
             state.seeking = seeking && !rendering
             if landed != nil, localSeekRequest == landed {
@@ -853,12 +891,25 @@ final class PlaybackSession {
             guard let seconds = number(command["seconds"]) else {
                 return "seek needs seconds"
             }
+            if command["local"] as? Bool == true, awaitedSeek == nil, seconds.isFinite,
+               player?.bufferedSeekRanges.contains(where: { $0.contains(timeline.mediaTime(seconds)) }) == true {
+                seek(to: seconds)
+                return nil
+            }
             return requestSeek(to: seconds)
         case "seekBy":
             guard let seconds = number(command["seconds"]) else {
                 return "seekBy needs seconds"
             }
             return requestSeek(to: (reportedSeekTarget ?? state.position) + seconds)
+        case "seekPublished":
+            guard let current = plan, let seconds = number(command["seconds"]), seconds.isFinite,
+                  number(command["sourceGeneration"]) == Double(current.sourceGeneration),
+                  number(command["seekGeneration"]) == Double(current.seekGeneration),
+                  command["pathId"] as? String == current.selectedPathId else { return "Playback source changed" }
+            endAwaitedSeek()
+            seek(to: seconds)
+            return nil
         case "catchUp":
             return catchUp()
         case "quality", "switchPath":

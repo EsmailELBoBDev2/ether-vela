@@ -4,6 +4,7 @@
 // come back as page turns and the controls' toggle.
 import type { ReaderBook, ReaderEngine, ReaderLocation, ReaderSettings, TocItem } from '@vela/skin/src/blocks/read/reader-engine';
 import { READER_THEMES } from '@vela/skin/src/blocks/read/reader-engine';
+import { canReadBooks } from './experience-capabilities.web';
 import { installGroupBy } from './group-by';
 import { headingOrphaned, isTap, READER_COLUMN_START, READER_HEADINGS, readerHeadingRules, readerLayout, safeFraction, startTarget, swipeTurn, tapZone, type Landmark, type SectionInfo } from '@vela/skin/src/blocks/read/reader-layout';
 
@@ -147,7 +148,7 @@ function quiet(work: Promise<unknown> | undefined): void {
 }
 
 export function createReaderEngine(): ReaderEngine | null {
-  if (typeof document === 'undefined' || typeof customElements === 'undefined') return null;
+  if (!canReadBooks()) return null;
   let view: FoliateView | null = null;
   let host: HTMLElement | null = null;
   let settings: ReaderSettings | null = null;

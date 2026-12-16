@@ -241,7 +241,7 @@ test('exhausted preparing and preparation_pending starts replace the server in-p
     .toEqual({ capacity: false, starting: true, message: expected });
   expect(startFailureOf({ code: 'preparation_pending', message: '', errorClass: 'transient' }, undefined))
     .toEqual({ capacity: false, starting: true, message: expected });
-  expect(startFailureOf({ code: 'preparing', message: 'Waiting for the download service…', errorClass: 'source' }, { kind: 'programme', id: 'p1' }))
+  expect(startFailureOf({ code: 'preparing', message: 'Waiting for the source…', errorClass: 'source' }, { kind: 'programme', id: 'p1' }))
     .toEqual({ capacity: false, starting: true, message: expected });
 
   // While retries remain, startRetrying keeps the server's live progress text; once exhausted, startFailure uses Vela's copy.

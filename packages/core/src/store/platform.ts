@@ -3,6 +3,8 @@
 import type { SecretStore } from '../session';
 import type { ClientCapabilities } from '../wire';
 import type { DownloadsPort } from './downloads';
+import type { VelaExperience } from '../library-presentation';
+import type { PlaybackDisplay } from '../display-limit';
 
 /** The media a client declares: what the player on this platform can demux, decode and present. */
 export type MediaCapabilities = Pick<
@@ -25,11 +27,15 @@ export interface VelaPlatform {
   etherOrigin?: string;
   /** Sessions, server tokens and the device ID: Keychain or Keystore natively, page storage on the web. */
   secrets: SecretStore;
+  /** Local playback preferences, without session credentials. */
+  playbackPreferences?: SecretStore;
   /** This device as servers list it ("Apple TV", "tvos"). */
   device: { name: string; platform: string };
   appVersion: string;
   /** What the player plays (`VelaPlayer.capabilities()`); sign-in does not wait for it. */
   media: MediaCapabilities | Promise<MediaCapabilities>;
+  playbackScreenSize?(): { width: number; height: number } | undefined;
+  playbackDisplay?(): Promise<PlaybackDisplay | null>;
   markPlayStart?(actionId: string, event: string): void;
   /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
   hdrOutput?(): Promise<'sdr' | 'sdrRefused' | 'hdrProven' | 'hdrUnproven' | null>;
@@ -57,6 +63,8 @@ export interface VelaPlatform {
   /** This device plays YouTube trailers in YouTube's privacy-enhanced embed when the server allows it
    * (platformEmbedsTrailers: browsers, desktops, phones and tablets; never TVs). */
   trailerEmbed?: boolean;
+  /** Which built-in library experiences this host can open. Omitted entries are supported. */
+  libraryExperiences?: Partial<Record<VelaExperience, boolean>>;
   /** The local host can mount an isolated interactive plugin. */
   clientLaunch?: boolean;
   /** Development against mock-server: the Ether server signs in as its demo viewer. */

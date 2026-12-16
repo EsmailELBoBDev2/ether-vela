@@ -316,6 +316,14 @@ export function eventsBack(watch: StallWatch): StallWatch {
   return { ...watch, eventsDown: false };
 }
 
+/** A recent advancing clock and playable media on the current delivery are evidence that the
+ * engine can outlast a control connection failure. A stale buffer from a seek cannot prove this. */
+export function bufferedPlaybackContinues(watch: StallWatch | undefined, now: number): boolean {
+  const marks = watch?.marks;
+  return !!watch && !!marks && !watch.starting && marks.state === 'playing' &&
+    marks.seekTarget === null && marks.ahead > EPSILON && now - watch.played < QUIET_SECONDS[0] * 1000;
+}
+
 /** The engine is sending a session command of its own (a recovery path switch, a fallback it
  * prepares): until the server answers, a changed plan is that command's doing, not progress. */
 export function engineCommandSent(watch: StallWatch): StallWatch {

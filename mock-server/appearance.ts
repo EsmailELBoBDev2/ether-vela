@@ -17,7 +17,7 @@ const harbor: V.SkinPack = {
   swatches: ['#06121a', '#eaf4f5', '#7fd6cb', '#2a78a8', '#139c8f'],
 };
 const packs = [harbor];
-const engines = ['cinematic', 'index', 'jellytwin', 'mochi', 'marquee', 'example'];
+const engines = ['cinematic', 'index', 'jellytwin', 'mochi', 'marquee', 'gallery', 'example'];
 // Skin documents (packages/protocol/skin.ts): whole skins as data, drawn by the client's doc engine.
 // Besides cinematic, every `packages/protocol/fixtures/skins/<id>/document.ts` (default export) is
 // installed, its files in `<id>/assets/` served at `/vela/v0/appearance/skins/<id>/<version>/<file>`.

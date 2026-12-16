@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
-import { Image } from 'expo-image';
-import { Platform, ScrollView, View, useWindowDimensions, type DimensionValue, type PressableProps } from 'react-native';
-import { GRID_DRAWN } from '../../../grid-focus';
-import { Alert, APressable, Field, Glyph, Heading, Label, NO_RING, overlaid, Pill, Waiting, useInteraction, Words } from '../../common/controls';
+import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Alert, APressable, Field, Heading, Label, NO_RING, overlaid, Pill, Waiting, useInteraction, Words } from '../../common/controls';
 import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
 import { useAuthLayout } from '../layout-context';
-import { ProfileName } from '../profile-name';
 import { tvControlScale } from '../../../tv-scale';
-import { profilePinInput, profileGridColumns, profileInitials, tvProfileGrid, tvProfileNeighbor } from './plex-profile';
+import { profilePinInput } from './plex-profile';
+import { ProfileGrid, type ProfileTile as Profile } from './profile-grid';
 
 interface ProfilePickerProps {
   profiles: Profile[];
@@ -102,104 +100,16 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
         {error ? <Alert>{error}</Alert> : null}
       </View>
     </ScrollView> : <>
-      <TVProfileGrid profiles={profiles} width={stageWidth || width} height={height} busy={busy} currentProfileId={currentProfileId} initialId={returnId || currentProfileId} onChoose={choose} />
+      <ProfileGrid tv title="Who’s watching?" profiles={profiles} width={stageWidth || width} height={height} busy={busy} currentProfileId={currentProfileId} initialId={returnId || currentProfileId} onChoose={choose} />
       {error ? <Alert>{error}</Alert> : null}
     </>}
   </View>;
   if (keypad) return keypad;
-  const columns = profileGridColumns(width);
   return <View style={{ gap: 12, flexShrink: 1, minHeight: 0 }}>
     {labelled ? <Label>WHO’S WATCHING?</Label> : null}
-    <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }} keyboardShouldPersistTaps="handled">
-      {profiles.map(profile => <ProfileCard key={profile.id} profile={profile} size={columns === 2 ? 82 : 76} width={`${Math.floor(100 / columns) - 2}%`}
-        disabled={busy} current={profile.id === currentProfileId} preferred={profile.id === currentProfileId} onPress={() => choose(profile)} />)}
-    </ScrollView>
+    <ProfileGrid profiles={profiles} width={width} height={height} busy={busy} currentProfileId={currentProfileId}
+      initialId={returnId || currentProfileId} onChoose={choose} />
   </View>;
-}
-
-function TVProfileGrid({ profiles, width, height, busy, currentProfileId, initialId, onChoose }: {
-  profiles: Profile[]; width: number; height: number; busy: boolean; currentProfileId: string; initialId: string; onChoose(profile: Profile): void;
-}) {
-  const { columns, cardWidth, avatarSize, gap } = tvProfileGrid(width, height);
-  const refs = useRef(new Map<number, ComponentRef<typeof APressable>>());
-  const initial = Math.max(0, profiles.findIndex(profile => profile.id === initialId));
-  useEffect(() => {
-    if (Platform.OS === 'web') refs.current.get(initial)?.focus();
-  }, [initial]);
-  const move = (event: ProfileKeyEvent, index: number) => {
-    const { key } = event as unknown as KeyboardEvent;
-    if (!key?.startsWith('Arrow')) return;
-    event.preventDefault();
-    const next = tvProfileNeighbor(index, columns, profiles.length, key);
-    if (next !== undefined) refs.current.get(next)?.focus();
-  };
-  return <ScrollView testID="plex-profile-grid" style={{ flex: 1 }} removeClippedSubviews={false}
-    contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 12, gap: 24 }}>
-    <View style={{ alignItems: 'center' }}><Heading title="Who’s watching?" /></View>
-    <View nativeID={Platform.isTV ? GRID_DRAWN : undefined}
-      style={{ alignSelf: 'center', width: Math.min(columns, profiles.length) * (cardWidth + gap) - (profiles.length ? gap : 0), gap }}>
-      {profiles.map((profile, index) => index % columns === 0 ? <View key={profile.id} style={{ flexDirection: 'row', justifyContent: 'center', gap }}>
-        {profiles.slice(index, index + columns).map((item, column) => {
-          const position = index + column;
-          return <ProfileCard key={item.id} profile={item} tv width={cardWidth} size={avatarSize} disabled={busy}
-            preferred={position === initial} current={item.id === currentProfileId} onPress={() => onChoose(item)}
-            buttonRef={button => { if (button) refs.current.set(position, button); else refs.current.delete(position); }}
-            onKeyDown={Platform.OS === 'web' ? event => move(event, position) : undefined} />;
-        })}
-      </View> : null)}
-    </View>
-  </ScrollView>;
-}
-
-type ProfileKeyEvent = Parameters<NonNullable<PressableProps['onKeyDown']>>[0];
-
-type Profile = { id: string; name: string; protected: boolean; avatarUrl?: string; restricted?: boolean };
-
-function ProfileCard({ profile, size, width, disabled, current, preferred, tv, buttonRef, onKeyDown, onPress }: {
-  profile: Profile; size: number; width: DimensionValue; disabled: boolean; current: boolean; preferred: boolean; tv?: boolean;
-  buttonRef?(button: ComponentRef<typeof APressable> | null): void; onKeyDown?(event: ProfileKeyEvent): void; onPress(): void;
-}) {
-  const look = useLook();
-  const { state, handlers } = useInteraction();
-  const { height } = useWindowDimensions();
-  const scale = tv ? tvControlScale(height) : 1;
-  const claim = useFocusClaim(preferred);
-  const [failed, setFailed] = useState(false);
-  const rows = overlaid({ padding: '7px 4px', 'border-radius': '16px', 'align-items': 'center', gap: '7px' }, state, {
-    hover: { 'background-color': '$ui.controlHover' },
-    focus: tv ? { 'background-color': '$ui.control' } : { 'background-color': '$ui.control', 'box-shadow': '0px 0px 0px 3px $ui.accent' },
-  }, disabled);
-  const markers = [
-    ...(profile.restricted ? ['Restricted'] : []),
-    ...(profile.protected && tv ? ['PIN required'] : []),
-    ...(current ? ['Current'] : []),
-  ];
-  return <APressable ref={buttonRef} accessibilityRole="button"
-    accessibilityLabel={[profile.name, ...markers, ...(profile.protected && !tv ? ['PIN required'] : [])].join(', ')}
-    accessibilityState={{ selected: current }} hasTVPreferredFocus={claim}
-    disabled={disabled} onPress={onPress} testID={`plex-profile-${profile.id}`} {...handlers}
-    {...(onKeyDown ? { onKeyDown } : {})}
-    style={[look.box(rows), { width }, tv && {
-      paddingVertical: 12, gap: 8, borderWidth: 3, borderColor: state.focus ? look.ui.accent : 'transparent',
-    }, NO_RING]}>
-    <View style={{ width: size, height: size }}>
-      <View style={[look.box({ overflow: 'hidden', 'background-color': '$ui.controlHover', border: '2px solid $ui.glassEdgeStrong',
-        'align-items': 'center', 'justify-content': 'center' }), { width: size, height: size, borderRadius: size / 2 }]}>
-        {profile.avatarUrl && !failed ? <Image source={{ uri: profile.avatarUrl }} contentFit="cover" style={{ width: size, height: size }} onError={() => setFailed(true)} accessibilityElementsHidden />
-          : <Words rows={{ 'font-size': `${Math.round(size * .33)}px`, 'font-weight': '700', color: '$ui.accent' }}>{profileInitials(profile.name)}</Words>}
-      </View>
-      {profile.protected && !tv ? <View style={[look.box({ position: 'absolute', right: '-2px', bottom: '-2px', width: '26px', height: '26px', 'border-radius': '13px', 'background-color': '$ui.accent', border: '2px solid $ui.page', 'align-items': 'center', 'justify-content': 'center' })]}>
-        <Glyph symbol="lock" size={14} color={look.ui.onAccent} />
-      </View> : null}
-    </View>
-    <View style={{ alignItems: 'center', gap: 4, width: '100%' }}>
-      <ProfileName name={profile.name} size={Math.round((tv ? 20 : 14) * scale)} />
-      {markers.length > 0 ? <View style={!tv && look.box({ padding: '2px 7px', 'border-radius': '999px', 'background-color': '$ui.control' })}>
-        <Words rows={{ 'font-size': `${Math.round((tv ? 14 : 10) * scale)}px`, 'font-weight': '650', color: '$ui.inkSecondary' }}
-          style={{ textAlign: 'center' }}>{tv ? markers.join(' · ') : markers.join(' · ').toUpperCase()}</Words>
-      </View> : null}
-    </View>
-  </APressable>;
 }
 
 const PIN_ROWS = [

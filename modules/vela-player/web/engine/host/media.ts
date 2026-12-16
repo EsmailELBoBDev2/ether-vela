@@ -147,6 +147,7 @@ export async function activateSource(
       pipeline.timelineOriginSeconds = source.timelineOriginSeconds ?? 0;
       pipeline.audioRenditions = source.audioRenditions ?? [];
       pipeline.initialAudioTrackId = context.tracks.audio;
+      pipeline.onWarmRung = () => publishHostState(context, true);
       pipeline.expensiveSwitches = source.strategy === 'transcode';
       pipeline.initialRenditionId = context.quality.manual ?? source.initialRenditionId;
       pipeline.liveTargetSeconds = context.live.targetSeconds;
@@ -156,6 +157,8 @@ export async function activateSource(
       pipeline.maxLiveDrift = context.session.current?.liveMaxDrift ?? 45;
       pipeline.abr.manual = context.quality.manual;
       const live = !!context.session.current?.live;
+      pipeline.openingBudget = source.openingBudget ?? 0;
+      pipeline.adaptiveVod = !live && source.adaptive === true;
       pipeline.startupPositionPending = 'ManagedMediaSource' in globalThis &&
         (live ? !!context.session.pendingSeek : position === 0);
       const run = (positioned?: () => void) => pipeline.run(source.renditions ?? [], position, live, token.signal, source.url, positioned);

@@ -34,7 +34,7 @@ interface RouteScroll {
 }
 
 /** The route scroll's reveal: `scroll` is the route's scroll view, `offset` its vertical offset. */
-export function revealer(scroll: { current: unknown }, offset: { current: number }, height: number): Reveal {
+export function revealer(scroll: { current: unknown }, offset: { current: number }, height: number, onAnimate?: () => void): Reveal {
   let latest = 0;
   const scrollDestination = revealScrollDeduplicator<RouteScroll>();
   return (target, full, animated = !full, measuredTop) => {
@@ -51,7 +51,9 @@ export function revealer(scroll: { current: unknown }, offset: { current: number
       const current = offset.current;
       const next = revealOffset(y, targetHeight, current, height, topBar, !!full);
       const destination = scrollDestination(view, next, current, animated, Date.now());
-      if (destination !== undefined) view.scrollTo({ y: destination, animated });
+      if (destination === undefined) return;
+      if (animated) onAnimate?.();
+      view.scrollTo({ y: destination, animated });
     });
   };
 }

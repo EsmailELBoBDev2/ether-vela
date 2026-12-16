@@ -8,7 +8,7 @@ import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@v
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 /** A view command before the route numbers it. */
-export type CommandInput = WithoutId<Command>;
+export type CommandInput = WithoutId<Command> & { bufferedStep?: boolean };
 
 /** Why playback could not start: all streams in use (capacity), a refusal, or no server. */
 export interface StartFailure {
@@ -51,6 +51,14 @@ export interface NextEpisode {
 }
 
 export interface PlayerChromeState {
+  timeline?: import('./timeline').PlaybackTimeline;
+  /** The same watch is waiting for its server-shaped replacement plan. */
+  audioShapingReplacing?: boolean;
+  audioShaping?: {
+    values: import('@vela/protocol/types').AudioShaping;
+    paths: import('@vela/core').AudioShapingRoutes;
+    choose(changes: Partial<import('@vela/protocol/types').AudioShaping>): void;
+  };
   /** The heading: the title, or "Season 1, Episode 2: Name". */
   title: string;
   /** Whether a pushed watch can take Back; another watch may cover it. */
@@ -66,6 +74,7 @@ export interface PlayerChromeState {
   plan: PlaybackPlan | null;
   sessionCompleted?: boolean;
   snapshot: Snapshot | null;
+  localSeekInProgress?: boolean;
   /** The watch's sound intent remains available while the next player's snapshot is pending. */
   sound?: PlaybackSound;
   startFailure: StartFailure | null;
@@ -94,7 +103,6 @@ export interface PlayerChromeState {
    * the next episode, cleared when the watch is left. */
   statsPinned?: boolean;
   pinStats?(pinned: boolean): void;
-  timeline?: import('./timeline').PlaybackTimeline;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;

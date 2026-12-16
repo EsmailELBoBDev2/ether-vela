@@ -1,7 +1,13 @@
+import { adaptiveRungs, playerAdapts, type AdaptiveRungFact } from '@vela/core';
 import { localMediaURL } from './local-media';
 import { codecFamily } from './video-info';
-import type { PlaybackPlan, PlaybackPath, PlayerObservation } from '@vela/protocol/types';
+import type { PlaybackPlan, PlaybackPath, PlayerObservation, Quality } from '@vela/protocol/types';
 import type { OnDemandSource, PlaybackSession, Snapshot } from './model';
+
+function renditionFacts(ladder: AdaptiveRungFact[], quality: Quality) {
+  const rung = ladder.find(r => r.height === quality.height && r.bandwidth === quality.bitrate);
+  return rung ? { adaptiveVariant: rung.variant, encodeSpeed: rung.speed, copyRung: rung.copy } : {};
+}
 
 function brokerSwitch(path: PlaybackPath): OnDemandSource {
   return { id: path.id, onDemand: true, delivery: path.transport, mime: path.mimeType, original: path.original };
@@ -9,7 +15,7 @@ function brokerSwitch(path: PlaybackPath): OnDemandSource {
 /** Protocol paths contain server-qualified codec strings, never guessed capabilities. */
 /** The plan's media URLs may be relative to the server; `mediaBase` is that server's origin (the
  * page's own when it serves both, as Ether does at /vela). */
-export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location.href): PlaybackSession {
+export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBudget?: number; openingId?: string } }, mediaBase: string = location.href): PlaybackSession {
   const local = plan.sessionId.startsWith('local-');
   const absolute = (url: string) => {
     if (!local) return new URL(url, mediaBase).href;
@@ -20,6 +26,7 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
   const selected = plan.paths.find((p) => p.id === plan.selectedPathId);
   if (!selected) throw new Error('Plan selected path is absent');
   const edition = selected.edition ?? '';
+  const ladder = selected.adaptive === true ? adaptiveRungs(plan.ladder) : [];
   const sameSource = (path: PlaybackPath) => path.id !== selected.id &&
     !!selected.sourceId && path.sourceId === selected.sourceId &&
     !!selected.timelineId && path.timelineId === selected.timelineId &&
@@ -109,10 +116,12 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
         originalVideo: p.originalVideo,
         sourceRevision: p.sourceId,
         timelineOriginSeconds: p.timelineOriginSeconds,
-        adaptive: p.adaptive,
-        initialRenditionId: p.initialRenditionId,
+        adaptive: playerAdapts(plan, p.id),
+        openingBudget: p.id === selected.id ? plan.adaptiveVod?.openingBudget : undefined,
+        initialRenditionId: (p.id === selected.id && plan.adaptiveVod?.openingId) || p.initialRenditionId,
         audioRenditions: p.audioRenditions?.map((rendition) => ({ ...rendition, url: absolute(rendition.url) })),
         renditions: p.qualities.map((q) => ({
+          ...(p.id === selected.id ? renditionFacts(ladder, q) : {}),
           id: q.id,
           url: absolute(q.url),
           bandwidth: q.bitrate,

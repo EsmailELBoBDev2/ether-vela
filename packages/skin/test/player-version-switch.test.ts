@@ -157,3 +157,17 @@ test('server preparation pauses version recovery and an arriving plan starts a f
   expect(picture).not.toBe(request);
   expect(versionRecoveryStage('playing', 0, 'another-replacement')).not.toBe(picture);
 });
+
+test('a switch to Auto settles when Ether reports the resolved release as selected', () => {
+  const resolved = {
+    ...plan, selectedVersionId: '1080p-release',
+    versions: [
+      { id: 'auto', label: 'Auto · now 1080p WEB-DL', availability: 'instant', recommended: true },
+      { id: '1080p-release', label: '1080p WEB-DL', availability: 'instant', recommended: false },
+    ],
+  } as const;
+  const active = { ...resolved, versions: [...resolved.versions] };
+  expect(versionSwitchOutcome(active, playing, 'auto', true).kind).toBe('ready');
+  expect(versionSwitchOutcome(active, playing, '1080p-release', true).kind).toBe('different');
+  expect(versionSwitchOrigin(active, playing, false).versionId).toBe('1080p-release');
+});

@@ -3,7 +3,7 @@ import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
-const skins = ['cinematic-doc', 'mochi', 'marquee', 'jellytwin', 'index', 'lounge', 'latenight', 'kids', 'broadcast'];
+const skins = ['cinematic-doc', 'mochi', 'marquee', 'hubline', 'jellytwin', 'index', 'lounge', 'latenight', 'kids', 'broadcast'];
 
 test('a Games platform opens its game cards at phone and tablet sizes in every skin', async ({ app, browser, screen }) => {
   await app.open('/vela/');

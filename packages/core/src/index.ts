@@ -3,7 +3,7 @@
 // the React bindings are `@vela/core/react`.
 export { artworkURL, type Images } from './discovery/artwork';
 export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, withDateDisplay, withPlaybackDuration } from './discovery/models';
-export { adoptRows, drawnAs } from './discovery/progress';
+export { adoptRows, drawnAs, refreshCards, refreshRows } from './discovery/progress';
 export { clock, duration, localeContext, minute, msg, number, percent, plural, relativeTime, second, setLocale, time, withLocale } from './i18n';
 export { calendarDay, dateText } from './i18n/date';
 export type { LocaleContext } from './i18n';
@@ -118,4 +118,6 @@ export type { ClientLaunch, ClientLaunchAction } from './wire';
 export { ImageSubtitleFallback, ImageSubtitleSource, PgsSubtitlePlayback, VobSubSubtitlePlayback } from './protocol/image-subtitles';
 
 export type { SwitchableProfile } from './wire';
-export { adaptiveVodPolicy } from './adaptive-vod';
+export { AdaptiveWarmGate, adaptiveVod, adaptiveVodPolicy, adaptiveRungs, canChangeRungHeight, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, mayAbandonOpeningLoad, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow, type AdaptiveRungFact } from './adaptive-vod';
+
+export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingDSP, shapingActive, shapingFor, type AudioShapingRoutes } from './audio/shaping';

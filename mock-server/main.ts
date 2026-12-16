@@ -1,3 +1,4 @@
+import { adaptiveWarm } from './adaptive-rungs';
 import { crewCredits, crewProfile } from './crew';
 import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
@@ -17,7 +18,8 @@ import { allTitles, artwork, channels as defaultChannels, detail, extras, featur
 import { faults, mediaRoot, fixtureDurationSeconds, serveMedia, originalFixture, originalFixtureName, probeOriginalFixture, formatsRoot } from './media';
 import { serveLive, liveFaults } from './live';
 import { trickplaySheet } from './trickplay';
-import { alternatePlayingVersion, applyCommand, createSession, events, failover, observe, originalLost, publish, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
+import { audioShapingFixture, alternatePlayingVersion, applyCommand, createSession, events, failover, observationFloor, observe, originalLost, publish, publishRanges, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
+import { cloneJson } from '@vela/protocol/clone-json';
 import { appearance, packAsset, serverEvents, setAppearance } from './appearance';
 import { audioSourceFor, enableGalleryFixtures, isMediaLibrary, isVideoChild, mediaArtwork, mediaChildren, mediaDetail, mediaGroups, mediaLibraries, mediaLibraryEntries, mediaLibraryPeople, mediaPerson, mediaPersonArtwork, mediaPersonTitles, mediaTitle } from '@vela/protocol/fixtures/media';
 import { bookGenerator, createAudioSession, issueReadGrant, musicGenerator, readingState, readingWriteTime, serveAudioSession, serveReadTicket, setReadingState, withReading } from './media-kinds';
@@ -33,6 +35,14 @@ import { admitTile, createGroup, endGroup, initSports, liveEventOnChannel, place
 import { screensAdmin, screensApi, screensBootstrap } from './screens';
 import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedFeature } from './trailer-embed';
 import { counterRetryRefusal, counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter, type CounterSource } from './client-launch';
+
+const sessionOutages = new WeakMap<Session, { until: number; media: boolean }>();
+
+function duringSessionOutage(session: Session, media = false): boolean {
+  const outage = sessionOutages.get(session);
+  return !!outage && Date.now() < outage.until && (!media || outage.media);
+}
+
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
 const logoFallbackChannel: V.Channel = {
@@ -198,6 +208,11 @@ if (mediaEnabled && process.env.VELA_MOCK_FAVORITES_LIST === '1') capabilities.f
 // every five seconds, so a paused position lights a known line), plain text for none, instrumental
 // for the test signals.
 if (mediaEnabled && process.env.VELA_MOCK_LYRICS === '1') capabilities.features.lyrics = { available: true };
+function advertiseAudioShaping() {
+  if (audioShapingFixture.enabled) capabilities.features.audioShaping = { available: true };
+  else delete capabilities.features.audioShaping;
+}
+advertiseAudioShaping();
 const experiencesEnabled = mediaEnabled && process.env.VELA_MOCK_NO_EXPERIENCES !== '1';
 // Loudness levelling and AutoMix markers on music tracks; VELA_MOCK_NO_LOUDNESS=1 is an Ether without them.
 if (mediaEnabled && process.env.VELA_MOCK_NO_LOUDNESS !== '1') capabilities.features.loudness = { available: true, album: true, fades: true };
@@ -335,7 +350,7 @@ function startFault(g: Grant, body: V.PlaybackRequest, pending: 'audioStartPendi
   if (body.queued) return undefined;
   if (pending === 'videoStartPending' && faults.videoStartPreparing > 0) {
     const ahead = --faults.videoStartPreparing;
-    const message = ahead > 0 ? `Waiting for the download service (queued at TorBox behind ${ahead} active downloads)…` : 'Finding a source…';
+    const message = ahead > 0 ? `Waiting for the source (queued at the provider behind ${ahead} active downloads)…` : 'Finding a source…';
     throw Response.json({ error: { class: 'source', code: 'preparing', message, retry: { allowed: true, afterSeconds: 1, maxAttempts: 40 } } } satisfies V.ErrorResponse,
       { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '1', 'X-Ether-Media-Error': 'preparing' } });
   }
@@ -608,13 +623,16 @@ const squareCollections: V.Row = {
   }),
 };
 const networkCards = [
-  { name: 'Harbor TV', logo: 'network-harbor', color: '#243b67' },
-  { name: 'Summit Channel', logo: 'network-summit', color: '#492751' },
-  { name: 'Daybreak', logo: 'network-daybreak' },
-].map(({ name, logo, color }, index): Extract<V.RowEntry, { targetId: string }> => {
+  { name: 'Harbor TV', logo: 'network-harbor', brandColor: '#243b67', logoIsWordmark: true },
+  { name: 'Summit Channel', logo: 'network-summit', brandColor: '#492751', logoIsWordmark: false },
+  { name: 'Daybreak', brandColor: '#ffc65c', logoIsWordmark: false },
+  { name: 'AstrophotographyNetwork', brandColor: '#273c60', logoIsWordmark: false },
+].map(({ name, logo, brandColor, logoIsWordmark }, index): Extract<V.RowEntry, { targetId: string }> => {
   const id = '0000000000000001' + (6_850_000_000_000_000 + index).toString(16).padStart(16, '0');
-  return { id, kind: 'collection', targetId: id, name, receiptToken: '',
-    artwork: [{ id: logo, tag: logo, kind: 'logo', color, sizes: [{ width: 640, height: 240, url: `/vela/v0/artwork/${logo}?kind=logo&width=640` }] }] };
+  const width = logoIsWordmark ? 640 : 256;
+  return { id, kind: 'collection', targetId: id, name, receiptToken: '', brandColor, logoIsWordmark,
+    artwork: logo ? [{ id: logo, tag: logo, kind: 'logo', sizes: [{ width, height: logoIsWordmark ? 240 : width,
+      url: `/vela/v0/artwork/${logo}?kind=logo&width=${width}` }] }] : [] };
 });
 const networks: V.Row = {
   id: 'home-networks', name: 'Networks', purpose: 'collection', role: 'collection', card: 'poster',
@@ -630,6 +648,42 @@ function networkPage(g: Grant, card: typeof networkCards[number]): V.CollectionP
       items: ranked, receiptToken: '', continuation: 'exhausted' }],
     seeAll: { href: `/vela/v0/collections/${card.id}` },
   };
+}
+
+const collectionBrowse: V.LibraryBrowseOptions = {
+  sorts: (['server', 'title', 'added', 'released', 'year', 'rating', 'duration', 'popularity', 'lastViewed'] as const)
+    .map(id => ({ id, directions: ['asc', 'desc'] })),
+  defaultSort: 'server',
+  defaultDirection: 'asc',
+};
+const fixtureAddedOrder = new Map(allTitles.map((title, index) => [title.id, index]));
+type TitleEntry = Extract<V.RowEntry, { kind: 'title' }>;
+
+function collectionItems(items: TitleEntry[], sort: V.LibrarySort, direction: string): TitleEntry[] {
+  if (sort === 'server') return direction === 'desc' ? [...items].reverse() : items;
+  const numericValue = (title: V.Title): number => {
+    switch (sort) {
+      case 'added': return fixtureAddedOrder.get(title.id) ?? 0;
+      case 'year': return title.year ?? 0;
+      case 'rating': {
+        const rating = title.ratings?.find(value => value.kind === 'audience');
+        return rating ? rating.value / rating.scale : 0;
+      }
+      case 'duration': return title.durationSeconds ?? 0;
+      case 'popularity': return title.ratings?.find(value => value.kind === 'audience')?.votes ?? 0;
+      default: return 0;
+    }
+  };
+  return [...items].sort((a, b) => {
+    const aViewed = a.title.watch?.lastViewedAt;
+    const bViewed = b.title.watch?.lastViewedAt;
+    if (sort === 'lastViewed' && !!aViewed !== !!bViewed) return aViewed ? -1 : 1;
+    const order = sort === 'title' ? byTitle(a, b)
+      : sort === 'released' ? (a.title.airDate ?? '').localeCompare(b.title.airDate ?? '')
+      : sort === 'lastViewed' ? (aViewed ?? '').localeCompare(bViewed ?? '')
+      : numericValue(a.title) - numericValue(b.title);
+    return (order || a.id.localeCompare(b.id)) * (direction === 'desc' ? -1 : 1);
+  });
 }
 
 function watchlistRows(): V.Row[] {
@@ -1330,8 +1384,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if ((q.has('tab') && !tab) || (tab?.kind === 'view' && q.has('query') && !tab.search)) invalid();
     const collectionId = q.get('collectionId');
     if (collectionId && (process.env.VELA_MOCK_OLD === '1' || !options.filters.collectionId || collectionId !== fixtureCollectionId)) invalid();
-    const sort = q.get('sort') ?? (collectionId ? 'server' : options.defaultSort), direction = q.get('direction') ?? options.defaultDirection;
-    if (!options.sorts.some(s => s.id === sort && s.directions.includes(direction as V.SortDirection))) invalid();
+    const orderOptions = collectionId ? collectionBrowse : options;
+    const direction = q.get('direction') ?? orderOptions.defaultDirection;
+    const sortOption = orderOptions.sorts.find(s => s.id === (q.get('sort') ?? orderOptions.defaultSort));
+    if (!sortOption || !sortOption.directions.some(value => value === direction)) return invalid();
+    const sort = sortOption.id;
     const kind = q.get('kind'), genre = q.get('genre'), year = q.get('year');
     if (kind !== null && !options.filters.kind?.includes(kind as V.TitleKind)) invalid();
     if (genre !== null && (!options.filters.genre || !genre.trim() || genre.length > 100)) invalid();
@@ -1353,9 +1410,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         && (!year || t.year === Number(year)) && (!q.has('played') || !!t.watch?.played === (q.get('played') === 'true'))
         && (!q.has('favorite') || !!t.watch?.favorite === (q.get('favorite') === 'true'));
     });
-    if (collectionId && sort === 'server') items.sort((a, b) =>
-      fixtureCollectionOrder.indexOf(a.kind === 'title' ? a.title.id : '') - fixtureCollectionOrder.indexOf(b.kind === 'title' ? b.title.id : ''));
-    if (sort !== 'server' && sort !== 'index') items.sort((a, b) => {
+    if (collectionId) {
+      const members = items.filter(item => item.kind === 'title');
+      if (sort === 'server') members.sort((a, b) =>
+        fixtureCollectionOrder.indexOf(a.title.id) - fixtureCollectionOrder.indexOf(b.title.id));
+      items = collectionItems(members, sort, direction);
+    } else if (sort !== 'server' && sort !== 'index') items.sort((a, b) => {
       if (a.kind !== 'title' || b.kind !== 'title') return 0;
       if (sort === 'title') return byTitle(a, b) * (direction === 'desc' ? -1 : 1);
       const cmp = sort === 'released' ? (a.title.airDate ?? '').localeCompare(b.title.airDate ?? '')
@@ -1472,8 +1532,19 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const card = networkCards.find(card => card.id === collectionMatch[1]);
     if (card) {
       const layout = networkPage(g, card);
-      return cached(req, { collection: layout.collection,
-        ...page(layout.rows[0]!.items, url, g, `collection:${card.id}`) }, g.id);
+      const q = url.searchParams;
+      const direction = q.get('direction') ?? collectionBrowse.defaultDirection;
+      const sort = collectionBrowse.sorts.find(choice => choice.id === (q.get('sort') ?? collectionBrowse.defaultSort));
+      if (!sort || !sort.directions.some(value => value === direction)) {
+        fail('request', 'invalid_collection_query', 'Unsupported collection sort or direction');
+      }
+      const items = collectionItems(layout.rows[0]!.items.filter(item => item.kind === 'title'), sort.id, direction);
+      const paging = new URL(url);
+      // Short pages exercise continuation without adding synthetic titles to the network.
+      if (process.env.VELA_MOCK_COLLECTION_PAGES === '1') paging.searchParams.set('limit', String(Math.min(Number(q.get('limit') ?? 50), 3)));
+      return cached(req, { collection: { ...layout.collection, artwork: layout.collection.artwork ?? [] },
+        ...(!q.has('cursor') && { browse: collectionBrowse }),
+        ...page(items, paging, g, `collection:${card.id}:${sort.id}:${direction}`) } satisfies V.CollectionContents, g.id);
     }
     const row = rows.find(r => r.id === collectionMatch[1]);
     if (!row) fail('not-found', 'collection_not_found', 'Collection not found');
@@ -1674,6 +1745,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (body.sort && !capabilities.searchSorts!.some(s => s.id === body.sort)) fail('request', 'invalid_sort', 'Invalid sort');
     if (body.direction !== undefined && !['asc', 'desc'].includes(body.direction)) fail('request', 'invalid_direction', 'Invalid direction');
     if (body.kind !== undefined && !capabilities.searchKinds!.some(k => (typeof k === 'string' ? k : k.id) === body.kind)) fail('request', 'invalid_kind', 'Invalid kind');
+    if (body.kind && faults.searchFilterDelayMs) await Bun.sleep(faults.searchFilterDelayMs);
     if (body.library !== undefined && !visibleLibraries.some(l => l.id === body.library)) fail('request', 'invalid_library', 'Invalid library');
     // A media library's search reaches every level in it (an artist's albums and their tracks), as
     // Ether's does; leaves (tracks, parts, episodes) are searched only within a library.
@@ -1778,7 +1850,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return cached(req, answer, g.id);
   }
   if (method === 'POST' && path === '/playback') {
-    if (body.audioTrackId !== undefined || body.subtitleTrackId != null) fail('policy', 'feature_unavailable', 'Initial track selection is unavailable; use native HLS audio and sidecar subtitles');
+    // A shaping replacement carries the selected tracks into the new play, as Ether does.
+    if (!(audioShapingFixture.enabled && body.audioShaping) && (body.audioTrackId !== undefined || body.subtitleTrackId != null)) {
+      fail('policy', 'feature_unavailable', 'Initial track selection is unavailable; use native HLS audio and sidecar subtitles');
+    }
     if (!body.client || [body.titleId, body.channelId, body.extraId].filter(Boolean).length !== 1) fail('request', 'invalid_target', 'Exactly one playback target required');
     const mediaTarget = body.titleId ? findMediaTitle(body.titleId) : undefined;
     if (mediaTarget?.airDate === '2099-12-11') fail('source', 'title_unreleased', 'title unreleased', {}, 409);
@@ -1786,6 +1861,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const videoChild = mediaTarget && levelsEnabled && isVideoChild(mediaTarget) ? mediaTarget : undefined;
     const listening = videoChild ? undefined : mediaTarget;
     if (listening) {
+      if (faults.musicSecondTrackUnavailable && listening.id === 'track-gapless-sweep-aac-1-02') {
+        fail('source', 'playback_unavailable', 'This track cannot play right now', {}, 409);
+      }
       const source = audioSourceFor(listening.id);
       if (!source) fail('request', 'not_playable', listening.media?.reading ? 'Books open with POST /titles/:id/read' : 'Select a track, audiobook or part to play');
       if (faults.capacityExhausted) fail('capacity', 'capacity_exhausted', 'Mock capacity exhausted');
@@ -1900,7 +1978,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(s.plan);
     }
   }
-  const match = /^\/sessions\/([^/]+)(?:\/(events|commands|observations))?$/.exec(path);
+  const match = /^\/sessions\/([^/]+)(?:\/(events|commands|observations|warm))?$/.exec(path);
   if (match) {
     const preview = previewSessions.get(match[1]);
     if (preview) {
@@ -1910,6 +1988,22 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(stopPreview(preview));
     }
     const s = currentSession(match[1], g);
+    if (duringSessionOutage(s)) fail('transient', 'network', 'Mock server outage', {}, 503);
+    if (method === 'POST' && match[2] === 'warm') {
+      const { variant, height } = body;
+      if ((variant === undefined) === (height === undefined) ||
+        (variant !== undefined && (!Number.isInteger(variant) || variant < 0)) ||
+        (height !== undefined && (!Number.isInteger(height) || height <= 0))) {
+        fail('request', 'invalid_variant', 'Provide one rendition variant or height');
+      }
+      const path = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
+      if (faults.adaptiveWarmReplyDelayMs > 0) await Bun.sleep(faults.adaptiveWarmReplyDelayMs);
+      const rejected = faults.adaptiveWarmRejects > 0;
+      if (rejected) faults.adaptiveWarmRejects--;
+      const result = adaptiveWarm(path?.adaptive === true ? s.plan.ladder : undefined, { variant, height }, rejected || Date.now() - (s.adaptiveWarmAt ?? 0) < 2000);
+      if (result.warming) s.adaptiveWarmAt = Date.now();
+      return Response.json(result, { status: 202, headers: { 'Cache-Control': 'no-store' } });
+    }
     if (method === 'GET') {
       if (match[2] !== 'events') return json(snapshot(s));
       const trace = videoPlaybackTrace;
@@ -1920,6 +2014,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return events(s, req, () => !g.revoked && g.expires > Date.now());
     }
     if (method === 'POST' && ['commands', 'observations'].includes(match[2])) {
+      const reuse = match[2] === 'commands' && body.kind === 'seek' ? body.reusePublishedOutput : undefined;
+      if (reuse) {
+        const replay = s.retainedReplies?.get(body.idempotencyKey);
+        if (replay) return json(replay);
+      }
       const implicitReplan = match[2] === 'commands' && body.kind === 'replan'
         && body.sourceGeneration == null && body.seekGeneration == null;
       if (!implicitReplan) checkGenerations(body, { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration });
@@ -1933,6 +2032,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (s.plan.state === 'ended') fail('conflict', 'session_ended', 'Session ended');
       if (match[2] === 'observations') {
         if (!Number.isInteger(body.sequence) || body.sequence < 1 || !Array.isArray(body.playableRanges) || !Number.isFinite(body.positionSeconds) || !['playing','paused','buffering','ended'].includes(body.state)) fail('request', 'invalid_observation', 'Invalid observation');
+        if (body.sequence <= observationFloor(s)) return json({ accepted: true });
         if (audioHandoff && s.plan.media === 'audio' && body.sequence > s.sequence) {
           const states = audioHandoff.observations[s.plan.sessionId] ??= [];
           if (!states.includes(body.state)) states.push(body.state);
@@ -2005,6 +2105,23 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (body.kind === 'goLive') { goLive(s.plan, (s.plan.paths[0]?.url ?? '').replace(/\/live\/(archive\/[^/]+\/[^/]+\/)?master\.m3u8$/, '')); publish(s); return json(s.plan); }
       const duration = s.plan.durationSeconds ?? fixtureDurationSeconds;
       if (body.kind === 'seek' && !s.plan.live && (!Number.isFinite(body.positionSeconds) || body.positionSeconds < 0 || body.positionSeconds > duration)) fail('request', 'invalid_position', `Position must be 0–${duration}`);
+      if (reuse) {
+        if (!Number.isSafeInteger(reuse.throughObservationSequence) || reuse.throughObservationSequence < 0)
+          fail('request', 'invalid_observation_sequence', 'Invalid observation watermark');
+        if (faults.publishedSeekEvictsOnce) {
+          faults.publishedSeekEvictsOnce = false;
+          publishRanges(s, []);
+        }
+        if (!s.plan.publishedSeek || !snapshot(s).publishedRanges.some(range =>
+          range.startSeconds <= body.positionSeconds && body.positionSeconds < range.endSeconds))
+          fail('conflict', 'seek_range_unavailable', 'Published seek range unavailable', {}, 409);
+        s.observationFloor = { source: s.plan.sourceGeneration, seek: s.plan.seekGeneration,
+          sequence: Math.max(observationFloor(s), reuse.throughObservationSequence) };
+        s.plan.positionSeconds = body.positionSeconds;
+        publish(s);
+        (s.retainedReplies ??= new Map()).set(body.idempotencyKey, cloneJson(s.plan));
+        return json(s.plan);
+      }
       const bitmapBurn = s.imageSubtitles && body.burnImageSubtitles === true &&
         s.plan.subtitleTracks.some(track => track.id === body.subtitleTrackId && track.delivery?.kind === 'external' &&
           track.delivery.format === 'pgs' && track.delivery.canBurnIn);
@@ -2087,6 +2204,19 @@ async function dispatch(req: Request): Promise<Response> {
     if (req.method === 'POST' && url.pathname === '/__admin/trailer-embed') { const state = trailerEmbedAdmin(await req.json()); advertiseTrailerEmbed(); return json(state); }
     if (req.method === 'GET' && url.pathname === '/__admin/live-faults') return json(liveFaults);
     if (req.method === 'POST' && url.pathname === '/__admin/live-faults') { const data = await req.json(); for (const key of Object.keys(liveFaults) as (keyof typeof liveFaults)[]) if (Number.isFinite(data[key]) && data[key] >= 0) liveFaults[key] = Math.min(60000, Math.floor(data[key])); return json(liveFaults); }
+    if (url.pathname === '/__admin/audio-shaping') {
+      if (req.method === 'POST') {
+        const data = await req.json();
+        if (typeof data.enabled !== 'boolean') return Response.json({ error: 'invalid_audio_shaping' }, { status: 400 });
+        if (typeof data.measured === 'boolean') audioShapingFixture.measured = data.measured;
+        if (data.enabled !== audioShapingFixture.enabled) {
+          audioShapingFixture.enabled = data.enabled;
+          advertiseAudioShaping();
+          capabilitiesRevision++;
+        }
+      }
+      return json(audioShapingFixture);
+    }
     if (url.pathname === '/__admin/original') {
       // Format-matrix qualification: {"name":"hevc-hdr10-eac3-5.1.mkv"} or {"name":null}; the file is probed as Ether would,
       // and an optional "video" object overrides the probe's originalVideo facts.
@@ -2134,9 +2264,24 @@ async function dispatch(req: Request): Promise<Response> {
       const plan = sessions.get(subtitleSelection[1]!)?.plan;
       return plan ? json({ trackId: plan.selectedSubtitleTrackId ?? null }) : new Response(null, { status: 404 });
     }
-    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version|switch-before-seek)$/.exec(url.pathname);
+    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version|switch-before-seek|outage)$/.exec(url.pathname);
+    if (req.method === 'DELETE' && sessionFault?.[2] === 'outage') {
+      const session = sessions.get(sessionFault[1]!);
+      if (session) sessionOutages.delete(session);
+      return new Response(null, { status: 204 });
+    }
     if (req.method === 'POST' && sessionFault) {
       const session = sessions.get(sessionFault[1]!);
+      if (sessionFault[2] === 'outage') {
+        if (!session) return new Response(null, { status: 404 });
+        const { durationMs, media } = await req.json();
+        if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 300_000) {
+          return new Response(null, { status: 400 });
+        }
+        sessionOutages.set(session, { until: Date.now() + durationMs, media: media !== false });
+        for (const disconnect of [...session.listeners.values()]) disconnect();
+        return new Response(null, { status: 204 });
+      }
       if (sessionFault[2] === 'switch-before-seek') {
         if (!session) return new Response(null, { status: 404 });
         switchBeforeSeek.add(session);
@@ -2271,6 +2416,7 @@ async function dispatch(req: Request): Promise<Response> {
     }
     const s = sessions.get(media[1]), g = s && grants.get(s.owner);
     if (!s || !g || g.revoked || g.expires < Date.now() || s.expires <= Date.now() || s.mediaToken !== media[2] || s.plan.state === 'ended') fail('auth', 'invalid_media_grant', 'Invalid media grant');
+    if (duringSessionOutage(s, true)) fail('transient', 'network', 'Mock media outage', {}, 503);
     if (media[3].startsWith('disc/') && (req.method === 'GET' || req.method === 'HEAD')) return discMedia(req, s, media[3].slice(5));
     if (s.plan.media === 'audio') return serveAudioSession(req, s, media[3]);
     const found = /^found-subtitles\/([^/]+)\.vtt$/.exec(media[3]);
@@ -2326,7 +2472,7 @@ async function dispatch(req: Request): Promise<Response> {
       }
     }
     if (media[3] === IMAGE_SUBTITLE_RESOURCE && s.imageSubtitles) return s.imageSubtitles(req);
-    const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal));
+    const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal, undefined, s.plan.selectedPathId === 'transcode' ? s.plan.ladder : undefined));
     if (req.method === 'GET' && response.status === 200 && media[3].endsWith('/init.mp4')) requestedInit(s, media[3], () => !g.revoked && g.expires > Date.now());
     return response;
   }
@@ -2383,6 +2529,10 @@ async function dispatch(req: Request): Promise<Response> {
     body = !raw && recordingDelete && liveRecordingFeature()?.bodylessDelete ? {} : JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
   if (url.pathname === `/vela/v0/titles/${counterTitle.id}/launch` && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
+    return api(req, url, body);
+  }
+  if (req.method === 'POST' && /^\/vela\/v0\/sessions\/[^/]+\/warm$/.test(url.pathname)) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { adoptHome, adoptRows, drawnAs, freshCard, homeWatched, matchRows, reconcileShelves } from '../src/discovery/progress';
+import { adoptHome, adoptRows, drawnAs, freshCard, homeWatched, matchRows, reconcileShelves, refreshRows } from '../src/discovery/progress';
 import type { Card, HeroAction, HomeModel, Row } from '../src/models';
 
 const card = (id: string, progressSeconds = 0) => ({ id, progressSeconds, progressLabel: `${progressSeconds}`, played: false } as Card);
@@ -8,6 +8,34 @@ const row = (id: string, purpose: Row['purpose'], item = id): Row => ({
 });
 const action = (heroId: string, kind: HeroAction['action'], progress = 0) => ({ heroId, action: kind, progress } as HeroAction);
 const home = (rows: Row[], hero: Card[] = [], heroActions: HeroAction[] = []) => ({ rows, hero, heroActions } as HomeModel);
+
+describe('Background feed refresh', () => {
+  const poster = (id: string, receipt = 'shown') => ({ ...card(id), receipt, poster: '/poster', backdrop: '', logo: '' });
+
+  test('a new ranking and new receipts reuse the exact displayed rows and cards', () => {
+    const first = { ...row('first', 'recommendation'), receipt: 'row-shown', items: [poster('a'), poster('b'), poster('paged')] };
+    const second = { ...row('second', 'recentlyAdded'), items: [poster('c')] };
+    const missing = row('missing', 'recommendation');
+    const current = [first, second, missing];
+    const fresh = [second, row('new', 'recommendation'), { ...first, receipt: 'row-new', items: [poster('b', 'new'), poster('a', 'new'), poster('unseen')] }];
+    expect(refreshRows(current, fresh)).toBe(current);
+    const shown = home(current);
+    expect(adoptHome(shown, home(fresh), true)).toBe(shown);
+  });
+
+  test('metadata and reminted paging data update in the existing slots', () => {
+    const a = poster('a'), b = poster('b');
+    const shown = { ...row('old-id', 'continue'), items: [a, b] };
+    const fresh = { ...shown, id: 'new-id', nextCursor: 'cursor', continuation: 'more' as const,
+      items: [{ ...b, progressSeconds: 42, receipt: 'new', poster: '/resigned' }, poster('c')] };
+    const [next] = refreshRows([shown], [fresh]);
+    expect(drawnAs(next!)).toBe(drawnAs(shown));
+    expect(next).toMatchObject({ id: 'new-id', nextCursor: 'cursor', continuation: 'more' });
+    expect(next!.items.map(card => card.id)).toEqual(['a', 'b']);
+    expect(next!.items[0]).toBe(a);
+    expect(next!.items[1]).toMatchObject({ progressSeconds: 42, receipt: 'shown', poster: '/poster' });
+  });
+});
 
 describe('Home progress reconciliation', () => {
   test('takes the server\'s rows: ids, order and membership; matched rows keep their objects', () => {

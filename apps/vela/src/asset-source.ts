@@ -19,3 +19,16 @@ export function resolveAssetSource(
   }
   return undefined;
 }
+
+/** Grouped results already carry absolute artwork URLs from their own adapters. */
+export function resolveSearchArtwork(
+  path: string,
+  serverId: string,
+  servers: readonly { id: string; origin: string }[],
+): string | undefined {
+  if (!/^https?:\/\//i.test(path)) return undefined;
+  const server = servers.find(server => server.id === serverId);
+  if (!server) return undefined;
+  const source = resolveAssetSource(path, server.origin, {});
+  return typeof source === 'string' ? source : undefined;
+}

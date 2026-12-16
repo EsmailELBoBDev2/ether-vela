@@ -2,6 +2,7 @@
 // and the libraries the shell lists as destinations.
 import type * as V from '../wire';
 import { libraryExperience } from '../library-presentation';
+import { canOpenCard, canOpenExperience, isInteractiveLibrary, visibleHome } from '../library-visibility';
 import { mediaClass } from '../media';
 import { hasClientDeclaration, hasLateLibraries, needsHomeChannelProbe, type LateLibraries } from '../adapter/capabilities';
 import { advertise } from '../adapter/advertise';
@@ -176,6 +177,8 @@ export class Home {
       this.naming?.stop();
       this.naming = undefined;
       this.homePages.clear();
+      this.catalogue = undefined;
+      this.blocked = new Set();
       this.trusted++;
       this.commit(() => initialHome);
       this.box.update('libraries', () => idle());
@@ -185,13 +188,18 @@ export class Home {
   }
 
   private drawn?: HomeState;
+  private catalogue?: { destination: Destination; media: V.Library['media']; interactive: boolean }[];
+  private blocked = new Set<string>();
+
+  blockedLibraryIds(): ReadonlySet<string> { return this.blocked; }
   private readonly rollbacks = new Set<{ id: string }>();
 
   private commit(change: (home: HomeState) => HomeState, state = this.box.get(), compareProgress = false): void {
     let base = change(this.base && state.home === this.drawn ? this.base : state.home);
     const allowed = base.value && this.membership.exclude(base.value);
     if (allowed !== base.value) base = { ...base, value: allowed };
-    const value = base.value && this.membership.draw(base.value, this.held);
+    const drawn = base.value && this.membership.draw(base.value, this.held);
+    const value = drawn && visibleHome(drawn, this.session.librarySupport, this.blocked);
     if (compareProgress && value && state.home.value && progressShown(value) !== progressShown(state.home.value)) {
       base = { ...base, progressRevision: base.progressRevision + 1 };
     }
@@ -412,7 +420,7 @@ export class Home {
       this.session.adoptCapabilities(bootstrap.capabilities);
       this.session.searchCapabilities = bootstrap.capabilities;
       this.settleExperiences();
-      if (model.liveAvailable) this.checkLiveChannels(connection, true);
+      if (model.liveAvailable && canOpenExperience(this.session.librarySupport, 'live')) this.checkLiveChannels(connection, true);
       if (!ticket.current()) return;
       this.fullReads++;
       this.layout = generation;
@@ -586,7 +594,8 @@ export class Home {
     }
     this.published = generation;
     this.session.adoptCapabilities(capabilities);
-    if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
+    this.settleExperiences();
+    if (fresh.liveAvailable && canOpenExperience(this.session.librarySupport, 'live')) this.checkLiveChannels(connection, true);
     if (controller.signal.aborted) return;
     this.commit(home => {
       if (!home.value) return home;
@@ -594,8 +603,11 @@ export class Home {
       const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
       this.layout = generation;
       this.retire();
-      const adopted = adoptHome(current, fresh);
-      this.membership.observe(fresh.rows, generation, 'full', this.held, adopted.rows);
+      const adopted = adoptHome(current, fresh, ambient);
+      // Only shown cards take part in an ambient membership observation. Fresh-only
+      // Continue cards would otherwise be inserted back into the retained layout by draw().
+      const observed = ambient ? this.shownObservations(adopted.rows, fresh.rows) : fresh.rows;
+      this.membership.observe(observed, generation, 'full', this.held, adopted.rows);
       const value = this.project(adopted, generation, observations(fresh.rows, fresh.hero));
       if (value === home.value) return home;
       // Progress moved on another device: library pages' progress rows read again, as after a
@@ -608,6 +620,13 @@ export class Home {
     this.fullReads++;
     if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
     this.readOnHidden();
+  }
+
+  private shownObservations(shown: Row[], fresh: Row[]): Row[] {
+    return [...matchRows(shown, fresh)].map(([next, row]) => {
+      const cards = new Map(next.items.map(card => [card.id, card]));
+      return { ...row, items: row.items.flatMap(card => cards.get(card.id) ?? []) };
+    });
   }
 
   /** The Home page in flight, and when it was asked for: it keeps the stops, marks and removals made
@@ -709,7 +728,10 @@ export class Home {
     this.stopped = this.publication;
     this.retire();
     if (kept) {
-      this.membership.recordStop(watched.titleId, { origin: watched, winner: watched, at: this.publication, expires: this.clock() + LEDGER_MS });
+      const previous = this.membership.stop(watched.titleId);
+      const at = previous && watched.sequence !== undefined && previous.origin.sequence === watched.sequence
+        ? previous.at : this.publication;
+      this.membership.recordStop(watched.titleId, { origin: watched, winner: watched, at, expires: this.clock() + LEDGER_MS });
       const shown = this.shownStops.get(watched.titleId) ?? new Set<string>();
       this.shownStops.set(watched.titleId, shown.add(stopKey(watched)));
     }
@@ -991,7 +1013,7 @@ export class Home {
   /** The titles of the heroes Home shows (the first six the viewer sees), which its rows' later
    * pages leave out; a candidate ranked after them keeps its card. */
   private shownHeroIds(model: HomeModel): Set<string> {
-    return new Set(shownHeroCards(model.hero, homeHiddenLibraries(this.box.get())).map(card => card.id));
+    return new Set(shownHeroCards(model.hero.filter(card => canOpenCard(this.session.librarySupport, card, this.blocked)), homeHiddenLibraries(this.box.get())).map(card => card.id));
   }
 
   /** A further page of Home's rows: without the heroes' titles and without rows already listed. */
@@ -1169,7 +1191,8 @@ export class Home {
           // Cards a library was named for while the page was read take it.
           const named = withNamedLibraries(items, this.namedLibraries());
           // A page of titles only from libraries the viewer hid adds nothing they see: read on.
-          added = withoutHiddenLibraries(named, homeHiddenLibraries(this.box.get())).length;
+          added = withoutHiddenLibraries(named, homeHiddenLibraries(this.box.get()))
+            .filter(card => canOpenCard(this.session.librarySupport, card, this.blocked)).length;
           const page = this.page(home.value, [{ ...current, items: named }], start)[0]!;
           const next: Row = {
             ...current,
@@ -1246,21 +1269,25 @@ export class Home {
     try {
       connection = await this.session.ready();
       const images = await connection.images();
-      const items: Destination[] = [];
+      const catalogue: NonNullable<Home['catalogue']> = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
       for (let n = 0; n < LIBRARY_PAGES; n++) {
         const page = await connection.adapter.libraries({ cursor, limit: 100 });
-        for (const { id, name, kind, artwork, dateDisplay = 'year', media, presentation, tabs, experience, browse } of page.items) {
+        for (const library of page.items) {
+          const { id, name, kind, artwork, dateDisplay = 'year', media, presentation, tabs, experience, browse } = library;
           const image = artwork.find(a => a.kind === 'backdrop');
-          items.push({ id, name, kind, dateDisplay, ...(media ? { media: mediaClass(media) } : {}), ...(presentation ? { presentation } : {}), ...(tabs ? { tabs } : {}),
+          const destination: Destination = { id, name, kind, dateDisplay, ...(media ? { media: mediaClass(media) } : {}), ...(presentation ? { presentation } : {}), ...(tabs ? { tabs } : {}),
             ...(browse ? { browse } : {}),
             ...(experience ? { declaredExperience: experience } : {}),
-            experience: libraryExperience({ media, kind, experience }, this.session.features?.libraryExperiences), backdrop: image ? artworkURL(image, 960, 540, images) ?? '' : '' });
+            experience: libraryExperience(library, this.session.features?.libraryExperiences), backdrop: image ? artworkURL(image, 960, 540, images) ?? '' : '' };
+          catalogue.push({ destination, media, interactive: isInteractiveLibrary(library) });
         }
         if (page.continuation === 'exhausted') {
           this.session.check(epoch, 'libraries');
-          this.box.update('libraries', () => ready(items));
+          this.catalogue = catalogue;
+          this.settleExperiences(true);
+          const items = this.box.get().libraries.value!;
           // A server that does not declare its library tabs is probed for library views, which
           // reads a collections route some servers answer in tens of seconds: the shell never
           // waits on it. The list is published again once the probe answers, so library pages
@@ -1289,14 +1316,25 @@ export class Home {
   }
 
   /** Libraries listed before the server's features were known chose by class alone: choose again. */
-  private settleExperiences(): void {
-    const libraries = this.box.get().libraries;
+  private settleExperiences(loaded = false): void {
+    if (!this.catalogue) return;
+    const state = this.box.get();
     const feature = this.session.features?.libraryExperiences;
-    const chosen = (item: Destination) => libraryExperience({ media: item.media, kind: item.kind, experience: item.declaredExperience }, feature);
-    if (!libraries.value?.some(item => item.experience !== chosen(item))) return;
-    this.box.update('libraries', current => current.value
-      ? { ...current, value: current.value.map(item => ({ ...item, experience: chosen(item) })) }
-      : current);
+    const blocked = new Set<string>();
+    const items = this.catalogue.flatMap(entry => {
+      const item = entry.destination;
+      const experience = libraryExperience({ media: entry.media, kind: item.kind, experience: item.declaredExperience }, feature);
+      if (item.experience !== experience) entry.destination = { ...item, experience };
+      if (canOpenExperience(this.session.librarySupport, experience, entry.interactive)) return [entry.destination];
+      blocked.add(item.id);
+      return [];
+    });
+    const visibilityChanged = blocked.size !== this.blocked.size || [...blocked].some(id => !this.blocked.has(id));
+    if (!loaded && !visibilityChanged && items.length === state.libraries.value?.length
+      && items.every((item, index) => item === state.libraries.value?.[index])) return;
+    if (visibilityChanged) this.blocked = blocked;
+    const libraries = loaded ? ready(items) : { ...state.libraries, value: items };
+    this.commit(home => home, { ...state, libraries });
   }
 
   ensureLibraries(): void {

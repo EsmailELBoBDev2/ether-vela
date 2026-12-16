@@ -63,6 +63,37 @@ test('A pointer open leaves focus outside the music playlist drawer until Tab', 
   await expect(screen.getByTestId('music-new-playlist')).toBeFocused();
 });
 
+test('an unavailable queued track is shown briefly and then skipped', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await openGaplessAlbum(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const paths = [firstTrack, secondTrack, thirdTrack].map(id => new URL('/__admin/download-watch/' + id, page.url()).href);
+  const watchBefore = await Promise.all(paths.map(async path => (await page.request.get(path)).json()));
+  const fault = (value: boolean) => page.request.post(new URL('/__admin/faults', page.url()).href, { data: { musicSecondTrackUnavailable: value } });
+  try {
+    expect((await fault(true)).status()).toBe(200);
+    await screen.getByTestId('music-play').tap();
+    await expect(screen.getByTestId('bar-title')).toHaveText('Sweep, part 1');
+    await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Pause');
+    await screen.getByTestId('bar-expand').tap();
+    await screen.getByTestId('now-playing-next').tap();
+    await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 2');
+    await expect(screen.getByTestId('now-playing-error')).toHaveText('The server couldn’t reach this title’s source. Try again in a moment.');
+    await app.screenshot('music-unavailable-track');
+    await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 3', { timeout: 15_000 });
+    await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Pause');
+  } finally {
+    try {
+      await app.open('/vela/');
+    } finally {
+      expect((await fault(false)).status()).toBe(200);
+      await Promise.all(paths.map(async (path, i) => {
+        expect((await page.request.put(path, { data: watchBefore[i] })).status()).toBe(200);
+      }));
+    }
+  }
+});
+
 describe('Music deterministic release gate', () => {
   test('503 preparation retry, gapless change, paused seek, queue, and visualizer scenes', async ({ app, browser, screen }) => {
     // Keep the real WebGL render targets small on the runner's software adapter.

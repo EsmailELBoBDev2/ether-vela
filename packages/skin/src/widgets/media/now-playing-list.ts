@@ -1,7 +1,15 @@
 // Which list Now Playing shows beside or below the transport: Up Next, a book's chapters, the
 // lyrics, or Sound. Pure, so the rules are testable without a renderer.
 
+import type { AudioQueue } from '@vela/core';
+
 export type NowPlayingList = 'queue' | 'chapters' | 'lyrics' | 'sound';
+
+/** The same play order as Up Next, retaining the item indices for focus identity and selection. */
+export function upNextItemIndices({ order, at, repeat }: AudioQueue): number[] {
+  const next = order.slice(at + 1);
+  return repeat === 'all' ? next.concat(order.slice(0, at)) : next;
+}
 
 /** What the item playing offers besides Up Next and Sound. */
 export interface NowPlayingLists { chapters: boolean; lyrics: boolean }

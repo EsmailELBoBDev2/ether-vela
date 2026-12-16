@@ -4,10 +4,12 @@
 import { getRandomValues } from 'expo-crypto';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import Constants from 'expo-constants';
-import { AppState, DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
+import { AppState, DeviceEventEmitter, Dimensions, Platform, TVEventHandler, type ViewProps } from 'react-native';
+import { canReadBooks } from '../media/experience-capabilities';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { tvKeyboardEnabled } from '@vela/skin/src/tv-keyboard-preference';
 import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
@@ -16,15 +18,20 @@ import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
 import { preferences } from './preferences';
+import { androidFocusOutline } from './native-focus-outline';
 
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
 const appleTv = Platform.isTV && Platform.OS === 'ios';
 const playerFocusMoves = Platform.isTV && reportsPlayerFocusMoves();
 
+const hardwareKeyboard = requireOptionalNativeModule<{ hasHardwareKeyboard?(): boolean | null }>('VelaPlayer')
+  ?.hasHardwareKeyboard?.() ?? undefined;
+
 function storedTvKeyboard(): boolean {
-  try { return preferences.get(TV_KEYBOARD) === '1'; }
-  catch { return false; }
+  let saved: string | null | undefined;
+  try { saved = preferences.get(TV_KEYBOARD); } catch { /* Use the host default. */ }
+  return tvKeyboardEnabled(saved, hardwareKeyboard);
 }
 
 export function setTvKeyboardPreference(enabled: boolean): void {
@@ -43,13 +50,17 @@ const tvFacts: TvHostFacts = {
   focusMoves: androidTv || playerFocusMoves,
   pressFocus: Platform.isTV && reportsPlayerPressFocus(),
   menuPressReachesBackHandler: appleTv,
-  tvKeyboard: androidTv && storedTvKeyboard(),
-  tvKeyboardPreference: androidTv,
+  tvKeyboard: Platform.isTV && hardwareKeyboard !== undefined && storedTvKeyboard(),
+  tvKeyboardPreference: Platform.isTV && hardwareKeyboard !== undefined,
   remoteSearch: androidTv,
   capturedRemote: Platform.isTV && Platform.OS === 'android',
   androidHardwareNavigation: Platform.OS === 'android',
   outsetFocusShadow: Platform.OS !== 'android' || Number(Platform.Version) >= 28,
   nativeScrollLayout: true,
+  nativeFocusOutline: androidTv ? androidFocusOutline : undefined,
+  focusAwareClipping: androidTv ? neighbours => ({
+    nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: true,
+  }) : undefined,
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
@@ -147,13 +158,19 @@ export function platform(): VelaPlatform {
     // lab build may still pin its Ether server; a development build defaults to mock-server.
     etherOrigin: config.server || (__DEV__ ? DEVELOPMENT_SERVER : undefined),
     secrets,
+    playbackPreferences: preferences,
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     markPlayStart: VelaPlayer.markPlayStart,
+    playbackScreenSize: () => {
+      const { width, height, scale } = Dimensions.get('screen');
+      return { width: Math.round(Math.max(width, height) * scale), height: Math.round(Math.min(width, height) * scale) };
+    },
     hdrOutput: VelaPlayer.hdrOutput,
     audio: VelaPlayer.audioCapabilities(),
     downloads: velaDownloads,
+    libraryExperiences: { read: canReadBooks(), listen: true },
     clientLaunch: canLaunchPluginApp(),
     trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: Platform.isTV }) && canEmbed(),
     mock: config.mock,

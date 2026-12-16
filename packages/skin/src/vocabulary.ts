@@ -5,12 +5,13 @@
 import { episodeSpoilerCard, episodeSpoilersFor } from './episode-spoilers';
 import { cardFacts, joinMeta, mediaFactsLine } from './meta-line';
 import { identityKeys } from './identity-keys';
+import { hexColour, luminance, parseColour } from './screen/colour';
 import { pagerBinding, pagerState } from './pager-book';
 import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, videoRoleLabel } from '@vela/core';
 import { shouldRotateHero } from './hero-rotation';
 import { selectEnv } from './host-source';
 import { aboutLabel, aboutLine, type About } from './about';
-import type { detailModel, entry, EpisodeSpoilerSettings, GuideChannel, homeModel } from '@vela/core';
+import type { Destination as CoreDestination, detailModel, entry, EpisodeSpoilerSettings, GuideChannel, homeModel } from '@vela/core';
 import type { Hit, SearchView } from './widgets/search/model';
 import type { AuthView } from './widgets/auth/model';
 import { AUTH_VOCABULARY, quickChars } from './widgets/auth/vocabulary';
@@ -31,7 +32,7 @@ export type HeroAction = HomeModel['heroActions'][number];
 export type Extra = DetailModel['extras'][number];
 export type Person = DetailModel['castPeople'][number];
 
-export interface Destination { id: string; name: string; kind: string; backdrop: string }
+export type Destination = Pick<CoreDestination, 'id' | 'name' | 'kind' | 'backdrop' | 'media' | 'experience'>;
 
 /** The view state documents read. A key whose model is absent (an area not drawn yet) reads nothing. */
 export interface Env {
@@ -129,6 +130,7 @@ export interface Env {
 export interface Ctx {
   contextPart?: Card['contextParts'][number];
   card?: Card;
+  networkWordmark?: boolean;
   hero?: Card;
   heroAct?: HeroAction;
   row?: Row;
@@ -280,6 +282,12 @@ function detail(read: (d: DetailModel, e: Env) => string, none = ''): Accessor {
 }
 
 const CARD_FIELDS = ['id', 'kind', 'name', 'summary', 'yearLabel', 'rating', 'progressLabel', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
+const networkSurface = (card: Card) => card.logo && card.networkLogoIsWordmark === undefined ? '' : card.accent;
+function networkInk(card: Card): string {
+  const surface = parseColour(networkSurface(card));
+  // The contrast ratios of black and white cross at relative luminance 0.179.
+  return surface && luminance(hexColour(surface)) > 0.179 ? '#000000' : '#ffffff';
+}
 const DETAIL_FIELDS = ['id', 'kind', 'name', 'summary', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
 
 const ART_SLOTS = ['poster', 'backdrop', 'thumbnail'] as const;
@@ -329,6 +337,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.byline': from('card', x => x.media?.byline ?? ''),
   'card.hasProgress': from('card', x => yes(hasProgress(x))),
   'card.label': from('card', cardName),
+  'card.networkIcon': from('card', x => yes(x.networkLogoIsWordmark === false)),
+  'card.networkSurface': from('card', networkSurface),
+  'card.networkInk': from('card', networkInk),
   'card.kindId': (c, e) => c.card ? kindId(c.card) + (
     c.card.kind === 'collection' && c.row && e.route === 'home' && !e.query ? `||${c.row.key ?? c.row.id}` : ''
   ) : '',
@@ -400,6 +411,8 @@ export const VOCABULARY: Record<string, Accessor> = {
   'dest.id': c => c.dest?.id ?? '',
   'dest.name': c => c.dest?.name ?? '',
   'dest.kind': c => c.dest?.kind ?? '',
+  'dest.media': c => c.dest?.media ?? '',
+  'dest.experience': c => c.dest?.experience ?? '',
   'dest.backdrop': c => c.dest?.backdrop ?? '',
   'dest.more': (c, e) => (c.dest ? yes(!e.navMeasuring && (e.navOut ?? []).includes(c.dest.id)) : ''),
   'nav.sectionName': (_, e) => {
@@ -640,7 +653,7 @@ function homeMedia(e: Env): Destination[] {
 }
 
 /** The items a `repeat` draws, each with the context it extends. */
-export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
+export function collection(over: string, c: Ctx, e: Env, limit: number, progressFirst = false): Ctx[] {
   const at = <T,>(list: readonly T[], make: (x: T, i: number) => Omit<Ctx, 'index'>) =>
     list.slice(0, limit).map((x, i) => ({ ...c, ...make(x, i), index: i }));
   const heroAct = (id: string) => e.home?.heroActions.find(a => a.heroId === id);
@@ -661,6 +674,12 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
       const rows = e.home?.rows ?? [];
       // A row re-read with a new id draws as it was (drawnAs): only what changed in it draws again.
       const keys = identityKeys(rows.map(drawnAs));
+      if (progressFirst) {
+        // Assign occurrence keys before partitioning, even for duplicate server keys.
+        const progress: number[] = [], rest: number[] = [];
+        rows.forEach(({ purpose }, i) => (purpose === 'continue' || purpose === 'nextUp' ? progress : rest).push(i));
+        return at(progress.concat(rest), i => ({ row: rows[i], key: `row:${keys[i]}` }));
+      }
       return at(rows, (row, i) => ({ row, key: `row:${keys[i]}` }));
     }
     case 'row.items': {

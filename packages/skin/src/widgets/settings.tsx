@@ -15,10 +15,11 @@ import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch }: {
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, startupRows }: {
   active?: boolean;
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
+  startupRows?: readonly SettingRow[];
   displayMatching?: DisplayMatchingSettings;
   upscaling?: SettingRow;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
@@ -42,6 +43,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
         choices: [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }],
         pick: (value: string) => launch.set({ ...launch.value, resumeLastChannel: value === 'on' }),
       }] : []),
+      ...(startupRows ?? []),
     ],
   });
   const controls = useRef<ComponentRef<typeof View>>(null);

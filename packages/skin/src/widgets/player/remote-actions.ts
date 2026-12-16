@@ -12,13 +12,19 @@ export function playerRemotePress(event: RemoteEvent): boolean {
 export const PICTURE_TEST_ID = 'player-stage-input';
 export const SCRUBBER_TEST_ID = 'player-scrub';
 
-type ScrubberRemoteAction = { type: 'step' | 'repeat'; direction: -1 | 1 } | { type: 'stop' };
+type ScrubberRemoteAction = { type: 'step' | 'repeat' | 'swipe'; direction: -1 | 1 } | { type: 'stop' };
 
 export function scrubberRemoteAction(event: RemoteEvent, focused: boolean, disabled: boolean): ScrubberRemoteAction | undefined {
   if (disabled) return;
   const usesPressFocus = reportsPressFocus();
   const ownsPress = usesPressFocus ? event.focus === SCRUBBER_TEST_ID : focused;
   switch (event.eventType) {
+    // Touch events do not carry native press focus. Horizontal focus containment
+    // keeps the swipe on the focused timeline while the event reaches JS.
+    case 'swipeLeft':
+    case 'swipeRight':
+      if (focused) return { type: 'swipe', direction: event.eventType === 'swipeRight' ? 1 : -1 };
+      return;
     case 'longLeft':
     case 'longRight':
       // A hold can end after native focus has left the timeline.
@@ -87,7 +93,8 @@ export type RemoteTimeline = {
   focused: boolean;
   disabled: boolean;
   pendingPress?: { current: TimelinePress | null };
-  step(direction: -1 | 1): void;
+  /** explicit grabs the timeline: nothing commits until Select. */
+  step(direction: -1 | 1, explicit?: boolean): void;
   startRepeat?(direction: -1 | 1): void;
   refreshRepeat?(direction: -1 | 1): void;
   stopRepeat?(direction?: -1 | 1): void;
@@ -107,6 +114,10 @@ export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline 
     const action = scrubberRemoteAction(event, timeline.focused, timeline.disabled);
     switch (action?.type) {
       case 'step': timeline.step(action.direction); break;
+      case 'swipe':
+        timeline.stopRepeat?.();
+        timeline.step(action.direction, true);
+        break;
       case 'repeat': timeline.startRepeat?.(action.direction); break;
       case 'stop': timeline.stopRepeat?.(eventType === 'longRight' ? 1 : -1); break;
     }

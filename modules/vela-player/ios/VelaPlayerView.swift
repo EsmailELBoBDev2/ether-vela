@@ -62,6 +62,7 @@ final class VelaPlayerView: ExpoView {
     func commitProps() { session.commitProps() }
     func setAmbient(_ value: Bool) { session.setAmbient(value) }
     func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }
+    func setPreroll(_ value: Bool) { session.setPreroll(value) }
     func setTile(_ value: Int?) { session.setTile(value) }
     func setCaptionInsets(_ value: [String: Any]?) { session.setCaptionInsets(value) }
     func setPgsWindow(_ value: [String: Any]?) { session.setPgsWindow(value) }
@@ -73,6 +74,7 @@ final class VelaPlayerView: ExpoView {
     func setPlan(_ object: [String: Any]?) { session.setPlan(object) }
     func setMediaAuthorization(_ result: [String: Any]?) { session.setMediaAuthorization(result) }
     func setServerError(_ failure: [String: Any]?) { session.setServerError(failure) }
+    func setAudioShaping(_ shaping: [String: Any]?) { session.setAudioShaping(shaping) }
     func setSound(_ sound: [String: Any]?) { session.setSound(sound) }
     func setCommand(_ command: [String: Any]?) { session.setCommand(command) }
 }

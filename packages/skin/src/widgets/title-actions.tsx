@@ -3,7 +3,7 @@ import { episodeSpoilerCard } from '../episode-spoilers';
 // Capability-backed title mutations shown on every built-in title surface.
 import { downloadOfferReason, downloadPercent, formatDownloadBytes, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type DownloadOptions, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { useCallback, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
 import { focusPressDoing } from '../escape';
@@ -20,13 +20,16 @@ import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
+import { isAutomaticVersion, selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionBadge, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
+
+const PreparedTitleActions = createContext<{ id: string; actions: Actions | null } | undefined>(undefined);
 
 /** Supplies the title document's version bindings and handles its sheet action. */
-export function TitleVersionsScope({ id, host, children }: {
-  id: string; host: SkinHost; children(host: SkinHost): ReactNode;
+export function TitleVersionsScope({ id, host, prepare, openingReadPending, children }: {
+  id: string; host: SkinHost; prepare?: boolean; openingReadPending?: boolean; children(host: SkinHost): ReactNode;
 }) {
   const vela = useVela();
+  const [prepared, setPrepared] = useState<{ id: string; actions: Actions | null }>();
   const [data, setData] = useState<TitleVersions | null>(null);
   const [open, setOpen] = useState(false);
   const [choiceId, setChoiceId] = useState<string>();
@@ -37,10 +40,20 @@ export function TitleVersionsScope({ id, host, children }: {
     const controller = new AbortController();
     setData(null);
     setChoiceId(undefined);
-    if (id) void vela.catalogue.titleVersions(id, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setData(value); }).catch(() => {});
+    if (id) {
+      const versions = vela.catalogue.titleVersions(id, controller.signal).catch(() => null);
+      const actions = prepare ? vela.catalogue.titleActions(id).catch(() => null) : Promise.resolve(null);
+      void Promise.all([versions, actions]).then(([data, actions]) => {
+        if (controller.signal.aborted) return;
+        setData(data);
+        if (prepare) setPrepared({ id, actions });
+      });
+    }
     return () => controller.abort();
-  }, [vela, id]);
+  }, [vela, id, prepare]);
+  const initialActions = prepare && prepared?.id === id ? prepared : undefined;
+  // Keep the frame and its opening layout in place until the detail and its toolbar can draw together.
+  const opening = prepare && host.env.load === 'ready' && (openingReadPending || !initialActions);
   const hasVersions = (data?.versions.length ?? 0) > 1;
   const choice = selectedVersion(data?.versions, choiceId);
   const current = choice ?? selectedVersion(data?.versions, data?.selectedVersionId) ?? data?.versions[0];
@@ -48,15 +61,17 @@ export function TitleVersionsScope({ id, host, children }: {
   const detail = host.env.detail;
   const scopedDetail = detail && {
     ...detail,
-    title: detail.title.map(card => withPlaybackDuration(card, current?.durationSeconds)),
+    title: detail.resumeSeconds > 0 || !current || isAutomaticVersion(current)
+      ? detail.title : detail.title.map(card => withPlaybackDuration(card, current.durationSeconds)),
     canOpenDiscMenu: detail.canOpenDiscMenu || !!choice?.disc && choice.disc.menus !== 'none',
   };
   const scoped: SkinHost = {
     ...host,
     env: {
       ...host.env,
-      detail: scopedDetail,
-      hasVersions,
+      load: opening ? 'loading' : host.env.load,
+      detail: opening ? undefined : scopedDetail,
+      hasVersions: !opening && hasVersions,
       versionLabel: current ? versionSummary(current) : '',
     },
     dispatch(action, arg) {
@@ -80,7 +95,7 @@ export function TitleVersionsScope({ id, host, children }: {
   }, [id]);
 
   return <>
-    {children(scoped)}
+    <PreparedTitleActions.Provider value={initialActions}>{children(scoped)}</PreparedTitleActions.Provider>
     {data && <HostContext.Provider value={host}>
       <VersionsSheet id={id} data={data} open={open} currentId={current?.id} onClose={() => setOpen(false)}
         onClosed={restoreFocus} onChoose={version => {
@@ -122,7 +137,7 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
         <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
           contentContainerStyle={{ padding: small ? 12 : 20, gap: 8 }}>
           <Text accessibilityRole="header" style={[look.text({ 'font-size': small ? '22px' : '28px', 'font-weight': '700' }), { paddingHorizontal: 4 }]}>Versions</Text>
-          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
+          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Remembered for this show: {data.rememberedChoice.label}</Text> : null}
           {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === currentId}
             controlRef={version.id === entryId ? entry : undefined} disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
@@ -146,7 +161,7 @@ function VersionRow({ version, selected, disabled, small, run, controlRef }: {
   const unavailable = versionIsUnavailable(version);
   const status = versionAvailability(version);
   const stereoLabel = versionStereoLabel(version);
-  const badge = version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
+  const badge = versionBadge(version, 'detail');
   const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
   return (
     <VersionControl controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
@@ -198,16 +213,19 @@ export function TitleActions() {
   const title = item && episodeSpoilerCard(item, host.env.episodeSpoilers);
   const id = title?.id ?? '';
   const showFeedback = useWatchFeedback();
-  const [actions, setActions] = useState<Actions | null>(null);
+  const prepared = useContext(PreparedTitleActions);
+  const initial = prepared?.id === id ? prepared : undefined;
+  const [changedActions, setActions] = useState<Actions | null>();
+  const actions = changedActions === undefined ? initial?.actions : changedActions;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   useEffect(() => {
     let live = true;
-    setActions(null);
-    if (id) void vela.catalogue.titleActions(id).then(value => { if (live) setActions(value); }).catch(() => {});
+    setActions(undefined);
+    if (id && !initial) void vela.catalogue.titleActions(id).then(value => { if (live) setActions(value); }).catch(() => {});
     return () => { live = false; };
-  }, [vela, id]);
+  }, [vela, id, initial]);
   const canFavorite = host.env.favoritesAllowed && actions?.favorite;
   const hasWatchActions = !!actions && (actions.watched || canFavorite || actions.watchlist || actions.notInterested);
   const supportsDownloads = useVelaState(state => state.downloads.supported);
@@ -233,7 +251,7 @@ export function TitleActions() {
 
   return (
     <View style={{ alignItems: 'flex-start', maxWidth: '100%', gap: 4 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 2 }}>
+      <View style={{ flexDirection: 'row', flexWrap: host.env.small ? 'wrap' : 'nowrap', alignItems: 'center', gap: 8, padding: 2 }}>
         {actions?.watched ? playedActions(title.kind, actions.watch, title.progressSeconds > 0 || actions.hasEpisodeProgress).map(({ played, label }) =>
           <ActionButton key={String(played)} testID={played || actions.watch.played ? 'detail-watch-played' : 'detail-watch-unwatched'} disabled={busy}
             icon={played ? 'checkmark' : 'check-circle'} active={!played && actions.watch.played}

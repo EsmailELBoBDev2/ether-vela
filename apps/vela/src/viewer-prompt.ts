@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { preferences } from './data/preferences';
 import { watchViewerVisibility } from './data/viewer-visibility';
 
@@ -32,8 +32,9 @@ export function useViewerPrompt(onPrompt: () => void) {
     // Opening is evaluated once per app mount. Changes also apply to the next foreground event.
   }, [onPrompt]);
 
-  return [settings, (next: ViewerPromptSettings) => {
+  const update = useCallback((next: ViewerPromptSettings) => {
     preferences.set(SETTINGS, JSON.stringify(next));
     setSettings(next);
-  }] as const;
+  }, []);
+  return useMemo(() => [settings, update] as const, [settings, update]);
 }

@@ -14,6 +14,7 @@ internal static class Capabilities
             videoCodecs = new[] { "h264", "hevc", "vp9", "av1" },
             audioCodecs = new[] { "aac", "ac3", "eac3" },
             subtitleFormats = new[] { "webvtt", "srt", "ass", "ssa", "pgs", "tx3g" },
+            features = new { audioShaping = new { nightMode = true, dialogueBoost = true, loudness = true } },
             hls = true,
             mse = false,
             originalPlayback = new

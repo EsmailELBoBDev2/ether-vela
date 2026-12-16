@@ -76,8 +76,8 @@ export function screenItemKey(items: Items, c: Ctx, e: Env): string {
 }
 
 /** A repeat's items, screen or skin (render.tsx calls this for every repeat). */
-export function items(node: { over: string; limit: number; items?: Items }, c: Ctx, e: Env): Ctx[] {
-  return node.items ? screenItems(node.items, c, e) : collection(node.over, c, e, node.limit);
+export function items(node: { over: string; limit: number; items?: Items }, c: Ctx, e: Env, progressFirst = false): Ctx[] {
+  return node.items ? screenItems(node.items, c, e) : collection(node.over, c, e, node.limit, progressFirst);
 }
 
 /** A repeat item's React key, screen or skin. */

@@ -79,6 +79,7 @@ const programmeLine = (x: LiveProgrammeHit) => (x.episode !== '' ? `${x.episode}
 export const SEARCH_VOCABULARY: Record<string, Accessor> = {
   'search.canSearchAll': over(s => yes(!!s.canSearchAll || !!s.sections)),
   'search.allServers': over(s => yes(!!s.sections)),
+  'search.filtering': over(s => yes(!!s.filtering)),
   'search.waitingForSources': over(s => yes(!!s.typeAhead && !!s.refreshing)),
   'search.sourceCount': over(s => String(s.sources?.reduce((count, source) => count + source.items.length, 0) ?? 0)),
   'search.sourceName': c => c.searchSource?.label ?? '',

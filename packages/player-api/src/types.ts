@@ -1,7 +1,7 @@
 // The player view contract (docs/architecture.md). Every implementation
 // (Apple AetherEngine, Android Media3 and the WebCodecs/WebGPU core) takes these props and emits
 // these events.
-import type { Command, Failure, PlaybackSession, Snapshot } from './model';
+import type { Command, Failure, PlaybackSession, Snapshot, WarmAdmission } from './model';
 import type {
   AudioOutputFormat,
   AudioSourceFormat,
@@ -19,7 +19,7 @@ import type {
   SessionCommand,
 } from '@vela/protocol/types';
 
-export type { Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand };
+export type { Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand, WarmAdmission };
 export type {
   AudioOutputFormat,
   AudioSourceFormat,
@@ -72,7 +72,36 @@ export interface PlaybackSound {
   volume?: number;
 }
 
+/** Values mapped by core from the per-play controls. Omitted processing stages are bypassed. */
+export interface AudioShapingDSP {
+  dialogueGainDB: number;
+  loudnessTargetLUFS?: number;
+  loudnessGainDB?: number;
+  loudnessMeter?: {
+    targetLUFS: number;
+    maxGainDB: number;
+    adjustmentSeconds: number;
+    absoluteGateLUFS: number;
+    relativeGateDB: number;
+    offsetLUFS: number;
+    windowSeconds: number;
+    stepSeconds: number;
+    surroundWeight: number;
+    coefficients: Record<string, number[][]>;
+  };
+  limiterDB: number;
+  compressor?: {
+    thresholdDB: number;
+    ratio: number;
+    makeupGainDB: number;
+    attackMilliseconds: number;
+    releaseMilliseconds: number;
+    kneeDB: number;
+  };
+}
+
 export interface VelaPlayerProps {
+  audioShaping?: AudioShapingDSP;
   /** Viewer-owned sound settings, applied before starting each new player view. */
   sound?: PlaybackSound;
   captionInsets?: CaptionInsets;
@@ -80,9 +109,12 @@ export interface VelaPlayerProps {
   session?: PlaybackSession;
   /** A server plan, translated by the implementation; used instead of `session`. */
   plan?: PlaybackPlan;
+  /** Prepare one paused frame without claiming audio focus or the foreground picture. */
+  preroll?: boolean;
   playActionId?: string;
   /** The latest command. Each id is consumed once; an id at or below the last consumed one is ignored. */
   command?: Command;
+  warmAdmission?: WarmAdmission;
   /** A muted preview (hero or live tile): no observations, no fullscreen or picture-in-picture. */
   ambient?: boolean;
   /** False leaves transport input with the containing surface, for example a rendered disc menu. */
@@ -192,6 +224,8 @@ export interface VelaPlayerModule {
   onCapabilitiesChanged?(listener: () => void): () => void;
   /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
   hdrOutput?(): Promise<HDROutputState | null>;
+  /** Active output in physical pixels. Null if the host cannot measure its HDR capability. */
+  playbackDisplay?(): Promise<{ width: number; height: number; hdrSupported: boolean; hdrActive: boolean; matchDynamicRange: boolean } | null>;
   /** The current item's Apple scaler preference. Null means the item has no supported input. */
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   onVideoUpscalingChanged?(listener: () => void): () => void;

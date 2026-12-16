@@ -180,7 +180,7 @@ test('a refused start keeps its message and request key, and Back stops the next
       m.caption = {}
       m.page = { title: "Title" }
       m.playing.detail = { title: { id: "movie" } }
-      result = { code: 503, retryAfter: "5", data: { error: { code: "preparing", message: "Waiting for the download service…", retry: { allowed: true } } } }
+      result = { code: 503, retryAfter: "5", data: { error: { code: "preparing", message: "Waiting for the source…", retry: { allowed: true } } } }
       playerResult("plan", result)
       print m.startRetryTimer.duration = 5 and m.startRetryTimer.control = "start"
       retryPlayerStart()
@@ -198,5 +198,5 @@ test('a refused start keeps its message and request key, and Back stops the next
       print callback
       if callback = "plan" then print body.idempotencyKey
     end sub
-  `, { stubPlayerRender: true })).toBe('Waiting for the download service…\ntrue\nplan\noriginal\ntrue\nPreparing playback…\ndetail\ntrue\ntrue');
+  `, { stubPlayerRender: true })).toBe('Waiting for the source…\ntrue\nplan\noriginal\ntrue\nPreparing playback…\ndetail\ntrue\ntrue');
 });

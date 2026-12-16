@@ -2,6 +2,8 @@
 package app.ether.vela.player
 
 internal class PlayerState {
+  var adaptiveBody: Map<String, Number>? = null
+  var warmRung: Map<String, Int>? = null
   enum class Phase(val wire: String) {
     LOADING("loading"),
     PLAYING("playing"),
@@ -13,6 +15,7 @@ internal class PlayerState {
   }
 
   var loaded = false
+  var audioShapingState: String? = null
   var hasFrame = false
   var hasVideoTrack = false
   var audioWithoutSurface = false
@@ -25,6 +28,7 @@ internal class PlayerState {
   var finished = false
   /** Seconds of media read ahead of the position. */
   var cacheAhead: Double? = null
+  var localSeekRange: Pair<Double, Double>? = null
   /** Bytes per second the cache fills at. */
   var cacheSpeed: Long? = null
   /** Media bytes received so far; grows while a slow start is still getting somewhere. */
@@ -64,10 +68,11 @@ internal class PlayerState {
       else -> Phase.PLAYING
     }
 
-  /** The engine track id of a source stream (the plan stream index). */
-  fun trackId(type: String, streamIndex: Int): Long? {
-    val track = tracks.firstOrNull { it["type"] == type && (it["ff-index"] as? Long)?.toInt() == streamIndex }
-    return track?.get("id") as? Long
+  /** Only a supported, identified track is eligible for in-place selection. */
+  fun carriedTrackId(type: String, planId: String?): Long? {
+    if (planId == null) return null
+    return tracks.singleOrNull { it["type"] == type && it["plan-id"] == planId && it["supported"] != false }
+      ?.get("id") as? Long
   }
 
   /** sdr, hdr10, hlg or dv from the decoded video's parameters. */

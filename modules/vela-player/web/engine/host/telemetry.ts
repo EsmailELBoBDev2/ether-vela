@@ -12,6 +12,11 @@ import { captionChoices } from './native-captions';
 
 export function snapshotHost(context: HostContext): Snapshot {
   const ranges = context.surface.video.buffered;
+  const browserRanges = context.media.runtime ? undefined
+    : Array.from({ length: Math.min(ranges.length, 32) }, (_, i) => ({
+        start: context.media.nativeOrigin + ranges.start(i),
+        end: context.media.nativeOrigin + ranges.end(i),
+      }));
   const quality = context.surface.video.getVideoPlaybackQuality?.();
   const listedAudio =
     context.media.runtime && context.media.runtime.supportsLocalAudioSwitch !== false
@@ -96,6 +101,8 @@ export function snapshotHost(context: HostContext): Snapshot {
     sourceGeneration: context.session.controller.source,
     seekGeneration: context.session.controller.seek,
     state: context.session.pendingSeek ? 'buffering' : context.playback.status,
+    audioShapingState: context.media.backend === 'webgpu'
+      ? context.media.runtime?.audioShapingState : context.surface.shapingGraph?.state,
     videoPresented: context.watchdog.frameSeen || (readout?.presentedFrames ?? 0) > 0,
     sourceId: context.media.source?.id ?? null,
     strategy: bound ? context.media.source?.strategy ?? null : null,
@@ -109,6 +116,8 @@ export function snapshotHost(context: HostContext): Snapshot {
           }
         : undefined,
     backend: context.media.backend,
+    warmRung: bound ? context.media.pipeline?.warmRung : undefined,
+    adaptiveBody: bound ? context.media.pipeline?.bandwidth.adaptiveBody : undefined,
     // A stream played without a ladder is no quality the plan names.
     renditionId: context.media.pipeline?.current
       ? context.media.pipeline.current.id === STREAM_RENDITION
@@ -130,6 +139,7 @@ export function snapshotHost(context: HostContext): Snapshot {
       ),
       fullscreen: fullscreenAvailable(context),
       audioSwitch: audioTrackIds.length > 1,
+      publishedSeek: !!context.media.source && (!context.media.pipeline || context.media.pipeline.publishedStart !== null),
     },
     lockedQuality: context.quality.manual,
     audioTracks:
@@ -193,14 +203,12 @@ export function snapshotHost(context: HostContext): Snapshot {
         : null,
     position: readPosition(context),
     duration: readDuration(context),
+    localSeekRanges: browserRanges,
     playable: context.media.runtime
       ? ahead !== null && ahead > 0
         ? [{ start: readPosition(context), end: readPosition(context) + ahead }]
         : []
-      : Array.from({ length: Math.min(ranges.length, 32) }, (_, i) => ({
-          start: context.media.nativeOrigin + ranges.start(i),
-          end: context.media.nativeOrigin + ranges.end(i),
-        })),
+      : browserRanges ?? [],
     throughputBps: context.media.pipeline?.bandwidth.bps ?? readout?.throughputBps ?? null,
     droppedFrames:
       context.playback.terminalMedia?.dropped ??
@@ -230,6 +238,7 @@ export function observationAllowed(context: HostContext) {
   return (
     context.session.current?.serverState !== 'ended' &&
     !context.session.pendingSeek &&
+    !context.surface.video.seeking &&
     !context.session.pendingSwitch &&
     (context.watchdog.frameSeen ||
       context.playback.status === 'failed' ||

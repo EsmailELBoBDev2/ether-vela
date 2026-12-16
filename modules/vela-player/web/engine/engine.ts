@@ -1,4 +1,4 @@
-import type { CaptionInsets, PgsPlaybackWindow, PlaybackSound, VobSubPlaybackWindow } from '@vela/player-api';
+import type { AudioShapingDSP, CaptionInsets, PgsPlaybackWindow, PlaybackSound, VobSubPlaybackWindow, WarmAdmission } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './host/services';
 import type { Command, EngineEvent, PlaybackSession, Snapshot } from './model';
 import type { BrowserMediaAccess } from './media-auth';
@@ -25,6 +25,13 @@ export class PlaybackEngine {
   ) {
     this.context = createHostContext(video, deliver, fullscreenContainer, ambient, mediaAccess, runtimes, shared, persistSound);
   }
+  setWarmAdmission(result: WarmAdmission) {
+    const current = this.snapshot();
+    if (result.sessionId === current.sessionId && result.sourceGeneration === current.sourceGeneration &&
+      result.seekGeneration === current.seekGeneration) {
+      this.context.media.pipeline?.resolveWarm(result.variant, result.attempt, result.admitted);
+    }
+  }
   setCaptionInsets(insets: CaptionInsets | undefined) {
     this.context.surface.captionInsets = insets;
   }
@@ -38,6 +45,11 @@ export class PlaybackEngine {
   setSound(sound: PlaybackSound) {
     applyPlaybackSound(this.context, sound);
     publishHostState(this.context);
+  }
+  setAudioShaping(settings: AudioShapingDSP | undefined) {
+    this.context.surface.audioShaping = settings;
+    this.context.media.runtime?.setAudioShaping?.(settings);
+    publishHostState(this.context, true);
   }
   get video() {
     return this.context.surface.video;

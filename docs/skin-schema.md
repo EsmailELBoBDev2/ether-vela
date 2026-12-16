@@ -278,3 +278,52 @@ turns it on again. A skin cannot turn it on or off. Off, Now Playing draws the a
 (`$ui.page` over the item's accent and blurred cover) and no stage is created: no renderer, GPU
 work or audio analysis, and no full-screen entry. Reduce Motion holds a still frame while it is
 on.
+
+## Renderer 34
+
+Set `focusWithin: true` on a non-pressable box to apply its `focus` style while
+a descendant document control has focus. For example, a navigation rail can
+set `width: '72px'` and `overflow-x: 'hidden'` in its style and expand to
+`width: '240px'` in its focus style. Keep the icon and label in one fixed-width
+row. The container adds no focus stop. Nested containers also expand, including
+across inner `group` boundaries. Pressable boxes retain their own focus behavior.
+
+## Renderer 35
+
+Set `traits.progressFirst: true` to show loaded Home rows with purpose
+`continue` or `nextUp` before the remaining rows. Each group retains server
+order. Row keys and pagination cursors stay with their rows. Without this
+trait, `home.rows` follows the server order.
+
+## Renderer 36
+
+A skin may provide `templates.velaHeroRestart` to style Restart beside Resume
+on Home. Declare renderer 36. Use a box containing only icons and text. Vela
+supplies the play action, start position, accessible label and localized text.
+Use `small` on the box for compact dimensions and on the text to hide it when
+only the icon fits. Keep the icon visible in that case. A missing template,
+empty box or unsupported child keeps the default pill or compact circle.
+Title and episode actions keep their existing appearance.
+
+```ts
+velaHeroRestart: {
+  type: 'box',
+  style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center',
+    'justify-content': 'center', height: '44px', gap: '8px', 'border-radius': '6px',
+    'background-color': '$ui.control', padding: '0px 16px' },
+  small: { width: '44px', padding: '0px' },
+  children: [
+    { type: 'icon', symbol: 'restart', style: { width: '18px', height: '18px' } },
+    { type: 'text', text: '{t:ui.restart}', small: { display: 'none' } },
+  ],
+}
+```
+
+## Renderer 37
+
+In a destination repeat, `dest.media` reads the library's media class
+(`video`, `music`, `audiobook`, `book`, `podcast` or `photo`) and
+`dest.experience` reads its experience (`watch`, `listen`, `read`, `gallery`
+or `live`). Both read as empty when absent. Use these to choose navigation
+icons before falling back to `dest.kind`, since a music library and a TV
+library may both have kind `shows`.

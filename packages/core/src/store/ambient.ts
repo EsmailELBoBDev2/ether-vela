@@ -1,11 +1,11 @@
-// What the viewer sees reads quietly as they return to it. Hosts say only which surface is focused
-// and when the viewer came back (the app foregrounded, the window focused, an idle tick); the
+// Hosts report which surface is focused and when a background refresh is due to be considered
+// (the app foregrounded, the window focused, an idle tick); the
 // policy (spacing, failure floor, joining a read in flight) is the surface's own store's.
 import type * as V from '../wire';
 import type { Catalogue } from './catalogue';
 import type { Home } from './home';
 
-/** A surface that reads quietly on return: Home, or a library's recommended rows (one tab's). */
+/** A surface eligible for background refresh. */
 export type AmbientSurface = { kind: 'home' } | { kind: 'library'; id: string; library: V.Library['kind']; tab?: string };
 
 export class Ambient {
@@ -13,10 +13,9 @@ export class Ambient {
 
   constructor(private readonly home: Home, private readonly catalogue: Catalogue) {}
 
-  /** The viewer focused this surface: it reads now if due. Returns what ends it (the surface lost focus). */
+  /** Register the focused surface. Closing a route above it restores focus without a read. */
   show(surface: AmbientSurface): () => void {
     this.shown = surface;
-    void this.returned();
     return () => { if (this.shown === surface) this.shown = undefined; };
   }
 

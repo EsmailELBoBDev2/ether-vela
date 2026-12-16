@@ -40,7 +40,7 @@ parameters.
 | POST | /libraries/:id/live/play | LibraryLivePlaybackRequest | PlaybackPlan |
 | GET | /rows | RowsQuery (query) | Page<Row> |
 | GET | /rows/:id | cursor, limit (query) | Row |
-| GET | /collections/:id | cursor, limit (query) | CollectionContents |
+| GET | /collections/:id | cursor, limit, sort, direction (query) | CollectionContents |
 | GET | /titles/:id | — | TitleDetail |
 | GET, HEAD | /themes/:grant/theme.m4a | opaque URL grant; optional Range header | theme audio bytes |
 | GET | /titles/:id/children | cursor, limit, role or level (query; role/level with features.pluginLevels.childRoles) | ChildrenPage |
@@ -311,6 +311,16 @@ without upscaling. Ether's Vela image grants use canonical w/h parameters (not
 width/height aliases), capped at4000; explicit w=0 requests the source/default
 image and preserves an unmeasured-source URL against client sizing fallbacks.
 
+Home network collection entries can include `brandColor` (an opaque
+`#rrggbb` tile color) and `logoIsWordmark` (a boolean). The image uses the
+existing `artwork` entry with `kind: "logo"`. Set the flag to true for a
+transparent wordmark suitable for monochrome tinting or false for a provider
+icon. Send the flag independently of the color and preserve an explicit false.
+Unknown logo dimensions may be sent as 0/0 when the flag is present. Wordmark
+URLs should preserve transparency and serve source art at 640px wide when
+available. With older entries, clients can use measured landscape logo artwork
+or render the collection's name.
+
 ## Partial search results
 
 Descriptive search may return `descriptive.state: "partial"` with early `items`
@@ -445,7 +455,7 @@ reconnect and while streaming; revoked credentials close the stream. Ended sessi
 retain a final snapshot for bounded reconnection; `ended` closes the stream.
 
 `PlaybackPlan.sourceOrigin?: string` gives the display name of the service supplying
-the active source, such as Real-Debrid, Usenet, Debrid, Local file, or a plugin's
+the active source, such as Cloud storage, Network share, Local file, or a plugin's
 display name.
 Show it alongside the release name in Playback info. Use the latest plan after a
 version switch, source failover, or original-file replacement. Ether omits the
@@ -617,8 +627,15 @@ Absent feature means unsupported; clients handle feature_unavailable without ret
 Source/timeline IDs are omitted when unknown; absence never proves compatibility.
 
 Collections, playlists and directories use `/collections/:id`; Collection.kind
-identifies the destination. Contents are RowEntry values in server order with
-viewer-bound receipt tokens. Cache and cursor rules are identical to rows.
+identifies the destination. Contents are RowEntry values with viewer-bound
+receipt tokens. The first page may include a top-level `browse` with `sorts`,
+`defaultSort` and `defaultDirection` from LibraryBrowseOptions. The advertised
+sort IDs use the same vocabulary as library items. Without `browse`, clients
+hide sorting and use server order. The default is server order, with popular
+and recent titles first for networks. Sending only `direction=desc` reverses
+server order. `lastViewed` uses the signed-in viewer's history and places unviewed
+titles last. Send the same `sort` and `direction` for each page and omit the cursor when changing either. Cache and cursor rules are
+otherwise identical to rows.
 
 TitleDetail.mediaSummary contains only known fields from verified, non-estimated
 source tracks, without resolving media during browsing. Crew is an optional
@@ -655,6 +672,20 @@ Mode is the initial player buffering preference, not a server latency guarantee.
 Track.codec describes the delivered track format (for example WebVTT for a VTT
 sidecar), while mediaSummary retains source codec facts. Empty publishedRanges
 means no publication proof was reported; it does not prove a media outage.
+
+A VOD plan with `publishedSeek: true` accepts a seek within the
+`publishedRanges` in the session GET or SSE snapshot. Each range is half-open
+in title seconds and belongs to the snapshot's session, selected path, and
+source and seek generations. Publication changes advance the cursor.
+
+For a retained-output seek, suspend observation delivery before capturing the
+highest issued observation sequence (zero if none). Send the usual seek with
+`reusePublishedOutput: { throughObservationSequence }`. A successful reply
+returns the accepted position in the existing stream and preserves both
+generations. Observations at or below the watermark are acknowledged without
+moving the server clock. Resume reporting after landing. A
+`409 seek_range_unavailable` leaves the session unchanged and allows an ordinary
+seek with a fresh idempotency key. Stale generations use the usual recovery.
 
 ClientCapabilities.hls declares native HLS acceptance (the browser's HLS MIME
 probe); mse separately declares MSE availability. MSE alone does not promise TS

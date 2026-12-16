@@ -5,6 +5,40 @@ import { requestSeek } from './authorizations';
 import { activateSource } from './media';
 import { publishHostState } from './events';
 import { resetProgress } from './watchdog';
+import { playMedia } from './transport';
+
+export async function seekPublished(context: HostContext, command: Extract<Command, { type: 'seekPublished' }>) {
+  const token = context.session.controller.token();
+  const source = context.media.source;
+  if (!source || source.id !== command.pathId || token.source !== command.sourceGeneration ||
+      token.seek !== command.seekGeneration || !Number.isFinite(command.seconds)) {
+    throw new Error('Playback source changed');
+  }
+  const seconds = command.seconds;
+  context.session.pendingSeek = { position: seconds, startedAt: performance.now(), authorized: true };
+  resetProgress(context, seconds);
+  if (context.tracks.overlay)
+    void context.tracks.overlay.seek(seconds, ++context.tracks.overlayEpoch).catch(() => {});
+  const runtime = context.media.runtime;
+  if (runtime) {
+    await runtime.seek(seconds);
+    if (context.session.controller.current(token) && context.media.runtime === runtime) {
+      if (context.playback.wantsPlay) runtime.resume();
+      context.session.pendingSeek = undefined;
+      context.playback.status = runtime.readout.state;
+    }
+  } else if (context.media.pipeline) {
+    const pipeline = context.media.pipeline;
+    if (!pipeline.seekPublished(seconds, () => {
+      if (context.session.controller.current(token) && context.media.pipeline === pipeline && context.playback.wantsPlay)
+        void playMedia(context);
+    })) throw new Error('Published position is unavailable on the active playlist');
+  } else {
+    context.surface.video.currentTime = Math.max(0, seconds - context.media.nativeOrigin);
+    if (context.playback.wantsPlay) void playMedia(context);
+  }
+  publishHostState(context);
+}
 export async function seekFromCommand(
   context: HostContext,
   command: Extract<
@@ -44,6 +78,19 @@ export async function seekFromCommand(
       context.playback.status = original.readout.state;
     }
     return true;
+  }
+  if (command.local && !context.media.runtime && context.media.source && !context.session.pendingSeek) {
+    const video = context.surface.video;
+    const target = command.seconds - context.media.nativeOrigin;
+    const ranges = video.buffered;
+    if (Array.from({ length: ranges.length }, (_, i) => i)
+      .some(i => target >= ranges.start(i) && target < ranges.end(i))) {
+      resetProgress(context, command.seconds);
+      if (context.tracks.overlay)
+        void context.tracks.overlay.seek(command.seconds, ++context.tracks.overlayEpoch).catch(() => {});
+      video.currentTime = target;
+      return true;
+    }
   }
   if (context.session.current?.serverControlled) {
     requestSeek(context, command.seconds);

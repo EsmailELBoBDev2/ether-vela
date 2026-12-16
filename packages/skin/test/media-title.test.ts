@@ -99,11 +99,14 @@ test('plugin pages inherit the active detail geometry and close controls and own
     const resolved = resolveDocument(doc, width);
     const plugin = resolved.pluginPage;
     const title = resolved.routes.title!;
-    for (const id of ['detail-route', 'detail-frame', 'detail-close', 'detail-back']) {
+    for (const id of ['detail-route', 'detail-frame']) {
       const layers = (tree: RNode) => find(tree, node => testId(node) === id)
         .map(({ base, states, motion, when }) => ({ base, states, motion, when }));
       expect(layers(plugin), name).toEqual(layers(title));
     }
+    const closes = (tree: RNode) => find(tree, node => testId(node) === 'detail-close' || testId(node) === 'detail-back');
+    expect(closes(plugin).map(testId), name).toEqual(closes(title).map(testId));
+    expect(closes(plugin).every(control => control.base.style.position !== 'absolute'), name).toBe(true);
     const outlets = find(plugin, node => node.kind === 'slot' && node.slot === 'children');
     expect(outlets, name).toHaveLength(1);
     expect(outlets[0].base.style.flex, name).toBe('1');

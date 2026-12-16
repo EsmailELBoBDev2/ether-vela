@@ -54,12 +54,16 @@ function seeThrough(node: HTMLElement): () => void {
 
 /** Subtitle appearance is the page's preference (shared with the browser engine); libmpv draws it. */
 function serializable(props: VelaPlayerProps, subtitles: SubtitlePreferences) {
-  const command = props.command?.type === 'fullscreen' || props.command?.type === 'subtitleStyle' ? undefined : props.command;
+  let command = props.command?.type === 'fullscreen' || props.command?.type === 'subtitleStyle' ? undefined : props.command;
+  // An explicit server path (including Original on a capped plan) is a session switch.
+  if (command?.type === 'quality' && command.renditionId?.startsWith('path:')) {
+    command = { id: command.id, type: 'switchPath', pathId: command.renditionId.slice(5) };
+  }
   const plan = props.plan;
   const path = plan?.paths.find(path => path.id === plan.selectedPathId);
   return { plan: plan ? embeddedBitmapSubtitles(plan, lastNativeCapabilities()) : null, attachmentKey: mediaAttachmentKey(path), earliestEnd: earliestMediaEnd(plan?.durationSeconds),
     command, active: props.active, metadata: props.metadata, serverError: props.serverError, subtitleAppearance: subtitles,
-    pgsWindow: props.pgsWindow };
+    pgsWindow: props.pgsWindow, audioShaping: props.audioShaping };
 }
 export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerProps, fallback?: (props: VelaPlayerProps) => WebPlayerHost): WebPlayerHost {
   const id = `windows-player-${++sequence}`;
@@ -176,7 +180,7 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
     update(next) {
       const captionOnly = next.captionInsets !== props.captionInsets &&
         next.plan === props.plan && next.command === props.command &&
-        next.sound === props.sound && next.active === props.active && next.serverError === props.serverError && next.metadata === props.metadata;
+        next.sound === props.sound && next.audioShaping === props.audioShaping && next.active === props.active && next.serverError === props.serverError && next.metadata === props.metadata;
       props = next;
       if (browser) { browser.update(next); return; }
       if (captionOnly) { publishCaptionInsets(); return; }

@@ -912,7 +912,7 @@ test('webOS Back closes the Plex profile dialog without navigation', async ({ ap
   await signInRemote(page);
   await page.getByTestId('profile-menu').click();
   await page.getByRole('button', { name: "Who's watching?" }).click();
-  await page.getByRole('button', { name: /^Demo Viewer · 1 profile/ }).click();
+  await page.getByTestId('viewer-manage').click();
   await page.getByTestId('viewer-more-profiles').click();
   const dialog = screen.getByRole('dialog', 'Switch Plex Home profile');
   await expect(dialog).toBeVisible();
@@ -1402,18 +1402,24 @@ test('webOS keeps focus in navigation when More disappears on resize', async ({ 
 test('Browser Tab keeps the named Skip to content and Home links in order', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   await app.open('/vela/');
-  await waitForLaunchDismissal(screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
-  await waitForPaint(page.getByTestId('hero-primary'));
   const skip = page.getByRole('link', { name: 'Skip to content', exact: true });
   const brand = page.getByRole('link', { name: 'Vela home', exact: true });
   const home = page.getByRole('link', { name: 'Home', exact: true });
-  for (const link of [skip, brand, home]) {
+  await waitForPaint(page.getByTestId('hero-primary'));
+  // The hero can finish painting during the launch fade while the shell is still inert.
+  await waitForLaunchDismissal(screen);
+  await home.waitFor();
+  await expect.poll(() => skip.evaluate(node => !node.closest('[inert]'))).toBe(true);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  for (const [name, link] of [['Skip to content', skip], ['Vela home', brand], ['Home', home]] as const) {
     await page.keyboard.press('Tab');
-    await expect.poll(() => link.evaluate(node => document.activeElement === node)).toBe(true);
+    await expect.poll(() => link.evaluate(node => document.activeElement === node), { message: name }).toBe(true);
   }
   await page.keyboard.press('Shift+Tab');
+  expect(await brand.evaluate(node => document.activeElement === node)).toBe(true);
   await page.keyboard.press('Shift+Tab');
+  expect(await skip.evaluate(node => document.activeElement === node)).toBe(true);
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('main');
 });
@@ -1515,13 +1521,15 @@ test('webOS 1080p hands off between the pointer and D-pad across the TV routes',
     await app.screenshot('profile-dpad-scope');
     const settings = panel.getByTestId('profile-settings');
     await settings.click();
-    await page.getByTestId('settings-back').waitFor();
+    const settingsBack = page.getByTestId('settings-back');
+    // Down from outside Settings enters at Back. Wait for route entry focus before moving to a radio.
+    await focused(settingsBack);
     await press('ArrowDown');
     await focused(page.getByRole('radio', { name: 'Home', exact: true }));
     await press('ArrowRight');
     await focused(page.getByRole('radio', { name: 'Live TV', exact: true }));
     await press('ArrowUp');
-    await focused(page.getByTestId('settings-back'));
+    await focused(settingsBack);
     await remoteBack(page);
     await expect(screen.getByTestId('settings-screen')).toBeHidden();
 

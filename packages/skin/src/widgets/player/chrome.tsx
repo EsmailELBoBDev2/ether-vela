@@ -31,13 +31,12 @@ import { statsCardPlace } from './performance';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
-import { playbackTimeline } from './timeline';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH, skipPlacement } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
-import { belongs, present, raiseTransportLayer, type PlayerView } from './present';
+import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreviewSource, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
@@ -154,11 +153,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
     return {
       ...playback,
+      audioShaping: state.audioShaping,
       pip: state.pipSupported ?? playback.pip,
       fullscreen: fullscreen.available || playback.fullscreen,
       fullscreenActive: fullscreen.active,
     };
-  }, [state.plan, snapshot, state.sound, state.restoringVersionCursor, state.pipSupported, fullscreen.available, fullscreen.active]);
+  }, [state.plan, snapshot, state.sound, state.audioShaping, state.restoringVersionCursor, state.pipSupported, fullscreen.available, fullscreen.active]);
   const toggleFullscreen = () => {
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
@@ -212,7 +212,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const [reveal, setReveal] = useState<Reveal>('toggle');
   /** The picture's input view kept through a timeline reveal until focus has left it (stage-input.ts). */
   const [stageKept, setStageKept] = useState(false);
-  const lastStep = useRef<{ seconds: number; at: number } | null>(null);
+  const lastStep = useRef<{ seconds: number; at: number; source: string } | null>(null);
   const lastClick = useRef<ClickMemory>(NO_CLICK);
   /** A double click's undo, waiting behind its full-screen command (picture-click.ts). */
   const pendingUndo = useRef<{ command: PlayCommand; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -310,7 +310,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     const timer = setTimeout(() => setLiveSeek(null), 12_000);
     return () => clearTimeout(timer);
   }, [liveSeek]);
-  const waiting = !failed && !slowStart && !seeking && (!state.plan || (view.waiting && !pictureMoving));
+  const waiting = !failed && !slowStart && !seeking && (!state.plan || (view.waiting && !pictureMoving && !state.localSeekInProgress));
   const sendLive = (command: CommandInput) => {
     const plan = state.plan;
     if (command.type === 'catchUp' && (plan?.live?.timeshift || plan?.live?.mode === 'startOver'))
@@ -528,7 +528,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
 
   // A channel's rewind window bounds every seek; one that reaches the live edge goes back to live.
   const rewind = live.live && live.window?.seekable ? live.window : null;
-  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true) => {
+  const seekSource = seekPreviewSource(state.plan);
+  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true, bufferedStep = false) => {
     if (rewind) {
       if (!live.archive && toLive) {
         lastStep.current = null;
@@ -545,11 +546,13 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       setSettlingSeek(true);
       seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
-    lastStep.current = { seconds, at: Date.now() };
-    send({ type: 'seek', seconds });
+    lastStep.current = { seconds, at: Date.now(), source: seekSource };
+    send({ type: 'seek', seconds, bufferedStep });
   };
-  const recentStep = () =>
-    lastStep.current && Date.now() - lastStep.current.at < STEP_MEMORY_MS ? lastStep.current.seconds : null;
+  const recentStep = () => {
+    const step = seekPreviewOnSource(lastStep.current, seekSource);
+    return step && Date.now() - step.at < STEP_MEMORY_MS ? step.seconds : null;
+  };
   // Where the picture is now: a resting chrome draws its clock only every few seconds (session.ts), so a step
   // taken from it counts from the engine's latest report, not from the last drawn one.
   const currentPosition = () => {
@@ -566,7 +569,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const seekBy = (delta: number) => {
     if (blocked) return;
     const { to, toLive } = stepTarget(delta);
-    seek(to, toLive);
+    seek(to, toLive, true, true);
   };
   /** How far a double tap's step would move the picture (picture-tap.ts). */
   const stepReach = (delta: number) => tapReach(delta, {
@@ -735,8 +738,6 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown,
   });
 
-  const timeline = useMemo(() => state.timeline ?? playbackTimeline(),
-    [state.timeline, state.plan?.sessionId, state.plan?.sourceGeneration]);
   const remoteTimeline = useRef<RemoteTimeline | null>(null);
   useShortcuts({
     active: state.routeFocused !== false,
@@ -1187,7 +1188,6 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           visible={idle.visible && (!failed || opened === 'quality')}
           reveal={reveal}
           stepFrom={steady.stepFrom}
-          timelineOwner={timeline}
           remoteTimeline={remoteTimeline}
           onTimelineFocus={steady.timelineFocus}
           blocked={blocked}

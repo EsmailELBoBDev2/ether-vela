@@ -43,8 +43,8 @@ export interface SkinHost {
   screenLinkRefusal?(href: string | undefined, read?: NonNullable<Ctx['screen']>['record']): string | null;
   /** A canonical web destination for a navigation action; absent for non-navigation actions. */
   href?(action: Action, arg: string): string | undefined;
-  /** An image source for a document path: an app asset, the document's own asset, or a URL. */
-  image(src: string): ImageSource | number | undefined;
+  /** An image source for a document path. A grouped result's artwork is scoped to its server. */
+  image(src: string, searchServerId?: string): ImageSource | number | undefined;
   openRow?(row: import('@vela/core').Row): void;
   rowHref?(row: import('@vela/core').Row): string;
   refreshHeroArtwork?(id: string): Promise<{ backdrop: string; poster: string } | undefined>;

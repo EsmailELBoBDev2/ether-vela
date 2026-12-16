@@ -17,6 +17,7 @@ import { watchWidth } from './fold-layout';
 import { focusElement } from '../../escape';
 import { msg } from '@vela/core';
 import { useFocusClaim } from '../common/focus-claim';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 
 const ReturnScroll = createContext<RefObject<ComponentRef<typeof ScrollView> | null> | null>(null);
 const LARGE_MENU_TEXT_SCALE = 1.5;
@@ -168,8 +169,15 @@ export function MenuPanel({
   // A native modal owns Menu/Back at the presented controller/dialog. A JS-only overlay
   // cannot stop tvOS's native stack from receiving that same Menu press and popping the film.
   return <Modal key={dialogKey} visible={anchor !== null} transparent animationType="none"
-    onShow={() => onDialogEvent('show')} onDismiss={() => onDialogEvent('dismiss')}
-    onRequestClose={() => onBack('dialog')} supportedOrientations={['portrait', 'landscape']}>
+    onShow={() => onDialogEvent('show')}
+    onDismiss={() => {
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-player-menu', event: 'dismiss', dialogKey, child });
+      onDialogEvent('dismiss');
+    }}
+    onRequestClose={() => {
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-player-menu', event: 'request-close', dialogKey, child });
+      onBack('dialog');
+    }} supportedOrientations={['portrait', 'landscape']}>
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessible={false} focusable={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       {panel}

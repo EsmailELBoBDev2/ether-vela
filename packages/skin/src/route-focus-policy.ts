@@ -28,6 +28,11 @@ export function interruptsReturnFocus(event: string): boolean {
   return event !== 'back' && event !== 'menu' && event !== 'focus' && event !== 'blur';
 }
 
+/** Ignore the opener's delayed Select and the preceding modal's delayed Back. */
+export function openingPressSince(opened: number, direction: number, press: number): boolean {
+  return direction > opened || press > opened + 400;
+}
+
 export function mayRetryOpeningFocus(viewerMoved: boolean, focusChanged: boolean): boolean {
   return !viewerMoved && !focusChanged;
 }
