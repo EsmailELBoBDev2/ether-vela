@@ -1,6 +1,6 @@
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
-import { allowsOfflineRoute, isPlayableDownload, opensMediaPage } from '@vela/core';
+import { allowsOfflineRoute, isPlayableDownload, opensMediaPage, searchServers } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
 import type { SkinDocument } from '@vela/protocol/skin';
 // The app's state for its routes: the core store (sessions, servers, catalogue, search, playback,
@@ -60,6 +60,7 @@ setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!
 import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, primaryInput, rootBackLeavesApp, screenArtWidth, subscribePrimaryInput } from './data/platform';
 import { documentPixelScale } from './document-viewport';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
+import { resolveSearchArtwork } from './asset-source';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
 
@@ -705,12 +706,14 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   useLayoutEffect(() => {
     store.search.setTileWidth(searchPosterWidth(sectionViewport, Dimensions.get('window').scale));
   }, [store, sectionViewport]);
-  const image = useCallback<SkinHost['image']>(path => {
-    const source = assetData[path] ?? assetSource(path, origin);
+  const image = useCallback<SkinHost['image']>((path, searchServerId) => {
+    const source = searchServerId
+      ? resolveSearchArtwork(path, searchServerId, searchServers(store.getState()))
+      : assetData[path] ?? assetSource(path, origin);
     if (source === undefined) return undefined;
     // A URL; or a bundled asset, which is a module id natively and an asset object on the web.
     return typeof source === 'string' ? { uri: source } : source;
-  }, [origin, assetData]);
+  }, [origin, assetData, store]);
   const readEnvironment = useMemo(createEnvironmentReader, [state.auth.revision]);
   // env.canVisualize: the shipped visualizer's own check for this device (it turns false if the
   // renderer fails here), which the visualizer block reads.
