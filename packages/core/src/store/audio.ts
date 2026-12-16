@@ -255,9 +255,8 @@ export class Audio {
     const queue = createQueue(items, request.index, { shuffle: request.shuffle, repeat: this.state.queue?.repeat, source: request.source }, this.random);
     this.skipped = 0;
     if (this.warmsNext()) this.forget();
-    this.patch({ queue, error: '', chapters: [] });
-    this.pinned = request.picked && !request.shuffle ? this.itemKey() : '';
-    void this.load(request.shuffle ? 0 : request.positionSeconds ?? 0);
+    this.pinned = request.picked && !request.shuffle ? this.itemKey(queue) : '';
+    void this.load(request.shuffle ? 0 : request.positionSeconds ?? 0, queue);
   }
 
   toggle(): void {
@@ -287,8 +286,7 @@ export class Audio {
     if (!queue) return;
     this.skipped = 0;
     this.pinned = '';
-    this.patch({ queue, chapters: [] });
-    void this.load(0);
+    void this.load(0, queue);
   }
 
   previous(): void {
@@ -296,19 +294,18 @@ export class Audio {
     const { queue, restart } = previous(this.state.queue, this.state.positionSeconds);
     if (restart) { this.seek(0); return; }
     this.skipped = 0;
-    this.patch({ queue, chapters: [] });
     // Back to the item before: the viewer asked for that one, it is not passed over (forward).
-    this.pinned = this.itemKey();
-    void this.load(0);
+    this.pinned = this.itemKey(queue);
+    void this.load(0, queue);
   }
 
   /** Play the queue's item at `itemIndex` (an index into queue.items). */
   jump(itemIndex: number): void {
     if (!this.state.queue) return;
     this.skipped = 0;
-    this.patch({ queue: jumpTo(this.state.queue, itemIndex), chapters: [] });
-    this.pinned = this.itemKey();
-    void this.load(0);
+    const queue = jumpTo(this.state.queue, itemIndex);
+    this.pinned = this.itemKey(queue);
+    void this.load(0, queue);
   }
 
   seek(seconds: number): void {
@@ -434,8 +431,8 @@ export class Audio {
   }
 
   /** Start the current item's session and load the engine when its plan arrives. */
-  private async load(startSeconds: number): Promise<void> {
-    const item = current(this.state.queue);
+  private async load(startSeconds: number, queue = this.state.queue): Promise<void> {
+    const item = current(queue);
     if (!item) return;
     clearTimeout(this.unavailableTimer);
     // The item prepared ahead (the viewer skipped to it, or an engine without gapless playback ended
@@ -446,9 +443,11 @@ export class Audio {
     const token = {};
     this.loadToken = token;
     this.autoplay = true;
-    this.engine?.unload();
     this.sessionId = ''; this.url = '';
-    this.patch({ phase: this.engine ? 'loading' : 'failed', positionSeconds: startSeconds, durationSeconds: item.durationSeconds, error: '', reason: '', unreleased: false });
+    this.engine?.unload();
+    // System media controls also subscribe to this state. Publish the new item and its clock together.
+    this.patch({ queue, phase: this.engine ? 'loading' : 'failed', positionSeconds: startSeconds,
+      durationSeconds: item.durationSeconds, chapters: [], error: '', reason: '', unreleased: false });
     if (!this.engine) { if (prepared?.plan) this.playback.release(prepared.plan); return; }
     if (prepared?.plan) {
       this.loadToken = undefined;
@@ -506,8 +505,7 @@ export class Audio {
     if (this.skipped === 0) this.skipStart = queue.at;
     if (after.at === queue.at || after.at === this.skipStart) return false;
     this.skipped++;
-    this.patch({ queue: after, chapters: [] });
-    void this.load(0);
+    void this.load(0, after);
     return true;
   }
 
@@ -640,7 +638,7 @@ export class Audio {
   }
 
   /** The playing queue item: its place in the play order and its title. */
-  private itemKey(): string { return `${this.state.queue?.at ?? -1}:${current(this.state.queue)?.id ?? ''}`; }
+  private itemKey(queue = this.state.queue): string { return `${queue?.at ?? -1}:${current(queue)?.id ?? ''}`; }
 
   /** The engine holds the playing item to its end. */
   private bufferedToEnd(duration: number): boolean {
@@ -855,10 +853,11 @@ export class Audio {
     this.held('ended');
     if (holdsNext(this.state.sleep)) {
       // Asleep on the next item: its session starts when the viewer resumes.
-      this.patch({ sleep: AWAKE, phase: 'paused' });
       const after = this.state.queue && next(this.state.queue, true);
-      if (after) this.patch({ queue: after, positionSeconds: 0, chapters: [] });
       this.halt();
+      this.patch({ sleep: AWAKE, phase: 'paused', ...(after ? {
+        queue: after, positionSeconds: 0, durationSeconds: current(after)?.durationSeconds ?? 0, chapters: [],
+      } : {}) });
       void this.playback.stop();
       return;
     }
@@ -869,8 +868,7 @@ export class Audio {
       this.sessionId = '';
       return;
     }
-    this.patch({ queue: after, chapters: [] });
-    void this.load(0);
+    void this.load(0, after);
   }
 
   private observe(state: V.PlayerObservation['state'], at?: number): void {
@@ -914,8 +912,8 @@ export class Audio {
     this.forget();
     this.loadToken = undefined;
     this.starting = undefined;
-    this.engine?.unload();
     this.sessionId = ''; this.url = '';
+    this.engine?.unload();
   }
 
   private patch(change: Partial<AudioState>): void {

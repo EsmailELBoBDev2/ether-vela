@@ -7,6 +7,7 @@ import type { Session } from '../src/store/session';
 import type { Card } from '../src/models';
 import type { PlaybackPlan } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
+import { current } from '../src/audio/queue';
 
 // The audio queue drives an ordinary playback session, whose stall watchdog replaces a session
 // whose player stops reporting progress. A paused, stopped or finished item is not stalled.
@@ -115,6 +116,26 @@ test('a paused track keeps its session and its place', async () => {
   expect(h.isPlaying()).toBe(true);
   await h.play(2);
   expect(h.starts).toEqual(['t1']);
+});
+
+test('Next publishes a new track with its own clock and phase from the first notification', async () => {
+  const h = harness();
+  h.audio.play({ items: [track('t1'), { ...track('t2'), durationSeconds: 251 }], index: 0 });
+  await settle();
+  await h.play(4);
+
+  const snapshots: Array<{ phase: string; positionSeconds: number; durationSeconds: number }> = [];
+  const unsubscribe = h.box.subscribe(() => {
+    const { queue, phase, positionSeconds, durationSeconds } = h.box.get().audio;
+    if (current(queue)?.id === 't2') snapshots.push({ phase, positionSeconds, durationSeconds });
+  });
+  h.audio.next();
+  unsubscribe();
+
+  expect(snapshots[0]).toEqual({ phase: 'loading', positionSeconds: 0, durationSeconds: 251 });
+  expect(snapshots.every(snapshot => snapshot.positionSeconds === 0)).toBe(true);
+  await settle();
+  expect(h.isPlaying()).toBe(true);
 });
 
 test('a paused seek keeps its session when the engine emits no time event', async () => {

@@ -44,6 +44,14 @@ function spoken(item: Card | undefined): boolean {
 
 function useAudio(): AudioState { return useVelaState(state => state.audio); }
 
+function audioStatus(audio: AudioState): string {
+  if (audio.unsupported) return msg('media.player.unsupported');
+  if (audio.phase === 'failed') return audio.unreleased ? audio.error : audio.reason || msg('media.player.failed');
+  if (audio.phase === 'loading') return msg('data.preparation.starting');
+  if (audio.phase === 'buffering') return msg('ui.buffering');
+  return '';
+}
+
 const MINI_COVER_SIZE = 46;
 const MINI_ROW_PADDING = 8;
 const MINI_TITLE_PADDING = 4;
@@ -66,6 +74,7 @@ export function MiniPlayer({ onOpen, bottom }: { onOpen(): void; bottom: number 
   const bylinePart = usePart('player.byline').text;
   if (!item) return null;
   const playing = audio.phase === 'playing' || audio.phase === 'buffering' || audio.phase === 'loading';
+  const status = audioStatus(audio);
   const fraction = audio.durationSeconds > 0 ? Math.min(1, audio.positionSeconds / audio.durationSeconds) : 0;
   const book = spoken(item);
   const width = Math.min(m.width - m.gutter * 2 + 16, 820);
@@ -75,14 +84,14 @@ export function MiniPlayer({ onOpen, bottom }: { onOpen(): void; bottom: number 
     <View style={[shell.style, { position: 'absolute', bottom, left: (m.width - width) / 2, width, borderRadius: Math.min(22, Number(m.ui.radiusPanel) || 18), overflow: 'hidden' }, rootPart]}
       testID="mini-player" accessibilityRole="toolbar" accessibilityLabel={msg('media.player.nowPlaying')}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, padding: MINI_ROW_PADDING, paddingRight: 10 }}>
-        <Pressable {...open.handlers} onPress={onOpen} testID="mini-player-open" accessibilityRole="button" accessibilityLabel={`${msg('media.player.open')}: ${item.name}`}
-          style={[NO_RING, { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, padding: MINI_TITLE_PADDING,
+        <Pressable {...open.handlers} onPress={onOpen} testID="mini-player-open" accessibilityRole="button" accessibilityLabel={[msg('media.player.open'), item.name, status].filter(Boolean).join(', ')}
+          style={[NO_RING, { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, padding: MINI_TITLE_PADDING - 2, borderWidth: 2, borderColor: open.state.focus ? m.ui.ink : 'transparent',
             backgroundColor: open.state.hover || open.state.focus ? m.ui.control : 'transparent' }]}>
           <Cover uri={item.poster} shape={item.shape === 'book' ? 'book' : 'square'} size={item.shape === 'book' ? 34 : MINI_COVER_SIZE} title={item.name} accent={item.accent} lift={0.4} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[m.text({ 'font-size': '15px', 'font-weight': '650' }), titlePart]}>{item.name}</Text>
             <Text numberOfLines={1} style={[m.text({ 'font-size': '13px', color: '$ui.inkSecondary' }), bylinePart]}>
-              {preview !== null ? `${clock(preview)} / ${clock(audio.durationSeconds)}` : audio.phase === 'failed' ? (audio.unreleased ? audio.error : audio.reason || msg('media.player.failed')) : audio.unsupported ? msg('media.player.unsupported') : [item.media?.byline, item.media?.parent?.name].filter(Boolean).join(' — ')}
+              {preview !== null ? `${clock(preview)} / ${clock(audio.durationSeconds)}` : status || [item.media?.byline, item.media?.parent?.name].filter(Boolean).join(' — ')}
             </Text>
           </View>
         </Pressable>
@@ -331,9 +340,8 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
     ? Math.min(480, (m.width - m.gutter * 2) * 0.42)
     : Math.min(m.width - m.gutter * 2 - 24, m.height * 0.42, 420);
   const coverSize = Math.max(0, Math.min(preferredCover, availableHeight - controlsHeight - artworkGap));
-  const audioError = audio.phase === 'failed' || audio.unsupported
-    ? audio.unsupported ? msg('media.player.unsupported') : audio.unreleased ? audio.error : audio.reason || msg('media.player.failed')
-    : '';
+  const status = audioStatus(audio);
+  const showError = audio.phase === 'failed' || audio.unsupported;
   const tint = item.accent || m.ui.accent;
   // Android TV's artwork wash starts at the tinted gradient stop when no visualizer is showing.
   const artworkWash = guidedTvFocus() && !onOpenVisualizer;
@@ -367,8 +375,9 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
           {item.media?.byline ? <TextLink label={item.media.byline} testID="now-playing-byline"
             onPress={item.media.bylineTarget ? () => { onClose(); const t = item.media!.bylineTarget; if (t.startsWith('title:')) actions.openTitle({ id: t.slice(6), kind: 'artist' }); else actions.openPerson(t.slice(7), item.media!.byline); } : undefined}
             style={{ ...m.text({ 'font-size': compactLandscape ? '14px' : '17px', color: '$ui.inkSecondary' }), ...bylinePart.text }} /> : null}
-          {audioError ? <Text accessibilityRole="alert" accessibilityLabel={audioError} numberOfLines={2}
-            style={m.text({ 'font-size': '14px', color: '$ui.inkSecondary' })} testID="now-playing-error">{audioError}</Text> : null}
+          {status ? <Text accessibilityRole={showError ? 'alert' : undefined} accessibilityLiveRegion="polite" numberOfLines={2}
+            style={m.text({ 'font-size': '14px', color: showError ? '$ui.ink' : '$ui.inkSecondary' })}
+            testID={showError ? 'now-playing-error' : 'now-playing-status'}>{status}</Text> : null}
           {compactLandscape && launcher}
           {book && chapterIndex ? <Text style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet' })}>{chapterIndex.name} · {msg('media.player.chapterOf', { index: number(chapterAt + 1), count: number(audio.chapters.length) })}</Text> : null}
         </View>
@@ -424,7 +433,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
     <SoundBlock tv={musicTV()} /></View>] : list === 'lyrics' ? [<View key="lyrics" style={[{ height: Math.max(320, m.height - 220), overflow: 'hidden' }, m.box({ 'mask-image': 'linear-gradient(180deg, transparent 0%, #000 9%, #000 86%, transparent 100%)' })]}><LyricsPanel card={item} large /></View>] : list === 'chapters' ? (
     audio.chapters.map((c, i) => <ListRow key={c.id} number={number(i + 1)} title={c.name} trailing={clock(c.startSeconds)} current={chapterAt === i} playing={playing}
       dim={i < chapterAt} onPress={() => store.audio.seek(c.startSeconds)} testID={`now-playing-chapter-${i}`} />)
-  ) : <UpNext queue={audio.queue} onFocus={onEntryFocus} />;
+  ) : <UpNext queue={audio.queue} onFocus={onEntryFocus} overVisualizer={!!background} />;
   const tabs = (
     <View style={[{ flexDirection: 'row', flexWrap: compactLandscape ? 'wrap' : 'nowrap', gap: 8, marginBottom: 10 }, tabsPart.box]} accessibilityRole="tablist">
       <Chip label={msg('media.player.upNext')} selected={list === 'queue'} onPress={() => setList('queue')} testID="now-playing-queue-tab" />
@@ -492,7 +501,13 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
                 {coverSize > 0 ? <Artwork item={item} size={coverSize} playing={playing} style={artworkPart.box} /> : null}
                 {controls}
               </View>
-              <View style={{ flex: 1, maxWidth: 520, paddingTop: 8 }}>{tabs}<Arrive key={list} still={m.look.still} style={{ gap: 2 }}>{listItems}</Arrive></View>
+              <View style={{ flex: 1, maxWidth: 520, height: Math.max(0, availableHeight), paddingTop: 8 }}>
+                {tabs}
+                <ScrollView key={list} style={{ flex: 1 }} automaticallyAdjustContentInsets={false}
+                  contentContainerStyle={{ paddingBottom: 16 }}>
+                  <Arrive still={m.look.still} style={{ gap: 2 }}>{listItems}</Arrive>
+                </ScrollView>
+              </View>
             </View>
           ) : list === 'lyrics' ? (
             // On a phone the lyrics take the screen, with the title and transport below them.
@@ -515,13 +530,13 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
 }
 
 /** Playback progress updates the transport while the queue keeps its mounted rows. */
-const UpNext = memo(function UpNext({ queue, onFocus }: { queue: AudioQueue; onFocus?(): void }) {
+const UpNext = memo(function UpNext({ queue, onFocus, overVisualizer }: { queue: AudioQueue; onFocus?(): void; overVisualizer: boolean }) {
   const m = useMediaLook();
   const store = useVela();
   const next = upNextItemIndices(queue);
   if (!next.length) return <Text style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet', padding: '12px 14px' })}>{msg('media.player.nothingNext')}</Text>;
   return (
-    <View style={{ gap: 2 }} onFocusCapture={onFocus}>
+    <View style={{ gap: 2, ...(overVisualizer ? { backgroundColor: alpha(m.ui.page, 0.68), borderRadius: 12 } : {}) }} onFocusCapture={onFocus}>
       {next.map((itemIndex, i) => {
         const card = queue.items[itemIndex]!;
         return <ListRow key={`${card.id}-${itemIndex}`} number={number(i + 1)} title={card.name} subtitle={card.media?.byline}
