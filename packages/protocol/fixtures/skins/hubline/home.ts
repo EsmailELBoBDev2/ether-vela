@@ -36,6 +36,8 @@ export const card: Node = {
       { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
         style: { position: 'absolute', bottom: '0px', width: '100%', 'background-color': '$ui.trackStrong' },
         children: [{ type: 'box', style: { height: '4px', width: '{card.progressPct}%', 'background-color': '$ui.accent' } }] },
+      { type: 'text', text: '{index.label}', when: [{ test: 'row.presentation', is: 'eq', value: 'ranked' }],
+        style: { position: 'absolute', top: '8px', left: '8px', 'background-color': '$ui.page', padding: '3px 8px', 'font-weight': '700' } },
       { type: 'text', text: '✓', when: [{ test: 'card.played' }], style: { position: 'absolute', right: '8px', top: '8px',
         padding: '2px 6px', 'border-radius': '12px', color: '$ui.onAccent', 'background-color': '$ui.accent' } },
     ] },
@@ -58,20 +60,24 @@ const hub = (live: boolean): Node => ({
   ],
 });
 
-const button = (play: boolean): Node => ({
-  type: 'box', ...interactive, testId: play ? 'hero-primary' : 'hero-more',
+const button = (play: boolean, restart = false): Node => ({
+  type: 'box', ...interactive, testId: restart ? 'hero-restart' : play ? 'hero-primary' : 'hero-more',
   when: play ? [{ test: 'heroAct.playable' }] : [],
-  press: play ? { action: 'play', arg: '{hero.id}' } : { action: 'select', arg: '{hero.kindId}' },
+  press: restart ? undefined : play ? { action: 'play', arg: '{hero.id}' } : { action: 'select', arg: '{hero.kindId}' },
   label: play ? '{heroAct.actionLabel}' : '{t:hero.moreInfo}',
   style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '8px', 'border-radius': '5px',
     height: '46px', padding: '0px 22px', 'background-color': play ? '$ui.ink' : '#ffffff38', color: play ? '$ui.page' : '$ui.ink' },
-  small: { padding: '0px 14px', height: '42px' },
+  small: restart
+    ? { padding: '0px', width: '44px', height: '44px', 'justify-content': 'center' }
+    : { padding: '0px 12px', height: '44px' },
   children: [
-    { type: 'icon', symbol: play ? 'play' : 'info', style: { width: '17px', height: '17px' } },
-    { type: 'text', text: play ? '{heroAct.actionLabel}' : '{t:hero.moreInfo}', style: {
+    { type: 'icon', symbol: restart ? 'restart' : play ? 'play' : 'info', style: { width: '17px', height: '17px' } },
+    { type: 'text', text: restart ? '{t:ui.restart}' : play ? '{heroAct.actionLabel}' : '{t:hero.moreInfo}', small: restart ? { display: 'none' } : {}, style: {
       'font-size': '14px', 'font-weight': '700', 'text-transform': 'uppercase', 'letter-spacing': '0.06em' } },
   ],
 });
+
+export const heroRestart = button(false, true);
 
 const hero: Node = {
   type: 'repeat', over: 'home.hero', item: {
@@ -87,11 +93,28 @@ const hero: Node = {
         small: { padding: '34px 18px 12px', gap: '8px' },
         children: [
           { type: 'text', text: '{heroAct.reasonLabel}', style: { 'font-size': '13px', 'font-weight': '700', 'text-transform': 'uppercase', 'letter-spacing': '0.08em' } },
-          { type: 'text', role: 'heading', level: 2, text: '{hero.name}', style: { 'font-size': 'clamp(40px, 4vw, 74px)', 'letter-spacing': '-0.035em', 'line-height': '1.08', 'font-weight': '600', 'line-clamp': '2' }, small: { 'font-size': '34px' } },
+          { type: 'text', role: 'heading', level: 2, text: '{hero.name}', style: { 'font-size': 'clamp(40px, 4vw, 74px)', 'letter-spacing': '-0.008em', 'line-height': '1.08', 'font-weight': '550', 'line-clamp': '2' }, small: { 'font-size': '34px' } },
           { type: 'text', text: '{hero.summary}', when: [{ test: 'hero.summary' }, { test: 'env.small', not: true }, { test: 'env.shortLandscape', not: true }],
             style: { 'font-size': '17px', 'line-height': '1.42', 'line-clamp': '3' } },
           { type: 'text', text: '{hero.factsLine}', style: { 'font-size': '14px', 'font-weight': '500', 'line-clamp': '2' } },
           { type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '12px', 'margin-top': '8px' }, children: [button(true), button(false)] },
+        ] },
+      { type: 'box', when: [{ test: 'env.heroCount', is: 'gt', value: '1' }],
+        style: { ...gutter, display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'flex-wrap': 'wrap' },
+        small: compact,
+        children: [
+          { type: 'repeat', over: 'home.heroes', item: {
+            type: 'box', testId: 'hero-segment-{index}', press: { action: 'pickHero', arg: '{index}' }, label: '{hero.slideLabel}',
+            a11y: { current: [{ test: 'index.current' }] }, style: { padding: '14px 6px', 'flex-shrink': '0' },
+            children: [{ type: 'box', style: { width: '20px', height: '4px', 'border-radius': '2px', 'background-color': '$ui.trackStrong' },
+              states: [{ when: [{ test: 'index.current' }], style: { 'background-color': '$ui.accent' } }] }],
+          } },
+          { type: 'box', testId: 'hero-slideshow', press: { action: 'toggle', arg: 'hero-paused' }, label: '{t:hero.slideshowPause}',
+            states: [{ when: [{ test: 'env.heroPaused' }], label: '{t:hero.slideshowPlay}', style: {} }], style: { padding: '10px' },
+            children: [
+              { type: 'icon', symbol: 'pause', when: [{ test: 'env.heroPaused', not: true }], style: { width: '14px', height: '14px' } },
+              { type: 'icon', symbol: 'play', when: [{ test: 'env.heroPaused' }], style: { width: '14px', height: '14px' } },
+            ] },
         ] },
     ],
   },
@@ -101,23 +124,6 @@ export const home: Node = {
   type: 'box', style: column,
   children: [
     hero,
-    { type: 'box', when: [{ test: 'env.heroCount', is: 'gt', value: '1' }],
-      style: { ...gutter, display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'overflow-x': 'auto', 'scrollbar-width': 'none' },
-      small: compact,
-      children: [
-        { type: 'repeat', over: 'home.heroes', item: {
-          type: 'box', testId: 'hero-segment-{index}', press: { action: 'pickHero', arg: '{index}' }, label: '{hero.slideLabel}',
-          a11y: { current: [{ test: 'index.current' }] }, style: { padding: '14px 6px', 'flex-shrink': '0' },
-          children: [{ type: 'box', style: { width: '20px', height: '4px', 'border-radius': '2px', 'background-color': '$ui.trackStrong' },
-            states: [{ when: [{ test: 'index.current' }], style: { 'background-color': '$ui.accent' } }] }],
-        } },
-        { type: 'box', testId: 'hero-slideshow', press: { action: 'toggle', arg: 'hero-paused' }, label: '{t:hero.slideshowPause}',
-          states: [{ when: [{ test: 'env.heroPaused' }], label: '{t:hero.slideshowPlay}', style: {} }], style: { padding: '10px' },
-          children: [
-            { type: 'icon', symbol: 'pause', when: [{ test: 'env.heroPaused', not: true }], style: { width: '14px', height: '14px' } },
-            { type: 'icon', symbol: 'play', when: [{ test: 'env.heroPaused' }], style: { width: '14px', height: '14px' } },
-          ] },
-      ] },
     { type: 'box', style: { ...gutter, display: 'flex', 'flex-direction': 'row', gap: '14px', 'overflow-x': 'auto', 'scrollbar-width': 'none',
       'padding-top': '8px', 'padding-bottom': '30px' }, small: { ...compact, gap: '10px', 'padding-bottom': '20px' },
       children: [hub(true), { type: 'repeat', over: 'home.media', item: hub(false) }] },
@@ -127,5 +133,32 @@ export const home: Node = {
         { test: 'env.heroCount', is: 'eq', value: '0' }],
       style: { ...gutter, 'font-size': '20px', color: '$ui.inkSecondary' }, small: compact },
     { type: 'widget', widget: 'sentinel', when: [{ test: 'env.homeHasMore' }], params: { on: 'home' }, style: { height: '80px' } },
+  ],
+};
+
+const pageArrow = (back: boolean): Node => ({
+  type: 'box', when: [{ test: 'env.small', not: true }, { test: 'pager.overflows' }],
+  press: { action: back ? 'pagePrev' : 'pageNext', arg: '{row.id}' },
+  label: back ? '{t:ui.scrollBack}' : '{t:ui.scrollOn}',
+  disabled: [{ test: back ? 'pager.atStart' : 'pager.atEnd' }], disabledStyle: { opacity: '0' },
+  style: { ...column, position: 'absolute', top: '42%', [back ? 'left' : 'right']: '1vw',
+    'align-items': 'center', 'justify-content': 'center', width: '40px', height: '52px',
+    'background-color': '$ui.glass', 'border-radius': '6px', 'z-index': '12' },
+  hover: { 'background-color': '$ui.raised' }, focus,
+  children: [{ type: 'icon', symbol: 'forward-chevron', style: { width: '20px', height: '20px', rotate: back ? '180deg' : '0deg' } }],
+});
+
+export const shelf: Node = {
+  type: 'box', style: { ...column, position: 'relative', 'padding-bottom': '20px' },
+  children: [
+    { type: 'text', text: '{row.name}', role: 'heading', level: 2,
+      style: { ...gutter, 'text-transform': 'uppercase', 'letter-spacing': '0.085em', 'font-weight': '700', 'font-size': '15px' },
+      small: { ...compact, 'font-size': '13px' } },
+    { type: 'box', pager: { inset: 28, peek: 72 },
+      style: { ...gutter, display: 'flex', 'flex-direction': 'row', 'align-items': 'flex-start', gap: '16px',
+        'padding-top': '12px', 'padding-bottom': '12px', 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none' },
+      small: { ...compact, gap: '10px' },
+      children: [{ type: 'repeat', over: 'row.items', item: { type: 'use', template: 'velaCard' } }] },
+    pageArrow(true), pageArrow(false),
   ],
 };

@@ -24,10 +24,10 @@ export const shell: Node = {
       type: 'box', role: 'navigation', when: [{ test: 'env.viewer' }],
       style: { ...row, position: 'relative', 'z-index': '20', gap: '12px', padding: '6px 4vw', 'padding-top': 'calc(6px + env(safe-area-inset-top))', 'flex-shrink': '0' },
       small: { gap: '4px', 'padding-left': '12px', 'padding-right': '8px' },
-      tv: { 'flex-direction': 'column', padding: '12px 6px', width: '64px' },
+      tv: { 'flex-direction': 'column', padding: '28px 14px', width: '84px' },
       children: [
         { type: 'box', press: { action: 'home' }, label: '{t:ui.velaHome}', style: target, focus: { 'background-color': '$ui.raised' },
-          children: [{ type: 'image', src: 'assets/brand/vela-lockup.svg', alt: '', style: { width: '74px', height: '29px', 'object-fit': 'contain' }, small: { width: '54px' }, tv: { width: '50px' } }] },
+          children: [{ type: 'image', src: 'assets/brand/vela-lockup.svg', alt: '', style: { width: '74px', height: '29px', 'object-fit': 'contain' }, small: { width: '54px' }, tv: { width: '54px' } }] },
         { type: 'box', style: { ...row, flex: '1', 'min-width': '0px', 'overflow-x': 'auto', 'scrollbar-width': 'none' },
           tv: { 'flex-direction': 'column', 'min-height': '0px', 'overflow-y': 'auto', gap: '8px' },
           children: [
@@ -60,7 +60,7 @@ export const shell: Node = {
           style: { position: 'absolute', top: 'calc(58px + env(safe-area-inset-top))', left: '4vw', width: '280px',
             'max-height': 'calc(100vh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom))', 'overflow-y': 'auto',
             'background-color': '$ui.popover', 'border-radius': '12px', padding: '12px', display: 'flex', 'flex-direction': 'column' },
-          tv: { left: '70px', top: '24px' },
+          tv: { left: '90px', top: '24px' },
           children: [{ type: 'repeat', over: 'nav.destinations', item: {
             type: 'box', label: '{dest.name}', press: { action: 'library', arg: '{dest.id}' }, style: { ...target, 'justify-content': 'flex-start', padding: '0px 12px' },
             hover: { color: '$ui.accent' }, focus, children: [{ type: 'text', text: '{dest.name}', style: { 'line-clamp': '1' } }],
@@ -72,6 +72,6 @@ export const shell: Node = {
       style: { position: 'absolute', top: 'calc(56px + env(safe-area-inset-top))', right: '4vw', width: '268px', 'z-index': '30',
         'max-height': 'calc(100vh - 68px - env(safe-area-inset-top) - env(safe-area-inset-bottom))', 'overflow-y': 'auto',
         display: 'flex', 'flex-direction': 'column', gap: '14px', padding: '18px', 'background-color': '$ui.popover', 'border-radius': '12px' },
-      tv: { left: '70px', right: 'auto', top: 'auto', bottom: '12px' } },
+      tv: { left: '90px', right: 'auto', top: 'auto', bottom: '12px' } },
   ],
 };

@@ -1,5 +1,5 @@
 import type { SkinDocument } from '../../../skin';
-import { card, home } from './home';
+import { card, home, heroRestart, shelf } from './home';
 import { shell } from './shell';
 
 const version = '1.0.0';
@@ -7,7 +7,7 @@ const asset = (file: string) => `/vela/v0/appearance/skins/hubline/${version}/${
 const font = '"DM Sans", system-ui, sans-serif';
 
 export default {
-  schema: 1, renderer: 32, id: 'hubline', version, name: 'Hubline',
+  schema: 1, renderer: 36, id: 'hubline', version, name: 'Hubline',
   tagline: 'Live TV and your libraries in the front row, with bright green on deep slate.',
   preview: asset('preview.jpg'),
   swatches: ['#101a22', '#28e598', '#ffffff', '#233844', '#bfcbd1'],
@@ -20,6 +20,6 @@ export default {
     radiusControl: 6, radiusCard: 8, radiusPanel: 12,
   },
   slots: { home, shell },
-  templates: { velaCard: card, velaCardWide: card, velaCardTile: card, velaCardHero: card },
+  templates: { velaHeroRestart: heroRestart, velaRow: shelf, velaCard: card, velaCardWide: card, velaCardTile: card, velaCardHero: card },
   routes: { live: { type: 'widget', widget: 'guide', style: { flex: '1' } } },
 } satisfies SkinDocument;
