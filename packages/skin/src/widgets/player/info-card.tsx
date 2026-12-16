@@ -4,17 +4,37 @@
 // format, frame rate, matching; channels, objects, lossless, passthrough or rendered, MAT). A fact the
 // engine does not report is left out, never guessed.
 import { BlurView } from 'expo-blur';
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import type { Focusable } from '../../escape';
 import { isTvFormFactor } from '../../tv-focus';
 import { PlayerIcon } from './icons';
 import { useSheetEntryFocus } from '../common/sheet-modal';
 import { INFO_CLOSE } from './info-access';
-import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ViewProps } from 'react-native';
 import { FocusPressable as Pressable } from '../../focus';
+import { InsetFocusRing } from '../../focus-ring';
+import { isFocusVisible } from '../../focus-visible';
 import { msg } from '@vela/core';
 import type { PlayerLook } from './look';
 import type { PlayerView } from './present';
+
+/** Read-only facts can receive TV focus so their scroller follows the remote. */
+function InfoReading({ tv, style, children, ...props }: ViewProps & { tv: boolean }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View {...props} focusable={tv || undefined} accessible={tv || undefined}
+      onFocus={tv ? event => setFocused(isFocusVisible(event.currentTarget)) : undefined}
+      onBlur={tv ? () => setFocused(false) : undefined}
+      style={style}>
+      {children}
+      {tv && focused ? (
+        <View pointerEvents="none" accessible={false} style={{ position: 'absolute', top: -4, bottom: -4, left: -4, right: -4 }}>
+          <InsetFocusRing corners={{ borderRadius: 4 }} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClose, onLayout, onSourceLayout, statsPinned, onPinStats }: {
   look: PlayerLook;
@@ -71,6 +91,8 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
   return (
     <View
       accessibilityViewIsModal
+      accessibilityLabel={msg('player.info')}
+      importantForAccessibility="yes"
       onAccessibilityEscape={onClose}
       testID="player-info"
       onLayout={onLayout}
@@ -105,7 +127,7 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
       >
         {!compact && pin}
         {view.source ? (
-          <View testID="player-info-source" onLayout={onSourceLayout} focusable={tv || undefined} style={{ gap: look.size(4) }}>
+          <InfoReading tv={tv} testID="player-info-source" onLayout={onSourceLayout} style={{ gap: look.size(4) }}>
             <Text accessibilityRole="header" style={[look.text(11, 650, look.inkQuiet), { letterSpacing: look.size(0.9), textTransform: 'uppercase' }]}>
               {msg('player.info.source')}
             </Text>
@@ -114,11 +136,11 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
             {view.source.releaseName ? <Text numberOfLines={2} style={[look.text(13), { writingDirection: 'auto' }]}>{view.source.releaseName}</Text> : null}
             {view.source.details ? <Text style={look.text(12, 400, look.inkSecondary)}>{view.source.details}</Text> : null}
             {view.source.delivery ? <Text style={look.text(12)}>{view.source.delivery}</Text> : null}
-          </View>
+          </InfoReading>
         ) : null}
         {compact && pin}
-        {s.bitrate ? <View
-          focusable={tv || undefined}
+        {s.bitrate ? <InfoReading tv={tv}
+          accessibilityLabel={tv ? `${msg('player.info.bitrate')}, ${s.bitrate}` : undefined}
           style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: look.size(12) }}
         >
           <Text
@@ -127,9 +149,10 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
             {msg('player.info.bitrate')}
           </Text>
           <Text style={[look.display(26), { fontVariant: ['tabular-nums'] }]}>{s.bitrate}</Text>
-        </View> : null}
+        </InfoReading> : null}
         {s.throughput ? (
-          <View focusable={tv || undefined} style={{ gap: look.size(8) }}>
+          <InfoReading tv={tv} accessibilityLabel={tv ? `${msg('player.info.connection')}, ${connection}` : undefined}
+            style={{ gap: look.size(8) }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: look.size(12) }}>
               <Text style={look.text(12, 400, look.inkSecondary)}>{msg('player.info.connection')}</Text>
               <Text style={[look.text(12), { fontVariant: ['tabular-nums'] }]}>{connection}</Text>
@@ -151,33 +174,37 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
                 ))}
               </View>
             ) : null}
-          </View>
+          </InfoReading>
         ) : null}
         {chain.length ? (
           <View style={{ gap: look.size(8) }} testID="player-info-format">
             {chain.map(([name, value]) => (
-              <View key={name} focusable={tv || undefined} style={{ gap: look.size(2) }}>
+              <InfoReading key={name} tv={tv}
+                accessibilityLabel={tv ? `${name}, ${value}` : undefined}
+                style={{ gap: look.size(2) }}>
                 <Text style={[look.text(11, 650, look.inkQuiet), { letterSpacing: look.size(0.6), textTransform: 'uppercase' }]}>
                   {name}
                 </Text>
                 <Text style={[look.text(12), { fontVariant: ['tabular-nums'] }]}>
                   {value}
                 </Text>
-              </View>
+              </InfoReading>
             ))}
           </View>
         ) : null}
         {known.length ? (
           <View style={{ gap: look.size(6) }}>
             {known.map(([name, value]) => (
-              <View key={name} focusable={tv || undefined} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: look.size(16) }}>
+              <InfoReading key={name} tv={tv}
+                accessibilityLabel={tv ? `${name}, ${value}` : undefined}
+                style={{ flexDirection: 'row', justifyContent: 'space-between', gap: look.size(16) }}>
                 <Text style={look.text(12, 400, look.inkQuiet)}>{name}</Text>
                 <Text
                   style={[look.text(12), { flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] }]}
                 >
                   {value}
                 </Text>
-              </View>
+              </InfoReading>
             ))}
           </View>
         ) : null}

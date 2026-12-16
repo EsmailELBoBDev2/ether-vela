@@ -220,6 +220,9 @@ export function AudioMenu({ look, view, blocked, replacing, send }: Props & { re
   const initial = Math.max(0, shown.audio.findIndex(track => track.id === shown.audioId));
   return (
     <>
+      {shown.facts.delivery?.kind === 'transcode' && shown.format.audio ? (
+        <MenuHeading look={look} text={msg('player.audio.streamFormat', { format: shown.format.audio })} />
+      ) : null}
       {!shown.audio.length
         ? <ChoiceRow look={look} name={msg('player.audioDefault')} selected enabled={false} onChoose={() => undefined} />
         : shown.audio.map((track, index) => (

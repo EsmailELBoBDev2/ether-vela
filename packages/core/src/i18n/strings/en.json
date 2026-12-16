@@ -971,6 +971,7 @@
   "player.info.videoOut": "Display",
   "player.info.audio": "Audio",
   "player.info.audioOut": "Output",
+  "player.audio.streamFormat": "Stream audio: {format}",
   "player.format.mono": "Mono",
   "player.format.stereo": "Stereo",
   "player.format.channels": "{count} ch",
