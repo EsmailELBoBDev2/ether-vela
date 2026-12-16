@@ -90,3 +90,12 @@ test('Back moves at most one level per press across dialog lifetimes', () => {
   }
   visit(initialMenus, false, 8);
 });
+
+test('one Back closes the direct Audio dialog and returns focus to its opener for either delivery order', () => {
+  const open = reduceMenus(reduceMenus(initialMenus, { toggle: 'audio' }), 'show');
+  for (const [first, duplicate] of [['route', 'dialog'], ['dialog', 'route']] as const) {
+    const closed = reduceMenus(open, first);
+    expect(closed.stack).toEqual({ menu: null, focus: 'player-audio-button' });
+    expect(reduceMenus(closed, duplicate)).toBe(closed);
+  }
+});

@@ -51,6 +51,8 @@ export interface NextEpisode {
 }
 
 export interface PlayerChromeState {
+  /** The same watch is waiting for its server-shaped replacement plan. */
+  audioShapingReplacing?: boolean;
   audioShaping?: {
     values: import('@vela/protocol/types').AudioShaping;
     paths: import('@vela/core').AudioShapingRoutes;

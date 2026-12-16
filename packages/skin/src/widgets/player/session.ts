@@ -847,6 +847,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       plan: chromePlan,
       sessionCompleted: !!chromePlan && playback.phase === 'ended',
       sound,
+      audioShapingReplacing: !plan && !!playback.serverAudioShaping && matchesWatch(target, playback.target)
+        && (playback.phase === 'starting' || playback.phase === 'preparing'),
       audioShaping: plan ? { values: shaping, paths: shapingPaths, choose: chooseShaping } : undefined,
       snapshot: playback.phase === 'preparing' ? null
         : snapshot && plan?.sourceFailure === 'version_unavailable'

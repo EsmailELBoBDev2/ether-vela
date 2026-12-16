@@ -2,7 +2,7 @@ import { SubtitleSearch, SubtitleSearchEntry } from './subtitle-search';
 import { clock, msg, number, sleepLeftMs } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { isTvFocus } from '../../tv-focus';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
@@ -184,7 +184,10 @@ function OutputSettings({ look, view, blocked, send }: Props) {
   );
 }
 
-function AudioShapingRows({ look, view, blocked }: Pick<Props, 'look' | 'view' | 'blocked'>) {
+function AudioShapingRows({ look, view, blocked, replacing, onChoose }: Pick<Props, 'look' | 'view' | 'blocked'> & {
+  replacing?: boolean;
+  onChoose(): void;
+}) {
   const shaping = view.audioShaping;
   if (!shaping) return null;
   const { values, paths, choose } = shaping;
@@ -197,40 +200,46 @@ function AudioShapingRows({ look, view, blocked }: Pick<Props, 'look' | 'view' |
   return options.map(({ key, name, value, next }, index) => {
     const enabled = paths[key] !== 'unavailable';
     const detail = enabled ? msg(`player.audioShaping.${value}`) : msg('player.audioShaping.unavailable');
-    return <ChoiceRow key={key} testID={`player-audio-shaping-${key}`} look={look} name={name} detail={detail} enabled={!blocked && enabled}
+    return <ChoiceRow key={key} testID={`player-audio-shaping-${key}`} look={look} name={name} detail={detail} enabled={(!blocked || !!replacing) && enabled}
       selected={enabled && value !== 'off'} focus={!view.audio.length && index === options.findIndex(option => paths[option.key] !== 'unavailable')}
-      onChoose={() => choose(next)} />;
+      onChoose={() => {
+        if (blocked) return;
+        onChoose();
+        choose(next);
+      }} />;
   });
 }
 
-export function AudioMenu({ look, view, blocked, send }: Props) {
-  if (!view.audio.length) {
-    return (
-      <>
-        <ChoiceRow look={look} name={msg('player.audioDefault')} selected enabled={false} onChoose={() => undefined} />
-        <AudioShapingRows look={look} view={view} blocked={blocked} />
-        <OutputSettings look={look} view={view} blocked={blocked} send={send} />
-      </>
-    );
-  }
-  const initial = Math.max(0, view.audio.findIndex(track => track.id === view.audioId));
+export function AudioMenu({ look, view, blocked, replacing, send }: Props & { replacing?: boolean }) {
+  const previous = useRef(view);
+  const usedShaping = useRef(false);
+  if (!replacing) previous.current = view;
+  // A server-side change leaves a gap between plans. Keep the same rows and native
+  // focus destinations mounted while the replacement starts.
+  const shown = replacing ? previous.current : view;
+  const initial = Math.max(0, shown.audio.findIndex(track => track.id === shown.audioId));
   return (
     <>
-      {view.audio.map((track, index) => (
-        <ChoiceRow
-          key={track.id}
-          look={look}
-          name={track.name}
-          detail={track.detail}
-          enabled={!blocked}
-          selected={view.audioId === track.id}
-          focus={index === initial}
-          pending={view.pendingAudioId === track.id}
-          onChoose={() => { if (view.audioId !== track.id && view.pendingAudioId !== track.id) send({ type: 'audio', trackId: track.id }); }}
-        />
-      ))}
-      <AudioShapingRows look={look} view={view} blocked={blocked} />
-      <OutputSettings look={look} view={view} blocked={blocked} send={send} />
+      {!shown.audio.length
+        ? <ChoiceRow look={look} name={msg('player.audioDefault')} selected enabled={false} onChoose={() => undefined} />
+        : shown.audio.map((track, index) => (
+          <ChoiceRow
+            key={track.id}
+            look={look}
+            name={track.name}
+            detail={track.detail}
+            enabled={!blocked || !!replacing}
+            selected={shown.audioId === track.id}
+            focus={!usedShaping.current && index === initial}
+            pending={shown.pendingAudioId === track.id}
+            onChoose={() => {
+              if (!blocked && shown.audioId !== track.id && shown.pendingAudioId !== track.id) send({ type: 'audio', trackId: track.id });
+            }}
+          />
+        ))}
+      <AudioShapingRows look={look} view={shown} blocked={blocked} replacing={replacing}
+        onChoose={() => { usedShaping.current = true; }} />
+      <OutputSettings look={look} view={shown} blocked={blocked} send={send} />
     </>
   );
 }
