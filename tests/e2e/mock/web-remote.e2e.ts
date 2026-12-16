@@ -1402,18 +1402,24 @@ test('webOS keeps focus in navigation when More disappears on resize', async ({ 
 test('Browser Tab keeps the named Skip to content and Home links in order', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   await app.open('/vela/');
-  await waitForLaunchDismissal(screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
-  await waitForPaint(page.getByTestId('hero-primary'));
   const skip = page.getByRole('link', { name: 'Skip to content', exact: true });
   const brand = page.getByRole('link', { name: 'Vela home', exact: true });
   const home = page.getByRole('link', { name: 'Home', exact: true });
-  for (const link of [skip, brand, home]) {
+  await waitForPaint(page.getByTestId('hero-primary'));
+  // The hero can finish painting during the launch fade while the shell is still inert.
+  await waitForLaunchDismissal(screen);
+  await home.waitFor();
+  await expect.poll(() => skip.evaluate(node => !node.closest('[inert]'))).toBe(true);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  for (const [name, link] of [['Skip to content', skip], ['Vela home', brand], ['Home', home]] as const) {
     await page.keyboard.press('Tab');
-    await expect.poll(() => link.evaluate(node => document.activeElement === node)).toBe(true);
+    await expect.poll(() => link.evaluate(node => document.activeElement === node), { message: name }).toBe(true);
   }
   await page.keyboard.press('Shift+Tab');
+  expect(await brand.evaluate(node => document.activeElement === node)).toBe(true);
   await page.keyboard.press('Shift+Tab');
+  expect(await skip.evaluate(node => document.activeElement === node)).toBe(true);
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('main');
 });
