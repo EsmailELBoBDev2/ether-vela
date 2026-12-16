@@ -4,6 +4,7 @@
 // for the whole Box component: some forty-five hooks, half a dozen effects and six context
 // providers per box, for every card a row or grid draws. The answer depends on the node alone (its
 // authored rows in every state), so a box never switches between the two components as it redraws.
+import { readsPager } from './pager-book';
 import type { CssT, RNode, Template } from './resolve';
 
 type BoxNode = Extract<RNode, { kind: 'box' }>;
@@ -52,4 +53,15 @@ export function plainBox(node: BoxNode): boolean {
     && !layers(node).some(css => Object.entries(css ?? {}).some(([row, value]) => special(row, value)));
   answers.set(node, plain);
   return plain;
+}
+
+/** These nodes can draw directly under a card. Pager readers need SkinNode's subscription,
+ * and repeats must evaluate their conditions against each item's own context. */
+export function directCardChild(node: RNode): boolean {
+  if (node.onChange || readsPager(node)) return false;
+  switch (node.kind) {
+    case 'box': return plainBox(node);
+    case 'text': case 'image': case 'icon': return true;
+    default: return false;
+  }
 }

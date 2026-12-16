@@ -1,5 +1,6 @@
+import { pagerBinding } from '../src/pager-book';
 import { describe, expect, test } from 'bun:test';
-import { plainBox } from '../src/plain-box';
+import { directCardChild, plainBox } from '../src/plain-box';
 import type { RNode } from '../src/resolve';
 
 type BoxNode = Extract<RNode, { kind: 'box' }>;
@@ -43,4 +44,11 @@ describe('boxes that only draw', () => {
     expect(plainBox(box({ base: { style: { display: { parts: ['', () => 'grid'] } as never } } }))).toBe(false);
     expect(plainBox(box({ base: { style: { width: { parts: ['', () => '50'] } as never } } }))).toBe(true);
   });
+});
+
+test('direct card children preserve controls, repeats and independent pager reads', () => {
+  expect(directCardChild(box())).toBe(true);
+  expect(directCardChild(box({ press: { action: 'select', arg: 'x' } }))).toBe(false);
+  expect(directCardChild({ kind: 'repeat', over: 'row.items' } as RNode)).toBe(false);
+  expect(directCardChild(box({ base: { style: { opacity: { parts: [pagerBinding(() => '1')] } } } }))).toBe(false);
 });
