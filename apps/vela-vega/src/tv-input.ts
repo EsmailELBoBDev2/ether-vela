@@ -50,6 +50,7 @@ export interface KeyNormalizerOptions {
 
 export interface VegaKeyNormalizer {
   handle(event: VegaHWEvent): void;
+  background(): void;
   reset(): void;
 }
 
@@ -81,6 +82,7 @@ export function createVegaKeyNormalizer({
   repeatIntervalMs = 220,
 }: KeyNormalizerOptions): VegaKeyNormalizer {
   const active = new Map<string, HeldKey>();
+  const interrupted = new Set<string>();
 
   const clearEntry = (key: string, entry: HeldKey) => {
     if (entry.timer !== undefined) clearTimer(entry.timer);
@@ -118,6 +120,8 @@ export function createVegaKeyNormalizer({
       const eventType = normalizeVegaEventType(raw.eventType);
       const event: VegaHWEvent = eventType === raw.eventType ? raw : { ...raw, eventType };
       const action = raw.eventKeyAction;
+      // An up after background belongs to the interrupted press, not a new tap.
+      if (interrupted.delete(eventType) && action === 1) return;
 
       if (eventType in DIRECTION_LONG) {
         if (action === 0) {
@@ -175,7 +179,16 @@ export function createVegaKeyNormalizer({
       emit(event);
     },
 
+    background() {
+      // The player ends its own hold on background. Do not synthesize a release first.
+      for (const [key, entry] of active) {
+        interrupted.add(key);
+        clearEntry(key, entry);
+      }
+    },
+
     reset() {
+      interrupted.clear();
       for (const [key, entry] of [...active.entries()]) {
         const wasHeld = entry.held;
         clearEntry(key, entry);

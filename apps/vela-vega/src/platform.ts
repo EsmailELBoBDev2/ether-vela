@@ -4,6 +4,7 @@ import { VelaPlayer } from '@vela/player';
 import { preferFocus, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../../vela/src/render-tier';
+import { onBackground } from './background';
 import { config } from './config';
 import { secrets } from './storage';
 
@@ -14,7 +15,7 @@ setTvHostFacts({
 });
 noteInput('remote');
 // No press facts: a player focus request focuses the view and is granted.
-setPlayerFocusHost({ requestFocus: preferFocus });
+setPlayerFocusHost({ requestFocus: preferFocus, onBackground });
 
 if (!globalThis.crypto?.getRandomValues) {
   Object.defineProperty(globalThis, 'crypto', { value: { ...globalThis.crypto, getRandomValues }, configurable: true });

@@ -53,6 +53,12 @@ const tvFacts: TvHostFacts = {
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
+
+function onBackground(listener: () => void) {
+  const subscription = AppState.addEventListener('change', state => { if (state !== 'active') listener(); });
+  return () => subscription.remove();
+}
+
 // Apple TV: player focus requests go through the native press scope, which declines one while a press
 // that began inside the player is down; its press facts drive the retries and the Back hand-off's steps
 // (focus-request.ts, back-steps.ts). Android TV and phones: the view's own focus, always granted.
@@ -60,12 +66,9 @@ setPlayerFocusHost(appleTv
   ? {
       Scope: PlayerPressScope, requestFocus: (target, _ref, scope) => requestPlayerFocus(target, scope), onPressFact: onPlayerPressFact,
       claims: playerPressClaims,
-      onBackground: listener => {
-        const subscription = AppState.addEventListener('change', state => { if (state !== 'active') listener(); });
-        return () => subscription.remove();
-      },
+      onBackground,
     }
-  : { requestFocus: preferFocus });
+  : { requestFocus: preferFocus, onBackground: androidTv ? onBackground : undefined });
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
 else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
 noteInput(Platform.isTV ? 'remote' : 'touch');
