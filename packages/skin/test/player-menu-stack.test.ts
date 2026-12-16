@@ -103,3 +103,10 @@ test('one Back closes the direct Audio dialog and returns focus to its opener in
     for (const duplicate of duplicates) expect(reduceMenus(closed, duplicate)).toBe(closed);
   }
 });
+
+test('an Audio menu in the player press scope closes from one route Back', () => {
+  const open = reduceMenus(initialMenus, { toggle: 'audio' });
+  const closed = reduceMenus(open, 'route');
+  expect(closed.stack).toEqual({ menu: null, focus: 'player-audio-button' });
+  expect(reduceMenus(closed, 'route')).toBe(closed);
+});
