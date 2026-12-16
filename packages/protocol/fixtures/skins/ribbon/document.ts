@@ -4,7 +4,7 @@ import { heroRestart, home } from './home';
 import { font } from './look';
 import { shell } from './shell';
 
-const version = '1.0.0';
+const version = '1.0.1';
 const asset = (file: string) => `/vela/v0/appearance/skins/ribbon/${version}/${file}`;
 
 const ribbon: SkinDocument = {
