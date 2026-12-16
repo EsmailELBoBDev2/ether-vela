@@ -94,6 +94,7 @@ interface NativeViewProps {
   audioShaping?: VelaPlayerViewProps['audioShaping'];
   sound?: VelaPlayerViewProps['sound'];
   ambient?: boolean;
+  preroll?: boolean;
   systemMediaControls?: boolean;
   seekSteps?: VelaPlayerViewProps['seekSteps'];
   tile?: number;
@@ -187,6 +188,13 @@ export const networkMetered = (): boolean => nativeModule.networkMetered?.() ?? 
  * app's render tier; null where the platform or an older build has none. */
 export const deviceProfile = (): Record<string, unknown> | null =>
   Platform.OS === 'android' ? nativeModule.deviceProfile?.() ?? null : null;
+
+export function sessionHandoffSupported(): boolean {
+  if (Platform.OS !== 'android') return true;
+  if (Number(Platform.Version) < 34) return false;
+  const profile = deviceProfile();
+  return profile?.lowRam === false && Number(profile.totalMemoryMiB) >= 3072;
+}
 
 /** Read the current network after subscribing so its first update cannot be missed. */
 export function onNetwork(listener: (metered: boolean) => void): () => void {
@@ -363,6 +371,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     audioShaping: props.audioShaping,
     sound: props.sound,
     ambient: props.ambient,
+    preroll: props.preroll,
     systemMediaControls: props.systemMediaControls,
     seekSteps: props.seekSteps,
     tile: props.tile,

@@ -218,6 +218,11 @@ internal class Media3Engine(
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
   override val sessionPlayer: Player get() = player
+  fun setAudioFocus(ownsFocus: Boolean) {
+    player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+      .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), ownsFocus)
+    player.setHandleAudioBecomingNoisy(ownsFocus)
+  }
   override fun titleSeconds(mediaSeconds: Double): Double =
     timeshiftStart()?.plus(mediaSeconds) ?: timeline.titleTime(mediaSeconds)
   private val playbackHandler by lazy { Handler(player.playbackLooper) }
@@ -281,8 +286,7 @@ internal class Media3Engine(
     ass?.onFirstTrack = { main.post(::loadAttachedFonts) }
     if (!preview) Log.i("vela-media3", "dolby vision decoder profiles 0x${Integer.toHexString(taps.dolbyVisionDecoderProfiles.fold(0) { a, b -> a or b })}; " +
       "profile 7 conversion ${taps.convertsDolbyVision}; float output ${!shared && pcmLimit == null}; pcm limit $pcmLimit")
-    player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !preview && !shared)
-    player.setHandleAudioBecomingNoisy(!preview && !shared)
+    setAudioFocus(!preview && !shared)
     // Media3's renderer handles Surface frame-rate hints. Never let previews write them.
     player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
     selector.parameters = selector.buildUponParameters()

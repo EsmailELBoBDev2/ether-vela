@@ -456,6 +456,9 @@ public final class VelaPlayerModule: Module {
             Prop("systemMediaControls") { (view: VelaPlayerView, enabled: Bool?) in
                 view.setSystemMediaControls(enabled ?? true)
             }
+            Prop("preroll") { (view: VelaPlayerView, enabled: Bool?) in
+                view.setPreroll(enabled ?? false)
+            }
             Prop("tile") { (view: VelaPlayerView, tile: Int?) in
                 view.setTile(tile)
             }

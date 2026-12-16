@@ -77,6 +77,7 @@ internal class PlayerController(
   /** A start-over plan's position, checked once its live window is known: live HLS may join at the edge. */
   private var pendingLiveStart: Double? = null
   private var wantsPlay = true
+  private var preroll = false
   private var displayFacts: VideoFacts? = null
   private var awaitingDisplayFacts = false
   private val displaySwitch = DisplaySwitchAudioMonitor(context, main)
@@ -114,7 +115,20 @@ internal class PlayerController(
   }
 
   /** Whether this view may set the display's mode: full watch only, never a preview or a tile. */
-  private val ownsDisplay: Boolean get() = !ambient && tile == null
+  private val ownsDisplay: Boolean get() = !ambient && !preroll && tile == null
+
+  fun setPreroll(enabled: Boolean) {
+    if (preroll == enabled) return
+    preroll = enabled
+    wantsPlay = !enabled
+    val current = engine as? Media3Engine ?: return
+    current.setAudioFocus(ownsDisplay)
+    current.play(wantsPlay)
+    if (ownsDisplay) {
+      preferPlaybackDisplay()
+      if (systemMediaControls) MediaSessionHub.claim(context, this)
+    }
+  }
 
   // The system's media session (notification, lock screen, Bluetooth, Assistant): full watch only.
   var systemMediaControls = true
@@ -199,7 +213,7 @@ internal class PlayerController(
       pendingLiveStart = null
       tunneledPlayback = TunneledPlaybackRecovery()
       recovering = false
-      if (previous != null) wantsPlay = true
+      if (previous != null) wantsPlay = !preroll
     }
     plan = next
     report.adopt(next, newSession = previous?.sessionId != next.sessionId)
@@ -384,6 +398,7 @@ internal class PlayerController(
       tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, continuation = continuation, canRejectVideoTrial = {
         !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
       })
+    if (preroll) client.setAudioFocus(false)
     client.onNoisyPause = { if (engine === client) wantsPlay = false }
     engine = client
     state = client.state
