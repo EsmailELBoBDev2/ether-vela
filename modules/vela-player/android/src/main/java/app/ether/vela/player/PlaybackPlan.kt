@@ -12,9 +12,43 @@ internal data class AdaptiveVodPolicy(
   val holdAfterStallMs: Long,
   val bandwidthFraction: Double,
   val abandonAfterDurationMultiple: Double,
+  val minRungSpeed: Double,
+  val bodySampleMinBytes: Long,
+  val unopenedUpgradeBufferMs: Long,
+  val legacyTranscodeBufferMs: Long,
+  val warmTranscodeStartupMs: Long,
+  val firstCopyRepairBufferMs: Long,
+  val minTranscodeBufferGrowthMs: Long,
+  val sameHeightDowngradeMargin: Double,
+  val replaceMinRungs: Int,
+  val retainBufferMs: Long,
+  val openingAbandonMinMs: Long,
   val coldStartMinMs: Double,
   val coldStartTargetMultiple: Double,
+  val minEncoderPaceSampleMs: Long = 1000,
+  val minEncoderWaitSampleMs: Long = 100,
 ) {
+  fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
+
+  fun rungSwitchBufferMs(transcode: Boolean, speed: Double?, segmentMs: Long): Long = when {
+    !transcode -> 0L
+    speed == null -> legacyTranscodeBufferMs
+    speed < minRungSpeed -> Long.MAX_VALUE / 1000
+    else -> warmTranscodeStartupMs + segmentMs.coerceAtLeast(0)
+  }
+
+  fun shouldRetreatFromEncoderUpgrade(segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long): Boolean =
+    bufferMs < unopenedUpgradeBufferMs || (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs)
+
+  fun encoderPace(mediaMs: Long, headersMs: Double?): Double? =
+    if (mediaMs >= minEncoderPaceSampleMs && headersMs != null && headersMs >= minEncoderWaitSampleMs) mediaMs / headersMs else null
+
+  fun encoderCanUpgrade(advertisedSpeed: Double?, observedSpeed: Double?, currentHeight: Int, targetHeight: Int): Boolean {
+    if (advertisedSpeed != null) return advertisedSpeed >= minRungSpeed
+    if (observedSpeed == null || currentHeight <= 0 || targetHeight <= 0) return true
+    return observedSpeed >= minRungSpeed * kotlin.math.sqrt(maxOf(1.0, targetHeight.toDouble() / currentHeight))
+  }
+
   companion object {
     fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
       val policy = plan.map("adaptiveVod") ?: return null
@@ -27,8 +61,21 @@ internal data class AdaptiveVodPolicy(
         policy.number("holdAfterStallMs")?.toLong() ?: return null,
         policy.number("bandwidthFraction") ?: return null,
         policy.number("abandonAfterDurationMultiple") ?: return null,
+        policy.number("minRungSpeed")?.takeIf { it > 0 } ?: 1.2,
+        policy.number("bodySampleMinBytes")?.toLong()?.takeIf { it > 0 } ?: 16_384L,
+        policy.number("unopenedUpgradeBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
+        policy.number("legacyTranscodeBufferMs")?.toLong() ?: 6000L,
+        policy.number("warmTranscodeStartupMs")?.toLong() ?: 3000L,
+        policy.number("firstCopyRepairBufferMs")?.toLong() ?: 1000L,
+        policy.number("minTranscodeBufferGrowthMs")?.toLong() ?: 0L,
+        policy.number("sameHeightDowngradeMargin")?.takeIf { it >= 1 } ?: 1.0,
+        policy.number("replaceMinRungs")?.toInt() ?: Int.MAX_VALUE,
+        policy.number("retainBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
+        policy.number("openingAbandonMinMs")?.toLong() ?: Long.MAX_VALUE / 1000,
         policy.number("coldStartMinMs")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
         policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+        policy.number("minEncoderPaceSampleMs")?.toLong() ?: 1000,
+        policy.number("minEncoderWaitSampleMs")?.toLong() ?: 100,
       )
     }
   }
@@ -128,6 +175,19 @@ internal class PlaybackPlan(
   }
 }
 
+internal data class PlanAdaptiveRung(val variant: Int, val height: Int, val bandwidth: Int, val copy: Boolean, val speed: Double?) {
+  companion object {
+    fun from(variant: Int, raw: Any?): PlanAdaptiveRung? {
+      val value = raw as? Map<*, *> ?: return null
+      val height = (value["height"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
+      val bandwidth = (value["bandwidth"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
+      val copy = value["copy"] as? Boolean ?: return null
+      val speed = (value["speed"] as? Number)?.toDouble()?.takeIf { !copy && it.isFinite() && it > 0 }
+      return PlanAdaptiveRung(variant, height, bandwidth, copy, speed)
+    }
+  }
+}
+
 internal class PlanPath(
   val id: String,
   val sourceId: String?,
@@ -141,6 +201,7 @@ internal class PlanPath(
   val originalFrameRate: Double?,
   val expectsVideo: Boolean = false,
   val timelineOriginSeconds: Double = 0.0,
+  val ladder: List<PlanAdaptiveRung> = emptyList(),
 ) {
   /** An original file the server serves by byte range: the native engine's input. */
   val isOriginalFile: Boolean
@@ -160,6 +221,7 @@ internal class PlanPath(
         originalFrameRate = value.map("originalVideo")?.number("frameRate"),
         expectsVideo = value.map("originalVideo") != null,
         timelineOriginSeconds = value.number("timelineOriginSeconds")?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
+        ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
       )
     }
   }

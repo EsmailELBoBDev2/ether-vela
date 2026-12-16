@@ -188,6 +188,7 @@ internal class PlayerReport(
     val waiting = phase == "loading" || phase == "buffering"
     return mapOf(
       "sessionId" to (plan?.sessionId ?: ""),
+      "warmRung" to state.warmRung.takeIf { current },
       "sourceGeneration" to (plan?.sourceGeneration ?: 0),
       "seekGeneration" to (plan?.seekGeneration ?: 0),
       "timeshiftRecoveryEvicted" to state.timeshiftRecoveryEvicted.takeIf { it },

@@ -301,7 +301,9 @@ internal class Media3Engine(
             mediaLoadData.mediaEndTimeMs > mediaLoadData.mediaStartTimeMs &&
             !eventTime.timeline.isEmpty && eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId == adaptive.id) {
           adaptive.abandon.loaded(format?.id, loadEventInfo.bytesLoaded)
-          adaptive.loaded(loadEventInfo.dataSpec, loadEventInfo.elapsedRealtimeMs)
+          adaptive.loaded(loadEventInfo.dataSpec, loadEventInfo.elapsedRealtimeMs, format,
+            eventTime.totalBufferedDurationMs, mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs,
+            loadEventInfo.loadDurationMs)
         }
         if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
           trace("startup_video_loaded", "formatId" to format?.id, "loadMs" to loadEventInfo.loadDurationMs,
@@ -394,7 +396,9 @@ internal class Media3Engine(
         val adaptive = adaptiveVod.item
         if (adaptive != null && player.currentMediaItem?.mediaId == adaptive.id) {
           // Ether's renditions share a target duration. Publish it to the playback thread.
-          adaptive.targetDurationUs = (player.currentManifest as? HlsManifest)?.mediaPlaylist?.targetDurationUs ?: 0
+          val manifest = player.currentManifest as? HlsManifest
+          adaptive.targetDurationUs = manifest?.mediaPlaylist?.targetDurationUs ?: 0
+          adaptive.ladder.manifest = manifest
         }
         if (plan?.live != true || loggedLiveWindow || timeline.isEmpty) return
         val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
@@ -505,7 +509,11 @@ internal class Media3Engine(
     if (startupSelector != null || adaptivePolicy != null) {
       val id = UUID.randomUUID().toString()
       startupSelector?.start(id)
-      adaptiveVod.item = adaptivePolicy?.let { AdaptiveVod.Item(id, it) }
+      adaptiveVod.item = adaptivePolicy?.let {
+        val transcode = plan?.selectedPath?.kind == "transcode"
+        val ladder = AdaptiveVodLadder(it, plan?.selectedPath?.ladder.orEmpty()) { main.post(::update) }
+        AdaptiveVod.Item(id, it, transcode, ladder)
+      }
       builder.setMediaId(id)
     }
     // Disable Media3's automatic live offset correction; explicit seeks still work.
@@ -599,7 +607,9 @@ internal class Media3Engine(
     if (refused || released) return
     startupSelector?.sample(state.format.audio?.sampleMimeType, startupHasFrame,
       player.isTunnelingEnabled && player.isPlaying)
-    if (player.isPlaying) adaptiveVod.item?.takeIf { it.id == player.currentMediaItem?.mediaId }?.playback(player.currentPosition)
+    val adaptive = adaptiveVod.item?.takeIf { it.id == player.currentMediaItem?.mediaId }
+    if (player.isPlaying) adaptive?.playback(player.currentPosition)
+    state.warmRung = adaptive?.ladder?.warmHint?.let { mapOf("variant" to it.variant, "attempt" to it.attempt) }
     val window = if (plan?.live == true) currentWindow() else null
     val requested = timeshiftSeek
     if (requested != null) {
@@ -738,7 +748,10 @@ internal class Media3Engine(
     }
   }
 
-  override fun stopPlayback() { stopPlayer() }
+  override fun stopPlayback() {
+    adaptiveVod.item?.ladder?.reset()
+    stopPlayer()
+  }
 
   private fun stopPlayer(): Long? {
     val generation = startupSelector?.finish()

@@ -1,0 +1,50 @@
+import { expect, test } from 'bun:test';
+import { adaptiveRungs, encoderCanUpgrade, encoderPace, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
+
+test('the first budget applies headroom to the peak segment body rate', () => {
+  expect(firstUpgradeBudget(0)).toBe(0);
+  expect(firstUpgradeBudget(10e6)).toBe(6.5e6);
+});
+
+test('copy can switch freely, old transcodes reserve six seconds, and known-fast transcodes reserve a startup and segment', () => {
+  expect(rungSwitchBufferMs(false, undefined, 4000)).toBe(0);
+  expect(rungSwitchBufferMs(false, 0.8, 4000)).toBe(0);
+  expect(rungSwitchBufferMs(true, undefined, 4000)).toBe(6000);
+  expect(rungSwitchBufferMs(true, 1.19, 4000)).toBe(Infinity);
+  expect(rungSwitchBufferMs(true, 1.2, 4000)).toBe(7000);
+  expect(rungSwitchBufferMs(true, 2, 500)).toBe(3500);
+});
+
+test('encoder startup gets a second segment unless the buffer is below the safety floor', () => {
+  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000)).toBe(false);
+  expect(shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499)).toBe(true);
+  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000)).toBe(true);
+  expect(shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000)).toBe(false);
+  expect(shouldRetreatFromEncoderUpgrade(2, 0, 4000, 6000)).toBe(false);
+});
+
+test('ladder facts preserve zero-based master indices and preserve unknown encode speeds', () => {
+  const facts = adaptiveRungs([
+    { height: 360, bandwidth: 700e3, copy: false },
+    { height: -1 },
+    { height: 720, bandwidth: 4e6, copy: false, speed: 1.1 },
+    { height: 1080, bandwidth: 8e6, copy: true, speed: 0.1 },
+    { height: 2160, bandwidth: 16e6, copy: false, speed: 1.2 },
+  ]);
+  expect(facts.map(fact => fact.variant)).toEqual([0, 2, 3, 4]);
+  expect(facts.map(fact => rungCanKeepUp(fact.speed, fact.copy))).toEqual([true, false, true, true]);
+  expect(facts[2]?.speed).toBeUndefined();
+  expect(adaptiveRungs(undefined)).toEqual([]);
+});
+
+test('legacy transcodes use measured header wait with a margin for larger rungs', () => {
+  expect(encoderPace(500, 125)).toBeUndefined();
+  expect(encoderPace(4000, 20)).toBeUndefined();
+  expect(encoderPace(4000, undefined)).toBeUndefined();
+  const measured = encoderPace(4000, 1600);
+  expect(measured).toBe(2.5);
+  expect(encoderCanUpgrade(undefined, measured, 240, 720)).toBe(true);
+  expect(encoderCanUpgrade(undefined, measured, 240, 1080)).toBe(false);
+  expect(encoderCanUpgrade(2, 1, 240, 1080)).toBe(true);
+  expect(encoderCanUpgrade(1.1, 5, 240, 1080)).toBe(false);
+});

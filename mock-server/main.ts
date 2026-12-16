@@ -1,3 +1,4 @@
+import { adaptiveWarm } from './adaptive-rungs';
 import { crewCredits, crewProfile } from './crew';
 import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
@@ -1900,7 +1901,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(s.plan);
     }
   }
-  const match = /^\/sessions\/([^/]+)(?:\/(events|commands|observations))?$/.exec(path);
+  const match = /^\/sessions\/([^/]+)(?:\/(events|commands|observations|warm))?$/.exec(path);
   if (match) {
     const preview = previewSessions.get(match[1]);
     if (preview) {
@@ -1910,6 +1911,18 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(stopPreview(preview));
     }
     const s = currentSession(match[1], g);
+    if (method === 'POST' && match[2] === 'warm') {
+      const { variant, height } = body;
+      if ((variant === undefined) === (height === undefined) ||
+        (variant !== undefined && (!Number.isInteger(variant) || variant < 0)) ||
+        (height !== undefined && (!Number.isInteger(height) || height <= 0))) {
+        fail('request', 'invalid_variant', 'Provide one rendition variant or height');
+      }
+      const path = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
+      const result = adaptiveWarm(path?.ladder, { variant, height }, Date.now() - (s.adaptiveWarmAt ?? 0) < 2000);
+      if (result.warming) s.adaptiveWarmAt = Date.now();
+      return Response.json(result, { status: 202, headers: { 'Cache-Control': 'no-store' } });
+    }
     if (method === 'GET') {
       if (match[2] !== 'events') return json(snapshot(s));
       const trace = videoPlaybackTrace;
@@ -2326,7 +2339,7 @@ async function dispatch(req: Request): Promise<Response> {
       }
     }
     if (media[3] === IMAGE_SUBTITLE_RESOURCE && s.imageSubtitles) return s.imageSubtitles(req);
-    const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal));
+    const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal, undefined, s.plan.paths.find(path => path.id === 'transcode')?.ladder));
     if (req.method === 'GET' && response.status === 200 && media[3].endsWith('/init.mp4')) requestedInit(s, media[3], () => !g.revoked && g.expires > Date.now());
     return response;
   }
@@ -2383,6 +2396,10 @@ async function dispatch(req: Request): Promise<Response> {
     body = !raw && recordingDelete && liveRecordingFeature()?.bodylessDelete ? {} : JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
   if (url.pathname === `/vela/v0/titles/${counterTitle.id}/launch` && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
+    return api(req, url, body);
+  }
+  if (req.method === 'POST' && /^\/vela\/v0\/sessions\/[^/]+\/warm$/.test(url.pathname)) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);
   }

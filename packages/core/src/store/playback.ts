@@ -1,5 +1,6 @@
+import { hasAdaptiveRungWarming } from '../adapter/capabilities';
 import type { Downloads } from './downloads';
-import { adaptiveVodPolicy } from '../adaptive-vod';
+import { adaptiveRungs, adaptiveVodPolicy } from '../adaptive-vod';
 import { adaptivePath, playerAdapts } from '../delivery';
 import { discReachedEnd } from '../disc/playback-end';
 // Playback: the plan for a title, extra or channel; following the session while it plays (the
@@ -263,6 +264,21 @@ export function withoutHDR(client: V.ClientCapabilities): V.ClientCapabilities {
 }
 
 export class Playback {
+  async warmAdaptiveRung(sessionId: string, sourceGeneration: number, variant: number): Promise<void> {
+    const plan = this.box.get().playback.plan;
+    if (!plan || plan.sessionId !== sessionId || plan.sourceGeneration !== sourceGeneration) return;
+    const path = plan.paths.find(candidate => candidate.id === plan.selectedPathId);
+    const rung = adaptiveRungs(path?.ladder).find(candidate => candidate.variant === variant);
+    if (!rung || rung.copy || !adaptiveVodPolicy(plan)) return;
+    try {
+      const { adapter } = await this.session.ready();
+      const active = this.box.get().playback.plan;
+      if (active?.sessionId === sessionId && active.sourceGeneration === sourceGeneration && hasAdaptiveRungWarming(adapter)) {
+        await adapter.warmAdaptiveRung(sessionId, variant);
+      }
+    } catch { /* The probe continues when a warm hint is unsupported or rejected. */ }
+  }
+
   private pressedStart?: { actionId: string; target: Extract<PlaybackTarget, { kind: 'title' }>; expires: ReturnType<typeof setTimeout> };
   get serverHandoff(): boolean { return this.session.features?.adaptiveHLS?.serverHandoff === true; }
 

@@ -1,3 +1,4 @@
+import { mockAdaptiveLadder } from './adaptive-rungs';
 import { cloneJson } from '@vela/protocol/clone-json';
 import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
@@ -8,6 +9,7 @@ import { mseFixture } from './mse';
 import { trickplayOffer } from './trickplay';
 interface PendingCodecs { neverVerify: boolean; values: Map<string, { videoCodec: string; audioCodec?: string }>; timers: Map<string, ReturnType<typeof setTimeout>> }
 export interface Session { owner: string; mediaToken: string; plan: PlaybackPlan; history: SessionEvent[]; listeners: Map<ReadableStreamDefaultController<Uint8Array>, () => void>; sequence: number; expires: number; pendingCodecs?: PendingCodecs; imageSubtitles?: ReturnType<typeof imageSubtitleFixture>;
+  adaptiveWarmAt?: number;
   handoffEvidence?: { source: number; seek: number; buffering: number };
   originalResumeArmed?: boolean;
   /** The live event on air on a live channel session (Sports A6); undefined for other sessions. */ liveEvent?: LiveEventRef | null;
@@ -310,6 +312,15 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       plan.playingVersionId = 'synthetic-original';
       plan.playingLabel = '720p SDR WEB-DL · AAC 2.0';
     }
+  }
+  if (faults.adaptiveRungFacts && !request.channelId && !request.extraId && converted) {
+    converted.adaptive = true;
+    converted.ladder = mockAdaptiveLadder;
+    converted.qualities = converted.qualities.map(quality => {
+      const rung = mockAdaptiveLadder.find(rung => rung.height === quality.height);
+      return rung ? { ...quality, bitrate: rung.bandwidth } : quality;
+    });
+    plan.selectedPathId = converted.id;
   }
   const s: Session = { owner, mediaToken: token, plan, history: [], listeners: new Map(), sequence: 0, expires: Date.now() + 86400000 };
   if (pending) {

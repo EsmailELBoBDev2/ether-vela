@@ -1,19 +1,83 @@
 import { HEADROOM, playerAdapts } from './delivery';
-import type { PlaybackPlan } from './wire';
+import type { AdaptiveRung, PlaybackPlan } from './wire';
 
 /** Settings for an engine that selects and loads its own adaptive VOD renditions. */
-const policy = {
+export const adaptiveVod = {
   resumeMs: [1_000, 5_000, 10_000],
   smoothPlaybackMs: 60_000,
   upgradeDownloadMs: 12_000,
-  upgradeBufferMs: 15_000,
+  upgradeBufferMs: 8_000,
+  minRungSpeed: 1.2,
+  minEncoderPaceSampleMs: 1_000,
+  minEncoderWaitSampleMs: 100,
+  bodySampleMinBytes: 4_096,
   holdAfterStallMs: 30_000,
   bandwidthFraction: HEADROOM,
   abandonAfterDurationMultiple: 2,
+  unopenedUpgradeBufferMs: 3_500,
+  legacyTranscodeBufferMs: 6_000,
+  warmTranscodeStartupMs: 3_000,
+  firstCopyRepairBufferMs: 1_000,
+  minTranscodeBufferGrowthMs: 150,
+  sameHeightDowngradeMargin: 1.25,
+  replaceMinRungs: 2,
+  retainBufferMs: 6_000,
+  openingAbandonMinMs: 4_000,
   coldStartMinMs: 10_000,
   coldStartTargetMultiple: 3,
 } as const;
 
 export function adaptiveVodPolicy(plan: PlaybackPlan | null | undefined) {
-  if (plan && !plan.live && !plan.channelId && plan.media !== 'audio' && playerAdapts(plan)) return policy;
+  if (plan && !plan.live && !plan.channelId && plan.media !== 'audio' && playerAdapts(plan)) return adaptiveVod;
+}
+
+export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined, segmentMs: number): number {
+  if (!transcode) return 0;
+  if (speed === undefined) return adaptiveVod.legacyTranscodeBufferMs;
+  return speed < adaptiveVod.minRungSpeed ? Infinity : adaptiveVod.warmTranscodeStartupMs + Math.max(0, segmentMs);
+}
+
+export function shouldRetreatFromEncoderUpgrade(segmentsLoaded: number, durationMs: number, elapsedMs: number, bufferMs: number): boolean {
+  return bufferMs < adaptiveVod.unopenedUpgradeBufferMs ||
+    (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs);
+}
+
+export type AdaptiveRungFact = AdaptiveRung & { variant: number };
+
+export function adaptiveRungs(value: unknown): AdaptiveRungFact[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((rung, variant) => {
+    if (!rung || !Number.isFinite(rung.height) || rung.height <= 0 ||
+      !Number.isFinite(rung.bandwidth) || rung.bandwidth <= 0 || typeof rung.copy !== 'boolean') return [];
+    const speed = !rung.copy && Number.isFinite(rung.speed) && rung.speed > 0 ? rung.speed : undefined;
+    return [{ variant, height: rung.height, bandwidth: rung.bandwidth, copy: rung.copy, ...(speed !== undefined ? { speed } : {}) }];
+  });
+}
+
+export function rungCanKeepUp(speed: number | undefined, copy?: boolean): boolean {
+  return copy === true || speed === undefined || speed >= adaptiveVod.minRungSpeed;
+}
+
+export function encoderPace(mediaMs: number, headersMs: number | undefined): number | undefined {
+  if (mediaMs < adaptiveVod.minEncoderPaceSampleMs || headersMs === undefined ||
+    headersMs < adaptiveVod.minEncoderWaitSampleMs) return;
+  return mediaMs / headersMs;
+}
+
+export function encoderCanUpgrade(
+  advertisedSpeed: number | undefined, observedSpeed: number | undefined,
+  currentHeight: number | undefined, targetHeight: number | undefined,
+): boolean {
+  if (advertisedSpeed !== undefined) return rungCanKeepUp(advertisedSpeed);
+  if (observedSpeed === undefined || !currentHeight || !targetHeight) return true;
+  // Without server facts, reserve extra encode time as output resolution grows.
+  // Decode and tone mapping can share a fixed cost, so this is a margin, not a speed prediction.
+  const required = adaptiveVod.minRungSpeed * Math.sqrt(Math.max(1, targetHeight / currentHeight));
+  return observedSpeed >= required;
+}
+
+export function firstUpgradeBudget(peakBodyBps: number): number {
+  // An encoder-paced response can understate available network capacity.
+  // Preserve the fastest body in the short observation window until the first jump.
+  return peakBodyBps * adaptiveVod.bandwidthFraction;
 }

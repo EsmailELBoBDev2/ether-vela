@@ -1,3 +1,4 @@
+import type { HlsVariantReference } from '../hls';
 import type { CaptionInsets, PgsPlaybackWindow, VobSubPlaybackWindow } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './services';
 import { CoreQuality } from '../core/quality';
@@ -51,7 +52,7 @@ export interface HostSessionState {
 }
 export interface HostMediaState {
   source?: Source;
-  masterVariants?: string[];
+  masterVariants?: HlsVariantReference[];
   pipeline?: SegmentPipeline;
   encodedCaptions?: EncodedCaptions;
   runtime?: OriginalBackend;

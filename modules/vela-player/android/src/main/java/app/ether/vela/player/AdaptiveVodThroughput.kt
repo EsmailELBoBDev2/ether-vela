@@ -5,29 +5,38 @@ import androidx.media3.datasource.DataSpec
 internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   // HLS carries the same DataSpec from the initial open to the load event. Remainder
   // requests after a partial failure use a subrange and cannot stand in for the whole segment.
-  private val pending = LinkedHashMap<DataSpec, Double>()
+  private val pending = LinkedHashMap<DataSpec, Body>()
   private var generation = 0L
   private data class Sample(val completedMs: Long, val rateBps: Double)
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
-  @Volatile var upgradeBudgetBps = 0.0
-    private set
+  data class Body(val bytes: Long, val durationMs: Double, val rateBps: Double, val headersMs: Double?)
+  data class Estimate(val latestBps: Double, val peakBps: Double, val sustainedBps: Double, val downgradeBps: Double)
+  @Volatile private var estimate = Estimate(0.0, 0.0, 0.0, 0.0)
+  @Volatile private var sampledAtMs = 0L
+  val upgradeBudgetBps get() = estimate.sustainedBps * policy.bandwidthFraction
+
+  @Synchronized fun snapshot(nowMs: Long): Estimate =
+    if (nowMs - sampledAtMs <= policy.upgradeDownloadMs) estimate else Estimate(0.0, 0.0, 0.0, 0.0)
 
   @Synchronized fun open(spec: DataSpec): MediaBodyTransfer {
     val openedIn = generation
     pending.remove(spec)
-    return MediaBodyTransfer { bytes, bodyMs -> complete(spec, openedIn, bytes, bodyMs) }
+    return MediaBodyTransfer { bytes, bodyMs, headersMs -> complete(spec, openedIn, bytes, bodyMs, headersMs) }
   }
 
-  @Synchronized private fun complete(spec: DataSpec, openedIn: Long, bytes: Long, bodyMs: Double) {
+  @Synchronized private fun complete(spec: DataSpec, openedIn: Long, bytes: Long, bodyMs: Double, headersMs: Double?) {
     // Match the web segment estimator's minimum useful body size and read interval.
-    if (openedIn != generation || bytes < 16_384 || bodyMs < 1) return
+    if (openedIn != generation) return
+    val rate = if (bytes >= policy.bodySampleMinBytes && bodyMs > 0) bytes * 8000.0 / maxOf(bodyMs, 1.0) else 0.0
     if (pending.size >= 32) pending.remove(pending.keys.first())
-    pending[spec] = bytes * 8000.0 / bodyMs
+    pending[spec] = Body(bytes, bodyMs, rate, headersMs)
   }
 
-  @Synchronized fun loaded(spec: DataSpec, completedMs: Long) {
-    val rate = pending.remove(spec) ?: return
+  @Synchronized fun loaded(spec: DataSpec, completedMs: Long): Body? {
+    val body = pending.remove(spec) ?: return null
+    val rate = body.rateBps
+    if (rate <= 0) return body
     val windowMs = policy.upgradeDownloadMs
     if (samples.isEmpty() || completedMs - samples.last().completedMs > windowMs) {
       samples.clear()
@@ -36,16 +45,20 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     // Use elapsed observation time for the window. On a fast LAN, accumulating
     // 12 seconds of body reads could require most of the movie.
     while (samples.isNotEmpty() && completedMs - samples.first().completedMs > windowMs) samples.removeFirst()
+    val previous = samples.lastOrNull()?.rateBps ?: 0.0
     samples.addLast(Sample(completedMs, rate))
-    upgradeBudgetBps = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
-      samples.minOf { it.rateBps } * policy.bandwidthFraction
+    val sustained = if (samples.size >= 2 && completedMs - firstSampleMs >= windowMs) {
+      samples.minOf { it.rateBps }
     } else 0.0
+    estimate = Estimate(rate, samples.maxOf { it.rateBps }, sustained, if (previous > 0) maxOf(previous, rate) else 0.0)
+    sampledAtMs = completedMs
+    return body
   }
 
   @Synchronized fun clear() {
     generation++
     pending.clear()
     samples.clear()
-    upgradeBudgetBps = 0.0
+    estimate = Estimate(0.0, 0.0, 0.0, 0.0)
   }
 }

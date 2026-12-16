@@ -333,7 +333,7 @@ fun main(args: Array<String>) {
     check(read("/media/range", 3, 4) == "3456")
     val observed = mutableListOf<Pair<DataSpec, Long>>()
     val measured = ScopedMediaDataSource(grant, bodyTransfer = { spec ->
-      MediaBodyTransfer { bytes, _ -> observed.add(spec to bytes) }
+      MediaBodyTransfer { bytes, _, _ -> observed.add(spec to bytes) }
     })
     val segment = DataSpec(Uri.parse("$origin/media/file"))
     val buffer = ByteArray(5)
@@ -787,7 +787,25 @@ private fun adaptiveVodAbandon() {
 }
 
 private fun adaptiveVodThroughput() {
-  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 10_000.0, 3.0)
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 6_000, 3_000, 1_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
+  check(policy.firstUpgradeBudget(10_000_000.0) == 6_500_000.0)
+  check(policy.encoderPace(500, 125.0) == null)
+  check(policy.encoderPace(4000, 20.0) == null)
+  check(policy.encoderPace(4000, 1600.0) == 2.5)
+  check(!policy.encoderCanUpgrade(null, 2.5, 240, 1080))
+  check(policy.encoderCanUpgrade(null, 2.5, 240, 720))
+  check(policy.encoderCanUpgrade(2.0, 1.0, 240, 1080))
+  check(!policy.encoderCanUpgrade(1.1, 5.0, 240, 1080))
+  check(PlanAdaptiveRung.from(3, mapOf("height" to 1080, "bandwidth" to 8_000_000, "copy" to true, "speed" to 1.1)) ==
+    PlanAdaptiveRung(3, 1080, 8_000_000, true, null))
+  check(policy.rungSwitchBufferMs(false, null, 4000) == 0L)
+  check(policy.rungSwitchBufferMs(true, null, 4000) == 6000L)
+  check(policy.rungSwitchBufferMs(true, 1.2, 4000) == 7000L)
+  check(policy.rungSwitchBufferMs(true, 1.1, 4000) > 7000L)
+  check(!policy.shouldRetreatFromEncoderUpgrade(1, 4000, 4883, 6000))
+  check(policy.shouldRetreatFromEncoderUpgrade(1, 4000, 1000, 3499))
+  check(policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4001, 6000))
+  check(!policy.shouldRetreatFromEncoderUpgrade(2, 4000, 4000, 6000))
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
   fun transfer(bodyMs: Long, chunkBytes: Int = 32_000): DataSpec {
@@ -804,12 +822,18 @@ private fun adaptiveVodThroughput() {
     throughput.loaded(transfer(bodyMs, chunkBytes), completedMs)
 
   segment(1_000, 80)
+  check(throughput.snapshot(1_000).peakBps == 6_400_000.0)
+  check(throughput.snapshot(1_000).downgradeBps == 0.0)
   transfer(500) // An init load has no matching video segment completion.
   segment(7_000, 20)
+  check(throughput.snapshot(7_000).peakBps == 25_600_000.0)
+  check(throughput.snapshot(7_000).downgradeBps == 25_600_000.0)
+  check(throughput.snapshot(19_001).peakBps == 0.0)
   segment(8_000, 5, 500)
   segment(9_000, 0)
   check(throughput.upgradeBudgetBps == 0.0)
   segment(13_000, 40)
+  check(throughput.snapshot(13_000).peakBps == 25_600_000.0)
   check(throughput.upgradeBudgetBps == 4_160_000.0)
   segment(14_000, 20)
   check(throughput.upgradeBudgetBps == 8_320_000.0)

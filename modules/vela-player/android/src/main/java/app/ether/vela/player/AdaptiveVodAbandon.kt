@@ -8,6 +8,8 @@ internal class AdaptiveVodAbandon(private val policy: AdaptiveVodPolicy) {
     if (renditionId != null && bytes > 0) completed.add(renditionId)
   }
 
+  @Synchronized fun hasLoaded(renditionId: String?): Boolean = renditionId in completed
+
   @Synchronized fun shouldAbandon(renditionId: String?, durationUs: Long, targetDurationUs: Long, elapsedMs: Long): Boolean {
     if (durationUs <= 0) return false
     val warmWindowUs = durationUs * policy.abandonAfterDurationMultiple
