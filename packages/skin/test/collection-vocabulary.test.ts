@@ -27,3 +27,15 @@ test('My Media omits excluded libraries while navigation still lists them', () =
   expect(accessor('env.homeMediaCount')!(context, state)).toBe('1');
   expect(collection('home.media', context, { ...state, home: { ...home, showHomeMedia: false } }, 10)).toEqual([]);
 });
+
+test('navigation distinguishes media and experiences even for destinations of the same kind', () => {
+  const navigation = [
+    { id: '1', name: 'Recordings', kind: 'mixed', backdrop: '', media: 'music', experience: 'listen' },
+    { id: '2', name: 'Albums', kind: 'mixed', backdrop: '', media: 'photo', experience: 'gallery' },
+    { id: '3', name: 'Archive', kind: 'mixed', backdrop: '' },
+  ] satisfies Env['navigation'];
+  const env = { navigation } as Env;
+  const contexts = collection('nav.destinations', { index: 0 }, env, 10);
+  expect(contexts.map(c => accessor('dest.media')!(c, env))).toEqual(['music', 'photo', '']);
+  expect(contexts.map(c => accessor('dest.experience')!(c, env))).toEqual(['listen', 'gallery', '']);
+});
