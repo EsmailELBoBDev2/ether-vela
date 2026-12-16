@@ -17,7 +17,7 @@ const documents = readFileSync(resolve(app, 'documents.ts'), 'utf8');
 const imports = [...documents.matchAll(/import .* from '(.*fixtures\/skins\/[^']+)'/g)];
 
 test('every picker built-in preview resolves to a bundled module with any server or offline', async () => {
-  expect(imports.length).toBe(9);
+  expect(imports.length).toBe(10);
   for (const [, path] of imports) {
     const imported = await import(path!.startsWith('.') ? resolve(app, path!) + '.ts' : path!);
     const doc = imported.cinematicDoc ?? imported.default;

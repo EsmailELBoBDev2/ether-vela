@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import index from '@vela/protocol/fixtures/skins/index/document';
+import gallery from '@vela/protocol/fixtures/skins/gallery/document';
 import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
 import kids from '@vela/protocol/fixtures/skins/kids/document';
 import latenight from '@vela/protocol/fixtures/skins/latenight/document';
@@ -17,7 +18,7 @@ function nodes(node: RNode | undefined): RNode[] {
   return [node];
 }
 
-test.each([broadcast, cinematicDoc, index, jellytwin, kids, latenight, lounge, marquee, mochi])(
+test.each([broadcast, cinematicDoc, index, gallery, jellytwin, kids, latenight, lounge, marquee, mochi])(
   '$name has a header Search action and no field on Home',
   skin => {
     for (const width of [390, 800, 1920]) {
