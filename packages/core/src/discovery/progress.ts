@@ -180,13 +180,41 @@ export function adoptRows(current: Row[], fresh: Row[]): Row[] {
   return rows.length === current.length && rows.every((row, index) => row === current[index]) ? current : rows;
 }
 
+/** Update cards already on screen. Their slots and impression receipts belong to the
+ * displayed list, including cards from pages the fresh read did not cover. */
+export function refreshCards(current: Card[], fresh: Card[]): Card[] {
+  const byId = new Map(fresh.map(card => [card.id, card]));
+  const items = current.map(card => {
+    const next = byId.get(card.id);
+    return next ? freshCard(card, { ...next, receipt: card.receipt }) : card;
+  });
+  return items.every((card, index) => card === current[index]) ? current : items;
+}
+
+/** Refresh a displayed feed in place. A matching row can pick up a new server id and
+ * cursor for paging while its renderer key and the order and membership of its cards stay fixed. */
+export function refreshRows(current: Row[], fresh: Row[]): Row[] {
+  const incoming = new Map([...matchRows(current, fresh)].map(([next, shown]) => [shown, next]));
+  const rows = current.map(row => {
+    const next = incoming.get(row);
+    if (!next) return row;
+    const items = refreshCards(row.items, next.items);
+    if (items === row.items && next.id === row.id && next.name === row.name
+      && next.nextCursor === row.nextCursor && next.continuation === row.continuation) return row;
+    const key = drawnAs(row);
+    return { ...row, id: next.id, name: next.name, nextCursor: next.nextCursor, continuation: next.continuation, items,
+      ...(next.id !== row.id ? { drawnAs: key } : {}) };
+  });
+  return rows.every((row, index) => row === current[index]) ? current : rows;
+}
+
 /**
  * A fresh Home read (its first page and any further pages read to cover what is shown) over Home on
- * show: the rows are the server's (adoptRows), with its cursor for the next page; the hero
- * carousel keeps its titles and order, taking their progress, library and resume actions from the read.
+ * show, with the new cursor for the next page. Ambient reads refresh the displayed rows in
+ * place. The hero carousel keeps its titles and order, taking progress, library and resume data from the read.
  */
-export function adoptHome(current: HomeModel, fresh: HomeModel): HomeModel {
-  const rows = adoptRows(current.rows, fresh.rows);
+export function adoptHome(current: HomeModel, fresh: HomeModel, keepLayout = false): HomeModel {
+  const rows = (keepLayout ? refreshRows : adoptRows)(current.rows, fresh.rows);
   const freshHeroes = new Map(fresh.hero.map(hero => [hero.id, hero]));
   const hero = current.hero.map(value => {
     const next = freshHeroes.get(value.id);
