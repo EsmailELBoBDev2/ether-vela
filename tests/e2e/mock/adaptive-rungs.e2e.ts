@@ -5,7 +5,8 @@ import { signInMockViewer } from './sign-in';
 
 test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
-  test.skip(!await browser.evaluate(() => /Chrome\//.test(navigator.userAgent)), 'Exercises Chromium MSE');
+  test.skip(!await browser.evaluate(() => 'MediaSource' in window || 'ManagedMediaSource' in window),
+    'Requires a browser with a Media Source implementation');
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
   const faults = origin + '/__admin/faults';
@@ -24,6 +25,11 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
   });
   await page.addInitScript(() => {
     Object.defineProperty(window, 'VideoDecoder', { configurable: true, value: undefined });
+    // Force WebKit through the application-owned MSE path for this fixture too.
+    const canPlayType = HTMLMediaElement.prototype.canPlayType;
+    HTMLMediaElement.prototype.canPlayType = function (type) {
+      return type === 'application/vnd.apple.mpegurl' ? '' : canPlayType.call(this, type);
+    };
     HTMLVideoElement.prototype.getVideoPlaybackQuality = function () {
       return { totalVideoFrames: Math.floor(this.currentTime * 24), droppedVideoFrames: 0 } as VideoPlaybackQuality;
     };
