@@ -1,4 +1,4 @@
-import type { GuideChannel, GuideProgramme } from '@vela/core';
+import { guideClockChannel, guideClockProgramme, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { programmeOverlapping } from './geometry';
 import { gapStep, programmeMinute } from './navigation';
 
@@ -74,6 +74,29 @@ export function airingGuideRow(rows: readonly GuideChannel[], preferred: number,
 export function guideDetailsProgramme(channel: GuideChannel, wanted: string, snapshot?: GuideProgramme | null) {
   return wanted ? channel.programmes.find(p => p.id === wanted && (snapshot == null || p.at === snapshot.at))
     ?? (snapshot?.id === wanted ? snapshot : undefined) : undefined;
+}
+
+export interface GuideDetailsSelection {
+  channel: string;
+  programme: string;
+  snapshot?: GuideProgramme | null;
+}
+
+/** A filter can remove the selection. Fall back within the visible lineup, without borrowing
+ * a programme snapshot from the previous channel. */
+export function guideHeroSelection(rows: readonly GuideChannel[], epoch: number | undefined, selected: GuideDetailsSelection,
+  handOff?: { channelId: string; programmeId: string }) {
+  const selectedChannel = rows.find(row => row.id === selected.channel);
+  const handedChannel = rows.find(row => row.id === handOff?.channelId);
+  const channel = selectedChannel ?? handedChannel ?? rows.find(row => guideClockChannel(row, epoch).nowId) ?? rows[0];
+  if (!channel) return undefined;
+  if (selectedChannel && !selected.programme) return { channel, programme: undefined };
+  const now = guideClockChannel(channel, epoch).nowId;
+  const snapshot = selectedChannel ? selected.snapshot : undefined;
+  const wanted = selectedChannel ? selected.programme : (handedChannel && handOff?.programmeId) || now;
+  const programme = guideDetailsProgramme(channel, wanted, snapshot)
+    ?? (snapshot === undefined ? channel.programmes.find(p => p.id === now) : undefined);
+  return { channel, programme: programme && guideClockProgramme(programme, epoch) };
 }
 
 export type GuidePlaybackPlace = Pick<GuideSelection, 'channel' | 'programme'>;
