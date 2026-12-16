@@ -861,6 +861,13 @@ private fun adaptiveVodThroughput() {
   check(!policy.openingTranscodeQueueFull(6100.0, 4000, false, 1f))
   check(policy.openingTranscodeQueueFull(6600.0, 4000, false, 1f))
   check(policy.openingTranscodeQueueFull(15_997.0, 4000, false, 1f))
+  val openingQueue = OpeningTranscodeQueue(policy)
+  // Google TV was capped at 10.4 s when the first useful sample arrived.
+  check(!openingQueue.allowUpgradeLoad(14_000_000L, 10_414.0, null))
+  check(!openingQueue.allowUpgradeLoad(14_000_000L, 5_999.0, legacyReserve))
+  check(openingQueue.allowUpgradeLoad(14_000_000L, 10_414.0, legacyReserve))
+  check(openingQueue.allowUpgradeLoad(14_000_000L, 7_200.0, legacyReserve))
+  check(!openingQueue.allowUpgradeLoad(18_000_000L, 11_200.0, legacyReserve))
   // The Fire TV UHD offer is 29.26 Mbit/s. Six seconds require two whole 4 s pieces.
   check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 16 * 1024 * 1024))
   check(!policy.encoderReserveFits(29_260_000, legacyReserve, 4000, 24 * 1024 * 1024))

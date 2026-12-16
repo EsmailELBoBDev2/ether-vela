@@ -22,6 +22,7 @@ import com.google.common.collect.ImmutableList
 /** Bridges Media3's synchronous selection/load-control callbacks with the media load and clock facts. */
 internal class AdaptiveVod(private val targetBytes: Int) {
   @Volatile var item: Item? = null
+  private var videoSelection: VideoSelection? = null
 
   class Item(
     val id: String, val policy: AdaptiveVodPolicy, val transcode: Boolean, val ladder: AdaptiveVodLadder,
@@ -34,6 +35,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       private set
 
     val throughput = AdaptiveVodThroughput(policy)
+    val openingQueue = OpeningTranscodeQueue(policy)
     @Volatile var startedAtMs: Long? = null
     @Volatile var openingQueueLimited = false
 
@@ -168,7 +170,8 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         if (allocator.totalBytesAllocated >= targetBytes) return false
         if (needsOpeningBuffer(parameters, current) ||
           ((parameters.rebuffering || current.resumeLevel > 0) && !ready(parameters, current))) return true
-        if (current.transcode && current.opening(SystemClock.elapsedRealtime())) {
+        val now = SystemClock.elapsedRealtime()
+        if (current.transcode && current.opening(now)) {
           val bufferMs = parameters.bufferedDurationUs / 1000.0
           val warm = current.ladder.hasWarmRung
           if (current.policy.openingTranscodeQueueFull(bufferMs, current.observedSegmentMs, warm, parameters.playbackSpeed)) {
@@ -177,6 +180,11 @@ internal class AdaptiveVod(private val targetBytes: Int) {
               Log.i("vela-media3", "adaptive vod opening queue bufferMs=${bufferMs.toLong()} capMs=$cap nextSegmentMs=${current.observedSegmentMs}")
             }
             current.openingQueueLimited = true
+            val playableMs = bufferMs / parameters.playbackSpeed
+            if (!warm && current.openingQueue.allowUpgradeLoad(
+                parameters.playbackPositionUs + parameters.bufferedDurationUs, playableMs,
+                videoSelection?.firstUpgradeReserve(current, playableMs, now),
+              )) return true
             return false
           }
         }
@@ -252,6 +260,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       playbackPositionUs: Long, bufferedDurationUs: Long, availableDurationUs: Long,
       queue: List<MediaChunk>, mediaChunkIterators: Array<out MediaChunkIterator>,
     ) {
+      videoSelection = this
       val now = SystemClock.elapsedRealtime()
       bufferedUs = bufferedDurationUs
       previousFormat = queue.lastOrNull()?.trackFormat
@@ -298,6 +307,13 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       }
       // Keep the lowest rung actually chosen during the hold.
       retry.selected(now, selectedFormat.bitrate)
+    }
+
+    fun firstUpgradeReserve(current: Item, bufferMs: Double, now: Long): Long? {
+      val from = previousFormat ?: return null
+      if (current !== boundItem || steppedUp || from.bitrate != openingBitrate) return null
+      val target = chooseUpgrade(current, from, bufferMs, now) ?: return null
+      return current.ladder.switchBufferMs(target, current.transcode, current.targetDurationUs / 1000L)
     }
 
     override fun canSelectFormat(format: Format, trackBitrate: Int, effectiveBitrate: Long): Boolean {

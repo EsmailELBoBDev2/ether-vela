@@ -13,7 +13,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   const fixtures = join(import.meta.dir, 'fixtures/android');
   try {
-    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'TunneledStartup', 'PlaybackPlan', 'AdaptiveVodAbandon', 'AdaptiveVodRetry', 'AdaptiveVodThroughput', 'MediaBodyTransfer', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock', 'MediaButtonStart', 'PlayStartLog', 'HardwareKeyboard'].map(f => join(source, f + '.kt'));
+    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'TunneledStartup', 'PlaybackPlan', 'AdaptiveVodAbandon', 'AdaptiveVodRetry', 'AdaptiveVodThroughput', 'OpeningTranscodeQueue', 'MediaBodyTransfer', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock', 'MediaButtonStart', 'PlayStartLog', 'HardwareKeyboard'].map(f => join(source, f + '.kt'));
     const stubs = ['Uri', 'Common', 'DataSource', 'Probe', 'Json', 'report/Clock', 'report/Log'].map(f => join(fixtures, f + '.kt'));
     const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', join(scratch, 'probe.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
