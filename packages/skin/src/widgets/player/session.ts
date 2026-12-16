@@ -8,7 +8,7 @@ import { AppState, Platform } from 'react-native';
 import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
-import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
+import type { BufferedSeek, Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
@@ -70,7 +70,7 @@ const PICTURE_CHOICE = (Platform.OS === 'ios' || Platform.OS === 'android') && !
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1]): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void): PlaybackSession {
   const pictureChoice = PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
@@ -314,7 +314,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     [vela],
   );
 
-  const dispatch = useCallback((input: CommandInput) => {
+  const dispatch = useCallback((input: CommandInput, immediateStep = false) => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
     if (input.type === 'mute' || input.type === 'volume') {
       if (input.type === 'mute' && !input.muted && forcedMute()) return;
@@ -376,11 +376,18 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       !versionRequest.current && canSeekLocally(current, sample, target)
       ? { type: 'seek' as const, seconds: target, local: true }
       : input;
+    if (immediateStep && command.type === 'seek' && command.local && current) {
+      bufferedSeek?.({
+        id: nextId.current, afterId: nextId.current - 1, seconds: command.seconds,
+        sessionId: current.sessionId, sourceGeneration: current.sourceGeneration,
+        seekGeneration: current.seekGeneration, pathId: current.selectedPathId,
+      });
+    }
     if (command.type === 'seek' || command.type === 'seekBy') {
       setLocalSeek(command.type === 'seek' && command.local && current ? { plan: current, seconds: command.seconds, until: performance.now() + LOCAL_SEEK_COMMAND_MS } : undefined);
     }
     setSent({ command: { ...command, id: nextId.current } as Command, on: sessionIdRef.current });
-  }, [vela, begin, external, setLocalSeek]);
+  }, [vela, begin, external, setLocalSeek, bufferedSeek]);
 
   const send = useCallback((input: CommandInput) => {
     if (input.type !== 'seek') {
@@ -405,7 +412,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       // The first buffered step can reach the engine with the input event. A newer
       // step supersedes any target whose timer was delayed by the controls rendering.
       seeks.cancel();
-      dispatch(command);
+      dispatch(command, true);
       return;
     }
     seeks.submit(input.seconds, function sendTarget(seconds) {

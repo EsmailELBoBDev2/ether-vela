@@ -274,6 +274,10 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   fun setCommand(command: Map<String, Any?>?) { pendingCommand = command }
 
+  fun bufferedSeek(seek: Map<String, Any?>) {
+    if (isAttachedToWindow && !preview.isSet) controller.bufferedSeek(seek)?.let { onCommand(it) }
+  }
+
   private fun performCommand(command: Map<String, Any?>?) {
     if (!preview.isSet) {
       controller.setCommand(command)?.let { onCommand(it) }

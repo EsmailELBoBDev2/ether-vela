@@ -2,13 +2,14 @@
 // contract (packages/player-api). Props are typed objects; events carry the shapes of
 // modules/vela-player/web/engine/model.ts. Media credentials go to the native side through VelaPlayer only.
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
-import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { createElement, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { liveStart } from './live-start';
 import { redactMediaError } from './media-error';
 import { nativeAudioCapabilities, withAudioPlayback } from './audio';
-import { Platform } from 'react-native';
+import { findNodeHandle, Platform, View } from 'react-native';
 import type { NativeSyntheticEvent, StyleProp, ViewProps, ViewStyle } from 'react-native';
 import type {
+  BufferedSeek,
   CaptionInsets,
   Command,
   Failure,
@@ -35,6 +36,7 @@ interface NativeMediaAccess {
 }
 
 interface NativeModule {
+  bufferedSeek?(viewTag: number, seek: BufferedSeek): void;
   liveScrubSeek?: boolean;
   reportsPressFocus?: boolean;
   reportsFocusMoves?: boolean;
@@ -80,6 +82,7 @@ export type PlayerPressFact = {
 };
 
 interface NativeViewProps {
+  ref?: Ref<View>;
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
@@ -281,6 +284,13 @@ function forward<T>(callback?: (value: T) => void) {
 }
 
 export function VelaPlayerView(props: VelaPlayerViewProps) {
+  const nativeView = useRef<View>(null);
+  useImperativeHandle(props.ref, () => ({
+    bufferedSeek: nativeModule.bufferedSeek ? seek => {
+      const tag = findNodeHandle(nativeView.current);
+      if (typeof tag === 'number') nativeModule.bufferedSeek?.(tag, seek);
+    } : undefined,
+  }), []);
   if (props.session && !props.plan) {
     // The Apple implementation translates server plans natively; a pre-translated session is the web engine's input.
     throw new Error('VelaPlayerView on Apple platforms takes `plan`, not `session`');
@@ -342,6 +352,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     return { ...plan, playActionId: props.playActionId, usesDefaultLiveStart: start !== undefined, joinsLiveEdge: start === 'edge' };
   }, [plan, props.playActionId]);
   return createElement(NativeView, {
+    ref: nativeView,
     plan: bridgedPlan,
     ...(apple ? { mediaAuthorization: result, onMediaAuthorization: () => setRequest(value => value + 1) } : {}),
     preview: props.preview,
