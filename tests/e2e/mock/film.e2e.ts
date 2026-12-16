@@ -466,8 +466,9 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible();
       await screen.getByTestId('player-quality-button').tap();
       await waitForVideoPlayback(browser, screen);
-      expect(await position(screen.getByTestId('player-scrub'))).toBeLessThan(110);
       expect(seekRequests).toEqual([first.sourceGeneration]);
+      expect((await videoState(browser)).position).toBeLessThan(110);
+      expect(await position(screen.getByTestId('player-scrub'))).toBeLessThan(110);
       await app.screenshot('stale-seek-keeps-replacement-position');
     } finally {
       await app.open('/vela/');
@@ -1076,18 +1077,22 @@ describe('Film deterministic release gate', () => {
         return video.hasFrame && !video.seeking ? video.position : 0;
       }, { timeout: 10_000 }).toBeGreaterThan(55);
 
-      expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: false })).toBe(200);
+      expect(await admin(browser, 'faults', { originalLost409: 1, originalLostAfterSeek: true, originalLostVersionUnavailable: false })).toBe(200);
       await browser.mouse.move(720, 700);
       await seekFraction(scrubber, 0.55);
       await expect.poll(() => originalLostRemaining(browser)).toBe(0);
       await browser.mouse.move(720, 700);
       await screen.getByTestId('player-quality-button').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(90);
       await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(90);
       await screen.getByTestId('player-quality-button').tap();
       await screen.getByRole('button', 'Close player').tap();
     } finally {
-      await admin(browser, 'faults', { bandwidthBps: 0, originalLost409: 0, originalLostTruncate: 0, originalLostVersionUnavailable: false });
+      await admin(browser, 'faults', { bandwidthBps: 0, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalLostVersionUnavailable: false });
       await admin(browser, 'sidecar', { enabled: false });
     }
   });

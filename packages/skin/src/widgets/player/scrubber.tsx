@@ -17,7 +17,7 @@ import { msg } from '@vela/core';
 import { reportsPressFocus } from '../../tv-focus';
 import type { PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
-import { bubbleLeft, scrubPreviewClearance, scrubberReach, timecode, type PlayerView } from './present';
+import { bubbleLeft, scrubPreviewClearance, scrubberReach, seekPreviewOnSource, timecode, type PlayerView } from './present';
 import { usePlayerRemote } from './remote';
 import { SCRUBBER_TEST_ID, scrubberRemoteAction, type RemoteTimeline } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
@@ -34,6 +34,7 @@ const HOLD_MS = 5000;
 interface Props {
   look: PlayerLook;
   view: PlayerView;
+  source: string;
   seekBack: number;
   seekForward: number;
   disabled: boolean;
@@ -55,7 +56,7 @@ interface Props {
   live?: { label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, source, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   // Its focus at a reveal: one entry, which decides how the host focuses it (player-focus.ts).
   const remoteState = useContext(PlayerRemoteContext);
@@ -64,7 +65,8 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
-  const [held, setHeld] = useState<{ seconds: number; at: number } | null>(null);
+  const [released, setHeld] = useState<{ seconds: number; at: number; source: string } | null>(null);
+  const held = seekPreviewOnSource(released, source);
   const [focused, setFocused] = useState(false);
   /** The timeline's width, so the bubble can stay over it at either end. */
   const [trackWidth, setTrackWidth] = useState(0);
@@ -81,6 +83,9 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   }, []);
 
   // Let go of a released target once the engine is there (or has had its chance).
+  useEffect(() => {
+    if (released && !held) setHeld(null);
+  }, [released, held]);
   useEffect(() => {
     if (!held) return;
     if (Math.abs(view.position - held.seconds) < CAUGHT_UP_SECONDS) setHeld(null);
@@ -102,7 +107,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     clearTimeout(settle.current);
     stepTarget.current = null;
     setTarget(null);
-    setHeld({ seconds: clamped, at: Date.now() });
+    setHeld({ seconds: clamped, at: Date.now(), source });
     onActive(false);
     if (!alreadySent) onSeek(clamped);
   };
