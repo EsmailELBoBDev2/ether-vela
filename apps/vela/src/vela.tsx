@@ -118,7 +118,7 @@ export interface Vela {
   viewerPrompt: ReturnType<typeof useViewerPrompt>;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
-  openTitle(id: string): () => void;
+  openTitle(id: string, onOpened?: () => void): () => void;
   openViewerPicker(): void;
   /** The server pack's stage art for the signed-out page, as document image paths ('' for none). */
   authArt: { backdrop: string; wordmark: string; name?: string };
@@ -826,7 +826,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     return result;
   }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, viewport, contentViewport, sectionViewport, authViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit, input]);
 
-  const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
+  const openTitle = useCallback((id: string, onOpened?: () => void) => store.catalogue.view(id, onOpened), [store]);
   const art = useMemo(
     () => authArt(state.appearance.value, state.home.value?.defaultSkinId ?? '', choice ? raw.id : '', resolveUi(raw.ui).page),
     [state.appearance.value, state.home.value?.defaultSkinId, choice, raw.id],

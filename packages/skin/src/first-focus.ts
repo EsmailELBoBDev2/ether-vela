@@ -3,9 +3,9 @@ import { mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpe
 
 export interface RouteFocus {
   /** A press button of the route was drawn. */
-  offer(target: Focusable, action: string, titlePrimary?: boolean, request?: () => void): void;
-  /** A static hero's primary button finished its first native layout. */
-  primaryLaidOut(target: Focusable): void;
+  offer(target: Focusable, action: string, titlePrimary?: boolean, request?: () => void, attached?: () => boolean): void;
+  /** The primary button finished its first layout. */
+  primaryLaidOut(target: Focusable, titlePrimary?: boolean, attached?: () => boolean): void;
   /** Something in the route took focus. */
   focused(target?: Focusable): void;
 }
@@ -42,19 +42,23 @@ export function firstFocus({
   let settled = false;
   let priority = 0;
   let requested: Focusable | undefined;
+  let focused: Focusable | undefined;
+  let titleRequest = false;
   let layoutTarget: Focusable | undefined;
   let retry: Cancel | undefined;
   let fallback: Cancel | undefined;
-  const open = () => !settled && openingWindowOpen(now(), deadline, priority);
+  const open = (titlePrimary = false) => !settled && (titlePrimary || openingWindowOpen(now(), deadline, priority));
   const settle = () => {
     settled = true;
     fallback?.();
     retry?.();
   };
-  const focus = (target: Focusable, rank: number, fromLayout = false, request = () => move(target, opened)) => {
-    if (!open() || !takesOpeningFocus(rank, priority, viewerMovedSince(opened))) return;
+  const focus = (target: Focusable, rank: number, titlePrimary: boolean, attached: () => boolean,
+    fromLayout = false, request = () => move(target, opened)) => {
+    if (!attached() || !open(titlePrimary) || !takesOpeningFocus(rank, priority, viewerMovedSince(opened))) return;
     priority = rank;
-    if (fromLayout) layoutTarget = target;
+    titleRequest = titlePrimary;
+    if (fromLayout && !titlePrimary) layoutTarget = target;
     retry?.();
     requested = target;
     request();
@@ -65,31 +69,35 @@ export function firstFocus({
     if (settled || requested !== target) return;
     const openingTarget = activeElement();
     retry = schedule(SETTLED_MS, () => {
-      const focusChanged = activeElement() !== openingTarget;
+      if (!attached()) return;
+      // A native focus guide can choose a season after Play has already taken focus.
+      // Keep the primary request through that automatic handoff until the opening settles.
+      const focusChanged = titlePrimary ? focused === target : activeElement() !== openingTarget;
       if (mayRetryOpeningFocus(viewerMovedSince(opened), focusChanged)) request();
     });
   };
   // Measured once laid out; a control off the first screen is passed over.
-  const tryFocus = (target: Focusable, rank: number, titlePrimary: boolean, request?: () => void) => {
-    whenLaidOut(target, titlePrimary, () => focus(target, rank, false, request));
+  const tryFocus = (target: Focusable, rank: number, titlePrimary: boolean, attached: () => boolean, request?: () => void) => {
+    whenLaidOut(target, titlePrimary, () => focus(target, rank, titlePrimary, attached, false, request));
   };
   return {
-    offer(target, action, titlePrimary = false, request) {
+    offer(target, action, titlePrimary = false, request, attached = () => true) {
       const rank = openingFocusPriority(action, titlePrimary);
-      if (!open() || rank <= priority) return;
+      if (!open(titlePrimary) || rank <= priority) return;
       if (action === 'play' || titlePrimary) {
-        tryFocus(target, rank, titlePrimary, request);
+        tryFocus(target, rank, titlePrimary, attached, request);
         return;
       }
       if (fallback) return;
-      fallback = schedule(PRIMARY_WAIT_MS, () => tryFocus(target, rank, false, request));
+      fallback = schedule(PRIMARY_WAIT_MS, () => tryFocus(target, rank, false, attached, request));
     },
-    primaryLaidOut(target) {
-      focus(target, openingFocusPriority('play'), true);
+    primaryLaidOut(target, titlePrimary = false, attached = () => true) {
+      focus(target, openingFocusPriority('play', titlePrimary), titlePrimary, attached, true);
     },
     focused(target) {
+      focused = target;
       if ((target && target === layoutTarget) || pressedSince(opened)) settle();
-      if (target && target === requested) {
+      if (target && target === requested && !titleRequest) {
         requested = undefined;
         retry?.();
       }

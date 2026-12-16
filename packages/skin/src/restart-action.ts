@@ -22,6 +22,11 @@ export function shouldReflowTitleActions(width: number, fontScale: number): bool
   return width < 600 && fontScale >= 1.5;
 }
 
+/** Title toolbars fit their controls on one line at wide sizes. */
+export function titleActionWrap(compact: boolean, largeText: boolean): 'wrap' | 'nowrap' {
+  return compact || largeText ? 'wrap' : 'nowrap';
+}
+
 /** Keep the single-line corner size as an action grows to hold wrapped labels. */
 export function reflowTitleActionStyle(style: ViewStyle): ViewStyle {
   const minHeight = Math.max(44, Number(style.height) || 0, Number(style.minHeight) || 0);

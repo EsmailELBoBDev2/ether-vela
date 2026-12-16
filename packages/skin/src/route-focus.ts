@@ -10,7 +10,7 @@
 import { createContext, useContext, useMemo } from 'react';
 import { Dimensions, Platform, TVEventHandler } from 'react-native';
 import type { Focusable } from './escape';
-import { interruptsReturnFocus, isOpeningDirection } from './route-focus-policy';
+import { interruptsReturnFocus, isOpeningDirection, openingPressSince } from './route-focus-policy';
 import { firstFocus, type RouteFocus } from './first-focus';
 import { viewerScrolledSince } from './opening-scroll';
 import { LaunchInteractive } from './launch-signal';
@@ -22,6 +22,7 @@ export const RouteFocusContext = createContext<RouteFocus | null>(null);
 /** When the viewer last pressed or swiped on the remote (focus changes are not theirs). */
 let lastViewerPress = 0;
 let lastViewerDirection = 0;
+let lastOpeningPress = 0;
 let lastReturnInterrupt = 0;
 let listening = false;
 function listen(): void {
@@ -30,7 +31,10 @@ function listen(): void {
   TVEventHandler.addListener(event => {
     if (event.eventType === 'focus' || event.eventType === 'blur') return;
     lastViewerPress = Date.now();
-    if (interruptsReturnFocus(event.eventType)) lastReturnInterrupt = lastViewerPress;
+    if (interruptsReturnFocus(event.eventType)) {
+      lastReturnInterrupt = lastViewerPress;
+      lastOpeningPress = lastViewerPress;
+    }
     if (isOpeningDirection(event.eventType)) lastViewerDirection = lastViewerPress;
   });
 }
@@ -56,9 +60,6 @@ export function useRouteFocusContext(): RouteFocus | null {
   return useContext(RouteFocusContext);
 }
 
-/** The press that opened a route reaches the remote listener just after the route mounts (its
- * key-up follows the press); presses this soon after opening are that one, not the viewer's next. */
-const OPENING_PRESS_MS = 400;
 interface Measurable {
   measureInWindow?(callback: (x: number, y: number, width: number, height: number) => void): void;
 }
@@ -89,12 +90,12 @@ export function viewerInterruptedReturnSince(time: number): boolean {
 
 /** A fresh direction counts immediately. The select that opened the route may still send its key-up. */
 function pressedSince(opened: number): boolean {
-  return lastViewerDirection > opened || lastViewerPress > opened + OPENING_PRESS_MS;
+  return openingPressSince(opened, lastViewerDirection, lastOpeningPress);
 }
 
 /** A remote press, or on the web a wheel, touch, press or scrolling key: the viewer has taken over
  * the opening page, so its first focus is not asked for again (nor the page pulled back up). */
-function viewerMovedSince(opened: number): boolean {
+export function viewerMovedSince(opened: number): boolean {
   return pressedSince(opened) || viewerScrolledSince(opened);
 }
 

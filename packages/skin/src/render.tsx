@@ -277,14 +277,19 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     : <View style={{ flex: 1 }}>{content}</View>;
 }
 
-function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
+function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0] & {
+  prepareTitle?: boolean;
+  openingTitleReadPending?: boolean;
+}) {
   const { host } = props;
   return host.env.route === 'title'
-    ? <TitleVersionsScope key={host.env.entry} id={host.env.detail?.title[0]?.id ?? ''} host={host}>{scoped => <SkinRouteView {...props} host={scoped} />}</TitleVersionsScope>
+    ? <TitleVersionsScope key={host.env.entry} id={host.env.detail?.title[0]?.id ?? (props.prepareTitle ? host.env.entry : '')} host={host}
+        prepare={props.prepareTitle} openingReadPending={props.openingTitleReadPending}>{scoped => <SkinRouteView {...props} host={scoped} />}</TitleVersionsScope>
     : <SkinRouteView {...props} />;
 }
 
 export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.searchEntry === b.searchEntry && a.lead === b.lead && a.ctx === b.ctx
+  && a.prepareTitle === b.prepareTitle && a.openingTitleReadPending === b.openingTitleReadPending
   && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
   && sameRouteHost(a.host, b.host, [b.node, b.host.doc.libraryViews, b.host.doc.libraryLetters]));
 
