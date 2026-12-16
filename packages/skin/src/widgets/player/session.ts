@@ -440,8 +440,21 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       observeVersionSwitch.current = undefined;
     };
   }, [sessionId]);
+  const restartVersion = useCallback((versionId?: string) => {
+    setRollbackMessage('');
+    resumePaused.current = viewerPaused.current;
+    const current = vela.getState().playback.plan;
+    const cursor = restoringVersion?.position ?? (current?.sourceFailure ? current.positionSeconds
+      : current ? versionSwitchOrigin(current, latest.current, viewerPaused.current).position : position.current);
+    setRestoringVersion({ position: cursor, versionId: versionId ?? null, duration: current?.durationSeconds ?? restoringVersion?.duration });
+    begin(cursor, versionId ?? null);
+  }, [begin, vela, restoringVersion]);
   const switchVersion = useCallback((versionId: string) => {
     if (!sessionId || versionRequest.current || restoringVersion) return;
+    if (!external && vela.playback.hasAutomaticDisplayLimit(sessionId)) {
+      restartVersion(versionId);
+      return;
+    }
     const playback = vela.getState().playback;
     const starting = playback.plan;
     if (!starting || starting.sessionId !== sessionId) return;
@@ -543,16 +556,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
     };
     void attempt(1);
-  }, [vela, sessionId, begin, external, restoringVersion]);
-  const restartVersion = useCallback((versionId?: string) => {
-    setRollbackMessage('');
-    resumePaused.current = viewerPaused.current;
-    const current = vela.getState().playback.plan;
-    const cursor = restoringVersion?.position ?? (current?.sourceFailure ? current.positionSeconds
-      : current ? versionSwitchOrigin(current, latest.current, viewerPaused.current).position : position.current);
-    setRestoringVersion({ position: cursor, versionId: versionId ?? null, duration: current?.durationSeconds ?? restoringVersion?.duration });
-    begin(cursor, versionId ?? null);
-  }, [begin, vela, restoringVersion]);
+  }, [vela, sessionId, begin, external, restoringVersion, restartVersion]);
   // The quality menu opening re-reads the session's version list (a plan answered before the
   // title's release search finished offers placeholders). The chrome shows the refreshed list;
   // the engine keeps the plan it has, so playback never reloads for it.

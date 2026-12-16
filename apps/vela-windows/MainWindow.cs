@@ -473,6 +473,13 @@ internal sealed class MainWindow : Form
                 }
                 return;
             }
+            if (kind == "playback-display")
+            {
+                var mode = DisplayMatch.Current(Handle);
+                Post(new { kind, requestId = TextOf(message, "requestId"), value =
+                    mode?.HdrSupported is bool supported ? new { width = mode.Width, height = mode.Height, hdrSupported = supported } : null });
+                return;
+            }
             if (kind == "capabilities")
             {
                 Post(new { kind, requestId = TextOf(message, "requestId"), value = Capabilities.Value(playbackSettings) });

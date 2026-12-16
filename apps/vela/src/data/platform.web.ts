@@ -114,6 +114,7 @@ export function platform(): VelaPlatform {
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     embeddedMedia: VelaPlayer.embeddedCapabilities,
+    playbackDisplay: VelaPlayer.playbackDisplay,
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
     page: host ? undefined : { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },

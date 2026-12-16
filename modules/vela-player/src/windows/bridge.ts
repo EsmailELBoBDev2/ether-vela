@@ -1,4 +1,4 @@
-import type { MediaAccess, PlayerCapabilities, VelaPlayerProps } from '@vela/player-api';
+import type { MediaAccess, PlayerCapabilities, VelaPlayerModule, VelaPlayerProps } from '@vela/player-api';
 import { mpvCapabilities, type MpvProbe } from './mpv-format';
 
 type Message = { kind: string; [key: string]: unknown };
@@ -80,3 +80,21 @@ export function setWindowsMediaAccess(access: MediaAccess | null): void {
   authorization = { access, generation: revision, ready };
   void ready.catch(() => { /* Keep native credentials revoked on failure. */ });
 }
+
+/** Sample the monitor under the current player window for this playback start. */
+export const windowsPlaybackDisplay: NonNullable<VelaPlayerModule['playbackDisplay']> = () => {
+  if (!transport()) return Promise.resolve(null);
+  const requestId = `playback-display-${++sequence}`;
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { unsubscribe(); resolve(null); }, 500);
+    const unsubscribe = listen(message => {
+      if (message.kind !== 'playback-display' || message.requestId !== requestId) return;
+      clearTimeout(timer);
+      unsubscribe();
+      const mode = message.value as { width?: unknown; height?: unknown; hdrSupported?: unknown } | null;
+      resolve(mode && typeof mode.width === 'number' && typeof mode.height === 'number' && typeof mode.hdrSupported === 'boolean'
+        ? { width: mode.width, height: mode.height, hdrSupported: mode.hdrSupported } : null);
+    });
+    send({ kind: 'playback-display', requestId });
+  });
+};

@@ -3,6 +3,7 @@
 import type { SecretStore } from '../session';
 import type { ClientCapabilities } from '../wire';
 import type { DownloadsPort } from './downloads';
+import type { PlaybackDisplay } from '../display-limit';
 
 /** The media a client declares: what the player on this platform can demux, decode and present. */
 export type MediaCapabilities = Pick<
@@ -30,6 +31,7 @@ export interface VelaPlatform {
   appVersion: string;
   /** What the player plays (`VelaPlayer.capabilities()`); sign-in does not wait for it. */
   media: MediaCapabilities | Promise<MediaCapabilities>;
+  playbackDisplay?(): Promise<PlaybackDisplay | null>;
   markPlayStart?(actionId: string, event: string): void;
   /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
   hdrOutput?(): Promise<'sdr' | 'sdrRefused' | 'hdrProven' | 'hdrUnproven' | null>;

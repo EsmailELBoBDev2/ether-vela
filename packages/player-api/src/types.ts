@@ -221,6 +221,8 @@ export interface VelaPlayerModule {
   onCapabilitiesChanged?(listener: () => void): () => void;
   /** Live Apple TV output for recovery. Null while switching modes or without a key window. */
   hdrOutput?(): Promise<HDROutputState | null>;
+  /** Active output in physical pixels. Null if the host cannot measure its HDR capability. */
+  playbackDisplay?(): Promise<{ width: number; height: number; hdrSupported: boolean } | null>;
   /** The current item's Apple scaler preference. Null means the item has no supported input. */
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   onVideoUpscalingChanged?(listener: () => void): () => void;

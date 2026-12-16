@@ -518,7 +518,7 @@ internal sealed class Playback : IDisposable
         string? frameRateMatch = !settings.MatchFrameRate ? "off" : mode == null || fps == null ? null
             : DisplayMatch.Multiple(mode.RefreshRate, fps.Value) > 0 ? "matched" : display.FrameRateState == "unsupported" ? "unsupported" : "unmatched";
         string? rangeMatch = !settings.MatchDynamicRange ? "off" : mode == null || hdr == null ? null
-            : !mode.HdrSupported ? "unsupported" : mode.HdrOn == hdr ? "matched" : "unmatched";
+            : mode.HdrSupported != true ? "unsupported" : mode.HdrOn == hdr ? "matched" : "unmatched";
         load.Output = new Dictionary<string, object?>
         {
             ["display"] = mode == null ? null : new { width = mode.Width, height = mode.Height, refreshRate = mode.RefreshRate, hdr = mode.HdrOn },
