@@ -1182,6 +1182,45 @@ test('Home after a quality switch keeps the last picture until the new source re
   expect(w.back()).toEqual({ position: 600, paused: true });
 });
 
+// Apple TV can blur before background. After dispatch these restart values
+// were recorded on main 7bcfbd1ca. A seek without a new report resumes playing.
+for (const [input, target] of [['hold', 85], ['tap', 95]] as const) {
+  for (const paused of [true, false]) {
+    for (const atHome of ['reported', 'unreported', 'queued']) {
+      test('tvOS blur before Home during ' + input + ', ' + atHome + ', paused=' + paused, () => {
+        const { p, w } = watchPlayer('tvOS', 100, paused);
+        if (input === 'hold') {
+          p.send('longLeft', 0);
+          advance(300);
+        } else p.send('left', 1);
+        expect(p.position()).toBe(target);
+        p.render().onBlur();
+        expect(p.seeks).toEqual([target]);
+        p.background();
+        w.change('inactive');
+        advance(89);
+        w.renderSession();
+        expect(w.commands).toEqual([]);
+
+        if (atHome !== 'queued') {
+          advance(1);
+          w.renderSession();
+          expect(w.commands).toEqual([target]);
+          if (atHome === 'reported') w.report(target);
+          advance(450);
+        }
+        w.home();
+        expect(w.trace.at(-1)).toBe('stop');
+        expect(w.back()).toEqual(atHome === 'unreported' ? { position: 100, paused: false } : { position: target, paused });
+        advance(1000);
+        w.renderSession();
+        expect(p.seeks).toEqual([target]);
+        expect(w.commands).toEqual(atHome === 'queued' ? [] : [target]);
+      });
+    }
+  }
+}
+
 for (const programme of [undefined, 'live', 'catchUp'] as const) {
   for (const paused of [true, false]) {
     for (const inactive of [true, false]) {
