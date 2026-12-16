@@ -226,12 +226,10 @@ export function recoveredPath(watch: DeliveryWatch, plan: PlaybackPlan, previous
   return rate !== null && throughput !== null && rate <= throughput * HEADROOM ? previousPathId : null;
 }
 
-/**
- * Whether the plan's playlist adapts on its own: its playing HLS path is a multi-variant master (Ether 0.3.25
- * `adaptive`, offered to a client declaring features.adaptiveHLS). Then the player picks its rung and Vela does
- * not step down.
+/** The explicit HLS path flag delegates rendition selection to the player.
+ * A server may offer other qualities or be preparing a handoff while it still owns the selected path.
  */
-export function playerAdapts(plan: PlaybackPlan | null): boolean {
-  const path = plan?.paths?.find(candidate => candidate.id === plan.selectedPathId);
+export function playerAdapts(plan: PlaybackPlan | null, pathId = plan?.selectedPathId): boolean {
+  const path = plan?.paths?.find(candidate => candidate.id === pathId);
   return path?.transport === 'hls' && path.adaptive === true;
 }
