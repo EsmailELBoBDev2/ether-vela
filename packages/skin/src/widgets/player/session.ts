@@ -156,9 +156,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, seeks.flush), [vela, sessionId, sourceGeneration, seeks]);
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
-  const pendingSeek = useRef<{ id: number; position: number; paused: boolean } | null>(null);
+  const pendingSeek = useRef<{ id: number; position: number; paused: boolean; acknowledged?: boolean } | null>(null);
+  const seekCommands = useRef<{ id: number; position: number }[]>([]);
   useLayoutEffect(() => () => {
     timeline.discard();
+    seekCommands.current = [];
     pendingSeek.current = null;
     stopAfterSeek.current = false;
     renderedCommand.current = undefined;
@@ -190,6 +192,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const begin = useCallback(
     (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
       timelineRef.current.discard();
+      seekCommands.current = [];
       pendingSeek.current = null;
       seeks.cancel();
       automated.current = null;
@@ -237,6 +240,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // A retained route can unmount after another watch has taken over.
   const stop = useCallback(() => {
     timelineRef.current.discard();
+    seekCommands.current = [];
     pendingSeek.current = null;
     seeks.cancel();
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
@@ -383,9 +387,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     if (Platform.isTV && input.type === 'seek' && current && !current.live && !current.catchUp) {
       pendingSeek.current = { id: nextId.current, position: input.seconds,
         paused: pendingSeek.current?.paused ?? (viewerPaused.current || paused.current) };
+      seekCommands.current.push(pendingSeek.current);
     } else if (pendingSeek.current && (input.type === 'play' || input.type === 'pause')) {
       pendingSeek.current.paused = input.type === 'pause';
-    } else if (input.type === 'seekBy') pendingSeek.current = null;
+    } else if (input.type === 'seekBy') {
+      seekCommands.current = [];
+      pendingSeek.current = null;
+    }
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
     if (input.type === 'quality') {
@@ -769,16 +777,31 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           setRestoringVersion(undefined);
           setRollbackMessage('');
         }
-        presented.current = presentedAfter(presented.current, reported.current, next);
-        // Buffering or an old clock report cannot overwrite an unconfirmed seek.
-        if (pendingSeek.current && presented.current && !next.waiting && next.seekTarget == null &&
-            (seekLanded || Math.abs(next.position - pendingSeek.current.position) < 1.5)) pendingSeek.current = null;
+        // Local seeks share a generation. Pair each reported target and its
+        // presentation with the oldest outstanding command for that target.
+        const pending = pendingSeek.current;
+        const target = next.seekTarget ?? reported.current?.seekTarget;
+        const commands = seekCommands.current;
+        const match = commands.length === 1 && pending ? pending
+          : commands.find(command => command.position === (target ?? next.position));
+        const stale = match && match.id !== pending?.id;
+        const shown = presentedAfter(presented.current, reported.current, next);
+        if (match && shown && !next.waiting && next.seekTarget == null && Math.abs(next.position - match.position) < 1.5) {
+          // With overlapping seeks, rendering the latest command is not an acknowledgement.
+          if (stale || pending?.acknowledged || (commands.length === 1 && renderedCommand.current === match.id)) {
+            seekCommands.current = commands.filter(command => command.id !== match.id);
+            if (!stale) pendingSeek.current = null;
+          }
+        }
+        if (!stale) {
+          presented.current = shown;
+          if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
+          paused.current = next.state === 'paused';
+        }
         if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
           setSound(previous => reportedPlaybackSound(previous, next));
         }
         reported.current = next;
-        if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
-        paused.current = next.state === 'paused';
         for (const [track, pending] of [['audio', pendingAudio], ['subtitle', pendingSubtitle]] as const) {
           const chosen = pending.current;
           const settled = chosen ? settlePick(chosen, track, next, plan) : 'wait';
@@ -808,7 +831,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       else setFailure(error);
     },
     onCommand: event => {
-      if (!event.ok && event.id === pendingSeek.current?.id) pendingSeek.current = null;
+      if (!event.ok) seekCommands.current = seekCommands.current.filter(command => command.id !== event.id);
+      if (event.id === pendingSeek.current?.id) {
+        if (event.ok) pendingSeek.current.acknowledged = true;
+        else pendingSeek.current = null;
+      }
       if (!event.ok && event.id === pendingQuality.current) setPendingQualityId(undefined);
       if (!event.ok && pendingAudio.current?.commandId === event.id) pendingAudio.current = null;
       if (!event.ok && pendingSubtitle.current?.commandId === event.id) pendingSubtitle.current = null;

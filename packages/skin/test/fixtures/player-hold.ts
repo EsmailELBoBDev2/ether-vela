@@ -1262,3 +1262,76 @@ for (const boundary of ['title', 'session', 'source'] as const) {
     expect(w.back().paused).toBe(false);
   });
 }
+
+// Local seeks can share a generation. Acknowledge the actual command IDs,
+// then deliver the buffering and presentation reports out of order.
+function overlappingSeeks(targets: readonly number[], acknowledge = true) {
+  const w = watch(100, false);
+  const ids = targets.map(seconds => {
+    w.session.chrome.send({ type: 'seek', seconds });
+    advance(90);
+    const view = w.renderSession().view;
+    const id = view.command!.id;
+    if (acknowledge) view.onCommand!({ id, ok: true });
+    return id;
+  });
+  expect(w.commands).toEqual([...targets]);
+  return { ...w, ids };
+}
+
+for (const [targets, landings, restart] of [
+  [[110, 120], [110], 120],
+  [[110, 120], [120, 110], 120],
+  [[110, 120, 130], [120, 110], 130],
+  [[110, 120, 130], [130, 110, 120], 130],
+  [[110, 111], [110], 111],
+] as const) {
+  test('Home after seeks ' + targets + ' landing in order ' + landings, () => {
+    const w = overlappingSeeks(targets);
+    for (const position of landings) {
+      w.report(position, true, false, position);
+      w.report(position);
+    }
+    w.home();
+    expect(w.back()).toEqual({ position: restart, paused: false });
+  });
+}
+
+test('an earlier acknowledgement at the same position cannot confirm the latest seek', () => {
+  const w = overlappingSeeks([110, 120, 110], false);
+  w.session.view.onCommand!({ id: w.ids[0]!, ok: true });
+  w.report(110, true, false, 110);
+  w.report(110);
+  w.report(111);
+  w.home();
+  expect(w.back().position).toBe(110);
+});
+
+for (const buffering of [true, false]) {
+  test('progress survives an older landing with buffering=' + buffering, () => {
+    const w = overlappingSeeks([110, 120]);
+    w.report(120, true, false, 120);
+    w.report(120);
+    w.report(125);
+    if (buffering) w.report(110, true, false, 110);
+    w.report(110);
+    w.home();
+    expect(w.back().position).toBe(125);
+  });
+}
+
+test('a third seek does not erase the first outstanding command', () => {
+  const w = overlappingSeeks([110, 120]);
+  w.report(120, true, false, 120);
+  w.report(120);
+  w.session.chrome.send({ type: 'seek', seconds: 130 });
+  advance(90);
+  const view = w.renderSession().view;
+  view.onCommand!({ id: view.command!.id, ok: true });
+  w.report(130, true, false, 130);
+  w.report(130);
+  w.report(110, true, false, 110);
+  w.report(110);
+  w.home();
+  expect(w.back().position).toBe(130);
+});
