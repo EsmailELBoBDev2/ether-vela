@@ -85,6 +85,7 @@ export class AdaptiveBitrate {
   expensive = false;
   private downSince = 0;
   private holdUntil = 0;
+  private retreatFrom?: string;
   private readonly loadedRenditions = new Set<string>();
 
   private openingBandwidth?: number;
@@ -105,12 +106,16 @@ export class AdaptiveBitrate {
     };
   }
 
-  needsProbe(rendition: Rendition) {
+  usesEncoder(rendition: Rendition) {
     return rendition.copyRung === undefined ? this.expensive : !rendition.copyRung;
   }
 
   needsStartup(rendition: Rendition) {
-    return this.needsProbe(rendition) && !this.loadedRenditions.has(rendition.id);
+    return this.usesEncoder(rendition) && !this.loadedRenditions.has(rendition.id);
+  }
+
+  retreatFromSlowUpgrade(rendition: Rendition) {
+    this.retreatFrom = rendition.id;
   }
 
   holdAfterStall(now: number) {
@@ -124,19 +129,24 @@ export class AdaptiveBitrate {
 
   chooseVod(
     ladder: Rendition[], current: Rendition, buffer: number, estimate: ReturnType<BandwidthEstimator['vod']>,
-    dropRatio: number, now: number, available: (rendition: Rendition) => boolean = () => true,
+    dropRatio: number, now: number,
   ): Rendition {
     const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
     const manual = sorted.find(r => r.id === this.manual);
     if (manual) return manual;
+    if (this.retreatFrom === current.id) {
+      this.retreatFrom = undefined;
+      this.holdAfterStall(now);
+      return sorted.filter(r => r.bandwidth < current.bandwidth && rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1) ?? current;
+    }
     const bufferMs = buffer * 1000;
-    const growing = !this.needsProbe(current) ||
+    const growing = !this.usesEncoder(current) ||
       (this.bufferObservation?.id === current.id && this.bufferObservation.growing);
     if ((!this.steppedUp || (growing && bufferMs >= adaptiveVod.upgradeBufferMs)) &&
       now >= this.holdUntil && dropRatio <= 0.01) {
       const budget = this.steppedUp ? estimate.sustained : estimate.first;
       const target = sorted.filter(r => r.bandwidth > current.bandwidth && r.bandwidth <= budget &&
-        rungCanKeepUp(r.encodeSpeed, r.copyRung) && available(r)).at(-1);
+        rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1);
       if (target) return target;
     }
     const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs
@@ -146,7 +156,7 @@ export class AdaptiveBitrate {
       const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= budget &&
         rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         (!this.needsStartup(r) || bufferMs < adaptiveVod.unopenedUpgradeBufferMs) &&
-        (!this.needsProbe(current) || !r.height || r.height !== current.height ||
+        (!this.usesEncoder(current) || !r.height || r.height !== current.height ||
           budget * adaptiveVod.sameHeightDowngradeMargin < current.bandwidth)).at(-1);
       if (lower) {
         this.holdAfterStall(now);

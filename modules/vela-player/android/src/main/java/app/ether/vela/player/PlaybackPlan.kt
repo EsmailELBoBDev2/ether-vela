@@ -15,12 +15,9 @@ internal data class AdaptiveVodPolicy(
   val minRungSpeed: Double,
   val bodySampleMinBytes: Long,
   val unopenedUpgradeBufferMs: Long,
-  val probeRealtimeFactor: Double,
-  val probeMarginMs: Long,
-  val warmHintLeadMs: Long,
-  val probeRetryMs: Long,
-  val probeMaxRetryMs: Long,
-  val probeValidMs: Long,
+  val legacyTranscodeBufferMs: Long,
+  val warmTranscodeStartupMs: Long,
+  val firstCopyRepairBufferMs: Long,
   val minTranscodeBufferGrowthMs: Long,
   val sameHeightDowngradeMargin: Double,
   val replaceMinRungs: Int,
@@ -32,8 +29,15 @@ internal data class AdaptiveVodPolicy(
   fun firstUpgradeBudget(latestBps: Double, confirmedBps: Double): Double =
     (confirmedBps.takeIf { it > 0 } ?: latestBps) * bandwidthFraction
 
-  fun probeCanSwitch(durationMs: Double, elapsedMs: Long, bufferMs: Double): Boolean =
-    elapsedMs > 0 && durationMs >= elapsedMs * probeRealtimeFactor && bufferMs >= elapsedMs + probeMarginMs
+  fun rungSwitchBufferMs(transcode: Boolean, speed: Double?, segmentMs: Long): Long = when {
+    !transcode -> 0L
+    speed == null -> legacyTranscodeBufferMs
+    speed < minRungSpeed -> Long.MAX_VALUE / 1000
+    else -> warmTranscodeStartupMs + segmentMs.coerceAtLeast(0)
+  }
+
+  fun firstRungDeliveryIsSlow(durationMs: Long, elapsedMs: Long): Boolean =
+    durationMs > 0 && elapsedMs > durationMs
 
   companion object {
     fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
@@ -50,12 +54,9 @@ internal data class AdaptiveVodPolicy(
         policy.number("minRungSpeed")?.takeIf { it > 0 } ?: 1.2,
         policy.number("bodySampleMinBytes")?.toLong()?.takeIf { it > 0 } ?: 16_384L,
         policy.number("unopenedUpgradeBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
-        policy.number("probeRealtimeFactor")?.takeIf { it > 1 } ?: Double.POSITIVE_INFINITY,
-        policy.number("probeMarginMs")?.toLong() ?: 0L,
-        policy.number("warmHintLeadMs")?.toLong()?.coerceIn(0, 250) ?: 0L,
-        policy.number("probeRetryMs")?.toLong() ?: 0L,
-        policy.number("probeMaxRetryMs")?.toLong() ?: 0L,
-        policy.number("probeValidMs")?.toLong() ?: 0L,
+        policy.number("legacyTranscodeBufferMs")?.toLong() ?: 6000L,
+        policy.number("warmTranscodeStartupMs")?.toLong() ?: 3000L,
+        policy.number("firstCopyRepairBufferMs")?.toLong() ?: 1000L,
         policy.number("minTranscodeBufferGrowthMs")?.toLong() ?: 0L,
         policy.number("sameHeightDowngradeMargin")?.takeIf { it >= 1 } ?: 1.0,
         policy.number("replaceMinRungs")?.toInt() ?: Int.MAX_VALUE,

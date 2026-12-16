@@ -787,14 +787,17 @@ private fun adaptiveVodAbandon() {
 }
 
 private fun adaptiveVodThroughput() {
-  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 1.3, 1_000, 80, 2_000, 16_000, 8_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 6_000, 3_000, 1_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
   check(policy.firstUpgradeBudget(10_000_000.0, 0.0) == 6_500_000.0)
   check(policy.firstUpgradeBudget(10_000_000.0, 8_000_000.0) == 5_200_000.0)
   check(PlanAdaptiveRung.from(3, mapOf("height" to 1080, "bandwidth" to 8_000_000, "copy" to true, "speed" to 1.1)) ==
     PlanAdaptiveRung(3, 1080, 8_000_000, true, null))
-  check(policy.probeCanSwitch(4_000.0, 3_000, 4_000.0))
-  check(!policy.probeCanSwitch(4_000.0, 3_200, 5_000.0))
-  check(!policy.probeCanSwitch(4_000.0, 3_000, 3_999.0))
+  check(policy.rungSwitchBufferMs(false, null, 4000) == 0L)
+  check(policy.rungSwitchBufferMs(true, null, 4000) == 6000L)
+  check(policy.rungSwitchBufferMs(true, 1.2, 4000) == 7000L)
+  check(policy.rungSwitchBufferMs(true, 1.1, 4000) > 7000L)
+  check(policy.firstRungDeliveryIsSlow(4000, 4001))
+  check(!policy.firstRungDeliveryIsSlow(4000, 4000))
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
   fun transfer(bodyMs: Long, chunkBytes: Int = 32_000): DataSpec {

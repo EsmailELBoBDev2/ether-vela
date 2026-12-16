@@ -24,7 +24,7 @@ internal class AdaptiveVod {
   @Volatile var item: Item? = null
 
   class Item(
-    val id: String, val policy: AdaptiveVodPolicy, val transcode: Boolean, val probe: AdaptiveVodProbe,
+    val id: String, val policy: AdaptiveVodPolicy, val transcode: Boolean, val ladder: AdaptiveVodLadder,
   ) {
     val abandon = AdaptiveVodAbandon(policy)
     @Volatile var targetDurationUs = 0L
@@ -37,10 +37,20 @@ internal class AdaptiveVod {
     private var smoothFromMs: Long? = null
 
     private data class BufferObservation(val bitrate: Int, val bufferMs: Long, val growing: Boolean)
+    private var lastLoadedBitrate = 0
+    @Volatile var slowUpgrade: Pair<Long, Int>? = null
+      private set
     @Volatile private var observation: BufferObservation? = null
 
-    @Synchronized fun loaded(spec: DataSpec, completedMs: Long, bitrate: Int?, bufferMs: Long) {
-      if (bitrate != null && bitrate > 0) {
+    @Synchronized fun loaded(spec: DataSpec, completedMs: Long, format: Format?, bufferMs: Long, mediaMs: Long, elapsedMs: Long) {
+      val bitrate = format?.bitrate ?: 0
+      if (format != null && bitrate > 0) {
+        if (lastLoadedBitrate > 0 && bitrate > lastLoadedBitrate && usesEncoder(format) &&
+          policy.firstRungDeliveryIsSlow(mediaMs, elapsedMs)) {
+          slowUpgrade = completedMs to bitrate
+          Log.d("vela-media3", "adaptive vod slow upgrade bitrate=$bitrate mediaMs=$mediaMs loadMs=$elapsedMs")
+        }
+        lastLoadedBitrate = bitrate
         val previous = observation
         val growing = previous?.bitrate == bitrate && bufferMs - previous.bufferMs >= policy.minTranscodeBufferGrowthMs
         observation = BufferObservation(bitrate, bufferMs, growing)
@@ -49,11 +59,11 @@ internal class AdaptiveVod {
     }
 
     fun canGrowOn(format: Format?): Boolean =
-      format == null || !needsProbe(format) ||
+      format == null || !usesEncoder(format) ||
         observation?.let { it.bitrate == format.bitrate && it.growing } == true
 
-    fun needsProbe(format: Format): Boolean = probe.requiresProbe(format, transcode)
-    fun needsStartup(format: Format): Boolean = needsProbe(format) && !abandon.hasLoaded(format.id)
+    fun usesEncoder(format: Format): Boolean = ladder.usesEncoder(format, transcode)
+    fun needsStartup(format: Format): Boolean = usesEncoder(format) && !abandon.hasLoaded(format.id)
 
     @Synchronized fun rebuffer(atMs: Long) {
       if (atMs == C.TIME_UNSET || atMs == lastRebufferMs) return
@@ -75,7 +85,9 @@ internal class AdaptiveVod {
 
     @Synchronized fun clearTransfers() {
       observation = null
-      probe.reset()
+      ladder.reset()
+      lastLoadedBitrate = 0
+      slowUpgrade = null
       throughput.clear()
     }
   }
@@ -152,6 +164,7 @@ internal class AdaptiveVod {
     }
     private var lowerCap = Int.MAX_VALUE
     private var holdUntilMs = 0L
+    private var seenSlowUpgradeMs = C.TIME_UNSET
     private var seenRebufferMs = C.TIME_UNSET
     private var pendingChunk: Chunk? = null
     private var pendingSinceMs = 0L
@@ -170,7 +183,13 @@ internal class AdaptiveVod {
           replaceTarget = null
           holdLower(current, previousBitrate.takeIf { it > 0 } ?: selectedFormat.bitrate, now)
         }
-        val nextUs = queue.lastOrNull()?.endTimeUs
+        current.slowUpgrade?.let { (at, bitrate) ->
+          if (at != seenSlowUpgradeMs) {
+            seenSlowUpgradeMs = at
+            replaceTarget = null
+            holdLower(current, bitrate, now, adjacent = true)
+          }
+        }
         val bufferMs = bufferedUs / (1000.0 * speed)
         val estimate = current.throughput.snapshot(now)
         if (openingBitrate > 0 && previousBitrate > openingBitrate && !steppedUp) {
@@ -183,14 +202,11 @@ internal class AdaptiveVod {
         upgradeTarget = if (eligible) {
           val budget = upgradeBudget(current, estimate)
           (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).firstOrNull {
-            it.bitrate > previousBitrate && it.bitrate <= budget && current.probe.canKeepUp(it) &&
-              (!current.needsProbe(it) || current.probe.available(it, now))
+            it.bitrate > previousBitrate && it.bitrate <= budget && current.ladder.canKeepUp(it)
           }
         } else null
         val candidate = upgradeTarget
-        if (nextUs != null && candidate != null && current.needsProbe(candidate)) {
-          current.probe.request(listOf(candidate), nextUs, now, bufferMs)
-        }
+        if (candidate != null && current.usesEncoder(candidate)) current.ladder.warm(candidate)
       }
       super.updateSelectedTrack(playbackPositionUs, bufferedDurationUs, availableDurationUs, queue, mediaChunkIterators)
       if (openingBitrate <= 0) openingBitrate = selectedFormat.bitrate
@@ -212,14 +228,14 @@ internal class AdaptiveVod {
       val bufferMs = bufferedUs / (1000.0 * speed)
       if (format.bitrate > previousBitrate) {
         return format == replaceTarget || (format == upgradeTarget &&
-          (!current.needsProbe(format) || current.probe.permits(format.bitrate, now, bufferMs)))
+          bufferMs >= current.ladder.switchBufferMs(format, current.transcode, current.targetDurationUs / 1000L))
       }
       val risk = bufferMs < current.policy.unopenedUpgradeBufferMs
       val confirmedBudget = (if (risk) estimate.latestBps else estimate.downgradeBps) * current.policy.bandwidthFraction
       if (confirmedBudget <= 0 || previousBitrate <= confirmedBudget) return format.bitrate == previousBitrate
       val lower = (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).firstOrNull {
         it.bitrate in 1 until previousBitrate && it.bitrate <= confirmedBudget &&
-          current.probe.canKeepUp(it) && (!current.needsStartup(it) || risk) &&
+          current.ladder.canKeepUp(it) && (!current.needsStartup(it) || risk) &&
           (!current.transcode || it.height != previousFormat?.height ||
             confirmedBudget * current.policy.sameHeightDowngradeMargin < previousBitrate)
       }
@@ -239,6 +255,7 @@ internal class AdaptiveVod {
       val bitrates = (0 until length()).map { getFormat(it).bitrate }.filter { it > 0 }.distinct().sorted()
       val upper = queue.last()
       val target = upper.trackFormat ?: return queue.size
+      if (current.usesEncoder(target)) return queue.size
       val targetRank = bitrates.indexOf(target.bitrate)
       val firstUpgrade = target.bitrate > openingBitrate && (!steppedUp || target.bitrate == firstUpperBitrate)
       val ranks = if (firstUpgrade) 1 else current.policy.replaceMinRungs
@@ -247,10 +264,7 @@ internal class AdaptiveVod {
       val selected = (0 until length()).firstOrNull {
         !isTrackExcluded(it, now) && getFormat(it).bitrate == target.bitrate && getFormat(it).height == target.height
       } ?: return queue.size
-      val reserveMs = if (firstUpgrade) {
-        if (current.needsProbe(target)) current.probe.reserveMs(target.bitrate, now) ?: return queue.size
-        else current.policy.probeMarginMs
-      } else current.policy.retainBufferMs
+      val reserveMs = if (firstUpgrade) current.policy.firstCopyRepairBufferMs else current.policy.retainBufferMs
       val retainUs = reserveMs * 1000L * speed
       // The new rendition has delivered a segment. Refill an earlier boundary only while
       // enough playable lower-rung video remains and we can move the upgrade forward.
@@ -294,10 +308,11 @@ internal class AdaptiveVod {
       return lower
     }
 
-    private fun holdLower(current: Item, bitrate: Int, now: Long): Boolean {
+    private fun holdLower(current: Item, bitrate: Int, now: Long, adjacent: Boolean = false): Boolean {
       val lowerFormats = (0 until length()).filter { !isTrackExcluded(it, now) }
         .map(::getFormat).filter { it.bitrate in 1 until bitrate }
-      val lower = (lowerFormats.firstOrNull { !current.needsStartup(it) } ?: lowerFormats.firstOrNull())?.bitrate
+      val lower = (if (adjacent) lowerFormats.firstOrNull()
+        else lowerFormats.firstOrNull { !current.needsStartup(it) } ?: lowerFormats.firstOrNull())?.bitrate
       val cap = lower ?: bitrate
       lowerCap = if (now < holdUntilMs) minOf(lowerCap, cap) else cap
       holdUntilMs = now + current.policy.holdAfterStallMs

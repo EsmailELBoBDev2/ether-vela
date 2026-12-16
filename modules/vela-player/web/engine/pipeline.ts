@@ -1,4 +1,4 @@
-import { adaptiveVod, probeCanSwitch } from '@vela/core';
+import { adaptiveVod, firstRungDeliveryIsSlow, rungSwitchBufferMs } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -470,9 +470,8 @@ export class SegmentPipeline {
     let openingDeadlineUsed = false;
     let stalled = false;
     const incompatibleSwitches = new Set<string>();
-    const probes = new Map<string, { finished: number; duration: number; elapsed: number; retry: number }>();
-    let probing = false;
     let warmAttempt = 0;
+    let transcodeUpgradeStarted: number | undefined;
     const permitsVodSwitch = (next: Rendition) => next.audioGroupId === rendition.audioGroupId &&
       (next.mime === rendition.mime || (typeof this.buffer?.changeType === 'function' &&
         !!next.codec && next.codec === rendition.codec && next.dynamicRange === rendition.dynamicRange));
@@ -535,48 +534,21 @@ export class SegmentPipeline {
       }
       let choice = rendition;
       if (vod && (sequence >= replaceThrough || this.abr.manual)) {
-        choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now), this.dropRatio, now, target => {
-          const result = probes.get(target.id);
-          return !this.abr.needsProbe(target) || !result || now - result.finished >= result.retry ||
-            probeCanSwitch(result.duration, result.elapsed, Infinity);
-        });
+        choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now), this.dropRatio, now);
       } else if (!vod && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
       }
-      if (vod && this.abr.needsProbe(choice) && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
-        const target = choice;
-        const result = probes.get(target.id);
-        const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
-        const approved = result && now - result.finished <= adaptiveVod.probeValidMs &&
-          probeCanSwitch(result.duration, result.elapsed, bufferMs);
-        if (!approved) {
-          choice = rendition;
-          if (!probing && bufferMs >= adaptiveVod.probeMarginMs && (!result || now - result.finished >= result.retry)) {
-            probing = true;
-            if (target.adaptiveVariant !== undefined) {
-              this.warmRung = { variant: target.adaptiveVariant, attempt: ++warmAttempt };
-              this.onWarmRung?.();
-            }
-            const probeSequence = sequence;
-            const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(adaptiveVod.probeValidMs)]);
-            let duration = 0;
-            void (async () => {
-              if (target.adaptiveVariant !== undefined) await delay(adaptiveVod.warmHintLeadMs, probeSignal);
-              const candidate = await this.playlist(target, probeSignal);
-              const segment = candidate.segments.find(s => s.sequence === probeSequence && !s.gap);
-              if (segment && (await this.fetchBytes(segment.url, probeSignal)).byteLength) duration = segment.duration * 1000;
-            })().catch(() => {}).finally(() => {
-              const finished = performance.now();
-              const elapsed = finished - now;
-              const retry = probeCanSwitch(duration, elapsed, Infinity) ? adaptiveVod.probeValidMs
-                : Math.min(adaptiveVod.probeMaxRetryMs, Math.max(adaptiveVod.probeRetryMs, (result?.retry ?? 0) * 2));
-              probes.set(target.id, { finished, duration, elapsed, retry });
-              probing = false;
-            });
-          }
+      if (vod && this.abr.usesEncoder(choice) && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
+        const speed = choice.adaptiveVariant !== undefined ? choice.encodeSpeed : undefined;
+        if (speed !== undefined && choice.adaptiveVariant !== undefined && this.warmRung?.variant !== choice.adaptiveVariant) {
+          this.warmRung = { variant: choice.adaptiveVariant, attempt: ++warmAttempt };
+          this.onWarmRung?.();
         }
+        const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+        if (bufferMs < rungSwitchBufferMs(true, speed, list.targetDuration * 1000)) choice = rendition;
       }
       if (choice.id !== rendition.id) {
+        const switchStarted = performance.now();
         const candidate = await this.playlist(choice, signal);
         const anchor = candidate.segments.find(s => list.segments.some(old => old.sequence === s.sequence));
         if (anchor) {
@@ -585,10 +557,9 @@ export class SegmentPipeline {
         }
         const rank = [...new Set(switchable.map(r => r.bandwidth))].sort((a, b) => a - b);
         const firstUpgrade = this.abr.firstUpgradePending && choice.bandwidth > rendition.bandwidth;
-        const replace = vod && !this.abr.manual && (firstUpgrade ||
+        const replace = vod && !this.abr.manual && !this.abr.usesEncoder(choice) && (firstUpgrade ||
           rank.indexOf(choice.bandwidth) - rank.indexOf(rendition.bandwidth) >= adaptiveVod.replaceMinRungs);
-        const retainMs = firstUpgrade ? (probes.get(choice.id)?.elapsed ?? 0) + adaptiveVod.probeMarginMs
-          : adaptiveVod.retainBufferMs;
+        const retainMs = firstUpgrade ? adaptiveVod.firstCopyRepairBufferMs : adaptiveVod.retainBufferMs;
         const retained = () => this.video.currentTime + retainMs / 1000 * this.video.playbackRate;
         const prefetchMs = adaptiveVod.unopenedUpgradeBufferMs;
         const boundary = replace ? list.segments.find(s =>
@@ -630,6 +601,8 @@ export class SegmentPipeline {
             }
             if (replacement || forward) {
               if (rendition.mime !== verified.mime) this.buffer.changeType(verified.mime);
+              transcodeUpgradeStarted = vod && !this.abr.manual && this.abr.usesEncoder(verified) &&
+                verified.bandwidth > rendition.bandwidth ? switchStarted : undefined;
               rendition = verified;
               list = candidate;
               if (live) this.published(list);
@@ -702,7 +675,8 @@ export class SegmentPipeline {
       let bytes: ArrayBuffer;
       const lowerRenditions = switchable.filter(r => r.bandwidth < rendition.bandwidth)
         .sort((a, b) => a.bandwidth - b.bandwidth);
-      const lower = lowerRenditions.find(r => !this.abr.needsStartup(r)) ?? lowerRenditions[0];
+      const lower = transcodeUpgradeStarted !== undefined ? lowerRenditions.at(-1)
+        : lowerRenditions.find(r => !this.abr.needsStartup(r)) ?? lowerRenditions[0];
       const opening = vod && first && lower && !openingDeadlineUsed;
       const timeout = setTimeout(() => {
         if (opening) {
@@ -720,6 +694,12 @@ export class SegmentPipeline {
           }
         });
         replacement = undefined;
+        if (transcodeUpgradeStarted !== undefined) {
+          if (firstRungDeliveryIsSlow(next.duration * 1000, performance.now() - transcodeUpgradeStarted)) {
+            this.abr.retreatFromSlowUpgrade(rendition);
+          }
+          transcodeUpgradeStarted = undefined;
+        }
       } catch (error) {
         cancelled(signal);
         if (!this.streamingAllowed && request.signal.aborted) continue;
@@ -727,6 +707,7 @@ export class SegmentPipeline {
         if (vod) {
           this.bandwidth.clearMedia();
           this.abr.holdAfterStall(performance.now());
+          transcodeUpgradeStarted = undefined;
         }
         const candidate = await this.playlist(abandon, signal);
         const anchor = candidate.segments.find((s) =>

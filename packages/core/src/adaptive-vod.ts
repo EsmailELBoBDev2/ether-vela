@@ -13,12 +13,9 @@ export const adaptiveVod = {
   bandwidthFraction: HEADROOM,
   abandonAfterDurationMultiple: 2,
   unopenedUpgradeBufferMs: 3_500,
-  probeRealtimeFactor: 1.3,
-  probeMarginMs: 1_000,
-  warmHintLeadMs: 80,
-  probeRetryMs: 2_000,
-  probeMaxRetryMs: 16_000,
-  probeValidMs: 8_000,
+  legacyTranscodeBufferMs: 6_000,
+  warmTranscodeStartupMs: 3_000,
+  firstCopyRepairBufferMs: 1_000,
   minTranscodeBufferGrowthMs: 150,
   sameHeightDowngradeMargin: 1.25,
   replaceMinRungs: 2,
@@ -32,9 +29,14 @@ export function adaptiveVodPolicy(plan: PlaybackPlan | null | undefined) {
   if (plan && !plan.live && !plan.channelId && plan.media !== 'audio' && playerAdapts(plan)) return adaptiveVod;
 }
 
-export function probeCanSwitch(durationMs: number, elapsedMs: number, bufferMs: number): boolean {
-  return elapsedMs > 0 && durationMs >= elapsedMs * adaptiveVod.probeRealtimeFactor &&
-    bufferMs >= elapsedMs + adaptiveVod.probeMarginMs;
+export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined, segmentMs: number): number {
+  if (!transcode) return 0;
+  if (speed === undefined) return adaptiveVod.legacyTranscodeBufferMs;
+  return speed < adaptiveVod.minRungSpeed ? Infinity : adaptiveVod.warmTranscodeStartupMs + Math.max(0, segmentMs);
+}
+
+export function firstRungDeliveryIsSlow(durationMs: number, elapsedMs: number): boolean {
+  return durationMs > 0 && elapsedMs > durationMs;
 }
 
 export type AdaptiveRungFact = AdaptiveRung & { variant: number };

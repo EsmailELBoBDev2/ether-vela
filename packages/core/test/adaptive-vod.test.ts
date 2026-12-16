@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptiveRungs, firstUpgradeBudget, probeCanSwitch, rungCanKeepUp } from '../src/adaptive-vod';
+import { adaptiveRungs, firstUpgradeBudget, firstRungDeliveryIsSlow, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
 
 test('the first budget uses one body rate, then the weaker of two, with the shared headroom', () => {
   expect(firstUpgradeBudget(0, 0)).toBe(0);
@@ -7,11 +7,19 @@ test('the first budget uses one body rate, then the weaker of two, with the shar
   expect(firstUpgradeBudget(10e6, 8e6)).toBe(5.2e6);
 });
 
-test('a target rung must beat real time including startup and leave a buffer margin', () => {
-  expect(probeCanSwitch(4000, 3000, 4000)).toBe(true);
-  expect(probeCanSwitch(4000, 3000, 3999)).toBe(false);
-  expect(probeCanSwitch(4000, 3200, 6000)).toBe(false);
-  expect(probeCanSwitch(4000, 0, 6000)).toBe(false);
+test('copy can switch freely, old transcodes reserve six seconds, and known-fast transcodes reserve a startup and segment', () => {
+  expect(rungSwitchBufferMs(false, undefined, 4000)).toBe(0);
+  expect(rungSwitchBufferMs(false, 0.8, 4000)).toBe(0);
+  expect(rungSwitchBufferMs(true, undefined, 4000)).toBe(6000);
+  expect(rungSwitchBufferMs(true, 1.19, 4000)).toBe(Infinity);
+  expect(rungSwitchBufferMs(true, 1.2, 4000)).toBe(7000);
+  expect(rungSwitchBufferMs(true, 2, 500)).toBe(3500);
+});
+
+test('the first encoded load is slow only if it takes longer than the delivered media', () => {
+  expect(firstRungDeliveryIsSlow(4000, 4001)).toBe(true);
+  expect(firstRungDeliveryIsSlow(4000, 4000)).toBe(false);
+  expect(firstRungDeliveryIsSlow(0, 4000)).toBe(false);
 });
 
 test('ladder facts preserve zero-based master indices and leave unknown speeds probeable', () => {

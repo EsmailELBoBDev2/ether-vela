@@ -46,7 +46,8 @@ test('adaptive VOD opens low and chooses the highest usable rung from the first 
   bandwidth.sampleSegment(body, 2200, false, 1000);
   expect(abr.openVod([...vodLadder].reverse())).toBe(opening);
   expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(target);
-  expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 0, 1000, r => r !== target)).toBe(alternate);
+  const tooSlow = vodLadder.map(rung => rung === target ? { ...rung, encodeSpeed: 1.1 } : rung);
+  expect(abr.chooseVod(tooSlow, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(alternate);
 });
 
 test('later upgrades require sustained throughput and eight seconds of buffer', () => {
@@ -73,4 +74,15 @@ test('a transcode holds on a flat buffer or a small same-height bandwidth dip', 
   abr.loadedVod(current, 9.1);
   expect(abr.chooseVod(ladder, current, 9.1, { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6 }, 0, 1000)).toBe(current);
   expect(abr.chooseVod(ladder, current, 2, { latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
+});
+
+test('a slow first segment retreats one rung and holds despite strong body throughput', () => {
+  const abr = new AdaptiveBitrate();
+  const [opening, lower, upper] = vodLadder;
+  const estimate = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6 };
+  abr.loadedVod(opening, 1);
+  abr.loadedVod(upper, 6);
+  abr.retreatFromSlowUpgrade(upper);
+  expect(abr.chooseVod(vodLadder, upper, 6, estimate, 0, 1000)).toBe(lower);
+  expect(abr.chooseVod(vodLadder, lower, 12, estimate, 0, 4000)).toBe(lower);
 });
