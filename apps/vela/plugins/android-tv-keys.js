@@ -137,7 +137,7 @@ ${nativeFocusOutline}
   }
 
   // Lazily drawn rows, and a row's cards, are held by a spacer until drawn (LazyRepeat in
-  // packages/skin/src/render.tsx), with the native ID vela-lazy-rest-y or -x. Android finds only drawn
+  // packages/skin/src/render.tsx), whose native ID includes the drawn count. Android finds only drawn
   // controls: a Down (or Right) press before the next row (or card) is drawn finds nothing, and the
   // scroll jumps and takes focus. Such a press waits, on the control it was made on, and is made again
   // once a layout has drawn what it moves to; presses made meanwhile add up, a few at most.
@@ -155,50 +155,62 @@ ${nativeFocusOutline}
     return null
   }
 
-  // The start (top, or left) of each shown spacer with this native ID in the scroll, in its coordinates.
-  private fun velaSpacers(scroll: android.view.ViewGroup, id: String, view: android.view.View, y: Boolean, out: MutableList<Int>) {
-    if (view !== scroll && view.getTag(com.facebook.react.R.id.view_tag_native_id) == id && view.isShown) {
+  // The start (top, or left) of each shown spacer in the scroll, in its coordinates.
+  private fun velaSpacers(scroll: android.view.ViewGroup, prefix: String, view: android.view.View, y: Boolean,
+    out: MutableList<Pair<Int, android.view.View>>) {
+    val marker = view.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
+    if (view !== scroll && marker?.startsWith(prefix) == true && view.isShown) {
       val rect = android.graphics.Rect()
       view.getDrawingRect(rect)
       scroll.offsetDescendantRectToMyCoords(view, rect)
-      out.add(if (y) rect.top else rect.left)
+      out.add((if (y) rect.top else rect.left) to view)
     }
     if (view is android.view.ViewGroup && (view === scroll || !(y && view is android.widget.HorizontalScrollView))) {
-      for (i in 0 until view.childCount) velaSpacers(scroll, id, view.getChildAt(i), y, out)
+      for (i in 0 until view.childCount) velaSpacers(scroll, prefix, view.getChildAt(i), y, out)
     }
   }
 
-  private fun velaLazyWaits(focused: android.view.View?, direction: Int): Boolean {
-    if (focused == null) return false
-    val scroll = velaScrollAround(focused, direction) as? android.view.ViewGroup ?: return false
+  private fun velaBlockingSpacer(focused: android.view.View?, direction: Int): android.view.View? {
+    if (focused == null) return null
+    val scroll = velaScrollAround(focused, direction) as? android.view.ViewGroup ?: return null
     val y = direction == android.view.View.FOCUS_DOWN
-    val starts = mutableListOf<Int>()
-    velaSpacers(scroll, if (y) "vela-lazy-rest-y" else "vela-lazy-rest-x", scroll, y, starts)
-    if (starts.isEmpty()) return false
+    val starts = mutableListOf<Pair<Int, android.view.View>>()
+    velaSpacers(scroll, if (y) "vela-lazy-rest-y:" else "vela-lazy-rest-x:", scroll, y, starts)
+    if (starts.isEmpty()) return null
     val from = android.graphics.Rect()
     focused.getDrawingRect(from)
     scroll.offsetDescendantRectToMyCoords(focused, from)
     // Only a spacer past the focused control holds what a press from it moves to.
-    val spacer = starts.filter { it >= (if (y) from.bottom else from.right) }.minOrNull() ?: return false
+    val spacer = starts.filter { it.first >= (if (y) from.bottom else from.right) }.minByOrNull { it.first } ?: return null
     // As the scroll's own arrow handling finds it: within the scroll.
     val next = android.view.FocusFinder.getInstance().findNextFocus(scroll, focused, direction)
-    if (next == null || next === scroll) return true
+    if (next == null || next === scroll) return spacer.second
     val at = android.graphics.Rect()
     next.getDrawingRect(at)
     scroll.offsetDescendantRectToMyCoords(next, at)
-    return (if (y) at.top else at.left) >= spacer
-  }
-
-  // Drawing ahead follows the scroll, which a waiting press keeps still: the page is asked to draw on.
-  private fun velaAskToDraw(direction: Int) {
-    val data = com.facebook.react.bridge.Arguments.createMap().apply {
-      putString("axis", if (direction == android.view.View.FOCUS_DOWN) "y" else "x")
-    }
-    reactHost?.currentReactContext?.emitDeviceEvent("velaLazyHeld", data)
+    return if ((if (y) at.top else at.left) >= spacer.first) spacer.second else null
   }
 
   private var velaAskedOn: java.lang.ref.WeakReference<android.view.View>? = null
+  private var velaAskedSpacer: Pair<Int, String>? = null
   private var velaReplayPosted = false
+
+  // Ask once for the exact spacer and count. After that count advances, the same held press
+  // can ask again if the added slot still exposes no focusable control.
+  private fun velaAskToDraw(focused: android.view.View, spacer: android.view.View) {
+    val marker = spacer.getTag(com.facebook.react.R.id.view_tag_native_id) as? String ?: return
+    val count = marker.substringAfterLast(':').toIntOrNull() ?: return
+    val request = spacer.id to marker
+    if (velaAskedOn?.get() === focused && velaAskedSpacer == request) return
+    velaAskedOn = java.lang.ref.WeakReference(focused)
+    velaAskedSpacer = request
+    val data = com.facebook.react.bridge.Arguments.createMap().apply {
+      putString("axis", if (velaHeldDirection == android.view.View.FOCUS_DOWN) "y" else "x")
+      putInt("spacerTag", spacer.id)
+      putInt("count", count)
+    }
+    reactHost?.currentReactContext?.emitDeviceEvent("velaLazyHeld", data)
+  }
 
   private fun velaReplayHeld() {
     if (velaHeldPresses == 0) return
@@ -207,12 +219,9 @@ ${nativeFocusOutline}
       velaHeldPresses = 0
       return
     }
-    if (velaLazyWaits(focused, velaHeldDirection)) {
-      // Once per control focus waits on: a replayed press that lands where the next row is not drawn either.
-      if (velaAskedOn?.get() !== focused) {
-        velaAskedOn = java.lang.ref.WeakReference(focused)
-        velaAskToDraw(velaHeldDirection)
-      }
+    val spacer = velaBlockingSpacer(focused, velaHeldDirection)
+    if (spacer != null) {
+      velaAskToDraw(focused, spacer)
       // Looked at again after each layout, and meanwhile every few frames.
       if (!velaReplayPosted) {
         velaReplayPosted = true
@@ -613,12 +622,13 @@ ${nativeFocusOutline}
             velaReplayHeld()
             return true
           }
-          if (velaLazyWaits(focused, lazyDirection)) {
+          val spacer = velaBlockingSpacer(focused, lazyDirection)
+          if (focused != null && spacer != null) {
             velaHeldPresses = 1
             velaHeldDirection = lazyDirection
-            velaHeldOn = java.lang.ref.WeakReference(focused!!)
-            velaAskedOn = velaHeldOn
-            velaAskToDraw(lazyDirection)
+            velaHeldOn = java.lang.ref.WeakReference(focused)
+            velaAskedOn = null
+            velaAskToDraw(focused, spacer)
             velaReplayHeld()
             return true
           }

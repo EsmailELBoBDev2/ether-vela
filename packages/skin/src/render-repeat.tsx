@@ -1,11 +1,11 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
-import { DeviceEventEmitter, Dimensions, I18nManager, Platform, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { DeviceEventEmitter, Dimensions, I18nManager, Platform, View, findNodeHandle, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { markSearchRenderEvent } from './widgets/search/paint';
 import { guidedTvFocus, systemTvFocus } from './tv-focus';
 import { type Effects } from './translate';
@@ -45,14 +45,14 @@ export const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batc
 
 /** Android TV: a press waiting for rows (or a row's cards) not drawn yet keeps the scroll still, and drawing
  * ahead follows the scroll; the activity asks the lazily drawn repeats of that axis to draw on
- * (`velaLazyHeld`, apps/vela/plugins/android-tv-keys.js). Each draws if within reach, as on a scroll. */
-const lazyHeld = new Set<{ axis: 'x' | 'y'; ahead: () => void }>();
+ * (`velaLazyHeld`, apps/vela/plugins/android-tv-keys.js). */
+const lazyHeld = new Set<(demand: LazyFocusDemand) => void>();
 
 let lazyHeldSubscribed = false;
 let homeHeldEpoch = 0;
 let homeHeldAxis: 'x' | 'y' | undefined;
 
-function onLazyHeld(entry: { axis: 'x' | 'y'; ahead: () => void }) {
+function onLazyHeld(entry: (demand: LazyFocusDemand) => void) {
   lazyHeld.add(entry);
   if (!lazyHeldSubscribed) {
     lazyHeldSubscribed = true;
@@ -63,8 +63,8 @@ function onLazyHeld(entry: { axis: 'x' | 'y'; ahead: () => void }) {
       if (homeHeldAxis !== axis) ++homeHeldEpoch;
       homeHeldAxis = axis;
     });
-    DeviceEventEmitter.addListener('velaLazyHeld', (event: { axis?: string }) => {
-      for (const each of [...lazyHeld]) if (each.axis === event.axis) each.ahead();
+    DeviceEventEmitter.addListener('velaLazyHeld', (event: LazyFocusDemand) => {
+      for (const each of [...lazyHeld]) each(event);
     });
   }
   return () => { lazyHeld.delete(entry); };
@@ -278,7 +278,9 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   }, [budget, complete, ahead]);
   useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(!viewportOnly && (axis === 'y' || !liteRender())))), [complete, route, scrolled, axis, viewportOnly]);
   useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(!viewportOnly))), [complete, row, scrolled, axis, viewportOnly]);
-  useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, axis, guidedTV]);
+  useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld(demand => {
+    if (matchesLazyDemand(axis, findNodeHandle(spacer.current), counted.current, demand)) aheadRef.current(true);
+  })), [complete, axis, guidedTV]);
   // Until two counts have been laid out, a row's items are taken to start its content and a page's
   // rows to be a third of the screen apart.
   const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
@@ -292,7 +294,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   return (
     <>
       {drawn}
-      {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={guidedTV ? `vela-lazy-rest-${axis}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={guidedTV ? `vela-lazy-rest-${axis}:${shown}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}
         onLayout={e => {
           const at = axis === 'x' ? e.nativeEvent.layout.x : e.nativeEvent.layout.y;

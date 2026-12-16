@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, scrollAudience } from '../src/lazy-items';
+import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
@@ -85,6 +85,17 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(lazyNear('x', { x: 850, y: 520, height: 440 }, screen, 0)).toBe(true);
     expect(lazyNear('x', { x: 1380, y: 520, height: 440 }, screen, 0)).toBe(false);
     expect(lazyNear('x', { x: 850, y: -530, height: 440 }, screen, 0)).toBe(false);
+  });
+
+  test('a held direction advances only its spacer and can ask again at a new count', () => {
+    const demand = { axis: 'y', spacerTag: 31, count: 1 } as const;
+    expect(matchesLazyDemand('y', 31, 1, demand)).toBe(true);
+    expect(matchesLazyDemand('y', 47, 1, demand)).toBe(false);
+    expect(matchesLazyDemand('y', undefined, 1, demand)).toBe(false);
+    expect(matchesLazyDemand('x', 31, 1, demand)).toBe(false);
+    expect(matchesLazyDemand('y', 31, 2, demand)).toBe(false);
+    expect(matchesLazyDemand('y', 31, 2, { ...demand, count: 2 })).toBe(true);
+    expect(matchesLazyDemand('y', null, 2, { axis: 'y' })).toBe(true);
   });
 
   test('the settled Home batch fills the remaining space within the normal batch size', () => {

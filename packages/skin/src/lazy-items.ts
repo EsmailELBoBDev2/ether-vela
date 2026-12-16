@@ -21,6 +21,18 @@ export function railFocusSlots(eligible: readonly boolean[]) {
 
 export interface LazySample { count: number; at: number }
 
+export interface LazyFocusDemand {
+  axis?: 'x' | 'y';
+  spacerTag?: number;
+  count?: number;
+}
+
+/** Focus may still be waiting after a slot mounts. A request applies to its reported prefix only. */
+export function matchesLazyDemand(axis: 'x' | 'y', spacerTag: number | null | undefined, count: number, demand: LazyFocusDemand): boolean {
+  return demand.axis === axis && (demand.spacerTag === undefined || demand.spacerTag === spacerTag)
+    && (demand.count === undefined || demand.count === count);
+}
+
 /** The items' pitch from the spacer's offset after the drawn items: its movement between two drawn
  * counts, or, along a row (whose items start its content), its offset over the drawn count. */
 export function lazyPitch(previous: LazySample | null, shown: number, at: number, axis: 'x' | 'y'): number | undefined {
