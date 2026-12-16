@@ -1,39 +1,21 @@
 import { expect, test } from 'bun:test';
-import { homeArtworkQueue, homeWarmArtwork } from '../src/home-heat';
+import { homeWarmArtwork } from '../src/home-heat';
 
-const poster = (id: string) => ({ poster: id, backdrop: id + '-wide' });
-const row = (ids: string, presentation = '') => ({ presentation, items: [...ids].map(poster) });
+const poster = (id: string) => ({ poster: id, backdrop: `${id}-wide` });
 
-test('warms each shelf’s visible prefix once, excluding already mounted launch cards', () => {
+test('warms artworks beyond the initial three cards and limits the lookahead', () => {
+  const cards = 'ABCDEFG'.split('').map(poster);
+  const warmed = homeWarmArtwork([{ items: cards }, { items: cards }, { items: cards }, { items: [poster('extra')] }]);
+  expect(warmed.map(item => item.image)).toEqual(['D', 'E', 'F', 'A', 'B', 'C']);
+});
+
+test('uses the row or card art shape and falls back when its artwork is missing', () => {
   expect(homeWarmArtwork([
-    row('ABCDEFGH'), row('ABC'), row('HIJKLM', 'ranked'), row('MNOPQRST'),
-  ])).toEqual([...'DEFGHIJKLMNOPQRS']);
-});
-
-test('uses the poster URL the Home template paints, then backdrop, skipping title-only cards', () => {
-  expect(homeWarmArtwork([row(''), { presentation: '', items: [
-    poster('A'), { poster: '', backdrop: 'B-wide' }, { poster: '', backdrop: '' },
-  ] }])).toEqual(['A', 'B-wide']);
-});
-
-test('limits concurrent requests across updates, replaces stale work and stops on exit', async () => {
-  const started: string[] = [];
-  const requests: ReturnType<typeof Promise.withResolvers<void>>[] = [];
-  const queue = homeArtworkQueue(url => {
-    started.push(url);
-    const request = Promise.withResolvers<void>();
-    requests.push(request);
-    return request.promise;
-  });
-  queue.update(['a', 'a', 'b', 'old']);
-  queue.update(['b', 'a', 'new', 'later']);
-  expect(started).toEqual(['a', 'b']);
-  requests[0]!.reject(new Error('missing'));
-  await Bun.sleep(0);
-  expect(started).toEqual(['a', 'b', 'new']);
-  queue.stop();
-  requests[1]!.resolve();
-  requests[2]!.resolve();
-  await Bun.sleep(0);
-  expect(started).toEqual(['a', 'b', 'new']);
+    { items: [] },
+    { card: 'landscape', items: [poster('A'), { poster: 'B', backdrop: '' }, { ...poster('C'), shape: 'square' }] },
+  ])).toEqual([
+    { image: 'A-wide', shape: 'landscape' },
+    { image: 'B', shape: 'landscape' },
+    { image: 'C', shape: 'square' },
+  ]);
 });
