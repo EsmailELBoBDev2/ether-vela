@@ -89,9 +89,12 @@ internal class Media3Engine(
   override var onSubtitleCues: (CueGroup) -> Unit = {}
   var onNoisyPause: () -> Unit = {}
   private val main = Handler(Looper.getMainLooper())
-  private val adaptiveVod = AdaptiveVod(
-    playbackBufferBytes(preview, shared, context.getSystemService(ActivityManager::class.java)?.memoryClass),
-  )
+  private val adaptiveVod = context.getSystemService(ActivityManager::class.java).let { manager ->
+    val availableMemory = manager?.let { service ->
+      ActivityManager.MemoryInfo().also(service::getMemoryInfo).availMem
+    }
+    AdaptiveVod(playbackBufferBytes(preview, shared, manager?.memoryClass, availableMemory))
+  }
   private val selector = DefaultTrackSelector(context, adaptiveVod.tracks)
   private val grant = MediaAccessStore.current
   /** Media bytes this engine has received (the snapshot's loadProgress). */
