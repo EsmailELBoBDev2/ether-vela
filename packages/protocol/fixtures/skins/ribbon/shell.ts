@@ -1,6 +1,9 @@
+import { currentDestination, section } from '../navigation';
 import type { BoxNode, Condition, Node, Style } from '../../../skin';
 import { column, font, icon, is, light, off, row, set } from './look';
 
+const active = { ...light, 'font-weight': '800' };
+const focus = { outline: '3px solid #ffffff', 'outline-offset': '-3px' };
 const tab = (rail: boolean, name: string, symbol: string | Node[], press: BoxNode['press'], current: Condition, when: Condition[] = []): Node => {
   const style: Style = {
     ...row, position: 'relative', 'flex-shrink': '0', 'border-radius': '28px',
@@ -9,9 +12,8 @@ const tab = (rail: boolean, name: string, symbol: string | Node[], press: BoxNod
   };
   return {
     type: 'box', when, press, label: name, testId: press?.action === 'home' ? 'nav-Home' : 'nav-' + name,
-    controlStates: false, a11y: { current: [current] }, style,
-    states: [{ when: [current], style: { ...style, color: '#ffffff', 'font-weight': '800', 'background-color': '#ffffff1c' } }],
-    hover: { 'background-color': '#ffffff28' }, focus: light,
+    style, ...currentDestination(current, active),
+    hover: { 'background-color': '#ffffff28' }, focus,
     children: [
       ...(rail ? typeof symbol === 'string' ? [icon(symbol, 24)] : symbol : []),
       { type: 'text', text: name, style: { 'line-clamp': '1', 'max-width': rail ? '165px' : '200px' } },
@@ -62,7 +64,7 @@ const bar: Node = {
       children: links(false),
     },
     { type: 'box', when: [set('env.isTV')], style: { flex: '1' } },
-    { type: 'box', press: { action: 'search' }, label: '{s:search}', style: circle, focus: light, children: [icon('search')] },
+    { type: 'box', press: { action: 'search' }, label: '{s:search}', ...currentDestination(section('search'), active), style: circle, focus, children: [icon('search')] },
     {
       type: 'box', id: 'ribbon-account', testId: 'profile-menu', press: { action: 'toggle', arg: 'menu' },
       label: '{s:profile}', a11y: { expanded: [set('flag:menu')] }, style: circle, focus: light,
