@@ -135,7 +135,8 @@ function SectionsContent() {
   return <PlaybackActivity route="(sections)">
     {framedHost && shell && guidedTvFocus()
       ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
-      : drawn}
+      : <View style={{ flex: 1 }} accessibilityElementsHidden={!focused}
+          importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'} aria-hidden={!focused}>{drawn}</View>}
   </PlaybackActivity>;
 }
 
