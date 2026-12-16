@@ -2,7 +2,7 @@ import { rootBackLeavesApp, sectionBackNeedsHomeFallback } from '../../src/data/
 import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, findNodeHandle, Platform, View } from 'react-native';
+import { findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { ScreenActive, SkinRoot, SkipToContent, type SkinHost } from '@vela/skin';
 import { useSideInsets, useVela } from '../../src/vela';
@@ -14,6 +14,8 @@ import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
 import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
+import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
+import { liteRender } from '@vela/skin/src/device-tier';
 import { SectionScene } from '../../src/section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../../src/section-motion';
 import { trimSectionCache } from '../../src/section-cache';
@@ -23,6 +25,13 @@ import { guidedTvFocus, isTvFocus, systemTvFocus, type TvFocusGuideRef } from '@
 import { screenDestinationId } from '../../src/plugin-screens';
 import { SurfaceToastLayer } from '../../src/surfaces';
 import { PlaybackActivity } from '../../src/playback-activity';
+
+interface SectionTransition {
+  key: string;
+  direction: SectionDirection;
+  axis: SectionAxis;
+  animated: boolean;
+}
 
 export default function SectionsLayout() {
   // A skin change or host update must not replace the navigator that owns section history.
@@ -50,31 +59,26 @@ function SectionsContent() {
   held.current = retainedHost(held.current, host, focused);
   const shellHost = held.current;
   const shell = shellHost?.doc.shell;
-  // A TV switches sections at once, as with Reduce Motion: the remote moves focus along the nav
-  // and each press would otherwise start a slide over the last one.
-  const [reducedMotionSetting, setReducedMotion] = useState(false);
-  const reducedMotion = reducedMotionSetting || Platform.isTV;
+  const reducedMotion = !shellHost || shellHost.env.still || liteRender();
+  const nav = shellHost && sectionNavigation(shell, shellHost.env);
   const libraries = host?.env.navigation ?? [];
   const key = `${section.current.route}:${section.current.entry}`;
+  // Library positions start at one. Reserve zero for Live on rails that place it right after Home.
   const order = section.current.route === 'home'
-    ? 0
+    ? -1
     : section.current.route === 'live'
-      ? libraries.findIndex(library => library.kind === 'live') + 1 || libraries.length + 1
+      ? nav?.liveFirst ? 0 : libraries.findIndex(library => library.kind === 'live') + 1 || libraries.length + 1
       : section.current.route === 'screen'
         ? libraries.findIndex(library => library.id === screenDestinationId(section.current.entry)) + 1 || libraries.length + 2
         // A library hidden from the navigation sorts after the listed ones, so Home is still back.
         : libraries.findIndex(library => library.id === (section.current.route === 'calendar' ? CALENDAR_DESTINATION : section.current.entry)) + 1 || libraries.length + 1;
   const previousOrder = useRef(order);
-  const transition = useRef<{ key: string; direction: SectionDirection; animated: boolean }>({ key, direction: 1, animated: false });
+  // Capture the axis on a section change so crossing a breakpoint alone never starts a slide.
+  const axis = nav?.axis ?? 'x';
+  const transition = useRef<SectionTransition>({ key, direction: 1, axis, animated: false });
   if (transition.current.key !== key) {
-    transition.current = { key, direction: sectionDirection(order, previousOrder.current), animated: !reducedMotion && !Platform.isTV };
+    transition.current = { key, direction: sectionDirection(order, previousOrder.current), axis, animated: !reducedMotion };
   }
-
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion);
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
-    return () => subscription.remove();
-  }, []);
 
   useLayoutEffect(() => {
     previousOrder.current = order;
@@ -141,7 +145,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
   sectionKey: string;
   fullWidth: boolean;
   reducedMotion: boolean;
-  transition: { direction: SectionDirection; animated: boolean };
+  transition: SectionTransition;
 }) {
   const { state, descriptors } = Navigator.useContext();
   const route = state.routes[state.index];
@@ -156,7 +160,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
   const outgoing = useRef<{ key: string; content: ReactNode } | null>(null);
   const [, refresh] = useState(0);
   if (route && last.current?.key !== sectionKey) {
-    outgoing.current = reducedMotion || Platform.isTV ? null : last.current;
+    outgoing.current = reducedMotion ? null : last.current;
     last.current = { key: sectionKey, content: current };
   } else if (route) {
     last.current = { key: sectionKey, content: current };
@@ -177,7 +181,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
     <View style={{ flex: 1 }}>
       {scenes.map(scene => {
         const isCurrent = scene.key === sectionKey;
-        const visible = isCurrent || scene.key === outgoing.current?.key;
+        const visible = isCurrent || (!reducedMotion && scene.key === outgoing.current?.key);
         return (
           <SectionScene
             key={scene.key}
@@ -186,6 +190,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
             visible={visible}
             animated={transition.animated && !reducedMotion}
             direction={transition.direction}
+            axis={transition.axis}
             transitionKey={sectionKey}
           >
             <SectionFocusContext.Provider value={focused && isCurrent}>
