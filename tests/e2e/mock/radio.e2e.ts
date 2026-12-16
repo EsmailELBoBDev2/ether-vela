@@ -18,12 +18,19 @@ async function radioFixture(app: App, browser: Browser, screen: Screen) {
 
 test('audio-only Live TV plays without a video frame and classifies a later server stop as interrupted', async ({ app, browser, screen }) => {
   const { page, admin } = await radioFixture(app, browser, screen);
+  const playback = '**/vela/v0/playback';
+  let media: string | undefined;
+  const capturePlan: Parameters<typeof page.route>[1] = async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const response = await route.fetch();
+    // Read the actual server reply before the browser can discard its response body.
+    if (response.ok() && media === undefined) media = (await response.json()).media;
+    await route.fulfill({ response });
+  };
+  await page.route(playback, capturePlan);
   try {
-    const start = page.waitForResponse(response => response.ok() && response.request().method() === 'POST' &&
-      new URL(response.url()).pathname === '/vela/v0/playback');
     await app.open('/vela/watch/channel-1?kind=channel');
-    const plan = await (await start).json();
-    expect(plan.media).toBe('audio');
+    await expect.poll(() => media).toBe('audio');
     await expect.poll(async () => {
       const video = await videoState(browser);
       return !video.paused && video.height === 0 && video.position > 1;
@@ -45,6 +52,7 @@ test('audio-only Live TV plays without a video frame and classifies a later serv
     await expect(screen.getByText("Playback couldn't be started.", { exact: true })).toBeHidden();
     await app.screenshot('radio-server-interrupted');
   } finally {
+    await page.unroute(playback, capturePlan);
     await app.open('/vela/');
     await admin('faults', { audioOnlyChannel: false });
   }
