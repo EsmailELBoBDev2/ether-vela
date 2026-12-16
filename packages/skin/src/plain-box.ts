@@ -44,7 +44,7 @@ export function plainBox(node: BoxNode): boolean {
   if (known !== undefined) return known;
   const id = text(node.id);
   const testId = text(node.testId);
-  const plain = !node.press && !node.group && !node.escape?.length && !node.pager && !node.motion && !node.onChange
+  const plain = !node.press && !node.focusWithin && !node.group && !node.escape?.length && !node.pager && !node.motion && !node.onChange
     && !node.fit && !node.navMore && !node.readingStop && !node.readingStopWhen?.length && node.role !== 'navigation'
     // Boxes the renderer knows by id: the library's views row and the search groups' grids.
     && !id.includes('vela-library') && !id.includes('vela-search-server-grid')

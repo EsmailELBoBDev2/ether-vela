@@ -1,3 +1,4 @@
+import { focusWithinTracker } from './focus-within';
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
 import { HomePosterGroup, HomePosterOutline, HomePosterRing, LitePosterSurface, homePosterOutline } from './home-poster';
@@ -486,6 +487,8 @@ export function PreviewCardBox({ node, ctx, renderNode }: { node: Extract<RNode,
   return <Box renderNode={renderNode} node={node} ctx={ctx} />;
 }
 
+const FocusWithin = createContext<ReturnType<typeof focusWithinTracker> | undefined>(undefined);
+
 export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; renderNode: RenderNode }) {
   const host = useHost();
   const measuring = useContext(Measuring);
@@ -506,8 +509,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // Both sides of the header-to-hero handoff use ordinary focus and blur events.
   const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press && !inHeader && !inHero);
   const ownFocusPaint = useMemo(() => reportsFocusPaint ? focusPaintSignal() : null, [reportsFocusPaint]);
+  const parentWithin = useContext(FocusWithin);
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
+  const within = useMemo(() => node.focusWithin
+    ? focusWithinTracker(focus => setUi(old => old.focus === focus ? old : { ...old, focus }), parentWithin)
+    : undefined, [node.focusWithin, parentWithin]);
   const groupStoreRef = useRef<ReturnType<typeof groupLookStore>>(null);
   const groupStore = node.group ? (groupStoreRef.current ??= groupLookStore()) : null;
   const nativeFocused = useRef(false);
@@ -734,6 +741,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
+  useLayoutEffect(() => {
+    if (parentWithin && !within && ui.focus) return parentWithin();
+  }, [parentWithin, within, ui.focus]);
   const childFocused = groupUi.focus && !ui.focus;
   useLayoutEffect(() => {
     groupStore?.publish(!tvMenuOpen && groupUi.hover,
@@ -1462,6 +1472,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       </Group.Provider>
     </GroupReporter.Provider>
   );
+  if (within) provided = <FocusWithin.Provider value={within}>{provided}</FocusWithin.Provider>;
   const drawnBox = (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={pointer.content}>{provided}</PointerInheritance.Provider>
