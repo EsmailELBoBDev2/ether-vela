@@ -88,6 +88,8 @@ export interface Row {
    * scratch (drawnAs in discovery/progress). Absent: its key, else its id. */
   drawnAs?: string;
   name: string;
+  /** The original wire name when the display name needed a fallback. */
+  sourceName?: string;
   /** Why the server placed this row; progress reconciliation uses this instead of its label. */
   purpose: V.Row['purpose'];
   receipt: string;

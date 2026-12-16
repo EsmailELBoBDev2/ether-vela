@@ -115,7 +115,7 @@ function withProgress(shown: Card, fresh: Card | undefined): Card {
  * surface and library; a feed row by its purpose, name and library. */
 function what(row: Row): string {
   if (row.surface) return `surface\u0000${row.plugin ?? ''}\u0000${row.surface}\u0000${row.library ?? ''}`;
-  return `feed\u0000${row.purpose}\u0000${row.name}\u0000${row.library ?? ''}`;
+  return `feed\u0000${row.purpose}\u0000${row.sourceName ?? row.name}\u0000${row.library ?? ''}`;
 }
 
 /** What a row draws as: kept across reads that re-mint its id (Row.drawnAs), else its key, else its id. */
@@ -199,10 +199,10 @@ export function refreshRows(current: Row[], fresh: Row[]): Row[] {
     const next = incoming.get(row);
     if (!next) return row;
     const items = refreshCards(row.items, next.items);
-    if (items === row.items && next.id === row.id && next.name === row.name
+    if (items === row.items && next.id === row.id && next.name === row.name && next.sourceName === row.sourceName
       && next.nextCursor === row.nextCursor && next.continuation === row.continuation) return row;
     const key = drawnAs(row);
-    return { ...row, id: next.id, name: next.name, nextCursor: next.nextCursor, continuation: next.continuation, items,
+    return { ...row, id: next.id, name: next.name, sourceName: next.sourceName, nextCursor: next.nextCursor, continuation: next.continuation, items,
       ...(next.id !== row.id ? { drawnAs: key } : {}) };
   });
   return rows.every((row, index) => row === current[index]) ? current : rows;

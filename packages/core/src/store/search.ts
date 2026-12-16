@@ -29,6 +29,9 @@ import type { Session } from './session';
 import { message, type Load, type StateBox } from './state';
 import type { VelaState } from './index';
 
+// Preserve the editor's text while treating runs of whitespace as a single query separator.
+const requestText = (query: string): string => query.trim().replace(/\s+/g, ' ');
+
 type LiveResults = ReturnType<typeof liveSearch>;
 export type LiveChannelResult = LiveResults['liveChannels'][number];
 export type LiveProgrammeResult = LiveResults['liveProgrammes'][number];
@@ -263,7 +266,7 @@ export class Search {
     const state = this.box.get().search;
     const section = state.sections?.find(group => group.id === id);
     if (!section || section.status === 'loading' || (section.status === 'ready' && !section.nextCursor)) return;
-    void this.searchSection(section, state.query.trim(), state.generation);
+    void this.searchSection(section, requestText(state.query), state.generation);
   }
 
   private async searchSection(section: SearchSection, query: string, generation: number, replacingFilter = false): Promise<void> {
@@ -313,13 +316,14 @@ export class Search {
    * A changed filter bypasses the request interval. */
   setQuery(query: string, immediate = false, changedOptions?: V.SearchOptions): void {
     const previous = this.box.get()[this.slice];
-    if (!immediate && query !== previous.query && query.trim() === previous.query.trim()) {
+    const text = requestText(query);
+    if (!immediate && query !== previous.query && text === requestText(previous.query)) {
       this.write(state => ({ ...state, query }));
       return;
     }
     const generation = previous.generation + 1;
     const startedAt = searchStartedAt(query);
-    markSearchTiming(startedAt, generation, 'store', { queryLength: query.trim().length });
+    markSearchTiming(startedAt, generation, 'store', { queryLength: text.length });
     this.stopTimers();
     this.controller.abort();
     this.controller = new AbortController();
@@ -327,7 +331,6 @@ export class Search {
     const caps = { searchLibraries, searchKinds, searchSorts };
     const options = this.options(changedOptions ?? previous, caps);
     const filtering = changedOptions !== undefined;
-    const text = query.trim();
     this.confirmed = false;
     this.typeAheadFor = 0;
     this.submitRequested = false;
@@ -382,9 +385,9 @@ export class Search {
     const cached = this.cache.get(this.cacheKey(scope, text));
     const previousList = searchList(previous);
     const keep = filtering && this.previewScope === this.cacheScope(previous);
-    const narrowed = !keep && this.previewScope !== scope ? [] : previous.query.trim() === text
+    const narrowed = !keep && this.previewScope !== scope ? [] : requestText(previous.query) === text
       ? previousList.items : narrowResults(previous.query, text, previousList.items);
-    const items = previous.query.trim() === text && narrowed.length ? narrowed : cached?.items ?? narrowed;
+    const items = requestText(previous.query) === text && narrowed.length ? narrowed : cached?.items ?? narrowed;
     this.previewScope = scope;
     this.write(() => ({
       ...options,
@@ -418,8 +421,9 @@ export class Search {
 
   /** Keyboard Search or Enter promotes the active generation and asks for supplemental results. */
   submit(query = this.box.get()[this.slice].query): void {
-    if (!query.trim()) return;
-    if (this.box.get()[this.slice].query.trim() !== query.trim()) this.setQuery(query, true);
+    const text = requestText(query);
+    if (!text) return;
+    if (requestText(this.box.get()[this.slice].query) !== text) this.setQuery(query, true);
     if (this.sendTimer) {
       clearTimeout(this.sendTimer);
       this.sendTimer = undefined;
@@ -429,7 +433,7 @@ export class Search {
       this.sendQueued();
     }
     this.submitRequested = true;
-    this.submitTypeAhead(query.trim(), this.box.get()[this.slice].generation);
+    this.submitTypeAhead(text, this.box.get()[this.slice].generation);
   }
 
   private submitTypeAhead(query: string, generation: number): void {
@@ -491,7 +495,7 @@ export class Search {
   }
 
   private cacheKey(scope: string, query: string): string {
-    return JSON.stringify([scope, query.trim()]);
+    return JSON.stringify([scope, requestText(query)]);
   }
 
   private remember(query: string): void {
@@ -547,8 +551,8 @@ export class Search {
     if (!lane) return;
     if (!state[lane].nextCursor || state[lane].loadingMore) return;
     this.patch(lane, { loadingMore: true });
-    if (lane === 'fast') this.enqueue(() => this.fast(state.query.trim(), state.generation, state.fast.nextCursor), true);
-    else void this.descriptive(state.query.trim(), state.generation, state.descriptive.nextCursor);
+    if (lane === 'fast') this.enqueue(() => this.fast(requestText(state.query), state.generation, state.fast.nextCursor), true);
+    else void this.descriptive(requestText(state.query), state.generation, state.descriptive.nextCursor);
   }
 
   /**
@@ -603,7 +607,7 @@ export class Search {
     if (this.scoped === library) return;
     this.scoped = library;
     const { query } = this.box.get()[this.slice];
-    if (query.trim()) this.setQuery(query, true);
+    if (requestText(query)) this.setQuery(query, true);
   }
 
   private current(generation: number): boolean {
@@ -850,15 +854,16 @@ export class Search {
   /** Ask the descriptive lane again, once the server has allowed it (a unified server: the whole list). */
   retryDescriptive(): void {
     const { query, generation, descriptive, match } = this.box.get()[this.slice];
-    if (!query.trim() || !descriptive.canRetry) return;
+    const text = requestText(query);
+    if (!text || !descriptive.canRetry) return;
     if (match !== undefined) {
       this.write(state => ({
         ...state,
         refreshing: true,
         descriptive: { ...state.descriptive, status: 'loading', canRetry: false },
       }));
-      this.enqueue(() => this.fast(query.trim(), generation, undefined, 'reask'), true);
-    } else void this.descriptive(query.trim(), generation);
+      this.enqueue(() => this.fast(text, generation, undefined, 'reask'), true);
+    } else void this.descriptive(text, generation);
   }
 
   private later(ms: number, generation: number, run: () => void): void {

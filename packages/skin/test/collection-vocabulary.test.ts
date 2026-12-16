@@ -1,3 +1,4 @@
+import { entry } from '@vela/core';
 import { expect, test } from 'bun:test';
 import { accessor, collection, type Env } from '../src/vocabulary';
 
@@ -38,4 +39,15 @@ test('navigation distinguishes media and experiences even for destinations of th
   const contexts = collection('nav.destinations', { index: 0 }, env, 10);
   expect(contexts.map(c => accessor('dest.media')!(c, env))).toEqual(['music', 'photo', '']);
   expect(contexts.map(c => accessor('dest.experience')!(c, env))).toEqual(['listen', 'gallery', '']);
+});
+
+test('same-name collection cards can be distinguished by their announced title counts', () => {
+  const read = accessor('card.label')!;
+  const env = {} as Env;
+  const card = (id: string, itemCount?: number) => entry({
+    id, targetId: id, kind: 'collection', name: 'Ocean & Underwater', artwork: [], receiptToken: '', itemCount,
+  });
+  expect(read({ index: 0, card: card('curated', 100) }, env)).toBe('Open Ocean & Underwater, 100 titles');
+  expect(read({ index: 1, card: card('complete', 2291) }, env)).toBe('Open Ocean & Underwater, 2,291 titles');
+  expect(read({ index: 2, card: card('unreported') }, env)).toBe('Open Ocean & Underwater');
 });

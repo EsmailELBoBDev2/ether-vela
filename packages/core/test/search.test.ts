@@ -67,6 +67,34 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe('Search typing', () => {
+  test('normalizes whitespace for requests and pagination without changing the editor text', async () => {
+    const calls: Request[] = [];
+    const { search, state } = harness({
+      search: async request => {
+        calls.push(request);
+        return {
+          ...answer(request, [title(request.cursor ?? 'e8', 'Under and Alone')]),
+          nextCursor: request.cursor ? undefined : 'next',
+        };
+      },
+    }, false);
+
+    search.setQuery('Under  and Alone', true);
+    await settle();
+    expect(state().query).toBe('Under  and Alone');
+    const generation = state().generation;
+
+    search.setQuery('Under and  Alone ');
+    expect(state().query).toBe('Under and  Alone ');
+    expect(state().generation).toBe(generation);
+    search.more();
+    await settle();
+
+    expect(calls.map(({ query, cursor }) => [query, cursor])).toEqual([
+      ['Under and Alone', undefined], ['Under and Alone', 'next'],
+    ]);
+  });
+
   test('sends the leading key, aborts superseded work and coalesces to the latest text', async () => {
     const calls: Request[] = [];
     let cancelled = 0;

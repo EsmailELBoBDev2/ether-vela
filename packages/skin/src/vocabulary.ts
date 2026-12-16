@@ -190,8 +190,12 @@ const yes = (value: boolean) => (value ? 'true' : 'false');
 const pct = (at: number, of: number) => (of > 0 ? String(Math.min(100, (at / of) * 100)) : '0');
 const t = (key: string, params: Record<string, string> = {}) => msg(key, params);
 
-/** A card's accessible name: title, year and progress (Contract's cardName). */
+/** A card's accessible name includes the collection count or the title's year and progress. */
 function cardName(x: Card): string {
+  if (x.kind === 'collection' && x.facts) {
+    const title = t('ui.openTitleYearProgress', { title: x.name, year: '', progress: '' });
+    return `${title}, ${x.facts}`;
+  }
   const progress = x.played ? t('ui.watched') : x.progressSeconds > 0 && x.durationSeconds > 0 ? t('ui.progressComplete', { progress: x.progressLabel }) : '';
   return t('ui.openTitleYearProgress', { title: x.name, year: x.year > 0 ? t('ui.year', { year: x.yearLabel }) : '', progress });
 }
