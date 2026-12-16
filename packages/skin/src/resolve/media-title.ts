@@ -26,7 +26,7 @@ function replaceTitleContent(title: Node | undefined, content: Node, ownsScroll:
       const style = ownsScroll
         ? { ...node.style, position: 'relative', 'overflow-y': 'hidden', 'padding-bottom': '0px', gap: '0px' } as const
         : node.style;
-      return { ...node, style, children: [content, ...kept] };
+      return { ...node, style, children: ownsScroll ? [...kept, content] : [content, ...kept] };
     }
     return { ...node, children: node.children.map(walk) };
   };
@@ -45,11 +45,12 @@ export function pluginPageTree(title: Node | undefined): Node | undefined {
     type: 'slot', slot: 'children', style: { flex: '1', 'min-height': '0px' }, inner: { flex: '1', 'min-height': '0px' },
   };
   const slotted = replaceTitleContent(title, outlet, true);
-  if (slotted || title?.type !== 'box') return slotted;
+  if (slotted) return flowPluginBack(slotted);
+  if (title?.type !== 'box') return undefined;
   // A skin can use a bare frame without a separate scrolling region.
   const fillFrame = (root: Extract<Node, { type: 'box' }>, explicit: boolean): Node | undefined => {
     if (!explicit || root.testId === 'detail-frame') {
-      return { ...root, children: [outlet, ...(root.children ?? []).filter(closes)] };
+      return { ...root, children: [...(root.children ?? []).filter(closes), outlet] };
     }
     for (const child of root.children ?? []) {
       if (child.type !== 'box') continue;
@@ -58,7 +59,29 @@ export function pluginPageTree(title: Node | undefined): Node | undefined {
     }
     return undefined;
   };
-  return fillFrame(title, true) ?? fillFrame(title, false);
+  return flowPluginBack(fillFrame(title, true) ?? fillFrame(title, false)!);
+}
+
+/** Reserve a header for a pinned close control before the plugin's scroll outlet. */
+function flowPluginBack(node: Node): Node {
+  if (node.type !== 'box' || !node.children) return node;
+  const back: Node[] = [];
+  const content: Node[] = [];
+  for (const child of node.children) {
+    if (child.type !== 'box' || child.style?.position !== 'absolute' || !closes(child)) {
+      content.push(flowPluginBack(child));
+      continue;
+    }
+    const { position, top, right, bottom, left, inset, 'z-index': zIndex, ...style } = child.style;
+    back.push({
+      type: 'box',
+      style: { 'flex-shrink': '0', 'align-items': left && !right ? 'flex-start' : 'flex-end',
+        'padding-top': top ?? '16px', 'padding-left': left ?? '16px', 'padding-right': right ?? '16px',
+        'padding-bottom': '12px' },
+      children: [{ ...child, style }],
+    });
+  }
+  return { ...node, children: [...back, ...content] };
 }
 
 /** Reuse the resolved title frame and host a built-in page in its media slot. */

@@ -1796,6 +1796,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const videoChild = mediaTarget && levelsEnabled && isVideoChild(mediaTarget) ? mediaTarget : undefined;
     const listening = videoChild ? undefined : mediaTarget;
     if (listening) {
+      if (faults.musicSecondTrackUnavailable && listening.id === 'track-gapless-sweep-aac-1-02') {
+        fail('source', 'playback_unavailable', 'This track cannot play right now', {}, 409);
+      }
       const source = audioSourceFor(listening.id);
       if (!source) fail('request', 'not_playable', listening.media?.reading ? 'Books open with POST /titles/:id/read' : 'Select a track, audiobook or part to play');
       if (faults.capacityExhausted) fail('capacity', 'capacity_exhausted', 'Mock capacity exhausted');

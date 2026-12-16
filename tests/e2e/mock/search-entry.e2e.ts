@@ -1,5 +1,5 @@
-import { expect } from 'e2e';
-import { test } from '@e2e-dev/web';
+import { expect, type App, type Screen } from 'e2e';
+import { test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
@@ -51,18 +51,18 @@ test('the header opens a separate Search page with its field focused', async ({ 
   await expect(input).not.toBeVisible();
 });
 
-test('the TV layout opens Search with the D-pad and shows results while typing', async ({ app, browser, screen }) => {
+async function openTvApp(app: App, browser: Browser, screen: Screen, tvKeyboard: boolean) {
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.addInitScript(() => {
+  await page.addInitScript(useOnScreenKeyboard => {
     Object.assign(window, { __VELA_WEB_APP_HOST__: {
       name: 'LG webOS TV', pointer: true,
-      tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false },
+      tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: useOnScreenKeyboard },
       externalAuthPopup: false, nativeVideoCodecs: ['hevc'], exit() {},
     } });
-  });
+  }, tvKeyboard);
   await page.reload();
   await screen.getByTestId('connect-address-open').tap();
   await screen.getByRole('textbox', 'Server address').fill(origin);
@@ -71,6 +71,12 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   await screen.getByRole('textbox', 'Username').fill('demo');
   await screen.getByRole('textbox', 'Password').fill('vela');
   await screen.getByRole('button', 'Sign in').press('Enter');
+
+  return page;
+}
+
+test('the TV layout opens Search with the D-pad and shows results while typing', async ({ app, browser, screen }) => {
+  const page = await openTvApp(app, browser, screen, false);
 
   const hero = page.getByTestId('hero-primary');
   const search = page.getByRole('link', { name: 'Search', exact: true });
@@ -127,4 +133,17 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   await expectHeaderGeometry(false);
   await expect.poll(() => disc.evaluate(element => getComputedStyle(element).borderTopWidth)).toBe(restingBorder);
   await app.screenshot('tv-library-search-blurred');
+});
+
+test('the TV on-screen keyboard enters a search without typing into the field', async ({ app, browser, screen }) => {
+  await openTvApp(app, browser, screen, true);
+  await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+  await app.open('/vela/search');
+  await screen.getByTestId('vela-search-keyboard-button').tap();
+  await expect(screen.getByTestId('search-0-keyboard')).toBeVisible();
+  await screen.getByTestId('search-0-keyboard-char-97').tap();
+  await screen.getByTestId('search-0-keyboard-done').tap();
+  await expect(screen.getByTestId('search-0-keyboard')).toBeHidden();
+  await expect(screen.getByRole('heading', 'Results for “a”', { exact: true })).toBeVisible();
+  await app.screenshot('tv-search-from-on-screen-keyboard');
 });

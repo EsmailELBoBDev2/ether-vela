@@ -44,6 +44,15 @@ class VelaPlayerModule : Module() {
     Name("VelaPlayer")
     Constant("liveScrubSeek") { true }
 
+    Function("hasHardwareKeyboard") {
+      appContext.reactContext?.let {
+        android.view.InputDevice.getDeviceIds().any { id ->
+          val device = android.view.InputDevice.getDevice(id) ?: return@any false
+          !device.isVirtual && device.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
+        }
+      }
+    }
+
     // Local playback of downloads needs the downloads root's scope even before any downloads call.
     OnCreate {
       appContext.reactContext?.let { OfflineDownloads.start(it) }

@@ -8,6 +8,7 @@ import { AppState, DeviceEventEmitter, Platform, TVEventHandler, type ViewProps 
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { tvKeyboardEnabled } from '@vela/skin/src/tv-keyboard-preference';
 import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
@@ -22,9 +23,13 @@ const androidTv = Platform.isTV && Platform.OS === 'android';
 const appleTv = Platform.isTV && Platform.OS === 'ios';
 const playerFocusMoves = Platform.isTV && reportsPlayerFocusMoves();
 
+const hardwareKeyboard = requireOptionalNativeModule<{ hasHardwareKeyboard?(): boolean | null }>('VelaPlayer')
+  ?.hasHardwareKeyboard?.() ?? undefined;
+
 function storedTvKeyboard(): boolean {
-  try { return preferences.get(TV_KEYBOARD) === '1'; }
-  catch { return false; }
+  let saved: string | null | undefined;
+  try { saved = preferences.get(TV_KEYBOARD); } catch { /* Use the host default. */ }
+  return tvKeyboardEnabled(saved, hardwareKeyboard);
 }
 
 export function setTvKeyboardPreference(enabled: boolean): void {
@@ -43,8 +48,8 @@ const tvFacts: TvHostFacts = {
   focusMoves: androidTv || playerFocusMoves,
   pressFocus: Platform.isTV && reportsPlayerPressFocus(),
   menuPressReachesBackHandler: appleTv,
-  tvKeyboard: androidTv && storedTvKeyboard(),
-  tvKeyboardPreference: androidTv,
+  tvKeyboard: Platform.isTV && hardwareKeyboard !== undefined && storedTvKeyboard(),
+  tvKeyboardPreference: Platform.isTV && hardwareKeyboard !== undefined,
   remoteSearch: androidTv,
   capturedRemote: Platform.isTV && Platform.OS === 'android',
   androidHardwareNavigation: Platform.OS === 'android',

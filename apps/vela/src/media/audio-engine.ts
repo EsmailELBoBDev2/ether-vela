@@ -4,7 +4,7 @@
 // off. The system's media controls (lock screen, notification, headset, Siri Remote) arrive as
 // remote commands and take the same paths as the app's own buttons.
 import type { AudioEngine, AudioState } from '@vela/core';
-import { currentInQueue } from '@vela/core';
+import { sessionMetadata } from './session-metadata';
 import { createNativeAudioEngine, type NativeAudioAccess, type RemoteAudioCommand } from '@vela/player/src/audio';
 import { nativeAudioBridge } from '@vela/player/src/audio-native';
 
@@ -71,16 +71,9 @@ let shown = '';
 export function syncMediaSession(state: AudioState, controls: MediaSessionControls): void {
   installed = controls;
   playing = state.phase === 'playing' || state.phase === 'buffering' || state.phase === 'loading';
-  const item = currentInQueue(state.queue);
-  const key = item ? `${item.id}|${item.poster ?? ''}` : '';
+  const info = sessionMetadata(state.queue);
+  const key = JSON.stringify(info);
   if (key === shown) return;
   shown = key;
-  const cls = item?.media?.class;
-  nativeAudioBridge().nowPlaying(item ? {
-    title: item.name,
-    artist: item.media?.byline ?? '',
-    album: item.media?.parent?.name ?? state.queue?.source?.name ?? '',
-    artwork: item.poster ?? '',
-    spoken: cls === 'audiobook' || cls === 'podcast',
-  } : null);
+  nativeAudioBridge().nowPlaying(info);
 }

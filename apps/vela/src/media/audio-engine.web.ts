@@ -6,8 +6,8 @@
 //   decoder for the track's codec and 1x speed (Web Audio cannot keep pitch at speed);
 // - otherwise <audio> elements: the current one and the next, ready, started the moment the current one
 //   ends (close, but not sample-exact: the element's own start-up sits between the tracks).
+import { sessionMetadata } from './session-metadata';
 import type { AudioEngine, AudioEngineEvent, AudioPreload, AudioSound, AudioState } from '@vela/core';
-import { currentInQueue } from '@vela/core';
 import { createGaplessPlayer, gaplessSupported } from '@vela/player/src/gapless-audio';
 import { publishMusicOutput } from '../visualizer/music-output.web';
 
@@ -227,7 +227,7 @@ let shown = '';
 export function syncMediaSession(state: AudioState, controls: MediaSessionControls): void {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   const session = navigator.mediaSession;
-  const item = currentInQueue(state.queue);
+  const info = sessionMetadata(state.queue);
   if (installed !== controls) {
     installed = controls;
     const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => { try { session.setActionHandler(action, handler); } catch { /* Unsupported action. */ } };
@@ -239,18 +239,16 @@ export function syncMediaSession(state: AudioState, controls: MediaSessionContro
     set('seekbackward', details => controls.skip(-(details.seekOffset ?? 15)));
     set('seekforward', details => controls.skip(details.seekOffset ?? 30));
   }
-  const key = item ? `${item.id}|${item.poster}` : '';
+  const key = JSON.stringify(info);
   if (key !== shown) {
     shown = key;
-    session.metadata = item ? new MediaMetadata({
-      title: item.name,
-      artist: item.media?.byline ?? '',
-      album: item.media?.parent?.name ?? state.queue?.source?.name ?? '',
-      artwork: item.poster ? [{ src: item.poster, sizes: '512x512' }] : [],
+    session.metadata = info ? new MediaMetadata({
+      title: info.title, artist: info.artist, album: info.album,
+      artwork: info.artwork ? [{ src: info.artwork, sizes: '512x512' }] : [],
     }) : null;
   }
-  session.playbackState = state.phase === 'playing' || state.phase === 'buffering' ? 'playing' : item ? 'paused' : 'none';
-  if (item && state.durationSeconds > 0 && 'setPositionState' in session) {
+  session.playbackState = state.phase === 'playing' || state.phase === 'buffering' ? 'playing' : info ? 'paused' : 'none';
+  if (info && state.durationSeconds > 0 && 'setPositionState' in session) {
     try { session.setPositionState({ duration: state.durationSeconds, playbackRate: state.rate, position: Math.min(state.positionSeconds, state.durationSeconds) }); } catch { /* Out-of-range during a load. */ }
   }
 }

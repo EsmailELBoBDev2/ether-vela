@@ -317,6 +317,26 @@ describe('Sports deterministic release gate', () => {
     }
   });
 
+  test('the game header keeps Back clear of the venue and close-score badge', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/screen/sports/game?event=event%3Asports%3Asports%3Anfl-nyg-phi');
+    const meta = screen.getByTestId('sports-game-meta');
+    await expect(meta).toHaveText('NFL · Lincoln Financial Field, Philadelphia');
+    await expect(screen.getByTestId('sports-game-close-score')).toHaveText('Close game');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const back = page.getByTestId('detail-close').or(page.getByTestId('detail-back')).filter({ visible: true });
+    await expect.poll(async () => {
+      const [button, venue, badge] = await Promise.all([
+        back.boundingBox(),
+        page.getByTestId('sports-game-meta').boundingBox(),
+        page.getByTestId('sports-game-close-score').boundingBox(),
+      ]);
+      return !!button && !!venue && !!badge && button.y + button.height <= Math.min(venue.y, badge.y)
+        && venue.x + venue.width <= badge.x;
+    }).toBe(true);
+    await app.screenshot('sports-game-header-spacing');
+  });
+
   test('Tonight opens a game and its stream starts only once', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const tonight = screen.getByTestId('sports-tonight');
