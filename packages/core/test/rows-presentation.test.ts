@@ -3,6 +3,7 @@
 // their plugin, surface and library (never their id); the retired style ignored.
 import { expect, test } from 'bun:test';
 import type * as V from '../src/wire';
+import { matchRows } from '../src/discovery/progress';
 import { feedRow, homeModel, isSurfaceRow } from '../src/discovery/models';
 
 const title = (id: string): V.RowEntry => ({ id: `e-${id}`, kind: 'title', receiptToken: '', title: { id, kind: 'movie', name: id, artwork: [], genres: [] } as unknown as V.Title });
@@ -46,4 +47,15 @@ test('surface rows keep their page order and are read by plugin, surface and lib
   });
   // In place, where the page put it; an empty feed row is still left out, the surface row is not.
   expect(home.rows.map(r => r.id)).toEqual(['continue', 'top10', 'surface:sports:sports.tonight@movies', 'drama']);
+});
+
+test('a legacy plugin label is readable while reminted rows match their original wire names', () => {
+  const name = 'plugin:org.ether.english-dubs/dubbed';
+  const first = feedRow(row('opaque-1', { name }));
+  const reminted = feedRow(row('opaque-2', { name }));
+  const other = feedRow(row('opaque-3', { name: 'plugin:org.other/dubbed' }));
+  expect(first).toMatchObject({ id: 'opaque-1', name: 'Dubbed', sourceName: name });
+  expect(matchRows([first], [other, reminted]).get(reminted)).toBe(first);
+  expect(matchRows([first], [other]).size).toBe(0);
+  expect(feedRow(row('opaque-4', { name: 'English Dubs' })).name).toBe('English Dubs');
 });

@@ -312,6 +312,14 @@ const EXPERIENCES: readonly V.RowExperience[] = ['watch', 'listen', 'read', 'gal
 const known = <T extends string>(values: readonly T[], value: unknown): T | undefined => values.includes(value as T) ? value as T : undefined;
 const text = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value.trim() : undefined;
 
+/** Older Ether servers may put a plugin contribution identifier in the display name. */
+function rowLabel(name: string): string {
+  const slug = /^plugin:[a-z0-9][a-z0-9._-]*\/([\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*)$/iu.exec(name.trim())?.[1];
+  if (!slug) return name;
+  const label = slug.replace(/[-_]/g, ' ');
+  return label.replace(/^\p{L}/u, first => first.toUpperCase());
+}
+
 /** A row as the skins read it. Presentation values Vela does not know read as a standard shelf; a
  * plugin surface's row (a stub in page order) keeps its plugin, surface and library, never its id's parts. */
 export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2560): Row {
@@ -321,11 +329,13 @@ export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2
       continuation: 'exhausted', previewOnFocus: false, presentation: '', layout: 'standard', personal: false,
       surface: row.surface, ...(text(row.plugin) ? { plugin: text(row.plugin) } : {}), ...(library ? { library } : {}) };
   }
+  const name = rowLabel(row.name);
   const card = known(CARDS, row.card), role = text(row.role), library = text(row.library), experience = known(EXPERIENCES, row.experience);
   return {
     id: row.id,
     ...(typeof row.key === 'string' && row.key ? { key: row.key } : {}),
-    name: row.name,
+    name,
+    ...(name !== row.name ? { sourceName: row.name } : {}),
     purpose: row.purpose,
     receipt: row.receiptToken,
     items: (row.items ?? []).map(item => entry(item, images, artWidth)),
