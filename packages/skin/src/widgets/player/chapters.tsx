@@ -9,9 +9,9 @@ import { msg } from '@vela/core';
 import type { PlayerLook } from './look';
 import { timecode, type ChapterMark, type PlayerView } from './present';
 import { useFocusClaim } from '../common/focus-claim';
+import { ChoiceRow } from './menu';
 
 interface Props {
-  inline?: boolean;
   look: PlayerLook;
   view: PlayerView;
   disabled: boolean;
@@ -27,7 +27,22 @@ export function chapterAt(chapters: ChapterMark[], position: number): number {
   return index;
 }
 
-export function ChapterStrip({ inline = false, look, view, disabled, onSeek }: Props) {
+/** In the menu, use its vertical scroller so even long titles have the full panel width. */
+export function ChapterList({ look, view, disabled, onSeek }: Props) {
+  const current = chapterAt(view.chapters, view.position);
+  const [entry] = useState(() => view.chapters[current]?.id);
+  return (
+    <View testID="player-chapters">
+      {view.chapters.map((chapter, i) => (
+        <ChoiceRow key={chapter.id} look={look} name={chapter.name} detail={timecode(chapter.seconds)}
+          selected={i === current} focus={chapter.id === entry} enabled={!disabled}
+          onChoose={() => onSeek(chapter.seconds)} />
+      ))}
+    </View>
+  );
+}
+
+export function ChapterStrip({ look, view, disabled, onSeek }: Props) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const current = chapterAt(view.chapters, view.position);
   const width = look.size(look.small ? 168 : 208);
@@ -56,7 +71,6 @@ export function ChapterStrip({ inline = false, look, view, disabled, onSeek }: P
             key={chapter.id}
             look={look}
             chapter={chapter}
-            inline={inline}
             width={width}
             playing={i === current}
             played={Math.max(0, Math.min(1, played))}
@@ -70,7 +84,6 @@ export function ChapterStrip({ inline = false, look, view, disabled, onSeek }: P
 }
 
 interface Card {
-  inline: boolean;
   look: PlayerLook;
   chapter: ChapterMark;
   width: number;
@@ -80,7 +93,7 @@ interface Card {
   onPress(): void;
 }
 
-function ChapterCard({ inline, look, chapter, width, playing, played, disabled, onPress }: Card) {
+function ChapterCard({ look, chapter, width, playing, played, disabled, onPress }: Card) {
   const largeText = useWindowDimensions().fontScale >= 1.5;
   const claim = useFocusClaim(playing);
   const [hover, setHover] = useState(false);
@@ -121,7 +134,7 @@ function ChapterCard({ inline, look, chapter, width, playing, played, disabled, 
       >
         {timecode(chapter.seconds)}
       </Text>
-      <Text numberOfLines={inline ? 1 : largeText ? undefined : 3} style={look.text(14, 550, lit ? look.inkInverse : look.ink)}>
+      <Text numberOfLines={largeText ? undefined : 1} style={look.text(14, 550, lit ? look.inkInverse : look.ink)}>
         {chapter.name}
       </Text>
       {playing ? (

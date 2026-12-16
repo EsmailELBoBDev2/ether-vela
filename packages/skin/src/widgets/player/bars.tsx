@@ -9,7 +9,7 @@ import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
 import { ChromeButton, focusPlayerButton, OutlineInside, RowFocus, type RowFocusEvent } from './button';
-import { ChapterStrip } from './chapters';
+import { ChapterList, ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
 import { nextButtonLabel } from './next-title';
 import { confirmNext, type NextConfirmation } from './next-confirmation';
@@ -443,7 +443,7 @@ export function BottomBar(props: BottomProps) {
           </View>
         ) : null}
         {props.inlineChapters && view.chapters.length ? (
-          <ChapterStrip inline look={look} view={view} disabled={blocked} onSeek={props.seek} />
+          <ChapterStrip look={look} view={view} disabled={blocked} onSeek={props.seek} />
         ) : null}
         {props.live.live ? (
           <View
@@ -660,7 +660,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
           <Volume look={look} view={view} send={send} onActive={onActive} slider />
         </View>;
       case 'chapters':
-        return <ChapterStrip look={look} view={view} disabled={blocked} onSeek={seek} />;
+        return <ChapterList look={look} view={view} disabled={blocked} onSeek={seek} />;
       case 'subtitles':
         return <SubtitlesMenu look={look} view={view} blocked={blocked} send={send} overlays={overlaySwitches} />;
       case 'audio':
