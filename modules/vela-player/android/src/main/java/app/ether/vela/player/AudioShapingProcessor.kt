@@ -34,6 +34,9 @@ internal class AudioShapingProcessor(private val control: ShapingControl) : Base
   }
 
   override fun queueInput(inputBuffer: ByteBuffer) {
+    // Media3 polls the chain with EMPTY_BUFFER, which BaseAudioProcessor also
+    // uses as its backing output until it receives its first nonempty input.
+    if (!inputBuffer.hasRemaining()) return
     val output = replaceOutputBuffer(inputBuffer.remaining())
     val current = stage
     if (current == null || !current.process(inputBuffer, output, floating = false)) output.put(inputBuffer)

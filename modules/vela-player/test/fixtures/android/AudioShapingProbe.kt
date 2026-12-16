@@ -1,5 +1,9 @@
 package app.ether.vela.player
 
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.sin
@@ -10,6 +14,21 @@ private fun near(actual: Float, expected: Float, within: Float = 0.0001f) {
 
 fun main() {
   val settings = ShapingSettings(dialogueDB = 4.0, loudnessDB = 6.0, limiterDB = -1.0, compressor = null)
+  val format = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+  for (requested in listOf(null, settings)) {
+    val processor = AudioShapingProcessor(ShapingControl(requested))
+    processor.configureAndFlush(format)
+    processor.queueInput(AudioProcessor.EMPTY_BUFFER)
+    check(!processor.getOutput().hasRemaining())
+    val frame = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+    frame.putShort(1000).putShort(1000).flip()
+    processor.queueInput(frame)
+    check(!frame.hasRemaining())
+    processor.queueInput(AudioProcessor.EMPTY_BUFFER)
+    val output = processor.getOutput()
+    val expected = if (requested == null) 1000 else 3162
+    check(output.short.toInt() == expected && output.short.toInt() == expected)
+  }
   val surround = FloatArray(6) { 0.1f }
   AudioShapingDsp(settings, 48000, center = 2).process(surround)
   surround.forEachIndexed { index, sample -> near(sample, 0.1f * shapingLinear(if (index == 2) 10.0 else 6.0)) }

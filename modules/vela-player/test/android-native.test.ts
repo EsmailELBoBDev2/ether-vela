@@ -132,13 +132,15 @@ const cxx = Bun.which('c++');
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }, 60_000);
 
-(compiler ? test : test.skip)('Android audio shaping preserves channels and applies the soft knee and peak ceiling', async () => {
+(compiler ? test : test.skip)('Android audio shaping accepts empty pipeline polls and preserves PCM processing', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-shaping-'));
-  const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player/AudioShapingDsp.kt');
-  const fixture = join(import.meta.dir, 'fixtures/android/AudioShapingProbe.kt');
+  const sources = ['AudioShapingDsp', 'AudioShapingProcessor']
+    .map(file => join(import.meta.dir, '../android/src/main/java/app/ether/vela/player', file + '.kt'));
+  const fixtures = ['AudioShapingProbe', 'Common', 'report/Log', 'shaping/AudioFormat', 'shaping/Media3Audio', 'shaping/Media3Output']
+    .map(file => join(import.meta.dir, 'fixtures/android', file + '.kt'));
   const jar = join(scratch, 'shaping.jar');
   try {
-    const compile = Bun.spawn([compiler!, source, fixture, '-include-runtime', '-d', jar], { stderr: 'pipe' });
+    const compile = Bun.spawn([compiler!, ...sources, ...fixtures, '-include-runtime', '-d', jar], { stderr: 'pipe' });
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
     const runtime = process.env.VELA_KOTLIN_STDLIB;
     const run = Bun.spawn(['java', '-cp', [jar, runtime].filter(Boolean).join(':'), 'app.ether.vela.player.AudioShapingProbeKt'], { stderr: 'pipe' });
