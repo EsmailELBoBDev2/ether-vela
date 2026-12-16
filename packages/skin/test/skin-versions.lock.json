@@ -267,5 +267,6 @@
   "mochi@1.0.8": "e5da7a28c3a01e7b045330d9fdd2cd5eac548a92beb9bf0fb5cb900ab41290c9",
   "mochi@1.0.9": "8b0147deb900684fd28f51d2a330da59040bedacac2d63ba788103c9825b3212",
   "ribbon@1.0.0": "81c2ce080aefc2f85afff061db904c1a185f57d509c0bbd14a191e403f00e76c",
-  "prism@1.0.0": "adbc9fa9b7ebce57ad4dec19adc6a64344213143d9f29e71bc29cafa9ad9f7c5"
+  "prism@1.0.0": "adbc9fa9b7ebce57ad4dec19adc6a64344213143d9f29e71bc29cafa9ad9f7c5",
+  "starlit@1.0.0": "28a6d67d1a42da6d8745d87887746bf8ee663e6fc22acea576459d84e898f637"
 }

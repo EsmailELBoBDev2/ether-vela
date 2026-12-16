@@ -58,6 +58,7 @@ export const ASSETS: Record<string, number | string> = {
   "/vela/v0/appearance/skins/latenight/1.0.36/static.svg": require("../../../packages/protocol/fixtures/skins/latenight/assets/static.svg"),
   "/vela/v0/appearance/skins/latenight/1.0.36/vt323.ttf": require("../../../packages/protocol/fixtures/skins/latenight/assets/vt323.ttf"),
   "/vela/v0/appearance/skins/latenight/1.0.36/michroma.ttf": require("../../../packages/protocol/fixtures/skins/latenight/assets/michroma.ttf"),
+  "/vela/v0/appearance/skins/starlit/1.0.0/preview.jpg": require("../../../packages/protocol/fixtures/skins/starlit/assets/preview.jpg"),
   "/vela/v0/appearance/skins/jellytwin/1.0.29/preview.jpg": require("../../../packages/protocol/fixtures/skins/jellytwin/assets/preview.jpg"),
   "/vela/v0/appearance/skins/gallery/1.0.0/preview.jpg": require("../../../packages/protocol/fixtures/skins/gallery/assets/preview.jpg"),
   "/vela/v0/appearance/skins/prism/1.0.0/preview.jpg": require("../../../packages/protocol/fixtures/skins/prism/assets/preview.jpg"),
