@@ -297,8 +297,8 @@ arrows tuned SHIFT 10 → CHROMA 80 → SHIFT 10, with a fresh Aether/AVPlayer
 ready event and visible picture after each change. A TV focus guide makes these
 arrows reachable above the transport controls without changing directional
 navigation into transport shortcuts. Later fresh lab tunes briefly failed with
-503/-1008: Ether traced those to Giganews refusing the shared account's
-simultaneous IPs, not a lab restart. Cached sources subsequently allowed the
+503/-1008: Ether traced those to the upstream source refusing use of one
+account from several addresses at once, not a lab restart. Cached sources subsequently allowed the
 successful tuning checks. Production was not modified.
 
 An authenticated fMP4 HLS fixture on TV used the real Jellyfin adapter's native

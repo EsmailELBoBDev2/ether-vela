@@ -1167,7 +1167,7 @@ describe('Film deterministic release gate', () => {
     try {
       await app.open('/vela/watch/title-1-1?positionSeconds=0');
       await expect(screen.getByTestId('player-preparing')).toBeVisible({ timeout: 30_000 });
-      await expect(screen.getByTestId('player-preparing')).toHaveText(/queued at TorBox behind \d active downloads/);
+      await expect(screen.getByTestId('player-preparing')).toHaveText(/queued at the provider behind \d active downloads/);
       await expect(screen.getByText('Finding a source…')).toBeVisible({ timeout: 30_000 });
       await expect(screen.getByTestId('player-retrying')).toBeHidden();
       await waitForVideoReady(browser, screen);
