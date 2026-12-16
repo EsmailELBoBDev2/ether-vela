@@ -261,6 +261,7 @@ internal class PlanPath(
   val original: Boolean,
   /** The original's verified frame rate (OriginalVideo), for display matching before the first frame. */
   val originalFrameRate: Double?,
+  val qualityBitrate: Int? = null,
   val expectsVideo: Boolean = false,
   val timelineOriginSeconds: Double = 0.0,
 ) {
@@ -280,6 +281,7 @@ internal class PlanPath(
         url = value.text("url"),
         original = value["original"] == true,
         originalFrameRate = value.map("originalVideo")?.number("frameRate"),
+        qualityBitrate = value.map("quality")?.number("bitrate")?.takeIf { it in 1.0..Int.MAX_VALUE.toDouble() }?.toInt(),
         expectsVideo = value.map("originalVideo") != null,
         timelineOriginSeconds = value.number("timelineOriginSeconds")?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
       )

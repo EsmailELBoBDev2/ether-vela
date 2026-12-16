@@ -11,10 +11,12 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.TrackGroupArray
 import androidx.media3.exoplayer.source.chunk.Chunk
 import androidx.media3.exoplayer.source.chunk.MediaChunk
 import androidx.media3.exoplayer.source.chunk.MediaChunkIterator
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.google.common.collect.ImmutableList
@@ -160,6 +162,31 @@ internal class AdaptiveVod(private val targetBytes: Int) {
   ) {
     private val period = Timeline.Period()
     private val window = Timeline.Window()
+    private var vodSelection: ExoTrackSelection? = null
+    private var vodQualityBitrate: Int? = null
+    private var vodLoading = false
+
+    override fun onPrepared(playerId: PlayerId) {
+      super.onPrepared(playerId)
+      vodSelection = null
+      vodQualityBitrate = null
+      vodLoading = false
+    }
+
+    override fun onTracksSelected(
+      parameters: LoadControl.Parameters, trackGroups: TrackGroupArray, trackSelections: Array<out ExoTrackSelection?>,
+    ) {
+      super.onTracksSelected(parameters, trackGroups, trackSelections)
+      if (buffering.automaticVod && parameters.playerId != PlayerId.PRELOAD) {
+        // HLS video variants carry the advertised stream bitrate. Keep the selection
+        // so the target follows the active rendition as it changes.
+        vodSelection = trackSelections.firstOrNull { it?.trackGroup?.type == C.TRACK_TYPE_VIDEO }
+          ?: trackSelections.firstOrNull { it?.trackGroup?.type == C.TRACK_TYPE_AUDIO }
+        parameters.timeline.getPeriodByUid(parameters.mediaPeriodId.periodUid, period)
+        parameters.timeline.getWindow(period.windowIndex, window)
+        vodQualityBitrate = window.mediaItem.localConfiguration?.tag as? Int
+      }
+    }
 
     private fun active(parameters: LoadControl.Parameters): Item? {
       val current = item ?: return null
@@ -172,7 +199,10 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       val current = active(parameters)
       current?.rebuffer(parameters.lastRebufferRealtimeMs)
       if (current != null) {
-        if (allocator.totalBytesAllocated >= targetBytes) return false
+        if (allocator.totalBytesAllocated >= targetBytes) {
+          vodLoading = false
+          return false
+        }
         if (needsOpeningBuffer(parameters, current) ||
           ((parameters.rebuffering || current.resumeLevel > 0) && !ready(parameters, current))) return true
         val now = SystemClock.elapsedRealtime()
@@ -201,6 +231,13 @@ internal class AdaptiveVod(private val targetBytes: Int) {
             }
           }
         }
+      }
+      if (buffering.automaticVod && parameters.playerId != PlayerId.PRELOAD) {
+        vodLoading = buffering.continueVodLoading(
+          parameters.bufferedDurationUs, parameters.playbackSpeed, allocator.totalBytesAllocated, targetBytes,
+          vodSelection?.selectedFormat?.bitrate?.takeIf { it > 0 } ?: vodQualityBitrate, vodLoading,
+        )
+        return vodLoading
       }
       return super.shouldContinueLoading(parameters)
     }
