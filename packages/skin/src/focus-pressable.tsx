@@ -2,7 +2,7 @@ import { createContext, forwardRef, useCallback, useSyncExternalStore, type Comp
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { makeMutable, setNativeProps, useAnimatedReaction, useAnimatedRef, useAnimatedStyle, useEvent, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { liteRender } from './device-tier';
-import { outlineOpacity, paintsFocus } from './focus-paint-state';
+import { focusMotionChanges, outlineOpacity, paintsFocus } from './focus-paint-state';
 import { GROUP_FOCUS, type groupLookStore } from './group-look';
 import { isFocusVisible } from './focus-visible';
 import { supportsImperativeNativeProps, type NativeFocusOutlineProps } from './tv-focus';
@@ -105,12 +105,14 @@ function StaticFocusPaintFrame({ paint, style, clipsArtwork, children, ...props 
   const corners = { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
     borderTopStartRadius, borderTopEndRadius, borderBottomStartRadius, borderBottomEndRadius };
   const fullFrame = [StyleSheet.absoluteFill, corners];
+  // An outline-only focus change needs no new frame transform or opacity.
+  const movingFocus = focusMotionChanges(idleMotion, selectedMotion) ? focus : undefined;
   useAnimatedReaction(
     () => attached(frame)
-      ? paintsFocus(focus.native.value, focus.fallback.value || reactFocused, childFocused, hideFocus)
+      ? !!movingFocus && paintsFocus(movingFocus.native.value, movingFocus.fallback.value || reactFocused, childFocused, hideFocus)
       : null,
-    highlighted => {
-      if (highlighted !== null) {
+    (highlighted, previous) => {
+      if (highlighted !== null && (movingFocus || highlighted !== previous)) {
         setNativeProps(frame, { ...(highlighted ? selectedMotion : idleMotion) });
       }
     },

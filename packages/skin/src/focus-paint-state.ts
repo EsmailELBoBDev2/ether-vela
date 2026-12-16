@@ -17,3 +17,14 @@ export function outlineOpacity(
   const focused = Number(paintsFocus(true, false, childFocused, hidden) === selected);
   return { opacity, native: { blurred, focused } };
 }
+
+interface FocusMotion {
+  opacity: number;
+  transform: string | readonly unknown[];
+}
+
+/** Fixed artwork frames can leave the host's transform and opacity alone during focus. */
+export function focusMotionChanges(idle: FocusMotion, selected: FocusMotion): boolean {
+  return idle.opacity !== selected.opacity
+    || (idle.transform !== selected.transform && (idle.transform.length > 0 || selected.transform.length > 0));
+}

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { outlineOpacity, paintsFocus } from '../src/focus-paint-state';
+import { focusMotionChanges, outlineOpacity, paintsFocus } from '../src/focus-paint-state';
 
 test('a late JS blur cannot hide a card that already regained native focus', () => {
   expect(paintsFocus(true, false, false, false)).toBe(true);
@@ -23,4 +23,11 @@ test('the host receives the skin’s focused and blurred opacity alongside React
 test('without the capability the skin still paints the outline from React focus', () => {
   expect(outlineOpacity(false, true, true, false, false)).toEqual({ opacity: 1 });
   expect(outlineOpacity(false, true, false, false, false)).toEqual({ opacity: 0 });
+});
+
+test('an outline-only focus change leaves the artwork frame motion alone', () => {
+  const idle = { opacity: 1, transform: [] };
+  expect(focusMotionChanges(idle, { opacity: 1, transform: [] })).toBe(false);
+  expect(focusMotionChanges(idle, { opacity: 0.8, transform: [] })).toBe(true);
+  expect(focusMotionChanges(idle, { opacity: 1, transform: [{ scale: 1.05 }] })).toBe(true);
 });
