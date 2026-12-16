@@ -81,7 +81,7 @@ export const heroRestart = button(false, true);
 
 const hero: Node = {
   type: 'repeat', over: 'home.hero', item: {
-    type: 'box', style: { ...column, position: 'relative', 'min-height': '58vh', 'justify-content': 'flex-end' },
+    type: 'box', style: { ...column, position: 'relative', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'min-height': '58vh', 'justify-content': 'flex-end' },
     small: { 'min-height': '410px' },
     states: [{ when: [{ test: 'env.shortLandscape' }], style: { 'min-height': '260px' } }],
     children: [
@@ -124,7 +124,7 @@ export const home: Node = {
   type: 'box', style: column,
   children: [
     hero,
-    { type: 'box', style: { ...gutter, display: 'flex', 'flex-direction': 'row', gap: '14px', 'overflow-x': 'auto', 'scrollbar-width': 'none',
+    { type: 'box', style: { ...gutter, 'background-color': '$ui.page', display: 'flex', 'flex-direction': 'row', gap: '14px', 'overflow-x': 'auto', 'scrollbar-width': 'none',
       'padding-top': '8px', 'padding-bottom': '30px' }, small: { ...compact, gap: '10px', 'padding-bottom': '20px' },
       children: [hub(true), { type: 'repeat', over: 'home.media', item: hub(false) }] },
     { type: 'repeat', over: 'home.rows', item: { type: 'use', template: 'velaRow' } },
