@@ -39,9 +39,13 @@ export function adaptiveVodPolicy(plan: PlaybackPlan | null | undefined) {
   if (plan && !plan.live && !plan.channelId && plan.media !== 'audio' && playerAdapts(plan)) return adaptiveVod;
 }
 
-export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined, segmentMs: number): number {
+export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined, segmentMs: number, height = 0): number {
   if (!transcode) return 0;
-  if (speed === undefined) return adaptiveVod.legacyTranscodeBufferMs;
+  if (speed === undefined) {
+    // Cover one more fragment when an unmeasured UHD encoder starts cold.
+    const extra = height >= adaptiveVod.legacyUhdMinHeight ? (segmentMs > 0 ? segmentMs : adaptiveVod.defaultSegmentMs) : 0;
+    return adaptiveVod.legacyTranscodeBufferMs + extra;
+  }
   return speed < adaptiveVod.minRungSpeed ? Infinity : adaptiveVod.warmTranscodeStartupMs + Math.max(0, segmentMs);
 }
 

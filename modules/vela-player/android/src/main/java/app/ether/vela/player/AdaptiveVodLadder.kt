@@ -36,7 +36,7 @@ internal class AdaptiveVodLadder(
   fun canKeepUp(format: Format): Boolean = speed(format)?.let { it >= policy.minRungSpeed } ?: true
 
   fun switchBufferMs(format: Format, transcode: Boolean, segmentMs: Long): Long =
-    policy.rungSwitchBufferMs(usesEncoder(format, transcode), speed(format).takeIf { rung(format) != null }, segmentMs)
+    policy.rungSwitchBufferMs(usesEncoder(format, transcode), speed(format).takeIf { rung(format) != null }, segmentMs, format.height)
 
   val hasWarmRung = facts.any { !it.copy && (it.speed ?: 0.0) >= policy.minRungSpeed }
 

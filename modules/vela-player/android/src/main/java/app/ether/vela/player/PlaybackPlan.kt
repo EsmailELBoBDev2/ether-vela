@@ -38,8 +38,10 @@ internal data class AdaptiveVodPolicy(
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
-  fun rungSwitchBufferMs(transcode: Boolean, speed: Double?, segmentMs: Long): Long = when {
+  fun rungSwitchBufferMs(transcode: Boolean, speed: Double?, segmentMs: Long, height: Int = 0): Long = when {
     !transcode -> 0L
+    speed == null && height >= legacyUhdMinHeight ->
+      legacyTranscodeBufferMs + (segmentMs.takeIf { it > 0 } ?: defaultSegmentMs)
     speed == null -> legacyTranscodeBufferMs
     speed < minRungSpeed -> Long.MAX_VALUE / 1000
     else -> warmTranscodeStartupMs + segmentMs.coerceAtLeast(0)

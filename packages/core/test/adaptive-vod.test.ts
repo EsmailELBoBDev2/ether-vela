@@ -10,6 +10,10 @@ test('copy can switch freely, old transcodes reserve six seconds, and known-fast
   expect(rungSwitchBufferMs(false, undefined, 4000)).toBe(0);
   expect(rungSwitchBufferMs(false, 0.8, 4000)).toBe(0);
   expect(rungSwitchBufferMs(true, undefined, 4000)).toBe(6000);
+  expect(rungSwitchBufferMs(true, undefined, 4000, 1080)).toBe(6000);
+  expect(rungSwitchBufferMs(true, undefined, 4000, 2160)).toBe(10000);
+  expect(rungSwitchBufferMs(true, undefined, 0, 2160)).toBe(10000);
+  expect(rungSwitchBufferMs(true, 1.2, 4000, 2160)).toBe(7000);
   expect(rungSwitchBufferMs(true, 1.19, 4000)).toBe(Infinity);
   expect(rungSwitchBufferMs(true, 1.2, 4000)).toBe(7000);
   expect(rungSwitchBufferMs(true, 2, 500)).toBe(3500);
