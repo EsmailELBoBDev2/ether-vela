@@ -594,8 +594,11 @@ export class Home {
       const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
       this.layout = generation;
       this.retire();
-      const adopted = adoptHome(current, fresh);
-      this.membership.observe(fresh.rows, generation, 'full', this.held, adopted.rows);
+      const adopted = adoptHome(current, fresh, ambient);
+      // Only shown cards take part in an ambient membership observation. Fresh-only
+      // Continue cards would otherwise be inserted back into the retained layout by draw().
+      const observed = ambient ? this.shownObservations(adopted.rows, fresh.rows) : fresh.rows;
+      this.membership.observe(observed, generation, 'full', this.held, adopted.rows);
       const value = this.project(adopted, generation, observations(fresh.rows, fresh.hero));
       if (value === home.value) return home;
       // Progress moved on another device: library pages' progress rows read again, as after a
@@ -608,6 +611,13 @@ export class Home {
     this.fullReads++;
     if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
     this.readOnHidden();
+  }
+
+  private shownObservations(shown: Row[], fresh: Row[]): Row[] {
+    return [...matchRows(shown, fresh)].map(([next, row]) => {
+      const cards = new Map(next.items.map(card => [card.id, card]));
+      return { ...row, items: row.items.flatMap(card => cards.get(card.id) ?? []) };
+    });
   }
 
   /** The Home page in flight, and when it was asked for: it keeps the stops, marks and removals made

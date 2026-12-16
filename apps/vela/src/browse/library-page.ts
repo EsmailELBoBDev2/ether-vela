@@ -2,7 +2,7 @@
 // held yet, what the page shows meanwhile, and its next page. Each view is kept in the store for
 // the session, so a revisited view shows at once and paging continues where it stopped.
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, adoptRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryJumpBucket, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
+import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, refreshCards, refreshRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryJumpBucket, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
 import { letterStripBuckets } from '@vela/skin/src/widgets/library/jump-model';
@@ -163,19 +163,15 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     if (held && (heldRevision === progressRevision || checked.current === check)) return;
     let active = true;
     if (held) {
-      // Recommendations on show are read again quietly (progress moved): they stay as they are,
-      // and change only if what they show does. Redrawing a whole library page for an equal
-      // answer held a TV's JS thread for 0.6-2 s on returns to the section. A changed answer
-      // takes the server's rows (adoptRows: their ids, order and membership, a re-minted id
-      // included); unchanged rows and cards keep their objects, so only what moved draws again.
-      // Through core's gate: at once, unless a quiet read just failed (its floor holds).
-      const shown = held;
+      // A progress read updates the cards in place, including when paging finishes during the read.
       void store.catalogue.refreshLibraryRecommendations(id, kind, rowsTab, true).then(value => {
         if (!active || !value) return;
         checked.current = check;
-        const next = adoptRows(shown, value);
-        if (next === shown) return;
-        startTransition(() => setRows({ key: rowsKey, load: 'ready', attempt: rowsAttempt, value: next, progressRevision }));
+        startTransition(() => setRows(previous => {
+          if (previous.key !== rowsKey || !previous.value) return previous;
+          const next = refreshRows(previous.value, value);
+          return next === previous.value ? previous : { ...previous, value: next, progressRevision };
+        }));
       }).catch(() => {});
       return () => { active = false; };
     }
@@ -189,9 +185,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     return () => { active = false; leave.abort(); };
   }, [store, id, kind, rowsKey, rowsTab, needRows, progressRevision, focused, rowsAttempt]);
 
-  // Focused Recommended rows are the surface core reads quietly as the viewer returns (store.ambient:
-  // Home's spacing and failure floor, per library and tab); a changed answer replaces the rows on
-  // show, keeping unchanged rows and cards (adoptRows).
+  // Focus names the surface for the next ambient lifecycle event.
   useEffect(() => id && kind && focused && needRows
     ? store.ambient.show({ kind: 'library', id, library: kind, tab: rowsTab }) : undefined, [store, id, kind, focused, needRows, rowsTab]);
   const heldRows = useSyncExternalStore(store.catalogue.subscribeParts,
@@ -200,19 +194,22 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     if (!heldRows) return;
     setRows(previous => {
       if (previous.key !== rowsKey || previous.load !== 'ready' || !previous.value) return previous;
-      const value = adoptRows(previous.value, heldRows);
+      const value = refreshRows(previous.value, heldRows);
       return value === previous.value ? previous : { ...previous, value };
     });
   }, [heldRows, rowsKey]);
 
-  // Collections and People revalidate on show and on return to the foreground.
+  // Read Collections and People when first shown, then revalidate on foreground events.
   useEffect(() => {
     if (!id || !kind || !focused || !needCollections) return;
     let refresh = collections.key === collectionsKey && collections.attempt !== collectionsAttempt;
+    let initial = true;
     let reading = false;
     const leave = new AbortController();
     const stopWatching = watchViewerVisibility(away => {
-      if (away || reading) return;
+      const skip = initial && !refresh && collections.key === collectionsKey && collections.load === 'ready';
+      initial = false;
+      if (skip || away || reading) return;
       reading = true;
       const cached = store.catalogue.cachedLibraryCollections(id, collectionTab, tabQuery);
       setCollections(previous => previous.key === collectionsKey && previous.load === 'ready' ? previous
@@ -221,8 +218,17 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       void store.catalogue.libraryCollectionPage(id, collectionTab, tabQuery, refresh, leave.signal).then(value => {
         if (leave.signal.aborted) return;
         const firstPage = value ?? { items: [], cursor: '' };
-        setCollections(previous => previous.key === collectionsKey && previous.firstPage === firstPage && previous.attempt === collectionsAttempt
-          ? previous : { key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: firstPage, firstPage });
+        setCollections(previous => {
+          if (previous.key !== collectionsKey || !previous.value) {
+            return { key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: firstPage, firstPage };
+          }
+          if (previous.firstPage === firstPage && previous.attempt === collectionsAttempt) return previous;
+          const items = refreshCards(previous.value.items, firstPage.items);
+          const cursor = !previous.moreLoading && previous.value.cursor === previous.firstPage?.cursor
+            ? firstPage.cursor : previous.value.cursor;
+          const value = items === previous.value.items && cursor === previous.value.cursor ? previous.value : { items, cursor };
+          return { ...previous, attempt: collectionsAttempt, value, firstPage };
+        });
       }).catch(() => {
         if (leave.signal.aborted) return;
         setCollections(previous => previous.key === collectionsKey && previous.load === 'ready' ? previous
@@ -378,10 +384,13 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       const cursor = collectionsPart?.value?.cursor;
       if (!cursor || collectionsPart.moreLoading || collectionsPart.moreFailed) return;
       const key = collectionsKey;
-      const same = (previous: Part<CollectionPage>) => previous.key === key && previous.value === collectionsPart.value;
+      const same = (previous: Part<CollectionPage>) => previous.key === key && previous.value?.cursor === cursor;
       setCollections(previous => same(previous) ? { ...previous, moreLoading: true } : previous);
-      void store.catalogue.moreLibraryCollections(id, cursor, collectionTab, tabQuery).then(result => setCollections(previous => !same(previous) ? previous : {
-        ...previous, moreLoading: false, value: { items: [...previous.value!.items, ...result.items], cursor: result.cursor },
+      void store.catalogue.moreLibraryCollections(id, cursor, collectionTab, tabQuery).then(result => setCollections(previous => {
+        if (!same(previous) || !previous.value) return previous;
+        const seen = new Set(previous.value.items.map(card => card.id));
+        const added = result.items.filter(card => !seen.has(card.id) && !!seen.add(card.id));
+        return { ...previous, moreLoading: false, value: { items: [...previous.value.items, ...added], cursor: result.cursor } };
       })).catch(() => setCollections(previous => same(previous) ? { ...previous, moreLoading: false, moreFailed: true } : previous));
       return;
     }
@@ -414,8 +423,12 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     setRowLoading(ids => [...ids, rowId]);
     void store.catalogue.moreLibraryRow(rowId, cursor, id).then(next => setRows(previous => {
       if (previous.key !== key || !previous.value) return previous;
-      return { ...previous, value: previous.value.map(item => item.id === rowId && item.nextCursor === cursor
-        ? { ...item, items: [...item.items, ...next.items], nextCursor: next.nextCursor, continuation: next.continuation } : item) };
+      return { ...previous, value: previous.value.map(item => {
+        if (item.id !== rowId || item.nextCursor !== cursor) return item;
+        const seen = new Set(item.items.map(card => card.id));
+        const added = next.items.filter(card => !seen.has(card.id) && !!seen.add(card.id));
+        return { ...item, items: [...item.items, ...added], nextCursor: next.nextCursor, continuation: next.continuation };
+      }) };
     })).catch(() => { /* The row keeps its cursor; the viewer can page again. */ })
       .finally(() => setRowLoading(ids => ids.filter(value => value !== rowId)));
   }, [store, id, rowsKey, rowsPart, rowLoading]);

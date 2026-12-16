@@ -16,7 +16,7 @@ import { capabilitiesOf } from '../adapter/advertise';
 import { hasDiscMenus, supportsDiscMenu } from '../adapter/capabilities';
 import { hasLibraryFacets, hasLibraryJumpIndex, hasLibraryJumpKeys, supportsLibraryBrowse, hasLibraryLive, hasLibraryRecommendations, hasPersonFilmography, hasVersions } from '../adapter/capabilities';
 import { personDates } from '../discovery/person-date';
-import { adoptRows } from '../discovery/progress';
+import { adoptRows, refreshRows } from '../discovery/progress';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { detailModel, entry, feedRow, knownPlaybackDuration, libraryLiveCard, pluginVideoItem, withDateDisplay, withPluginChildren } from '../discovery/models';
 import { detailCard, detailWatched, recorded, watchedProgressCard, watchedCard, type Watched } from '../discovery/progress';
@@ -719,16 +719,16 @@ export class Catalogue {
       ]);
       const display = this.dateDisplay(id);
       return { rows: value.map(row => { const model = feedRow(row, images, this.artWidth()); return { ...model, items: model.items.map(item => withDateDisplay(item, display)) }; }) };
-    });
+    }, refreshRows);
     return page?.rows;
   }
 
   /**
    * A library's recommended rows on show, read again quietly as the viewer returns to them (the app
-   * foregrounded, the section focused; store.ambient): the policy Home's ambient refresh follows,
+   * foregrounded; store.ambient): the policy Home's ambient refresh follows,
    * per library and tab. Any read of the rows spaces the next by HOME_REFRESH_SPACING_MS, a failed
    * one by HOME_REFRESH_FAILURE_FLOOR_MS from its failure, and a return while one is read asks
-   * nothing more. Only rows already held are read again; the answer replaces them (adoptRows).
+   * nothing more. An ambient read updates the rows already held in place.
    * `moved`: the page's rows are behind the progress revision (a stop, a confirmed change), so
    * they read at once, held or not, held back only by a failure's floor. Undefined when nothing was read.
    */
@@ -742,12 +742,12 @@ export class Catalogue {
 
   /** Library Recommended and designed collections share their held rows and read lifecycle. */
   private readPageRows(key: string, refresh: boolean, signal: AbortSignal | undefined,
-    work: (connection: Connection, signal: AbortSignal) => Promise<PageRows | null | undefined>) {
+    work: (connection: Connection, signal: AbortSignal) => Promise<PageRows | null | undefined>, mergeRows = adoptRows) {
     const revision = this.box.get().home?.progressRevision ?? 0;
     return this.part('rows', key, revision, refresh, signal, async (connection, shared) => {
       const page = await work(connection, shared);
       const previous = this.heldPart<PageRows | null>(key)?.value;
-      return page && previous ? { ...page, rows: adoptRows(previous.rows, page.rows) } : page;
+      return page && previous ? { ...page, rows: mergeRows(previous.rows, page.rows) } : page;
     });
   }
 

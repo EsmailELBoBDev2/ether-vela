@@ -79,13 +79,18 @@ test('a focused library Recommended tab reads its own rows on return, spaced lik
   }
 });
 
-test('the surface on show decides what a return reads; a surface that lost focus no longer does', async () => {
+test('registering focus and restoring it after detail issue no reads until a lifecycle refresh', async () => {
   const f = setup();
   const stopHome = f.ambient.show({ kind: 'home' });
+  expect(f.homeReads).toEqual([]);
+  stopHome();
+  const stopAfterDetail = f.ambient.show({ kind: 'home' });
+  expect(f.homeReads).toEqual([]);
+  await f.ambient.returned();
   expect(f.homeReads).toEqual(['ambient']);
   // The library is focused before Home lets go: Home's late release leaves the library on show.
   const stopLibrary = f.ambient.show({ kind: 'library', id: 'movies', library: 'movies' });
-  stopHome();
+  stopAfterDetail();
   await f.ambient.returned();
   expect(f.homeReads).toEqual(['ambient']);
   stopLibrary();
