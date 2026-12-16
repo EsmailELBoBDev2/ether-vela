@@ -1,8 +1,7 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { cancelHomeShelfWarm, warmNextHomeShelf } from './home-next-shelf';
-import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeAhead, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -52,19 +51,13 @@ const lazyHeld = new Set<{ axis: 'x' | 'y'; ahead: () => void }>();
 let lazyHeldSubscribed = false;
 let homeHeldEpoch = 0;
 let homeHeldAxis: 'x' | 'y' | undefined;
-const heldHomeKeys = new Set<string>();
 
 function onLazyHeld(entry: { axis: 'x' | 'y'; ahead: () => void }) {
   lazyHeld.add(entry);
   if (!lazyHeldSubscribed) {
     lazyHeldSubscribed = true;
     DeviceEventEmitter.addListener('velaAndroidTVKey', (event: GridKey) => {
-      if (event.eventType) {
-        if (event.eventKeyAction === 0) heldHomeKeys.add(event.eventType);
-        if (event.eventKeyAction === 1) heldHomeKeys.delete(event.eventType);
-      }
       if (event.eventKeyAction !== 0) return;
-      cancelHomeShelfWarm();
       const axis = event.eventType === 'down' ? 'y' : event.eventType === 'right' ? 'x' : undefined;
       // A different direction cancels the activity's pending press.
       if (homeHeldAxis !== axis) ++homeHeldEpoch;
@@ -84,16 +77,13 @@ let lazyScrolledAt = 0;
 let homeScrolledAt: number | undefined;
 let homeScrollEndedAt: number | undefined;
 let homeScroller: object | undefined;
-let homePageScroll = 0;
 let homeSettleTimer: ReturnType<typeof setTimeout> | undefined;
 const homeChecks = new Set<() => void>();
 
-export function noteHomeShelfScroll(scroller: object, axis: 'x' | 'y' = 'y') {
-  cancelHomeShelfWarm();
+export function noteHomeShelfScroll(scroller: object) {
   homeScroller = scroller;
   homeScrolledAt = lazyScrolledAt = Date.now();
   homeScrollEndedAt = undefined;
-  if (axis === 'y') ++homePageScroll;
 }
 
 export function endHomeShelfScroll(scroller: object) {
@@ -136,18 +126,13 @@ function lazyQuiet(homeSettled: boolean) {
   return (homeSettled || lazyScrolledAt <= cutoff) && !viewerPressedSince(cutoff);
 }
 
-function homeHasInput() {
-  const scheduling = (globalThis.navigator as (Navigator & { scheduling?: { isInputPending?(): boolean } }) | undefined)?.scheduling;
-  return heldHomeKeys.size > 0 || viewerPressedSince(Date.now() - LAZY_STILL_MS) || scheduling?.isInputPending?.() === true;
-}
-
-type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; laterShelf?: boolean; idleAhead?: boolean; quietAfterScroll?: boolean };
+type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean };
 
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, idleAhead = false, quietAfterScroll = false }: LazyRepeatBudget & {
+export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false }: LazyRepeatBudget & {
   items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
 }) {
   const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
@@ -170,9 +155,6 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const measuring = useRef(false);
   const idle = useRef<number | undefined>(undefined);
-  const cancelWarm = useRef<(() => void) | undefined>(undefined);
-  const drewNextShelf = useRef(false);
-  const warmedAt = useRef<number | undefined>(undefined);
   const heldAt = useRef<{ count: number; epoch: number } | undefined>(undefined);
   const aheadRef = useRef<(held?: boolean) => void>(() => {});
   const checkHome = useCallback(() => aheadRef.current(), []);
@@ -225,14 +207,12 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       const lite = liteRender();
-      const nextShelf = idleAhead && axis === 'y' && rect.y >= screen.height;
-      const warmed = quietAfterScroll ? warmedAt.current === homePageScroll : drewNextShelf.current;
-      if (nextShelf && !requested && warmed) return;
-      const near = idleAhead ? lazyHomeAhead(axis, rect, screen) : lazyNear(axis, rect, screen, lazyReach(axis, moving, Platform.isTV, lite));
+      const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite);
+      const near = lazyNear(axis, rect, screen, reach);
       // A generic horizontal request can expose a next card only in a rail already in view.
       const drawnForFocus = requested && (!quietAfterScroll || axis === 'y' || (rect.y < screen.height && rect.y + rect.height > 0));
       if (!near && !(drawnForFocus && lazyNear(axis, rect, screen, 1))) return;
-      if (idleAhead && !requested && !lazyQuiet(quietAfterScroll)) {
+      if (viewportOnly && !requested && !lazyQuiet(quietAfterScroll)) {
         retry(quietAfterScroll ? LAZY_STILL_PIECE_MS : LAZY_STILL_MS);
         return;
       }
@@ -252,11 +232,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
           }
           lazyStillDrawnAt = now;
         }
-        if (nextShelf) {
-          drewNextShelf.current = true;
-          warmedAt.current = homePageScroll;
-        }
-        const next = at + (quietAfterScroll && idleAhead
+        const next = at + (quietAfterScroll && viewportOnly
           ? (drawnForFocus && !near ? 1 : lazyHomeBatch(axis, batch, lite, pitchRef.current, screen.width - rect.x))
           : lazyBatch(axis, batch, moving, lite));
         const mount = () => setCount(n => {
@@ -267,31 +243,24 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
         if (quietAfterScroll) mount();
         else startTransition(mount);
       };
-      if (quietAfterScroll && nextShelf && !requested) {
-        // One attempt per settled viewport. A busy frame or a new press drops the prefetch.
-        warmedAt.current = homePageScroll;
-        cancelWarm.current = warmNextHomeShelf(grow, homeHasInput);
-        return;
-      }
-      const warming = !requested && (idleAhead || (lite && !moving && !lazyNear(axis, rect, screen, 0)));
+      const warming = !requested && (viewportOnly || (lite && !moving && !lazyNear(axis, rect, screen, 0)));
       if (warming && typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
         if (idle.current !== undefined) return;
         idle.current = requestIdleCallback(() => {
           idle.current = undefined;
           if (deferForScroll()) return;
-          if (idleAhead && !lazyQuiet(quietAfterScroll)) retry(quietAfterScroll ? LAZY_STILL_PIECE_MS : LAZY_STILL_MS);
+          if (viewportOnly && !lazyQuiet(quietAfterScroll)) retry(quietAfterScroll ? LAZY_STILL_PIECE_MS : LAZY_STILL_MS);
           else if (quietAfterScroll || Date.now() - lazyScrolledAt >= LAZY_STILL_MS) grow();
         }, { timeout: 200 });
       } else {
         grow();
       }
     });
-  }, [axis, batch, wanted, idleAhead, quietAfterScroll, deferForScroll, retry]);
+  }, [axis, batch, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry]);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
   const scrolled = useCallback((fillVisible: boolean) => {
     lazyScrolledAt = Date.now();
-    drewNextShelf.current = false;
     cancelIdle();
     if (deferForScroll()) return;
     retry(LAZY_STILL_MS + 16);
@@ -301,15 +270,14 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
     homeChecks.delete(checkHome);
     clearTimeout(later.current);
     cancelIdle();
-    cancelWarm.current?.();
   }, [cancelIdle, checkHome]);
   useEffect(() => {
     if (complete) return;
     const frame = requestAnimationFrame(() => ahead());
     return () => cancelAnimationFrame(frame);
   }, [budget, complete, ahead]);
-  useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(!idleAhead && (axis === 'y' || !liteRender())))), [complete, route, scrolled, axis, idleAhead]);
-  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(!idleAhead))), [complete, row, scrolled, axis, idleAhead]);
+  useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(!viewportOnly && (axis === 'y' || !liteRender())))), [complete, route, scrolled, axis, viewportOnly]);
+  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(!viewportOnly))), [complete, row, scrolled, axis, viewportOnly]);
   useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, axis, guidedTV]);
   // Until two counts have been laid out, a row's items are taken to start its content and a page's
   // rows to be a third of the screen apart.

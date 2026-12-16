@@ -459,7 +459,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
     const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
     const lazy = repeat && {
       ...repeat,
-      idleAhead: homeShelf && liteRender(),
+      viewportOnly: homeShelf && liteRender(),
       quietAfterScroll: homeShelf,
       laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
     };

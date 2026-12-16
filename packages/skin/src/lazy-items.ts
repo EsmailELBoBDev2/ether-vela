@@ -41,13 +41,7 @@ export function lazyNear(axis: 'x' | 'y', rect: { x: number; y: number; height: 
     : rect.x < screen.width * (1 + reach) && rect.y < screen.height * (1 + reach) && rect.y + rect.height > -screen.height * reach;
 }
 
-/** Warm the next shelf with its initial card. Fill other card slots only in the viewport. */
-export function lazyHomeAhead(axis: 'x' | 'y', rect: { x: number; y: number; height: number }, screen: { width: number; height: number }): boolean {
-  return axis === 'y' ? rect.y < screen.height * 1.5 : lazyNear(axis, rect, screen, 0);
-}
-
-/** Use the normal still-time batch, trimmed to the space left on the rail. A next shelf
- * gets its initial card through the vertical repeat's single-row batch. */
+/** Use the normal still-time batch, trimmed to the space left on the rail. */
 export function lazyHomeBatch(axis: 'x' | 'y', batch: number, lite: boolean, pitch: number, widthLeft: number): number {
   const size = lazyBatch(axis, batch, false, lite);
   if (axis === 'y') return size;
@@ -63,13 +57,6 @@ export function extendLazyPrefix<T, R>(prefix: R[], items: readonly T[], draw: (
 
 /** A scroll is moving until this long after its last scroll event. */
 export const LAZY_STILL_MS = 200;
-
-/** Allow timing granularity around the normal 60 Hz frame interval. */
-export const homeWarmFrameBudget = 17;
-
-export function homeWarmHasTime(frameMs: number, idleMs: number, inputPending: boolean): boolean {
-  return frameMs > 0 && frameMs <= homeWarmFrameBudget && idleMs > 0 && !inputPending;
-}
 
 /** Scroll events can stop before a focus reveal has fully settled. Leave time after the last
  * observed motion before mounting Home rows and their artwork. */

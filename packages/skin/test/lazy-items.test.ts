@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, homeWarmHasTime, lazyBatch, lazyExtent, lazyHomeAhead, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, scrollAudience } from '../src/lazy-items';
+import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, scrollAudience } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
@@ -77,22 +77,14 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(homeShelfScrollDelay(1_200, 1_270, 1_120)).toBe(280);
   });
 
-  test('next-shelf work requires a timely frame, idle time, and no pending input', () => {
-    expect(homeWarmHasTime(16.67, 2, false)).toBe(true);
-    expect(homeWarmHasTime(33.33, 2, false)).toBe(false);
-    expect(homeWarmHasTime(0, 2, false)).toBe(false);
-    expect(homeWarmHasTime(16.67, 0, false)).toBe(false);
-    expect(homeWarmHasTime(16.67, 2, true)).toBe(false);
-  });
-
-  test('Home warms the next shelf and only fills extra card slots in the viewport', () => {
+  test('zero reach fills only shelves and card slots within the viewport', () => {
     const screen = { width: 1280, height: 720 };
-    expect(lazyHomeAhead('y', { x: 0, y: 930, height: 440 }, screen)).toBe(true);
-    expect(lazyHomeAhead('y', { x: 0, y: 1390, height: 440 }, screen)).toBe(false);
-    expect(lazyHomeAhead('x', { x: 850, y: 930, height: 440 }, screen)).toBe(false);
-    expect(lazyHomeAhead('x', { x: 850, y: 520, height: 440 }, screen)).toBe(true);
-    expect(lazyHomeAhead('x', { x: 1380, y: 930, height: 440 }, screen)).toBe(false);
-    expect(lazyHomeAhead('x', { x: 850, y: -530, height: 440 }, screen)).toBe(false);
+    expect(lazyNear('y', { x: 0, y: 719, height: 440 }, screen, 0)).toBe(true);
+    expect(lazyNear('y', { x: 0, y: 720, height: 440 }, screen, 0)).toBe(false);
+    expect(lazyNear('x', { x: 850, y: 930, height: 440 }, screen, 0)).toBe(false);
+    expect(lazyNear('x', { x: 850, y: 520, height: 440 }, screen, 0)).toBe(true);
+    expect(lazyNear('x', { x: 1380, y: 520, height: 440 }, screen, 0)).toBe(false);
+    expect(lazyNear('x', { x: 850, y: -530, height: 440 }, screen, 0)).toBe(false);
   });
 
   test('the settled Home batch fills the remaining space within the normal batch size', () => {
