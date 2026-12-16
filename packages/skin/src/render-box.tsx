@@ -42,7 +42,7 @@ import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { focusAwareClipping, guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
 import { entersSectionBody, sectionDownDestination } from './section-navigation';
@@ -61,6 +61,7 @@ import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
 import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } from './scroll-styles';
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
+import { homeViewportClipping } from './viewport-clipping';
 import { moveWebRowFocus } from './web-row-navigation';
 import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
 import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, viewerScrolledSince, type LibraryTopState } from './opening-scroll';
@@ -1055,7 +1056,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
-        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}>
+        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
+        {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
         {content}
       </AScroll>
     );
