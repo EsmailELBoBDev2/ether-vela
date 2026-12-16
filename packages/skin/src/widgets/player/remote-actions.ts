@@ -12,13 +12,19 @@ export function playerRemotePress(event: RemoteEvent): boolean {
 export const PICTURE_TEST_ID = 'player-stage-input';
 export const SCRUBBER_TEST_ID = 'player-scrub';
 
-type ScrubberRemoteAction = { type: 'step' | 'repeat'; direction: -1 | 1 } | { type: 'stop' };
+type ScrubberRemoteAction = { type: 'step' | 'repeat' | 'swipe'; direction: -1 | 1 } | { type: 'stop' };
 
 export function scrubberRemoteAction(event: RemoteEvent, focused: boolean, disabled: boolean): ScrubberRemoteAction | undefined {
   if (disabled) return;
   const usesPressFocus = reportsPressFocus();
   const ownsPress = usesPressFocus ? event.focus === SCRUBBER_TEST_ID : focused;
   switch (event.eventType) {
+    // Touch events do not carry native press focus. Horizontal focus containment
+    // keeps the swipe on the focused timeline while the event reaches JS.
+    case 'swipeLeft':
+    case 'swipeRight':
+      if (focused) return { type: 'swipe', direction: event.eventType === 'swipeRight' ? 1 : -1 };
+      return;
     case 'longLeft':
     case 'longRight':
       // A hold can end after native focus has left the timeline.

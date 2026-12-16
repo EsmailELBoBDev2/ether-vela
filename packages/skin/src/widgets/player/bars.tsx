@@ -495,6 +495,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
         stepFrom={stepFrom}
         disabled={blocked}
         routeFocused={state.routeFocused}
+        timelineOwner={state.timeline}
         remoteTimeline={remoteTimeline}
         onFocusChange={onTimelineFocus}
         onSeek={seek}
@@ -535,12 +536,13 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
         disabled={blocked}
         routeFocused={state.routeFocused}
+        timelineOwner={state.timeline}
         remoteTimeline={remoteTimeline}
         onFocusChange={onTimelineFocus}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
         onPreviewClearance={onPreviewClearance}
-        live={{ label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
+        live={{ start: window.start, label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
       />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={[look.text(12, 400, look.inkSecondary), { fontVariant: ['tabular-nums'] }]}>

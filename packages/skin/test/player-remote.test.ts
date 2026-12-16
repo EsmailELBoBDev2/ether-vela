@@ -381,3 +381,17 @@ test('held transport keys never dispatch a timeline hold or step', () => {
   expect(playerRemotePress(hold)).toBe(false);
   expect(scrubberRemoteAction(hold, true, false)).toEqual({ type: 'repeat', direction: 1 });
 });
+
+test('horizontal swipes move only the focused, enabled timeline without a press-focus ID', () => {
+  setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+  try {
+    const swipe = { eventType: 'swipeLeft' };
+    expect(scrubberRemoteAction(swipe, true, false)).toEqual({ type: 'swipe', direction: -1 });
+    expect(scrubberRemoteAction({ eventType: 'swipeRight' }, true, false)).toEqual({ type: 'swipe', direction: 1 });
+    expect(scrubberRemoteAction(swipe, false, false)).toBeUndefined();
+    expect(scrubberRemoteAction(swipe, true, true)).toBeUndefined();
+    expect(scrubberRemoteAction({ eventType: 'swipeUp' }, true, false)).toBeUndefined();
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
