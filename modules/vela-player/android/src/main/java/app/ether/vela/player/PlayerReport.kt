@@ -52,6 +52,7 @@ internal class PlayerReport(
   private var previewing = false
   private var sequence = 0
   private var lastSnapshot = 0L
+  private var lastAdaptiveBody: Map<String, Number>? = null
   private var lastWarmRung: Map<String, Int>? = null
   private var lastPhase = ""
   private var lastVideoPresented = false
@@ -149,11 +150,14 @@ internal class PlayerReport(
     // explicit command results promptly without serializing the full track list four times a second.
     val snapshotInterval = if (phase == "playing" && videoPresented && seekTarget == null) 1_000L else 250L
     val warmRung = state.warmRung.takeIf { current }
+    val adaptiveBody = state.adaptiveBody.takeIf { current }
+    val firstBody = lastAdaptiveBody == null && adaptiveBody != null
     // A new warm hint must reach the controller before the rendition's first network requests.
-    if (force || (warmRung != null && warmRung != lastWarmRung) || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
+    if (force || firstBody || (warmRung != null && warmRung != lastWarmRung) || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
       now - lastSnapshot >= snapshotInterval) {
       lastSnapshot = now
       lastWarmRung = warmRung
+      lastAdaptiveBody = adaptiveBody
       lastPhase = phase
       lastVideoPresented = videoPresented
       val payload = snapshot(plan, state, phase, seekTarget, current, failure)
@@ -193,6 +197,7 @@ internal class PlayerReport(
     return mapOf(
       "sessionId" to (plan?.sessionId ?: ""),
       "warmRung" to state.warmRung.takeIf { current },
+      "adaptiveBody" to state.adaptiveBody.takeIf { current },
       "sourceGeneration" to (plan?.sourceGeneration ?: 0),
       "seekGeneration" to (plan?.seekGeneration ?: 0),
       "timeshiftRecoveryEvicted" to state.timeshiftRecoveryEvicted.takeIf { it },

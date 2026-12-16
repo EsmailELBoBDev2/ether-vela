@@ -53,6 +53,7 @@ export interface Source {
   timelineOriginSeconds?: number;
   audioRenditions?: AudioRendition[];
   adaptive?: boolean;
+  openingBudget?: number;
   /** A startup preference within the server's ladder. */
   initialRenditionId?: string;
   renditions?: Rendition[];
@@ -149,6 +150,8 @@ export interface WarmAdmission {
 export interface Snapshot {
   /** Advisory target requested by the active adaptive VOD probe. */
   warmRung?: { variant: number; attempt: number };
+  /** Rate of a completed, unpaced media body, scoped to this load. */
+  adaptiveBody?: { bytes: number; bps: number };
   audioShapingState?: 'off' | 'applied' | 'unavailable';
   /** The current route can decode to PCM for shaping, even with the controls off. */
   audioShapingAvailable?: boolean;

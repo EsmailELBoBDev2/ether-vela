@@ -2,6 +2,7 @@
 // build may point elsewhere; a desktop shell implies no server), secrets in the page's storage, a sign-in link's one-time code read
 // once from the address and removed from it, and what the browser engine's probe says it plays.
 import { Dimensions, PixelRatio, Platform } from 'react-native';
+import { preferences } from './preferences';
 import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
 import { preferFocus, isTvFormFactor, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
@@ -108,6 +109,7 @@ export function platform(): VelaPlatform {
     // is missing (vela-app://app) must still reach sign-in rather than fail on its own origin.
     etherOrigin: development || (desktop || standalone || host ? undefined : pageServerOrigin(location.origin)),
     secrets,
+    playbackPreferences: preferences,
     device: desktop
       ? { name: `Vela for ${DESKTOP_NAMES[desktop.platform]}`, platform: desktop.platform === 'mac' ? 'macos' : desktop.platform }
       : { name: host?.name ?? 'Vela browser', platform: 'web' },

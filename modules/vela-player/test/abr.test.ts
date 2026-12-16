@@ -150,3 +150,12 @@ test('paced bodies do not enter the first or same-rendition UHD estimate', () =>
   add('1080', 6000, false);
   expect(estimator.vod(6000, '1080').legacyUhdBudget).toBeGreaterThan(29_260_000);
 });
+
+test('initial VOD budget is intersected with playable tracks and encoder speed', () => {
+  const abr = new AdaptiveBitrate();
+  expect(abr.openVod(vodLadder, 10e6).height).toBe(1080);
+  expect(abr.openVod(vodLadder.slice(0, 2), 10e6).height).toBe(720);
+  expect(abr.openVod(vodLadder, 3e6).height).toBe(720);
+  abr.manual = '240';
+  expect(abr.openVod(vodLadder, 10e6).height).toBe(240);
+});

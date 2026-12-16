@@ -1,3 +1,4 @@
+import { STREAMING_LIMITS } from './streaming';
 import { HEADROOM, playerAdapts } from './delivery';
 import type { AdaptiveRung, PlaybackPlan } from './wire';
 
@@ -12,7 +13,7 @@ export const adaptiveVod = {
   minEncoderWaitSampleMs: 100,
   bodySampleMinBytes: 4_096,
   firstUpgradeMinBodyBytes: 65_536,
-  transcodeStartBufferMs: 2_500,
+  transcodeStartBufferMs: 1_000,
   holdAfterStallMs: 30_000,
   upgradeRetryCooldownMs: 3_000,
   openingRampMs: 24_000,
@@ -39,6 +40,31 @@ export const adaptiveVod = {
 
 export function adaptiveVodPolicy(plan: PlaybackPlan | null | undefined) {
   if (plan && !plan.live && !plan.channelId && plan.media !== 'audio' && playerAdapts(plan)) return adaptiveVod;
+}
+
+/** Pick once, before either engine opens media. The engine intersects the result with its playable tracks. */
+export function transcodeOpeningBudget(
+  plan: PlaybackPlan, metered: boolean, previousBps?: number, maxHeight = Infinity, maxBitrate = Infinity,
+): number {
+  const path = plan.paths.find(p => p.id === plan.selectedPathId);
+  if (!adaptiveVodPolicy(plan) || path?.kind !== 'transcode') return 0;
+  const initial = metered ? STREAMING_LIMITS['720p'] : STREAMING_LIMITS['1080p'];
+  const measured = previousBps !== undefined && Number.isFinite(previousBps) && previousBps > 0;
+  const budget = Math.min(maxBitrate, measured ? previousBps * adaptiveVod.bandwidthFraction : initial.maxBitrate);
+  const height = Math.min(maxHeight, measured ? Infinity : initial.maxHeight);
+  const facts = adaptiveRungs(plan.ladder);
+  const offers = facts.length ? facts : (path.qualities ?? []).map(q => ({
+    height: q.height, bandwidth: q.bitrate, speed: undefined, copy: false,
+  }));
+  if (!offers.length) return Math.max(1, Math.floor(budget));
+  // Unknown UHD encoder capacity is not established by a fast network alone.
+  return Math.max(1, ...offers.filter(r => r.height <= height && r.bandwidth <= budget &&
+    rungCanKeepUp(r.speed, r.copy) && (r.copy || r.height < adaptiveVod.legacyUhdMinHeight || r.speed !== undefined))
+    .map(r => r.bandwidth));
+}
+
+export function mayAbandonOpeningLoad(played: boolean, completed: boolean, encoder: boolean): boolean {
+  return !completed && (!played || !encoder);
 }
 
 export function rungSwitchBufferMs(transcode: boolean, speed: number | undefined, segmentMs: number, height = 0): number {

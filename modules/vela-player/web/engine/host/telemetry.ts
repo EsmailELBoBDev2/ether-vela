@@ -112,6 +112,7 @@ export function snapshotHost(context: HostContext): Snapshot {
         : undefined,
     backend: context.media.backend,
     warmRung: bound ? context.media.pipeline?.warmRung : undefined,
+    adaptiveBody: bound ? context.media.pipeline?.bandwidth.adaptiveBody : undefined,
     // A stream played without a ladder is no quality the plan names.
     renditionId: context.media.pipeline?.current
       ? context.media.pipeline.current.id === STREAM_RENDITION

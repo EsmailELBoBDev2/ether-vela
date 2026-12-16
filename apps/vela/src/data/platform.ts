@@ -154,6 +154,7 @@ export function platform(): VelaPlatform {
     // lab build may still pin its Ether server; a development build defaults to mock-server.
     etherOrigin: config.server || (__DEV__ ? DEVELOPMENT_SERVER : undefined),
     secrets,
+    playbackPreferences: preferences,
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),

@@ -828,6 +828,9 @@ private fun adaptiveVodAbandon() {
 
 private fun adaptiveVodThroughput() {
   val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 6_000, 3_000, 1_000, 150, 2, 6_000, 4_000, 10_000.0, 3.0)
+  check(policy.mayAbandonOpeningLoad(false, false, true))
+  check(!policy.mayAbandonOpeningLoad(true, false, true))
+  check(!policy.mayAbandonOpeningLoad(false, true, true))
   check(policy.firstUpgradeBudget(10_000_000.0) == 6_500_000.0)
   check(policy.encoderPace(500, 125.0) == null)
   check(policy.encoderPace(4000, 20.0) == null)

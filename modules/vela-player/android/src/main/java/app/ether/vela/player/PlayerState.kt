@@ -2,6 +2,7 @@
 package app.ether.vela.player
 
 internal class PlayerState {
+  var adaptiveBody: Map<String, Number>? = null
   var warmRung: Map<String, Int>? = null
   enum class Phase(val wire: String) {
     LOADING("loading"),

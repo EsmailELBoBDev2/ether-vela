@@ -175,6 +175,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         if (allocator.totalBytesAllocated >= targetBytes) return false
         if (needsOpeningBuffer(parameters, current) ||
           ((parameters.rebuffering || current.resumeLevel > 0) && !ready(parameters, current))) return true
+        if (current.policy.openingBudget > 0) return super.shouldContinueLoading(parameters)
         val now = SystemClock.elapsedRealtime()
         val bufferMs = parameters.bufferedDurationUs / 1000.0
         val playableMs = bufferMs / parameters.playbackSpeed
@@ -219,8 +220,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       return start
     }
 
-    // Some transcodes begin with 0.5 + 0.5 + 1 second chunks. Buffer past
-    // those short cuts before starting playback on a just-opened encoder.
+    // Start as soon as the opening rendition has a playable reserve.
     private fun needsOpeningBuffer(parameters: LoadControl.Parameters, current: Item): Boolean =
       current.startedAtMs == null && current.transcode &&
         parameters.bufferedDurationUs < current.policy.transcodeStartBufferMs * 1000L * parameters.playbackSpeed
@@ -251,7 +251,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
     private var bufferedUs = 0L
     private var previousFormat: Format? = null
     private var openingBitrate = 0
-    private var steppedUp = false
+    private var steppedUp = boundItem.policy.openingBudget > 0
     private var upgradeTarget: Format? = null
     private var replaceTarget: Format? = null
     private var firstUpperBitrate = 0
@@ -266,6 +266,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
     private var seenSlowUpgradeMs = C.TIME_UNSET
     private var seenRebufferMs = C.TIME_UNSET
     private var pendingChunk: Chunk? = null
+    private var cancellingChunk: Chunk? = null
     private var pendingSinceMs = 0L
     private var lastDecision: String? = null
 
@@ -306,7 +307,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
           Log.d("vela-media3", "adaptive vod target height=${candidate.height} bitrate=${candidate.bitrate} " +
             "bufferMs=${bufferMs.toLong()} reserveMs=$reserveMs")
         }
-        if (candidate != null && current.usesEncoder(candidate)) current.ladder.warm(candidate, now)
+        if (current.policy.openingBudget == 0 && candidate != null && current.usesEncoder(candidate)) current.ladder.warm(candidate, now)
       }
       super.updateSelectedTrack(playbackPositionUs, bufferedDurationUs, availableDurationUs, queue, mediaChunkIterators)
       if (upgradeTarget == selectedFormat && selectedFormat.bitrate > previousBitrate) {
@@ -319,7 +320,10 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         Log.d("vela-media3", "adaptive vod selected height=${selectedFormat.height} bitrate=${selectedFormat.bitrate} " +
           "bufferMs=${bufferedUs / 1000} queueChunks=${queue.size}")
       }
-      if (openingBitrate <= 0) openingBitrate = selectedFormat.bitrate
+      if (openingBitrate <= 0) {
+        openingBitrate = selectedFormat.bitrate
+        Log.i("vela-media3", "adaptive vod opening budget=${boundItem.policy.openingBudget} height=${selectedFormat.height} bitrate=$openingBitrate")
+      }
       if (selectedFormat.bitrate > 0 && selectedFormat.height > 0) {
         item?.takeIf { it === boundItem }?.currentRung = VideoRung(selectedFormat.height, selectedFormat.bitrate)
       }
@@ -353,10 +357,13 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         return capped != null && format == getFormat(capped)
       }
       val estimate = current.throughput.snapshot(now)
-      // On first selection Media3 falls back to the lowest non-excluded track.
+      // Media3 iterates the playable formats from highest to lowest bitrate.
       if (previousBitrate <= 0) {
         if (openingBitrate > 0) return format == selectedFormat
-        val rung = current.currentRung ?: return false
+        val rung = current.currentRung ?: return format.bitrate in 1..current.policy.openingBudget &&
+          current.ladder.canKeepUp(format) && (!current.usesEncoder(format) ||
+            current.policy.encoderReserveFits(format.bitrate, current.policy.legacyTranscodeBufferMs,
+              current.targetDurationUs / 1000L, targetBytes))
         val available = (0 until length()).filterNot { isTrackExcluded(it, now) }.map {
           getFormat(it).let { candidate -> VideoRung(candidate.height, candidate.bitrate) }
         }
@@ -457,7 +464,9 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       val current = item?.takeIf { it === boundItem } ?: return false
       if (loadingChunk !is MediaChunk || loadingChunk.startTimeUs == C.TIME_UNSET || loadingChunk.endTimeUs == C.TIME_UNSET) return false
       val now = SystemClock.elapsedRealtime()
+      if (cancellingChunk === loadingChunk) return false
       if (pendingChunk !== loadingChunk) {
+        cancellingChunk = null
         pendingChunk = loadingChunk
         pendingSinceMs = now
       }
@@ -467,12 +476,14 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       val previous = queue.lastOrNull { it !== loadingChunk && it.trackFormat?.id == format.id && it.isLoadCompleted }
       previous?.let { current.abandon.loaded(format.id, it.bytesLoaded()) }
       val elapsedMs = now - pendingSinceMs
-      val openingSlow = queue.none { it !== loadingChunk && it.isLoadCompleted } &&
+      val completed = queue.any { it !== loadingChunk && it.isLoadCompleted }
+      val openingSlow = current.policy.mayAbandonOpeningLoad(current.startedAtMs != null, completed, current.usesEncoder(format)) &&
         elapsedMs > maxOf(current.policy.openingAbandonMinMs.toDouble(), durationUs / 1000.0 * 1.5)
       if (!openingSlow && !current.abandon.shouldAbandon(format.id, durationUs, current.targetDurationUs, elapsedMs)) return false
       val bitrate = format.bitrate
       val lower = holdLower(current, bitrate, now)
       if (lower) {
+        cancellingChunk = loadingChunk
         replaceTarget = null
         current.clearTransfers()
         Log.d("vela-media3", "adaptive vod cancel bitrate=$bitrate cap=${retry.lowerCap} loadMs=${now - pendingSinceMs} segmentMs=${durationUs / 1000}")

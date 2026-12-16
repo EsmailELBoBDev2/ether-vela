@@ -48,6 +48,10 @@ export class BandwidthEstimator {
         ? Math.min(...recent.map(sample => sample.rate)) * adaptiveVod.bandwidthFraction : 0,
     };
   }
+  get adaptiveBody() {
+    const body = this.media.at(-1);
+    return body && body.bytes >= adaptiveVod.firstUpgradeMinBodyBytes ? { bytes: body.bytes, bps: body.rate } : undefined;
+  }
   get history() {
     return [...this.samples];
   }
@@ -138,8 +142,11 @@ export class AdaptiveBitrate {
     this.encoderObservation = undefined;
   }
 
-  openVod(ladder: Rendition[]) {
-    return ladder.find(r => r.id === this.manual) ?? [...ladder].sort((a, b) => a.bandwidth - b.bandwidth)[0];
+  openVod(ladder: Rendition[], budget = 0) {
+    const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
+    this.steppedUp = budget > 0;
+    return sorted.find(r => r.id === this.manual) ??
+      sorted.filter(r => r.bandwidth <= budget && rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1) ?? sorted[0];
   }
 
   chooseVod(

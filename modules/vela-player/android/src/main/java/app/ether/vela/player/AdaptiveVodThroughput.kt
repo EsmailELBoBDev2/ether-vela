@@ -7,6 +7,8 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   // requests after a partial failure use a subrange and cannot stand in for the whole segment.
   private val pending = LinkedHashMap<DataSpec, Body>()
   private var generation = 0L
+  @Volatile var latestBody: Body? = null
+    private set
   private data class Sample(val completedMs: Long, val bitrate: Int, val rateBps: Double, val enoughForFirstUpgrade: Boolean)
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
@@ -47,6 +49,7 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     val body = pending.remove(spec) ?: return null
     val rate = body.rateBps
     if (rate <= 0 || body.paced) return body
+    if (body.bytes >= policy.firstUpgradeMinBodyBytes) latestBody = body
     val windowMs = policy.upgradeDownloadMs
     if (samples.isEmpty() || completedMs - samples.last().completedMs > windowMs) {
       samples.clear()
@@ -69,6 +72,7 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
 
   @Synchronized fun clear() {
     generation++
+    latestBody = null
     pending.clear()
     samples.clear()
     estimate = Estimate(0.0, 0.0, 0.0, 0.0)
