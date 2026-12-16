@@ -996,6 +996,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       { mark, signal, finishResponse: true, ...(playActionId ? { headers: { 'X-Ether-Perf-Tag': playActionId } } : {}) });
   }
 
+  warmAdaptiveRung(sessionId: string, variant: number): Promise<V.AdaptiveWarmReply> {
+    return this.http.request<V.AdaptiveWarmReply>('POST', `/sessions/${segment(sessionId)}/warm`, { variant });
+  }
+
   reportObservation(sessionId: string, observation: V.PlayerObservation) {
     const { throughputBps, ...report } = observation;
     // mpv reports zero while its cache is full. Ether rejects an out-of-range measurement

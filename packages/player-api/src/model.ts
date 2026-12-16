@@ -25,6 +25,9 @@ export interface Rendition {
   bandwidth: number;
   mime: string;
   height?: number;
+  encodeSpeed?: number;
+  copyRung?: boolean;
+  adaptiveVariant?: number;
   width?: number;
   codec?: string;
   dynamicRange?: DynamicRange;
@@ -136,6 +139,8 @@ export interface LiveSnapshot {
   canCatchUp: boolean;
 }
 export interface Snapshot {
+  /** Advisory target requested by the active adaptive VOD probe. */
+  warmRung?: { variant: number; attempt: number };
   /** The platform joined live because the saved recovery position left the loaded window. */
   timeshiftRecoveryEvicted?: boolean | null;
   sessionId: string | null;

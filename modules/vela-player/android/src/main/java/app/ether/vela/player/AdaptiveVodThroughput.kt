@@ -26,13 +26,13 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
 
   @Synchronized private fun complete(spec: DataSpec, openedIn: Long, bytes: Long, bodyMs: Double) {
     // Match the web segment estimator's minimum useful body size and read interval.
-    if (openedIn != generation || bytes < 16_384 || bodyMs < 1) return
+    if (openedIn != generation || bytes < policy.bodySampleMinBytes || bodyMs < 1) return
     if (pending.size >= 32) pending.remove(pending.keys.first())
     pending[spec] = bytes * 8000.0 / bodyMs
   }
 
-  @Synchronized fun loaded(spec: DataSpec, completedMs: Long): Double? {
-    val rate = pending.remove(spec) ?: return null
+  @Synchronized fun loaded(spec: DataSpec, completedMs: Long) {
+    val rate = pending.remove(spec) ?: return
     val windowMs = policy.upgradeDownloadMs
     if (samples.isEmpty() || completedMs - samples.last().completedMs > windowMs) {
       samples.clear()
@@ -48,7 +48,6 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
     } else 0.0
     estimate = Estimate(rate, minOf(previous, rate), sustained, if (previous > 0) maxOf(previous, rate) else 0.0)
     sampledAtMs = completedMs
-    return estimate.confirmedBps.takeIf { it > 0 }
   }
 
   @Synchronized fun clear() {

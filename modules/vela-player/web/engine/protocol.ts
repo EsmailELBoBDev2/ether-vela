@@ -1,7 +1,13 @@
+import { adaptiveRungs } from '@vela/core';
 import { localMediaURL } from './local-media';
 import { codecFamily } from './video-info';
-import type { PlaybackPlan, PlaybackPath, PlayerObservation } from '@vela/protocol/types';
+import type { PlaybackPlan, PlaybackPath, PlayerObservation, Quality } from '@vela/protocol/types';
 import type { OnDemandSource, PlaybackSession, Snapshot } from './model';
+
+function renditionFacts(path: PlaybackPath, quality: Quality) {
+  const rung = adaptiveRungs(path.ladder).find(r => r.height === quality.height && r.bandwidth === quality.bitrate);
+  return rung ? { adaptiveVariant: rung.variant, encodeSpeed: rung.speed, copyRung: rung.copy } : {};
+}
 
 function brokerSwitch(path: PlaybackPath): OnDemandSource {
   return { id: path.id, onDemand: true, delivery: path.transport, mime: path.mimeType, original: path.original };
@@ -113,6 +119,7 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
         initialRenditionId: p.initialRenditionId,
         audioRenditions: p.audioRenditions?.map((rendition) => ({ ...rendition, url: absolute(rendition.url) })),
         renditions: p.qualities.map((q) => ({
+          ...renditionFacts(p, q),
           id: q.id,
           url: absolute(q.url),
           bandwidth: q.bitrate,

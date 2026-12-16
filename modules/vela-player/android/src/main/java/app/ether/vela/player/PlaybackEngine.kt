@@ -396,7 +396,7 @@ internal class Media3Engine(
           // Ether's renditions share a target duration. Publish it to the playback thread.
           val manifest = player.currentManifest as? HlsManifest
           adaptive.targetDurationUs = manifest?.mediaPlaylist?.targetDurationUs ?: 0
-          adaptive.probe?.manifest = manifest
+          adaptive.probe.manifest = manifest
         }
         if (plan?.live != true || loggedLiveWindow || timeline.isEmpty) return
         val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
@@ -510,8 +510,8 @@ internal class Media3Engine(
       startupSelector?.start(id)
       adaptiveVod.item = adaptivePolicy?.let {
         val transcode = plan?.selectedPath?.kind == "transcode"
-        AdaptiveVod.Item(id, it, AdaptiveVodHistory(context, url, it), transcode,
-          if (transcode) AdaptiveVodProbe(it, grant) else null)
+        val probe = AdaptiveVodProbe(it, grant, plan?.selectedPath?.ladder.orEmpty()) { main.post(::update) }
+        AdaptiveVod.Item(id, it, transcode, probe)
       }
       builder.setMediaId(id)
     }
@@ -606,7 +606,9 @@ internal class Media3Engine(
     if (refused || released) return
     startupSelector?.sample(state.format.audio?.sampleMimeType, startupHasFrame,
       player.isTunnelingEnabled && player.isPlaying)
-    if (player.isPlaying) adaptiveVod.item?.takeIf { it.id == player.currentMediaItem?.mediaId }?.playback(player.currentPosition)
+    val adaptive = adaptiveVod.item?.takeIf { it.id == player.currentMediaItem?.mediaId }
+    if (player.isPlaying) adaptive?.playback(player.currentPosition)
+    state.warmRung = adaptive?.probe?.warmHint?.let { mapOf("variant" to it.variant, "attempt" to it.attempt) }
     val window = if (plan?.live == true) currentWindow() else null
     val requested = timeshiftSeek
     if (requested != null) {

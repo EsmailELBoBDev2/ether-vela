@@ -532,10 +532,14 @@ export interface SwitchBoundary { atSeconds: number; independent: boolean; timel
   /** Source replacement requires this compatibility proof, not just a matching title. */
   compatibility: 'same-source' | 'verified-timeline'; audioTrackIds: ID[]; subtitleTrackIds: ID[] }
 export interface OriginalVideo { isInterlaced?: boolean; fieldOrder?: 'progressive' | 'tt' | 'bb' | 'tb' | 'bt'; rotation?: number; codec?: string; width?: number; height?: number; bitDepth?: number; profile?: string; level?: number; frameRate?: number; colorPrimaries?: string; colorTransfer?: string; colorSpace?: string; colorRange?: string; dvProfile?: number; dvLevel?: number; dvBlSignalCompatibilityId?: number; rpuPresent?: boolean; elPresent?: boolean; blPresent?: boolean }
+export interface AdaptiveRung { height: number; bandwidth: number; copy: boolean; speed?: number }
+export type AdaptiveWarmReply = { warming: true } | { warming: false; reason: string };
 export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: boolean; range?: boolean; byteLength?: number; id: ID; kind: 'direct' | 'remux' | 'transcode'; transport: 'file' | 'hls';
   /** An HLS master of several variants the player adapts across itself (features.adaptiveHLS): no initial rendition is
    * pinned and no switch is sent for bandwidth; explicit quality choices still switch paths. */
   adaptive?: boolean;
+  /** Rendition facts in HLS master order. Missing speed means the encoder rate is unknown. */
+  ladder?: AdaptiveRung[];
   /** The selected HLS path of a client that asked for adaptive HLS stays single-variant: why, as a code
    * (`transcoding_disabled`, `shared_audio_unavailable`, `no_compatible_rungs`, a limit's reason), and in the viewer's
    * language (Ether 0.3.25). */

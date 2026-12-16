@@ -448,6 +448,43 @@ describe('mock server: catalogue and live', () => {
     expect(after.positionSeconds).toBe(12);
   });
 
+  test.skipIf(!mediaGenerated)('an adaptive fixture publishes rung speed and warms only an admissible variant', async () => {
+    const admin = (enabled: boolean) => fetch(`${mock.url}/__admin/faults`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adaptiveRungFacts: enabled }),
+    });
+    const previous = await (await fetch(`${mock.url}/__admin/faults`)).json() as { adaptiveRungFacts: boolean };
+    try {
+      await admin(true);
+      const started = await post('/playback', {
+        titleId: 'title-1-2', idempotencyKey: key(),
+        client: { device, protocolVersions: [0], containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hls: true, mse: true },
+      }, authed(tokens));
+      expect(started.status).toBe(200);
+      const plan = await started.json() as V.PlaybackPlan;
+      const path = plan.paths.find(path => path.id === plan.selectedPathId)!;
+      expect(path.ladder?.map(rung => [rung.height, rung.speed])).toEqual([[360, 2.8], [540, 1.8], [720, 0.8]]);
+      const master = await (await fetch(new URL(path.url!, `${mock.url}/vela/v0/`))).text();
+      expect([...master.matchAll(/X-ETHER-SPEED=([0-9.]+)/g)].map(match => Number(match[1]))).toEqual([2.8, 1.8, 0.8]);
+      const endpoint = `/sessions/${plan.sessionId}/warm`;
+      const slow = await post(endpoint, { variant: 2 }, authed(tokens));
+      expect(slow.status).toBe(202);
+      expect(await slow.json()).toEqual({ warming: false, reason: 'warm_unavailable' });
+      const fast = await post(endpoint, { variant: 1 }, authed(tokens));
+      expect(fast.status).toBe(202);
+      expect(await fast.json()).toEqual({ warming: true });
+      expect(await (await post(endpoint, { height: 540 }, authed(tokens))).json()).toEqual({
+        warming: false, reason: 'warm_unavailable',
+      });
+      const stopped = await post(`/sessions/${plan.sessionId}/commands`, {
+        kind: 'stop', idempotencyKey: key(), sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
+      }, authed(tokens));
+      expect(stopped.status).toBe(200);
+    } finally {
+      await admin(previous.adaptiveRungFacts);
+    }
+  });
+
   test.skipIf(!mediaGenerated)('a switch by bitrate takes the best rung under the cap, at the session position; none fits is 422', async () => {
     const started = await post('/playback', {
       titleId: 'title-1-2', idempotencyKey: key(), positionSeconds: 30,

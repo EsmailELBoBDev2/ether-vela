@@ -13,13 +13,55 @@ import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 
 /** One speculative media request per item. It uses the playback grant and leaves Media3's queue alone. */
-internal class AdaptiveVodProbe(private val policy: AdaptiveVodPolicy, private val grant: MediaAccess?) {
+internal class AdaptiveVodProbe(
+  private val policy: AdaptiveVodPolicy, private val grant: MediaAccess?, private val ladder: List<PlanAdaptiveRung>,
+  private val onWarm: () -> Unit,
+) {
+  private val manifestBandwidth = Regex("""(?:[:,])BANDWIDTH=(\d+)""")
+  private val manifestSpeed = Regex("""(?:[:,])X-ETHER-SPEED=([0-9.]+)""")
+  data class WarmHint(val variant: Int, val attempt: Int)
+  @Volatile var warmHint: WarmHint? = null
+    private set
+  private var hintSequence = 0
+
+  private fun rung(format: Format): PlanAdaptiveRung? = ladder.firstOrNull {
+    it.height == format.height && (it.bandwidth == format.bitrate || it.bandwidth == format.peakBitrate)
+  }
+
+  fun requiresProbe(format: Format, transcode: Boolean): Boolean = rung(format)?.let { !it.copy } ?: transcode
+
+  fun canKeepUp(format: Format): Boolean {
+    val fact = rung(format)
+    if (fact?.copy == true) return true
+    val tags = manifest?.multivariantPlaylist?.tags.orEmpty()
+    val speed = fact?.speed ?: tags.firstNotNullOfOrNull { tag ->
+      if (!tag.startsWith("#EXT-X-STREAM-INF:")) return@firstNotNullOfOrNull null
+      val bandwidth = manifestBandwidth.find(tag)?.groupValues?.get(1)?.toIntOrNull()
+      if (bandwidth != format.bitrate && bandwidth != format.peakBitrate) return@firstNotNullOfOrNull null
+      manifestSpeed.find(tag)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    }
+    return speed == null || speed >= policy.minRungSpeed
+  }
+
+  @Synchronized fun available(format: Format, now: Long): Boolean {
+    val result = attempts[format.bitrate] ?: return true
+    return now - result.finishedMs >= result.retryMs ||
+      policy.probeCanSwitch(result.durationMs, result.elapsedMs, Double.POSITIVE_INFINITY)
+  }
   @Volatile var manifest: HlsManifest? = null
   private data class Attempt(val finishedMs: Long, val durationMs: Double, val elapsedMs: Long, val retryMs: Long)
   private val attempts = mutableMapOf<Int, Attempt>()
   private var generation = 0L
   private var running: Thread? = null
   private var disposed = false
+
+  @Synchronized fun reserveMs(bitrate: Int, now: Long): Long? {
+    val result = attempts[bitrate] ?: return null
+    return (result.elapsedMs + policy.probeMarginMs).takeIf {
+      now - result.finishedMs <= policy.probeValidMs &&
+        policy.probeCanSwitch(result.durationMs, result.elapsedMs, Double.POSITIVE_INFINITY)
+    }
+  }
 
   @Synchronized fun permits(bitrate: Int, now: Long, bufferMs: Double): Boolean {
     val result = attempts[bitrate] ?: return false
@@ -39,11 +81,17 @@ internal class AdaptiveVodProbe(private val policy: AdaptiveVodPolicy, private v
       it.format.bitrate == target.bitrate && it.format.width == target.width && it.format.height == target.height
     }?.url ?: return
     val previous = attempts[target.bitrate]
+    val hint = rung(target)?.takeUnless { it.copy }?.let { WarmHint(it.variant, ++hintSequence) }
+    if (hint != null) {
+      warmHint = hint
+      onWarm()
+    }
     val startedIn = generation
     running = Thread({
       val start = SystemClock.elapsedRealtime()
       var durationMs = 0.0
       try {
+        if (hint != null) Thread.sleep(policy.warmHintLeadMs)
         durationMs = readSegment(master, uri, nextUs)
       } catch (_: Exception) {
         // A failed speculative read never becomes a playback failure.
@@ -92,6 +140,7 @@ internal class AdaptiveVodProbe(private val policy: AdaptiveVodPolicy, private v
   @Synchronized fun reset() {
     generation++
     attempts.clear()
+    warmHint = null
     running?.interrupt()
   }
 

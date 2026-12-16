@@ -787,7 +787,11 @@ private fun adaptiveVodAbandon() {
 }
 
 private fun adaptiveVodThroughput() {
-  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 720, 1_800_000, 1.5, 1_000, 3_500, 1.3, 1_000, 2_000, 16_000, 8_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 1.3, 1_000, 80, 2_000, 16_000, 8_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
+  check(policy.firstUpgradeBudget(10_000_000.0, 0.0) == 6_500_000.0)
+  check(policy.firstUpgradeBudget(10_000_000.0, 8_000_000.0) == 5_200_000.0)
+  check(PlanAdaptiveRung.from(3, mapOf("height" to 1080, "bandwidth" to 8_000_000, "copy" to true, "speed" to 1.1)) ==
+    PlanAdaptiveRung(3, 1080, 8_000_000, true, null))
   check(policy.probeCanSwitch(4_000.0, 3_000, 4_000.0))
   check(!policy.probeCanSwitch(4_000.0, 3_200, 5_000.0))
   check(!policy.probeCanSwitch(4_000.0, 3_000, 3_999.0))
@@ -810,7 +814,7 @@ private fun adaptiveVodThroughput() {
   check(throughput.snapshot(1_000).confirmedBps == 0.0)
   check(throughput.snapshot(1_000).downgradeBps == 0.0)
   transfer(500) // An init load has no matching video segment completion.
-  check(segment(7_000, 20) == 6_400_000.0)
+  segment(7_000, 20)
   check(throughput.snapshot(7_000).confirmedBps == 6_400_000.0)
   check(throughput.snapshot(7_000).downgradeBps == 25_600_000.0)
   check(throughput.snapshot(19_001).confirmedBps == 0.0)

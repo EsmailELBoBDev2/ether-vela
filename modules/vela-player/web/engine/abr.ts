@@ -1,4 +1,4 @@
-import { adaptiveVod, fastUpgradeBudget, freshThroughput, openingRendition } from '@vela/core';
+import { adaptiveVod, firstUpgradeBudget, rungCanKeepUp } from '@vela/core';
 import type { Rendition } from './model';
 
 export class SegmentBodyTransfer {
@@ -31,14 +31,14 @@ export class BandwidthEstimator {
   vod(now: number) {
     const latest = this.media.at(-1);
     if (!latest || now - latest.at > adaptiveVod.upgradeDownloadMs) {
-      return { confirmed: 0, fast: 0, sustained: 0, downgrade: 0 };
+      return { latest: 0, first: 0, sustained: 0, downgrade: 0 };
     }
     const recent = this.media.filter(sample => now - sample.at <= adaptiveVod.upgradeDownloadMs);
     const previous = recent.at(-2)?.rate ?? 0;
     return {
-      confirmed: Math.min(previous, latest.rate),
+      latest: latest.rate,
+      first: firstUpgradeBudget(latest.rate, Math.min(previous, latest.rate)),
       downgrade: previous ? Math.max(previous, latest.rate) * adaptiveVod.bandwidthFraction : 0,
-      fast: fastUpgradeBudget(previous, latest.rate),
       sustained: recent.length >= 2 && now - this.observingSince >= adaptiveVod.upgradeDownloadMs
         ? Math.min(...recent.map(sample => sample.rate)) * adaptiveVod.bandwidthFraction : 0,
     };
@@ -56,7 +56,7 @@ export class BandwidthEstimator {
 
   sampleSegment(body: SegmentBodyTransfer, elapsedMs: number, cached: boolean, now = performance.now()) {
     // Match Android: exclude single reads and small or sub-millisecond transfers.
-    if (cached || body.bytes < 16384 || body.durationMs < 1) return;
+    if (cached || body.bytes < adaptiveVod.bodySampleMinBytes || body.durationMs < 1) return;
     // Keep the smoothing time scale independent of how quickly the body arrived.
     this.record(body.bytes, body.durationMs, elapsedMs);
     const previous = this.media.at(-1);
@@ -79,49 +79,6 @@ export class BandwidthEstimator {
     if (this.samples.length > 30) this.samples.shift();
   }
 }
-export function vodConnection() {
-  // Some browsers expose only effectiveType, which describes speed, even on Wi-Fi.
-  const info = (navigator as Navigator & { connection?: { type?: string; saveData?: boolean; effectiveType?: string } }).connection;
-  const type = info?.type;
-  const unmetered = !info?.saveData && (type === 'wifi' || type === 'ethernet');
-  const transport = type === 'wifi' || type === 'ethernet' || type === 'cellular'
-    ? type : `unknown-${info?.effectiveType ?? 'transport'}`;
-  return { type: transport, unmetered };
-}
-
-export class VodThroughputHistory {
-  private readonly connection = vodConnection();
-  private readonly origin: string;
-  constructor(url: string) {
-    this.origin = new URL(url, document.baseURI).origin;
-  }
-  get unmetered() { return this.connection.unmetered; }
-  private get key() {
-    return this.connection.type === vodConnection().type
-      ? `vela:adaptive-vod:${this.origin}|${this.connection.type}` : null;
-  }
-  read(): number | null {
-    try {
-      const key = this.key;
-      if (!key) return null;
-      const value = JSON.parse(localStorage.getItem(key) ?? 'null');
-      return value && freshThroughput(value.rate, Date.now() - value.at);
-    } catch { return null; }
-  }
-  record(rate: number) {
-    try {
-      const key = this.key;
-      if (key) localStorage.setItem(key, JSON.stringify({ rate, at: Date.now() }));
-    } catch { /* Persistent storage may be disabled. */ }
-  }
-  invalidate() {
-    try {
-      const key = this.key;
-      if (key) localStorage.removeItem(key);
-    } catch { /* Persistent storage may be disabled. */ }
-  }
-}
-
 export class AdaptiveBitrate {
   private upSince = 0;
   manual: string | null = null;
@@ -130,10 +87,15 @@ export class AdaptiveBitrate {
   private holdUntil = 0;
   private readonly loadedRenditions = new Set<string>();
 
+  private openingBandwidth?: number;
+  private steppedUp = false;
+  get firstUpgradePending() { return !this.steppedUp; }
   private bufferObservation?: { id: string; seconds: number; growing: boolean };
 
   loadedVod(rendition: Rendition, buffer: number) {
     this.loadedRenditions.add(rendition.id);
+    this.openingBandwidth ??= rendition.bandwidth;
+    if (rendition.bandwidth > this.openingBandwidth) this.steppedUp = true;
     const previous = this.bufferObservation;
     this.bufferObservation = {
       id: rendition.id,
@@ -143,8 +105,12 @@ export class AdaptiveBitrate {
     };
   }
 
+  needsProbe(rendition: Rendition) {
+    return rendition.copyRung === undefined ? this.expensive : !rendition.copyRung;
+  }
+
   needsStartup(rendition: Rendition) {
-    return this.expensive && !this.loadedRenditions.has(rendition.id);
+    return this.needsProbe(rendition) && !this.loadedRenditions.has(rendition.id);
   }
 
   holdAfterStall(now: number) {
@@ -152,33 +118,35 @@ export class AdaptiveBitrate {
     this.bufferObservation = undefined;
   }
 
-  openVod(ladder: Rendition[], history: VodThroughputHistory) {
-    return ladder.find(r => r.id === this.manual) ?? openingRendition(ladder, history.read(), history.unmetered);
+  openVod(ladder: Rendition[]) {
+    return ladder.find(r => r.id === this.manual) ?? [...ladder].sort((a, b) => a.bandwidth - b.bandwidth)[0];
   }
 
   chooseVod(
     ladder: Rendition[], current: Rendition, buffer: number, estimate: ReturnType<BandwidthEstimator['vod']>,
-    dropRatio: number, now: number,
+    dropRatio: number, now: number, available: (rendition: Rendition) => boolean = () => true,
   ): Rendition {
     const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
     const manual = sorted.find(r => r.id === this.manual);
     if (manual) return manual;
-    const next = sorted.find(r => r.bandwidth > current.bandwidth);
     const bufferMs = buffer * 1000;
-    const growing = !this.expensive ||
+    const growing = !this.needsProbe(current) ||
       (this.bufferObservation?.id === current.id && this.bufferObservation.growing);
-    if (next && growing && now >= this.holdUntil && dropRatio <= 0.01) {
-      const fast = sorted.filter(r => r.bandwidth <= estimate.fast).at(-1);
-      const safeBuffer = fast && this.needsStartup(fast)
-        ? adaptiveVod.unopenedUpgradeBufferMs : adaptiveVod.fastUpgradeBufferMs;
-      if (fast && fast.bandwidth > current.bandwidth && bufferMs >= safeBuffer) return fast;
-      if (bufferMs >= adaptiveVod.upgradeBufferMs && next.bandwidth <= estimate.sustained) return next;
+    if ((!this.steppedUp || (growing && bufferMs >= adaptiveVod.upgradeBufferMs)) &&
+      now >= this.holdUntil && dropRatio <= 0.01) {
+      const budget = this.steppedUp ? estimate.sustained : estimate.first;
+      const target = sorted.filter(r => r.bandwidth > current.bandwidth && r.bandwidth <= budget &&
+        rungCanKeepUp(r.encodeSpeed, r.copyRung) && available(r)).at(-1);
+      if (target) return target;
     }
-    if (dropRatio > 0.05 || (estimate.downgrade > 0 && current.bandwidth > estimate.downgrade)) {
-      const budget = dropRatio > 0.05 ? current.bandwidth - 1 : estimate.downgrade;
+    const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs
+      ? estimate.latest * adaptiveVod.bandwidthFraction : estimate.downgrade;
+    if (dropRatio > 0.05 || (downBudget > 0 && current.bandwidth > downBudget)) {
+      const budget = dropRatio > 0.05 ? current.bandwidth - 1 : downBudget;
       const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= budget &&
+        rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         (!this.needsStartup(r) || bufferMs < adaptiveVod.unopenedUpgradeBufferMs) &&
-        (!this.expensive || !r.height || r.height !== current.height ||
+        (!this.needsProbe(current) || !r.height || r.height !== current.height ||
           budget * adaptiveVod.sameHeightDowngradeMargin < current.bandwidth)).at(-1);
       if (lower) {
         this.holdAfterStall(now);

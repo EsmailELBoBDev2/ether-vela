@@ -41,6 +41,17 @@ test('browser-managed ABR honours the master query, order and eligibility withou
   ]);
 });
 
+test('master speed stays attached to its own rendition after filtering', async () => {
+  const variants = await readAdaptiveMaster(auto, new AbortController().signal, async () => new Response(
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=700000,X-ETHER-SPEED=2.4\n720/index.m3u8\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,X-ETHER-SPEED=0.8\n2160/index.m3u8\n',
+  ));
+  const [supported] = masterRenditions(variants, [{
+    id: '2160', bandwidth: 900000, mime: 'video/mp4', url: new URL('2160/index.m3u8', auto).href,
+  }]);
+  expect(supported.encodeSpeed).toBe(0.8);
+});
+
 test('native HLS preserves a single-variant caption master without enabling ABR', async () => {
   const variant = new URL('v/index.m3u8', base).href;
   const caption = '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",INSTREAM-ID="CC1"';

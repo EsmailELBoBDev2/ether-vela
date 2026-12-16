@@ -147,6 +147,7 @@ export async function activateSource(
       pipeline.timelineOriginSeconds = source.timelineOriginSeconds ?? 0;
       pipeline.audioRenditions = source.audioRenditions ?? [];
       pipeline.initialAudioTrackId = context.tracks.audio;
+      pipeline.onWarmRung = () => publishHostState(context);
       pipeline.expensiveSwitches = source.strategy === 'transcode';
       pipeline.initialRenditionId = context.quality.manual ?? source.initialRenditionId;
       pipeline.liveTargetSeconds = context.live.targetSeconds;

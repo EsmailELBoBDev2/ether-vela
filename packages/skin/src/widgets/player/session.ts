@@ -640,6 +640,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     if (!adaptiveVod && timeshiftRecoveryAtMs === undefined) return plan;
     return { ...plan, adaptiveVod, timeshiftRecoveryAtMs };
   }, [plan, recovery]);
+  const lastWarmRung = useRef("");
   const actionError = playback.phase === 'playing' ? playback.error : '';
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
   const [imageSubtitleFormats, setImageSubtitleFormats] = useState<ImageSubtitleFormat[]>();
@@ -678,6 +679,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       if (observeVersionSwitch.current?.(next)) return;
       const previousSeekCount = upNextSeek.current?.landed ?? 0;
       const accepted = belongs(next, plan);
+      if (accepted && next.warmRung && next.sessionId) {
+        const { variant, attempt } = next.warmRung;
+        const hint = `${next.sessionId}/${next.sourceGeneration}/${variant}/${attempt}`;
+        if (hint !== lastWarmRung.current) {
+          lastWarmRung.current = hint;
+          void vela.playback.warmAdaptiveRung(next.sessionId, next.sourceGeneration, variant);
+        }
+      }
       if (accepted) upNextSeek.current = watchUpNextSeek(upNextSeek.current, next);
       const seekLanded = (upNextSeek.current?.landed ?? 0) !== previousSeekCount;
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp,

@@ -1,0 +1,50 @@
+import { test } from '@e2e-dev/web';
+import { expect } from 'e2e';
+import { runningBrowserPage } from '../muted-browser';
+import { signInMockViewer } from './sign-in';
+
+test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  test.skip(!await browser.evaluate(() => /Chrome\//.test(navigator.userAgent)), 'Exercises Chromium MSE');
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const faults = origin + '/__admin/faults';
+  const watch = origin + '/__admin/download-watch/title-1-2';
+  const saved = await (await fetch(faults)).json() as { adaptiveRungFacts: boolean };
+  const savedWatch = await (await fetch(watch)).json();
+  const write = async (url: string, value: unknown, method = 'POST') => {
+    expect((await fetch(url, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+    })).status).toBe(200);
+  };
+  const segments = new Set<number>();
+  page.on('request', request => {
+    const height = /\/v(360|540|720)\/seg-\d+\.m4s$/.exec(new URL(request.url()).pathname)?.[1];
+    if (height) segments.add(Number(height));
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'VideoDecoder', { configurable: true, value: undefined });
+    HTMLVideoElement.prototype.getVideoPlaybackQuality = function () {
+      return { totalVideoFrames: Math.floor(this.currentTime * 24), droppedVideoFrames: 0 } as VideoPlaybackQuality;
+    };
+  });
+  try {
+    await write(faults, { adaptiveRungFacts: true });
+    const warm = page.waitForResponse(response => /\/sessions\/[^/]+\/warm$/.test(new URL(response.url()).pathname));
+    void warm.catch(() => {});
+    await app.open('/vela/watch/title-1-2?positionSeconds=0');
+    const video = page.getByTestId('watch-stage').locator('video');
+    const reply = await warm;
+    expect(reply.status()).toBe(202);
+    expect(reply.request().postDataJSON()).toEqual({ variant: 1 });
+    expect(await reply.json()).toEqual({ warming: true });
+    await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
+      height: value.videoHeight, position: Math.floor(value.currentTime), state: value.readyState,
+    })), { timeout: 30_000 }).toMatchObject({ height: 540 });
+    expect([...segments].sort((a, b) => a - b)).toEqual([360, 540]);
+  } finally {
+    await app.open('/vela/');
+    await write(faults, { adaptiveRungFacts: saved.adaptiveRungFacts });
+    await write(watch, savedWatch, 'PUT');
+  }
+});

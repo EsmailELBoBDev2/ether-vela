@@ -12,13 +12,12 @@ internal data class AdaptiveVodPolicy(
   val holdAfterStallMs: Long,
   val bandwidthFraction: Double,
   val abandonAfterDurationMultiple: Double,
-  val coldHeight: Int,
-  val historyMaxAgeMs: Long,
-  val fastUpgradeMargin: Double,
-  val fastUpgradeBufferMs: Long,
+  val minRungSpeed: Double,
+  val bodySampleMinBytes: Long,
   val unopenedUpgradeBufferMs: Long,
   val probeRealtimeFactor: Double,
   val probeMarginMs: Long,
+  val warmHintLeadMs: Long,
   val probeRetryMs: Long,
   val probeMaxRetryMs: Long,
   val probeValidMs: Long,
@@ -30,6 +29,9 @@ internal data class AdaptiveVodPolicy(
   val coldStartMinMs: Double,
   val coldStartTargetMultiple: Double,
 ) {
+  fun firstUpgradeBudget(latestBps: Double, confirmedBps: Double): Double =
+    (confirmedBps.takeIf { it > 0 } ?: latestBps) * bandwidthFraction
+
   fun probeCanSwitch(durationMs: Double, elapsedMs: Long, bufferMs: Double): Boolean =
     elapsedMs > 0 && durationMs >= elapsedMs * probeRealtimeFactor && bufferMs >= elapsedMs + probeMarginMs
 
@@ -45,13 +47,12 @@ internal data class AdaptiveVodPolicy(
         policy.number("holdAfterStallMs")?.toLong() ?: return null,
         policy.number("bandwidthFraction") ?: return null,
         policy.number("abandonAfterDurationMultiple") ?: return null,
-        policy.number("coldHeight")?.toInt() ?: 0,
-        policy.number("historyMaxAgeMs")?.toLong() ?: 0L,
-        policy.number("fastUpgradeMargin")?.takeIf { it >= 1 } ?: Double.POSITIVE_INFINITY,
-        policy.number("fastUpgradeBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
+        policy.number("minRungSpeed")?.takeIf { it > 0 } ?: 1.2,
+        policy.number("bodySampleMinBytes")?.toLong()?.takeIf { it > 0 } ?: 16_384L,
         policy.number("unopenedUpgradeBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
         policy.number("probeRealtimeFactor")?.takeIf { it > 1 } ?: Double.POSITIVE_INFINITY,
         policy.number("probeMarginMs")?.toLong() ?: 0L,
+        policy.number("warmHintLeadMs")?.toLong()?.coerceIn(0, 250) ?: 0L,
         policy.number("probeRetryMs")?.toLong() ?: 0L,
         policy.number("probeMaxRetryMs")?.toLong() ?: 0L,
         policy.number("probeValidMs")?.toLong() ?: 0L,
@@ -161,6 +162,19 @@ internal class PlaybackPlan(
   }
 }
 
+internal data class PlanAdaptiveRung(val variant: Int, val height: Int, val bandwidth: Int, val copy: Boolean, val speed: Double?) {
+  companion object {
+    fun from(variant: Int, raw: Any?): PlanAdaptiveRung? {
+      val value = raw as? Map<*, *> ?: return null
+      val height = (value["height"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
+      val bandwidth = (value["bandwidth"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
+      val copy = value["copy"] as? Boolean ?: return null
+      val speed = (value["speed"] as? Number)?.toDouble()?.takeIf { !copy && it.isFinite() && it > 0 }
+      return PlanAdaptiveRung(variant, height, bandwidth, copy, speed)
+    }
+  }
+}
+
 internal class PlanPath(
   val id: String,
   val sourceId: String?,
@@ -174,6 +188,7 @@ internal class PlanPath(
   val originalFrameRate: Double?,
   val expectsVideo: Boolean = false,
   val timelineOriginSeconds: Double = 0.0,
+  val ladder: List<PlanAdaptiveRung> = emptyList(),
 ) {
   /** An original file the server serves by byte range: the native engine's input. */
   val isOriginalFile: Boolean
@@ -193,6 +208,7 @@ internal class PlanPath(
         originalFrameRate = value.map("originalVideo")?.number("frameRate"),
         expectsVideo = value.map("originalVideo") != null,
         timelineOriginSeconds = value.number("timelineOriginSeconds")?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
+        ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
       )
     }
   }

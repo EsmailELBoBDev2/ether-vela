@@ -28,37 +28,37 @@ test('VOD bandwidth excludes tiny, single-read, sub-millisecond and cached respo
   }
 });
 
-test('adaptive VOD jumps on two strong body samples and waits on marginal evidence', () => {
+const vodLadder = [
+  { id: '240', height: 240, bandwidth: 0.4e6 },
+  { id: '720', height: 720, bandwidth: 2e6 },
+  { id: '1080', height: 1080, bandwidth: 5e6 },
+  { id: '2160', height: 2160, bandwidth: 8e6, encodeSpeed: 1.1 },
+].map(rung => ({ ...rung, mime: 'video/mp4', url: '/test' }));
+
+test('adaptive VOD opens low and chooses the highest usable rung from the first body sample', () => {
   const abr = new AdaptiveBitrate();
   abr.expensive = true;
-  const ladder = [0.4e6, 2e6, 5e6, 18e6].map((bandwidth, index) =>
-    ({ id: String(index), mime: 'video/mp4', url: '/test', bandwidth }));
+  const [opening, alternate, target] = vodLadder;
   const bandwidth = new BandwidthEstimator();
-  const sample = (rate: number, at: number) => {
-    const body = new SegmentBodyTransfer();
-    body.read(32_000, 0);
-    body.read(32_000, 512_000_000 / rate);
-    bandwidth.sampleSegment(body, 2200, false, at);
-  };
-  sample(15e6, 1000);
-  expect(abr.chooseVod(ladder, ladder[0], 2, bandwidth.vod(1000), 0, 1000)).toBe(ladder[0]);
-  sample(16e6, 2200);
-  abr.loadedVod(ladder[0], 1.5);
-  abr.loadedVod(ladder[0], 2);
-  expect(abr.chooseVod(ladder, ladder[0], 2, bandwidth.vod(2200), 0, 2200)).toBe(ladder[0]);
-  expect(abr.chooseVod(ladder, ladder[0], 3.5, bandwidth.vod(2200), 0, 2200)).toBe(ladder[2]);
-  abr.loadedVod(ladder[2], 3);
-  abr.loadedVod(ladder[0], 1.5);
-  abr.loadedVod(ladder[0], 2);
-  expect(abr.chooseVod(ladder, ladder[0], 2, bandwidth.vod(2200), 0, 2200)).toBe(ladder[2]);
-  sample(4e6, 3300);
-  expect(abr.chooseVod(ladder, ladder[1], 10, bandwidth.vod(3300), 0, 3300)).toBe(ladder[1]);
-  sample(4e6, 13000);
-  abr.loadedVod(ladder[0], 14);
-  abr.loadedVod(ladder[0], 15);
-  expect(abr.chooseVod(ladder, ladder[0], 15, bandwidth.vod(13000), 0, 13000)).toBe(ladder[1]);
-  abr.holdAfterStall(13_001);
-  expect(abr.chooseVod(ladder, ladder[0], 15, bandwidth.vod(13001), 0, 13001)).toBe(ladder[0]);
+  const body = new SegmentBodyTransfer();
+  body.read(32_000, 0);
+  body.read(32_000, 34);
+  bandwidth.sampleSegment(body, 2200, false, 1000);
+  expect(abr.openVod([...vodLadder].reverse())).toBe(opening);
+  expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(target);
+  expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 0, 1000, r => r !== target)).toBe(alternate);
+});
+
+test('later upgrades require sustained throughput and eight seconds of buffer', () => {
+  const abr = new AdaptiveBitrate();
+  const [opening, alternate, target] = vodLadder;
+  abr.loadedVod(opening, 1);
+  abr.loadedVod(alternate, 4);
+  const evidence = { latest: 15e6, first: 9e6, sustained: 6e6, downgrade: 9e6 };
+  expect(abr.chooseVod(vodLadder, alternate, 7.99, evidence, 0, 1000)).toBe(alternate);
+  expect(abr.chooseVod(vodLadder, alternate, 8, { ...evidence, sustained: 0 }, 0, 1000)).toBe(alternate);
+  expect(abr.chooseVod(vodLadder, alternate, 8, evidence, 0, 1000)).toBe(target);
+  expect(abr.chooseVod(vodLadder, alternate, 1, { ...evidence, latest: 0.9e6 }, 0, 1000)).toBe(opening);
 });
 
 test('a transcode holds on a flat buffer or a small same-height bandwidth dip', () => {
@@ -68,8 +68,9 @@ test('a transcode holds on a flat buffer or a small same-height bandwidth dip', 
   const current = { ...lower, id: '1080-high', bandwidth: 6e6 };
   const higher = { ...lower, id: '4k', height: 2160, bandwidth: 12e6 };
   const ladder = [lower, current, higher];
-  abr.loadedVod(current, 5.0);
-  abr.loadedVod(current, 5.1);
-  expect(abr.chooseVod(ladder, current, 5.1, { confirmed: 60e6, fast: 20e6, sustained: 0, downgrade: 39e6 }, 0, 1000)).toBe(current);
-  expect(abr.chooseVod(ladder, current, 2, { confirmed: 8e6, fast: 3e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
+  abr.loadedVod(lower, 8);
+  abr.loadedVod(current, 9);
+  abr.loadedVod(current, 9.1);
+  expect(abr.chooseVod(ladder, current, 9.1, { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6 }, 0, 1000)).toBe(current);
+  expect(abr.chooseVod(ladder, current, 2, { latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
 });
