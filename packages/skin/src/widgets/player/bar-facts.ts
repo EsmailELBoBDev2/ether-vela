@@ -3,7 +3,7 @@ import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { rangeLabel } from './format';
 
 type Delivery = NonNullable<Snapshot['strategy']>;
-type OutputFact = { kind: 'resolution' | 'range' | 'audio'; label: string };
+type OutputFact = { kind: 'resolution' | 'range' | 'audio' | 'limit'; label: string };
 
 export interface BarFacts {
   delivery?: { kind: Delivery; label: string };
@@ -41,7 +41,7 @@ export function resolutionClass(video: { width: number; height: number } | null 
   return standard === 2160 ? '4K' : `${standard}p`;
 }
 
-export function barFacts(plan: PlaybackPlan | null, snapshot: Snapshot | null): BarFacts {
+export function barFacts(plan: PlaybackPlan | null, snapshot: Snapshot | null, serverToneMapLimited = false): BarFacts {
   const output: OutputFact[] = [];
   if (plan?.sourceFailure || !belongs(snapshot, plan)) return { output };
 
@@ -50,6 +50,7 @@ export function barFacts(plan: PlaybackPlan | null, snapshot: Snapshot | null): 
   const range = snapshot.format?.videoOut?.range;
   const hdr = range === 'sdr' ? '' : rangeLabel(range);
   if (hdr) output.push({ kind: 'range', label: hdr });
+  if (serverToneMapLimited) output.push({ kind: 'limit', label: msg('player.quality.serverToneMapBadge') });
   const immersive = snapshot.format?.audioOut?.immersive;
   if (immersive === 'atmos') output.push({ kind: 'audio', label: 'Dolby Atmos' });
   if (immersive === 'dtsx') output.push({ kind: 'audio', label: 'DTS:X' });

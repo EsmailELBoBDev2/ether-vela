@@ -294,9 +294,9 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: look.size(4),
         ...(!largeText && { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }) }}>
-        <Text numberOfLines={largeText ? undefined : 3} style={look.text(14, selected ? 650 : 500, ink)}>{name}</Text>
+        <Text numberOfLines={largeText ? undefined : 3} style={[look.text(14, selected ? 650 : 500, ink), { maxWidth: '100%' }]}>{name}</Text>
         {detail ? <Text style={[look.text(12, 400, lit ? look.inkInverse : look.inkQuiet),
-          { fontVariant: ['tabular-nums'] }]}>{detail}</Text> : null}
+          { maxWidth: '100%', fontVariant: ['tabular-nums'] }]}>{detail}</Text> : null}
       </View>
     </Pressable>
   );
