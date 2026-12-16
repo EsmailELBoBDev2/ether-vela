@@ -41,6 +41,8 @@ import { msg } from '../i18n';
 import type { ArchiveRange } from '../live/timeshift';
 import type { SeriesTracks } from './series-tracks';
 import type { Session } from './session';
+import { displayLimit } from '../display-limit';
+import { cappedClient, type StreamingLimit } from '../streaming';
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
 
@@ -201,6 +203,7 @@ interface Intent {
   liveResume?: LiveResume;
   resumeAutomatic?: boolean;
   recoveryBitrateBps?: number;
+  displayLimit?: StreamingLimit;
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
   /** The recovery timer already sampled the Apple TV output while waiting. */
@@ -306,7 +309,7 @@ export class Playback {
    * eligible for cleanup. An attached session is its owner's, never held.
    */
   private readonly held = new Map<string, { adapter: ServerAdapter; plan: V.PlaybackPlan; epoch: number; declaredHDR: boolean;
-    deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
+    displayLimited?: boolean; deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
   /** Progress of the current session (stall.ts): when it is stalled, and how many restarts it has had. */
   private stall: StallWatch | undefined;
   private retrySource?: { sessionId: string; run: () => void };
@@ -616,6 +619,7 @@ export class Playback {
     let showIdLookup: Promise<string | undefined> | undefined;
     let client: V.ClientCapabilities;
     let reply: V.PlaybackPlan | V.PlaybackPreparing;
+    let display: Awaited<ReturnType<Session['playbackDisplay']>>;
     try {
       mark?.('session_wait');
       connection = await this.session.ready(mark);
@@ -669,6 +673,7 @@ export class Playback {
       client = target.kind === 'title' && target.audio ? this.session.audioClient
         : this.session.reportsHDROutput ? await this.videoClient(!intent.outputSampled) : this.session.client;
       if (this.run !== run || epoch !== this.session.epoch) return;
+      if (intent.displayLimit) client = cappedClient(client, intent.displayLimit);
       if (target.kind === 'library-live') {
         if (!this.session.features?.libraryLive?.available || !hasLibraryLive(api)) throw new Error('Library live is unavailable');
         reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client, idempotencyKey: intent.key });
@@ -680,6 +685,8 @@ export class Playback {
           client = { ...client, features };
         }
         const recoveryBitrateBps = intent.recoveryBitrateBps;
+        const explicit = target.kind !== 'title' || target.audio || target.versionId || target.mediaSourceId || client.maxBitrate || this.fixedQuality;
+        const displaySample = explicit || intent.displayLimit ? undefined : this.session.playbackDisplay?.();
         const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
             : target.kind === 'programme' ? { channelId: target.channelId, ...(target.range ?? { programmeId: target.id, ...(target.from ? { from: target.from } : {}) }) }
@@ -698,6 +705,7 @@ export class Playback {
         showIdLookup = lookupShow?.();
         reply = await pending;
         mark?.('start_reply');
+        if (displaySample) display = await displaySample;
       }
     } catch (error) {
       if (this.run !== run || epoch !== this.session.epoch) return;
@@ -737,7 +745,22 @@ export class Playback {
       this.startedDead(intent, plan, attempt, preparation);
       return;
     }
-    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined);
+    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined, !!intent.displayLimit);
+    const limit = display && !plan.live && displayLimit(display, plan, false);
+    if (limit) {
+      // The selected plan is the first reliable description of the source Auto chose. Replace
+      // it before mounting the player so the provisional session earns no watch progress.
+      this.stopped(plan.sessionId);
+      try {
+        await connection.adapter.command(plan.sessionId, { kind: 'stop', sourceGeneration: plan.sourceGeneration,
+          seekGeneration: plan.seekGeneration, idempotencyKey: `display-stop-${intent.key}` });
+        this.held.delete(plan.sessionId);
+      } catch { /* A replacement start can still supersede the held plan. */ }
+      if (this.run === run && epoch === this.session.epoch) {
+        await this.request({ ...intent, displayLimit: limit, key: `${intent.key}-display` }, attempt, preparation);
+      }
+      return;
+    }
     let evicted = false;
     let timeshiftRecovery: PlaybackState['timeshiftRecovery'];
     if (intent.liveResume) {
@@ -1573,6 +1596,8 @@ export class Playback {
     this.qualitySwitch++;
     this.fixedQuality = path.adaptive ? undefined : { id: path.id, quality: path.quality };
   }
+
+  hasAutomaticDisplayLimit(sessionId: string): boolean { return this.held.get(sessionId)?.displayLimited === true; }
 
   get hasFixedQuality(): boolean { return this.fixedQuality !== undefined; }
 
@@ -3441,8 +3466,8 @@ export class Playback {
   }
 
   /** A session this client opened, held until its stop is answered (`held`). */
-  private hold(adapter: ServerAdapter, plan: V.PlaybackPlan, client: V.ClientCapabilities, owner?: { connection: Connection; viewer: string }): void {
-    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: declaresHDR(client), owner });
+  private hold(adapter: ServerAdapter, plan: V.PlaybackPlan, client: V.ClientCapabilities, owner?: { connection: Connection; viewer: string }, displayLimited?: boolean): void {
+    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: declaresHDR(client), owner, displayLimited });
   }
 
   private releaseDuration(plan: V.PlaybackPlan): number | undefined {

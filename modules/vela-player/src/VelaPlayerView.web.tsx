@@ -13,7 +13,7 @@ import { pipHostSupport } from '../web/engine/host/platform';
 import { currentMediaAccess, onMediaAccessChange, setMediaAccess } from '../web/media-access';
 import { createWebPreview } from '../web/preview';
 
-import { isWindowsHost, setWindowsMediaAccess, windowsCapabilities } from './windows/bridge';
+import { isDesktopNativeHost, isWindowsHost, setWindowsMediaAccess, windowsCapabilities, windowsPlaybackDisplay } from './windows/bridge';
 import { createWindowsPlayerHost } from './windows/host';
 import { playbackEngine, playbackSurface, type PlaybackSurface } from './playback-surface';
 import type { PlayerFocusMove, PlayerPressFact } from './VelaPlayerView';
@@ -25,6 +25,7 @@ export const VelaPlayer: VelaPlayerModule = {
     typeof HTMLVideoElement !== 'undefined'
     ? pipHostSupport(HTMLVideoElement.prototype, document.pictureInPictureEnabled) : undefined,
   capabilities: () => videoEngine('watch').capabilities(),
+  playbackDisplay: isWindowsHost() && !isDesktopNativeHost() ? windowsPlaybackDisplay : undefined,
   embeddedCapabilities: () => videoEngine('embedded').capabilities(),
   // Music plays in the page's own audio engine on every desktop host too, never in the native video
   // host (libmpv, Aether), so its list is not the native one.

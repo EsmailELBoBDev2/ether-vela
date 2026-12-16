@@ -141,6 +141,10 @@ export class Session {
     this.streamingCap = limit;
   }
 
+  playbackDisplay() {
+    return this.platform.playbackDisplay?.().catch(() => null);
+  }
+
   /** Whether the player reports its HDR output (Apple TV only). */
   get reportsHDROutput(): boolean {
     return this.platform.hdrOutput !== undefined;

@@ -54,7 +54,11 @@ function seeThrough(node: HTMLElement): () => void {
 
 /** Subtitle appearance is the page's preference (shared with the browser engine); libmpv draws it. */
 function serializable(props: VelaPlayerProps, subtitles: SubtitlePreferences) {
-  const command = props.command?.type === 'fullscreen' || props.command?.type === 'subtitleStyle' ? undefined : props.command;
+  let command = props.command?.type === 'fullscreen' || props.command?.type === 'subtitleStyle' ? undefined : props.command;
+  // An explicit server path (including Original on a capped plan) is a session switch.
+  if (command?.type === 'quality' && command.renditionId?.startsWith('path:')) {
+    command = { id: command.id, type: 'switchPath', pathId: command.renditionId.slice(5) };
+  }
   const plan = props.plan;
   const path = plan?.paths.find(path => path.id === plan.selectedPathId);
   return { plan: plan ? embeddedBitmapSubtitles(plan, lastNativeCapabilities()) : null, attachmentKey: mediaAttachmentKey(path), earliestEnd: earliestMediaEnd(plan?.durationSeconds),
