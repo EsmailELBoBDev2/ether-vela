@@ -57,15 +57,14 @@ internal data class AdaptiveVodPolicy(
     return segmentsNeeded <= playableMs / segment
   }
 
-  fun openingTranscodeBufferMs(segmentMs: Long, warm: Boolean): Long {
+  fun openingTranscodeBufferMs(segmentMs: Long): Long {
     val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
-    val reserve = if (warm) warmTranscodeStartupMs + segment else legacyTranscodeBufferMs
-    return reserve + segment
+    return legacyTranscodeBufferMs + segment
   }
 
-  fun openingTranscodeQueueFull(bufferMs: Double, segmentMs: Long, warm: Boolean, speed: Float): Boolean {
+  fun openingTranscodeQueueFull(bufferMs: Double, segmentMs: Long, speed: Float): Boolean {
     val segment = segmentMs.takeIf { it > 0 } ?: defaultSegmentMs
-    return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment, warm) + openingQueueMarginMs
+    return (bufferMs + segment) / speed > openingTranscodeBufferMs(segment) + openingQueueMarginMs
   }
 
   fun canChangeRungHeight(encoder: Boolean, from: Int, to: Int): Boolean =

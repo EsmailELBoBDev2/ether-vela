@@ -5,24 +5,27 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class AdaptiveWarmGate(private val policy: AdaptiveVodPolicy) {
   data class Hint(val variant: Int, val attempt: Int)
   private data class Request(val hint: Hint, val at: Long, var admitted: Boolean? = null)
-  private var request: Request? = null
+  private val requests = mutableMapOf<Int, Request>()
 
   @Synchronized fun hint(variant: Int, speed: Double?, now: Long): Hint? {
     if (speed == null || speed < policy.minRungSpeed) return null
-    val last = request
-    if (last != null && last.hint.variant == variant &&
-      now - last.at < if (last.admitted == false) policy.upgradeRetryCooldownMs else policy.warmWindowMs) return null
-    return Hint(variant, nextAttempt.incrementAndGet()).also { request = Request(it, now) }
+    if (variant in requests) return null
+    return Hint(variant, nextAttempt.incrementAndGet()).also { requests[variant] = Request(it, now) }
   }
 
   @Synchronized fun resolve(variant: Int, attempt: Int, admitted: Boolean) {
-    request?.takeIf { it.hint == Hint(variant, attempt) && it.admitted == null }?.admitted = admitted
+    requests[variant]?.takeIf { it.hint.attempt == attempt && it.admitted == null }?.admitted = admitted
   }
 
-  @Synchronized fun ready(variant: Int, now: Long): Boolean =
-    request?.let { it.hint.variant == variant && it.admitted == true && now - it.at < policy.warmWindowMs } == true
+  @Synchronized fun switchBufferMs(variant: Int?, speed: Double?, segmentMs: Long, height: Int, now: Long): Long {
+    val legacy = policy.rungSwitchBufferMs(true, null, segmentMs, height)
+    val request = variant?.let { requests[it] }
+    // Pending, refused and expired hints all leave the legacy switch available.
+    return if (request?.admitted == true && now - request.at < policy.warmWindowMs)
+      minOf(legacy, policy.rungSwitchBufferMs(true, speed, segmentMs, height)) else legacy
+  }
 
-  @Synchronized fun reset() { request = null }
+  @Synchronized fun reset() { requests.clear() }
 
   companion object {
     private val nextAttempt = AtomicInteger()

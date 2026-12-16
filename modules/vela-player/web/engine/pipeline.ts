@@ -1,4 +1,4 @@
-import { AdaptiveWarmGate, adaptiveVod, canChangeRungHeight, encoderPacedResponse, openingTranscodeQueueFull, queuedRepairRetainMs, rungSwitchBufferMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
+import { AdaptiveWarmGate, adaptiveVod, canChangeRungHeight, encoderPacedResponse, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -545,9 +545,7 @@ export class SegmentPipeline {
       if (played) firstPlayingAt ??= now;
       const ramping = vod && this.abr.usesEncoder(rendition) &&
         (firstPlayingAt === undefined || now - firstPlayingAt < adaptiveVod.openingRampMs);
-      const openingCapReached = ramping && openingTranscodeQueueFull(ahead * 1000, observedSegmentMs, this.ladder.some(r =>
-        r.adaptiveVariant !== undefined && (r.encodeSpeed ?? 0) >= adaptiveVod.minRungSpeed,
-      ), this.video.playbackRate);
+      const openingCapReached = ramping && openingTranscodeQueueFull(ahead * 1000, observedSegmentMs, this.video.playbackRate);
       if (vod) {
         const waiting = played && !this.video.paused && this.video.readyState < 3 && bufferAhead(this.video) < 0.1;
         if (waiting && !stalled) {
@@ -564,7 +562,7 @@ export class SegmentPipeline {
       } else if (!vod && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
       }
-      let warmForwardLoad = false;
+      let encoderForwardLoad = false;
       if (vod && this.abr.usesEncoder(choice) && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
         const variant = choice.adaptiveVariant;
         const speed = variant !== undefined ? choice.encodeSpeed : undefined;
@@ -574,14 +572,11 @@ export class SegmentPipeline {
             this.warmRung = hint;
             this.onWarmRung?.();
           }
-          warmForwardLoad = this.warmGate.ready(variant, now);
         }
         const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
-        if ((speed !== undefined && !warmForwardLoad) ||
-          bufferMs < rungSwitchBufferMs(true, speed, list.targetDuration * 1000, choice.height)) {
-          choice = rendition;
-          warmForwardLoad = false;
-        }
+        const reserveMs = this.warmGate.switchBufferMs(variant, speed, list.targetDuration * 1000, choice.height ?? 0, now);
+        if (bufferMs < reserveMs) choice = rendition;
+        else encoderForwardLoad = true;
       }
       const previousRendition = rendition;
       if (choice.id !== rendition.id) {
@@ -651,7 +646,7 @@ export class SegmentPipeline {
         }
       }
       if (vod && (openingCapReached || (!ramping && ahead >= target)) &&
-        !(warmForwardLoad && rendition.id !== previousRendition.id) &&
+        !(encoderForwardLoad && rendition.id !== previousRendition.id) &&
         sequence >= replaceThrough && !replacement && seekingTo === null) {
         if (openingCapReached) openingQueueLimited = true;
         if (!first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);

@@ -178,11 +178,10 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         val now = SystemClock.elapsedRealtime()
         if (current.transcode && current.opening(now)) {
           val bufferMs = parameters.bufferedDurationUs / 1000.0
-          val warm = current.ladder.hasWarmRung
           val playableMs = bufferMs / parameters.playbackSpeed
-          if (current.policy.openingTranscodeQueueFull(bufferMs, current.observedSegmentMs, warm, parameters.playbackSpeed)) {
+          if (current.policy.openingTranscodeQueueFull(bufferMs, current.observedSegmentMs, parameters.playbackSpeed)) {
             if (!current.openingQueueLimited) {
-              val cap = current.policy.openingTranscodeBufferMs(current.observedSegmentMs, warm)
+              val cap = current.policy.openingTranscodeBufferMs(current.observedSegmentMs)
               Log.i("vela-media3", "adaptive vod opening queue bufferMs=${bufferMs.toLong()} capMs=$cap nextSegmentMs=${current.observedSegmentMs}")
             }
             current.openingQueueLimited = true
@@ -192,7 +191,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
               )) return true
             return false
           }
-          if (!warm && parameters.playWhenReady && current.openingRung == null && current.resumeLevel == 0) {
+          if (parameters.playWhenReady && current.openingRung == null && current.resumeLevel == 0) {
             val queue = current.openingQueue
             val alreadyPaused = queue.pauseStartedAtMs != null
             if (queue.pauseForSample(now, playableMs, current.throughput.snapshot(now).usefulBodies > 0)) {
@@ -302,7 +301,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         upgradeTarget = replaceTarget ?: previousFormat?.let { chooseUpgrade(current, it, bufferMs, now) }
         val candidate = upgradeTarget
         if (candidate != null && candidate != priorTarget) {
-          val reserveMs = current.ladder.switchBufferMs(candidate, current.transcode, current.targetDurationUs / 1000L)
+          val reserveMs = current.ladder.switchBufferMs(candidate, current.transcode, current.targetDurationUs / 1000L, now)
           Log.d("vela-media3", "adaptive vod target height=${candidate.height} bitrate=${candidate.bitrate} " +
             "bufferMs=${bufferMs.toLong()} reserveMs=$reserveMs")
         }
@@ -327,8 +326,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       if (item !== current || current !== boundItem || steppedUp || from.bitrate != openingBitrate) return null
       val target = chooseUpgrade(current, from, bufferMs ?: bufferedUs / (1000.0 * speed), now) ?: return null
       current.ladder.warm(target, now)
-      if (!current.ladder.upgradeAdmitted(target, now)) return null
-      return current.ladder.switchBufferMs(target, current.transcode, current.targetDurationUs / 1000L)
+      return current.ladder.switchBufferMs(target, current.transcode, current.targetDurationUs / 1000L, now)
     }
 
     override fun canSelectFormat(format: Format, trackBitrate: Int, effectiveBitrate: Long): Boolean {
@@ -350,8 +348,8 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       }
       val bufferMs = bufferedUs / (1000.0 * speed)
       if (format.bitrate > previousBitrate) {
-        return format == replaceTarget || (format == upgradeTarget && current.ladder.upgradeAdmitted(format, now) &&
-          current.policy.canCommitUpgrade(bufferMs, current.ladder.switchBufferMs(format, current.transcode, current.targetDurationUs / 1000L)))
+        return format == replaceTarget || (format == upgradeTarget &&
+          current.policy.canCommitUpgrade(bufferMs, current.ladder.switchBufferMs(format, current.transcode, current.targetDurationUs / 1000L, now)))
       }
       val risk = bufferMs < current.policy.unopenedUpgradeBufferMs
       if (!risk && previousBitrate == current.checkingEncoderBitrate) return format.bitrate == previousBitrate
@@ -381,7 +379,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         it.bitrate > from.bitrate && retry.allowsUpgrade(now, it.bitrate) &&
           current.policy.canChangeRungHeight(encoder, from.height, it.height) && current.canUpgrade(from, it) &&
           (!encoder || current.policy.encoderReserveFits(it.bitrate,
-            current.ladder.switchBufferMs(it, current.transcode, segmentMs), segmentMs, targetBytes))
+            current.ladder.switchBufferMs(it, current.transcode, segmentMs, now), segmentMs, targetBytes))
       }
       val uhdBudget = current.throughput.legacyUhdBudget(now, from.bitrate)
       val target = eligible.firstOrNull {

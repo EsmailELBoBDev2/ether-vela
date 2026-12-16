@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
+import { AdaptiveWarmGate, adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
 
 test('the first budget applies headroom to the peak segment body rate', () => {
   expect(firstUpgradeBudget(0)).toBe(0);
@@ -65,12 +65,11 @@ test('legacy UHD needs encoder pace measured at HD resolution', () => {
 });
 
 test('opening transcodes bound the queue and confirm partial jumps', () => {
-  expect(openingTranscodeBufferMs(4000, false)).toBe(10_000);
-  expect(openingTranscodeBufferMs(0, false)).toBe(10_000);
-  expect(openingTranscodeBufferMs(4000, true)).toBe(11_000);
-  expect(openingTranscodeQueueFull(6100, 4000, false, 1)).toBe(false);
-  expect(openingTranscodeQueueFull(6600, 4000, false, 1)).toBe(true);
-  expect(openingTranscodeQueueFull(15_997, 4000, false, 1)).toBe(true);
+  expect(openingTranscodeBufferMs(4000)).toBe(10_000);
+  expect(openingTranscodeBufferMs(0)).toBe(10_000);
+  expect(openingTranscodeQueueFull(6100, 4000, 1)).toBe(false);
+  expect(openingTranscodeQueueFull(6600, 4000, 1)).toBe(true);
+  expect(openingTranscodeQueueFull(15_997, 4000, 1)).toBe(true);
   expect(canCommitFirstTarget(true, 720, 1080, 1)).toBe(false);
   expect(canCommitFirstTarget(true, 1080, 1080, 1)).toBe(true);
   expect(canCommitFirstTarget(true, 720, 1080, 2)).toBe(true);
@@ -91,4 +90,32 @@ test('paced markers prefer the explicit header and recognize legacy chunked keep
   expect(encoderPacedResponse(null, 'none', null)).toBe(true);
   expect(encoderPacedResponse(null, 'none', '177486')).toBe(false);
   expect(encoderPacedResponse(null, 'bytes', null)).toBe(false);
+});
+
+test('a refused warm uses the legacy reserve immediately and stays attempted when the target changes', () => {
+  const warm = new AdaptiveWarmGate();
+  const hint = warm.hint(2, 1.5, 1000)!;
+  warm.resolve(2, hint.attempt, false);
+  expect(warm.switchBufferMs(2, 1.5, 4000, 1080, 1001)).toBe(6000);
+  expect(warm.hint(3, 1.5, 2000)).toBeDefined();
+  expect(warm.hint(2, 1.5, 4000)).toBeUndefined();
+});
+
+test('an unanswered or timed out warm leaves the legacy switch available and ignores late admission', () => {
+  const warm = new AdaptiveWarmGate();
+  const hint = warm.hint(2, 1.5, 1000)!;
+  const legacy = rungSwitchBufferMs(true, undefined, 4000, 2160);
+  expect(warm.switchBufferMs(2, 1.5, 4000, 2160, 1001)).toBe(legacy);
+  expect(warm.switchBufferMs(2, 1.5, 4000, 2160, 8000)).toBe(legacy);
+  expect(warm.hint(2, 1.5, 8000)).toBeUndefined();
+  warm.resolve(2, hint.attempt, true);
+  expect(warm.switchBufferMs(2, 1.5, 4000, 2160, 8001)).toBe(legacy);
+});
+
+test('a live warm admission may shorten the legacy reserve but never extend it', () => {
+  const warm = new AdaptiveWarmGate();
+  const hint = warm.hint(2, 1.5, 1000)!;
+  warm.resolve(2, hint.attempt, true);
+  expect(warm.switchBufferMs(2, 1.5, 4000, 2160, 1001)).toBe(7000);
+  expect(warm.switchBufferMs(2, 1.5, 4000, 1080, 1001)).toBe(6000);
 });

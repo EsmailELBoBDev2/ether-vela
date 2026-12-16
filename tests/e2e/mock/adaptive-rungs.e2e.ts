@@ -22,8 +22,6 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
   const openingSegments: number[] = [];
   const openingHeaders = new Map<number, Record<string, string>>();
   let beforeWarm: number[] | undefined;
-  let upperRequestedBeforeAdmission = false;
-  let admitted = false;
   let firstUpper: { sequence: number; lastLower: number } | undefined;
   const warmReplies: { warming: boolean; reason?: string }[] = [];
   page.on('request', request => {
@@ -34,13 +32,11 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
       if (match[1] === '360') openingSegments.push(Number(match[2]));
       else if (!firstUpper) firstUpper = { sequence: Number(match[2]), lastLower: Math.max(...openingSegments) };
     }
-    if (/\/v540\//.test(path) && !admitted) upperRequestedBeforeAdmission = true;
     if (beforeWarm === undefined && /\/sessions\/[^/]+\/warm$/.test(path)) beforeWarm = [...openingSegments];
   });
   page.on('response', async response => {
     if (/\/sessions\/[^/]+\/warm$/.test(new URL(response.url()).pathname)) {
       const result = await response.json() as { warming: boolean; reason?: string };
-      admitted ||= result.warming;
       warmReplies.push(result);
     }
     const match = /\/v360\/seg-(\d+)\.m4s$/.exec(new URL(response.url()).pathname);
@@ -77,8 +73,7 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
       height: value.videoHeight, position: Math.floor(value.currentTime), state: value.readyState,
     })), { timeout: 30_000 }).toMatchObject({ height: 540 });
-    expect(warmReplies).toEqual([{ warming: false, reason: 'warm_unavailable' }, { warming: true }]);
-    expect(upperRequestedBeforeAdmission).toBe(false);
+    expect(warmReplies).toEqual([{ warming: false, reason: 'warm_unavailable' }]);
     expect(firstUpper?.sequence).toBe((firstUpper?.lastLower ?? -2) + 1);
     expect([...segments].sort((a, b) => a - b)).toEqual([360, 540]);
   } finally {

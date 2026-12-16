@@ -41,8 +41,9 @@ internal class AdaptiveVodLadder(
 
   fun canKeepUp(format: Format): Boolean = speed(format)?.let { it >= policy.minRungSpeed } ?: true
 
-  fun switchBufferMs(format: Format, transcode: Boolean, segmentMs: Long): Long =
-    policy.rungSwitchBufferMs(usesEncoder(format, transcode), speed(format).takeIf { rung(format) != null }, segmentMs, format.height)
+  fun switchBufferMs(format: Format, transcode: Boolean, segmentMs: Long, now: Long): Long =
+    if (usesEncoder(format, transcode)) warmGate.switchBufferMs(warmVariant(format), speed(format), segmentMs, format.height, now)
+    else 0L
 
   val hasWarmRung: Boolean get() = facts.any {
     !it.copy && (it.speed ?: manifestSpeeds[it.bandwidth] ?: 0.0) >= policy.minRungSpeed
@@ -56,9 +57,6 @@ internal class AdaptiveVodLadder(
 
   private fun warmVariant(format: Format): Int? =
     rung(format)?.takeIf { !it.copy && speed(format) != null }?.variant
-
-  fun upgradeAdmitted(format: Format, now: Long): Boolean =
-    warmVariant(format)?.let { warmGate.ready(it, now) } ?: true
 
   fun resolveWarm(variant: Int, attempt: Int, admitted: Boolean) = warmGate.resolve(variant, attempt, admitted)
 
