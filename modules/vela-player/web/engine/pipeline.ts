@@ -553,7 +553,7 @@ export class SegmentPipeline {
             let duration = 0;
             void (async () => {
               const candidate = await this.playlist(target, probeSignal);
-              const segment = candidate.ended && candidate.segments.find(s => s.sequence === probeSequence && !s.gap);
+              const segment = candidate.segments.find(s => s.sequence === probeSequence && !s.gap);
               if (segment && (await this.fetchBytes(segment.url, probeSignal)).byteLength) duration = segment.duration * 1000;
             })().catch(() => {}).finally(() => {
               const finished = performance.now();

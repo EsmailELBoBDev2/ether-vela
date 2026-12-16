@@ -9,6 +9,7 @@ import androidx.media3.datasource.DataSourceInputStream
 import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
+import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 
 /** One speculative media request per item. It uses the playback grant and leaves Media3's queue alone. */
@@ -43,7 +44,7 @@ internal class AdaptiveVodProbe(private val policy: AdaptiveVodPolicy, private v
       val start = SystemClock.elapsedRealtime()
       var durationMs = 0.0
       try {
-        durationMs = readSegment(uri, nextUs)
+        durationMs = readSegment(master, uri, nextUs)
       } catch (_: Exception) {
         // A failed speculative read never becomes a playback failure.
       } finally {
@@ -64,13 +65,13 @@ internal class AdaptiveVodProbe(private val policy: AdaptiveVodPolicy, private v
     }, "Vela adaptive VOD probe").also { it.start() }
   }
 
-  private fun readSegment(uri: Uri, nextUs: Long): Double {
+  private fun readSegment(master: HlsMultivariantPlaylist, uri: Uri, nextUs: Long): Double {
     val source = ScopedMediaDataSource(grant, timeoutMs = 4_000)
     val playlist = DataSourceInputStream(source, DataSpec(uri)).use {
       it.open()
-      HlsPlaylistParser().parse(source.uri ?: uri, it) as? HlsMediaPlaylist
+      HlsPlaylistParser(master, null).parse(source.uri ?: uri, it) as? HlsMediaPlaylist
     } ?: return 0.0
-    if (Thread.currentThread().isInterrupted || !playlist.hasEndTag) return 0.0
+    if (Thread.currentThread().isInterrupted) return 0.0
     val segment = playlist.segments.firstOrNull { it.relativeStartTimeUs >= nextUs - 1_000 } ?: return 0.0
     if (segment.hasGapTag || segment.durationUs <= 0) return 0.0
     val segmentUri = UriUtil.resolveToUri(playlist.baseUri, segment.url)
