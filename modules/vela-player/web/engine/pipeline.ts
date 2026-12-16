@@ -390,7 +390,7 @@ export class SegmentPipeline {
     });
     cancelled(signal);
     const vod = this.adaptiveVod && !live && candidates.length > 1;
-    let rendition = (vod ? this.abr.openVod(candidates, this.openingBudget) : undefined) ?? candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
+    let rendition = (vod ? this.abr.openVod(candidates, this.openingBudget, this.initialRenditionId) : undefined) ?? candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
     this.abr.expensive = this.expensiveSwitches;
     const shifted = !live && this.timelineOriginSeconds > 0;
     let startupBuffered = false;

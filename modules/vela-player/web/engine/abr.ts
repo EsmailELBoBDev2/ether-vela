@@ -142,10 +142,11 @@ export class AdaptiveBitrate {
     this.encoderObservation = undefined;
   }
 
-  openVod(ladder: Rendition[], budget = 0) {
+  openVod(ladder: Rendition[], budget = 0, preferred?: string) {
     const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
     this.steppedUp = budget > 0;
     return sorted.find(r => r.id === this.manual) ??
+      sorted.find(r => r.id === preferred && r.bandwidth === budget && rungCanKeepUp(r.encodeSpeed, r.copyRung)) ??
       sorted.filter(r => r.bandwidth <= budget && rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1) ?? sorted[0];
   }
 

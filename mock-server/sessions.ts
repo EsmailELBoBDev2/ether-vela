@@ -354,6 +354,12 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       const rung = mockAdaptiveLadder.find(rung => rung.height === quality.height);
       return rung ? { ...quality, bitrate: rung.bandwidth } : quality;
     });
+    // Simulate an Ether route ceiling below the local selector’s 540p budget.
+    const opening = converted.qualities.find(q => q.height === 360);
+    if (request.abr && opening) plan.openingVariant = {
+      id: opening.id, height: opening.height, bitrateKbps: Math.ceil(opening.bitrate / 1000),
+      mode: 'transcode', reason: 'Opening within the measured route limit.',
+    };
     plan.selectedPathId = converted.id;
   }
   const s: Session = { owner, mediaToken: token, plan, history: [], listeners: new Map(), sequence: 0, expires: Date.now() + 86400000 };

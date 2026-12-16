@@ -83,7 +83,7 @@ internal class TunneledTrackSelector(
       return false
     }
     val audio = TunneledAudio(mime, passthrough(format)).normalized()
-    val canTunnel = store.policy.canTunnel(audio)
+    val canTunnel = store.policy.canTunnel(audio, format.channelCount)
     if (delegate.parameters.tunnelingEnabled) {
       val encoded = TunneledAudio(mime, passthrough = true).normalized()
       if (store.policy.preferPcm(mime) && reportedFallbacks.add(encoded)) {

@@ -322,6 +322,12 @@ internal class Media3Engine(
       }
       override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
                                    mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData) {
+        if (!startupHasFrame && mediaLoadData.dataType == C.DATA_TYPE_MANIFEST && loadEventInfo.dataSpec.uri.isHierarchical) {
+          val uri = loadEventInfo.dataSpec.uri
+          trace("startup_playlist", "opening" to (uri.getQueryParameter("start") == "opening"),
+            "cap" to uri.getQueryParameter("maxBitrate")?.toLongOrNull(), "bytes" to loadEventInfo.bytesLoaded,
+            "loadMs" to loadEventInfo.loadDurationMs, time = eventTime)
+        }
         if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA) return
         val source = plan ?: return
         val format = mediaLoadData.trackFormat

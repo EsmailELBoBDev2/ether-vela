@@ -44,8 +44,8 @@ test('MSE opens on the sustainable encoder without warming or requesting a lower
       const video = page.getByTestId('watch-stage').locator('video');
       await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
         height: value.videoHeight, playing: value.currentTime > 1,
-      })), { timeout: 30_000 }).toEqual({ height: 540, playing: true });
-      expect([...new Set(requests)]).toEqual(['540']);
+      })), { timeout: 30_000 }).toEqual({ height: 360, playing: true });
+      expect([...new Set(requests)]).toEqual(['360']);
       await app.open('/vela/');
     }
   } finally {

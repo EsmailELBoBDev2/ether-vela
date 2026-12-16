@@ -1,6 +1,6 @@
 import { STREAMING_LIMITS } from './streaming';
 import { HEADROOM, playerAdapts } from './delivery';
-import type { AdaptiveRung, PlaybackPlan } from './wire';
+import type { AdaptiveRung, ClientCapabilities, PlaybackPlan, PlaybackRequest } from './wire';
 
 /** Settings for an engine that selects and loads its own adaptive VOD renditions. */
 export const adaptiveVod = {
@@ -40,6 +40,38 @@ export const adaptiveVod = {
 
 export function adaptiveVodPolicy(plan: PlaybackPlan | null | undefined) {
   if (plan && !plan.live && !plan.channelId && plan.media !== 'audio' && playerAdapts(plan)) return adaptiveVod;
+}
+
+/** Ether intersects this hint with verified source peaks, its route estimate and decoder capabilities. */
+export function openingHint(
+  client: ClientCapabilities, screen: { width: number; height: number } | undefined,
+  metered: boolean, previousBps?: number,
+): PlaybackRequest['abr'] {
+  if (!screen || !(client.hls || client.mse)) return;
+  const width = Math.floor(Math.min(screen.width, client.maxWidth ?? Infinity));
+  const height = Math.floor(Math.min(screen.height, client.maxHeight ?? Infinity));
+  if (![width, height].every(n => Number.isFinite(n) && n >= 2 && n <= 32768)) return;
+  const measured = previousBps !== undefined && Number.isFinite(previousBps) && previousBps > 0;
+  const seed = STREAMING_LIMITS[metered ? '720p' : '1080p'];
+  const rate = Math.min(client.maxBitrate ?? Infinity, measured ? previousBps * adaptiveVod.bandwidthFraction : seed.maxBitrate);
+  return { viewport: { width, height }, networkClass: metered ? 'metered' : 'unmetered',
+    sustainableBitrateKbps: Math.max(1, Math.min(10_000_000, Math.floor(rate / 1000))),
+    estimateSource: measured ? 'history' : 'seed' };
+}
+
+/** Validate against the selected master's offers. Never manufacture a URL from a server hint. */
+export function openingQuality(plan: PlaybackPlan, hint: PlaybackRequest['abr']) {
+  const opening = plan.openingVariant;
+  if (!hint || !opening?.id || !adaptiveVodPolicy(plan)) return;
+  const path = plan.paths.find(p => p.id === plan.selectedPathId);
+  const quality = path?.qualities?.find(q => q.id === opening.id);
+  if (!quality || quality.height !== opening.height || quality.width > hint.viewport.width ||
+    quality.height > hint.viewport.height || !(quality.bitrate > 0) ||
+    Math.ceil(quality.bitrate / 1000) !== opening.bitrateKbps || opening.bitrateKbps > hint.sustainableBitrateKbps) return;
+  const rung = adaptiveRungs(plan.ladder).find(r => r.height === quality.height && r.bandwidth === quality.bitrate);
+  if (!rung || !rungCanKeepUp(rung.speed, rung.copy) || opening.mode !== (rung.copy ? 'copy' : 'transcode')) return;
+  if (rung.copy && hint.estimateSource !== 'history') return;
+  return quality;
 }
 
 /** Pick once, before either engine opens media. The engine intersects the result with its playable tracks. */

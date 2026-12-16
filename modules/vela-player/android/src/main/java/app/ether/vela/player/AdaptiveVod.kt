@@ -397,6 +397,18 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       // Media3 iterates the playable formats from highest to lowest bitrate.
       if (previousBitrate <= 0) {
         if (openingBitrate > 0) return format == selectedFormat
+        // Media3 format IDs are master indices. Core resolved Ether's ID to the offered height and peak.
+        if (current.currentRung == null && current.policy.openingHeight > 0) {
+          val preferred = (0 until length()).firstOrNull { i ->
+            val f = getFormat(i)
+            !isTrackExcluded(i, now) && f.height == current.policy.openingHeight &&
+              (f.peakBitrate == current.policy.openingBudget || f.bitrate == current.policy.openingBudget) &&
+              current.ladder.canKeepUp(f) && (!current.usesEncoder(f) ||
+                current.policy.encoderReserveFits(current.policy.openingBudget, current.policy.legacyTranscodeBufferMs,
+                  current.targetDurationUs / 1000L, targetBytes))
+          }
+          if (preferred != null) return format == getFormat(preferred)
+        }
         val rung = current.currentRung ?: return format.bitrate in 1..current.policy.openingBudget &&
           current.ladder.canKeepUp(format) && (!current.usesEncoder(format) ||
             current.policy.encoderReserveFits(format.bitrate, current.policy.legacyTranscodeBufferMs,

@@ -38,6 +38,7 @@ internal data class AdaptiveVodPolicy(
   val warmWindowMs: Long = 7000,
   val warmInitWaitMs: Long = 300,
   val openingBudget: Int = 0,
+  val openingHeight: Int = 0,
 ) {
   fun mayAbandonOpeningLoad(played: Boolean, completed: Boolean, encoder: Boolean): Boolean =
     !completed && (!played || !encoder)
@@ -141,6 +142,7 @@ internal data class AdaptiveVodPolicy(
         policy.number("warmWindowMs")?.toLong()?.takeIf { it > 0 } ?: 7000,
         policy.number("warmInitWaitMs")?.toLong()?.coerceIn(0, 300) ?: 300,
         policy.number("openingBudget")?.toInt() ?: 0,
+        policy.number("openingHeight")?.toInt() ?: 0,
       )
     }
   }

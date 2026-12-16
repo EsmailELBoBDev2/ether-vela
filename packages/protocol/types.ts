@@ -600,6 +600,8 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   paths: PlaybackPath[]; selectedPathId: ID; audioTracks: Track[]; subtitleTracks: Track[];
   /** The selected adaptive HLS master's variants in wire order. Missing speed means the encode rate is unknown. */
   ladder?: AdaptiveRung[];
+  /** First master variant prepared by Ether. The localized reason is for display only. */
+  openingVariant?: { id: ID; height: number; bitrateKbps: number; mode: 'transcode' | 'copy'; reason: string };
   selectedAudioTrackId?: ID; selectedSubtitleTrackId: ID | null; chapters: Chapter[]; fallback: Fallback;
   /** Also carried by SessionSnapshot.plan and full plan events. */
   trickplay?: TrickplayMetadata;
@@ -641,6 +643,9 @@ export interface PlayContext { kind: 'title' | 'playlist' | 'favorites'; id: str
 export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabilities;
   /** Pixel bounds for HDR sources on an SDR output. Each dimension must be at least 2. */
   sdrViewport?: { maxWidth: number; maxHeight: number };
+  /** Auto video opening. Rate includes headroom and is independent of the hard client cap. */
+  abr?: { sustainableBitrateKbps: number; estimateSource: 'history' | 'seed'; networkClass: 'metered' | 'unmetered';
+    viewport: { width: number; height: number } };
   /** Only fields the client does not declare it can process. */
   audioShaping?: Partial<AudioShaping>; positionSeconds?: number; mediaSourceId?: ID; context?: PlayContext;
   versionId?: ID; audioTrackId?: ID; subtitleTrackId?: ID | null; allowTranscode?: boolean; liveMode?: 'adaptive' | 'low-delay';

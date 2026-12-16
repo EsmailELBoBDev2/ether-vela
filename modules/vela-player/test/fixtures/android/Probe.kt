@@ -595,6 +595,10 @@ private fun tunneledStartupRecovery() {
   fun next(policy: TunneledStartupPolicy, vararg interrupted: TunneledAudio) =
     TunneledStartupPolicy.restore("v1", "v1", policy.counts, interrupted.toList())
 
+  check(!initial.canTunnel(aac, 6))
+  check(initial.canTunnel(aac, 2))
+  check(initial.canTunnel(aac.copy(passthrough = true), 6))
+  check(initial.canTunnel(eac3, 6))
   val oneAac = next(initial, aac, aac) // Multiple markers left by one process death count once.
   check(oneAac.canTunnel(aac) && oneAac.count(aac) == 1)
   val twoAac = next(oneAac, aac)
@@ -847,7 +851,11 @@ private fun adaptiveVodAbandon() {
   check(!expired(2_001, id = "other"))
   check(!AdaptiveVodAbandon(policy).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 
+  val opened = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to
+    legacy + mapOf("openingBudget" to 7507000.0, "openingHeight" to 532.0)))!!
+  check(opened.openingBudget == 7507000 && opened.openingHeight == 532)
   val older = AdaptiveVodPolicy.from(mapOf("adaptiveVod" to legacy))!!
+  check(older.openingHeight == 0 && older.openingBudget == 0)
   check(AdaptiveVodAbandon(older).shouldAbandon("high", 1_000_000, 10_000_000, 2_001))
 }
 

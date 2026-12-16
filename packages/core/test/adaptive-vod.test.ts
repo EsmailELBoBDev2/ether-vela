@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../src/wire';
-import { transcodeOpeningBudget, mayAbandonOpeningLoad, AdaptiveWarmGate, adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
+import { openingHint, openingQuality, transcodeOpeningBudget, mayAbandonOpeningLoad, AdaptiveWarmGate, adaptiveRungs, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, openingTranscodeBufferMs, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow } from '../src/adaptive-vod';
 
 test('the first budget applies headroom to the peak segment body rate', () => {
   expect(firstUpgradeBudget(0)).toBe(0);
@@ -159,4 +159,32 @@ test('a transcode opens within the network, device, viewer and encoder ceilings'
   expect(transcodeOpeningBudget({ ...plan, selectedPathId: 'fixed' }, false)).toBe(0);
   expect(mayAbandonOpeningLoad(true, false, true)).toBe(false);
   expect(mayAbandonOpeningLoad(false, false, true)).toBe(true);
+});
+
+test('Ether opening hint sends the active viewport, cold network class and a once-discounted rate in kbps', () => {
+  const screen = { width: 1920, height: 1080 };
+  const client = { hls: true, maxWidth: 1280, maxHeight: 720 } as import('../src/wire').ClientCapabilities;
+  expect(openingHint(client, screen, true)).toEqual({ viewport: { width: 1280, height: 720 },
+    estimateSource: 'seed', networkClass: 'metered', sustainableBitrateKbps: 4000 });
+  expect(openingHint(client, screen, false, 20e6)).toMatchObject({ sustainableBitrateKbps: 13000, estimateSource: 'history' });
+  expect(openingHint({ ...client, maxBitrate: 4e6 }, screen, false, 20e6)?.sustainableBitrateKbps).toBe(4000);
+  expect(openingHint(client, undefined, true)).toBeUndefined();
+  expect(openingHint({ ...client, hls: false }, screen, true)).toBeUndefined();
+});
+
+test('only admit an exact eligible master offer and require history for a verified copy peak', () => {
+  const hint = { viewport: { width: 1920, height: 1080 }, estimateSource: 'history', networkClass: 'unmetered',
+    sustainableBitrateKbps: 9000 } as const;
+  const q = { id: 'base', videoCodec: 'hvc1', url: 'base/index.m3u8', height: 1080, width: 1920, bitrate: 7_660_000 };
+  const plan = { selectedPathId: 'p', paths: [{ id: 'p', kind: 'remux', transport: 'hls', adaptive: true, qualities: [q] }],
+    ladder: [{ height: 1080, bandwidth: q.bitrate, copy: true }],
+    openingVariant: { id: 'base', height: 1080, bitrateKbps: 7660, mode: 'copy', reason: 'Localized text' },
+  } as PlaybackPlan;
+  expect(openingQuality(plan, hint)).toBe(q);
+  expect(openingQuality(plan, { ...hint, estimateSource: 'seed' })).toBeUndefined();
+  expect(openingQuality(plan, { ...hint, sustainableBitrateKbps: 7659 })).toBeUndefined();
+  expect(openingQuality(plan, { ...hint, viewport: { width: 1280, height: 720 } })).toBeUndefined();
+  expect(openingQuality({ ...plan, ladder: [] }, hint)).toBeUndefined();
+  expect(openingQuality({ ...plan, openingVariant: { ...plan.openingVariant!, id: 'stale' } }, hint)).toBeUndefined();
+  expect(openingQuality({ ...plan, openingVariant: undefined }, hint)).toBeUndefined();
 });
