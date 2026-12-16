@@ -15,6 +15,18 @@ export const pluginLibrarySearch = {
   browse: { sorts: [{ id: 'title', directions: ['asc', 'desc'] }], defaultSort: 'title', defaultDirection: 'asc', filters: {} },
 } satisfies Library;
 
+export const pluginLibraryOverflow = {
+  ...pluginLibrarySearch,
+  tabs: [
+    ...pluginLibrarySearch.tabs,
+    ...[
+      'Independent Adventures', 'Arcade Classics', 'Cooperative Campaigns',
+      'Strategy and Simulation', 'Local Multiplayer', 'Puzzle Collections',
+      'Role Playing Adventures', 'Recently Archived',
+    ].map((label, index) => ({ id: `games-view-${index + 3}`, label, kind: 'library' as const, level: 'game' })),
+  ],
+} satisfies Library;
+
 export function pluginLibraryEntries(level?: string): RowEntry[] {
   // The matching games belong to different systems. The matching system name
   // itself must never leak into results from the game level.

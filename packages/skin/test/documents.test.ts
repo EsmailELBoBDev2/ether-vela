@@ -862,6 +862,18 @@ test('a hidden authored Versions action does not suppress the visible fallback',
     .toEqual(['wide-versions', 'detail-versions']);
 });
 
+test('library letter template is inherited, can be omitted, and resolves lazily', () => {
+  for (const options of [{}, { lazy: true }]) {
+    for (const [name, doc] of documents) {
+      expect(resolveDocument(doc, 1440, 'en', undefined, options).libraryLetters, name).toMatchObject({ kind: 'widget', widget: 'libraryLetters' });
+    }
+    const omitted = resolveDocument({
+      ...cinematicDoc, templates: { ...cinematicDoc.templates, velaLibraryLetters: { type: 'box' } },
+    }, 1440, 'en', undefined, options);
+    expect(omitted.libraryLetters).toMatchObject({ kind: 'box', children: [] });
+  }
+});
+
 test('every built-in title uses one shared crew rail at phone, tablet, desktop and TV widths', () => {
   for (const [name, doc] of documents) for (const width of WIDTHS) {
     const walk = (node: RNode): number => {

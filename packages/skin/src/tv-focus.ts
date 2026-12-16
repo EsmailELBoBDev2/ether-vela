@@ -1,6 +1,13 @@
 import { useSyncExternalStore, type ComponentRef, type ComponentType } from 'react';
 import type { TVFocusGuideView, ViewProps } from 'react-native';
 
+import type { LibraryDirectionPress } from './widgets/library/jump-model';
+
+export interface LibraryPressScopeProps extends ViewProps {
+  enabled: boolean;
+  onDirectionPress(event: { nativeEvent: LibraryDirectionPress }): void;
+}
+
 // React Native TV forwards the View ref with requestTVFocus, which is missing from its generated type.
 export type TvFocusGuideRef = ComponentRef<typeof TVFocusGuideView> & { requestTVFocus?(): void };
 
@@ -19,6 +26,7 @@ export type TvFocusMode = 'guided' | 'system' | 'none';
 export interface TvHostFacts {
   /** How D-pad focus is driven on this host. */
   tvFocus: TvFocusMode;
+  libraryPressScope?: ComponentType<LibraryPressScopeProps>;
   /** Whether a presented sheet shares the page's focus or owns a separate window. */
   modalFocus?: 'document' | 'window';
   /** The host reports completed directional focus moves with the two control IDs. */
@@ -74,6 +82,10 @@ export function setTvHostFacts(next: TvHostFacts): void {
 /** The active host's TV focus mode. */
 export function tvFocus(): TvFocusMode {
   return facts.tvFocus;
+}
+
+export function libraryPressScope() {
+  return facts.libraryPressScope;
 }
 
 export function modalFocus() {

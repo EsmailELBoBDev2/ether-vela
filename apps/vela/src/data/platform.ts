@@ -2,11 +2,12 @@
 // build may pin its Ether server), the Keychain/Keystore, this device, and what the native player
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
+import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import Constants from 'expo-constants';
 import { AppState, DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
-import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
@@ -36,6 +37,8 @@ export function setTvKeyboardPreference(enabled: boolean): void {
 setBackdropBlurSupported(Platform.OS === 'ios');
 const tvFacts: TvHostFacts = {
   tvFocus: !Platform.isTV ? 'none' : appleTv ? 'system' : 'guided',
+  libraryPressScope: appleTv && requireOptionalNativeModule('VelaLibraryPress')
+    ? requireNativeViewManager<LibraryPressScopeProps>('VelaLibraryPress') : undefined,
   modalFocus: 'window',
   focusMoves: androidTv || playerFocusMoves,
   pressFocus: Platform.isTV && reportsPlayerPressFocus(),

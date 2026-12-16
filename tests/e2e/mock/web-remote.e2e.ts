@@ -406,13 +406,14 @@ async function backAlongToolbar(page: Page, start: Place, controls: string[]) {
   for (const seen of await frames(page)) expect(seen).toEqual(start);
 }
 
-/** A fictional Plex server on the app's own origin with one movie section of 120 titles in six
- * first-letter buckets, signed in through a stored grant (no plex.tv). Its title-ascending grid is
- * the one the letter jump serves: the mock Ether server has no jump index. */
-async function plexMovies(page: Page, origin: string) {
+/** A fictional Plex server on the app's own origin with one movie section of six first-letter buckets
+ * (`each` titles in each, 120 by default), signed in through a stored grant (no plex.tv). Its
+ * title-ascending grid is the one the letter jump serves: the mock Ether server has no jump index.
+ * From 80 titles a ten-foot library shows the letter strip in place of Jump. */
+async function plexMovies(page: Page, origin: string, each = 20) {
   const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
-  const films = letters.flatMap((letter, l) => Array.from({ length: 20 }, (_, i) => ({
-    ratingKey: String(1000 + l * 20 + i), key: `/library/metadata/${1000 + l * 20 + i}`, type: 'movie',
+  const films = letters.flatMap((letter, l) => Array.from({ length: each }, (_, i) => ({
+    ratingKey: String(1000 + l * each + i), key: `/library/metadata/${1000 + l * each + i}`, type: 'movie',
     title: `${letter} Film ${String(i + 1).padStart(2, '0')}`, year: 2000 + i,
   })));
   await page.route(url => url.origin === origin && url.pathname !== '/vela' && !url.pathname.startsWith('/vela/'), route => {
@@ -425,7 +426,7 @@ async function plexMovies(page: Page, origin: string) {
       : path === '/' ? { ...identity, friendlyName: 'Mock Plex' }
       : path === '/library/sections' ? { size: 1, Directory: [{ key: '1', type: 'movie', title: 'Plex Movies' }] }
       : path === '/library/sections/1/all' ? { size: Math.max(0, Math.min(size, films.length - start)), totalSize: films.length, offset: start, librarySectionID: 1, Metadata: films.slice(start, start + size) }
-      : path === '/library/sections/1/firstCharacter' ? { size: letters.length, Directory: letters.map(letter => ({ key: letter, title: letter, size: 20 })) }
+      : path === '/library/sections/1/firstCharacter' ? { size: letters.length, Directory: letters.map(letter => ({ key: letter, title: letter, size: each })) }
       : { size: 0, Directory: [], Metadata: [] };
     return route.fulfill({ json: { MediaContainer: container } });
   });
@@ -446,7 +447,8 @@ test('webOS Back from a title-sorted grid reaches Jump along the toolbar and bac
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
-  await plexMovies(page, origin);
+  // 78 titles: under the letter strip's 80, so the toolbar keeps its real Jump, and still enough to scroll.
+  await plexMovies(page, origin, 13);
   await installRemote(page);
   await app.open('/vela/library/1?view=library');
   await waitForLaunchDismissal(screen);
@@ -457,6 +459,26 @@ test('webOS Back from a title-sorted grid reaches Jump along the toolbar and bac
   await backAlongToolbar(page, start, ['tab:Recommended:false', 'tab:Library:true', 'tab:Collections:false',
     'Search this library', 'Filters', 'Sort: Title, Ascending', 'Jump to letter']);
   expect(await page.getByRole('button', { name: 'Clear all', exact: true }).count()).toBe(0);
+});
+
+test('webOS Back from a grid whose letter strip shows every letter walks the toolbar without Jump, keeping the grid', async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  await plexMovies(page, origin);
+  await installRemote(page);
+  await app.open('/vela/library/1?view=library');
+  await waitForLaunchDismissal(screen);
+  // 120 titles: every letter is in the strip, and Jump keeps only its unseen place in the toolbar.
+  await expect.poll(() => page.getByRole('navigation', { name: 'Jump to letter' }).getByRole('button').count()).toBe(6);
+  await expect.poll(() => page.getByTestId('library-jump-slot').count()).toBe(1);
+  expect(await page.getByTestId('library-jump').count()).toBe(0);
+  const start = await keptCard(page, 'title-1000', 4);
+  expect(start.scrollTop).toBeGreaterThan(0);
+  // Sort ends the chain: Right past it stays there.
+  await backAlongToolbar(page, start, ['tab:Recommended:false', 'tab:Library:true', 'tab:Collections:false',
+    'Search this library', 'Filters', 'Sort: Title, Ascending']);
 });
 
 test('webOS Back from a grid with two filters reaches Clear all along the toolbar and back, keeping the grid', async ({ app, browser, screen }) => {

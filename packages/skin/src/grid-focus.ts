@@ -1,3 +1,4 @@
+import type { LibraryDirectionPress } from './widgets/library/jump-model';
 // Android TV focus across a grid drawn a batch at a time (render.tsx GridTrack). Android finds the card
 // below among the cards that exist. Below the last drawn row there is only the spacer holding the rest,
 // so a Down press made before the next row is drawn left the grid. It went to the page's Show more, or
@@ -88,6 +89,12 @@ export interface GridKey {
   gridHeld?: boolean;
   /** The native host reserved this direction for the windowed grid. */
   gridIntent?: boolean;
+  /** The host reserved the trailing edge for the grid's letters. */
+  gridExit?: boolean;
+  directionPress?: LibraryDirectionPress;
+  /** The grid lays its columns out right to left: Left steps forward along a row, Right back. The host
+   * reports the direction it reserved the press in, so the grid steps the same way. */
+  gridRtl?: boolean;
   /** The grid card focused at key-down, including when the host can move immediately. */
   focusTag?: number;
 }

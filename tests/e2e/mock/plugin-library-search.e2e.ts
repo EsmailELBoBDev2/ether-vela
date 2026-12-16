@@ -60,3 +60,65 @@ test('a searchable plugin level tab keeps its query and filtered results on Back
     expect((await fetch(fixture, { method: 'DELETE' })).status).toBe(204);
   }
 });
+
+test('ten plugin tabs stay in one scrolling row and reveal the active pill', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const fixture = new URL('/__admin/plugin-library-search?tabs=overflow', origin);
+  expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+  try {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open('/vela/library/games-fixture');
+    const page = runningBrowserPage(origin);
+    const toolbar = page.getByTestId('library-toolbar');
+    const row = toolbar.getByTestId('library-scrolling-tabs');
+    const tabs = row.getByRole('tab');
+    const findTab = (name: string) => row.getByRole('tab', { name, exact: true });
+    const first = findTab('Games');
+    const nearEnd = findTab('Role Playing Adventures');
+    await expect.poll(() => tabs.count()).toBe(10);
+    expect(await toolbar.getByTestId('library-segmented-tabs').count()).toBe(0);
+    expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
+    expect(await tabs.evaluateAll(pills => {
+      const y = pills[0]!.getBoundingClientRect().top;
+      return pills.every(pill => {
+        const label = pill.getAttribute('aria-label');
+        const text = Array.from(pill.querySelectorAll('div, span')).find(node =>
+          node.firstChild?.nodeType === Node.TEXT_NODE && node.textContent === label && getComputedStyle(node).visibility === 'visible');
+        if (!text || Math.abs(pill.getBoundingClientRect().top - y) > 1) return false;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return range.getBoundingClientRect().width <= text.getBoundingClientRect().width + 1;
+      });
+    })).toBe(true);
+    await expect.poll(() => first.getAttribute('aria-selected')).toBe('true');
+    await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBe(0);
+    const search = toolbar.getByRole('textbox', { name: 'Search this library' });
+    const rowBounds = (await row.boundingBox())!;
+    expect(rowBounds.y + rowBounds.height).toBeLessThanOrEqual((await search.boundingBox())!.y);
+    await expect.poll(() => toolbar.getByTestId('library-tabs-fade-right').count()).toBe(1);
+    expect(await toolbar.getByTestId('library-tabs-fade-left').count()).toBe(0);
+    await app.screenshot('plugin-tabs-start');
+
+    // A pointer can scroll to a later pill. Selecting it then centres the pill within the row.
+    await row.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    await nearEnd.click();
+    await expect.poll(() => nearEnd.getAttribute('aria-selected')).toBe('true');
+    const centred = () => row.evaluate(el => {
+      const selected = el.querySelector('[aria-selected=true]')!.getBoundingClientRect();
+      const frame = el.getBoundingClientRect();
+      const target = Math.max(0, Math.min(el.scrollWidth - el.clientWidth,
+        el.scrollLeft + (selected.left + selected.right - frame.left - frame.right) / 2));
+      return selected.left >= frame.left && selected.right <= frame.right && Math.abs(el.scrollLeft - target) <= 2;
+    });
+    await expect.poll(centred).toBe(true);
+    await expect.poll(() => toolbar.getByTestId('library-tabs-fade-left').count()).toBe(1);
+    await app.screenshot('plugin-tabs-near-end');
+    await page.reload();
+    await expect.poll(() => nearEnd.getAttribute('aria-selected')).toBe('true');
+    await expect.poll(centred).toBe(true);
+  } finally {
+    expect((await fetch(fixture, { method: 'DELETE' })).status).toBe(204);
+  }
+});

@@ -10,11 +10,11 @@ test('a failed filtered library keeps its controls above the error and recovers 
   const filters = screen.getByTestId('library-filters').first();
   const retry = screen.getByRole('button', 'Try again', { exact: true }).first();
   const failure = screen.getByText("This library couldn't be opened.", { exact: true }).first();
-  const count = () => browser.evaluate(() => {
+  const searchPrompt = () => browser.evaluate(() => {
     const toolbar = document.querySelector('[data-testid="library-toolbar"]');
-    return toolbar?.querySelector('[aria-live="polite"]')?.textContent ?? '';
+    return toolbar?.querySelector('input')?.getAttribute('placeholder') ?? '';
   });
-  await expect.poll(count).toBe('164 titles');
+  await expect.poll(searchPrompt).toBe('Search 166 titles');
   const origin = await browser.evaluate(() => location.origin);
   const page = runningBrowserPage(origin);
   const arm = (reads: number) => page.request.post(new URL('/__admin/faults', origin).href, { data: { libraryBrowseFailures: reads } });
@@ -35,7 +35,7 @@ test('a failed filtered library keeps its controls above the error and recovers 
 
     await expect(failure).toBeVisible();
     await expect(screen.getByRole('button', 'Filters, 1 active', { exact: true }).first()).toBeVisible();
-    await expect.poll(count).toBe('');
+    await expect.poll(searchPrompt).toBe('Search this library');
     await expect.poll(() => browser.evaluate(() => {
       const toolbar = document.querySelector('[data-testid="library-toolbar"]')?.getBoundingClientRect();
       const failure = document.getElementById('vela-library-failure')?.getBoundingClientRect();
@@ -45,19 +45,19 @@ test('a failed filtered library keeps its controls above the error and recovers 
 
     await retry.tap();
     await expect(failure).toBeHidden();
-    await expect.poll(count).toBe('1 title');
+    await expect.poll(searchPrompt).toBe('Search 1 title');
     await expect(screen.getByTestId('title-title-1-1').first()).toBeVisible();
 
     await app.open('/vela/library/movies?view=library&fav=true&query=NoSuchFixtureTitle');
     await expect(screen.getByText('Nothing matches these filters', { exact: true })).toBeVisible();
-    await expect.poll(count).toBe('0 titles');
+    await expect.poll(searchPrompt).toBe('Search 0 titles');
     await expect(retry).toBeHidden();
     await screenshot('library-empty', 'Nothing matches these filters');
 
     const rejected = encodeURIComponent(JSON.stringify({ favorite: true, year: 12345 }));
     await app.open(`/vela/library/movies?view=library&savedFilters=${rejected}`);
     await expect(screen.getByRole('button', 'Filters', { exact: true }).first()).toBeVisible();
-    await expect.poll(count).toBe('164 titles');
+    await expect.poll(searchPrompt).toBe('Search 166 titles');
     await expect(retry).toBeHidden();
   } finally {
     await arm(0);

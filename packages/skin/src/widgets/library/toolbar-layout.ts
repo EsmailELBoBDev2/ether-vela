@@ -3,6 +3,13 @@ export function shouldReflowLibraryToolbar(fontScale: number): boolean {
   return fontScale >= 1.5;
 }
 
+/** The toolbar's frame around its rows. `unit` is the ten-foot scale on a native TV (jump-model.ts
+ * tenFootUnit, 1 on tvOS) and 1 elsewhere, so a TV's toolbar, and the posters and letter strip under it, sit at
+ * the same share of the screen on tvOS's 1080-point canvas and on Android TV's 540 dp. */
+export function toolbarFrame(unit: number): { paddingVertical: number; gap: number; minWidth: 0 } {
+  return { paddingVertical: 8 * unit, gap: 6 * unit, minWidth: 0 };
+}
+
 /** Arrows describe real clipped content, not the number of tabs or reserved padding. */
 export function tabOverflow(x: number, viewport: number, content: number): { before: boolean; after: boolean } {
   return { before: x > 2, after: content > viewport + 2 && x + viewport < content - 2 };

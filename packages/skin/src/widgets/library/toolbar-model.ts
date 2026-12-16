@@ -77,11 +77,39 @@ export function hasFilterControls(model: LibraryModel | undefined, locked?: stri
 /**
  * How the browse toolbar lays out at a width: `row` puts the tabs (or an opened collection's
  * title), search, Filters, Sort and the count on one row; `stacked` gives the tabs a row over
- * the controls; `phone` also draws Filters and Sort as icons so the count still fits beside them.
+ * the controls; `phone` also draws Filters and Sort as icons and puts the count in search.
  * A TV always has the room for one row.
  */
 export type ToolbarLayout = 'row' | 'stacked' | 'phone';
 export function toolbarLayout(width: number, tv: boolean): ToolbarLayout {
   if (tv || width >= 900) return 'row';
   return width >= 600 ? 'stacked' : 'phone';
+}
+
+export function toolbarPresentation(width: number, tv: boolean) {
+  const layout = toolbarLayout(width, tv);
+  const compact = layout === 'phone';
+  return {
+    layout,
+    compact,
+    count: compact ? 'search' : 'label',
+    jump: compact ? 'sort' : 'toolbar',
+  } as const;
+}
+
+export function toolbarTabLabel(tab: { id: string; label: string; kind?: string }, compact: boolean) {
+  return compact && (tab.kind === 'recommended' || (!tab.kind && tab.id === 'recommended'))
+    ? msg('library.view.forYou')
+    : tab.label;
+}
+
+export const TAB_SEGMENT = { inset: 3, gap: 2, padding: 5, border: 1 };
+
+/** Equal segments need room for the widest natural label in each slot, in both weights. Until
+ * every label has been measured, the scrolling row can already show the real tabs. */
+export function toolbarTabMode(compact: boolean, width: number, labels: readonly (number | undefined)[]): 'segmented' | 'scroll' {
+  if (!compact || !labels.length) return 'scroll';
+  const { inset, gap, padding, border } = TAB_SEGMENT;
+  const slot = (width - 2 * (inset + border) - gap * (labels.length - 1)) / labels.length;
+  return labels.every(label => label !== undefined && Math.ceil(label) + 2 * padding <= slot) ? 'segmented' : 'scroll';
 }

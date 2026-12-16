@@ -5,6 +5,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState, use
 import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, adoptRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryJumpBucket, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
+import { letterStripBuckets } from '@vela/skin/src/widgets/library/jump-model';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
 import { watchViewerVisibility } from '../data/viewer-visibility';
 import { useSectionFocus } from '../section-focus';
@@ -117,6 +118,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     const cached = store.catalogue.cachedLibraryGenres(id);
     return cached ? { key: genresKey, load: 'ready', attempt: 0, value: cached } : noPart;
   });
+  // The store drops a library's index when the server refuses a jump by key; the letters follow it.
+  const heldJump = useSyncExternalStore(store.catalogue.subscribeParts, () => store.catalogue.cachedLibraryJumpIndex(id));
   const [jump, setJump] = useState<Part<LibraryJumpBucket[]>>(() => {
     const cached = store.catalogue.cachedLibraryJumpIndex(id);
     return cached ? { key: jumpKey, load: 'ready', attempt: 0, value: cached } : noPart;
@@ -288,7 +291,6 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     }
     let active = true;
     const leave = new AbortController();
-    setJump({ key: jumpKey, load: 'loading', attempt: 0 });
     void store.catalogue.libraryJumpIndex(id, false, leave.signal).then(value => {
       if (active) setJump({ key: jumpKey, load: 'ready', attempt: 0, value: value ?? [] });
     }).catch(() => {
@@ -317,7 +319,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     const held = current?.value;
     const extrasView = usableView === 'recommended' || usableView === 'collections' || usableView === 'people' || usableView === 'genres' && canRecommend;
     const part = extrasView ? viewPart(usableView, rowsPart, collectionsPart, genresPart) : undefined;
-    const jumpBuckets = jumpEligible && jump.key === jumpKey && jump.load === 'ready' && jump.value && jump.value.length >= 2 ? jump.value : undefined;
+    const jumpValue = jump.key === jumpKey && jump.load === 'ready' ? heldJump ?? jump.value : undefined;
+    const jumpBuckets = jumpEligible && jumpValue && jumpValue.length >= 2 ? jumpValue : undefined;
     // While a new view is read, the library's last view stays on show under the new controls.
     return {
       model: (() => {
@@ -343,7 +346,11 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       viewRequest: requestedView ?? '',
       extras,
       jumpBuckets,
-      jumpStart: jumpEligible ? browseQuery.start : undefined,
+      letterStrip: letterStripBuckets(jumpBuckets),
+      // A window that loaded from the top instead of its jump shows where it really is.
+      jumpStart: jumpEligible ? held ? held.startOffset : browseQuery.start : undefined,
+      // Only for an answer on show, not while the window is read again (a letter picked again).
+      jumpFellBack: held && current?.load !== 'loading' && (browseQuery.start ?? 0) > 0 && held.startOffset === undefined ? browseQuery.start : undefined,
       queryKey: libraryAnswerQuery(id, browseQuery),
       topRequest,
       // Only the reset reads this: viewLoad keeps reporting the earlier Live answer as before.
@@ -352,7 +359,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       extrasLoading: extrasView && (!part || part.load === 'idle' || part.load === 'loading'),
       extrasFailed: extrasView && (part?.load === 'failed' || !!part?.moreFailed),
     };
-  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, jump, jumpKey, id, topRequest]);
+  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, jump, jumpKey, heldJump, id, topRequest]);
 
   const failed = current?.load === 'failed';
   const load: Env['load'] = failed ? 'failed' : page.model ? 'ready' : 'loading';

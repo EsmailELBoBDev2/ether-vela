@@ -261,28 +261,95 @@ ${navigationTrace}
       }
       return within || velaIntentAnchor?.get() === focused
     }
-    if (bounds.size != 4 || bounds[0] != "vela-grid-intent") return false
+    if (bounds.size !in 4..5 || bounds[0] != "vela-grid-intent") return false
     val columns = bounds[1].toIntOrNull() ?: return false
     val total = bounds[2].toIntOrNull() ?: return false
     val more = bounds[3] == "1"
     if (columns <= 0 || total <= 0) return false
+    val index = velaIntentIndex(focused, grid) ?: return false
+    val within = when (velaGridStep(grid, type)) {
+      "up" -> index >= columns
+      "down" -> more || index / columns < (total - 1) / columns
+      "backward" -> index % columns > 0
+      "forward" -> index + 1 < total && (index + 1) % columns != 0
+      else -> return false
+    }
+    return within || velaIntentAnchor?.get() === focused
+  }
+
+  // An intent grid lays its columns out from its start edge (packages/skin/src/render-repeat.tsx), so in
+  // a right-to-left layout column 0 is on the right. Left and Right resolve against the grid's own layout
+  // direction into a step along its rows; the key event reports the same direction (gridRtl) so the
+  // shared grid steps the way this reserved it.
+  private fun velaGridRtl(grid: android.view.View): Boolean =
+    grid.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
+
+  private fun velaGridStep(grid: android.view.View, type: String): String = when (type) {
+    "left" -> if (velaGridRtl(grid)) "forward" else "backward"
+    "right" -> if (velaGridRtl(grid)) "backward" else "forward"
+    else -> type
+  }
+
+  // The position of the intent grid's card that holds the focused view.
+  private fun velaIntentIndex(focused: android.view.View, grid: android.view.View): Int? {
     var ancestor = focused.parent
     while (ancestor is android.view.View && ancestor !== grid) {
       val id = ancestor.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
-      if (id?.startsWith("vela-grid-position:") == true) {
-        val index = id.substringAfter(":").toIntOrNull() ?: return false
-        val within = when (type) {
-          "up" -> index >= columns
-          "down" -> more || index / columns < (total - 1) / columns
-          "left" -> index % columns > 0
-          "right" -> index + 1 < total && (index + 1) % columns != 0
-          else -> return false
-        }
-        return within || velaIntentAnchor?.get() === focused
-      }
+      if (id?.startsWith("vela-grid-position:") == true) return id.substringAfter(":").toIntOrNull()
       ancestor = ancestor.parent
     }
-    return false
+    return null
+  }
+
+  private data class VelaLibraryOrigin(val index: Int, val columns: Int, val total: Int, val rtl: Boolean, val strip: Boolean)
+  private data class VelaDirectionPress(val id: Int, val origin: VelaLibraryOrigin?)
+  private val velaDirectionPresses = mutableMapOf<Pair<Int, Int>, VelaDirectionPress>()
+  private var velaDirectionPressId = 0
+
+  private fun velaLibraryOrigin(focused: android.view.View, grid: android.view.View): VelaLibraryOrigin? {
+    val bounds = (grid.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.split(":") ?: return null
+    if (bounds.size !in 4..5 || bounds[0] != "vela-grid-intent") return null
+    val columns = bounds[1].toIntOrNull() ?: return null
+    val total = bounds[2].toIntOrNull() ?: return null
+    val index = velaIntentIndex(focused, grid) ?: return null
+    if (columns <= 0 || index !in 0 until total) return null
+    return VelaLibraryOrigin(index, columns, total, velaGridRtl(grid), bounds.getOrNull(4) == "1")
+  }
+
+  // Keep platform focus search out of the strip. The shared rule decides whether to enter
+  // from the press's original card, including when native is currently holding a repeat there.
+  private fun isVelaIntentEnd(origin: VelaLibraryOrigin?, grid: android.view.View, type: String): Boolean {
+    if (origin == null || !origin.strip || velaGridStep(grid, type) != "forward") return false
+    return origin.index + 1 == origin.total || (origin.index + 1) % origin.columns == 0
+  }
+
+  private fun velaDirectionFact(event: android.view.KeyEvent, type: String, origin: VelaLibraryOrigin?): com.facebook.react.bridge.WritableMap? {
+    val key = event.deviceId to event.keyCode
+    val down = event.action == android.view.KeyEvent.ACTION_DOWN
+    val began = down && event.repeatCount == 0 && !event.isCanceled
+    val press = when {
+      began -> VelaDirectionPress(++velaDirectionPressId, origin).also { velaDirectionPresses[key] = it }
+      !down || event.isCanceled -> velaDirectionPresses.remove(key)
+      else -> velaDirectionPresses[key]
+    } ?: return null
+    return com.facebook.react.bridge.Arguments.createMap().apply {
+      putInt("id", press.id)
+      putString("direction", type)
+      putString("phase", when {
+        event.isCanceled -> "cancelled"
+        began -> "began"
+        down -> "repeat"
+        else -> "ended"
+      })
+      press.origin?.let { from ->
+        putMap("origin", com.facebook.react.bridge.Arguments.createMap().apply {
+          putInt("index", from.index)
+          putInt("columns", from.columns)
+          putInt("total", from.total)
+          putBoolean("rtl", from.rtl)
+        })
+      }
+    }
   }
 
   // Report quiet on the input thread, where an expensive React commit cannot
@@ -502,6 +569,9 @@ ${navigationTrace}
         val grid = if (keyDown) velaGrid(focused) else null
         val gridIntent = grid != null && focused != null && isVelaIntentKey(focused, grid, type)
         if (keyDown) velaIntentAnchor = if (gridIntent && focused != null) java.lang.ref.WeakReference(focused) else null
+        val origin = if (directional && grid != null && focused != null) velaLibraryOrigin(focused, grid) else null
+        val gridEnd = !gridIntent && grid != null && isVelaIntentEnd(origin, grid, type)
+        val press = if (directional) velaDirectionFact(event, type, origin) else null
         val gridHeld = type == "down" && grid != null && isVelaGridHeld(focused, grid)
         val data = com.facebook.react.bridge.Arguments.createMap().apply {
           putString("eventType", type)
@@ -518,6 +588,12 @@ ${navigationTrace}
           if (grid != null && focused != null) putInt("focusTag", focused.id)
           if (gridHeld) putBoolean("gridHeld", true)
           if (gridIntent) putBoolean("gridIntent", true)
+          // Only an intent grid's rows step in its layout direction; a rail reserves and steps by the key.
+          if (gridIntent && grid != null && velaGridRtl(grid) &&
+            (grid.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.startsWith("vela-grid-intent:") == true)
+            putBoolean("gridRtl", true)
+          if (gridEnd) putBoolean("gridExit", true)
+          if (press != null) putMap("directionPress", press)
           putString("focus", if (focused == null) "none" else (focused.getTag(com.facebook.react.R.id.react_test_id) as? String) ?: "")
         }
         reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVKey", data)
@@ -528,7 +604,7 @@ ${navigationTrace}
           }
           return true
         }
-        if (gridHeld || gridIntent) return true
+        if (gridHeld || gridIntent || gridEnd) return true
         if (lazyDirection != null && event.action == android.view.KeyEvent.ACTION_DOWN) {
           if (velaHeldPresses > 0 && focused === velaHeldOn?.get()) {
             velaHeldPresses = minOf(velaHeldPresses + 1, 3)

@@ -96,6 +96,11 @@ export function libraryBackStep<T, C = unknown>(
         if (focused === card) forget();
       });
     },
+    /** Focus went to a control beside the cards that takes Back itself (the letter strip): let go of
+     * the card now, not a frame later, so a Back that comes first is the control's. */
+    elsewhere() {
+      forget();
+    },
     /** A card went away: let go now if it had focus. */
     remove(card: C) {
       if (focused === card) forget();

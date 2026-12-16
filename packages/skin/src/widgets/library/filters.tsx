@@ -20,7 +20,7 @@ import { useLook } from '../common/look';
 import { sheetInsets } from '../common/sheet-layout';
 import { BottomSheet, SheetModal } from '../common/sheet-modal';
 import { TextField } from '../common/text-field';
-import { activeJumpBucket, JUMP_TILE_GAP, jumpGridColumns, jumpGridRows } from './jump';
+import { activeJumpBucket, JUMP_TILE_GAP, jumpGridColumns, jumpGridRows, jumpTo } from './jump';
 import { Button, CENTRED, ToolbarField } from './toolbar-controls';
 import { activeFilters, clearFiltersArg, facetLabel, lockedFacet } from './toolbar-model';
 import { YearInput } from './year-input';
@@ -340,10 +340,8 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
   // Panel has 16px horizontal padding and a 1px border on each side.
   const columns = jumpGridColumns(outerWidth - 34, Platform.isTV);
   const rows = jumpGridRows(buckets, columns);
-  const choose = (startOffset: number) => {
-    const target = startOffset > 0 ? startOffset : 0;
-    host.dispatch('libraryFilter', target > 0 ? `start|${target}` : 'start|');
-    onJump(target);
+  const choose = (bucket: LibraryJumpBucket) => {
+    onJump(jumpTo(host, bucket));
     onClose();
   };
   return <Panel label={msg('library.jumpTitle')} anchor={anchor} onClose={onClose} width={JUMP_PANEL_WIDTH}>
@@ -353,18 +351,22 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
         {row.map(bucket => <JumpTile key={bucket.key} bucket={bucket}
           selected={active ? active.key === bucket.key : bucket.startOffset === 0}
           preferred={bucket.key === preferredKey}
-          onPress={() => choose(bucket.startOffset)} />)}
+          onPress={() => choose(bucket)} />)}
         {Array.from({ length: columns - row.length }, (_, index) => <View key={`spacer-${index}`} pointerEvents="none" style={{ flex: 1 }} />)}
       </View>)}
     </PanelList>
     {!!page?.jumpStart && <View style={{ flexDirection: 'row', justifyContent: 'flex-start' }}>
-      <Button testID="library-jump-top" label={msg('library.jumpTop')} quiet onPress={() => choose(0)} />
+      <Button testID="library-jump-top" label={msg('library.jumpTop')} quiet onPress={() => {
+        host.dispatch('libraryFilter', 'start|');
+        onJump(0);
+        onClose();
+      }} />
     </View>}
   </Panel>;
 }
 
 /** The sorts a library offers, and the direction when the sort in force has two. */
-export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): void }) {
+export function SortPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClose(): void; onJump?(): void }) {
   const host = useHost();
   const model = host.env.library?.model;
   if (!model) return null;
@@ -379,6 +381,7 @@ export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): voi
         <Button wrapLabel role="radio" label={msg('library.ascending')} selected={model.direction === 'asc'} onPress={() => host.dispatch('librarySortFlip', 'asc')} />
         <Button wrapLabel role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => host.dispatch('librarySortFlip', 'desc')} />
       </Section>}
+      {onJump && <Button testID="library-jump-from-sort" wrapLabel label={msg('library.jumpLabel')} onPress={onJump} />}
     </PanelList>
   </Panel>;
 }
