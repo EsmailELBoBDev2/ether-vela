@@ -25,6 +25,8 @@ import { seekBurst } from './seek-burst';
 import { watchUpNextSeek } from './up-next-model';
 
 const SEEK_BURST_MS = 90;
+const LOCAL_SEEK_COMMAND_MS = 5_000;
+const LOCAL_SEEK_BUFFERING_MS = 1_250;
 
 export interface PlaybackSession {
   chrome: Omit<PlayerChromeState, 'title' | 'close'>;
@@ -100,12 +102,21 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // A transport command belongs to the session it was sent on.
   const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
   const nextId = useRef(0);
-  const [localSeek, setLocalSeek] = useState<{ plan: PlaybackPlan }>();
+  const [localSeek, setLocalSeek] = useState<{ plan: PlaybackPlan; seconds: number }>();
   useEffect(() => {
     if (!localSeek) return;
-    const timer = setTimeout(() => setLocalSeek(undefined), 300);
+    const timer = setTimeout(() => setLocalSeek(undefined), LOCAL_SEEK_COMMAND_MS);
     return () => clearTimeout(timer);
   }, [localSeek]);
+  // The host may apply the command after the next render. Time the spinner from the
+  // engine's first waiting report so command delivery doesn't consume the grace period.
+  const localSeekWaiting = !!localSeek && belongs(snapshot, localSeek.plan)
+    && (snapshot.waiting || snapshot.seekTarget !== null || snapshot.state === 'buffering');
+  useEffect(() => {
+    if (!localSeekWaiting) return;
+    const timer = setTimeout(() => setLocalSeek(undefined), LOCAL_SEEK_BUFFERING_MS);
+    return () => clearTimeout(timer);
+  }, [localSeek, localSeekWaiting]);
   const pendingQuality = useRef(0);
   const pendingQualitySource = useRef<number | undefined>(undefined);
   const [pendingQualityId, setPendingQualityId] = useState<string>();
@@ -355,7 +366,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       ? { type: 'seek' as const, seconds: target, local: true }
       : input;
     if (command.type === 'seek' || command.type === 'seekBy') {
-      setLocalSeek(command.type === 'seek' && command.local && current ? { plan: current } : undefined);
+      setLocalSeek(command.type === 'seek' && command.local && current ? { plan: current, seconds: command.seconds } : undefined);
     }
     setSent({ command: { ...command, id: nextId.current } as Command, on: sessionIdRef.current });
   }, [vela, begin, external]);
@@ -716,6 +727,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         if (duration !== next.duration || state !== next.state) next = { ...next, duration, state };
       }
       latest.current = next;
+      if (localSeek && belongs(next, localSeek.plan) && !next.waiting && next.seekTarget === null
+        && (next.state === 'playing' || next.state === 'paused') && Math.abs(next.position - localSeek.seconds) < 1.5) {
+        setLocalSeek(active => active === localSeek ? undefined : active);
+      }
       imageSubtitles.update(next);
       if (observeVersionSwitch.current?.(next)) return;
       const previousSeekCount = upNextSeek.current?.landed ?? 0;
