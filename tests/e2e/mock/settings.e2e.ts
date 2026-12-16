@@ -105,6 +105,12 @@ describe('Settings deterministic release gate', () => {
     const home = chosen(screen, 'On launch', 'Home');
     await expect(home).toBeFocused();
     await home.press('ArrowDown');
+    const prompt = chosen(screen, "Ask who's watching when Vela opens", 'Off');
+    await expect(prompt).toBeFocused();
+    await prompt.press('ArrowDown');
+    const away = chosen(screen, 'Ask after time away', 'Off');
+    await expect(away).toBeFocused();
+    await away.press('ArrowDown');
     const original = chosen(screen, 'On Wi-Fi', 'Original');
     await expect(original).toBeFocused();
     await original.press('ArrowRight');
