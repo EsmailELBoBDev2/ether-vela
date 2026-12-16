@@ -410,11 +410,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, disabled, focusPaint) : null;
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
-  const shelfTrack = env.route === 'home' && liteRender() && !!focusAwareClipping()
-    && node.children.some(child => child.kind === 'repeat' && child.over === 'row.items')
-    && !!use(RowScroll);
   const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env),
-    ...(shelfTrack ? { removeClippedSubviews: true, collapsable: false } : {}),
     ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
@@ -1061,7 +1057,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
-        {...homeViewportClipping(homeScroll, liteRender(), focusAwareClipping())}>
+        {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
         {content}
       </AScroll>
     );
