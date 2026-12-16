@@ -3478,7 +3478,7 @@
       "type": "object"
     },
     "Renderer": {
-      "const": 35,
+      "const": 36,
       "description": "The RENDERER_VERSION this schema describes."
     },
     "RepeatNode": {

@@ -109,3 +109,38 @@ test('wrapped title actions keep the corners of a single-line pill', () => {
   expect(pill).toMatchObject({ minHeight: 48, borderRadius: 24, borderTopLeftRadius: 12, borderTopRightRadius: 24 });
   expect(pill.height).toBeUndefined();
 });
+
+test('a hero Restart template owns the layout at both widths but never the action or label', async () => {
+  const { resolveDocument } = await import('../src/resolve');
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  for (const lazy of [true, false]) for (const width of [390, 1440]) {
+    const doc = resolveDocument({ ...cinematicDoc, templates: { velaHeroRestart: {
+      type: 'box', press: { action: 'home' }, label: 'Wrong',
+      style: { height: '48px', 'border-radius': '5px' }, small: { height: '44px' },
+      children: [{ type: 'icon', symbol: 'restart' }, { type: 'text', text: 'Wrong', small: { display: 'none' } }],
+    } } }, width, 'en', undefined, { lazy });
+    const button = restartAction(secondary, undefined, 'film|src|audio|0', 'Restart', width === 390, doc.heroRestart);
+    expect(button.press).toEqual({ action: 'play', arg: 'film|src|audio|0' });
+    expect(button.label).toBe('Restart');
+    expect(button.base.style).toMatchObject({ height: width === 390 ? '44px' : '48px', 'border-radius': '5px' });
+    expect(button.children[0]).toMatchObject({ kind: 'icon', symbol: 'restart' });
+    expect(button.children[1]).toMatchObject({ kind: 'text', text: 'Restart' });
+    expect(button.children[1]?.base.style.display === 'none').toBe(width === 390);
+  }
+});
+
+test('absent and interactive nested templates preserve the default Restart', async () => {
+  const { resolveDocument } = await import('../src/resolve');
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
+  const nested = resolveDocument({ ...cinematicDoc, templates: { velaHeroRestart: {
+    type: 'box', children: [{ type: 'box', press: { action: 'home' } }],
+  } } }, 390);
+  for (const doc of [resolveDocument(cinematicDoc, 390), nested]) {
+    expect(doc.heroRestart).toBeUndefined();
+    for (const compact of [true, false]) {
+      const button = restartAction(secondary, secondary, 'film|||0', 'Restart', compact, doc.heroRestart);
+      expect(button.base.style['border-radius']).toBe('9999px');
+      expect(button.children[0]?.kind).toBe(compact ? 'icon' : 'text');
+    }
+  }
+});
