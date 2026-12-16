@@ -18,7 +18,7 @@ import { personDates } from '../discovery/person-date';
 import { adoptRows } from '../discovery/progress';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { detailModel, entry, feedRow, knownPlaybackDuration, libraryLiveCard, pluginVideoItem, withDateDisplay, withPluginChildren } from '../discovery/models';
-import { detailCard, detailWatched, recorded, type Watched } from '../discovery/progress';
+import { detailCard, detailWatched, recorded, watchedProgressCard, watchedCard, type Watched } from '../discovery/progress';
 import type { Card, Choice, CollectionModel, CollectionRowsModel, DetailModel, LibraryJumpBucket, LibraryLiveModel, LibraryModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
 import { msg } from '../i18n';
@@ -112,8 +112,8 @@ const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringi
 
 export class Catalogue {
   private readonly launchPreparation = new ClientLaunchPreparation();
-  private playbackDurations = new Map<string, number>();
-  private playbackDurationsEpoch = -1;
+  private progressEpoch = -1;
+  private readonly progress = new Map<string, Watched>();
 
   prepareClientApp(id: string, parentOrigin?: string): (() => void) | undefined {
     return this.launchPreparation.prepare(this.launchKey(id, parentOrigin), signal => this.launchClientApp(id, { parentOrigin, intent: 'prefetch' }, signal));
@@ -143,10 +143,25 @@ export class Catalogue {
     return { ...launch, intent };
   }
 
-  private titleWithPlaybackDuration(title: V.Title): V.Title {
-    if (knownPlaybackDuration(title.watch?.durationSeconds) !== undefined || this.playbackDurationsEpoch !== this.session.epoch) return title;
-    const seconds = this.playbackDurations.get(title.id);
-    return seconds === undefined ? title : { ...title, durationSeconds: seconds };
+  progressCard = (card: Card): Card => {
+    const watched = this.progressEpoch === this.session.epoch ? this.progress.get(card.id) : undefined;
+    if (!watched || Date.parse(card.lastViewedAt ?? '') > Date.parse(watched.viewedAt ?? '')) return card;
+    return watchedProgressCard(card, watched);
+  };
+
+  private projectDetail(model: DetailModel, answer: V.TitleDetail): DetailModel {
+    const cards = [...model.title, ...model.episodes, ...(model.nextUp ?? [])];
+    const wire = new Map([answer.title, ...(answer.episodes ?? []), ...(answer.nextUp ? [answer.nextUp] : [])]
+      .map(title => [title.id, title]));
+    for (const card of cards) {
+      const watched = this.progress.get(card.id);
+      if (!watched || this.progressCard(card) === card) continue;
+      const persisted = wire.get(card.id)?.watch;
+      const durationSeconds = !watched.pending && persisted?.positionSeconds === watched.positionSeconds
+        ? knownPlaybackDuration(persisted.durationSeconds) ?? watched.durationSeconds : watched.durationSeconds;
+      model = detailWatched(model, { ...watched, durationSeconds });
+    }
+    return model;
   }
 
   async titleVersions(id: string, signal?: AbortSignal): Promise<V.TitleVersions | null> {
@@ -204,6 +219,12 @@ export class Catalogue {
         const state = optimisticWatchState(this.box.get(), id, feedback, !this.home);
         if (this.home) this.home.feedback(id, feedback, state);
         else this.box.replace(state);
+      }
+      if (change.played !== undefined || change.continueWatching === false) {
+        for (const watchedId of this.progress.keys()) {
+          const card = this.box.get().titles[watchedId]?.value?.title[0];
+          if (watchedId === id || card?.showId === id || card?.seasonId === id) this.progress.delete(watchedId);
+        }
       }
       void this.title(id, true);
       if (feedbackChange && this.box.get().titleFeedback) {
@@ -416,7 +437,7 @@ export class Catalogue {
       this.libraryReads.clear();
       this.librarySnapshots.clear();
       this.collectionReads.clear();
-      this.playbackDurations.clear();
+      this.progress.clear();
       this.parts.update('held', () => new Map());
       this.rowsDue.clear();
       this.pending.clear();
@@ -467,8 +488,8 @@ export class Catalogue {
     const known = this.box.get().titles[id];
     if (known && known.load !== 'failed' && !refresh) return;
     await this.read('titles', id, async connection => {
-      const { model } = await this.detail(connection, id, signal);
-      return preserveSeasonCounts(model, this.box.get().titles[id]?.value);
+      const { model, answer } = await this.detail(connection, id, signal);
+      return preserveSeasonCounts(this.projectDetail(model, answer), this.box.get().titles[id]?.value);
     }, false, signal);
   }
 
@@ -499,9 +520,9 @@ export class Catalogue {
     try {
       connection = await this.session.ready();
       if (signal?.aborted) return;
-      const { model } = await this.detail(connection, id, signal, fresh);
+      const { model, answer } = await this.detail(connection, id, signal, fresh);
       if (epoch === this.session.epoch && !signal?.aborted) this.box.update('titles', titles => ({
-        ...titles, [id]: ready(preserveSeasonCounts(model, titles[id]?.value)),
+        ...titles, [id]: ready(preserveSeasonCounts(this.projectDetail(model, answer), titles[id]?.value)),
       }));
     } catch (error) {
       if (signal?.aborted || epoch !== this.session.epoch) return;
@@ -520,9 +541,7 @@ export class Catalogue {
     const images = await connection.images();
     const features = capabilities.features;
     let model = detailModel(
-      { ...answer, title: this.titleWithPlaybackDuration(answer.title),
-        episodes: answer.episodes?.map(title => this.titleWithPlaybackDuration(title)),
-        nextUp: answer.nextUp ? this.titleWithPlaybackDuration(answer.nextUp) : answer.nextUp },
+      answer,
       images,
       this.artWidth(),
       features.extraPlayback?.available === true,
@@ -597,26 +616,27 @@ export class Catalogue {
   }
 
   /** Where the viewer left a title, applied at once to every title page drawn that shows it. */
-  watched(watched: Watched): void {
-    const seconds = knownPlaybackDuration(watched.durationSeconds);
-    if (seconds !== undefined) {
-      if (this.playbackDurationsEpoch !== this.session.epoch) {
-        this.playbackDurations.clear();
-        this.playbackDurationsEpoch = this.session.epoch;
-      }
-      this.playbackDurations.set(watched.titleId, seconds);
+  watched(watched: Watched): boolean {
+    if (this.progressEpoch !== this.session.epoch) {
+      this.progress.clear();
+      this.progressEpoch = this.session.epoch;
     }
+    const latest = this.progress.get(watched.titleId);
+    if ((latest?.sequence ?? 0) > (watched.sequence ?? 0) ||
+        (watched.pending === false && latest?.sequence !== watched.sequence)) return false;
+    this.progress.set(watched.titleId, watched);
     this.box.update('titles', titles => {
       let changed = false;
       const next: typeof titles = {};
       for (const [id, known] of Object.entries(titles)) {
         const value = known.value;
-        const shows = !!value && (id === watched.titleId || value.episodes.some(card => card.id === watched.titleId));
+        const shows = !!value && !!detailCard(value, watched.titleId);
         next[id] = shows ? { ...known, value: detailWatched(value!, watched) } : known;
         changed ||= shows;
       }
       return changed ? next : titles;
     });
+    return true;
   }
 
   /**
@@ -624,34 +644,44 @@ export class Catalogue {
    * yet record where the viewer left it keeps the page as drawn and is asked again (after 2, 4
    * and 8 seconds); after that the server's answer stands.
    */
-  reconcile(watched: Watched, attempt = 0): void {
-    for (const [id, known] of Object.entries(this.box.get().titles)) {
-      const value = known.value;
-      if (!value || !detailCard(value, watched.titleId)) continue;
-      void this.reconcileTitle(id, watched, attempt, this.session.epoch);
-    }
+  reconcile(watched: Watched, publish: (saved: Watched) => void, attempt = 0): void {
+    const titles = this.box.get().titles;
+    const ids = Object.keys(titles).filter(id => {
+      const value = titles[id]?.value;
+      return value && detailCard(value, watched.titleId);
+    });
+    if (watched.pending && !ids.includes(watched.titleId)) ids.push(watched.titleId);
+    for (const id of ids) void this.reconcileTitle(id, watched, publish, attempt, this.session.epoch);
   }
 
-  private async reconcileTitle(id: string, watched: Watched, attempt: number, epoch: number): Promise<void> {
-    if (epoch !== this.session.epoch) return;
+  private async reconcileTitle(id: string, watched: Watched, publish: (saved: Watched) => void, attempt: number, epoch: number): Promise<void> {
+    const current = () => epoch === this.session.epoch && this.progress.get(watched.titleId) === watched;
+    if (!current()) return;
+    const retry = () => {
+      if (!current() || attempt >= RECONCILE_ATTEMPTS) return false;
+      const timer = setTimeout(() => {
+        this.reconcileTimers.delete(timer);
+        void this.reconcileTitle(id, watched, publish, attempt + 1, epoch);
+      }, 2000 * 2 ** attempt);
+      this.reconcileTimers.add(timer);
+      return true;
+    };
     try {
       const connection = await this.session.ready();
-      if (epoch !== this.session.epoch) return;
-      const { model } = await this.detail(connection, id);
-      if (epoch !== this.session.epoch) return;
-      if (!recorded(detailCard(model, watched.titleId), watched) && attempt < RECONCILE_ATTEMPTS) {
-        const timer = setTimeout(() => {
-          this.reconcileTimers.delete(timer);
-          void this.reconcileTitle(id, watched, attempt + 1, epoch);
-        }, 2000 * 2 ** attempt);
-        this.reconcileTimers.add(timer);
-        return;
+      if (!current()) return;
+      const { model, answer } = await this.detail(connection, id, undefined, true);
+      if (!current()) return;
+      const card = detailCard(model, watched.titleId);
+      if (!recorded(card, watched) && retry()) return;
+      if (watched.pending && card && id === watched.titleId) {
+        publish({ ...watchedCard(card), played: card.played, sequence: watched.sequence, pending: false,
+          durationSeconds: knownPlaybackDuration(answer.title.watch?.durationSeconds) ?? watched.durationSeconds ?? card.durationSeconds });
       }
       this.box.update('titles', titles => ({
-        ...titles, [id]: ready(preserveSeasonCounts(model, titles[id]?.value)),
+        ...titles, [id]: ready(preserveSeasonCounts(this.projectDetail(model, answer), titles[id]?.value)),
       }));
     } catch {
-      // The page keeps what it shows; the next read brings it up to date.
+      if (watched.pending) retry();
     }
   }
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChoiceId, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
 
 test('a tall version card keeps its content clear of the rounded focus stroke', () => {
   const square = versionControlLayout(4);
@@ -32,7 +32,7 @@ test('version presentation applies badge priority and tidy, de-duplicated chips'
 
 test('stereo rows replace the leading 3D prefix with a chip and spell out the layout', () => {
   const label = '3D · Half Top/Bottom · 4K · Extended · 123 GB';
-  const legacy = { ...version, label, releaseName: label };
+  const legacy = { ...version, label, releaseName: label, sizeBytes: undefined };
   const stereo: VersionItem = { ...legacy, stereo3d: { layout: 'top-bottom', packing: 'half' } };
   expect(versionLabel(legacy)).toBe(label);
   expect(versionMenuChips(legacy)).not.toContain('3D');
@@ -175,21 +175,21 @@ test('a version size chip counts as the server label does, so it never contradic
 });
 
 test('the Versions sheet preserves the server label with each size fact shown once', () => {
-  expect(versionLabel({ ...top, label: 'SD · 9.4 GB · AndreMor · 9.4 GB' })).toBe('SD · 9.4 GB · AndreMor');
-  expect(versionLabel({ ...top, label: '4K · 10 GB · 1080p · 2 GB · 10.0 gb' })).toBe('4K · 10 GB · 1080p · 2 GB');
+  expect(versionLabel({ ...top, sizeBytes: undefined, label: 'SD · 9.4 GB · AndreMor · 9.4 GB' })).toBe('SD · 9.4 GB · AndreMor');
+  expect(versionLabel({ ...top, sizeBytes: undefined, label: '4K · 10 GB · 1080p · 2 GB · 10.0 gb' })).toBe('4K · 10 GB · 1080p · 2 GB');
   expect(versionLabel(top)).toBe(top.label);
 });
 
 test('same-quality version slots show published technical facts in both pickers', () => {
   const placeholder = { ...version, label: 'Same-quality version 1' };
-  expect(versionLabel(placeholder)).toBe('4K Dolby Vision Remux · TrueHD 7.1');
-  expect(versionSheetFacts(placeholder).name).toBe('4K Dolby Vision Remux · TrueHD 7.1');
+  expect(versionLabel(placeholder)).toBe('4K Dolby Vision Remux · TrueHD Atmos 7.1');
+  expect(versionSheetFacts(placeholder).name).toBe('4K Dolby Vision Remux · TrueHD Atmos 7.1');
   expect(versionLabel({ ...placeholder, dynamicRange: undefined, audio: undefined, source: undefined }))
     .toBe('4K · Alternative 1');
 });
 
 test('title rows keep version labels and fill in missing technical facts and release names', () => {
-  const dvd = { ...top, label: 'DVD · SD · 9.4 GB · 9.4 GB', resolution: 'SD' as const, source: 'DVD' as const };
+  const dvd = { ...top, sizeBytes: undefined, label: 'DVD · SD · 9.4 GB · 9.4 GB', resolution: 'SD' as const, source: 'DVD' as const };
   expect(versionSheetFacts({ ...dvd, releaseName: 'Shrek.2.DVD' })).toEqual({
     name: 'DVD · SD · 9.4 GB', facts: '', release: 'Shrek.2.DVD',
   });
@@ -213,4 +213,28 @@ test('a title choice is carried into Play, Restart and Disc menu without touchin
   expect(titleVersionArg('title-1', top, 'play', 'title-1||||other')).toBe('title-1||||other');
   expect(titleVersionArg('title-1', top, 'play', 'episode-1')).toBe('episode-1');
   expect(titleVersionArg('title-1', undefined, 'play', 'title-1')).toBe('title-1');
+});
+
+test('Auto stays a choice as the server resolves and changes its release', () => {
+  for (const label of ['Auto (best available)', 'Auto · 1080p Remux · DTS-HD 5.1 · 29.0 GB',
+    'Auto · now 4K Dolby Vision Blu-ray · TrueHD Atmos 7.1 · 43.2 GB']) {
+    const choice = { ...version, label };
+    expect(versionSummary(choice)).toBe('Auto');
+    expect(versionSheetFacts(choice)).toEqual({ name: 'Auto', facts: '', release: '' });
+    expect(versionMenuChips(choice)).toEqual(['Your choice']);
+  }
+});
+
+test('a row uses the structured source size and audio even when label text disagrees', () => {
+  const remux = { ...version, sizeBytes: Math.round(75.9 * 1024 ** 3),
+    audio: { codec: 'dts', channels: '5.1' }, label: '4K Dolby Vision Remux · DTS-HD 5.1 · 82.6 GB' };
+  expect(versionSheetFacts(remux).name).toBe('4K Dolby Vision Remux · DTS 5.1 · 75.9 GB');
+  expect(versionMenuChips(remux)).toEqual(['Your choice', '4K', 'Dolby Vision']);
+});
+
+test('the Quality choice stays on Auto when Ether names the resolved release as selected', () => {
+  const resolved = { ...version, id: 'active' };
+  const activeAuto = { ...auto, label: 'Auto · now 4K Dolby Vision Remux' };
+  expect(versionChoiceId([activeAuto, resolved], 'active', 'active')).toBe(auto.id);
+  expect(versionChoiceId([auto, resolved], 'active', 'active')).toBe('active');
 });

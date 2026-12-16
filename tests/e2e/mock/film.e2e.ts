@@ -133,12 +133,14 @@ async function preserveWatchState(browser: Browser, titles: string[]) {
 
 describe('Film deterministic release gate', () => {
   // Every case signs in afresh: an earlier case can rotate the server-side grant.
-  test('the title keeps the played runtime and remaining time after Back', async ({ app, browser, screen }) => {
+  test('the title keeps the played runtime and remaining time after Back and updates cached Search and Continue Watching', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
     try {
-      await app.open(`/vela/title/${title}`);
+      await app.open('/vela/search?q=The%20Last%20Observatory');
+      const searchCard = screen.getByTestId(`title-${title}`).first();
+      await searchCard.tap();
       await expect(screen.getByText(/90\s+min/).first()).toBeVisible();
       await screen.getByTestId('detail-play').tap();
       await waitForVideoPlayback(browser, screen);
@@ -158,6 +160,25 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByTestId('detail-play')).toHaveAttribute('aria-label', 'Resume · 2 min left');
       await expect(screen.getByText(/\b3\s+min\b/).first()).toBeVisible();
       await app.screenshot('film-title-played-runtime');
+      const saved = await browser.evaluate(async id => {
+        const response = await fetch('/__admin/download-watch/' + id);
+        if (!response.ok) throw new Error('Reading the saved watch position failed');
+        return response.json() as Promise<{ positionSeconds: number }>;
+      }, title);
+      expect(saved.positionSeconds).toBeGreaterThan(65);
+      const percent = Math.round(saved.positionSeconds / 180 * 100);
+      const progress = (label: string | null) => label?.match(/\b\d+% complete\b/)?.[0];
+      await screen.getByTestId('detail-close').tap();
+      await expect.poll(async () => progress(await page.getByTestId(`title-${title}`).first().getAttribute('aria-label')))
+        .toBe(`${percent}% complete`);
+      await app.screenshot('film-search-saved-progress');
+
+      await screen.getByRole('link', 'Home', { exact: true }).tap();
+      const continueCard = page.getByRole('heading', { name: 'Continue Watching', exact: true })
+        .locator('xpath=ancestor::*[.//a[contains(@href, "/vela/title/")]][1]').getByTestId(`title-${title}`);
+      await expect.poll(async () => progress(await continueCard.getAttribute('aria-label'))).toBe(`${percent}% complete`);
+      await expect(screen.getByText('2 min left', { exact: true })).toBeVisible();
+      await app.screenshot('film-continue-saved-progress');
     } catch (error) {
       await app.screenshot('film-title-runtime-failure');
       throw error;

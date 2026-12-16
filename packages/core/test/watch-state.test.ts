@@ -2,6 +2,8 @@ import { expect, jest, test } from 'bun:test';
 import type { Card } from '../src/models';
 import type { VelaState } from '../src/store';
 import { Home } from '../src/store/home';
+import { searchProgress } from '../src/store/search';
+import { project } from '../src/store/home-progress';
 import { Catalogue } from '../src/store/catalogue';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
@@ -145,7 +147,9 @@ test('reconciliation retries in the current epoch and cancels scheduled reads on
       ready: async () => ({ adapter, images: async () => ({ origin: 'https://fixture.test' }) }),
     };
     const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
-    catalogue.reconcile({ titleId: id, positionSeconds: 900, finished: false });
+    const watched = { titleId: id, positionSeconds: 900, finished: false, pending: true };
+    catalogue.watched(watched);
+    catalogue.reconcile(watched, () => { throw new Error('A stale read cannot settle the stop'); });
     await settle();
     jest.advanceTimersByTime(1999);
     expect(reads).toBe(1);
@@ -272,4 +276,32 @@ test('marking Specials watched leaves an episode of another season (its own seas
   state.home.value!.rows[0]!.items[0] = other;
   const next = optimisticWatchState(state, 'specials', { played: true, season: { showId: 'show', seasonNumber: 0 } });
   expect(next.home.value!.rows[0]!.items.map(value => [value.id, value.progressSeconds])).toEqual([['target', 600], ['keep', 600]]);
+});
+
+test('the same stop projects detail, hero, Continue Watching and cached Search with the played runtime', () => {
+  const state = stateWithCards();
+  const box = new StateBox(state);
+  const catalogue = new Catalogue(box, { onReset() {} } as unknown as Session, () => 640);
+  const home = { ...state.home.value!, heroActions: [{
+    heroId: 'target', targetId: 'target', targetKind: 'movie' as const, reason: 'resume' as const,
+    reasonLabel: '', action: 'resume' as const, actionLabel: 'Resume', actionDetail: '', progress: 0,
+  }] };
+  const local = { titleId: 'target', positionSeconds: 840, durationSeconds: 12_840,
+    finished: false, sequence: 2, pending: true };
+  expect(catalogue.watched(local)).toBe(true);
+  expect(catalogue.watched({ ...local, sequence: 1, positionSeconds: 120, pending: false })).toBe(false);
+  const search = searchProgress(state.search, catalogue.progressCard);
+  const shown = project(home, 0, new Map(), new Map([['target', local]]), new Map(), new Map());
+  const detail = box.get().titles.target!.value!;
+  expect(detail.resumeSeconds).toBe(840);
+  expect(shown.heroActions[0]?.actionDetail).toContain('3 h 20 min');
+  for (const card of [detail.title[0], shown.hero[0], shown.rows[0]?.items[0], search.fast.items[0]]) {
+    expect(card).toMatchObject({ durationSeconds: 12_840, progressSeconds: 840, progressLabel: '7%' });
+  }
+
+  const saved = { ...local, positionSeconds: 0, played: false, pending: false };
+  expect(catalogue.watched(saved)).toBe(true);
+  expect(box.get().titles.target?.value?.resumeSeconds).toBe(0);
+  expect(searchProgress(search, catalogue.progressCard).fast.items[0]?.progressSeconds).toBe(0);
+  expect(project(shown, 0, new Map(), new Map([['target', saved]]), new Map(), new Map()).heroActions[0]?.action).toBe('play');
 });

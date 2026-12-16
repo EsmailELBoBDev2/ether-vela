@@ -68,6 +68,32 @@ export interface SearchState extends V.SearchOptions {
   match?: NonNullable<V.SearchResponse['match']>;
 }
 
+/** Update every result lane while retaining ranks, cursors and unchanged result identities. */
+export function searchProgress(state: SearchState, project: (card: Card) => Card, serverId?: string): SearchState {
+  const items = (cards: Card[]) => {
+    const next = cards.map(project);
+    return next.every((card, index) => card === cards[index]) ? cards : next;
+  };
+  const lane = <T extends SearchLane | SearchSource>(value: T): T => {
+    const next = items(value.items);
+    return next === value.items ? value : { ...value, items: next };
+  };
+  const fast = lane(state.fast), descriptive = lane(state.descriptive), ai = lane(state.ai);
+  const sources = state.sources?.map(lane);
+  const sections = state.sections?.map(section => {
+    if (section.id !== serverId) return section;
+    const results = section.results.map(result => {
+      const card = project(result.card);
+      return card === result.card ? result : { ...result, card };
+    });
+    return results.every((result, index) => result === section.results[index]) ? section : { ...section, results };
+  });
+  if (fast === state.fast && descriptive === state.descriptive && ai === state.ai &&
+      sources?.every((source, index) => source === state.sources?.[index]) !== false &&
+      sections?.every((section, index) => section === state.sections?.[index]) !== false) return state;
+  return { ...state, fast, descriptive, ai, sources, sections };
+}
+
 /** The state slices a search answers in: the app's search, and the audio app's own (musicSearch),
  * which runs beside it without touching the query the app's field and address show. */
 export type SearchSlice = 'search' | 'musicSearch';
@@ -141,6 +167,7 @@ export class Search {
     private readonly requestIntervalMs = SEARCH_INTERVAL_MS,
     /** The state slice it answers in: the app's search, or the audio app's (kept to one library). */
     private readonly slice: SearchSlice = 'search',
+    private readonly progressCard?: (card: Card) => Card,
   ) {
     session.onReset(() => {
       this.stopTimers();
@@ -850,14 +877,22 @@ export class Search {
     this.pause = undefined;
   }
 
+  refreshProgress(): void {
+    this.write(state => state);
+  }
+
   private write(change: (state: SearchState) => SearchState, reason = 'lane'): void {
+    const apply = (state: SearchState) => {
+      const next = change(state);
+      return this.progressCard ? searchProgress(next, this.progressCard, this.box.get().servers.selectedId) : next;
+    };
     if (!searchProfileEnabled) {
-      this.box.update(this.slice, change);
+      this.box.update(this.slice, apply);
       return;
     }
     const before = this.box.get()[this.slice];
     const started = performance.now();
-    this.box.update(this.slice, change);
+    this.box.update(this.slice, apply);
     const after = this.box.get()[this.slice];
     markSearchTiming(after.startedAt, after.generation, 'store-write', {
       reason, changed: after !== before, publishMs: Math.round(performance.now() - started),

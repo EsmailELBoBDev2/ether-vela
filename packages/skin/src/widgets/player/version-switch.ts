@@ -1,6 +1,6 @@
 import type { PlaybackPlan } from '@vela/protocol/types';
 import type { Snapshot } from '@vela/player-api';
-import { isAutomaticVersion } from '../versions';
+import { isAutomaticVersion, versionChoiceId } from '../versions';
 
 type Plan = Pick<PlaybackPlan, 'sessionId' | 'sourceGeneration' | 'seekGeneration' | 'selectedVersionId' | 'playingVersionId' | 'sourceFailure' | 'positionSeconds' | 'versions'> & Partial<Pick<PlaybackPlan, 'state'>>;
 type Sample = Pick<Snapshot, 'sessionId' | 'sourceGeneration' | 'seekGeneration' | 'seekTarget' | 'position' | 'state' | 'waiting' | 'videoPresented'>
@@ -19,9 +19,9 @@ export function versionPictureReady(plan: Plan | null, sample: Sample | null): b
     && (current.state === 'playing' || current.state === 'paused');
 }
 
-export function selectedRecoveryVersion(plan: Pick<Plan, 'selectedVersionId' | 'versions'> | null,
+export function selectedRecoveryVersion(plan: Pick<Plan, 'selectedVersionId' | 'playingVersionId' | 'versions'> | null,
   restore?: { versionId: string | null }): string | undefined {
-  const selected = restore ? restore.versionId : plan?.selectedVersionId;
+  const selected = restore ? restore.versionId : versionChoiceId(plan?.versions, plan?.selectedVersionId, plan?.playingVersionId);
   const version = plan?.versions?.find(item => item.id === selected);
   return selected && !(version && isAutomaticVersion(version)) ? selected : undefined;
 }
@@ -34,7 +34,8 @@ export function versionRecoveryStage(phase: string, retryAfterSeconds: number, s
 
 export function versionSwitchOrigin(plan: Plan, sample: Sample | null, viewerPaused: boolean) {
   const current = currentSample(plan, sample);
-  const selected = plan.versions?.find(version => version.id === plan.selectedVersionId);
+  const choiceId = versionChoiceId(plan.versions, plan.selectedVersionId, plan.playingVersionId);
+  const selected = plan.versions?.find(version => version.id === choiceId);
   const playing = plan.versions?.find(version => version.id === plan.playingVersionId);
   // A selected Auto handle can resolve to any release. Older servers that omit
   // the playing field can only restore a selection they identify as explicit.
@@ -44,7 +45,7 @@ export function versionSwitchOrigin(plan: Plan, sample: Sample | null, viewerPau
     sessionId: plan.sessionId,
     sourceGeneration: plan.sourceGeneration,
     seekGeneration: plan.seekGeneration,
-    selectedVersionId: plan.selectedVersionId,
+    selectedVersionId: choiceId,
     playingVersionId: plan.playingVersionId,
     versionId,
     position: current?.seekTarget ?? current?.position ?? plan.positionSeconds ?? 0,
@@ -56,14 +57,15 @@ type Origin = ReturnType<typeof versionSwitchOrigin>;
 
 /** Only the admitted source for the requested version can release the old version's recovery hold. */
 export function versionCanRecoverInSDR(origin: Origin, plan: Plan, requestedId: string): boolean {
-  return plan.sessionId === origin.sessionId && plan.selectedVersionId === requestedId &&
+  return plan.sessionId === origin.sessionId && versionChoiceId(plan.versions, plan.selectedVersionId, plan.playingVersionId) === requestedId &&
     plan.sourceGeneration > origin.sourceGeneration && !plan.sourceFailure && plan.state !== 'ended';
 }
 
 /** A command acknowledgement is insufficient until the requested selection is ready in the engine. */
 export function versionSwitchOutcome(plan: Plan, sample: Sample | null, requestedId: string, acknowledged: boolean) {
-  if (plan.sourceFailure && (acknowledged || plan.selectedVersionId === requestedId)) return { kind: 'unavailable' } as const;
-  if (plan.selectedVersionId !== requestedId) return { kind: acknowledged ? 'different' : 'waiting' } as const;
+  const selectedId = versionChoiceId(plan.versions, plan.selectedVersionId, plan.playingVersionId);
+  if (plan.sourceFailure && (acknowledged || selectedId === requestedId)) return { kind: 'unavailable' } as const;
+  if (selectedId !== requestedId) return { kind: acknowledged ? 'different' : 'waiting' } as const;
   const current = currentSample(plan, sample);
   if (current?.state === 'failed') return { kind: 'failed', failure: current.failure } as const;
   if (acknowledged && versionPictureReady(plan, sample)) return { kind: 'ready' } as const;
@@ -73,18 +75,19 @@ export function versionSwitchOutcome(plan: Plan, sample: Sample | null, requeste
 /** Reopen the release we were watching if its stream stopped advancing during the switch. */
 export function failedVersionSwitch(origin: Origin, plan: Plan | null, sample: Sample | null, viewerPaused = origin.paused, refusalCode?: string,
   requestedId?: string, outgoingSample?: Sample | null) {
+  const selectedId = versionChoiceId(plan?.versions, plan?.selectedVersionId, plan?.playingVersionId);
   if (!plan || plan.sessionId !== origin.sessionId ||
       (!plan.sourceFailure && requestedId === undefined
-        && (plan.sourceGeneration !== origin.sourceGeneration || plan.selectedVersionId !== origin.selectedVersionId))) {
+        && (plan.sourceGeneration !== origin.sourceGeneration || selectedId !== origin.selectedVersionId))) {
     return { kind: 'superseded' } as const;
   }
 
   const current = currentSample(plan, sample);
-  const restored = requestedId !== undefined && plan.selectedVersionId !== requestedId
+  const restored = requestedId !== undefined && selectedId !== requestedId
     && origin.versionId !== undefined && plan.playingVersionId === origin.versionId;
   const keptPlaying = (!origin.versionId || refusalCode === 'version_unavailable' || refusalCode === 'different_release')
     && !viewerPaused && current && current.seekTarget == null && current.position > origin.position;
-  const original = restored || (plan.sourceGeneration === origin.sourceGeneration && plan.selectedVersionId === origin.selectedVersionId
+  const original = restored || (plan.sourceGeneration === origin.sourceGeneration && selectedId === origin.selectedVersionId
     && plan.playingVersionId === origin.playingVersionId);
   const keptPause = refusalCode === 'version_unavailable' && viewerPaused && current?.seekTarget == null;
   if (original && (refusalCode === 'feature_unavailable' || refusalCode === 'different_release' || keptPlaying || keptPause)

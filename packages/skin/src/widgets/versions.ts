@@ -45,30 +45,56 @@ export function versionStereoLabel(version: VersionItem): string {
   });
 }
 
-/** Some server labels contain the same size in more than one fact. Keep its first occurrence. */
+const audioNames: Record<string, string> = {
+  aac: 'AAC', ac3: 'DD', eac3: 'DD+', truehd: 'TrueHD', dts: 'DTS', dtshd: 'DTS-HD',
+  flac: 'FLAC', opus: 'Opus', mp3: 'MP3', pcm: 'PCM', alac: 'ALAC', vorbis: 'Vorbis', mp2: 'MP2', ac4: 'AC-4',
+};
+const labelledAudio = /^(?:AAC|DD\+?|Dolby Digital\+?|TrueHD|DTS(?:-HD(?: MA)?|:X)?|FLAC|Opus|MP3|PCM|ALAC|Vorbis|MP2|AC-4)(?: Atmos)?(?: \d\.\d)?$/i;
+
+function sourceAudio(version: VersionItem): string {
+  const audio = version.audio;
+  if (!audio) return '';
+  const name = audioNames[audio.codec.toLowerCase().replace(/[^a-z0-9]/g, '')] ?? codec(audio.codec);
+  return [name, audio.atmos ? 'Atmos' : '', audio.channels].filter(Boolean).join(' ');
+}
+
 export function versionLabel(version: VersionItem): string {
+  if (isAutomaticVersion(version)) return msg('player.auto');
+  return sourceVersionLabel(version);
+}
+
+/** Structured source facts take precedence over matching segments in a legacy display label. */
+export function sourceVersionLabel(version: VersionItem): string {
   const alternative = /^Same-quality version (\d+)$/i.exec(version.label);
   if (alternative) {
     const picture = [version.resolution, ranges[version.dynamicRange ?? ''], version.source].filter(Boolean).join(' ');
-    const audio = [codec(version.audio?.codec), version.audio?.channels].filter(Boolean).join(' ');
+    const audio = sourceAudio(version);
     const facts = [picture || codec(version.videoCodec), audio].filter(Boolean).join(' · ');
     return facts && (version.source || audio || version.dynamicRange)
       ? facts : msg('player.version.alternative', { facts: facts ? `${facts} · ` : '', number: alternative[1]! });
   }
   const sizes = new Set<string>();
   const label = version.stereo3d ? version.label.replace(stereoPrefix, '') : version.label;
-  return label.split(' · ').filter(fact => {
+  const canonicalSize = sizeChip(version.sizeBytes);
+  const canonicalAudio = sourceAudio(version);
+  return label.split(' · ').flatMap(fact => {
     const size = fact.match(versionSize);
-    if (!size) return true;
+    if (!size) return [canonicalAudio && labelledAudio.test(fact) ? canonicalAudio : fact];
+    if (canonicalSize) {
+      if (sizes.size) return [];
+      sizes.add(canonicalSize);
+      return [canonicalSize];
+    }
     const key = `${Number(size[1]!.replace(',', '.'))} ${size[2]!.toLowerCase()}`;
-    if (sizes.has(key)) return false;
+    if (sizes.has(key)) return [];
     sizes.add(key);
-    return true;
+    return [fact];
   }).join(' · ');
 }
 
 /** A short version label for the title's action row. */
 export function versionSummary(version: VersionItem): string {
+  if (isAutomaticVersion(version)) return versionLabel(version);
   const range = version.dynamicRange === 'dv' ? 'DV' : ranges[version.dynamicRange ?? ''];
   const quality = [version.resolution, range].filter(Boolean).join(' ');
   return quality || version.label.split(' · ')[0]!.trim();
@@ -84,6 +110,9 @@ function codec(value: string | undefined): string {
 // DD 5.1 · 7.3 GB"), so a version's chip never contradicts its title.
 export function sizeChip(bytes: number | undefined): string {
   if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes.toFixed(0)} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(0)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
   const gb = bytes / 1024 ** 3;
   return `${gb.toFixed(gb >= 100 ? 0 : 1)} GB`;
 }
@@ -100,6 +129,7 @@ export function versionChips(version: VersionItem): string[] {
 /** Details absent from the server label, plus the source's full release name when available. */
 export function versionSheetFacts(version: VersionItem): { name: string; facts: string; release: string } {
   const name = versionLabel(version);
+  if (isAutomaticVersion(version)) return { name, facts: '', release: '' };
   const words = new Set(name.toLowerCase().split(/[^a-z0-9-]+/));
   const source = version.disc?.format === 'dvd' ? 'DVD' : version.disc?.format === 'bluray' ? 'Blu-ray' : version.source;
   const size = name.split(' · ').some(part => versionSize.test(part)) ? '' : sizeChip(version.sizeBytes);
@@ -109,7 +139,7 @@ export function versionSheetFacts(version: VersionItem): { name: string; facts: 
   return {
     name,
     facts: [...facts, size].filter(Boolean).join(' · '),
-    release: comparableRelease && !name.toLowerCase().includes(comparableRelease.toLowerCase()) ? release : '',
+    release: comparableRelease && release !== version.label && !name.toLowerCase().includes(comparableRelease.toLowerCase()) ? release : '',
   };
 }
 
@@ -127,14 +157,16 @@ export function titleVersionArg(titleId: string, version: VersionItem | undefine
 
 /** The smaller fact set that stays legible inside the player's compact quality menu. */
 export function versionMenuChips(version: VersionItem): string[] {
+  if (isAutomaticVersion(version)) return [versionBadge(version)].filter(Boolean);
   const range = ranges[version.dynamicRange ?? ''] ?? '';
+  const size = versionLabel(version).split(' · ').some(part => versionSize.test(part)) ? '' : sizeChip(version.sizeBytes);
   return [
     version.stereo3d ? '3D' : '',
     versionBadge(version),
     version.resolution ?? '',
     range,
     version.audio?.atmos ? 'Dolby Atmos' : '',
-    sizeChip(version.sizeBytes),
+    size,
   ].filter((value, index, values): value is string => !!value && values.indexOf(value) === index);
 }
 
@@ -183,6 +215,17 @@ export function versionRetryNotice(code: string | undefined): string {
 
 export function isAutomaticVersion(version: VersionItem): boolean {
   return version.label === 'Auto' || version.label === 'Auto (best available)' || version.label.startsWith('Auto · ');
+}
+
+/** Ether can tag Auto with its active release and then return that release as selectedVersionId. */
+export function activeAutomaticVersion(versions: readonly VersionItem[] | undefined): VersionItem | undefined {
+  return versions?.find(version => version.label.startsWith('Auto · now '));
+}
+
+export function versionChoiceId(versions: readonly VersionItem[] | undefined, selectedId?: string | null,
+  playingId?: string | null): string | undefined {
+  const auto = !selectedId || selectedId === playingId ? activeAutomaticVersion(versions) : undefined;
+  return auto?.id ?? selectedId ?? undefined;
 }
 
 export function versionMenuGroups<T>(versions: VersionItem[] | undefined, converted: T[]) {

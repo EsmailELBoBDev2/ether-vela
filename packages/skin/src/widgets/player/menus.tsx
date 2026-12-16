@@ -8,7 +8,7 @@ import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
-import { convertedFrom, playingElsewhere, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
+import { convertedFrom, isAutomaticVersion, playingElsewhere, versionChoiceId, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
 import { playbackSettingsGroups, videoUpscalingRow } from '../playback-settings';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
@@ -257,7 +257,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   // Release changes go through the server and can replace a stuck engine path.
   const canChangeVersion = !!plan && !view.ended && !pendingVersionId;
   const groups = versionMenuGroups(plan?.versions, view.qualities);
-  const selectedVersionId = plan?.selectedVersionId;
+  const selectedVersionId = versionChoiceId(groups.versions, plan?.selectedVersionId, plan?.playingVersionId);
   const hasVersions = groups.versions.length > 1;
   const focusVersion = hasVersions && canChangeVersion && groups.versions.some(version =>
     version.id === selectedVersionId && !versionIsUnavailable(version));
@@ -332,8 +332,10 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     hasVersions ? <MenuSection key="versions" look={look} title={msg('player.versions')}>
       {groups.versions.map(version => {
         const unavailable = versionIsUnavailable(version);
-        return <VersionChoiceRow key={`version:${version.id}`} look={look} name={versionLabel(version)}
-          chips={versionMenuChips(version)} stereoLabel={versionStereoLabel(version)}
+        const row = version.id === view.playingVersionId && view.playingLabel && !isAutomaticVersion(version)
+          ? { ...version, label: view.playingLabel } : version;
+        return <VersionChoiceRow key={`version:${version.id}`} look={look} name={versionLabel(row)}
+          chips={versionMenuChips(row)} stereoLabel={versionStereoLabel(version)}
           status={versionRowStatus(version, view.playingVersionId)} unavailable={unavailable}
           selected={version.id === selectedVersionId} pending={version.id === pendingVersionId}
           enabled={canChangeVersion && !unavailable}

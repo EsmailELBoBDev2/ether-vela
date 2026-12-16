@@ -20,7 +20,7 @@ import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
+import { isAutomaticVersion, selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -48,7 +48,8 @@ export function TitleVersionsScope({ id, host, children }: {
   const detail = host.env.detail;
   const scopedDetail = detail && {
     ...detail,
-    title: detail.title.map(card => withPlaybackDuration(card, current?.durationSeconds)),
+    title: detail.resumeSeconds > 0 || !current || isAutomaticVersion(current)
+      ? detail.title : detail.title.map(card => withPlaybackDuration(card, current.durationSeconds)),
     canOpenDiscMenu: detail.canOpenDiscMenu || !!choice?.disc && choice.disc.menus !== 'none',
   };
   const scoped: SkinHost = {
