@@ -426,7 +426,7 @@ export class Playback {
   private readonly trickplayListeners = new Set<() => void>();
 
   /**
-   * `watched` receives only server-confirmed resume state after stop/end, and `reconcile`
+   * `watched` receives the local stop and its persisted resume state, and `reconcile`
    * refreshes the page after the last report (with the stopped title's media class, when known).
    * A session with no reports changes no resume.
    */
@@ -2367,7 +2367,7 @@ export class Playback {
     if (held && result === 'owner') held.deferredWatch = true;
     this.patch({ plan, phase: 'ended' });
     if (result === 'finished') {
-      this.afterWatching(plan, this.box.get().playback.target, plan.positionSeconds, undefined, undefined, this.releaseDuration(plan), true);
+      this.afterWatching(plan, this.box.get().playback.target);
     }
   }
 
@@ -3133,10 +3133,28 @@ export class Playback {
       release();
       return false;
     });
+    const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
+    const media = target?.kind === 'title' ? target.media : undefined;
+    const publish = epoch === this.session.epoch && !!titleId && !plan.extraId &&
+      target?.kind !== 'extra' && plan.purpose !== 'preview' &&
+      (phase !== 'ended' || completeEpisode || held?.deferredWatch);
+    const currentPosition = last && (!last.generations ||
+      (last.generations.sourceGeneration ?? plan.sourceGeneration) === plan.sourceGeneration &&
+      (last.generations.seekGeneration ?? plan.seekGeneration) === plan.seekGeneration) ? last : undefined;
+    const local: Watched | undefined = publish && (last || completeEpisode) ? {
+      titleId, positionSeconds: currentPosition?.seconds ?? 0, finished: completeEpisode || currentPosition?.ended === true,
+      durationSeconds: runtime ?? (!plan.sourceFailure ? plan.durationSeconds : undefined),
+      sequence: ++this.stops, pending: true,
+    } : undefined;
+    const completingEnded = completeEpisode && phase === 'ended' && !held?.deferredWatch;
+    const canShowLocal = !!currentPosition || completeEpisode;
+    const optimistic = canShowLocal && !completingEnded && media !== 'music' && media !== 'photo';
+    if (local && optimistic) this.watched(local, media);
     let confirmedPosition: number | undefined;
     let confirmedDuration: number | undefined;
     let confirmedViewedAt: string | undefined;
     let confirmedPlayed: boolean | undefined;
+    let markedComplete = false;
     try {
       const adapter = held?.adapter ?? (await this.session.ready()).adapter;
       const ack = await reported;
@@ -3152,18 +3170,17 @@ export class Playback {
         }, 'viewer', { canRetry: canStop });
       }
       release();
-      const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
-      if (epoch === this.session.epoch && titleId && !plan.extraId && target?.kind !== 'extra' && plan.purpose !== 'preview') {
+      if (publish && epoch === this.session.epoch) {
         // Advancing from the end of the story lets the credits finish at the viewer's choice.
         // Persist completion after Stop, which itself can write a resume cursor.
         if (completeEpisode && hasTitleManagement(adapter) && (!canStop || await canStop())) {
           await adapter.setTitleWatch(titleId, { played: true, idempotencyKey: this.session.key() });
-          last = { sessionId: plan.sessionId, seconds: 0, ended: true };
+          markedComplete = true;
         }
-        // Some servers return the raw session cursor even though their resume policy drops
-        // it. Read the persisted watch state before publishing any resume UI.
+        // The stop response can carry a raw cursor that the server's resume policy discards.
+        // The detail response supplies the persisted position.
         const detail = await adapter.detail(titleId, true);
-        confirmedPosition = detail.title.watch?.positionSeconds;
+        confirmedPosition = detail.title.watch?.positionSeconds ?? 0;
         confirmedDuration = detail.title.watch?.durationSeconds;
         confirmedViewedAt = detail.title.watch?.lastViewedAt;
         confirmedPlayed = detail.title.watch?.played;
@@ -3171,30 +3188,31 @@ export class Playback {
     } catch {
       // Keep a failed stop eligible for pagehide cleanup.
     }
-    if (!viewerChanged && epoch === this.session.epoch && (phase !== 'ended' || completeEpisode || held?.deferredWatch)) this.afterWatching(plan, target, confirmedPosition, last, reported, runtime ?? confirmedDuration, false, confirmedViewedAt, confirmedPlayed);
+    if (viewerChanged || epoch !== this.session.epoch || !local) return;
+    if (confirmedPosition === undefined && !markedComplete) {
+      if (canShowLocal) this.reconcile(optimistic ? local : { ...local, pending: undefined }, media);
+      return;
+    }
+    const saved: Watched = {
+      ...local, pending: optimistic ? false : undefined,
+      positionSeconds: markedComplete ? 0 : confirmedPosition ?? 0,
+      finished: markedComplete || confirmedPosition === 0 && confirmedPlayed === true,
+      durationSeconds: knownPlaybackDuration(confirmedDuration) ?? local.durationSeconds,
+      viewedAt: confirmedViewedAt, played: markedComplete || confirmedPlayed,
+    };
+    this.watched(saved, media);
+    this.reconcile(saved, media);
   }
 
-  /**
-   * Publish persisted resume state only. The player's raw cursor can be below the server's
-   * resume threshold; drawing it optimistically would make the title action flicker.
-   */
-  private afterWatching(plan: V.PlaybackPlan, target: PlaybackTarget | null, confirmedPosition?: number,
-    last = this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined, reported = this.reporting,
-    confirmedDuration?: number, completed = false, confirmedViewedAt?: string, confirmedPlayed?: boolean): void {
+  /** A server-ended session has already saved completion. */
+  private afterWatching(plan: V.PlaybackPlan, target: PlaybackTarget | null): void {
     const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
     if (!titleId || plan.extraId || target?.kind === 'extra' || plan.purpose === 'preview') return;
-    const finished = completed || last?.ended === true;
-    if (!last && !finished) return;
-    const durationSeconds = confirmedDuration ?? (last && !plan.sourceFailure ? plan.durationSeconds : undefined);
-    const watched: Watched = { titleId, positionSeconds: confirmedPosition ?? last?.seconds ?? 0, finished, durationSeconds, sequence: ++this.stops,
-      ...(confirmedPlayed !== undefined ? { played: confirmedPlayed } : {}),
-      ...(confirmedPosition !== undefined && confirmedViewedAt ? { viewedAt: confirmedViewedAt } : {}) };
-    // Resume eligibility belongs to the server (Ether, for example, drops positions below
-    // 5%). Publish only its answer, never a local position that will immediately disappear.
+    const watched: Watched = { titleId, positionSeconds: plan.positionSeconds, finished: true,
+      durationSeconds: this.releaseDuration(plan) ?? plan.durationSeconds, sequence: ++this.stops };
     const media = target?.kind === 'title' ? target.media : undefined;
-    if (confirmedPosition !== undefined) this.watched(watched, media);
-    const epoch = this.session.epoch;
-    void reported.then(() => { if (epoch === this.session.epoch) this.reconcile(watched, media); });
+    this.watched(watched, media);
+    this.reconcile(watched, media);
   }
 
   private end(): void {

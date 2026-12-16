@@ -5,7 +5,7 @@
 import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, localeContext, msg, number, playingRelease } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
 import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
-import { selectedVersion, sizeChip } from '../versions';
+import { activeAutomaticVersion, isAutomaticVersion, selectedVersion, sizeChip, sourceVersionLabel } from '../versions';
 import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
 import { formatLines, type FormatLines } from './format';
 import { performanceReadings, rate } from './performance';
@@ -203,9 +203,13 @@ export function playbackSourceInfo(
   const selectedPath = plan.paths.find(item => item.id === plan.selectedPathId);
   path ??= selectedPath;
   const versionId = plan.playingVersionId === undefined ? plan.selectedVersionId : plan.playingVersionId;
-  const version = selectedVersion(plan.versions, versionId ?? undefined);
-  const label = plan.playingLabel?.trim() || version?.label.trim() || '';
-  const releaseName = selectedPath?.releaseName?.trim() || version?.releaseName?.trim() || '';
+  const listed = selectedVersion(plan.versions, versionId ?? undefined);
+  const activeAuto = activeAutomaticVersion(plan.versions);
+  const version = listed && !isAutomaticVersion(listed) ? listed : activeAuto;
+  const activeLabel = plan.playingLabel?.trim() || version?.label.replace(/^Auto · now /, '').trim() || '';
+  const label = version ? sourceVersionLabel({ ...version, label: activeLabel }) : activeLabel;
+  const release = selectedPath?.releaseName?.trim() || version?.releaseName?.trim() || '';
+  const releaseName = release === activeLabel || release === plan.playingLabel?.trim() ? '' : release;
   const origin = plan.sourceOrigin?.trim();
   const sourceOrigin = origin && origin !== releaseName && origin !== label ? origin : undefined;
   if (!version && !label && !releaseName && !sourceOrigin) return undefined;
@@ -819,6 +823,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
   const style = snapshot?.subtitleStyle;
   const rendition = snapshot?.backend === 'mse' || snapshot?.diagnostics?.implementation === 'vela-core';
   const playing = playingRelease(plan);
+  const source = playbackSourceInfo(plan, path, decoded, snapshot?.renditionId ?? undefined);
   const native = snapshot?.backend === 'aether-original' || snapshot?.backend === 'aether-hls'
     || snapshot?.backend?.startsWith('media3-') === true;
   const auto = automatic(plan, path, rendition, snapshot?.renditions?.length ?? 0);
@@ -892,10 +897,10 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     quality: currentQuality,
     qualityExplanation: qualityExplanation(plan, path, snapshot),
     path: snapshot?.strategy || path?.kind ? msg(`data.${snapshot?.strategy ?? path?.kind}`) : '',
-    playingLabel: playing?.label ?? '',
+    playingLabel: source?.label || playing?.label || '',
     playingVersionId: playing ? playing.versionId : undefined,
     chapters: chapterMarks(plan?.chapters, duration),
-    source: playbackSourceInfo(plan, path, decoded, snapshot?.renditionId ?? undefined),
+    source,
     stats: decoded,
     facts: barFactsOf(plan, snapshot),
     format: formatOf(snapshot?.format),

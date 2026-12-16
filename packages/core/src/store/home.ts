@@ -709,7 +709,10 @@ export class Home {
     this.stopped = this.publication;
     this.retire();
     if (kept) {
-      this.membership.recordStop(watched.titleId, { origin: watched, winner: watched, at: this.publication, expires: this.clock() + LEDGER_MS });
+      const previous = this.membership.stop(watched.titleId);
+      const at = previous && watched.sequence !== undefined && previous.origin.sequence === watched.sequence
+        ? previous.at : this.publication;
+      this.membership.recordStop(watched.titleId, { origin: watched, winner: watched, at, expires: this.clock() + LEDGER_MS });
       const shown = this.shownStops.get(watched.titleId) ?? new Set<string>();
       this.shownStops.set(watched.titleId, shown.add(stopKey(watched)));
     }

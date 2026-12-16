@@ -350,7 +350,7 @@ function heroAction(hero: WireHero, rows: WireRow[]): HeroAction {
   // The decoration reads the playback target's own watch state. The action names no position;
   // the server resolves where to resume, so a cached Home never replays a stale position.
   const position = action.kind === 'resume' ? target.watch?.positionSeconds : undefined;
-  const duration = target.durationSeconds;
+  const duration = knownPlaybackDuration(target.watch?.durationSeconds) ?? target.durationSeconds;
   const remaining = position !== undefined && duration !== undefined && duration > position && position >= 0
     ? duration - position
     : undefined;

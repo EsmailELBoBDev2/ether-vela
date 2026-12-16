@@ -24,7 +24,7 @@ test('startup is visible synchronously and repeat starts are ignored, not queued
   await playback.stop();
 });
 
-test('stopping publishes the measured duration with the resume position the server accepted', async () => {
+test('stopping shows the observed cursor before reconciling to the saved resume with the played duration', async () => {
   const published: [number, number | undefined][] = []; let reconciled = 0;
   const plan = { sessionId: 's', sourceGeneration: 0, seekGeneration: 0, state: 'playing', titleId: 't', durationSeconds: 634 } as PlaybackPlan;
   const adapter = { command: async () => ({ ...plan, state: 'ended', positionSeconds: 54 }), detail: async () => ({ title: { watch: { positionSeconds: 0 } } }), reportObservation: async () => ({ accepted: true }) };
@@ -32,10 +32,34 @@ test('stopping publishes the measured duration with the resume position the serv
   const box = new StateBox({ playback: { ...initialPlayback, phase: 'playing', sessionId: 's', plan } } as VelaState);
   const playback = new Playback(box, session as unknown as Session, watched => { published.push([watched.positionSeconds, watched.durationSeconds]); }, () => { reconciled++; });
   await playback.observe('s', { positionSeconds: 54, state: 'playing' } as never);
-  await playback.stop();
-  await Promise.resolve();
-  expect(published).toEqual([[0, 634]]);
+  const stopping = playback.stop();
+  expect(published).toEqual([[54, 634]]);
+  await stopping;
+  expect(published).toEqual([[54, 634], [0, 634]]);
   expect(reconciled).toBe(1);
+});
+
+test('a stop during a source change applies the saved cursor without showing the old source observation', async () => {
+  const published: [number, number | undefined][] = [];
+  const plan = { sessionId: 's', sourceGeneration: 1, seekGeneration: 1, state: 'playing', titleId: 't', durationSeconds: 180 } as PlaybackPlan;
+  const saved = Promise.withResolvers<{ title: { watch: { positionSeconds: number } } }>();
+  const adapter = {
+    command: async () => ({ ...plan, sourceGeneration: 2, state: 'ended' }),
+    detail: () => saved.promise,
+    reportObservation: async () => ({ accepted: true }),
+  };
+  const session = { onReset() {}, ready: async () => ({ adapter }) };
+  const box = new StateBox({ playback: { ...initialPlayback, phase: 'playing', sessionId: 's', plan } } as VelaState);
+  const playback = new Playback(box, session as unknown as Session, watched => {
+    published.push([watched.positionSeconds, watched.durationSeconds]);
+  }, () => {});
+  await playback.observe('s', { positionSeconds: 54, state: 'playing', sourceGeneration: 1, seekGeneration: 1 } as never);
+  box.update('playback', state => ({ ...state, plan: { ...plan, sourceGeneration: 2 } }));
+  const stopping = playback.stop();
+  expect(published).toEqual([]);
+  saved.resolve({ title: { watch: { positionSeconds: 45 } } });
+  await stopping;
+  expect(published).toEqual([[45, 180]]);
 });
 
 test('a stop hands the stopped title\'s media class to the reconcile, and none for an undescribed title', async () => {
@@ -119,7 +143,7 @@ test.each([false, true])('stop respects the originating viewer after switching (
   if (changed) viewer = 'different-profile';
   progress.resolve({ accepted: true });
   await Promise.all([reporting, stopping]);
-  expect(calls).toEqual(changed ? ['origin:progress'] : ['origin:progress', 'origin:stop']);
+  expect(calls).toEqual(changed ? ['origin:progress', 'publish'] : ['origin:progress', 'publish', 'origin:stop']);
 });
 
 test.each([false, true])('stale stop retries on the opening server only while its viewer matches (viewer changed: %s)', async changed => {
