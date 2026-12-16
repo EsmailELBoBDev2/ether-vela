@@ -117,12 +117,3 @@ export function scrollAudience(route: boolean, horizontal: boolean, lazyRow: boo
   if (route || !horizontal) return 'route';
   return lazyRow ? 'row' : null;
 }
-
-const SHELVES_AHEAD = 2;
-const CARDS_PER_SHELF = 6;
-
-export function upcomingPosterPaths(rows: readonly { items: readonly { poster: string }[] }[], mounted: number): string[] {
-  return [...new Set(rows.slice(mounted, mounted + SHELVES_AHEAD)
-    .flatMap(row => row.items.slice(0, CARDS_PER_SHELF).map(card => card.poster))
-    .filter(Boolean))];
-}

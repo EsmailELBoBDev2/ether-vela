@@ -1,8 +1,7 @@
-import { useHomeArtworkPrefetch } from './home-artwork-prefetch';
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, upcomingPosterPaths, type LazyFocusDemand, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -133,9 +132,8 @@ type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; laterSh
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false, prefetch }: LazyRepeatBudget & {
+export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false }: LazyRepeatBudget & {
   items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
-  prefetch?: { rows: Parameters<typeof upcomingPosterPaths>[0]; image: Parameters<typeof useHomeArtworkPrefetch>[1] };
 }) {
   const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
   const length = items?.length ?? children?.length ?? 0;
@@ -152,7 +150,6 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const route = useContext(RouteLayout);
   const row = useContext(RowScroll);
   const shown = Math.min(budget, length);
-  useHomeArtworkPrefetch(prefetch ? upcomingPosterPaths(prefetch.rows, shown) : [], prefetch?.image);
   const complete = shown >= length;
   const prefix = useMemo<ReactElement[]>(() => [], [items, draw]);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
