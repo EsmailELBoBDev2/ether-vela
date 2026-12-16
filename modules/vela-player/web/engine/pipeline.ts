@@ -566,7 +566,7 @@ export class SegmentPipeline {
           this.onWarmRung?.();
         }
         const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
-        if (bufferMs < rungSwitchBufferMs(true, speed, list.targetDuration * 1000)) choice = rendition;
+        if (bufferMs < rungSwitchBufferMs(true, speed, list.targetDuration * 1000, choice.height)) choice = rendition;
       }
       if (choice.id !== rendition.id) {
         const candidate = await this.playlist(choice, signal);

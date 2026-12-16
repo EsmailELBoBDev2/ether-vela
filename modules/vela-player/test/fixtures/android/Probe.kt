@@ -852,6 +852,13 @@ private fun adaptiveVodThroughput() {
   check(policy.rungSwitchBufferMs(false, null, 4000) == 0L)
   check(policy.rungSwitchBufferMs(true, null, 4000) == 6000L)
   val legacyReserve = policy.rungSwitchBufferMs(true, null, 4000)
+  val legacyUhdReserve = policy.rungSwitchBufferMs(true, null, 4000, 2160)
+  // A 6.5 s HD queue drained on the first cold UHD fragment on Google TV.
+  check(policy.rungSwitchBufferMs(true, null, 4000, 1080) == legacyReserve)
+  check(!policy.canCommitUpgrade(6499.0, legacyUhdReserve))
+  check(policy.canCommitUpgrade(10_036.0, legacyUhdReserve))
+  check(legacyUhdReserve == policy.rungSwitchBufferMs(true, null, 0, 2160))
+  check(policy.rungSwitchBufferMs(true, 1.2, 4000, 2160) == 7000L)
   check(!policy.canCommitUpgrade(2000.0, legacyReserve))
   check(!policy.canCommitUpgrade(5999.9, legacyReserve))
   check(policy.canCommitUpgrade(6000.0, legacyReserve))
