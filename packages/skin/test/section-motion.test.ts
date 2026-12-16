@@ -13,16 +13,19 @@ import broadcast from '../../protocol/fixtures/skins/broadcast/document';
 
 function navigation(doc: SkinDocument, width: number, isTV = false) {
   const { shell } = resolveDocument(doc, width, 'en', undefined, { tv: isTV });
-  return sectionNavigation(shell, { viewer: 'Viewer', flags: [], canLive: true, small: width < 600,
-    tv: isTV || width >= 1600, isTV } as unknown as Env);
+  // Breakpoint styles resolve against the document width, while landmark visibility reads env.width.
+  const env: Pick<Env, 'width' | 'viewer' | 'flags' | 'canLive' | 'small' | 'tv' | 'isTV'> = {
+    width, viewer: 'Viewer', flags: [], canLive: true, small: width < 640, tv: isTV || width >= 1600, isTV,
+  };
+  return sectionNavigation(shell, env as Env);
 }
 
 test('the visible rail determines the axis across breakpoints and alternative navigation landmarks', () => {
   expect(navigation(starlit, 979).axis).toBe('x');
   expect(navigation(starlit, 980)).toEqual({ axis: 'y', liveFirst: true });
   for (const doc of [gallery, prism]) {
-    expect(navigation(doc, 1599).axis).toBe('x');
-    expect(navigation(doc, 1600).axis).toBe('y');
+    expect(navigation(doc, 979).axis).toBe('x');
+    for (const width of [980, 1280, 1599, 1600, 1920]) expect(navigation(doc, width).axis).toBe('y');
     expect(navigation(doc, 1280, true).axis).toBe('y');
   }
   for (const doc of [ribbon, hubline]) {
