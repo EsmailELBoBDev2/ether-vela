@@ -829,6 +829,13 @@ test('the compact Movies header fits all labels and controls before and after sc
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const { context, page } = await etherPage(origin, { width: 430, height: 844 });
+  const authFailures: string[] = [];
+  page.on('response', response => {
+    const { origin: responseOrigin, pathname } = new URL(response.url());
+    if (responseOrigin === origin && [401, 403].includes(response.status())) {
+      authFailures.push(`${response.status()} ${pathname}`);
+    }
+  });
   try {
     await page.route('**/vela/v0/libraries/movies/items?**', async route => {
       const response = await route.fetch();
@@ -838,8 +845,6 @@ test('the compact Movies header fits all labels and controls before and after sc
     await firstRow(page).waitFor();
     await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
     const toolbar = page.getByTestId('library-toolbar');
-    const segments = toolbar.getByTestId('library-segmented-tabs');
-    const input = toolbar.getByRole('textbox', { name: 'Search this library' });
     const labels = ['For You', 'Library', 'Collections'];
     for (const width of [320, 375, 430]) {
       await page.setViewportSize({ width, height: 844 });
@@ -849,51 +854,79 @@ test('the compact Movies header fits all labels and controls before and after sc
           await scrollBy(page, 250);
           await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
         }
-        // The compact strip starts as a scrolling row until its label and width measurements arrive.
-        await expect.poll(() => segments.getByRole('tab').evaluateAll(tabs =>
-          tabs.map(tab => tab.getAttribute('aria-label')))).toEqual(labels);
+        // Resizing and scrolling can replace the segmented row while measurements settle.
+        // Observe its labels and geometry in the same browser layout.
+        await expect.poll(async () => {
+          const layout = await page.evaluate(viewportWidth => {
+            const node = document.querySelector('[data-testid="library-toolbar"]');
+            if (!node) return null;
+            const segments = node.querySelector('[data-testid="library-segmented-tabs"]');
+            const search = node.querySelector<HTMLInputElement>('input[aria-label="Search this library"]');
+            const filters = node.querySelector('[data-testid="library-filters"]');
+            const sort = node.querySelector('[data-testid="library-sort"]');
+            if (!segments || !search || !filters || !sort) return null;
+
+            const tabs = [...segments.querySelectorAll('[role="tab"]')];
+            const bounds = tabs.map(tab => tab.getBoundingClientRect());
+            const widths = bounds.map(box => box.width);
+            const searchBox = search.getBoundingClientRect();
+            const filterBox = filters.getBoundingClientRect();
+            const sortBox = sort.getBoundingClientRect();
+            const font = getComputedStyle(search, '::placeholder');
+            const style = getComputedStyle(search);
+            const canvas = document.createElement('canvas').getContext('2d')!;
+            canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+            return {
+              labels: tabs.map(tab => tab.getAttribute('aria-label')),
+              tabsInsideViewport: bounds.every(box => box.width > 0 && box.left >= 0 && box.right <= viewportWidth),
+              labelsUnclipped: tabs.every(tab => {
+                const label = tab.getAttribute('aria-label');
+                const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                  const text = walker.currentNode;
+                  if (text.textContent?.trim() !== label || !text.parentElement) continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(text);
+                  const content = range.getBoundingClientRect();
+                  const container = text.parentElement.getBoundingClientRect();
+                  return content.left >= container.left - 1 && content.right <= container.right + 1;
+                }
+                return false;
+              }),
+              equalTabWidths: Math.max(...widths) - Math.min(...widths) <= 1,
+              tabsAboveSearch: segments.getBoundingClientRect().bottom <= searchBox.top,
+              controlsFit: searchBox.width > 0 && filterBox.width > 0 && sortBox.width > 0 &&
+                searchBox.right <= filterBox.left && filterBox.right <= sortBox.left && sortBox.right <= viewportWidth,
+              placeholder: search.placeholder,
+              placeholderFits: canvas.measureText(search.placeholder).width <=
+                search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+            };
+          }, width);
+          return { path: new URL(page.url()).pathname, layout };
+        }).toEqual({
+          path: '/vela/library/movies',
+          layout: {
+            labels,
+            tabsInsideViewport: true,
+            labelsUnclipped: true,
+            equalTabWidths: true,
+            tabsAboveSearch: true,
+            controlsFit: true,
+            placeholder: 'Search 25,852 titles',
+            placeholderFits: true,
+          },
+        });
         expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
         expect(await toolbar.getByTestId('library-jump').count()).toBe(0);
         expect(await toolbar.getByText('25,852 titles', { exact: true }).count()).toBe(0);
-        await expect.poll(() => input.getAttribute('placeholder')).toBe('Search 25,852 titles');
-
-        const tabWidths: number[] = [];
-        for (const label of labels) {
-          const tab = segments.getByRole('tab', { name: label, exact: true });
-          const bounds = (await tab.boundingBox())!;
-          tabWidths.push(bounds.width);
-          expect(bounds.x).toBeGreaterThanOrEqual(0);
-          expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-          expect(await tab.getByText(label, { exact: true }).evaluate(node => {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const text = range.getBoundingClientRect();
-            const container = node.getBoundingClientRect();
-            return text.left >= container.left - 1 && text.right <= container.right + 1;
-          })).toBe(true);
-        }
-        expect(Math.max(...tabWidths) - Math.min(...tabWidths)).toBeLessThanOrEqual(1);
-        const searchBox = (await input.boundingBox())!;
-        const tabRow = (await segments.boundingBox())!;
-        expect(tabRow.y + tabRow.height).toBeLessThanOrEqual(searchBox.y);
-        const filters = (await toolbar.getByTestId('library-filters').boundingBox())!;
-        const sort = (await toolbar.getByTestId('library-sort').boundingBox())!;
-        expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(filters.x);
-        expect(filters.x + filters.width).toBeLessThanOrEqual(sort.x);
-        expect(sort.x + sort.width).toBeLessThanOrEqual(width);
-        const placeholder = await input.evaluate((node: HTMLInputElement) => {
-          const style = getComputedStyle(node);
-          const font = getComputedStyle(node, '::placeholder');
-          const canvas = document.createElement('canvas').getContext('2d')!;
-          canvas.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-          return {
-            textWidth: canvas.measureText(node.placeholder).width,
-            available: node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-          };
-        });
-        expect(placeholder.textWidth).toBeLessThanOrEqual(placeholder.available);
       }
     }
+  } catch (error) {
+    const path = new URL(page.url()).pathname;
+    if (error instanceof Error) {
+      error.message += `\nCompact test page: ${path}. Auth responses: ${authFailures.join(', ') || 'none'}.`;
+    }
+    throw error;
   } finally {
     await page.unrouteAll({ behavior: 'wait' });
     await context.close();
