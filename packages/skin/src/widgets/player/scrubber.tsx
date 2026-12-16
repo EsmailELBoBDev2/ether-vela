@@ -25,6 +25,7 @@ import { useTimelineFocus } from './player-focus';
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
 const SETTLE_MS = 650;
+const STALE_REPEAT_MS = 500;
 /** A released target is held until the engine reports a position this close, or this long passes. */
 const CAUGHT_UP_SECONDS = 1.5;
 const HOLD_MS = 5000;
@@ -67,13 +68,14 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   const [trackWidth, setTrackWidth] = useState(0);
   const thumbX = useSharedValue(0);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const repeat = useRef<{ timer: ReturnType<typeof setInterval>; direction: -1 | 1 } | null>(null);
+  const repeat = useRef<{ timer: ReturnType<typeof setInterval>; stale?: ReturnType<typeof setTimeout>; direction: -1 | 1 } | null>(null);
   const stepTarget = useRef<number | null>(null);
   const duration = view.duration;
   const remoteDisabled = disabled || duration <= 0 || routeFocused === false;
   const stopRepeat = useCallback((direction?: -1 | 1) => {
     if (!repeat.current || (direction && repeat.current.direction !== direction)) return;
     clearInterval(repeat.current.timer);
+    clearTimeout(repeat.current.stale);
     repeat.current = null;
   }, []);
 
@@ -198,10 +200,16 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     const timer = setInterval(() => latest.current.step(direction, performance.now() - start), 150);
     repeat.current = { timer, direction };
   };
+  const refreshRepeat = (direction: -1 | 1) => {
+    const hold = repeat.current;
+    if (hold?.direction !== direction) return;
+    clearTimeout(hold.stale);
+    hold.stale = setTimeout(() => stopRepeat(direction), STALE_REPEAT_MS);
+  };
   useLayoutEffect(() => {
     latest.current = { step, commit, finishHold };
     if (remoteDisabled) finishHold();
-    const target = { focused, disabled: remoteDisabled, step, startRepeat, stopRepeat, finishHold };
+    const target = { focused, disabled: remoteDisabled, step, startRepeat, refreshRepeat, stopRepeat, finishHold };
     remoteTimeline.current = target;
     return () => {
       if (remoteTimeline.current === target) remoteTimeline.current = null;

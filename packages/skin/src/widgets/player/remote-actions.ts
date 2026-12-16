@@ -88,6 +88,7 @@ export type RemoteTimeline = {
   disabled: boolean;
   step(direction: -1 | 1): void;
   startRepeat?(direction: -1 | 1): void;
+  refreshRepeat?(direction: -1 | 1): void;
   stopRepeat?(direction?: -1 | 1): void;
   finishHold?(): void;
 };
@@ -109,12 +110,16 @@ export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline 
   const direction = eventType === 'right' ? 1 : -1;
   const focused = timeline?.focused && !timeline.disabled;
   if (!pressed(event)) {
-    if (!event.repeatCount) {
+    if ((event.repeatCount ?? 0) <= 0) {
       held.delete(eventType);
       timeline?.stopRepeat?.();
-    } else if (focused && !held.has(eventType)) {
-      held.add(eventType);
-      timeline.startRepeat?.(direction);
+    } else if (focused) {
+      if (!held.has(eventType)) {
+        held.add(eventType);
+        timeline.startRepeat?.(direction);
+      }
+      // Only real repeated downs arm the timeout. Keep claiming the up after expiry.
+      timeline.refreshRepeat?.(direction);
     }
     return false;
   }

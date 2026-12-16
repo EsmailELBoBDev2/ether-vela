@@ -147,6 +147,14 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     else emit({ eventType, eventKeyAction, repeatCount, focus: picture ? PICTURE_TEST_ID : SCRUBBER_TEST_ID });
     return position();
   }
+  // Captured arrows keep reporting downs after the first repeat starts the hold.
+  function holdFor(arrow: string, ms: number) {
+    if (!capturedRemote) return advance(ms);
+    for (let elapsed = 50; elapsed <= ms; elapsed += 50) {
+      advance(50);
+      send(arrow, 0, 1 + elapsed / 50);
+    }
+  }
   const position = () => render().accessibilityValue.now;
   function frame() {
     render();
@@ -164,14 +172,14 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     for (const cleanup of cleanups) cleanup();
     cleanups.clear();
   }
-  return { actions, background: () => background(), unmount, send, position, render, immediate, seeks, sheets, props, hide, offer, frame };
+  return { actions, background: () => background(), unmount, send, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
 }
 
-// The host owns hold recognition. One start drives the timeline until release, regardless
-// of how many repeated downs arrive. Keyboard repeats remain immediate shortcuts.
+// The host recognizes a hold. Repeated downs keep it alive without adding steps.
+// Keyboard repeats remain immediate shortcuts.
 for (const host of ['tvOS', 'Android TV', 'Fire OS', 'Vega', 'web']) {
   test(host + ' right hold', () => {
-    const { send, position, immediate, seeks } = player(host);
+    const { send, holdFor, position, immediate, seeks } = player(host);
     if (host === 'web') {
       send('ArrowRight', 0);
       advance(600);
@@ -188,9 +196,7 @@ for (const host of ['tvOS', 'Android TV', 'Fire OS', 'Vega', 'web']) {
       if (host !== 'Vega') send(arrow, 0, 1);
     }
     expect(position()).toBe(130);
-    advance(100);
-    if (host === 'Android TV' || host === 'Fire OS') send(arrow, 0, 2);
-    advance(500);
+    holdFor(arrow, 600);
     expect(position()).toBe(280);
     expect(send(arrow, 1)).toBe(280);
     advance(650);
@@ -222,12 +228,12 @@ for (const host of ['tvOS', 'Android TV', 'Fire OS', 'Vega']) {
   });
 
   test(host + ' release on the picture after a timeline hold', () => {
-    const { send, hide, immediate, seeks } = player(host);
+    const { send, holdFor, hide, immediate, seeks } = player(host);
     const arrow = host === 'tvOS' ? 'longRight' : 'right';
     send(arrow, 0);
     if (host === 'Vega') advance(320);
     if (host === 'Android TV' || host === 'Fire OS') send(arrow, 0, 1);
-    advance(600);
+    holdFor(arrow, 600);
     hide();
     expect(seeks).toEqual([280]);
     send(arrow, 1);
@@ -236,17 +242,31 @@ for (const host of ['tvOS', 'Android TV', 'Fire OS', 'Vega']) {
   });
 }
 
-// Losing the owner ends a hold just like blur, even without a release.
 const tvHosts = ['tvOS', 'Android TV', 'Fire OS', 'Vega'];
 for (const host of tvHosts) {
+  test(host + ' holds for five seconds with the host input stream', () => {
+    const { send, holdFor, position, seeks } = player(host);
+    const arrow = host === 'tvOS' ? 'longRight' : 'right';
+    send(arrow, 0);
+    if (host === 'Vega') advance(320);
+    if (host === 'Android TV' || host === 'Fire OS') send(arrow, 0, 1);
+    holdFor(arrow, 5000);
+    expect(position()).toBe(5710);
+    expect(seeks).toEqual([]);
+    send(arrow, 1);
+    advance(650);
+    expect(seeks).toEqual([5710]);
+  });
+
+  // Losing the owner ends a hold just like blur, even without a release.
   for (const loss of ['blur', 'disable', 'route', 'listener', 'both', 'background', 'unmount']) {
     test(host + ' commits a hold once on ' + loss, () => {
-      const { actions, background, props, render, position, send, seeks, immediate, unmount } = player(host);
+      const { actions, background, props, render, position, send, holdFor, seeks, immediate, unmount } = player(host);
       const arrow = host === 'tvOS' ? 'longRight' : 'right';
       send(arrow, 0);
       if (host !== 'tvOS') advance(320);
       if (host === 'Android TV' || host === 'Fire OS') send(arrow, 0, 1);
-      advance(300);
+      holdFor(arrow, 300);
       expect(position()).toBe(190);
       if (loss === 'blur') render().onBlur();
       if (loss === 'background') background();
@@ -273,11 +293,11 @@ for (const host of tvHosts) {
 for (const host of ['Android TV', 'Fire OS']) {
   for (const second of ['tap', 'hold']) {
     test(host + ' accepts the next ' + second + ' release after reactivation', () => {
-      const { actions, send, render, seeks } = player(host);
+      const { actions, send, holdFor, render, seeks } = player(host);
       send('right', 0);
       advance(320);
       send('right', 0, 1);
-      advance(300);
+      holdFor('right', 300);
       actions.active = false;
       render();
       send('right', 1);
@@ -285,7 +305,7 @@ for (const host of ['Android TV', 'Fire OS']) {
       if (second === 'hold') {
         advance(320);
         send('right', 0, 1);
-        advance(300);
+        holdFor('right', 300);
       }
       actions.active = true;
       render();
@@ -414,19 +434,60 @@ test('a shrinking window bounds the preview and the settled seek', () => {
   expect([preview, seeks]).toEqual([150, [150]]);
 });
 
-test('a late release cannot step or cancel the new direction', () => {
-  const { send, position } = player('Android TV');
-  send('right', 0);
-  send('right', 0, 1);
-  advance(600);
-  send('left', 0);
-  send('left', 0, 1);
-  send('right', 1);
-  advance(150);
-  expect(send('left', 1)).toBe(270);
-  advance(150);
-  expect(position()).toBe(270);
-});
+for (const host of ['Android TV', 'Fire OS']) {
+  for (const duration of [150, 600]) {
+    test(host + ' a late release cannot cancel a reversal held for ' + duration + ' ms', () => {
+      const { send, holdFor, position, seeks } = player(host);
+      send('right', 0);
+      send('right', 0, 1);
+      holdFor('right', 600);
+      send('left', 0);
+      send('left', 0, 1);
+      send('right', 1);
+      holdFor('left', duration);
+      const target = duration === 150 ? 270 : 250;
+      expect(send('left', 1)).toBe(target);
+      advance(150);
+      expect(position()).toBe(target);
+      advance(500);
+      expect(seeks).toEqual([target]);
+    });
+  }
+
+  test(host + ' refreshes at 499 ms but ignores a repeat after expiry', () => {
+    const { send, position, seeks } = player(host);
+    send('right', 0);
+    send('right', 0, 1);
+    advance(499);
+    send('right', 0, 2);
+    advance(501);
+    send('right', 0, 3);
+    advance(150);
+    expect(position()).toBe(400);
+    send('right', 1);
+    advance(650);
+    expect(seeks).toEqual([400]);
+  });
+
+  for (const [extra, last, target] of [[0, 450, 220], [200, 600, 280]] as const) {
+    test(host + ' settles once when repeats end at ' + extra + ' ms', () => {
+      const { send, holdFor, seeks, immediate, hide, position } = player(host);
+      send('right', 0);
+      send('right', 0, 1);
+      holdFor('right', extra);
+      // Last tick at 450 or 600 ms. Expiry stops ticks but leaves settlement alone.
+      advance(last + 649 - extra);
+      expect(position()).toBe(target);
+      expect(seeks).toEqual([]);
+      advance(1);
+      expect(seeks).toEqual([target]);
+      hide();
+      send('right', 1);
+      advance(1000);
+      expect([seeks, immediate]).toEqual([[target], []]);
+    });
+  }
+}
 
 function liveKeys(host: string, keys: string[], settleFirst = false) {
   const window = { start: 100, position: 200, edge: 900 };
