@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel } from '@vela/core';
-import { airingGuideRow } from '../src/widgets/guide/focus-selection';
+import { airingGuideRow, guideHeroSelection } from '../src/widgets/guide/focus-selection';
+import { minuteWidth } from '../src/widgets/guide/geometry';
 import { programmeSelection } from '../src/widgets/guide/selection';
 
 test('every airing selection opens full screen independently of the preview channel', () => {
@@ -40,4 +41,26 @@ test('returning from playback restores the saved programme on a non-first channe
   expect(playbackGuideSelection(rows, place, 260)).toMatchObject({ index: 1, programme: opener });
   expect(playbackGuideSelection(rows, { ...place, programme: 'expired' }, 260)?.programme?.id).toBe('next');
   expect(playbackGuideSelection(rows, { ...place, channel: 'missing' }, 260)).toBeUndefined();
+});
+
+test('the guide header follows the visible lineup without carrying over an excluded programme', () => {
+  const drama = { id: 'drama', at: 0, span: 60 };
+  const hockey = { id: 'hockey', at: 0, span: 60 };
+  const news = { id: 'news', programmes: [] } as unknown as GuideChannel;
+  const sports = { id: 'sports', nowId: hockey.id, programmes: [hockey] } as unknown as GuideChannel;
+  const selected = { channel: 'abc', programme: drama.id, snapshot: drama } as Parameters<typeof guideHeroSelection>[2];
+
+  expect(guideHeroSelection([news, sports], undefined, selected)).toEqual({ channel: sports, programme: hockey });
+  expect(guideHeroSelection([], undefined, selected)).toBeUndefined();
+  expect(guideHeroSelection([news, sports], undefined, { channel: news.id, programme: '' }))
+    .toEqual({ channel: news, programme: undefined });
+});
+
+test('guide zoom fits the advertised duration after the timeline changes width', () => {
+  for (const timeline of [760, 1080, 1540]) {
+    expect(timeline / minuteWidth(false, 0, timeline)).toBeCloseTo(270);
+    expect(timeline / minuteWidth(false, 1, timeline)).toBeCloseTo(180);
+    expect(timeline / minuteWidth(false, 2, timeline)).toBeCloseTo(120);
+  }
+  expect(minuteWidth(true, 2, 320)).toBe(4);
 });

@@ -188,7 +188,7 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
           </Press>
         </View>
       ) : null}
-      <TilePanel look={look} still={still} open={panelOpen} panel={panel} view={view} channels={channels} byId={byId}
+      <TilePanel look={look} frameWidth={size.width} still={still} open={panelOpen} panel={panel} view={view} channels={channels} byId={byId}
         controller={controller} onClose={() => setPanel(null)} onAdd={() => setPanel({ slot: -1, mode: 'add' })} onMode={mode => setPanel(current => current && current.slot >= 0 ? { slot: current.slot, mode } : current)} />
     </View>
   );
@@ -302,8 +302,11 @@ function Placeholder({ look, channel, tile }: { look: GuideLook; channel: GuideC
           <Line look={look} size={TV ? 15 : 12} color={look.inkSecondary} lines={3} style={{ textAlign: 'center' }}>{tile.refusal.detail}</Line>
         </> : <>
           <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={TV ? 150 : 84} height={TV ? 90 : 50} radius={TV ? 14 : 8} />
-          <Line look={look} size={TV ? 17 : 13} weight={650} color={look.inkSecondary}>{channel ? `${channel.number} · ${name}` : msg('multiview.tuning')}</Line>
-          {tile.state !== 'waiting' ? <TuningDots look={look} /> : null}
+          {channel ? <Line look={look} size={TV ? 17 : 13} weight={650} color={look.inkSecondary}>{`${channel.number} · ${name}`}</Line> : null}
+          {tile.state === 'tuning' ? <>
+            <Line look={look} size={TV ? 14 : 12} color={look.inkSecondary}>{msg('multiview.tuning')}</Line>
+            <TuningDots look={look} />
+          </> : null}
         </>}
       </Animated.View>
     </View>
@@ -418,6 +421,7 @@ function TileTarget({ tile, rect, look, focusable, preferred, channelName, targe
         hasTVPreferredFocus={preferred}
         accessibilityRole="button"
         accessibilityLabel={channelName}
+        accessibilityState={{ busy: tile.state === 'waiting' || tile.state === 'tuning' || tile.buffering }}
         accessibilityHint={msg(touch ? 'multiview.hintTouch' : 'multiview.hint')}
         onFocus={onFocus}
         onPress={onPress}
@@ -513,8 +517,8 @@ const LAYOUT_LABEL: Record<MultiviewLayout, string> = {
 };
 
 /** The tile's panel, sliding in from the right: its actions, or the channel picker. */
-function TilePanel({ look, still, open, panel, view, channels, byId, controller, onClose, onAdd, onMode }: {
-  look: GuideLook; still: boolean; open: boolean; panel: Panel | null; view: MultiviewView; channels: GuideChannel[];
+function TilePanel({ look, frameWidth, still, open, panel, view, channels, byId, controller, onClose, onAdd, onMode }: {
+  look: GuideLook; frameWidth: number; still: boolean; open: boolean; panel: Panel | null; view: MultiviewView; channels: GuideChannel[];
   byId: Map<string, GuideChannel>; controller: MultiviewController; onClose(): void; onAdd(): void; onMode(mode: 'actions' | 'channels'): void;
 }) {
   const progress = useRef(new Animated.Value(0)).current;
@@ -529,7 +533,8 @@ function TilePanel({ look, still, open, panel, view, channels, byId, controller,
     Animated.timing(progress, { toValue: open ? 1 : 0, duration: still ? 0 : open ? 340 : 220, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: true })
       .start(({ finished }) => { if (finished && !open) setShown(null); });
   }, [open, panel, still, progress]);
-  const width = TV ? 640 : Platform.OS === 'web' ? 420 : 340;
+  const width = Math.min(frameWidth, TV ? 640 : Platform.OS === 'web' ? 420 : 340);
+  const gutter = TV ? 40 : 20;
   if (!shown) return null;
   const tile = view.tiles.find(candidate => candidate.slot === shown.slot);
   const channel = tile ? byId.get(tile.channelId) : undefined;
@@ -545,8 +550,8 @@ function TilePanel({ look, still, open, panel, view, channels, byId, controller,
         {!TV ? <View style={StyleSheet.absoluteFill} onTouchEnd={dismiss} {...({ onClick: dismiss } as object)} /> : null}
       </Animated.View>
       <Animated.View style={{
-        position: 'absolute', top: 0, bottom: 0, right: 0, width: Math.min(width, 9999), backgroundColor: look.glass,
-        borderLeftWidth: 1, borderColor: look.edge, paddingTop: TV ? 64 : 28, paddingHorizontal: TV ? 40 : 20, gap: TV ? 16 : 10,
+        position: 'absolute', top: 0, bottom: 0, right: 0, width, backgroundColor: look.glass,
+        borderLeftWidth: 1, borderColor: look.edge, paddingTop: TV ? 64 : 28, paddingHorizontal: gutter, gap: TV ? 16 : 10,
         opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [width * 0.4, 0] }) }],
       }}>
         <Line look={look} size={TV ? 13 : 11} weight={750} color={look.inkQuiet} style={{ letterSpacing: 1.6 }}>{msg('multiview.title').toUpperCase()}</Line>
@@ -554,7 +559,8 @@ function TilePanel({ look, still, open, panel, view, channels, byId, controller,
           {shown.mode === 'add' ? msg('multiview.addChannel') : channel ? `${channel.number} · ${channel.name}` : ''}
         </Line>
         {picking ? null : tile ? (
-          <View style={{ gap: TV ? 14 : 8, marginTop: TV ? 12 : 6 }}>
+          <ScrollView style={{ flex: 1, minHeight: 0, marginHorizontal: -10 }}
+            contentContainerStyle={{ gap: TV ? 14 : 8, paddingHorizontal: 10, paddingTop: TV ? 12 : 6, paddingBottom: gutter }}>
             {tile.refusal ? <PanelButton look={look} label={msg('multiview.tryAgain')} onPress={() => { controller.retry(tile.slot); onClose(); }} preferred /> : null}
             <PanelButton look={look} label={msg('multiview.changeChannel')} onPress={() => onMode('channels')} preferred={!tile.refusal} />
             <PanelButton look={look} label={view.fullscreen === tile.slot ? msg('multiview.backToGrid') : msg('multiview.fullScreen')}
@@ -578,13 +584,13 @@ function TilePanel({ look, still, open, panel, view, channels, byId, controller,
             </> : null}
             <View style={{ height: TV ? 10 : 4 }} />
             <PanelButton look={look} label={msg('multiview.remove')} onPress={() => { controller.remove(tile.slot); onClose(); }} />
-          </View>
+          </ScrollView>
         ) : null}
       </Animated.View>
       {picking ? (
         // A sibling of the sliding panel, placed by its edges: inside the natively moved panel the
         // list collapsed to nothing on tvOS. It fades with the panel.
-        <Animated.View style={{ position: 'absolute', right: TV ? 40 : 20, width: width - (TV ? 80 : 40), top: TV ? 168 : 96, bottom: 0, opacity: progress }}>
+        <Animated.View style={{ position: 'absolute', right: gutter, width: Math.max(0, width - gutter * 2), top: TV ? 168 : 96, bottom: gutter / 2, opacity: progress }}>
           <ChannelList look={look} channels={channels} current={tile?.channelId ?? ''} taken={new Set(view.tiles.map(t => t.channelId))} onChoose={choose} />
         </Animated.View>
       ) : null}

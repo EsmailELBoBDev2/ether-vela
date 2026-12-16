@@ -108,16 +108,16 @@ function SharedGuideGrid(props: GridProps) {
   const simplifyRows = lightweight || deferredLightweight;
   useEffect(() => props.active ? startGuideFrames() : undefined, [props.active]);
   const { look, model, rows, small, zoom, still, selected, landing } = props;
-  const scale = minuteWidth(small, zoom);
   const row = props.compact ? 44 : rowHeight(small, Platform.isTV);
   const compactRail = small || props.compact;
   const rail = railWidth(compactRail, Platform.isTV);
-  const width = model.minutes * scale;
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ channel: string; programme: string }>();
   // The first rows do not need the measured height. Paint them at their final
   // coordinates, then extend the row window once the native layout arrives.
   const body = layout ?? { width: props.initialWidth, height: RULER + 2 * row };
+  const scale = minuteWidth(small, zoom, body.width - rail);
+  const width = model.minutes * scale;
   const [canvasWidth, setCanvasWidth] = useState(0);
   const scrollable = !Platform.isTV;
   const { nativeLayout, followsChildFocus } = guideScrollHost();

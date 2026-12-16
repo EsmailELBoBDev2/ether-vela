@@ -1,7 +1,7 @@
 import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
 import { programmeSelection } from './selection';
-import { guideDetailsProgramme, type GuidePlaybackPlace } from './focus-selection';
+import { guideHeroSelection, type GuideDetailsSelection, type GuidePlaybackPlace } from './focus-selection';
 import { hasFlowHeader } from '../../resolve/inherit';
 import { PageHeaderBottom, usePageTop } from '../../page-header';
 // The channel guide as an app (widget `guide`, and the Live TV route): a half-height header with
@@ -35,12 +35,6 @@ export interface GuideFocus {
   channelId: string;
   programmeId: string;
   minute: number;
-}
-
-interface DetailsSelection {
-  channel: string;
-  programme: string;
-  snapshot?: GuideProgramme | null;
 }
 
 export function GuideWidget({ params }: WidgetProps) {
@@ -123,7 +117,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const side = Math.max(gutter(small, viewport.width), viewport.insets.left, viewport.insets.right);
   const listingRows = guideClockRows(model);
   const epoch = guideClockEpoch(model);
-  const [selected, setSelected] = useState<DetailsSelection>(() => {
+  const [selected, setSelected] = useState<GuideDetailsSelection>(() => {
     const original = listingRows.find(c => c.id === (focus?.channelId || view.tunedId)) ?? listingRows[0];
     const channel = original && guideClockChannel(original, epoch);
     return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
@@ -174,7 +168,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     controller.setRecordingListTime(visible && !showGrid && model.startsAt !== undefined
       ? model.startsAt + model.nowMinute * 60_000 : undefined);
   }, [controller, visible, showGrid, model.startsAt, model.nowMinute]);
-  const picked = pickHero(listingRows, epoch, selected, handOff);
+  const picked = guideHeroSelection(rows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
   const followsPreview = visible && !landscape && !expanded && (showGrid || cinematic);
@@ -280,32 +274,31 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     paddingTop: top,
     backgroundImage: `radial-gradient(ellipse 70% 60% at 82% 0%, ${look.aura}, transparent 70%)`,
   } as ViewStyle;
-  const highlighted =
-    selected.channel || !handOff ? selected : { channel: handOff.channelId, programme: handOff.programmeId };
+  const highlighted = picked
+    ? { channel: picked.channel.id, programme: picked.programme?.id ?? '' }
+    : { channel: '', programme: '' };
 
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
 
-  const preview = (showGrid || cinematic) && !expanded ? (
+  const preview = picked && (showGrid || cinematic) && !expanded ? (
     <View style={{ ...(landscape ? { width: previewWidth } : { height: headerHeight }), flexShrink: 0, overflow: 'hidden' }}>
-      {picked ? (
-        <GuideHero
-          look={look}
-          channel={picked.channel}
-          programme={picked.programme}
-          small={small}
-          still={still}
-          side={landscape ? 12 : side}
-          inset={landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
-          spacious={cinematic && !landscape}
-          sidebar={landscape}
-          copyTop={landscape ? 8 : cinematic && band.stacked ? tileHeight + band.gap : 0}
-          compact={landscape || cinematic && (band.stacked || band.height < 240)}
-          onWatch={watch}
-          onReplay={archive ? replay : undefined}
-          recordings={controller.recordings}
-        />
-      ) : null}
-      {!landscape && tile.state !== 'off' ? (
+      <GuideHero
+        look={look}
+        channel={picked.channel}
+        programme={picked.programme}
+        small={small}
+        still={still}
+        side={landscape ? 12 : side}
+        inset={landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
+        spacious={cinematic && !landscape}
+        sidebar={landscape}
+        copyTop={landscape ? 8 : cinematic && band.stacked ? tileHeight + band.gap : 0}
+        compact={landscape || cinematic && (band.stacked || band.height < 240)}
+        onWatch={watch}
+        onReplay={archive ? replay : undefined}
+        recordings={controller.recordings}
+      />
+      {!landscape && tile.state !== 'off' && rows.some(row => row.id === tile.channelId) ? (
         <View style={{ position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
           <GuidePreviewPicture>
           <GuideTile
@@ -449,7 +442,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onWatch={watch}
           onRange={onRange}
           onVisible={onVisible}
-          onAll={() => setFilter('all')}
+          onAll={() => { setFilter('all'); setTab(''); }}
         />
       </View>
     </View>
@@ -537,19 +530,6 @@ function GuidePreviewPicture({ children }: { children: ReactNode }) {
   const lightweight = useGuideLightweight();
   const deferred = useDeferredValue(lightweight);
   return <View style={lightweight || deferred ? { display: 'none' } : undefined}>{children}</View>;
-}
-
-/** The details follow selection; with none it shows the hand-off's channel, else the first airing. */
-function pickHero(rows: GuideChannel[], epoch: number | undefined, selected: DetailsSelection, handOff?: GuideFocus) {
-  const id = selected.channel || handOff?.channelId || rows.find(c => guideClockChannel(c, epoch).nowId)?.id || rows[0]?.id;
-  const channel = rows.find(c => c.id === id);
-  if (!channel) return undefined;
-  if (selected.channel && !selected.programme) return { channel, programme: undefined };
-  const now = guideClockChannel(channel, epoch).nowId;
-  const wanted = selected.channel ? selected.programme : handOff?.programmeId || now;
-  const programme = guideDetailsProgramme(channel, wanted, selected.snapshot)
-    ?? (selected.snapshot === undefined ? channel.programmes.find(p => p.id === now) : undefined);
-  return { channel, programme: programme && guideClockProgramme(programme, epoch) };
 }
 
 function clamp(value: number, min: number, max: number): number {
