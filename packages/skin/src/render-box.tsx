@@ -1,5 +1,3 @@
-import { directCardChild } from './plain-box';
-import { Icon, ImageNode, TextNode } from './render-leaf';
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
 import { HomePosterGroup, HomePosterOutline, HomePosterRing, LitePosterSurface, homePosterOutline } from './home-poster';
@@ -378,21 +376,6 @@ function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind
 const noListen = () => () => {};
 const isOff = () => false;
 
-/** Keep the same leaf components and keys, without mounting a second host reader and
- * pager subscription for every layer of a lite Home card. The parent tracks condition reads. */
-function boxChild(SkinNode: RenderNode, node: RNode, key: number, ctx: Ctx, env: Env) {
-  if (ctx.card && ctx.row && !ctx.screen && liteRender() && env.route === 'home' && directCardChild(node)) {
-    if (!holds(node.when, ctx, env)) return null;
-    switch (node.kind) {
-      case 'box': return <PlainBox key={key} node={node} ctx={ctx} renderNode={SkinNode} />;
-      case 'image': return <ImageNode key={key} node={node} ctx={ctx} renderNode={SkinNode} />;
-      case 'text': return <TextNode key={key} node={node} ctx={ctx} />;
-      case 'icon': return <Icon key={key} node={node} ctx={ctx} />;
-    }
-  }
-  return <SkinNode key={key} node={node} ctx={ctx} />;
-}
-
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
@@ -436,7 +419,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
     ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
-    {node.children.map((child, i) => boxChild(SkinNode, child, i, ctx, env))}
+    {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
   </>;
   if (node.profileMenu) children = <ProfileMenuTextLayout>{children}</ProfileMenuTextLayout>;
   let element: ReactNode;
@@ -878,7 +861,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     if (overHero && headerFill(child)) return null;
     if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} /></InHeader.Provider>;
     if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>;
-    return boxChild(SkinNode, child, i, ctx, env);
+    return <SkinNode key={i} node={child} ctx={ctx} />;
   });
   if (route && lead) children.unshift(<Fragment key="lead">{lead}</Fragment>);
   let content: ReactNode = children;
