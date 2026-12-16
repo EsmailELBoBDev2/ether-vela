@@ -53,10 +53,11 @@ export function lazyNear(axis: 'x' | 'y', rect: { x: number; y: number; height: 
     : rect.x < screen.width * (1 + reach) && rect.y < screen.height * (1 + reach) && rect.y + rect.height > -screen.height * reach;
 }
 
-/** Use the normal still-time batch, trimmed to the space left on the rail. */
+/** Fill the measured Home gap in one bounded update after scrolling settles.
+ * The first measurement and vertical growth still need only one focus target. */
 export function lazyHomeBatch(axis: 'x' | 'y', batch: number, lite: boolean, pitch: number, widthLeft: number): number {
-  const size = lazyBatch(axis, batch, false, lite);
-  if (axis === 'y') return size;
+  if (axis === 'y') return lazyBatch(axis, batch, false, lite);
+  const size = lite ? Math.max(1, batch) : lazyBatch(axis, batch, false, lite);
   if (widthLeft <= 0) return 0;
   return Math.min(size, pitch > 0 ? Math.ceil(widthLeft / pitch) : 1);
 }
