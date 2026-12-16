@@ -2849,8 +2849,11 @@ export class Playback {
           from.sourceGeneration !== command.sourceGeneration || from.seekGeneration !== command.seekGeneration) continue;
       const after = await reply.catch(() => undefined);
       const file = fileOf(before);
+      // A subtitle reload can replace the stream while keeping the source generation.
       if (!after || after.sessionId !== sessionId || !file || fileOf(after) !== file ||
-          before.selectedVersionId !== after.selectedVersionId || after.sourceGeneration <= from.sourceGeneration) continue;
+          before.selectedVersionId !== after.selectedVersionId ||
+          after.sourceGeneration < from.sourceGeneration || after.seekGeneration < from.seekGeneration ||
+          (after.sourceGeneration === from.sourceGeneration && after.seekGeneration === from.seekGeneration)) continue;
       from = after;
       if (current && current.sourceGeneration === from.sourceGeneration && current.seekGeneration === from.seekGeneration) break;
     }

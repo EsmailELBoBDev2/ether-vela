@@ -11,9 +11,10 @@ import type { SeriesTracks } from '../src/store/series-tracks';
 const audio = (id: string, language: string, more: Partial<Track> = {}): Track => ({ id, kind: 'audio', language, name: '', codec: 'aac', ...more });
 const subtitle = (id: string, language: string, more: Partial<Track> = {}): Track => ({ id, kind: 'subtitle', language, name: '', codec: 'srt', ...more });
 
-/** `ether`: as on Ether, a track command must name the file's current generations and advances both. `unavailable`: the plan shows
+/** `ether`: track commands must name the current generations. `seekOnlyTracks`: a track reload advances just the seek generation.
+ * `unavailable`: the plan shows
  * its version as `version_unavailable`. */
-interface File { adaptivePathId?: string; automatic?: boolean; source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
+interface File { adaptivePathId?: string; automatic?: boolean; source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; seekOnlyTracks?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
 
 const stale = (file: File) => new VelaError({ class: 'conflict', code: 'stale_generation', message: 'stale generation',
   currentGenerations: { sourceGeneration: file.generation ?? 0, seekGeneration: file.seek ?? 0 }, retry: { allowed: false } } as never, 409);
@@ -80,7 +81,8 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
       if (now.ether) {
         // The server takes it at once; the answer may be held back.
         if (c.sourceGeneration !== (now.generation ?? 0) || c.seekGeneration !== (now.seek ?? 0)) throw stale(now);
-        const taken = { ...now, generation: (now.generation ?? 0) + 1, seek: (now.seek ?? 0) + 1, revision: (now.revision ?? 1) + 1,
+        const taken = { ...now, generation: (now.generation ?? 0) + (now.seekOnlyTracks ? 0 : 1),
+          seek: (now.seek ?? 0) + 1, revision: (now.revision ?? 1) + 1,
           ...(c.audioTrackId !== undefined ? { selectedAudioTrackId: c.audioTrackId } : {}),
           ...(c.subtitleTrackId !== undefined ? { selectedSubtitleTrackId: c.subtitleTrackId } : {}) };
         files.set(id, taken);
@@ -4660,20 +4662,23 @@ for (const ether of [false, true]) for (const reopens of [1, 2]) {
   });
 }
 
-test('progress survives a track reload whose reply arrives after the stale observation', async () => {
+test.each([
+  ['audio source and seek', false, { audioTrackId: 'two' }, 1],
+  ['subtitle seek only', true, { subtitleTrackId: null }, 0],
+] as const)('progress survives a %s reload whose reply arrives after the stale observation', async (_name, seekOnlyTracks, choice, sourceGeneration) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await lab([{ source: 'movie-file', ether: true, transcode: true, audioTracks: [audio('one', 'eng'), audio('two', 'fre')],
-    selectedAudioTrackId: 'one', subtitleTracks: [] }], async ({ playback, files, observations }) => {
+  await lab([{ source: 'movie-file', ether: true, seekOnlyTracks, transcode: true, audioTracks: [audio('one', 'eng'), audio('two', 'fre')],
+    selectedAudioTrackId: 'one', subtitleTracks: [subtitle('english', 'eng')], selectedSubtitleTrackId: 'english' }], async ({ playback, files, observations }) => {
     await playback.start({ kind: 'title', id: 'movie' });
-    const change = playback.command('s1', { kind: 'tracks', audioTrackId: 'two',
+    const change = playback.command('s1', { kind: 'tracks', ...choice,
       idempotencyKey: 'tracks', sourceGeneration: 0, seekGeneration: 0 });
-    for (let tick = 0; tick < 20 && files.get('s1')?.generation !== 1; tick++) await Promise.resolve();
+    for (let tick = 0; tick < 20 && files.get('s1')?.seek !== 1; tick++) await Promise.resolve();
     const progress: PlayerObservation = { idempotencyKey: 'progress', sequence: 7, observedAt: '2026-12-15T00:00:00Z',
       sourceGeneration: 0, seekGeneration: 0, selectedPathId: 'p', positionSeconds: 183, state: 'playing', playableRanges: [], audioTrackId: 'one' };
     const reported = playback.observe('s1', progress);
     try {
-      expect(files.get('s1')?.generation).toBe(1);
+      expect(files.get('s1')?.seek).toBe(1);
       for (let tick = 0; tick < 20 && observations.length < 1; tick++) await Promise.resolve();
       expect(observations[0]).toEqual(progress);
     } finally {
@@ -4682,7 +4687,7 @@ test('progress survives a track reload whose reply arrives after the stale obser
     await change;
     expect(await reported).toEqual({ accepted: true });
     expect(observations).toHaveLength(2);
-    expect(observations[1]).toMatchObject({ sourceGeneration: 1, seekGeneration: 1, positionSeconds: 183, sequence: 7 });
+    expect(observations[1]).toMatchObject({ sourceGeneration, seekGeneration: 1, positionSeconds: 183, sequence: 7 });
     expect(observations[1]?.audioTrackId).toBeUndefined();
     expect(observations[1]?.idempotencyKey).not.toBe('progress');
   }, () => false, () => held);
