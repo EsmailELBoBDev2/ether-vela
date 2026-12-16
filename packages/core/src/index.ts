@@ -118,4 +118,4 @@ export type { ClientLaunch, ClientLaunchAction } from './wire';
 export { ImageSubtitleFallback, ImageSubtitleSource, PgsSubtitlePlayback, VobSubSubtitlePlayback } from './protocol/image-subtitles';
 
 export type { SwitchableProfile } from './wire';
-export { adaptiveVod, adaptiveVodPolicy, fastUpgradeBudget, freshThroughput, openingRendition } from './adaptive-vod';
+export { adaptiveVod, adaptiveVodPolicy, fastUpgradeBudget, freshThroughput, openingRendition, probeCanSwitch } from './adaptive-vod';

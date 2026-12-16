@@ -15,6 +15,11 @@ export const adaptiveVod = {
   fastUpgradeMargin: 1.5,
   fastUpgradeBufferMs: 1_000,
   unopenedUpgradeBufferMs: 3_500,
+  probeRealtimeFactor: 1.3,
+  probeMarginMs: 1_000,
+  probeRetryMs: 2_000,
+  probeMaxRetryMs: 16_000,
+  probeValidMs: 8_000,
   minTranscodeBufferGrowthMs: 150,
   sameHeightDowngradeMargin: 1.25,
   replaceMinRungs: 2,
@@ -43,4 +48,9 @@ export function fastUpgradeBudget(previous: number, latest: number): number {
 
 export function freshThroughput(rate: number, ageMs: number): number | null {
   return Number.isFinite(rate) && rate > 0 && ageMs >= 0 && ageMs < adaptiveVod.historyMaxAgeMs ? rate : null;
+}
+
+export function probeCanSwitch(durationMs: number, elapsedMs: number, bufferMs: number): boolean {
+  return elapsedMs > 0 && durationMs >= elapsedMs * adaptiveVod.probeRealtimeFactor &&
+    bufferMs >= elapsedMs + adaptiveVod.probeMarginMs;
 }

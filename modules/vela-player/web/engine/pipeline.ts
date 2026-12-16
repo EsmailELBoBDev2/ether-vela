@@ -1,4 +1,4 @@
-import { adaptiveVod } from '@vela/core';
+import { adaptiveVod, probeCanSwitch } from '@vela/core';
 import { AudioBuffer } from './audio';
 import type { AudioRendition } from '@vela/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
@@ -469,6 +469,8 @@ export class SegmentPipeline {
     let openingDeadlineUsed = false;
     let stalled = false;
     const incompatibleSwitches = new Set<string>();
+    const probes = new Map<string, { finished: number; duration: number; elapsed: number; retry: number }>();
+    let probing = false;
     const permitsVodSwitch = (next: Rendition) => next.audioGroupId === rendition.audioGroupId &&
       (next.mime === rendition.mime || (typeof this.buffer?.changeType === 'function' &&
         !!next.codec && next.codec === rendition.codec && next.dynamicRange === rendition.dynamicRange));
@@ -535,6 +537,34 @@ export class SegmentPipeline {
         choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now), this.dropRatio, now);
       } else if (!history && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
+      }
+      if (history && this.expensiveSwitches && !this.abr.manual && choice.bandwidth > rendition.bandwidth) {
+        const target = choice;
+        const result = probes.get(target.id);
+        const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
+        const approved = result && now - result.finished <= adaptiveVod.probeValidMs &&
+          probeCanSwitch(result.duration, result.elapsed, bufferMs);
+        if (!approved) {
+          choice = rendition;
+          if (!probing && bufferMs >= adaptiveVod.probeMarginMs && (!result || now - result.finished >= result.retry)) {
+            probing = true;
+            const probeSequence = sequence;
+            const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(adaptiveVod.probeValidMs)]);
+            let duration = 0;
+            void (async () => {
+              const candidate = await this.playlist(target, probeSignal);
+              const segment = candidate.ended && candidate.segments.find(s => s.sequence === probeSequence && !s.gap);
+              if (segment && (await this.fetchBytes(segment.url, probeSignal)).byteLength) duration = segment.duration * 1000;
+            })().catch(() => {}).finally(() => {
+              const finished = performance.now();
+              const elapsed = finished - now;
+              const retry = probeCanSwitch(duration, elapsed, Infinity) ? adaptiveVod.probeValidMs
+                : Math.min(adaptiveVod.probeMaxRetryMs, Math.max(adaptiveVod.probeRetryMs, (result?.retry ?? 0) * 2));
+              probes.set(target.id, { finished, duration, elapsed, retry });
+              probing = false;
+            });
+          }
+        }
       }
       if (choice.id !== rendition.id) {
         const candidate = await this.playlist(choice, signal);

@@ -787,7 +787,10 @@ private fun adaptiveVodAbandon() {
 }
 
 private fun adaptiveVodThroughput() {
-  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 720, 1_800_000, 1.5, 1_000, 3_500, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
+  val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 720, 1_800_000, 1.5, 1_000, 3_500, 1.3, 1_000, 2_000, 16_000, 8_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
+  check(policy.probeCanSwitch(4_000.0, 3_000, 4_000.0))
+  check(!policy.probeCanSwitch(4_000.0, 3_200, 5_000.0))
+  check(!policy.probeCanSwitch(4_000.0, 3_000, 3_999.0))
   val throughput = AdaptiveVodThroughput(policy)
   val uri = Uri.parse("https://example.test/segment")
   fun transfer(bodyMs: Long, chunkBytes: Int = 32_000): DataSpec {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptiveVod, fastUpgradeBudget, freshThroughput, openingRendition } from '../src/adaptive-vod';
+import { adaptiveVod, fastUpgradeBudget, freshThroughput, openingRendition, probeCanSwitch } from '../src/adaptive-vod';
 
 const ladder = [
   { height: 1080, bandwidth: 5e6 },
@@ -23,4 +23,11 @@ test('a fast upgrade must fit the weaker of two body samples with extra headroom
   expect(fastUpgradeBudget(0, 30e6)).toBe(0);
   expect(fastUpgradeBudget(6e6, 30e6)).toBeLessThan(5e6);
   expect(fastUpgradeBudget(13e6, 30e6)).toBeGreaterThan(5e6);
+});
+
+test('a target rung must beat real time including startup and leave a buffer margin', () => {
+  expect(probeCanSwitch(4000, 3000, 4000)).toBe(true);
+  expect(probeCanSwitch(4000, 3000, 3999)).toBe(false);
+  expect(probeCanSwitch(4000, 3200, 6000)).toBe(false);
+  expect(probeCanSwitch(4000, 0, 6000)).toBe(false);
 });

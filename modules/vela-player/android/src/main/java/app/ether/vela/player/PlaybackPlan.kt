@@ -17,6 +17,11 @@ internal data class AdaptiveVodPolicy(
   val fastUpgradeMargin: Double,
   val fastUpgradeBufferMs: Long,
   val unopenedUpgradeBufferMs: Long,
+  val probeRealtimeFactor: Double,
+  val probeMarginMs: Long,
+  val probeRetryMs: Long,
+  val probeMaxRetryMs: Long,
+  val probeValidMs: Long,
   val minTranscodeBufferGrowthMs: Long,
   val sameHeightDowngradeMargin: Double,
   val replaceMinRungs: Int,
@@ -25,6 +30,9 @@ internal data class AdaptiveVodPolicy(
   val coldStartMinMs: Double,
   val coldStartTargetMultiple: Double,
 ) {
+  fun probeCanSwitch(durationMs: Double, elapsedMs: Long, bufferMs: Double): Boolean =
+    elapsedMs > 0 && durationMs >= elapsedMs * probeRealtimeFactor && bufferMs >= elapsedMs + probeMarginMs
+
   companion object {
     fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
       val policy = plan.map("adaptiveVod") ?: return null
@@ -42,6 +50,11 @@ internal data class AdaptiveVodPolicy(
         policy.number("fastUpgradeMargin")?.takeIf { it >= 1 } ?: Double.POSITIVE_INFINITY,
         policy.number("fastUpgradeBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
         policy.number("unopenedUpgradeBufferMs")?.toLong() ?: Long.MAX_VALUE / 1000,
+        policy.number("probeRealtimeFactor")?.takeIf { it > 1 } ?: Double.POSITIVE_INFINITY,
+        policy.number("probeMarginMs")?.toLong() ?: 0L,
+        policy.number("probeRetryMs")?.toLong() ?: 0L,
+        policy.number("probeMaxRetryMs")?.toLong() ?: 0L,
+        policy.number("probeValidMs")?.toLong() ?: 0L,
         policy.number("minTranscodeBufferGrowthMs")?.toLong() ?: 0L,
         policy.number("sameHeightDowngradeMargin")?.takeIf { it >= 1 } ?: 1.0,
         policy.number("replaceMinRungs")?.toInt() ?: Int.MAX_VALUE,

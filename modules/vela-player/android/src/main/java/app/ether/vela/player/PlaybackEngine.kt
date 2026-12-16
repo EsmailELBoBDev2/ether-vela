@@ -394,7 +394,9 @@ internal class Media3Engine(
         val adaptive = adaptiveVod.item
         if (adaptive != null && player.currentMediaItem?.mediaId == adaptive.id) {
           // Ether's renditions share a target duration. Publish it to the playback thread.
-          adaptive.targetDurationUs = (player.currentManifest as? HlsManifest)?.mediaPlaylist?.targetDurationUs ?: 0
+          val manifest = player.currentManifest as? HlsManifest
+          adaptive.targetDurationUs = manifest?.mediaPlaylist?.targetDurationUs ?: 0
+          adaptive.probe?.manifest = manifest
         }
         if (plan?.live != true || loggedLiveWindow || timeline.isEmpty) return
         val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
@@ -501,11 +503,16 @@ internal class Media3Engine(
     startupHasFrame = false
     val builder = MediaItem.Builder().setUri(url)
     val adaptivePolicy = plan?.adaptiveVod?.takeUnless { preview || shared }
+    adaptiveVod.item?.probe?.dispose()
     adaptiveVod.item = null
     if (startupSelector != null || adaptivePolicy != null) {
       val id = UUID.randomUUID().toString()
       startupSelector?.start(id)
-      adaptiveVod.item = adaptivePolicy?.let { AdaptiveVod.Item(id, it, AdaptiveVodHistory(context, url, it), plan?.selectedPath?.kind == "transcode") }
+      adaptiveVod.item = adaptivePolicy?.let {
+        val transcode = plan?.selectedPath?.kind == "transcode"
+        AdaptiveVod.Item(id, it, AdaptiveVodHistory(context, url, it), transcode,
+          if (transcode) AdaptiveVodProbe(it, grant) else null)
+      }
       builder.setMediaId(id)
     }
     // Disable Media3's automatic live offset correction; explicit seeks still work.
@@ -738,7 +745,10 @@ internal class Media3Engine(
     }
   }
 
-  override fun stopPlayback() { stopPlayer() }
+  override fun stopPlayback() {
+    adaptiveVod.item?.probe?.reset()
+    stopPlayer()
+  }
 
   private fun stopPlayer(): Long? {
     val generation = startupSelector?.finish()
@@ -847,6 +857,7 @@ internal class Media3Engine(
     return ass?.render(track, time - subtitleDelay.offsetUs / 1000, bitmap, width, height, topEdge, minimumTextPixels, force) ?: -1
   }
   override fun release() {
+    adaptiveVod.item?.probe?.dispose()
     released = true
     main.removeCallbacks(tick)
     windowed.release()

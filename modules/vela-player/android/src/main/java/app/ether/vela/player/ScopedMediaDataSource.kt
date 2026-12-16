@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicLong
  * A `file:` URL opens only inside the downloads root (LocalMediaScope), never with the grant's headers. */
 internal class ScopedMediaDataSource(private val grant: MediaAccess?, private val received: AtomicLong? = null,
   private val bodyTransfer: ((DataSpec) -> MediaBodyTransfer?)? = null,
-  private val isOriginal: (Uri) -> Boolean = { false }) : BaseDataSource(true) {
+  private val isOriginal: (Uri) -> Boolean = { false },
+  private val timeoutMs: Int = 15_000) : BaseDataSource(true) {
   private var connection: HttpURLConnection? = null
   private var local: RandomAccessFile? = null
   private var localUri: Uri? = null
@@ -43,8 +44,8 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
         if (url.protocol !in listOf("http", "https") || url.userInfo != null) throw IOException("Invalid media scheme")
         val conn = (url.openConnection() as HttpURLConnection).also { connection = it }
         conn.instanceFollowRedirects = false
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 15_000
+        conn.connectTimeout = timeoutMs
+        conn.readTimeout = timeoutMs
         conn.setRequestProperty("Accept-Encoding", "identity")
         // DataSpec headers are deliberately ignored: credentials enter only through the grant.
         if (authorized) grant?.headers(Uri.parse(url.toString()))?.forEach { (key, value) -> conn.setRequestProperty(key, value) }
