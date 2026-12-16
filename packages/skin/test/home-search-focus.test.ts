@@ -8,6 +8,7 @@ import latenight from '@vela/protocol/fixtures/skins/latenight/document';
 import lounge from '@vela/protocol/fixtures/skins/lounge/document';
 import marquee from '@vela/protocol/fixtures/skins/marquee/document';
 import mochi from '@vela/protocol/fixtures/skins/mochi/document';
+import ribbon from '@vela/protocol/fixtures/skins/ribbon/document';
 import { resolveDocument, type RNode } from '../src/resolve';
 
 function nodes(node: RNode | undefined): RNode[] {
@@ -17,7 +18,7 @@ function nodes(node: RNode | undefined): RNode[] {
   return [node];
 }
 
-test.each([broadcast, cinematicDoc, index, jellytwin, kids, latenight, lounge, marquee, mochi])(
+test.each([broadcast, cinematicDoc, index, jellytwin, kids, latenight, lounge, marquee, mochi, ribbon])(
   '$name has a header Search action and no field on Home',
   skin => {
     for (const width of [390, 800, 1920]) {
