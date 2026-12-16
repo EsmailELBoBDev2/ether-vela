@@ -912,7 +912,7 @@ test('webOS Back closes the Plex profile dialog without navigation', async ({ ap
   await signInRemote(page);
   await page.getByTestId('profile-menu').click();
   await page.getByRole('button', { name: "Who's watching?" }).click();
-  await page.getByRole('button', { name: /^Demo Viewer · 1 profile/ }).click();
+  await page.getByTestId('viewer-manage').click();
   await page.getByTestId('viewer-more-profiles').click();
   const dialog = screen.getByRole('dialog', 'Switch Plex Home profile');
   await expect(dialog).toBeVisible();

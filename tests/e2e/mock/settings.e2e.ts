@@ -174,6 +174,7 @@ describe('Settings deterministic release gate', () => {
 
       // Another viewer has their own choices, and coming back restores the first viewer's.
       await switchViewer(screen);
+      await screen.getByTestId('viewer-manage').click();
       await screen.getByTestId('viewer-add-ether').click();
       await screen.getByRole('button', 'Sign in with a username instead').tap();
       await screen.getByRole('textbox', 'Username').fill('second-viewer');
@@ -184,16 +185,18 @@ describe('Settings deterministic release gate', () => {
       await expectChosen(screen, 'Original', '720p');
       await leaveSettings(screen);
       await switchViewer(screen);
-      await screen.getByRole('button', 'Demo Viewer · 1 profile').click();
+      await screen.getByRole('button', 'Demo Viewer').click();
       await expect(screen.getByRole('dialog', "Who's watching?")).not.toBeVisible();
       await openSettings(screen);
       await expectChosen(screen, '720p', '480p');
       await leaveSettings(screen);
       await switchViewer(screen);
+      await screen.getByTestId('viewer-manage').click();
       await screen.getByRole('button', 'Remove Second Viewer').click();
       await screen.getByTestId('viewer-remove-confirm').click();
-      await expect(screen.getByRole('button', 'Second Viewer · 1 profile')).not.toBeVisible();
-      await screen.getByRole('button', 'Demo Viewer · 1 profile ✓').click();
+      await screen.getByTestId('viewer-picker-close').click();
+      await expect(screen.getByRole('button', 'Second Viewer')).not.toBeVisible();
+      await screen.getByRole('button', 'Demo Viewer, Current').click();
       await expect(screen.getByRole('dialog', "Who's watching?")).not.toBeVisible();
 
       // On Wi-Fi the next playback asks for 720p at most, and the player's menu shows the same choice.
