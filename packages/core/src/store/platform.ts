@@ -3,6 +3,7 @@
 import type { SecretStore } from '../session';
 import type { ClientCapabilities } from '../wire';
 import type { DownloadsPort } from './downloads';
+import type { VelaExperience } from '../library-presentation';
 import type { PlaybackDisplay } from '../display-limit';
 
 /** The media a client declares: what the player on this platform can demux, decode and present. */
@@ -62,6 +63,8 @@ export interface VelaPlatform {
   /** This device plays YouTube trailers in YouTube's privacy-enhanced embed when the server allows it
    * (platformEmbedsTrailers: browsers, desktops, phones and tablets; never TVs). */
   trailerEmbed?: boolean;
+  /** Which built-in library experiences this host can open. Omitted entries are supported. */
+  libraryExperiences?: Partial<Record<VelaExperience, boolean>>;
   /** The local host can mount an isolated interactive plugin. */
   clientLaunch?: boolean;
   /** Development against mock-server: the Ether server signs in as its demo viewer. */

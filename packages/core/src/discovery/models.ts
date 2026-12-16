@@ -81,6 +81,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
     ...(loudness ? { loudness } : {}),
+    ...(title.clientLaunch || title.media?.role === 'game' || title.level === 'game' ? { interactive: true } : {}),
     ...(title.libraryId ? { libraryId: title.libraryId } : {}),
     ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
     ...(Array.isArray(actions) ? { viewerActions: actions } : {}),

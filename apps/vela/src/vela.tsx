@@ -163,7 +163,13 @@ const started = new WeakSet<Store>();
 function runtimeStore(): NonNullable<typeof runtime> {
   if (!runtime) {
     const boot = platform();
-    runtime = { boot, store: createVela({ ...boot, rendererVersion: RENDERER_VERSION }) };
+    runtime = { boot, store: createVela({
+      ...boot,
+      // A host without the reader and audio integrations (Vega) only offers the other experiences.
+      libraryExperiences: boot.libraryExperiences ?? { read: false, listen: false },
+      clientLaunch: boot.clientLaunch ?? false,
+      rendererVersion: RENDERER_VERSION,
+    }) };
     // Vela's own pages: bundled documents and the device settings their vela.* sources read.
     wireLocalSources(runtime.store);
     // A closed or reloaded tab, or a page navigated away, stops its playback at the server.

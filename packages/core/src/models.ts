@@ -71,6 +71,8 @@ export interface Card {
   viewerActions?: V.TitleViewerAction[];
   /** A plugin's video child's own role (a concert; features.pluginLevels); absent for other titles. */
   videoRole?: string;
+  /** The title needs a host that can launch an interactive plugin. */
+  interactive?: true;
   /** The library the title is in, when the server names it; absent otherwise. */
   libraryId?: string;
 }

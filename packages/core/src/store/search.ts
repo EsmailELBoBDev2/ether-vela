@@ -15,6 +15,7 @@ import { VelaError } from '../adapter/errors';
 import type { Connection } from '../adapter/connection';
 import type { ServerAdapter } from '../adapter';
 import { card } from '../discovery/models';
+import { canOpenCard, canOpenExperience } from '../library-visibility';
 import { liveSearch } from '../live/search';
 import { randomId } from '../protocol/id';
 import type { Card } from '../models';
@@ -168,6 +169,7 @@ export class Search {
     /** The state slice it answers in: the app's search, or the audio app's (kept to one library). */
     private readonly slice: SearchSlice = 'search',
     private readonly progressCard?: (card: Card) => Card,
+    private readonly blockedLibraries?: () => ReadonlySet<string>,
   ) {
     session.onReset(() => {
       this.stopTimers();
@@ -183,9 +185,11 @@ export class Search {
     });
     if (slice === 'search') {
       let { home, libraries } = box.get();
+      let blocked = this.blockedLibraries?.();
       box.subscribe(() => {
         const state = box.get();
-        if (state.home === home && state.libraries === libraries) return;
+        const nextBlocked = this.blockedLibraries?.();
+        if (state.home === home && state.libraries === libraries && blocked === nextBlocked) return;
         // Home clears these slices before Search resets. Only reconcile against a settled read.
         if (state.auth.phase !== 'signed-in' || state.auth.revision !== session.epoch
           || state.home.load !== 'ready' || !state.home.value || state.home.liveChannels === 'checking') return;
@@ -195,7 +199,9 @@ export class Search {
         const liveGone = selected === LIVE_TV_DESTINATION_ID && !offersLiveTv(state.home);
         if (selected && !liveGone && (state.libraries.load !== 'ready' || !state.libraries.value)) return;
         ({ home, libraries } = state);
-        if (selected && this.options(state.search).library !== selected) {
+        const visibilityChanged = blocked !== nextBlocked;
+        blocked = nextBlocked;
+        if ((selected && this.options(state.search).library !== selected) || (visibilityChanged && state.search.query)) {
           this.setQuery(state.search.query, true);
         }
       });
@@ -881,9 +887,36 @@ export class Search {
     this.write(state => state);
   }
 
+  private visibleResults(state: SearchState): SearchState {
+    const support = this.session.librarySupport;
+    if (!support) return state;
+    const blocked = this.blockedLibraries?.();
+    const visible = (card: Card) => canOpenCard(support, card, blocked);
+    const lane = <T extends { items: Card[] }>(value: T): T => {
+      const items = value.items.filter(visible);
+      return items.length === value.items.length ? value : { ...value, items };
+    };
+    const sources = state.sources?.map(lane);
+    const selected = this.box.get().servers.selectedId;
+    const sections = state.sections?.map(section => {
+      const results = section.results.filter(({ card }) => canOpenCard(support, card, section.id === selected ? blocked : undefined));
+      return results.length === section.results.length ? section : { ...section, results };
+    });
+    let fast = lane(state.fast);
+    if (!canOpenExperience(support, 'live') && (fast.liveChannels.length || fast.liveProgrammes.length)) {
+      fast = { ...fast, liveChannels: [], liveProgrammes: [] };
+    }
+    const descriptive = lane(state.descriptive);
+    const ai = lane(state.ai);
+    if (fast === state.fast && descriptive === state.descriptive && ai === state.ai
+      && !sources?.some((source, index) => source !== state.sources?.[index])
+      && !sections?.some((section, index) => section !== state.sections?.[index])) return state;
+    return { ...state, fast, descriptive, ai, sources, sections };
+  }
+
   private write(change: (state: SearchState) => SearchState, reason = 'lane'): void {
     const apply = (state: SearchState) => {
-      const next = change(state);
+      const next = this.visibleResults(change(state));
       return this.progressCard ? searchProgress(next, this.progressCard, this.box.get().servers.selectedId) : next;
     };
     if (!searchProfileEnabled) {
