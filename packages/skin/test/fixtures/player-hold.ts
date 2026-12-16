@@ -517,7 +517,7 @@ for (const host of ['Android TV', 'Fire OS']) {
       advance(649);
       expect(seeks).toHaveLength(commits.length - 1);
       advance(1);
-      expect(seeks).toEqual(commits);
+      expect(seeks).toEqual([...commits]);
     });
   }
 
