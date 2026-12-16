@@ -54,3 +54,45 @@ test('MSE warms a fast rung and leaves a slower encoder unopened', async ({ app,
     await write(watch, savedWatch, 'PUT');
   }
 });
+
+test('MSE starts on the server rendition when a fixed path lists multiple offers', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  test.skip(!await browser.evaluate(() => 'MediaSource' in window || 'ManagedMediaSource' in window),
+    'Requires a browser with a Media Source implementation');
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const faults = origin + '/__admin/faults';
+  const watch = origin + '/__admin/download-watch/title-1-2';
+  const saved = await (await fetch(faults)).json() as { serverOwnedRungStart: boolean };
+  const savedWatch = await (await fetch(watch)).json();
+  const requested: number[] = [];
+  page.on('request', request => {
+    const height = /\/v(360|540|720)\/seg-\d+\.m4s$/.exec(new URL(request.url()).pathname)?.[1];
+    if (height) requested.push(Number(height));
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'VideoDecoder', { configurable: true, value: undefined });
+    const canPlayType = HTMLMediaElement.prototype.canPlayType;
+    HTMLMediaElement.prototype.canPlayType = function (type) {
+      return type === 'application/vnd.apple.mpegurl' ? '' : canPlayType.call(this, type);
+    };
+  });
+  const setFault = (serverOwnedRungStart: boolean) => fetch(faults, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ serverOwnedRungStart }),
+  });
+  try {
+    expect((await setFault(true)).status).toBe(200);
+    await app.open('/vela/watch/title-1-2?positionSeconds=0');
+    const video = page.getByTestId('watch-stage').locator('video');
+    await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
+      height: value.videoHeight, playing: value.currentTime > 0,
+    })), { timeout: 30_000 }).toEqual({ height: 720, playing: true });
+    expect([...new Set(requested)]).toEqual([720]);
+  } finally {
+    await app.open('/vela/');
+    expect((await setFault(saved.serverOwnedRungStart)).status).toBe(200);
+    expect((await fetch(watch, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savedWatch),
+    })).status).toBe(200);
+  }
+});

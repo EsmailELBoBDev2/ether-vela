@@ -313,7 +313,15 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       plan.playingLabel = '720p SDR WEB-DL · AAC 2.0';
     }
   }
-  if (faults.adaptiveRungFacts && !request.channelId && !request.extraId && converted) {
+  if (faults.serverOwnedRungStart && !request.channelId && !request.extraId && converted) {
+    const primary = converted.qualities.find(quality => quality.id === '720p');
+    if (primary) {
+      converted.adaptive = false;
+      converted.initialRenditionId = primary.id;
+      if (converted.readiness === 'ready') converted.url = primary.url;
+      plan.selectedPathId = converted.id;
+    }
+  } else if (faults.adaptiveRungFacts && !request.channelId && !request.extraId && converted) {
     converted.adaptive = true;
     converted.ladder = mockAdaptiveLadder;
     converted.qualities = converted.qualities.map(quality => {

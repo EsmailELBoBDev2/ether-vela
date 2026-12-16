@@ -1,4 +1,4 @@
-import { adaptiveRungs } from '@vela/core';
+import { adaptiveRungs, playerAdapts } from '@vela/core';
 import { localMediaURL } from './local-media';
 import { codecFamily } from './video-info';
 import type { PlaybackPlan, PlaybackPath, PlayerObservation, Quality } from '@vela/protocol/types';
@@ -115,7 +115,7 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
         originalVideo: p.originalVideo,
         sourceRevision: p.sourceId,
         timelineOriginSeconds: p.timelineOriginSeconds,
-        adaptive: p.adaptive,
+        adaptive: playerAdapts(plan, p.id),
         initialRenditionId: p.initialRenditionId,
         audioRenditions: p.audioRenditions?.map((rendition) => ({ ...rendition, url: absolute(rendition.url) })),
         renditions: p.qualities.map((q) => ({

@@ -133,11 +133,20 @@ test('a session can restore its previous rung after sustained recovery with head
   expect(recoveredPath(smooth, { ...source, sessionId: 'new-watch' }, target, 65_000)).toBeNull();
 });
 
-test('a plan whose playing HLS path is an adaptive master is the player\'s to step down', () => {
-  const adaptive = plan({ paths: [{ ...plan().paths[0]!, adaptive: true }, ...plan().paths.slice(1)] });
-  expect(playerAdapts(adaptive)).toBe(true);
-  expect(playerAdapts(plan())).toBe(false);
-  expect(playerAdapts(plan({ selectedPathId: 'quality-1080p8000k' }))).toBe(false);
+test('only an explicitly adaptive HLS path delegates its renditions to the player', () => {
+  const initial = plan();
+  const variants = [{ id: '720p', width: 1280, height: 720, bitrate: 4000000, videoCodec: 'avc1.64001f', url: '/720.m3u8' },
+    { id: '1080p', width: 1920, height: 1080, bitrate: 8000000, videoCodec: 'avc1.640028', url: '/1080.m3u8' }];
+  const legacy = { ...initial.paths[0]!, qualities: variants, initialRenditionId: '1080p' };
+  const master = { ...legacy, id: 'adaptive', adaptive: true };
+  const pending = plan({ paths: [legacy, master], serverHandoff: 'pending' });
+  expect(playerAdapts(pending)).toBe(false);
+  expect(adaptiveVodPolicy(pending)).toBeUndefined();
+  expect(playerAdapts(pending, master.id)).toBe(true);
+  expect(playerAdapts(pending, 'missing')).toBe(false);
+  const handedOff = plan({ ...pending, selectedPathId: master.id, serverHandoff: 'completed' });
+  expect(playerAdapts(handedOff)).toBe(true);
+  expect(adaptiveVodPolicy(handedOff)).toBeDefined();
   expect(playerAdapts(null)).toBe(false);
 });
 
