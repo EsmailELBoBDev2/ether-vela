@@ -591,6 +591,8 @@ export interface TrickplayMetadata {
  * `final` applies only to the last credits range, which may be followed by a preview. */
 export interface SkipMarker { kind: 'intro' | 'credits' | 'recap' | 'preview'; startSeconds: number; endSeconds: number; final?: boolean }
 export interface PlaybackPlan extends Generations { sessionId: ID; revision: number; titleId?: ID; channelId?: ID; extraId?: ID; libraryId?: ID; liveItemId?: ID; title?: string; purpose?: 'playback' | 'preview';
+  /** The server accepts a generation-preserving seek within its published ranges. */
+  publishedSeek?: true;
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
   /** Reason supplied by the server for a terminal session. */ endReason?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
@@ -654,7 +656,7 @@ export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabi
    * device's playing session alone until it is first observed playing; an ordinary request still
    * supersedes it, and a newer queued one replaces an older unplayed one. */ queued?: boolean };
 export type SessionCommand = Mutation & Generations & (
-  { kind: 'seek'; positionSeconds: number } | { kind: 'pause' | 'resume' | 'stop' } |
+  { kind: 'seek'; positionSeconds: number; reusePublishedOutput?: { throughObservationSequence: number } } | { kind: 'pause' | 'resume' | 'stop' } |
   /** A live session jumps to the live edge; a start-over session switches to the channel's live session. */
   { kind: 'goLive' } |
   { kind: 'tracks'; audioTrackId?: ID; subtitleTrackId?: ID | null; burnImageSubtitles?: boolean } |

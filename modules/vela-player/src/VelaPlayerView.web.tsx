@@ -152,7 +152,7 @@ function WebSurface({ mount, ...props }: VelaPlayerViewProps & { mount: Mount })
 
 /** The player view. Switching between a trailer preview, an ambient preview and full playback
  * mounts a new engine. */
-export function VelaPlayerView(props: VelaPlayerViewProps) {
+export function VelaPlayerView({ ref: _ref, ...props }: VelaPlayerViewProps) {
   if (props.preview) return <WebSurface key="preview" mount={mountPreview} {...props} />;
   return <WebSurface key={props.ambient ? 'ambient' : props.tile !== undefined ? `tile-${props.tile}` : 'playback'} mount={mountPlayback} {...props} />;
 }

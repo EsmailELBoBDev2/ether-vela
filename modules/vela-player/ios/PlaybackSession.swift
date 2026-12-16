@@ -893,6 +893,14 @@ final class PlaybackSession {
                 return "seekBy needs seconds"
             }
             return requestSeek(to: (reportedSeekTarget ?? state.position) + seconds)
+        case "seekPublished":
+            guard let current = plan, let seconds = number(command["seconds"]), seconds.isFinite,
+                  number(command["sourceGeneration"]) == Double(current.sourceGeneration),
+                  number(command["seekGeneration"]) == Double(current.seekGeneration),
+                  command["pathId"] as? String == current.selectedPathId else { return "Playback source changed" }
+            endAwaitedSeek()
+            seek(to: seconds)
+            return nil
         case "catchUp":
             return catchUp()
         case "quality", "switchPath":

@@ -255,7 +255,7 @@ final class PlayerReport {
             "state": phase,
             "videoPresented": confirmedPath != nil && state.hasFrame,
             "audioOnlyOutput": confirmedPath != nil && state.audioOnlyOutput,
-            "capabilities": ["pip": pip, "fullscreen": false, "audioSwitch": true],
+            "capabilities": ["pip": pip, "fullscreen": false, "audioSwitch": true, "publishedSeek": true],
             "qualityIds": [String](),
             "renditions": [Any](),
             "audioTracks": plan.audioTracks.map(\.snapshot),

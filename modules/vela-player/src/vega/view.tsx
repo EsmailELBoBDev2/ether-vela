@@ -145,7 +145,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
         state, videoPresented, sourceId: plan.selectedPathId, strategy: ready ? selectedPath.kind : null, backend: player ? 'mse' : 'file',
         renditionId: quality?.id ?? null, qualityIds: renditions.map(rung => rung.id), lockedQuality,
-        capabilities: { pip: false, fullscreen: false, audioSwitch: Boolean(latest.current.onSessionCommand) },
+        capabilities: { pip: false, fullscreen: false, audioSwitch: Boolean(latest.current.onSessionCommand), publishedSeek: ready },
         audioTracks: plan.audioTracks.map(titleTrack), subtitleTracks: plan.subtitleTracks.map(titleTrack), renditions,
         video: ready && video.videoWidth > 0 && video.videoHeight > 0 && active?.videoCodec ? {
           width: video.videoWidth, height: video.videoHeight, codec: codecFamily(active.videoCodec), dynamicRange: null,
@@ -312,6 +312,14 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 emit('paused');
                 break;
               case 'seek': seek(command.seconds, command.id, command.local); break;
+              case 'seekPublished':
+                if (plan.sourceGeneration !== command.sourceGeneration || plan.seekGeneration !== command.seekGeneration ||
+                    plan.selectedPathId !== command.pathId || !Number.isFinite(command.seconds) || !ready)
+                  throw new Error('Playback source changed');
+                seekTarget = command.seconds;
+                try { video.currentTime = mediaTime(command.seconds, origin); } catch (error) { seekTarget = null; throw error; }
+                emit(pause.paused ? 'paused' : 'buffering');
+                break;
               case 'seekBy': seek(position() + command.seconds, command.id); break;
               case 'catchUp': {
                 if ((plan.live?.timeshift || plan.live?.mode === 'startOver') && latest.current.onSessionCommand) {

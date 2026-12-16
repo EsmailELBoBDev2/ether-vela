@@ -3,6 +3,8 @@
 package app.ether.vela.player
 
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.InputDevice
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -10,11 +12,13 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.facebook.react.uimanager.UIManagerHelper
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class VelaPlayerModule : Module() {
+  private val main = Handler(Looper.getMainLooper())
   private val discSounds = LinkedHashMap<Int, ExoPlayer>()
 
   private fun stopDiscSound(id: Int) {
@@ -45,6 +49,19 @@ class VelaPlayerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VelaPlayer")
     Constant("liveScrubSeek") { true }
+
+    Function("bufferedSeek") { viewTag: Int, seek: Map<String, Any?> ->
+      // ExoPlayer belongs to the main looper. Enqueue directly from the synchronous
+      // Expo call so the command does not wait for React to render and mount props.
+      main.post {
+        val react = appContext.runtime.reactContext ?: return@post
+        val view = runCatching {
+          UIManagerHelper.getUIManagerForReactTag(react, viewTag)?.resolveView(viewTag)
+        }.getOrNull() as? VelaPlayerView
+        view?.bufferedSeek(seek)
+      }
+      Unit
+    }
 
     Function("hasHardwareKeyboard") {
       appContext.reactContext?.let {

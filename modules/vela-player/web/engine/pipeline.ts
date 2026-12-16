@@ -111,13 +111,17 @@ export class SegmentPipeline {
   startLiveAtEdge = true;
   startupPositionPending = false;
   initialPositionPlaced = false;
-  private pendingLiveSeek: number | null = null;
+  private pendingSeek: { position: number; positioned?: () => void } | null = null;
 
-  seekLive(position: number): boolean {
+  seekPublished(position: number, positioned?: () => void): boolean {
     if (this.publishedStart === null || this.publishedEdge === null || !Number.isFinite(position)
       || position < this.publishedStart || position >= this.publishedEdge) return false;
-    this.pendingLiveSeek = position;
+    this.pendingSeek = { position, positioned };
     return true;
+  }
+
+  seekLive(position: number): boolean {
+    return this.seekPublished(position);
   }
   livePlaybackRate = 1;
   expensiveSwitches = false;
@@ -429,8 +433,8 @@ export class SegmentPipeline {
       list.lowLatency.parts.some(part => part.independent && !part.gap);
     if (live) {
       shiftPlaylist(list, this.liveWindowStart ?? 0);
-      this.published(list, useParts);
     }
+    this.published(list, useParts);
     // Lazy encoders do not know their RFC6381 tokens until this exact init exists.
     // Starting one selected init is preparation, never speculative ABR probing.
     let preparedInit: { url: string; bytes: ArrayBuffer } | undefined;
@@ -478,6 +482,7 @@ export class SegmentPipeline {
       played = false,
       playlistAdvanced = true;
     let seekingTo: number | null = null;
+    let seekPositioned: (() => void) | undefined;
     let previousCaptionSequence: number | undefined;
     let replacement: ArrayBuffer | undefined;
     let replaceThrough = 0;
@@ -496,9 +501,10 @@ export class SegmentPipeline {
         !!next.codec && next.codec === rendition.codec && next.dynamicRange === rendition.dynamicRange));
     // Live sliding manifests are anchored by overlapping sequence, never reset to zero.
     while (!signal.aborted) {
-      if (this.pendingLiveSeek !== null) {
-        const desired = this.pendingLiveSeek;
-        this.pendingLiveSeek = null;
+      if (this.pendingSeek !== null) {
+        const { position: desired, positioned } = this.pendingSeek;
+        this.pendingSeek = null;
+        seekPositioned = positioned;
         const targetSegment = list.segments.find(segment => segment.start + segment.duration > desired);
         if (targetSegment) {
           const seek = Math.max(targetSegment.start, desired);
@@ -510,6 +516,8 @@ export class SegmentPipeline {
           if (landing) {
             this.video.currentTime = landing.position;
             seekingTo = null;
+            seekPositioned?.();
+            seekPositioned = undefined;
             sequence = list.segments.find(segment => segment.start + segment.duration > landing.bufferedEnd + 0.05)?.sequence
               ?? list.segments.at(-1)!.sequence + 1;
           } else {
@@ -855,6 +863,8 @@ export class SegmentPipeline {
           continue;
         }
         this.video.currentTime = landing.position;
+        seekPositioned?.();
+        seekPositioned = undefined;
         seekingTo = null;
         first = false;
       }
@@ -936,9 +946,9 @@ export class SegmentPipeline {
           if (landing) this.video.currentTime = landing.position;
         }
       }
-      if (this.pendingLiveSeek !== null) {
-        playingPosition = this.pendingLiveSeek;
-        this.pendingLiveSeek = null;
+      if (this.pendingSeek !== null) {
+        playingPosition = this.pendingSeek.position;
+        this.pendingSeek = null;
         if (!land()) previous = undefined;
       }
       if (!this.streamingAllowed || (playingPosition === null && bufferAhead(this.video) >= mode.holdBack + mode.partTarget)) {

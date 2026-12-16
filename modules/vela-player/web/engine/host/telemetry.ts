@@ -139,6 +139,7 @@ export function snapshotHost(context: HostContext): Snapshot {
       ),
       fullscreen: fullscreenAvailable(context),
       audioSwitch: audioTrackIds.length > 1,
+      publishedSeek: !!context.media.source && (!context.media.pipeline || context.media.pipeline.publishedStart !== null),
     },
     lockedQuality: context.quality.manual,
     audioTracks:

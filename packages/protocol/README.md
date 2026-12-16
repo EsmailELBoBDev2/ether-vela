@@ -673,6 +673,20 @@ Track.codec describes the delivered track format (for example WebVTT for a VTT
 sidecar), while mediaSummary retains source codec facts. Empty publishedRanges
 means no publication proof was reported; it does not prove a media outage.
 
+A VOD plan with `publishedSeek: true` accepts a seek within the
+`publishedRanges` in the session GET or SSE snapshot. Each range is half-open
+in title seconds and belongs to the snapshot's session, selected path, and
+source and seek generations. Publication changes advance the cursor.
+
+For a retained-output seek, suspend observation delivery before capturing the
+highest issued observation sequence (zero if none). Send the usual seek with
+`reusePublishedOutput: { throughObservationSequence }`. A successful reply
+returns the accepted position in the existing stream and preserves both
+generations. Observations at or below the watermark are acknowledged without
+moving the server clock. Resume reporting after landing. A
+`409 seek_range_unavailable` leaves the session unchanged and allows an ordinary
+seek with a fresh idempotency key. Stale generations use the usual recovery.
+
 ClientCapabilities.hls declares native HLS acceptance (the browser's HLS MIME
 probe); mse separately declares MSE availability. MSE alone does not promise TS
 demux or make an unqualified master playlist playable. A server may offer native

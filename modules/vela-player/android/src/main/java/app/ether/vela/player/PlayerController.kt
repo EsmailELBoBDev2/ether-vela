@@ -289,6 +289,21 @@ internal class PlayerController(
     report.publish(state, pendingSeek, force = true)
   }
 
+  fun bufferedSeek(request: Map<String, Any?>): Map<String, Any?>? {
+    val active = plan ?: return null
+    val id = request.int("id") ?: return null
+    val after = request.int("afterId") ?: return null
+    val seconds = request.number("seconds") ?: return null
+    // Leave delivery to the prop if it has a preceding command to apply, or if
+    // the target no longer belongs to the loaded buffer. The prop can fall back
+    // to the server seek route, and the controller deduplicates it by command ID.
+    if (id <= lastCommand || (after > 0 && lastCommand < after) ||
+        request["sessionId"] != active.sessionId || request.int("sourceGeneration") != active.sourceGeneration ||
+        request.int("seekGeneration") != active.seekGeneration || request["pathId"] != active.selectedPathId ||
+        !canSeekBuffered(seconds)) return null
+    return setCommand(mapOf("id" to id, "type" to "seek", "seconds" to seconds, "local" to true, "preferSync" to true))
+  }
+
   /** Performs a command once; the result is the command event's payload. */
   fun setCommand(command: Map<String, Any?>?): Map<String, Any?>? {
     val id = command?.int("id") ?: return null
@@ -604,7 +619,7 @@ internal class PlayerController(
     report.publish(state, null, force = true)
   }
 
-  private fun seek(seconds: Double) {
+  private fun seek(seconds: Double, preferSync: Boolean = false) {
     val target = if (plan?.live == true) {
       // A live stream has no duration; it seeks inside the window its playlist retains.
       LiveTimeline.clamp(seconds, state.live ?: return) ?: return
@@ -613,7 +628,7 @@ internal class PlayerController(
       max(0.0, min(seconds, end))
     }
     pendingSeek = target
-    engine?.seek(target)
+    engine?.seek(target, preferSync)
   }
 
   /** Start over, once the window is known: Media3 honours the plan position given at load, so this only
@@ -626,6 +641,11 @@ internal class PlayerController(
   }
 
   // Commands
+
+  private fun canSeekBuffered(seconds: Double): Boolean {
+    val range = state.localSeekRange ?: return false
+    return awaitedSeek == null && seconds.isFinite() && seconds >= range.first && seconds < range.second
+  }
 
   /** Performs a command; a refusal's reason, or null when done. */
   private fun perform(command: Map<String, Any?>): String? {
@@ -647,14 +667,22 @@ internal class PlayerController(
       }
       "seek" -> {
         val seconds = command.number("seconds") ?: return "seek needs seconds"
-        val range = state.localSeekRange
-        if (command["local"] != true || awaitedSeek != null || range == null ||
-            !seconds.isFinite() || seconds < range.first || seconds >= range.second) return requestSeek(seconds)
-        seek(seconds)
+        if (command["local"] != true || !canSeekBuffered(seconds)) return requestSeek(seconds)
+        seek(seconds, preferSync = command["preferSync"] == true)
       }
       "seekBy" -> {
         val seconds = command.number("seconds") ?: return "seekBy needs seconds"
         return requestSeek((pendingSeek ?: state.position) + seconds)
+      }
+      "seekPublished" -> {
+        val active = plan ?: return "Playback session unavailable"
+        val seconds = command.number("seconds") ?: return "seek needs seconds"
+        if (!seconds.isFinite() || command.int("sourceGeneration") != active.sourceGeneration ||
+            command.int("seekGeneration") != active.seekGeneration || command["pathId"] != active.selectedPathId) {
+          return "Playback source changed"
+        }
+        awaitSeek(null)
+        seek(seconds)
       }
       "catchUp" -> return catchUp()
       "quality", "switchPath" -> return switchPath(command.text("renditionId") ?: command.text("pathId"))
