@@ -18,5 +18,6 @@
  * Renderer 33 adds network icon and wordmark presentation bindings.
  * Renderer 34 adds focusWithin to non-pressable boxes.
  * Renderer 35 adds the progressFirst Home ordering trait.
- * Renderer 36 adds the optional velaHeroRestart template. */
-export const RENDERER_VERSION = 36;
+ * Renderer 36 adds the optional velaHeroRestart template.
+ * Renderer 37 adds destination media and experience bindings. */
+export const RENDERER_VERSION = 37;

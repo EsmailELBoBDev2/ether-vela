@@ -318,3 +318,12 @@ velaHeroRestart: {
   ],
 }
 ```
+
+## Renderer 37
+
+In a destination repeat, `dest.media` reads the library's media class
+(`video`, `music`, `audiobook`, `book`, `podcast` or `photo`) and
+`dest.experience` reads its experience (`watch`, `listen`, `read`, `gallery`
+or `live`). Both read as empty when absent. Use these to choose navigation
+icons before falling back to `dest.kind`, since a music library and a TV
+library may both have kind `shows`.

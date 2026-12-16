@@ -11,7 +11,7 @@ import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, vid
 import { shouldRotateHero } from './hero-rotation';
 import { selectEnv } from './host-source';
 import { aboutLabel, aboutLine, type About } from './about';
-import type { detailModel, entry, EpisodeSpoilerSettings, GuideChannel, homeModel } from '@vela/core';
+import type { Destination as CoreDestination, detailModel, entry, EpisodeSpoilerSettings, GuideChannel, homeModel } from '@vela/core';
 import type { Hit, SearchView } from './widgets/search/model';
 import type { AuthView } from './widgets/auth/model';
 import { AUTH_VOCABULARY, quickChars } from './widgets/auth/vocabulary';
@@ -32,7 +32,7 @@ export type HeroAction = HomeModel['heroActions'][number];
 export type Extra = DetailModel['extras'][number];
 export type Person = DetailModel['castPeople'][number];
 
-export interface Destination { id: string; name: string; kind: string; backdrop: string }
+export type Destination = Pick<CoreDestination, 'id' | 'name' | 'kind' | 'backdrop' | 'media' | 'experience'>;
 
 /** The view state documents read. A key whose model is absent (an area not drawn yet) reads nothing. */
 export interface Env {
@@ -410,6 +410,8 @@ export const VOCABULARY: Record<string, Accessor> = {
   'dest.id': c => c.dest?.id ?? '',
   'dest.name': c => c.dest?.name ?? '',
   'dest.kind': c => c.dest?.kind ?? '',
+  'dest.media': c => c.dest?.media ?? '',
+  'dest.experience': c => c.dest?.experience ?? '',
   'dest.backdrop': c => c.dest?.backdrop ?? '',
   'dest.more': (c, e) => (c.dest ? yes(!e.navMeasuring && (e.navOut ?? []).includes(c.dest.id)) : ''),
   'nav.sectionName': (_, e) => {
