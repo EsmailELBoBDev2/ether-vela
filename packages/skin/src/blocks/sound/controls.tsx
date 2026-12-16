@@ -4,10 +4,9 @@ import { controlHeight } from '../../control-height';
 // take the active document's `ui` look.
 import { createContext, useContext, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, TVFocusGuideView, View, type StyleProp, type ViewStyle } from 'react-native';
-import { makeMutable } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { FocusPressable as Pressable } from '../../focus';
-import { FocusPaintFrame, FocusPressable as PaintPressable } from '../../focus-pressable';
+import { FocusPaintFrame, FocusPressable as PaintPressable, focusPaintSignal } from '../../focus-pressable';
 import { useHost } from '../../host';
 import { NO_RING, useInteraction } from '../../widgets/common/controls';
 import { useFocusClaim } from '../../widgets/common/focus-claim';
@@ -79,7 +78,7 @@ export function Chip({ label, on, onPress, disabled = false, height = 32, scale 
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus && !disabled);
   const nativeFocusPaint = useHost().nativeFocusPaint && !disabled;
-  const paint = useMemo(() => nativeFocusPaint ? makeMutable<boolean | null>(null) : null, [nativeFocusPaint]);
+  const paint = useMemo(() => nativeFocusPaint ? focusPaintSignal() : null, [nativeFocusPaint]);
   const base = { ...controlHeight(height * scale, 5 * scale), paddingHorizontal: 14 * scale, borderRadius: height * scale / 2, justifyContent: 'center' as const,
     borderWidth: scale, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 };
   const text = <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>;

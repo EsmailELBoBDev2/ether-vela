@@ -456,9 +456,11 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
     };
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
     const repeat = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
+    const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
     const lazy = repeat && {
       ...repeat,
-      idleAhead: env.route === 'home' && liteRender() && (node.over === 'home.rows' || node.over === 'row.items'),
+      viewportOnly: homeShelf && liteRender(),
+      quietAfterScroll: homeShelf,
       laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
     };
     if (rail) {

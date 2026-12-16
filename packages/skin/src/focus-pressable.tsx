@@ -1,34 +1,60 @@
-import { createContext, forwardRef, type ComponentProps, type ComponentRef } from 'react';
+import { createContext, forwardRef, useCallback, useSyncExternalStore, type ComponentProps, type ComponentRef, type ComponentType } from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
-import Animated, { setNativeProps, useAnimatedReaction, useAnimatedRef, useAnimatedStyle, useEvent, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
+import Animated, { makeMutable, setNativeProps, useAnimatedReaction, useAnimatedRef, useAnimatedStyle, useEvent, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { liteRender } from './device-tier';
-import { supportsImperativeNativeProps } from './tv-focus';
+import { focusMotionChanges, outlineOpacity, paintsFocus } from './focus-paint-state';
+import { GROUP_FOCUS, type groupLookStore } from './group-look';
+import { isFocusVisible } from './focus-visible';
+import { supportsImperativeNativeProps, type NativeFocusOutlineProps } from './tv-focus';
 
 type PressProps = ComponentProps<typeof Pressable>;
 type PressRef = ComponentRef<typeof Pressable>;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export interface GroupPaintState {
-  focus: SharedValue<boolean | null>;
+  focus: FocusPaintSignal;
   hover: boolean;
   childFocused?: boolean;
   hideFocus?: boolean;
+  nativeOutline?: NativeOutline;
+}
+
+type NativeOutline = {
+  Outline: ComponentType<NativeFocusOutlineProps>;
+  group: ReturnType<typeof groupLookStore>;
+};
+
+export interface FocusPaintSignal {
+  native: SharedValue<boolean | null>;
+  fallback: SharedValue<boolean>;
+}
+
+export function focusPaintSignal(): FocusPaintSignal {
+  return { native: makeMutable<boolean | null>(null), fallback: makeMutable(false) };
 }
 
 export const GroupFocusPaint = createContext<GroupPaintState | null>(null);
 
-const WorkletPressable = forwardRef<PressRef, PressProps & { paint: SharedValue<boolean | null> }>(
+const WorkletPressable = forwardRef<PressRef, PressProps & { paint: FocusPaintSignal }>(
   function WorkletPressable({ paint, onFocus, onBlur, ...props }, ref) {
+    const { native } = paint;
     const focusEvent = useEvent(event => {
       'worklet';
-      paint.value = event.eventName === 'onFocus';
-    }, ['onFocus', 'onBlur'], true);
+      native.value = event.eventName === 'onFocus';
+    }, ['onFocus', 'onBlur']);
     return <AnimatedPressable {...props} ref={ref} onFocus={focusEvent as never}
-      onFocusCapture={onFocus as never} onBlurCapture={onBlur as never} />;
+      onFocusCapture={event => {
+        paint.fallback.value = isFocusVisible(event.currentTarget);
+        onFocus?.(event);
+      }}
+      onBlurCapture={event => {
+        paint.fallback.value = false;
+        onBlur?.(event);
+      }} />;
   },
 );
 
-export const FocusPressable = forwardRef<PressRef, PressProps & { paint?: SharedValue<boolean | null> | null }>(
+export const FocusPressable = forwardRef<PressRef, PressProps & { paint?: FocusPaintSignal | null }>(
   function FocusPressable({ paint, ...props }, ref) {
     return paint ? <WorkletPressable {...props} paint={paint} ref={ref} /> : <Pressable {...props} ref={ref} />;
   },
@@ -38,12 +64,13 @@ type Outline = Pick<ViewStyle, 'outlineColor' | 'outlineOffset' | 'outlineStyle'
 export type PaintStyle = Outline & Pick<ViewStyle, 'boxShadow' | 'opacity' | 'transform'>;
 
 export interface FocusPaint {
-  focus: SharedValue<boolean | null>;
+  focus: FocusPaintSignal;
   idle: PaintStyle;
   selected: PaintStyle;
   reactFocused?: boolean;
   childFocused?: boolean;
   hideFocus?: boolean;
+  nativeOutline?: NativeOutline;
 }
 
 type FocusPaintFrameProps = ComponentProps<typeof View> & { paint: FocusPaint };
@@ -66,8 +93,6 @@ function StaticFocusPaintFrame({ paint, style, clipsArtwork, children, ...props 
   clipsArtwork: boolean;
 }) {
   const frame = useAnimatedRef<ComponentRef<typeof View>>();
-  const idleRing = useAnimatedRef<ComponentRef<typeof View>>();
-  const selectedRing = useAnimatedRef<ComponentRef<typeof View>>();
   const { focus, idle, selected, reactFocused, childFocused, hideFocus } = paint;
   const initiallySelected = !!((childFocused || reactFocused) && !hideFocus);
   const idleMotion = { transform: idle.transform ?? style.transform ?? [], opacity: idle.opacity ?? style.opacity ?? 1 };
@@ -80,21 +105,17 @@ function StaticFocusPaintFrame({ paint, style, clipsArtwork, children, ...props 
   const corners = { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
     borderTopStartRadius, borderTopEndRadius, borderBottomStartRadius, borderBottomEndRadius };
   const fullFrame = [StyleSheet.absoluteFill, corners];
+  // An outline-only focus change needs no new frame transform or opacity.
+  const movingFocus = focusMotionChanges(idleMotion, selectedMotion) ? focus : undefined;
   useAnimatedReaction(
     () => attached(frame)
-      ? !!((childFocused || (focus.value ?? reactFocused)) && !hideFocus)
+      ? !!movingFocus && paintsFocus(movingFocus.native.value, movingFocus.fallback.value || reactFocused, childFocused, hideFocus)
       : null,
-    highlighted => {
-      if (highlighted !== null) {
+    (highlighted, previous) => {
+      if (highlighted !== null && (movingFocus || highlighted !== previous)) {
         setNativeProps(frame, { ...(highlighted ? selectedMotion : idleMotion) });
-        if (attached(idleRing)) setNativeProps(idleRing, { opacity: highlighted ? 0 : 1 });
-        if (attached(selectedRing)) setNativeProps(selectedRing, { opacity: highlighted ? 1 : 0 });
       }
     },
-  );
-  const ring = (outline: Outline, ref: typeof idleRing, opacity: number) => (
-    <View ref={ref} pointerEvents="none" importantForAccessibility="no"
-      style={[fullFrame, outline, { opacity }]} />
   );
   return (
     <View {...props} ref={frame} style={[style, initial, sameOutline ? outlineOf(idle, style) : { outlineWidth: 0 },
@@ -102,10 +123,35 @@ function StaticFocusPaintFrame({ paint, style, clipsArtwork, children, ...props 
       {clipsArtwork
         ? <View pointerEvents="box-none" style={[fullFrame, { overflow: 'hidden' }]}>{children}</View>
         : children}
-      {!sameOutline && !!idle.outlineWidth && ring(outlineOf(idle, style), idleRing, initiallySelected ? 0 : 1)}
-      {!sameOutline && !!selected.outlineWidth && ring(outlineOf(selected, style), selectedRing, initiallySelected ? 1 : 0)}
+      {!sameOutline && !!idle.outlineWidth && <FocusOutline style={[fullFrame, outlineOf(idle, style)]} paint={paint} selected={false} />}
+      {!sameOutline && !!selected.outlineWidth && <FocusOutline style={[fullFrame, outlineOf(selected, style)]} paint={paint} selected />}
     </View>
   );
+}
+
+/** Bind opacity to the ring itself so an outline mounted after focus receives the current paint. */
+type FocusOutlineProps = { style: ComponentProps<typeof View>['style']; paint: FocusPaint; selected: boolean };
+
+function FocusOutline(props: FocusOutlineProps) {
+  const { nativeOutline } = props.paint;
+  return nativeOutline
+    ? <HostFocusOutline {...props} {...nativeOutline} />
+    : <AnimatedFocusOutline {...props} />;
+}
+
+function HostFocusOutline({ style, paint, selected, Outline, group }: FocusOutlineProps & NativeOutline) {
+  const subscribe = useCallback((notify: () => void) => group.subscribe(GROUP_FOCUS, notify), [group]);
+  const snapshot = useCallback(() => group.snapshot(GROUP_FOCUS).focus, [group]);
+  const focused = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const { opacity, native } = outlineOpacity(true, selected, focused, paint.childFocused, paint.hideFocus);
+  return native && <Outline style={style} opacity={opacity} native={native} />;
+}
+
+function AnimatedFocusOutline({ style, paint, selected }: FocusOutlineProps) {
+  const { focus, reactFocused, childFocused, hideFocus } = paint;
+  const opacity = useAnimatedStyle(() => outlineOpacity(false, selected,
+    focus.native.value ?? (focus.fallback.value || !!reactFocused), childFocused, hideFocus));
+  return <Animated.View pointerEvents="none" importantForAccessibility="no" style={[style, opacity]} />;
 }
 
 function attached(ref: AnimatedRef<ComponentRef<typeof View>>) {
@@ -123,6 +169,6 @@ function outlineOf(paint: Outline, base: Outline): Outline {
 
 function AnimatedFocusPaintFrame({ paint, style, ...props }: FocusPaintFrameProps) {
   const { focus, idle, selected, reactFocused, childFocused, hideFocus } = paint;
-  const visual = useAnimatedStyle(() => (childFocused || (focus.value ?? reactFocused)) && !hideFocus ? selected : idle);
+  const visual = useAnimatedStyle(() => paintsFocus(focus.native.value, focus.fallback.value || reactFocused, childFocused, hideFocus) ? selected : idle);
   return <Animated.View {...props} style={[style, visual]} />;
 }

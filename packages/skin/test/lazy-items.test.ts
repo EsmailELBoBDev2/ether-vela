@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { gridDrawn, lazyBatch, lazyExtent, lazyHomeAhead, lazyInitialCount, lazyNear, lazyPitch, lazyReach, railFocusSlots, scrollAudience } from '../src/lazy-items';
+import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
@@ -9,6 +9,22 @@ test('rail focus keeps its destinations across undrawn and nonfocusable slots', 
 });
 
 describe('lazily drawn rows and items', () => {
+  test('extending a repeat draws only the new slots and keeps the original elements', () => {
+    const items = ['one', 'two', 'three'];
+    const drawn: { key: string }[] = [];
+    const calls: number[] = [];
+    const draw = (item: string, slot: number) => {
+      calls.push(slot);
+      return { key: item };
+    };
+    const first = extendLazyPrefix(drawn, items, draw, 2);
+    const grown = extendLazyPrefix(drawn, items, draw, 3);
+    expect(grown).toEqual([{ key: 'one' }, { key: 'two' }, { key: 'three' }]);
+    expect(grown[0]).toBe(first[0]);
+    expect(grown[1]).toBe(first[1]);
+    expect(calls).toEqual([0, 1, 2]);
+  });
+
   test('the lite first commit mounts one shelf with three cards at most', () => {
     expect(lazyInitialCount('y', true)).toBe(1);
     expect(lazyInitialCount('x', true)).toBe(3);
@@ -46,14 +62,49 @@ describe('lazily drawn rows and items', () => {
 });
 
 describe('drawing ahead while scrolling and while still', () => {
-  test('Home warms the next shelf and only fills extra card slots in the viewport', () => {
+  test('Home restarts its mount delay with each scroll sample', () => {
+    expect(homeShelfScrollDelay(undefined, 1_000)).toBe(0);
+    expect(homeShelfScrollDelay(1_000, 1_000)).toBe(350);
+    expect(homeShelfScrollDelay(1_000, 1_200)).toBe(150);
+    expect(homeShelfScrollDelay(1_264, 1_350)).toBe(264);
+    expect(homeShelfScrollDelay(1_264, 1_614)).toBe(0);
+    expect(homeShelfScrollDelay(1_264, 1_900)).toBe(0);
+  });
+
+  test('a native scroll end supplies the settled time until fresh motion arrives', () => {
+    expect(homeShelfScrollDelay(1_000, 1_120, 1_120)).toBe(150);
+    expect(homeShelfScrollDelay(1_000, 1_270, 1_120)).toBe(0);
+    expect(homeShelfScrollDelay(1_200, 1_270, 1_120)).toBe(280);
+  });
+
+  test('zero reach fills only shelves and card slots within the viewport', () => {
     const screen = { width: 1280, height: 720 };
-    expect(lazyHomeAhead('y', { x: 0, y: 930, height: 440 }, screen)).toBe(true);
-    expect(lazyHomeAhead('y', { x: 0, y: 1390, height: 440 }, screen)).toBe(false);
-    expect(lazyHomeAhead('x', { x: 850, y: 930, height: 440 }, screen)).toBe(false);
-    expect(lazyHomeAhead('x', { x: 850, y: 520, height: 440 }, screen)).toBe(true);
-    expect(lazyHomeAhead('x', { x: 1380, y: 930, height: 440 }, screen)).toBe(false);
-    expect(lazyHomeAhead('x', { x: 850, y: -530, height: 440 }, screen)).toBe(false);
+    expect(lazyNear('y', { x: 0, y: 719, height: 440 }, screen, 0)).toBe(true);
+    expect(lazyNear('y', { x: 0, y: 720, height: 440 }, screen, 0)).toBe(false);
+    expect(lazyNear('x', { x: 850, y: 930, height: 440 }, screen, 0)).toBe(false);
+    expect(lazyNear('x', { x: 850, y: 520, height: 440 }, screen, 0)).toBe(true);
+    expect(lazyNear('x', { x: 1380, y: 520, height: 440 }, screen, 0)).toBe(false);
+    expect(lazyNear('x', { x: 850, y: -530, height: 440 }, screen, 0)).toBe(false);
+  });
+
+  test('a held direction advances only its spacer and can ask again at a new count', () => {
+    const demand = { axis: 'y', spacerTag: 31, count: 1 } as const;
+    expect(matchesLazyDemand('y', 31, 1, demand)).toBe(true);
+    expect(matchesLazyDemand('y', 47, 1, demand)).toBe(false);
+    expect(matchesLazyDemand('y', undefined, 1, demand)).toBe(false);
+    expect(matchesLazyDemand('x', 31, 1, demand)).toBe(false);
+    expect(matchesLazyDemand('y', 31, 2, demand)).toBe(false);
+    expect(matchesLazyDemand('y', 31, 2, { ...demand, count: 2 })).toBe(true);
+    expect(matchesLazyDemand('y', null, 2, { axis: 'y' })).toBe(true);
+  });
+
+  test('the settled Home batch fills the remaining space within the normal batch size', () => {
+    expect(lazyHomeBatch('y', 2, true, 200, 0)).toBe(1);
+    expect(lazyHomeBatch('x', 6, true, 200, 900)).toBe(2);
+    expect(lazyHomeBatch('x', 6, true, 200, 201)).toBe(2);
+    expect(lazyHomeBatch('x', 6, true, 200, 199)).toBe(1);
+    expect(lazyHomeBatch('x', 6, true, 200, -1)).toBe(0);
+    expect(lazyHomeBatch('x', 6, true, 0, 900)).toBe(1);
   });
 
   test('a moving scroll draws only what it is about to reach; a still one draws further ahead', () => {
