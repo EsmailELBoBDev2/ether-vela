@@ -13,30 +13,31 @@ const frame: Style = {
 };
 
 export const card: Node = {
-  type: 'box', press: { action: 'select', arg: '{card.kindId}' }, label: '{card.label}',
+  type: 'box', group: true, press: { action: 'select', arg: '{card.kindId}' }, label: '{card.label}',
   testId: 'title-{card.id}', controlStates: false, ...interactive,
   style: { width: 'clamp(226px, 21vw, 420px)', 'flex-shrink': '0', 'border-radius': '8px' },
   small: { width: '178px' },
   children: [
     { type: 'widget', widget: 'observe', params: { receipt: '{card.receipt}' } },
     { type: 'box', style: { ...frame, width: '100%', 'aspect-ratio': '16 / 9' }, children: [
-    { type: 'image', when: [{ test: 'card.backdrop' }], src: '{card.backdrop}', alt: '', style: art },
-    { type: 'image', when: [{ test: 'card.backdrop', not: true }, { test: 'card.poster' }], src: '{card.poster}', alt: '', style: art },
-    { type: 'widget', widget: 'cardPreview', when: [{ test: 'row.previewOnFocus' }], style: fill },
-    {
-      type: 'box', style: { ...fill, ...column, 'justify-content': 'flex-end', padding: '14px',
-        'background-image': 'linear-gradient(0deg, #040b12f5 0%, #040b12a8 28%, #040b1200 75%)' },
-      small: { padding: '10px' },
-      states: [{ when: [{ test: 'env.lite' }], style: { top: 'auto', 'background-image': 'none', 'background-color': '#040b12df' } }],
-      children: [
-        { type: 'text', text: '{card.name}', style: { 'font-weight': '700', 'font-size': '18px', 'line-clamp': '2' }, small: { 'font-size': '14px' } },
-      ],
-    },
-    { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
-      style: { position: 'absolute', bottom: '0px', width: '100%', 'background-color': '$ui.trackStrong' },
-      children: [{ type: 'box', style: { height: '4px', width: '{card.progressPct}%', 'background-color': '$ui.accent' } }] },
-    { type: 'text', text: '✓', when: [{ test: 'card.played' }], style: { position: 'absolute', right: '8px', top: '8px',
-      padding: '2px 6px', 'border-radius': '12px', color: '$ui.onAccent', 'background-color': '$ui.accent' } },
+      { type: 'image', when: [{ test: 'card.backdrop' }], src: '{card.backdrop}', alt: '', style: art },
+      { type: 'image', when: [{ test: 'card.backdrop', not: true }, { test: 'card.poster' }], src: '{card.poster}', alt: '', style: art },
+      { type: 'widget', widget: 'cardPreview', params: { artHeightPerWidth: '0.5625' },
+        when: [{ test: 'row.previewOnFocus' }, { test: 'env.lite', not: true }], style: { ...fill, 'pointer-events': 'none' } },
+      {
+        type: 'box', style: { ...fill, ...column, 'justify-content': 'flex-end', padding: '14px',
+          'background-image': 'linear-gradient(0deg, #040b12f5 0%, #040b12a8 28%, #040b1200 75%)' },
+        small: { padding: '10px' },
+        states: [{ when: [{ test: 'env.lite' }], style: { top: 'auto', 'background-image': 'none', 'background-color': '#040b12df' } }],
+        children: [
+          { type: 'text', text: '{card.name}', style: { 'font-weight': '700', 'font-size': '18px', 'line-clamp': '2' }, small: { 'font-size': '14px' } },
+        ],
+      },
+      { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
+        style: { position: 'absolute', bottom: '0px', width: '100%', 'background-color': '$ui.trackStrong' },
+        children: [{ type: 'box', style: { height: '4px', width: '{card.progressPct}%', 'background-color': '$ui.accent' } }] },
+      { type: 'text', text: '✓', when: [{ test: 'card.played' }], style: { position: 'absolute', right: '8px', top: '8px',
+        padding: '2px 6px', 'border-radius': '12px', color: '$ui.onAccent', 'background-color': '$ui.accent' } },
     ] },
   ],
 };
@@ -121,6 +122,10 @@ export const home: Node = {
       'padding-top': '8px', 'padding-bottom': '30px' }, small: { ...compact, gap: '10px', 'padding-bottom': '20px' },
       children: [hub(true), { type: 'repeat', over: 'home.media', item: hub(false) }] },
     { type: 'repeat', over: 'home.rows', item: { type: 'use', template: 'velaRow' } },
+    { type: 'text', text: '{t:ui.nothingHereYet}', role: 'status',
+      when: [{ test: 'env.load', is: 'eq', value: 'ready' }, { test: 'env.rowCount', is: 'eq', value: '0' },
+        { test: 'env.heroCount', is: 'eq', value: '0' }],
+      style: { ...gutter, 'font-size': '20px', color: '$ui.inkSecondary' }, small: compact },
     { type: 'widget', widget: 'sentinel', when: [{ test: 'env.homeHasMore' }], params: { on: 'home' }, style: { height: '80px' } },
   ],
 };
