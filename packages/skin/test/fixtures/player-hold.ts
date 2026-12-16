@@ -873,7 +873,7 @@ function watch(start: number, paused: boolean) {
     slots = sessionSlots;
     cleanups = sessionCleanups;
     cursor = 0;
-    const session = usePlaybackSession(target, undefined, undefined, false, undefined, focused);
+    const session = usePlaybackSession(state.playback.target, undefined, undefined, false, undefined, focused);
     ({ slots, cursor, cleanups } = saved);
     const command = session.view.command;
     if (command?.type === 'seek' && !seekIds.has(command.id)) {
@@ -883,10 +883,11 @@ function watch(start: number, paused: boolean) {
     return session;
   }
   const session = renderSession();
-  function report(position: number, waiting = false) {
-    session.view.onSnapshot!({ sessionId: 'watch', sourceGeneration: 1, seekGeneration: 1, position,
-      state: waiting ? 'buffering' : paused ? 'paused' : 'playing', waiting, videoPresented: !waiting,
-      seekTarget: null, duration: 9000, speed: 1, failure: null } as import('@vela/player-api').Snapshot);
+  function report(position: number, waiting = false, isPaused = paused, seekTarget: number | null = null) {
+    const current = state.playback.plan!;
+    renderSession().view.onSnapshot!({ sessionId: current.sessionId, sourceGeneration: current.sourceGeneration, seekGeneration: 1, position,
+      state: waiting ? 'buffering' : isPaused ? 'paused' : 'playing', waiting, videoPresented: !waiting,
+      seekTarget, duration: 9000, speed: 1, failure: null } as import('@vela/player-api').Snapshot);
   }
   report(start);
   const change = (state: string) => appListeners.forEach(listener => listener(state));
@@ -903,7 +904,13 @@ function watch(start: number, paused: boolean) {
     const command = renderSession().view.command;
     return { position: starts.at(-1), paused: command?.type === 'pause' };
   }
-  return { session, state, commands, renderSession, home, back, report };
+  function replace(boundary: 'title' | 'session' | 'source') {
+    if (boundary === 'title') state.playback.target = { kind: 'title', id: 'next' };
+    state.playback.plan = boundary === 'source' ? { ...plan, sourceGeneration: 2 } : { ...plan, sessionId: 'next' };
+    state.playback.sessionId = state.playback.plan.sessionId;
+    return renderSession();
+  }
+  return { session, state, commands, renderSession, home, back, report, replace, change };
 }
 
 for (const paused of [true, false]) {
@@ -1053,3 +1060,205 @@ test('route loss after the deadline drains the settled target before Home', () =
   w.home();
   expect([w.commands, w.back()]).toEqual([[130], { position: 130, paused: false }]);
 });
+
+// Times are relative to the first tap. A deadline at the event time runs first.
+function ordinaryTaps(host: string, down: number, up: number, arrow: string, sequence = 'pair') {
+  const p = player(host);
+  p.props.seekForward = p.props.seekBack = 10;
+  p.render();
+  const tap = (key: string) => {
+    if (host !== 'tvOS') p.send(key, 0);
+    p.send(key, 1);
+  };
+  const hold = (duration = 450) => {
+    if (host !== 'tvOS') p.send('right', 0);
+    advance(400);
+    if (host === 'tvOS') p.send('longRight', 0);
+    if (host === 'Android TV' || host === 'Fire OS') p.send('right', 0, 1);
+    advance(duration - 400);
+    p.send(host === 'tvOS' ? 'longRight' : 'right', 1);
+  };
+  if (sequence === 'hold first') hold();
+  else tap('right');
+  advance(down);
+  p.render();
+  if (sequence === 'hold second') hold(up - down);
+  else {
+    if (host !== 'tvOS') p.send(arrow, 0);
+    advance(up - down);
+    p.render();
+    p.send(arrow, 1);
+    if (sequence === 'three taps') {
+      advance(100);
+      tap('right');
+    }
+  }
+  advance(650);
+  const settled = p.seeks.slice();
+  p.unmount();
+  expect(p.seeks).toEqual(settled);
+  return settled;
+}
+
+// Recorded on 768f3e7a6 with ordinaryTaps on all four TVs. Down, up,
+// direction, sequence and absolute seek targets. Delays follow the first up.
+const tapSequences = [
+  [600, 625, 'right', 'pair', [120]],
+  [600, 625, 'left', 'pair', [100]],
+  [600, 650, 'right', 'pair', [110, 120]],
+  [600, 650, 'left', 'pair', [110, 100]],
+  [600, 700, 'right', 'pair', [110, 120]],
+  [600, 700, 'left', 'pair', [110, 100]],
+  [650, 650, 'right', 'pair', [110, 120]],
+  [650, 650, 'left', 'pair', [110, 100]],
+  [650, 700, 'right', 'pair', [110, 120]],
+  [650, 700, 'left', 'pair', [110, 100]],
+  [675, 700, 'right', 'pair', [110, 120]],
+  [675, 700, 'left', 'pair', [110, 100]],
+  [100, 120, 'right', 'three taps', [130]],
+  [200, 250, 'right', 'hold first', [120]],
+  [100, 550, 'right', 'hold second', [120]],
+  [550, 700, 'right', 'hold first', [110, 120]],
+] as const;
+for (const host of tvHosts) {
+  for (const [down, up, arrow, sequence, expected] of tapSequences) {
+    test(host + ' matches main for ' + sequence + ' ' + arrow + ' at ' + down + '/' + up, () => {
+      expect(ordinaryTaps(host, down, up, arrow, sequence)).toEqual([...expected]);
+    });
+  }
+}
+
+test('Select settles the target without interrupting a later down', () => {
+  const p = player('Android TV');
+  p.right('began');
+  p.right('ended');
+  advance(600);
+  p.right('began', 2);
+  p.render().onPress();
+  p.render();
+  advance(100);
+  p.right('ended', 2);
+  advance(650);
+  expect(p.seeks).toEqual([130, 160]);
+});
+
+for (const end of ['blur', 'Select']) {
+  test(end + ' commits the preview through the normal VOD queue', () => {
+    const { p, w } = watchPlayer('Android TV', 100, false);
+    p.send('right', 0);
+    p.send('right', 1);
+    if (end === 'blur') p.render().onBlur();
+    else p.render().onPress();
+    expect(p.seeks).toEqual([130]);
+    advance(89);
+    w.renderSession();
+    expect(w.commands).toEqual([]);
+    advance(1);
+    w.renderSession();
+    expect(w.commands).toEqual([130]);
+  });
+}
+
+test('a previous source cannot confirm the new source seek', () => {
+  const w = watch(704, true);
+  w.report(704, true, true, 624);
+  const next = w.replace('source');
+  next.chrome.send({ type: 'seek', seconds: 130 });
+  advance(90);
+  w.report(100, false, false);
+  w.home();
+  expect(w.back()).toEqual({ position: 130, paused: false });
+});
+
+test('a new title waiting for a plan has no checkpoint from the last title', () => {
+  const w = watch(704, true);
+  w.state.playback.target = { kind: 'title', id: 'next' };
+  w.state.playback.plan = null;
+  w.renderSession();
+  w.home();
+  expect(w.back()).toEqual({ position: undefined, paused: false });
+});
+
+test('a pending pause on return cannot cross into the next title', () => {
+  const w = watch(704, true);
+  w.home();
+  w.change('active');
+  w.replace('title');
+  expect(w.renderSession().view.command).toBeUndefined();
+});
+
+for (const boundary of ['title', 'session', 'source'] as const) {
+  test('a late report from the previous ' + boundary + ' cannot overwrite the new cursor', () => {
+    const w = watch(704, true);
+    const stale = w.session.chrome.latestSnapshot!()!;
+    const next = w.replace(boundary);
+    w.report(100, false, false);
+    w.session.view.onSnapshot!(stale);
+    next.view.onSnapshot!(stale);
+    expect(next.chrome.latestSnapshot!()?.position).toBe(100);
+    w.home();
+    expect(w.back()).toEqual({ position: 100, paused: false });
+  });
+
+  test('new ' + boundary + ' starts without the last report or transport command', () => {
+    const w = watch(704, true);
+    w.session.chrome.send({ type: 'pause' });
+    w.renderSession();
+    const next = w.replace(boundary);
+    expect(next.view.command).toBeUndefined();
+    expect(next.chrome.latestSnapshot!()).toBeNull();
+    w.home();
+    expect(w.back()).toEqual({ position: undefined, paused: false });
+  });
+
+  for (const delay of [0, 90]) {
+    test('new ' + boundary + ' drops the previous seek at ' + delay + ' ms', () => {
+      const w = watch(704, true);
+      w.session.chrome.send({ type: 'seek', seconds: 624 });
+      advance(delay);
+      w.renderSession();
+      const next = w.replace(boundary);
+      expect(next.view.command).toBeUndefined();
+      advance(90);
+      w.renderSession();
+      w.home();
+      expect(w.commands).toEqual(delay ? [624] : []);
+      expect(w.back()).toEqual({ position: undefined, paused: false });
+    });
+  }
+
+  test('new ' + boundary + ' cannot be stopped or restarted by a previous Home', () => {
+    const w = watch(704, true);
+    w.session.chrome.send({ type: 'seek', seconds: 624 });
+    w.change('background');
+    w.replace(boundary);
+    expect(w.state.playback.plan).not.toBeNull();
+    w.change('active');
+    w.renderSession();
+    w.report(100, false, false);
+    w.home();
+    expect(w.back()).toEqual({ position: 100, paused: false });
+  });
+
+  test('playing after a paused ' + boundary + ' does not inherit pause on Home', () => {
+    const w = watch(704, true);
+    w.session.chrome.send({ type: 'pause' });
+    w.renderSession();
+    const next = w.replace(boundary);
+    w.report(100, false, false);
+    const p = player('Android TV');
+    p.props.timeline = next.chrome.timeline!;
+    p.props.onSeek = seconds => {
+      next.chrome.send({ type: 'seek', seconds });
+      return p.seeks.push(seconds);
+    };
+    p.render();
+    p.send('right', 0);
+    p.send('right', 1);
+    advance(740);
+    w.renderSession();
+    expect(w.commands).toEqual([130]);
+    w.home();
+    expect(w.back().paused).toBe(false);
+  });
+}

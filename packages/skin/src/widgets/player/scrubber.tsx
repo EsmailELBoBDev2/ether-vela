@@ -291,9 +291,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
           timeline.finishHold();
           setFocused(false);
         }}
-        onPress={() => {
-          timeline.finishHold();
-        }}
+        onPress={() => timeline.consume()}
         style={{ position: 'absolute', left: 0, right: 0, top: reach.above, bottom: reach.below, justifyContent: 'center' }}
         {...keys}
       >

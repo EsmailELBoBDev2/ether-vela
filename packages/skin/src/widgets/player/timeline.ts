@@ -48,13 +48,12 @@ export function playbackTimeline(current = () => true, flush = () => {}) {
     return target;
   }
 
-  function consume(deadline = false) {
+  // The target may belong to an earlier press than the one now down.
+  function consume(immediate = false) {
     const target = take();
-    // A quiet press can still resume on its original ramp after settlement.
-    if (!deadline || target?.kind !== 'quiet') stopRepeat();
     if (!target || !current()) return;
     target.commit(target.position - target.windowStart);
-    if (!deadline) flush();
+    if (immediate) flush();
   }
 
   function run(active: Hold) {
@@ -70,7 +69,8 @@ export function playbackTimeline(current = () => true, flush = () => {}) {
       return () => {
         if (step !== report) return;
         step = undefined;
-        consume();
+        stopRepeat();
+        consume(true);
       };
     },
     offset() {
@@ -80,7 +80,7 @@ export function playbackTimeline(current = () => true, flush = () => {}) {
       if (hold && hold.direction !== direction) stopRepeat();
       take();
       preview = { direction, position: windowStart + seconds, windowStart, commit, kind: hold ? 'running' : 'tap' };
-      settle = setTimeout(() => consume(true), SETTLE_MS);
+      settle = setTimeout(() => consume(), SETTLE_MS);
     },
     startRepeat(direction: Direction) {
       if (hold?.direction === direction) return;
@@ -101,13 +101,18 @@ export function playbackTimeline(current = () => true, flush = () => {}) {
     },
     stopRepeat,
     cancelPress(direction: Direction) {
-      if (preview?.direction === direction) consume();
-      else stopRepeat(direction);
+      stopRepeat(direction);
+      if (preview?.direction === direction) consume(true);
     },
-    finishHold() { consume(); },
+    consume,
+    finishHold() {
+      stopRepeat();
+      consume();
+    },
     onBackground() {
       if (pendingPress.current) step?.(pendingPress.current.direction);
-      consume();
+      stopRepeat();
+      consume(true);
     },
     discard() {
       take();
