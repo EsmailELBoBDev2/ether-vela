@@ -89,3 +89,59 @@ for (const measured of [true, false]) {
     }
   });
 }
+
+test('a server-only shaping change restarts at the paused playhead', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const fixture = new URL('/__admin/audio-shaping', origin);
+  const watch = new URL('/__admin/download-watch/title-1-1', origin);
+  const savedFixture = await (await fetch(fixture)).json();
+  const savedWatch = await (await fetch(watch)).json();
+  const setFixture = (value: { enabled: boolean }) => fetch(fixture, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+  });
+  expect((await setFixture({ enabled: true })).status).toBe(200);
+  try {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(origin);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => { Object.defineProperty(globalThis, 'AudioContext', { value: undefined }); });
+    const start = () => page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/vela/v0/playback' && response.request().method() === 'POST');
+    const first = start();
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    const started = await first;
+    expect(started.status()).toBe(200);
+    const initial: PlaybackPlan = await started.json();
+    expect(initial.selectedPathId).toBe('transcode');
+    await waitForVideoPlayback(browser, screen);
+    await page.mouse.move(100, 120);
+    await page.getByTestId('player-toggle').click();
+    await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
+    const position = (await videoState(browser)).position;
+    await page.getByTestId('player-audio-button').click();
+    const second = start();
+    await screen.getByTestId('player-audio-shaping-nightMode').press('Enter');
+    const replacement = await second;
+    expect(replacement.status()).toBe(200);
+    const request = replacement.request().postDataJSON() as PlaybackRequest;
+    const plan: PlaybackPlan = await replacement.json();
+    expect(request.client.features?.audioShaping).toBeUndefined();
+    expect(request.audioShaping).toEqual({ nightMode: true, dialogueBoost: 'low', loudness: true });
+    expect(request.versionId).toBe(initial.selectedVersionId);
+    expect(request.audioTrackId).toBe(initial.selectedAudioTrackId);
+    expect(Math.abs((request.positionSeconds ?? 0) - position)).toBeLessThan(1);
+    expect(plan.sessionId).not.toBe(initial.sessionId);
+    expect(plan.audioShaping).toEqual({ nightMode: true, dialogueBoost: 'low', loudness: true, appliedBy: 'server' });
+    await expect.poll(async () => {
+      const video = await videoState(browser);
+      return video.hasFrame && video.paused && Math.abs(video.position - position) < 1;
+    }).toBe(true);
+  } finally {
+    await app.open('/vela/');
+    expect((await setFixture(savedFixture)).status).toBe(200);
+    expect((await fetch(watch, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savedWatch),
+    })).status).toBe(200);
+  }
+});

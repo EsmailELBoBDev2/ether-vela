@@ -1784,7 +1784,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return cached(req, answer, g.id);
   }
   if (method === 'POST' && path === '/playback') {
-    if (body.audioTrackId !== undefined || body.subtitleTrackId != null) fail('policy', 'feature_unavailable', 'Initial track selection is unavailable; use native HLS audio and sidecar subtitles');
+    // A shaping replacement carries the selected tracks into the new play, as Ether does.
+    if (!(audioShapingFixture.enabled && body.audioShaping) && (body.audioTrackId !== undefined || body.subtitleTrackId != null)) {
+      fail('policy', 'feature_unavailable', 'Initial track selection is unavailable; use native HLS audio and sidecar subtitles');
+    }
     if (!body.client || [body.titleId, body.channelId, body.extraId].filter(Boolean).length !== 1) fail('request', 'invalid_target', 'Exactly one playback target required');
     const mediaTarget = body.titleId ? findMediaTitle(body.titleId) : undefined;
     if (mediaTarget?.airDate === '2099-12-11') fail('source', 'title_unreleased', 'title unreleased', {}, 409);
