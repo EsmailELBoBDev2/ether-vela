@@ -14,7 +14,7 @@ const MAX_ATTEMPTS = 5;
 /** A retry further away than this is not waited for behind a spinner. */
 const MAX_WAIT_SECONDS = 60;
 /**
- * Ether's `preparing`: still finding a source, or a download service is fetching the release. That
+ * Ether's `preparing`: still finding a source, or the server is still fetching the file. That
  * is a wait, not a failure: the server's own attempt count is honoured up to this bound, and each
  * attempt waits what the server asked (no more than MAX_WAIT_SECONDS) rather than ending the start.
  */
