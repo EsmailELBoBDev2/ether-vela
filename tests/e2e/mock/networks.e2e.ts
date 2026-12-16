@@ -40,9 +40,9 @@ for (const skin of ['Default', 'Late Night'] as const) {
         const name = fallback?.querySelector('[dir]');
         return {
           square: !!icon?.naturalWidth && icon.naturalWidth === icon.naturalHeight,
-          background: fallback && getComputedStyle(fallback).backgroundColor,
-          ink: name && getComputedStyle(name).color,
-          label: fallback?.textContent,
+          background: fallback ? getComputedStyle(fallback).backgroundColor : null,
+          ink: name ? getComputedStyle(name).color : null,
+          label: fallback?.textContent ?? null,
         };
       }, { summit, daybreak })).toEqual({
         square: true, background: 'rgb(255, 198, 92)', ink: 'rgb(0, 0, 0)', label: 'Daybreak',
