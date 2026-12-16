@@ -4,6 +4,7 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 import { choiceIn, leaveSettings, openSettings } from './settings-controls';
 import { waitForVideoPlayback } from './player-ready';
+import { waitForLaunchDismissal } from './launch-controls';
 
 const SETTINGS = 'vela.pref.launch-settings';
 const PROMPT = 'vela.pref.viewer-prompt';
@@ -37,10 +38,16 @@ test('cold launch opens the Live TV guide or resumes a channel, with Home undern
     await coldLaunch('/vela/sign-in');
     await expect(guide).toBeVisible();
     await expect.poll(path).toBe('/vela/live');
-    const programme = page.locator('[data-testid^="guide-programme-"]').filter({ visible: true }).first();
-    await programme.focus();
+    const programme = page.getByTestId(/^guide-programme-[^|]+\|/).filter({ visible: true }).first();
+    await programme.waitFor();
+    await waitForLaunchDismissal(screen);
     await app.screenshot('launch-live-guide');
-    await programme.press('Escape');
+    // The initial layout can replace programme cells while the guide opens.
+    await expect.poll(() => programme.evaluate(node => {
+      (node as HTMLElement).focus();
+      return document.activeElement === node;
+    })).toBe(true);
+    await page.keyboard.press('Escape');
     await expect.poll(path).toBe('/vela/');
 
     await app.open('/vela/watch/channel-1?kind=channel');

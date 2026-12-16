@@ -101,10 +101,17 @@ describe('Settings deterministic release gate', () => {
     await signInMockViewer(app, screen);
     await app.open('/vela/live');
     await openSettings(screen);
-    await screen.getByTestId('settings-back').press('ArrowDown');
-    const home = chosen(screen, 'On launch', 'Home');
-    await expect(home).toBeFocused();
-    await home.press('ArrowDown');
+    const back = screen.getByTestId('settings-back');
+    await expect(back).toBeFocused();
+    for (const [group, choice] of [
+      ['On launch', 'Home'],
+      ["Ask who's watching when Vela opens", 'Off'],
+      ['Ask after time away', 'Off'],
+    ] as const) {
+      await browser.keyboard.press('ArrowDown');
+      await expect(chosen(screen, group, choice)).toBeFocused();
+    }
+    await browser.keyboard.press('ArrowDown');
     const original = chosen(screen, 'On Wi-Fi', 'Original');
     await expect(original).toBeFocused();
     await original.press('ArrowRight');
