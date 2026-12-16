@@ -64,13 +64,14 @@ export function playbackTimeline(current = () => true, sessionBackground = false
 
   return {
     pendingPress,
-    attach(report: Step) {
+    attach(report: Step, commitOnDetach: boolean) {
       step = report;
       return () => {
         if (step !== report) return;
         step = undefined;
         stopRepeat();
-        consume();
+        if (commitOnDetach) consume();
+        else take();
       };
     },
     offset() {

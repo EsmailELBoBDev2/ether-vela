@@ -21,7 +21,7 @@ import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { seekBurst } from './seek-burst';
-import { playbackTimeline } from './timeline';
+import { playbackTimeline, type PlaybackTimeline } from './timeline';
 import { watchUpNextSeek } from './up-next-model';
 
 const SEEK_BURST_MS = 90;
@@ -82,7 +82,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const quiet = useRef(false);
   const chromeQuiet = useCallback((value: boolean) => { quiet.current = value; }, []);
   const latest = useRef<Snapshot | null>(null);
-  const latestSnapshot = useCallback(() => latest.current, []);
   const upNextSeek = useRef<ReturnType<typeof watchUpNextSeek>>(undefined);
   /** Pinned performance stats: for this watch only, kept through sources and the next episode (one mounted route). */
   const [statsPinned, pinStats] = useState(false);
@@ -97,7 +96,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setSound(startupSound());
   }
   // A transport command belongs to the session and source it was sent on.
-  const [sent, setSent] = useState<{ command: Command | undefined; on: string; sourceGeneration?: number }>({ command: undefined, on: '' });
+  const [sent, setSent] = useState<{ command: Command | undefined; on: string; source?: PlaybackTimeline }>({ command: undefined, on: '' });
   const nextId = useRef(0);
   const pendingQuality = useRef(0);
   const pendingQualitySource = useRef<number | undefined>(undefined);
@@ -122,10 +121,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const observeVersionSwitch = useRef<((sample: Snapshot | null) => boolean) | undefined>(undefined);
   const position = useRef(0);
   const paused = useRef(false);
-  const viewerPaused = useRef(false);
-  const resumePaused = useRef(false);
-  const away = useRef<ReturnType<typeof backgroundCheckpoint> | null>(null);
-  const stopAfterSeek = useRef(false);
   /** Delivery evidence for an automatic step down (delivery.ts), when it was last weighed, and the session the
    * viewer chose a quality on (an automatic step never overrides that). */
   const delivery = useRef(deliveryWatch());
@@ -147,17 +142,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const sessionId = plan?.sessionId ?? '';
   const [seeks] = useState(() => seekBurst<number>(SEEK_BURST_MS));
   const sourceGeneration = plan?.sourceGeneration;
-  const viewInput = sent.sourceGeneration !== undefined && sent.sourceGeneration !== sourceGeneration
-    ? { command: undefined, on: '' } : sent;
   const timeline = useMemo(() => playbackTimeline(() => {
     const active = vela.getState().playback.plan;
     return !!active && active.sessionId === sessionId && active.sourceGeneration === sourceGeneration;
   }, Platform.isTV && !external), [vela, sessionId, sourceGeneration, external]);
+  const viewInput = sent.source && sent.source !== timeline ? { command: undefined, on: '' } : sent;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   useLayoutEffect(() => () => {
     timeline.discard();
-    stopAfterSeek.current = false;
     seeks.cancel();
   }, [timeline, seeks]);
   useLayoutEffect(() => {
@@ -167,6 +160,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
   }, [focused, timeline, seeks]);
   const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
+  const latestSnapshot = useCallback(() => {
+    const value = latest.current;
+    return value?.sessionId === sessionId && value.sourceGeneration === sourceGeneration ? value : null;
+  }, [sessionId, sourceGeneration]);
   // The file showing, which a track pick names a track of.
   const sourceRef = useRef(planSource(plan));
   sourceRef.current = planSource(plan);
@@ -212,83 +210,90 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     [vela, seeks, kind, id, hasResumePosition(target) ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
 
-  const resetCursor = useCallback(() => {
-    away.current = null;
-    viewerPaused.current = false;
-    paused.current = false;
+  // A position belongs to the item it was reported for: another item (Next Episode) starts without it.
+  useEffect(() => {
     presented.current = false;
     position.current = 0;
     reported.current = null;
-    latest.current = null;
-    upNextSeek.current = undefined;
-  }, []);
-  // Keep the cursor across Home's gap without a plan and into the returning plan.
-  useLayoutEffect(() => {
-    if (away.current ? sessionId : sessionIdRef.current) resetCursor();
-    sessionIdRef.current = sessionId;
-  }, [resetCursor, sessionId, sourceGeneration]);
+  }, [kind, id]);
+
+  const away = useRef<ReturnType<typeof backgroundCheckpoint> | null>(null);
+  // A preview belongs to one watch request. Only its own restart can carry
+  // it across the interval without a plan, until the first new report.
+  const preview = useMemo(() => ({ current: null as {
+    sessionId: string; sourceGeneration?: number; position: number; paused: boolean;
+    command?: number; returning?: boolean;
+  } | null }), [kind, id, playbackRequest]);
 
   // A retained route can unmount after another watch has taken over.
   const stop = useCallback((suspending = false) => {
-    if (suspending) sessionIdRef.current = '';
-    else {
-      resetCursor();
-      resumePaused.current = false;
-      stopAfterSeek.current = false;
+    if (!suspending) {
+      away.current = null;
+      preview.current = null;
     }
     timelineRef.current.discard();
     seeks.cancel();
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
-  }, [vela, external, kind, id, seeks, resetCursor]);
+  }, [vela, external, kind, id, seeks, preview]);
 
   useLayoutEffect(() => {
     if (!id || external) return;
-    // A new watch request supersedes any outstanding restart of the old one.
-    resumePaused.current = false;
-    resetCursor();
     begin(undefined, undefined, playActionId);
     return stop;
-  }, [id, begin, external, playbackRequest, stop, playActionId, resetCursor]);
+  }, [id, begin, external, playbackRequest, stop, playActionId]);
 
   // Person and title pages can cover a watch without replacing its playback.
   const wasFocused = useRef(focused);
+  const resumePaused = useMemo(() => ({ current: false }), [kind, id]);
   useEffect(() => {
     const returning = watchNeedsRestart(wasFocused.current, focused, target, vela.getState().playback.target);
     wasFocused.current = focused;
     if (!id || external || !returning) return;
     resumePaused.current = presented.current && paused.current;
     begin(restartAt(position.current, presented.current));
-  }, [vela, id, begin, external, focused]);
+  }, [vela, id, begin, external, focused, resumePaused]);
 
   // A backgrounded app may be suspended and ended there without running JavaScript (the Apple TV's TV
   // button): the session is stopped as the app leaves the foreground, and started again where it was when
   // it returns (stopsInBackground: not a playing iPhone or iPad watch, nor the web). The transient
   // 'inactive' state (Control Center, a system alert) keeps it. A picture-in-picture window keeps the
   // watch while the app is away, until the viewer closes it.
-  // Stopping removes the plan synchronously. If the final seek has not reached
-  // the view yet, let React commit its command before removing that view.
-  useLayoutEffect(() => {
-    if (stopAfterSeek.current) {
-      stopAfterSeek.current = false;
-      if (away.current) stop(true);
-    }
-  }, [viewInput.command, stop]);
-  const suspend = useCallback(() => {
-    const checkpoint = backgroundCheckpoint(position.current, presented.current, paused.current);
-    away.current = checkpoint;
+  const currentPreview = useCallback(() => {
+    const value = preview.current;
+    if (!value) return null;
+    const active = vela.getState().playback.plan;
+    return value.sessionId === (active?.sessionId ?? '') && value.sourceGeneration === active?.sourceGeneration
+      ? value : null;
+  }, [vela, preview]);
+
+  // Inactive and background can arrive separately. Take the preview once,
+  // reading the pause state before dispatch leaves the presented picture.
+  const checkpoint = useCallback(() => {
+    const pending = currentPreview();
+    if (pending && !pending.returning) return pending;
+    const cursor = backgroundCheckpoint(position.current, presented.current, paused.current);
+    if (!Platform.isTV) return cursor;
     const before = nextId.current;
-    if (Platform.isTV) {
-      const preview = timelineRef.current.onBackground(true);
-      const target = seeks.flush() ?? preview;
-      if (target !== undefined) {
-        checkpoint.position = position.current = target;
-        presented.current = true;
-        paused.current = checkpoint.paused;
-      }
+    const step = timelineRef.current.onBackground(true);
+    const seconds = seeks.flush() ?? step;
+    if (seconds === undefined) return pending ?? cursor;
+    preview.current = { sessionId, sourceGeneration, position: seconds, paused: cursor.paused,
+      command: nextId.current === before ? undefined : nextId.current };
+    return preview.current;
+  }, [currentPreview, preview, seeks, sessionId, sourceGeneration]);
+
+  // Stopping removes the view. Let it render the final command first.
+  useLayoutEffect(() => {
+    const pending = currentPreview();
+    if (pending?.command !== undefined && pending.command === viewInput.command?.id) {
+      pending.command = undefined;
+      if (away.current === pending) stop(true);
     }
-    if (nextId.current !== before) stopAfterSeek.current = true;
-    else stop(true);
-  }, [stop, seeks]);
+  }, [viewInput.command, currentPreview, stop]);
+  const suspend = useCallback(() => {
+    away.current = checkpoint();
+    if (currentPreview()?.command === undefined) stop(true);
+  }, [checkpoint, currentPreview, stop]);
   const shownAwayRef = useRef(shownAway);
   shownAwayRef.current = shownAway;
   useEffect(() => {
@@ -299,26 +304,31 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current, current.phase)) {
         suspend();
       } else if (Platform.isTV && state !== 'active' && !away.current) {
-        timelineRef.current.onBackground(true);
+        checkpoint();
       } else if (state === 'active' && away.current) {
         const resume = away.current;
         away.current = null;
-        stopAfterSeek.current = false;
+        const saved = preview.current;
+        if (saved && resume === saved) {
+          if (current.plan && !currentPreview()) return;
+          preview.current = { position: saved.position, paused: saved.paused, sessionId: '', returning: true };
+        }
         if (wasFocused.current) {
-          // A returning view can reuse the session ID. Only replay this checkpoint's intent.
-          setSent(previous => previous.sourceGeneration === undefined ? previous : { command: undefined, on: '' });
           resumePaused.current = resume.paused;
           begin(resume.position);
         }
+      } else if (state === 'active' && !preview.current?.returning) {
+        preview.current = null;
       }
     });
     return () => subscription.remove();
-  }, [vela, id, begin, external, suspend]);
+  }, [vela, id, begin, external, suspend, checkpoint, currentPreview, preview, resumePaused]);
 
   // A channel's session is the live controller's and goes on while the app is away; the engine pauses
   // as the app leaves (Android) and stayed paused on return, behind live with Play focused. Back in the
   // foreground it goes to the live edge and plays (the chrome's Back to live, which knows the window),
   // unless the viewer had paused it: then it waits where it was for their Play.
+  const viewerPaused = useRef(false);
   const [returnedLive, setReturnedLive] = useState(0);
   useEffect(() => {
     if (!id || !external || owner?.kind === 'disc' || Platform.OS === 'web') return;
@@ -379,7 +389,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           if (!accepted || source !== timelineRef.current || transport.kind === 'seek') return;
           viewerPaused.current = transport.kind === 'pause';
           setSent({ command: { id: ++nextId.current, type: viewerPaused.current ? 'pause' : 'play' },
-            on: current.sessionId, sourceGeneration: current.sourceGeneration });
+            on: current.sessionId, source });
         });
         return;
       }
@@ -407,7 +417,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     const transport = ['play', 'pause', 'seek', 'seekBy', 'catchUp'].includes(input.type);
     setSent({ command: { ...input, id: nextId.current } as Command, on: sessionIdRef.current,
-      sourceGeneration: transport ? current?.sourceGeneration : undefined });
+      source: transport ? timelineRef.current : undefined });
   }, [vela, begin, external]);
 
   const send = useCallback((input: CommandInput) => {
@@ -649,10 +659,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [playback.error]);
 
   useEffect(() => {
+    if (sessionId && preview.current?.returning && !preview.current.sessionId) {
+      preview.current = { ...preview.current, sessionId, sourceGeneration };
+    }
     if (!sessionId || !resumePaused.current) return;
     resumePaused.current = false;
     send({ type: 'pause' });
-  }, [sessionId, send]);
+  }, [sessionId, sourceGeneration, send, preview, resumePaused]);
 
   const adjustDelivery = (next: Snapshot) => {
     const now = Date.now();
@@ -736,7 +749,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     ...watchViewControls(sound, viewInput, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {
-      if (timelineRef.current !== timeline || (Platform.isTV && away.current)) return;
+      if (timelineRef.current !== timeline || (away.current && away.current === currentPreview())) return;
       if (ownerRef.current?.kind === 'disc') {
         if (!belongs(next, plan) || !plan) return;
         const duration = discTitleDuration(plan, next.duration);
@@ -771,6 +784,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           setRestoringVersion(undefined);
           setRollbackMessage('');
         }
+        if (preview.current?.returning && currentPreview()) preview.current = null;
         presented.current = presentedAfter(presented.current, reported.current, next);
         if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
           setSound(previous => reportedPlaybackSound(previous, next));

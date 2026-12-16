@@ -123,7 +123,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
   const props = {
     ...intervals, timeline: playbackTimeline(), remoteTimeline: timeline, disabled: false, routeFocused: true,
     onActive: mock((_active: boolean) => {}), onPreviewClearance() {},
-    look: { scrim: '#000000', tv: !web, size: Number, text: () => ({}) },
+    look: { scrim: '#000000', tv: Platform.isTV && !web, size: Number, text: () => ({}) },
     view: { duration, position: 100, buffered: [], chapters: [] },
     onSeek: (value: number) => seeks.push(value),
     thumbnail: {
@@ -207,7 +207,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     for (const cleanup of cleanups) cleanup();
     cleanups.clear();
   }
-  return { actions, background: () => background(), unmount, teardown, send, right, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
+  return { actions, step: () => timeline.current!.step(1), background: () => background(), unmount, teardown, send, right, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
 }
 
 // The host recognizes a hold. Repeated downs keep it alive without adding steps.
@@ -847,7 +847,7 @@ test('live steps keep the last window when a bound changes before settlement', (
 
 // Keep the session mounted while the controls are removed. Render the real
 // session hook against a store that records the restart and view commands.
-function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
+function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp', useSession = usePlaybackSession) {
   appListeners.clear();
   const target = programme ? { kind: 'programme' as const, id: 'show', channelId: 'channel' }
     : { kind: 'title' as const, id: 'film' };
@@ -858,7 +858,8 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
     playerSettings: { seekBack: 5, seekForward: 30 } };
   const starts: (number | undefined)[] = [];
   const commands: number[] = [];
-  const seekIds = new Set<number>();
+  const commandIds = new Set<number>();
+  const trace: unknown[] = [];
   store = {
     getState: () => state,
     client: async () => ({}),
@@ -868,23 +869,27 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
         if (command.kind === 'seek') commands.push(command.positionSeconds);
         return true;
       },
-      start: (item: { positionSeconds?: number }) => starts.push(item.positionSeconds),
-      stop() { state.playback.plan = null; }, snapshot() {}, hasFixedQuality: true, onSourceRetry: () => () => {},
+      start(item: { id: string; positionSeconds?: number }) {
+        starts.push(item.positionSeconds);
+        trace.push(['start', item.id, item.positionSeconds]);
+      },
+      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, hasFixedQuality: true, onSourceRetry: () => () => {},
     },
   };
   const sessionSlots: unknown[] = [];
   const sessionCleanups = new Set<() => void>();
-  function renderSession(focused = true) {
+  function renderSession(focused = true, route = state.playback.target) {
     const saved = { slots, cursor, cleanups };
     slots = sessionSlots;
     cleanups = sessionCleanups;
     cursor = 0;
-    const session = usePlaybackSession(state.playback.target, undefined, undefined, false, undefined, focused);
+    const session = useSession(route, undefined, undefined, false, undefined, focused);
     ({ slots, cursor, cleanups } = saved);
     const command = session.view.command;
-    if (command?.type === 'seek' && !seekIds.has(command.id)) {
-      seekIds.add(command.id);
-      commands.push(command.seconds);
+    if (command && !commandIds.has(command.id)) {
+      commandIds.add(command.id);
+      trace.push(command);
+      if (command.type === 'seek') commands.push(command.seconds);
     }
     return session;
   }
@@ -912,11 +917,11 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
   }
   function replace(boundary: 'title' | 'session' | 'source') {
     if (boundary === 'title') state.playback.target = { kind: 'title', id: 'next' };
-    state.playback.plan = boundary === 'source' ? { ...plan, sourceGeneration: 2 } : { ...plan, sessionId: 'next' };
+    state.playback.plan = boundary === 'source' ? { ...state.playback.plan!, sourceGeneration: 2 } : { ...plan, sessionId: 'next' };
     state.playback.sessionId = state.playback.plan.sessionId;
     return renderSession();
   }
-  return { session, state, commands, renderSession, home, back, report, replace, change, starts };
+  return { session, state, commands, renderSession, home, back, report, replace, change, starts, trace };
 }
 
 for (const paused of [true, false]) {
@@ -943,6 +948,49 @@ function watchPlayer(host: string, start: number, paused: boolean, programme?: '
   };
   p.render();
   return { p, w };
+}
+
+test('a retained watch returns paused at its last position after a trailer', () => {
+  const w = watch(600, true);
+  const film = w.state.playback.target;
+  w.renderSession(false);
+  w.state.playback.target = { kind: 'title', id: 'trailer' };
+  w.state.playback.plan = { ...w.state.playback.plan!, sessionId: 'trailer' };
+  w.renderSession(false, film);
+  w.renderSession(true, film);
+  w.state.playback.target = film;
+  w.state.playback.plan = { ...w.state.playback.plan, sessionId: 'returned' };
+  w.renderSession();
+  expect([w.starts.at(-1), w.renderSession().view.command?.type]).toEqual([600, 'pause']);
+});
+
+test('Home after a quality switch keeps the last picture until the new source reports', () => {
+  const w = watch(600, true);
+  w.replace('source');
+  w.home();
+  expect(w.back()).toEqual({ position: 600, paused: true });
+});
+
+for (const programme of [undefined, 'live', 'catchUp'] as const) {
+  for (const paused of [true, false]) {
+    for (const inactive of [true, false]) {
+      test('Apple TV ' + (programme ?? 'VOD') + ' preview paused=' + paused + ' inactive=' + inactive, async () => {
+        const { p, w } = watchPlayer('tvOS', 200, paused, programme);
+        expect(p.send('right', 1)).toBe(programme ? 130 : 230);
+        p.background();
+        if (inactive) {
+          w.change('inactive');
+          w.renderSession();
+          advance(100);
+        }
+        w.home();
+        const { position } = w.back();
+        await Promise.resolve();
+        const command = w.renderSession().view.command;
+        expect([position, command?.type === 'pause', w.commands]).toEqual([230, paused, [230]]);
+      });
+    }
+  }
 }
 
 const orders = ['CUB', 'CBU', 'UCB', 'UBC', 'BCU', 'BUC', 'CU', 'UC', 'CB', 'BC', 'UB', 'BU', 'C', 'U', 'B'];
@@ -1261,7 +1309,7 @@ for (const boundary of ['title', 'session', 'source'] as const) {
     expect(w.back()).toEqual({ position: 100, paused: false });
   });
 
-  test('new ' + boundary + ' starts without the last report or transport command', () => {
+  test('new ' + boundary + ' keeps only the same item checkpoint', () => {
     const w = watch(704, true);
     w.session.chrome.send({ type: 'pause' });
     w.renderSession();
@@ -1269,7 +1317,7 @@ for (const boundary of ['title', 'session', 'source'] as const) {
     expect(next.view.command).toBeUndefined();
     expect(next.chrome.latestSnapshot!()).toBeNull();
     w.home();
-    expect(w.back()).toEqual({ position: undefined, paused: false });
+    expect(w.back()).toEqual(boundary === 'title' ? { position: undefined, paused: false } : { position: 704, paused: true });
   });
 
   for (const delay of [0, 90]) {
@@ -1284,22 +1332,47 @@ for (const boundary of ['title', 'session', 'source'] as const) {
       w.renderSession();
       w.home();
       expect(w.commands).toEqual(delay ? [624] : []);
-      expect(w.back()).toEqual({ position: undefined, paused: false });
+      expect(w.back()).toEqual(boundary === 'title' ? { position: undefined, paused: false } : { position: 704, paused: delay === 0 });
     });
   }
 
-  test('new ' + boundary + ' cannot be stopped or restarted by a previous Home', () => {
-    const w = watch(704, true);
-    w.session.chrome.send({ type: 'seek', seconds: 624 });
-    w.change('background');
-    w.replace(boundary);
-    expect(w.state.playback.plan).not.toBeNull();
-    w.change('active');
+  test('an inactive preview cannot restart a new ' + boundary, () => {
+    const w = watch(600, true);
+    w.session.chrome.send({ type: 'seek', seconds: 420 });
+    w.change('inactive');
     w.renderSession();
-    w.report(100, false, false);
+    expect(w.commands).toEqual([420]);
+    w.replace(boundary);
+    w.report(200, false, false);
     w.home();
-    expect(w.back()).toEqual({ position: 100, paused: false });
+    expect(w.back()).toEqual({ position: 200, paused: false });
   });
+
+  test('a second Home ignores a preview after a new ' + boundary, () => {
+    const w = watch(600, true);
+    w.session.chrome.send({ type: 'seek', seconds: 420 });
+    w.home();
+    expect(w.back()).toEqual({ position: 420, paused: true });
+    w.replace(boundary);
+    w.home();
+    expect(w.back()).toEqual({ position: boundary === 'title' ? undefined : 600, paused: false });
+  });
+
+  for (const reportFirst of [true, false]) {
+    test('new ' + boundary + ' cannot be stopped or restarted by a previous Home, report first=' + reportFirst, () => {
+      const w = watch(704, true);
+      w.session.chrome.send({ type: 'seek', seconds: 624 });
+      w.change('background');
+      w.replace(boundary);
+      expect(w.state.playback.plan).not.toBeNull();
+      if (reportFirst) w.report(100, false, false);
+      w.change('active');
+      w.renderSession();
+      if (!reportFirst) w.report(100, false, false);
+      w.home();
+      expect(w.back()).toEqual({ position: 100, paused: false });
+    });
+  }
 
   test('playing after a paused ' + boundary + ' does not inherit pause on Home', () => {
     const w = watch(704, true);
@@ -1371,5 +1444,127 @@ for (const [delay, commands, restart] of [
     w.home();
     expect(w.commands).toEqual([...commands]);
     expect(w.back()).toEqual({ position: restart, paused: false });
+  });
+}
+
+for (const host of ['TV', 'phone', 'web']) {
+  test(host + ' timeline tap on controls teardown', () => {
+    Platform.isTV = host === 'TV';
+    try {
+      const p = player('tvOS');
+      Platform.OS = host === 'web' ? 'web' : 'ios';
+      p.render();
+      p.step();
+      expect(p.position()).toBe(130);
+      p.teardown();
+      advance(1000);
+      expect(p.seeks).toEqual(host === 'TV' ? [130] : []);
+    } finally {
+      Platform.isTV = true;
+    }
+  });
+}
+
+test('session writes to the playback cursor stay identical to main', async () => {
+  const source = await Bun.file(new URL('../../src/widgets/player/session.ts', import.meta.url)).text();
+  const writes = source.split('\n').filter(line => /\b(position|paused|presented)\.current\s*=[^=]/.test(line));
+  expect(writes.map(line => line.trim())).toEqual([
+    'if (positionSeconds === undefined) presented.current = false;',
+    'presented.current = false;',
+    'position.current = 0;',
+    "if (transport.kind === 'seek') presented.current = false;",
+    "if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;",
+    'presented.current = presentedAfter(presented.current, reported.current, next);',
+    "if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;",
+    "paused.current = next.state === 'paused';",
+    "if (event.command.kind === 'seek') presented.current = false;",
+    'position.current = held;',
+  ]);
+});
+
+function lifecycle(seed: number, useSession = usePlaybackSession) {
+  const random = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed * n / 0x100000000);
+  };
+  const w = watch(600, random(2) === 0, undefined, useSession);
+  const playback = w.state.playback;
+  const plan = playback.plan!;
+  let serial = 0;
+  function ready() {
+    playback.sessionId = 'plan' + ++serial;
+    playback.plan = { ...plan, sessionId: playback.sessionId };
+    w.renderSession();
+    w.renderSession();
+  }
+  for (let i = 0; i < 8; i++) {
+    switch (random(10)) {
+      case 0: case 1: case 2:
+        w.report(random(900), false, random(2) === 0);
+        break;
+      case 3:
+        playback.plan = { ...playback.plan!, sourceGeneration: playback.plan!.sourceGeneration + 1 };
+        w.renderSession();
+        break;
+      case 4: {
+        const film = playback.target;
+        w.renderSession(false);
+        playback.target = { kind: 'title', id: 'trailer' };
+        playback.plan = { ...plan, sessionId: 'trailer' };
+        w.renderSession(false, film);
+        w.renderSession(true, film);
+        playback.target = film;
+        ready();
+        break;
+      }
+      case 5:
+        w.renderSession(false);
+        w.renderSession(true);
+        break;
+      case 6: case 7:
+        if (random(2)) w.change('inactive');
+        w.change('background');
+        w.renderSession();
+        w.change('active');
+        if (!playback.plan) ready();
+        break;
+      case 8:
+        w.renderSession().stop();
+        w.renderSession();
+        // A new watch request starts another title.
+        playback.target = { kind: 'title', id: 'title' + i };
+        w.renderSession();
+        ready();
+        break;
+      case 9:
+        w.change('inactive');
+        w.change('active');
+        break;
+    }
+  }
+  return w.trace;
+}
+
+// Recorded by running lifecycle with the session from b0d9f270e. Check
+// batches of 96 start positions, stops and numbered command traces without
+// requiring a second checkout or a copy of the player in the test suite.
+const stopsAtHome = [577530082, 2547322238, 571945221, 450588942, 3420099427, 3988713328, 310602913, 1626285957];
+const keepsPlaying = [2586868578, 3931231948, 2450799007, 3996782906, 2950339019, 1589558334, 2195731820, 1777719948];
+for (const [os, tv, expected] of [
+  ['ios', true, stopsAtHome], ['android', true, stopsAtHome],
+  ['ios', false, keepsPlaying], ['android', false, stopsAtHome],
+] as const) {
+  test(os + ' TV=' + tv + ' matches main across watch lifecycles without timeline input', () => {
+    Platform.OS = os;
+    Platform.isTV = tv;
+    try {
+      expected.forEach((checksum, block) => {
+        const seed = 0x5eed0000 + 96 * block;
+        const traces = Array.from({ length: 96 }, (_, i) => lifecycle(seed + i));
+        expect(Bun.hash.crc32(JSON.stringify(traces)), 'batch seed ' + seed).toBe(checksum);
+      });
+    } finally {
+      Platform.isTV = true;
+    }
   });
 }
