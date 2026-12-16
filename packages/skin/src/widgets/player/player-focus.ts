@@ -8,7 +8,7 @@
 // picture as the controls hide): the widget says that it wants focus and which facts hold, and this module
 // decides how the host focuses it and does it (focusWay). The widgets hold no host or way decision.
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react';
-import { isTvFocus, playerFocusHost, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../../tv-focus';
+import { isTvFocus, playerFocusHost, reportsPressFocus, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../../tv-focus';
 import { armClaims } from './claims';
 import { useFocusClaim } from '../common/focus-claim';
 import { timelineAskBy, timelineByRequest } from './hand-off';
@@ -115,7 +115,7 @@ export function timelineFocusWay(previous: boolean, facts: { wanted: boolean; ke
  * the request way it asks once per reveal, once laid out (a request before the native view exists is
  * rejected), through the chrome's hand-off; on the preferred way the preferred prop is the operation, taken
  * once rather than held (focus-claim.ts). */
-export function useTimelineFocus(ref: RefObject<FocusTargetRef | null>, wanted: boolean): { hasTVPreferredFocus: boolean; onLayout(): void } {
+export function useTimelineFocus(ref: RefObject<FocusTargetRef | null>, wanted: boolean) {
   const remote = useContext(PlayerRemoteContext);
   const askFromKept = useContext(TimelineFocusClaim);
   const fromKept = useRef(false);
@@ -128,7 +128,15 @@ export function useTimelineFocus(ref: RefObject<FocusTargetRef | null>, wanted: 
   const [asker] = useState(() => timelineAskBy(() => latest.current.askFromKept?.(ref.current)));
   const update = () => asker.update({ preferred: latest.current.ask, laidOut: laidOut.current });
   useEffect(update, [wanted, askFromKept]);
-  return { hasTVPreferredFocus, onLayout: () => { laidOut.current = true; update(); } };
+  const remoteFocus = isTvFocus();
+  return {
+    hasTVPreferredFocus,
+    onLayout: () => { laidOut.current = true; update(); },
+    remoteFocus,
+    routesPressDirections: reportsPressFocus(),
+    // Keep horizontal directions on the timeline and leave up/down free for navigation.
+    trackProps: remoteFocus ? { collapsable: false, trapFocusLeft: true, trapFocusRight: true } : {},
+  };
 }
 
 /** The picture's focus as the controls hide (Back's claim, idle, a Skip button going): its preferred focus on

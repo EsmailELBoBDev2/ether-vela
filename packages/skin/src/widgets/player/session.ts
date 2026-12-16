@@ -9,6 +9,7 @@ import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptive
 import { useVela, useVelaState } from '@vela/core/react';
 import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { BufferedSeek, Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
+import { playbackTimeline } from './timeline';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
@@ -170,6 +171,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const plan = matchesWatch(target, playback.target) ? playback.plan : null;
   const sessionId = plan?.sessionId ?? '';
+  const sourceGeneration = plan?.sourceGeneration;
+  const timeline = useMemo(() => playbackTimeline(), [kind, id, sessionId, sourceGeneration]);
+  useLayoutEffect(() => () => timeline.discard(), [timeline]);
   const [seeks] = useState(() => seekBurst<number>(SEEK_BURST_MS));
   useLayoutEffect(() => () => seeks.cancel(), [seeks, sessionId, plan?.sourceGeneration, focused]);
   const sessionIdRef = useRef(sessionId);
@@ -950,6 +954,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const owned = owner && !ownedPlan ? owner : undefined;
   return {
     chrome: {
+      timeline,
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,
