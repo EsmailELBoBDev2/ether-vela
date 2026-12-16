@@ -699,7 +699,7 @@ internal class Media3Engine(
     state.duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }?.div(1000.0)?.let { windowStart?.plus(it) ?: timeline.titleTime(it) }
     state.cacheAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000.0
     val ahead = state.cacheAhead ?: 0.0
-    state.localSeekRange = if (backBufferMs > 0 && window?.isSeekable == true &&
+    state.localSeekRange = if (backBufferMs > 0 && player.isCurrentMediaItemSeekable &&
         player.playbackState == Player.STATE_READY && ahead > 0) {
       val start = maxOf(bufferStart ?: state.position, state.position - backBufferMs / 1000.0)
       bufferStart = start
