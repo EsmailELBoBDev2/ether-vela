@@ -27,6 +27,7 @@ internal class PlayerState {
   var finished = false
   /** Seconds of media read ahead of the position. */
   var cacheAhead: Double? = null
+  var localSeekRange: Pair<Double, Double>? = null
   /** Bytes per second the cache fills at. */
   var cacheSpeed: Long? = null
   /** Media bytes received so far; grows while a slow start is still getting somewhere. */

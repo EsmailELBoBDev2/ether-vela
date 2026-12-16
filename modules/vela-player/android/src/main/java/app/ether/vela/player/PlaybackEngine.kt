@@ -104,6 +104,8 @@ internal class Media3Engine(
       if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) onLowMemory()
     }
   }
+  private val backBufferMs = if (preview || shared || live) 0 else 15_000
+  private var bufferStart: Double? = null
   private val buffering = playbackBuffering(preview || shared, live, lowLatency)
   private val subtitleDelay = SubtitleDelay()
   /** A full-screen player on a TV tunnels its video at 1× (a tunneled AudioTrack cannot change speed). */
@@ -208,7 +210,7 @@ internal class Media3Engine(
           return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
         }
       }))
-    .setLoadControl(adaptiveVod.loadControl(buffering, allocator))
+    .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs))
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
   override val sessionPlayer: Player get() = player
@@ -444,6 +446,10 @@ internal class Media3Engine(
         if (windowedTrack == null && !imageSubtitleSelected) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
       }
       override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        val target = timeline.titleTime(newPosition.positionMs / 1000.0)
+        val buffered = state.localSeekRange
+        if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex || buffered == null ||
+            target < buffered.first || target >= buffered.second) bufferStart = null
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
           adaptiveVod.item?.let {
             it.playback(null)
@@ -528,6 +534,8 @@ internal class Media3Engine(
     } else null
     reportTimeshiftEviction = recoveryAtMs != null
     state.live = null
+    state.localSeekRange = null
+    bufferStart = null
     state.format.videoColor = null
     state.position = position ?: 0.0
     refused = false
@@ -690,6 +698,13 @@ internal class Media3Engine(
     state.speed = player.playbackParameters.speed.toDouble()
     state.duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }?.div(1000.0)?.let { windowStart?.plus(it) ?: timeline.titleTime(it) }
     state.cacheAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000.0
+    val ahead = state.cacheAhead ?: 0.0
+    state.localSeekRange = if (backBufferMs > 0 && player.isCurrentMediaItemSeekable &&
+        player.playbackState == Player.STATE_READY && ahead > 0) {
+      val start = maxOf(bufferStart ?: state.position, state.position - backBufferMs / 1000.0)
+      bufferStart = start
+      start to state.position + ahead
+    } else null
     checkBitstreamStall()
     state.receivedBytes = received.get()
     val counters = player.videoDecoderCounters

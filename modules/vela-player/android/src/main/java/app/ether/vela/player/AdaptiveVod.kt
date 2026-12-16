@@ -150,12 +150,12 @@ internal class AdaptiveVod(private val targetBytes: Int) {
     }
   }
 
-  fun loadControl(buffering: PlaybackBuffering, allocator: DefaultAllocator): LoadControl = object : DefaultLoadControl(
+  fun loadControl(buffering: PlaybackBuffering, allocator: DefaultAllocator, backBufferMs: Int): LoadControl = object : DefaultLoadControl(
     allocator,
     buffering.minimumMs, buffering.minimumMs, buffering.maximumMs, buffering.maximumMs,
     buffering.startMs, buffering.startMs, buffering.resumeMs, buffering.resumeMs,
     targetBytes, buffering.prioritizeTime, buffering.prioritizeTime,
-    DefaultLoadControl.DEFAULT_BACK_BUFFER_DURATION_MS, DefaultLoadControl.DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME,
+    backBufferMs, backBufferMs > 0,
     mapOf(PlayerId.PRELOAD.name to DefaultLoadControl.DEFAULT_TARGET_BUFFER_BYTES_FOR_PRELOAD),
   ) {
     private val period = Timeline.Period()

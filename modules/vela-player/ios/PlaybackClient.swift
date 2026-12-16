@@ -375,6 +375,17 @@ final class PlaybackClient {
         if name == "volume" { volume = Float(double / 100) }
         if name == "volume" { engine?.volume = outputVolume }
     }
+    var bufferedSeekRanges: [Range<Double>] {
+        guard remoteHLS, let item = engine?.currentAVPlayer?.currentItem else { return [] }
+        return item.loadedTimeRanges.compactMap { value in
+            let range = value.timeRangeValue
+            let start = range.start.seconds
+            let end = CMTimeRangeGetEnd(range).seconds
+            guard start.isFinite, end.isFinite, start < end else { return nil }
+            return start..<end
+        }
+    }
+
     func command(_ args: [String], seekRequest: UUID? = nil) {
         switch args.first {
         case "loadfile":

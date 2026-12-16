@@ -645,7 +645,13 @@ internal class PlayerController(
         wantsPlay = false
         engine?.play(false)
       }
-      "seek" -> return requestSeek(command.number("seconds") ?: return "seek needs seconds")
+      "seek" -> {
+        val seconds = command.number("seconds") ?: return "seek needs seconds"
+        val range = state.localSeekRange
+        if (command["local"] != true || awaitedSeek != null || range == null ||
+            !seconds.isFinite() || seconds < range.first || seconds >= range.second) return requestSeek(seconds)
+        seek(seconds)
+      }
       "seekBy" -> {
         val seconds = command.number("seconds") ?: return "seekBy needs seconds"
         return requestSeek((pendingSeek ?: state.position) + seconds)

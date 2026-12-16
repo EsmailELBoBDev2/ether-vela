@@ -8,7 +8,7 @@ import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@v
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 /** A view command before the route numbers it. */
-export type CommandInput = WithoutId<Command>;
+export type CommandInput = WithoutId<Command> & { bufferedStep?: boolean };
 
 /** Why playback could not start: all streams in use (capacity), a refusal, or no server. */
 export interface StartFailure {
@@ -73,6 +73,7 @@ export interface PlayerChromeState {
   plan: PlaybackPlan | null;
   sessionCompleted?: boolean;
   snapshot: Snapshot | null;
+  localSeekInProgress?: boolean;
   /** The watch's sound intent remains available while the next player's snapshot is pending. */
   sound?: PlaybackSound;
   startFailure: StartFailure | null;

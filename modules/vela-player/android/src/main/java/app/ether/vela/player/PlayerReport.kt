@@ -231,6 +231,9 @@ internal class PlayerReport(
       "volume" to volume,
       "muted" to muted,
       "position" to (seekTarget ?: state.position),
+      "localSeekRanges" to state.localSeekRange?.takeIf { current && !previewing }?.let {
+        listOf(mapOf("start" to it.first, "end" to it.second))
+      },
       "playable" to playable(state).map { mapOf("start" to it.first, "end" to it.second) },
       "sourceId" to pathId.takeIf { current && it.isNotEmpty() },
       "strategy" to plan?.selectedPath?.kind?.takeIf { current },

@@ -10,9 +10,17 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
   const page = runningBrowserPage(origin);
   const title = 'title-1-1';
   let sessionId: string;
+  let observedPosition = Number.NaN;
   page.on('response', async response => {
-    if (response.ok() && response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/playback')) {
+    const request = response.request();
+    if (!response.ok() || request.method() !== 'POST') return;
+    const path = new URL(response.url()).pathname;
+    if (path.endsWith('/playback')) {
       sessionId = (await response.json()).sessionId;
+    }
+    if (path.endsWith(`/sessions/${sessionId}/observations`)) {
+      const observation = request.postDataJSON();
+      if (observation?.state === 'paused') observedPosition = observation.positionSeconds;
     }
   });
   const watch = '/__admin/download-watch/' + title;
@@ -46,25 +54,24 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
     const max = Number(await scrub.getAttribute('aria-valuemax'));
     const box = await page.getByTestId('player-scrub').boundingBox();
     if (!box || !max) throw new Error('Playback scrubber is unavailable');
-    // The scrubber shows the requested position before a burst is dispatched.
-    const confirmation = page.waitForResponse(response => {
-      const request = response.request();
-      if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/commands')) return false;
-      const command = request.postDataJSON();
-      return command?.kind === 'seek' && Math.abs(command.positionSeconds - position) < 2;
-    });
+    // Both buffered and server-authorized seeks must report the landed pause position.
+    observedPosition = Number.NaN;
     await page.mouse.click(box.x + box.width * position / max, box.y + box.height / 2);
-    expect((await confirmation).ok()).toBe(true);
+    await expect.poll(() => Math.abs(observedPosition - position), { timeout: 30_000 }).toBeLessThan(2);
     await expect(screen.getByTestId('player-status')).toBeHidden();
     await expect.poll(async () => Math.abs(Number(await scrub.getAttribute('aria-valuenow')) - position)).toBeLessThan(2);
   };
 
-  try {
-    await write(sidecar, { enabled: true, selected: true, pathId: 'remux', windowed: true });
-    await app.open('/vela/watch/' + title + '?positionSeconds=91');
+  const openPausedAt = async (position: number) => {
+    await app.open('/vela/watch/' + title + '?positionSeconds=' + position);
     await waitForVideoPlayback(browser, screen);
     await screen.getByTestId('player-toggle').press('Enter');
     await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
+  };
+
+  try {
+    await write(sidecar, { enabled: true, selected: true, pathId: 'remux', windowed: true });
+    await openPausedAt(91);
     await expect.poll(captionIsDrawn).toBe(true);
     await seek(196);
     await expect.poll(captionIsDrawn).toBe(true);
@@ -115,7 +122,10 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
     expect(await serverTrack()).toBe('sub-en');
     await app.screenshot('subtitle-window-auto-recovered');
 
-    await captions.press('Enter');
+    // A completed subtitle document survives a buffered seek. Start this fault case
+    // on a fresh stream with partial subtitle coverage.
+    await app.open('/vela/');
+    await openPausedAt(60);
     await failWindow(63.5);
     await off.press('Enter');
     await expect(off).toHaveAttribute('aria-checked', 'true');
