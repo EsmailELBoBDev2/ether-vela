@@ -33,6 +33,11 @@ export function reduceMenus(state: typeof initialMenus, event: MenuEvent): typeo
   const { stack, dialogShown, dialogKey } = state;
   if (event === 'show') return stack.menu ? { ...state, dialogShown: true } : state;
   if (event === 'unmount') return dialogShown ? { ...state, dialogShown: false } : state;
+  // tvOS can dismiss the native Audio modal before delivering its request-close
+  // event. End the menu here so it cannot mount a replacement over the player.
+  if (event === 'dismiss' && dialogShown && stack.menu === 'audio' && !stack.from) {
+    return { ...state, stack: backMenu(stack, 'dialog'), dialogShown: false };
+  }
   // Request-close changes the page. Only a native dismissal ends the presentation.
   // A remaining parent needs a fresh dialog even though its panel is still mounted.
   if (event === 'dismiss') return dialogShown
