@@ -1,3 +1,4 @@
+import { desktop } from '../navigation';
 import type { Node, Style } from '../../../skin';
 import { center, focus } from './shell';
 
@@ -33,7 +34,7 @@ const hero: Node = {
       { type: 'box', style: { ...fill, 'pointer-events': 'none',
         'background-image': 'linear-gradient(0deg, #070a11 0%, #070a1100 65%)' },
         small: { 'background-image': 'linear-gradient(0deg, #070a11 0%, #070a11db 25%, #070a1100 73%)' } },
-      { type: 'image', src: 'assets/brand/vela-lockup.svg', alt: 'Vela', when: [{ test: 'env.tv' }],
+      { type: 'image', src: 'assets/brand/vela-lockup.svg', alt: 'Vela', when: [desktop],
         style: { position: 'absolute', top: '38px', right: '4vw', width: '110px', height: '42px' } },
       {
         type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', gap: '12px',

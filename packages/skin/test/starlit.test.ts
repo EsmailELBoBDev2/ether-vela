@@ -53,3 +53,26 @@ test('Starlit chooses one destination icon and distinguishes music from shows', 
   expect(visible[0]).not.toEqual(visible[1]);
   expect(visible[1]).toEqual(visible[2]);
 });
+
+test('Starlit keeps one current rail item including destinations opened from More', () => {
+  const shell = starlit.slots.shell as BoxNode;
+  const rail = shell.children!.find(node => node.role === 'navigation') as BoxNode;
+  const navigation = ['Movies', 'TV', 'Music', 'Books'].map(id => ({ id, name: id, kind: 'shows' as const, backdrop: '' }));
+  for (const section of ['home', 'search', 'live', 'TV', 'Books']) {
+    const env = { width: 1024, section, navigation, canLive: true } as Env;
+    const ctx: Ctx = { index: 0 };
+    const current = rail.children!.flatMap(node => {
+      const contexts = node.type === 'repeat' ? collection(node.over, ctx, env, node.limit ?? 100) : [ctx];
+      const link = node.type === 'repeat' ? node.item : node;
+      if (link.type !== 'box') return [];
+      return contexts.flatMap(c => {
+        if (!conditionsHold(node.when, c, env) || !link.a11y?.current || !conditionsHold(link.a11y.current, c, env)) return [];
+        const state = link.states?.find(layer => conditionsHold(layer.when, c, env));
+        expect(state?.style['background-color']).toBeTruthy();
+        expect(state?.focus?.outline).toBeTruthy();
+        return [c.dest?.id ?? link.press?.action];
+      });
+    });
+    expect(current).toEqual([section]);
+  }
+});

@@ -1,14 +1,13 @@
+import { currentDestination, pinnedDestinations, section, desktop } from '../navigation';
 import type { BoxNode, Condition, Node, Style } from '../../../skin';
 
 export const focus: Style = { 'box-shadow': '0px 0px 0px 3px #ffffff' };
 export const center: Style = { display: 'flex', 'align-items': 'center', 'justify-content': 'center' };
-// tv is the host form. Wide windows share the same rail as env.tv.
-const onRail = (tv: Style) => ({ tv, above: { 1600: tv } });
+const onRail = (style: Style) => ({ above: { 980: style } });
 const viewer = { test: 'env.viewer' };
 const menu = [viewer, { test: 'flag:menu' }];
-const rail = { test: 'env.tv' };
+const rail = desktop;
 const tool: Style = { ...center, width: '46px', height: '46px', 'flex-shrink': '0', 'border-radius': '23px' };
-const section = (value: string): Condition => ({ test: 'env.section', is: 'eq', value });
 const kind = (value: string, not = false): Condition => ({ test: 'dest.kind', is: 'eq', value, not });
 
 function link(symbol: string, label: string, press: BoxNode['press'], active: Condition, when?: Condition[]): BoxNode {
@@ -17,7 +16,7 @@ function link(symbol: string, label: string, press: BoxNode['press'], active: Co
     style: { ...tool, 'overflow-x': 'hidden', color: '$ui.inkSecondary', width: 'auto', padding: '0px 12px' },
     ...onRail({ 'flex-direction': 'row', width: '100%', 'justify-content': 'flex-start', gap: '20px', padding: '0px 14px' }),
     hover: { 'background-color': '$ui.control' }, focus: { ...focus, 'background-color': '$ui.raised' },
-    states: [{ when: [active], style: { color: '$ui.ink', 'background-color': '$ui.control' } }],
+    ...currentDestination(active, { color: '$ui.inkInverse', 'background-color': '$ui.ink' }),
     children: [
       { type: 'icon', symbol, style: { width: '20px', height: '20px', 'flex-shrink': '0' }, when: [rail] },
       { type: 'text', text: label, ...onRail({ 'flex-shrink': '1', 'min-width': '0px', 'line-clamp': '1' }), style: { 'flex-shrink': '0', 'font-size': '15px', 'font-weight': '650' } },
@@ -59,7 +58,7 @@ const more = { test: 'flag:more' };
 const railLinks: Node[] = [
   link('search', '{t:ui.search}', { action: 'search' }, section('search')),
   link('home', '{t:ui.home}', { action: 'home' }, section('home')),
-  { ...destinations, limit: direct },
+  ...pinnedDestinations(direct, destinations),
   link('radio', '{t:ui.live}', { action: 'live' }, section('live'), [{ test: 'nav.showLive' }, { test: 'env.hasLiveLibrary', not: true }]),
   {
     ...link('more', '{t:ui.moreNav}', { action: 'only', arg: 'more', focus: 'gallery-overflow' }, more,
@@ -124,6 +123,7 @@ export const shell: Node = {
             children: [{ type: 'icon', symbol: 'menu', style: { width: '24px', height: '24px' } }] }],
         },
         { type: 'box', when: [{ ...rail, not: true }], press: { action: 'search' }, label: '{t:ui.search}', style: tool, focus,
+          ...currentDestination(section('search'), { color: '$ui.inkInverse', 'background-color': '$ui.ink' }),
           children: [{ type: 'icon', symbol: 'search', style: { width: '23px', height: '23px' } }] },
         { type: 'box', press: { action: 'toggle', arg: 'menu' }, label: '{t:ui.profileAndAppearance}',
           id: 'profile-menu-trigger', testId: 'profile-menu', style: tool, focus,
