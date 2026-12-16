@@ -446,7 +446,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
     // directly between controls instead of routing each move through JS.
     const rail = horizontal && nativeGridIntent && node.over === 'row.items';
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
-    const contexts = items(node, ctx, env).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
+    const contexts = items(node, ctx, env, doc.document.traits?.progressFirst).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
     const draw = (c: Ctx) => {
       const key = steadyHero ? `hero-shown-${shown++}` : itemKey(node, c, env);
       // Plugin rows supply their own surface in place of the skin's row template.

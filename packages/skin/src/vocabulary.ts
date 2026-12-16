@@ -650,7 +650,7 @@ function homeMedia(e: Env): Destination[] {
 }
 
 /** The items a `repeat` draws, each with the context it extends. */
-export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
+export function collection(over: string, c: Ctx, e: Env, limit: number, progressFirst = false): Ctx[] {
   const at = <T,>(list: readonly T[], make: (x: T, i: number) => Omit<Ctx, 'index'>) =>
     list.slice(0, limit).map((x, i) => ({ ...c, ...make(x, i), index: i }));
   const heroAct = (id: string) => e.home?.heroActions.find(a => a.heroId === id);
@@ -671,6 +671,12 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
       const rows = e.home?.rows ?? [];
       // A row re-read with a new id draws as it was (drawnAs): only what changed in it draws again.
       const keys = identityKeys(rows.map(drawnAs));
+      if (progressFirst) {
+        // Assign occurrence keys before partitioning, even for duplicate server keys.
+        const progress: number[] = [], rest: number[] = [];
+        rows.forEach(({ purpose }, i) => (purpose === 'continue' || purpose === 'nextUp' ? progress : rest).push(i));
+        return at(progress.concat(rest), i => ({ row: rows[i], key: `row:${keys[i]}` }));
+      }
       return at(rows, (row, i) => ({ row, key: `row:${keys[i]}` }));
     }
     case 'row.items': {

@@ -16,5 +16,6 @@
  * Renderer 31 adds network shelves, collection artwork and the ranked collection hero.
  * Renderer 32 adds blur-surface(colour) for legibility surfaces.
  * Renderer 33 adds network icon and wordmark presentation bindings.
- * Renderer 34 adds focusWithin to non-pressable boxes. */
-export const RENDERER_VERSION = 34;
+ * Renderer 34 adds focusWithin to non-pressable boxes.
+ * Renderer 35 adds the progressFirst Home ordering trait. */
+export const RENDERER_VERSION = 35;

@@ -287,3 +287,10 @@ set `width: '72px'` and `overflow-x: 'hidden'` in its style and expand to
 `width: '240px'` in its focus style. Keep the icon and label in one fixed-width
 row. The container adds no focus stop. Nested containers also expand, including
 across inner `group` boundaries. Pressable boxes retain their own focus behavior.
+
+## Renderer 35
+
+Set `traits.progressFirst: true` to show loaded Home rows with purpose
+`continue` or `nextUp` before the remaining rows. Each group retains server
+order. Row keys and pagination cursors stay with their rows. Without this
+trait, `home.rows` follows the server order.
