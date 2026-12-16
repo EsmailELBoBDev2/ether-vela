@@ -1,0 +1,22 @@
+import { test } from '@e2e-dev/web';
+import { expect } from 'e2e';
+import { signInMockViewer } from './sign-in';
+
+test('Hubline opens from Appearance and keeps Live TV and title details reachable', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  await signInMockViewer(app, screen);
+  await screen.getByTestId('profile-menu').press('Enter');
+  await screen.getByTestId('skin-picker').press('Enter');
+  await screen.getByRole('button', 'Hubline').press('Enter');
+  for (const [width, height] of [[390, 844], [844, 390], [1024, 768], [1920, 1080]] as const) {
+    await browser.setViewport({ width, height });
+    await expect(screen.getByTestId('hub-live')).toBeVisible();
+    await expect(screen.getByTestId('hero-more').first()).toBeVisible();
+    await expect(screen.getByTestId('hubline-libraries')).toBeVisible();
+  }
+  await screen.getByTestId('hero-more').first().press('Enter');
+  await expect(screen.getByTestId('detail-play')).toBeVisible();
+  await screen.getByTestId('detail-close').press('Enter');
+  await screen.getByTestId('hub-live').press('Enter');
+  await expect.poll(() => browser.evaluate(() => location.pathname)).toBe('/vela/live');
+});

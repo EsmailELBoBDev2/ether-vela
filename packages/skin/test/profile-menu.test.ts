@@ -60,7 +60,7 @@ function visible(doc: SkinDocument, e: Env, predicate: (node: RNode) => boolean)
 // The flags that open each skin's profile surfaces: Kids' grown-ups corner is behind its gate, and
 // Jelly Twin offers the entries in its header's menu and its phone drawer alike.
 const SURFACES: Record<string, string[][]> = {
-  cinematic: [['menu']], broadcast: [['menu']], index: [['menu']], jellytwin: [['menu'], ['drawer']], kids: [['gate', 'parent']],
+  cinematic: [['menu']], hubline: [['menu']], broadcast: [['menu']], index: [['menu']], jellytwin: [['menu'], ['drawer']], kids: [['gate', 'parent']],
   latenight: [['menu']], lounge: [['menu']], marquee: [['menu']], mochi: [['menu']],
 };
 

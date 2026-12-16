@@ -6,6 +6,7 @@ import type { SkinDocument } from '@vela/protocol/skin';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
 import index from '@vela/protocol/fixtures/skins/index/document';
+import hubline from '@vela/protocol/fixtures/skins/hubline/document';
 import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
 import kids from '@vela/protocol/fixtures/skins/kids/document';
 import latenight from '@vela/protocol/fixtures/skins/latenight/document';
@@ -18,7 +19,7 @@ import { config } from './data/config';
 
 /** The built-in documents the appearance picker offers, Cinematic first. Each draws over the
  * Vela base (the resolver inherits it), so none needs to draw every route. */
-export const DOCUMENTS: SkinDocument[] = [cinematicDoc, mochi, marquee, jellytwin, index, lounge, latenight, kids, broadcast] as SkinDocument[];
+export const DOCUMENTS: SkinDocument[] = [cinematicDoc, mochi, marquee, hubline, jellytwin, index, lounge, latenight, kids, broadcast] as SkinDocument[];
 
 /** The app's own faces, which the Vela base's display type names. */
 export const APP_FONTS = {
