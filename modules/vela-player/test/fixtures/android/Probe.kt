@@ -27,6 +27,15 @@ fun main(args: Array<String>) {
     }
     return
   }
+  // The TX1's built-in IR driver advertises an alphabetic keyboard, and so does Android's virtual one.
+  check(!isHardwareKeyboard(virtual = false, alphabetic = true, external = false, hasHardwareId = false, directional = true))
+  check(!isHardwareKeyboard(virtual = true, alphabetic = true, external = false, hasHardwareId = false, directional = true))
+  check(!isHardwareKeyboard(virtual = false, alphabetic = false, external = true, hasHardwareId = true, directional = false))
+  check(isHardwareKeyboard(virtual = false, alphabetic = true, external = true, hasHardwareId = true, directional = true))
+  // API 25 has no external flag. Require device IDs and leave D-pad devices on the on-screen default.
+  check(isHardwareKeyboard(virtual = false, alphabetic = true, external = null, hasHardwareId = true, directional = false))
+  check(!isHardwareKeyboard(virtual = false, alphabetic = true, external = null, hasHardwareId = true, directional = true))
+  check(!isHardwareKeyboard(virtual = false, alphabetic = true, external = null, hasHardwareId = false, directional = false))
   mediaButtonStarts()
   adaptiveVodAbandon()
   adaptiveVodThroughput()

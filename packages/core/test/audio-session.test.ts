@@ -326,6 +326,35 @@ test('an album the server holds only part of plays on past the track it has no c
   expect(h.box.get().audio.queue?.at).toBe(2);
 });
 
+const musicTrack = (id: string): Card => ({ ...track(id), media: { class: 'music' } as Card['media'] });
+const unavailableTrack = () => new VelaError({
+  class: 'source', code: 'playback_unavailable', message: 'This title can’t play right now', retry: { allowed: false },
+}, 409);
+
+test('a queued track refused as playback_unavailable is announced before the queue moves on', async () => {
+  const h = harness({ answer: (_, id) => id === 't2' ? unavailableTrack() : undefined });
+  h.audio.play({ items: [musicTrack('t1'), musicTrack('t2'), musicTrack('t3')], index: 0 });
+  await settle();
+  h.audio.next();
+  await settle();
+  expect(h.box.get().audio).toMatchObject({ phase: 'failed', queue: { at: 1 }, error: 'This title can’t play right now' });
+  await advance(2000);
+  expect(h.starts).toEqual(['t1', 't2', 't3']);
+  expect(h.box.get().audio).toMatchObject({ phase: 'playing', queue: { at: 2 }, error: '' });
+});
+
+test('stopping the queue cancels an unavailable track’s delayed advance', async () => {
+  const h = harness({ answer: (_, id) => id === 't2' ? unavailableTrack() : undefined });
+  h.audio.play({ items: [musicTrack('t1'), musicTrack('t2'), musicTrack('t3')], index: 0 });
+  await settle();
+  h.audio.next();
+  await settle();
+  await h.audio.stop();
+  await advance(2000);
+  expect(h.starts).toEqual(['t1', 't2']);
+  expect(h.box.get().audio.queue).toBeNull();
+});
+
 test('pressing play on an album whose first track the server lacks starts at the next one', async () => {
   const h = harness({ answer: missing('t1') });
   h.audio.play({ items: [track('t1'), track('t2')], index: 0 });

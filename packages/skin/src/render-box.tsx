@@ -733,7 +733,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
   const homeSides = (route || hero || mainHeader) && env.route === 'home' && use(FullWidthSection)
     ? selectViewport(host, 'home-sides', viewport => viewport.sides) : undefined;
-  const routeScroll = !!route && !clipsModal;
+  // A plugin detail page has its own scroll outlet. An outer route scroller would carry its Back
+  // header offscreen when native focus reveals the game's first action.
+  const pluginFrame = !!route && env.route === 'screen' && node === host.doc.pluginPage;
+  const routeScroll = !!route && !clipsModal && !pluginFrame;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
   useLayoutEffect(() => {
@@ -950,7 +953,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     ? { onMouseEnter: () => set('hover', true), onMouseLeave: () => set('hover', false) } : {};
 
   let element: ReactNode;
-  if (routeScroll || fx.scrollX || fx.scrollY) {
+  if (routeScroll || (!pluginFrame && (fx.scrollX || fx.scrollY))) {
     const horizontal = !route && !!fx.scrollX && !fx.scrollY;
     const [contentStyle, scrollerStyle] = scrollStyles(boxStyleFinal, !!route, web);
     if (route && homeSides) {

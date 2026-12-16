@@ -137,7 +137,7 @@ internal class PlayerController(
   }
 
   override val sessionPlayer: androidx.media3.common.Player? get() = engine?.sessionPlayer
-  override val sessionIsOnDemandVideo: Boolean get() = plan?.let { !it.live || it.startOver } == true
+  override val sessionHasTitleTimeline: Boolean get() = plan?.let { !it.live || it.startOver } == true
   override val sessionPositionOffsetMs: Long get() = ((engine?.titleSeconds(0.0) ?: 0.0) * 1000).toLong()
   override var videoSeekSteps = SessionSeekSteps(10.0, 10.0)
     private set

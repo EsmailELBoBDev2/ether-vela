@@ -60,8 +60,8 @@
       "states": [{ "when": [{ "test": "arg.loser" }], "style": { "opacity": "0.55" } }]
     },
     "metaLine": {
-      "type": "text", "text": "{arg.text}",
-      "style": { "flex": "1", "font-size": "13px", "line-height": "1.25", "font-weight": "650", "color": "#ffffffd1", "line-clamp": "1", "text-overflow": "ellipsis" }
+      "type": "text", "testId": "sports-game-meta", "text": "{arg.text}",
+      "style": { "flex": "1", "font-size": "13px", "line-height": "1.25", "font-weight": "650", "color": "#ffffffd1", "line-clamp": "2", "text-overflow": "ellipsis" }
     },
     "rankRow": {
       "type": "box", "readingStop": true, "style": { "flex-direction": "row", "align-items": "baseline", "gap": "8px" },
@@ -152,7 +152,7 @@
             { "type": "use", "template": "metaLine", "with": { "text": "{src.game.event.league.name} · {src.game.event.start|start}{src.game.event.venue| · }" }, "when": [{ "test": "src.game.event.phase", "is": "eq", "value": "upcoming" }] },
             { "type": "use", "template": "metaLine", "with": { "text": "{src.game.event.league.name}{src.game.event.detail| · }{src.game.event.venue| · }" },
               "when": [{ "test": "src.game.event.phase", "is": "ne", "value": "live" }, { "test": "src.game.event.phase", "is": "ne", "value": "upcoming" }] },
-            { "type": "text", "text": "{s:closeGame}", "when": [{ "test": "src.game.event.close" }], "style": { "font-size": "12.5px", "line-height": "1.25", "font-weight": "800", "color": "$ui.highlight" } } ] },
+            { "type": "text", "testId": "sports-game-close-score", "text": "{s:closeGame}", "when": [{ "test": "src.game.event.close" }], "style": { "flex-shrink": "0", "padding": "4px 9px", "border-radius": "12px", "background-color": "#000000d9", "font-size": "13px", "line-height": "1.25", "font-weight": "800", "color": "#ffffff" } } ] },
 
           { "type": "box", "when": [{ "test": "src.game.event.sides" }], "style": { "flex-direction": "row", "align-items": "center", "gap": "12px" }, "children": [
             { "type": "repeat", "over": "src.game.event.sides", "as": "side", "limit": 1, "item": { "type": "use", "template": "teamBlock" } },

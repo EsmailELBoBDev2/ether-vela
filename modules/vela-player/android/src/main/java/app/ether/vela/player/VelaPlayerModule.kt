@@ -2,6 +2,8 @@
 // (packages/player-api).
 package app.ether.vela.player
 
+import android.os.Build
+import android.view.InputDevice
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -43,6 +45,22 @@ class VelaPlayerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VelaPlayer")
     Constant("liveScrubSeek") { true }
+
+    Function("hasHardwareKeyboard") {
+      appContext.reactContext?.let {
+        InputDevice.getDeviceIds().any { id ->
+          val device = InputDevice.getDevice(id) ?: return@any false
+          isHardwareKeyboard(
+            virtual = device.isVirtual,
+            alphabetic = device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC,
+            // Older Android versions lack the external-device flag, but report USB/Bluetooth IDs.
+            external = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else null,
+            hasHardwareId = device.vendorId != 0 && device.productId != 0,
+            directional = device.supportsSource(InputDevice.SOURCE_DPAD),
+          )
+        }
+      }
+    }
 
     // Local playback of downloads needs the downloads root's scope even before any downloads call.
     OnCreate {
