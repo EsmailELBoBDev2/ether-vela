@@ -194,6 +194,7 @@ export class SegmentPipeline {
     signal: AbortSignal,
     segmentProgress?: (bytes: number, elapsed: number) => void,
     timeoutMs = 12000,
+    segmentHeaders?: (elapsedMs: number) => void,
   ): Promise<ArrayBuffer> {
     const started = performance.now();
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -201,6 +202,7 @@ export class SegmentPipeline {
       signal: AbortSignal.any([signal, timeout]),
       credentials: 'same-origin',
     });
+    const headersMs = performance.now() - started;
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
       if (transientMediaHttpStatus(response.status)) throw MediaHttpError.from(response);
@@ -249,16 +251,20 @@ export class SegmentPipeline {
       response.headers.get('X-Cache')?.toLowerCase() === 'hit' ||
       (!noStore && sameOrigin && !!(timing && timing.transferSize === 0 && timing.decodedBodySize > 0));
     const elapsedMs = performance.now() - started;
-    if (body) this.bandwidth.sampleSegment(body, elapsedMs, cached);
+    if (body) {
+      this.bandwidth.sampleSegment(body, elapsedMs, cached);
+      if (!cached) segmentHeaders?.(headersMs);
+    }
     else this.bandwidth.sample(size, elapsedMs, cached);
     return bytes.buffer;
   }
-  private async bytes(url: string, signal: AbortSignal, segmentProgress?: (bytes: number, elapsed: number) => void) {
+  private async bytes(url: string, signal: AbortSignal, segmentProgress?: (bytes: number, elapsed: number) => void,
+    segmentHeaders?: (elapsedMs: number) => void) {
     const deadline = performance.now() + 12000;
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await this.fetchBytes(url, signal, segmentProgress);
+          return await this.fetchBytes(url, signal, segmentProgress, undefined, segmentHeaders);
         } catch (error) {
           cancelled(signal);
           const retryable = error instanceof TypeError ||
@@ -688,6 +694,7 @@ export class SegmentPipeline {
       let firstByteElapsed: number | undefined;
       let bodyMs = 0;
       let loadMs = 0;
+      let headersMs: number | undefined;
       try {
         bytes = replacement ?? await this.bytes(next.url, request.signal, (received, elapsed) => {
           firstByteElapsed ??= elapsed;
@@ -699,7 +706,7 @@ export class SegmentPipeline {
             abandon = lower;
             request.abort();
           }
-        });
+        }, vod ? elapsed => { headersMs = elapsed; } : undefined);
         loadMs = performance.now() - this.segmentStarted;
         replacement = undefined;
       } catch (error) {
@@ -772,7 +779,7 @@ export class SegmentPipeline {
         (previousCaptionSequence !== undefined && next.sequence !== previousCaptionSequence + 1));
       previousCaptionSequence = next.sequence;
       await this.audio?.fill(next.start, next.start + next.duration, list, signal);
-      if (vod) this.abr.loadedVod(rendition, bufferAhead(this.video));
+      if (vod) this.abr.loadedVod(rendition, bufferAhead(this.video), next.duration * 1000, headersMs);
       if (first && live && this.liveWindowStart === null && this.buffer.buffered.length) {
         const offset = this.buffer.buffered.start(0) - next.start;
         list.segments.forEach((s) => {

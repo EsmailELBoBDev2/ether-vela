@@ -39,6 +39,7 @@ internal class AdaptiveVod {
     private data class BufferObservation(val bitrate: Int, val bufferMs: Long, val growing: Boolean)
     private var lastLoadedBitrate = 0
     private var encoderUpgradeSegments = 0
+    @Volatile private var encoderPace: Pair<Int, Double>? = null
     @Volatile var checkingEncoderBitrate = 0
       private set
     @Volatile var slowUpgrade: Pair<Long, Int>? = null
@@ -50,8 +51,11 @@ internal class AdaptiveVod {
       val bitrate = format?.bitrate ?: 0
       if (format != null && bitrate > 0) {
         if (bitrate != lastLoadedBitrate) {
+          encoderPace = null
           checkingEncoderBitrate = if (lastLoadedBitrate > 0 && bitrate > lastLoadedBitrate && usesEncoder(format)) bitrate else 0
           encoderUpgradeSegments = 0
+        } else if (usesEncoder(format)) {
+          policy.encoderPace(mediaMs, body?.headersMs)?.let { encoderPace = bitrate to it }
         }
         if (checkingEncoderBitrate == bitrate) {
           encoderUpgradeSegments++
@@ -66,7 +70,8 @@ internal class AdaptiveVod {
         }
         val estimate = throughput.snapshot(completedMs)
         Log.d("vela-media3", "adaptive vod segment bitrate=$bitrate bytes=${body?.bytes} bodyMs=${body?.durationMs} " +
-          "bodyBps=${body?.rateBps?.toLong()} firstBudgetBps=${policy.firstUpgradeBudget(estimate.peakBps).toLong()} " +
+          "bodyBps=${body?.rateBps?.toLong()} headersMs=${body?.headersMs} encoderPace=${encoderPace?.second} " +
+          "firstBudgetBps=${policy.firstUpgradeBudget(estimate.peakBps).toLong()} " +
           "loadMs=$elapsedMs mediaMs=$mediaMs bufferMs=$bufferMs")
         lastLoadedBitrate = bitrate
         val previous = observation
@@ -80,6 +85,8 @@ internal class AdaptiveVod {
         observation?.let { it.bitrate == format.bitrate && it.growing } == true
 
     fun usesEncoder(format: Format): Boolean = ladder.usesEncoder(format, transcode)
+    fun canUpgrade(from: Format, to: Format): Boolean = !usesEncoder(to) ||
+      policy.encoderCanUpgrade(ladder.speed(to), encoderPace?.takeIf { it.first == from.bitrate }?.second, from.height, to.height)
     fun needsStartup(format: Format): Boolean = usesEncoder(format) && !abandon.hasLoaded(format.id)
 
     @Synchronized fun rebuffer(atMs: Long) {
@@ -106,6 +113,7 @@ internal class AdaptiveVod {
       lastLoadedBitrate = 0
       checkingEncoderBitrate = 0
       encoderUpgradeSegments = 0
+      encoderPace = null
       slowUpgrade = null
       throughput.clear()
     }
@@ -216,18 +224,29 @@ internal class AdaptiveVod {
           firstUpperBitrate = previousBitrate
         }
         if (replaceTarget?.let { previousBitrate >= it.bitrate } == true) replaceTarget = null
+        val from = previousFormat
         val eligible = now >= holdUntilMs && previousBitrate > 0 && previousBitrate != current.checkingEncoderBitrate &&
-          (!steppedUp || (bufferMs >= current.policy.upgradeBufferMs && current.canGrowOn(previousFormat)))
-        upgradeTarget = if (eligible) {
+          (!steppedUp || (bufferMs >= current.policy.upgradeBufferMs && current.canGrowOn(from)))
+        val priorTarget = upgradeTarget
+        upgradeTarget = if (eligible && from != null) {
           val budget = upgradeBudget(current, estimate)
           (0 until length()).filter { !isTrackExcluded(it, now) }.map(::getFormat).firstOrNull {
-            it.bitrate > previousBitrate && it.bitrate <= budget && current.ladder.canKeepUp(it)
+            it.bitrate > previousBitrate && it.bitrate <= budget && current.canUpgrade(from, it)
           }
         } else null
         val candidate = upgradeTarget
+        if (candidate != null && candidate != priorTarget) {
+          val reserveMs = current.ladder.switchBufferMs(candidate, current.transcode, current.targetDurationUs / 1000L)
+          Log.d("vela-media3", "adaptive vod target height=${candidate.height} bitrate=${candidate.bitrate} " +
+            "bufferMs=${bufferMs.toLong()} reserveMs=$reserveMs")
+        }
         if (candidate != null && current.usesEncoder(candidate)) current.ladder.warm(candidate)
       }
       super.updateSelectedTrack(playbackPositionUs, bufferedDurationUs, availableDurationUs, queue, mediaChunkIterators)
+      if (upgradeTarget == selectedFormat && selectedFormat.bitrate > previousBitrate) {
+        Log.d("vela-media3", "adaptive vod selected height=${selectedFormat.height} bitrate=${selectedFormat.bitrate} " +
+          "bufferMs=${bufferedUs / 1000} queueChunks=${queue.size}")
+      }
       if (openingBitrate <= 0) openingBitrate = selectedFormat.bitrate
       // Keep the lowest rung actually chosen during the hold.
       if (now < holdUntilMs) lowerCap = minOf(lowerCap, selectedFormat.bitrate)

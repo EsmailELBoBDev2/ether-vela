@@ -10,7 +10,7 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   private data class Sample(val completedMs: Long, val rateBps: Double)
   private val samples = ArrayDeque<Sample>()
   private var firstSampleMs = 0L
-  data class Body(val bytes: Long, val durationMs: Double, val rateBps: Double)
+  data class Body(val bytes: Long, val durationMs: Double, val rateBps: Double, val headersMs: Double?)
   data class Estimate(val latestBps: Double, val peakBps: Double, val sustainedBps: Double, val downgradeBps: Double)
   @Volatile private var estimate = Estimate(0.0, 0.0, 0.0, 0.0)
   @Volatile private var sampledAtMs = 0L
@@ -22,15 +22,15 @@ internal class AdaptiveVodThroughput(private val policy: AdaptiveVodPolicy) {
   @Synchronized fun open(spec: DataSpec): MediaBodyTransfer {
     val openedIn = generation
     pending.remove(spec)
-    return MediaBodyTransfer { bytes, bodyMs -> complete(spec, openedIn, bytes, bodyMs) }
+    return MediaBodyTransfer { bytes, bodyMs, headersMs -> complete(spec, openedIn, bytes, bodyMs, headersMs) }
   }
 
-  @Synchronized private fun complete(spec: DataSpec, openedIn: Long, bytes: Long, bodyMs: Double) {
+  @Synchronized private fun complete(spec: DataSpec, openedIn: Long, bytes: Long, bodyMs: Double, headersMs: Double?) {
     // Match the web segment estimator's minimum useful body size and read interval.
     if (openedIn != generation) return
     val rate = if (bytes >= policy.bodySampleMinBytes && bodyMs > 0) bytes * 8000.0 / maxOf(bodyMs, 1.0) else 0.0
     if (pending.size >= 32) pending.remove(pending.keys.first())
-    pending[spec] = Body(bytes, bodyMs, rate)
+    pending[spec] = Body(bytes, bodyMs, rate, headersMs)
   }
 
   @Synchronized fun loaded(spec: DataSpec, completedMs: Long): Body? {

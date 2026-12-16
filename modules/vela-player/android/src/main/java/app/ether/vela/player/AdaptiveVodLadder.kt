@@ -22,7 +22,7 @@ internal class AdaptiveVodLadder(
 
   fun usesEncoder(format: Format, transcode: Boolean): Boolean = rung(format)?.let { !it.copy } ?: transcode
 
-  private fun speed(format: Format): Double? {
+  fun speed(format: Format): Double? {
     val fact = rung(format)
     if (fact?.copy == true) return null
     return fact?.speed ?: manifest?.multivariantPlaylist?.tags.orEmpty().firstNotNullOfOrNull { tag ->

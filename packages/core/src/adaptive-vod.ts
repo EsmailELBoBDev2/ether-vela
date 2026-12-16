@@ -8,6 +8,8 @@ export const adaptiveVod = {
   upgradeDownloadMs: 12_000,
   upgradeBufferMs: 8_000,
   minRungSpeed: 1.2,
+  minEncoderPaceSampleMs: 1_000,
+  minEncoderWaitSampleMs: 100,
   bodySampleMinBytes: 4_096,
   holdAfterStallMs: 30_000,
   bandwidthFraction: HEADROOM,
@@ -54,6 +56,24 @@ export function adaptiveRungs(value: unknown): AdaptiveRungFact[] {
 
 export function rungCanKeepUp(speed: number | undefined, copy?: boolean): boolean {
   return copy === true || speed === undefined || speed >= adaptiveVod.minRungSpeed;
+}
+
+export function encoderPace(mediaMs: number, headersMs: number | undefined): number | undefined {
+  if (mediaMs < adaptiveVod.minEncoderPaceSampleMs || headersMs === undefined ||
+    headersMs < adaptiveVod.minEncoderWaitSampleMs) return;
+  return mediaMs / headersMs;
+}
+
+export function encoderCanUpgrade(
+  advertisedSpeed: number | undefined, observedSpeed: number | undefined,
+  currentHeight: number | undefined, targetHeight: number | undefined,
+): boolean {
+  if (advertisedSpeed !== undefined) return rungCanKeepUp(advertisedSpeed);
+  if (observedSpeed === undefined || !currentHeight || !targetHeight) return true;
+  // Without server facts, reserve extra encode time as output resolution grows.
+  // Decode and tone mapping can share a fixed cost, so this is a margin, not a speed prediction.
+  const required = adaptiveVod.minRungSpeed * Math.sqrt(Math.max(1, targetHeight / currentHeight));
+  return observedSpeed >= required;
 }
 
 export function firstUpgradeBudget(peakBodyBps: number): number {

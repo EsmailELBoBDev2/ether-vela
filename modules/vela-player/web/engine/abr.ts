@@ -1,4 +1,4 @@
-import { adaptiveVod, firstUpgradeBudget, rungCanKeepUp } from '@vela/core';
+import { adaptiveVod, encoderCanUpgrade, encoderPace, firstUpgradeBudget, rungCanKeepUp } from '@vela/core';
 import type { Rendition } from './model';
 
 export class SegmentBodyTransfer {
@@ -93,12 +93,18 @@ export class AdaptiveBitrate {
   private steppedUp = false;
   get firstUpgradePending() { return !this.steppedUp; }
   private bufferObservation?: { id: string; seconds: number; growing: boolean };
+  private encoderObservation?: { id: string; pace: number };
 
-  loadedVod(rendition: Rendition, buffer: number) {
+  loadedVod(rendition: Rendition, buffer: number, mediaMs = 0, headersMs?: number) {
     this.loadedRenditions.add(rendition.id);
     this.openingBandwidth ??= rendition.bandwidth;
     if (rendition.bandwidth > this.openingBandwidth) this.steppedUp = true;
     const previous = this.bufferObservation;
+    if (previous?.id !== rendition.id) this.encoderObservation = undefined;
+    else if (this.usesEncoder(rendition)) {
+      const pace = encoderPace(mediaMs, headersMs);
+      if (pace !== undefined) this.encoderObservation = { id: rendition.id, pace };
+    }
     this.bufferObservation = {
       id: rendition.id,
       seconds: buffer,
@@ -122,6 +128,7 @@ export class AdaptiveBitrate {
   holdAfterStall(now: number) {
     this.holdUntil = now + adaptiveVod.holdAfterStallMs;
     this.bufferObservation = undefined;
+    this.encoderObservation = undefined;
   }
 
   openVod(ladder: Rendition[]) {
@@ -146,8 +153,9 @@ export class AdaptiveBitrate {
     if ((!this.steppedUp || (growing && bufferMs >= adaptiveVod.upgradeBufferMs)) &&
       now >= this.holdUntil && dropRatio <= 0.01) {
       const budget = this.steppedUp ? estimate.sustained : estimate.first;
+      const observedPace = this.encoderObservation?.id === current.id ? this.encoderObservation.pace : undefined;
       const target = sorted.filter(r => r.bandwidth > current.bandwidth && r.bandwidth <= budget &&
-        rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1);
+        (!this.usesEncoder(r) || encoderCanUpgrade(r.encodeSpeed, observedPace, current.height, r.height))).at(-1);
       if (target) return target;
     }
     const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs

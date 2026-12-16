@@ -333,7 +333,7 @@ fun main(args: Array<String>) {
     check(read("/media/range", 3, 4) == "3456")
     val observed = mutableListOf<Pair<DataSpec, Long>>()
     val measured = ScopedMediaDataSource(grant, bodyTransfer = { spec ->
-      MediaBodyTransfer { bytes, _ -> observed.add(spec to bytes) }
+      MediaBodyTransfer { bytes, _, _ -> observed.add(spec to bytes) }
     })
     val segment = DataSpec(Uri.parse("$origin/media/file"))
     val buffer = ByteArray(5)
@@ -789,6 +789,13 @@ private fun adaptiveVodAbandon() {
 private fun adaptiveVodThroughput() {
   val policy = AdaptiveVodPolicy(listOf(1000), 60_000, 12_000, 15_000, 30_000, 0.65, 2.0, 1.2, 4096, 3_500, 6_000, 3_000, 1_000, 150, 1.25, 2, 6_000, 4_000, 10_000.0, 3.0)
   check(policy.firstUpgradeBudget(10_000_000.0) == 6_500_000.0)
+  check(policy.encoderPace(500, 125.0) == null)
+  check(policy.encoderPace(4000, 20.0) == null)
+  check(policy.encoderPace(4000, 1600.0) == 2.5)
+  check(!policy.encoderCanUpgrade(null, 2.5, 240, 1080))
+  check(policy.encoderCanUpgrade(null, 2.5, 240, 720))
+  check(policy.encoderCanUpgrade(2.0, 1.0, 240, 1080))
+  check(!policy.encoderCanUpgrade(1.1, 5.0, 240, 1080))
   check(PlanAdaptiveRung.from(3, mapOf("height" to 1080, "bandwidth" to 8_000_000, "copy" to true, "speed" to 1.1)) ==
     PlanAdaptiveRung(3, 1080, 8_000_000, true, null))
   check(policy.rungSwitchBufferMs(false, null, 4000) == 0L)

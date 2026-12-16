@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptiveRungs, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
+import { adaptiveRungs, encoderCanUpgrade, encoderPace, firstUpgradeBudget, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp } from '../src/adaptive-vod';
 
 test('the first budget applies headroom to the peak segment body rate', () => {
   expect(firstUpgradeBudget(0)).toBe(0);
@@ -35,4 +35,16 @@ test('ladder facts preserve zero-based master indices and preserve unknown encod
   expect(facts.map(fact => rungCanKeepUp(fact.speed, fact.copy))).toEqual([true, false, true, true]);
   expect(facts[2]?.speed).toBeUndefined();
   expect(adaptiveRungs(undefined)).toEqual([]);
+});
+
+test('legacy transcodes use measured header wait with a margin for larger rungs', () => {
+  expect(encoderPace(500, 125)).toBeUndefined();
+  expect(encoderPace(4000, 20)).toBeUndefined();
+  expect(encoderPace(4000, undefined)).toBeUndefined();
+  const measured = encoderPace(4000, 1600);
+  expect(measured).toBe(2.5);
+  expect(encoderCanUpgrade(undefined, measured, 240, 720)).toBe(true);
+  expect(encoderCanUpgrade(undefined, measured, 240, 1080)).toBe(false);
+  expect(encoderCanUpgrade(2, 1, 240, 1080)).toBe(true);
+  expect(encoderCanUpgrade(1.1, 5, 240, 1080)).toBe(false);
 });

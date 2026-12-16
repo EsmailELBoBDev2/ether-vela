@@ -100,3 +100,15 @@ test('a slow encoder upgrade retreats one rung and holds despite strong body thr
   expect(abr.chooseVod(vodLadder, upper, 6, estimate, 0, 1000)).toBe(lower);
   expect(abr.chooseVod(vodLadder, lower, 12, estimate, 0, 4000)).toBe(lower);
 });
+
+test('an encoder-paced opening rung caps upgrades when the server has no ladder facts', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const [opening, nearby, high] = vodLadder;
+  abr.loadedVod(opening, 4, 4000, 1600);
+  abr.loadedVod(opening, 7, 4000, 1600);
+  const estimate = { latest: 20e6, first: 13e6, sustained: 0, downgrade: 13e6 };
+  expect(abr.chooseVod(vodLadder, opening, 7, estimate, 0, 1000)).toBe(nearby);
+  const knownLadder = vodLadder.map(rung => rung === high ? { ...rung, encodeSpeed: 1.4 } : rung);
+  expect(abr.chooseVod(knownLadder, opening, 7, estimate, 0, 1000).id).toBe(high.id);
+});

@@ -25,6 +25,8 @@ internal data class AdaptiveVodPolicy(
   val openingAbandonMinMs: Long,
   val coldStartMinMs: Double,
   val coldStartTargetMultiple: Double,
+  val minEncoderPaceSampleMs: Long = 1000,
+  val minEncoderWaitSampleMs: Long = 100,
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
@@ -37,6 +39,15 @@ internal data class AdaptiveVodPolicy(
 
   fun shouldRetreatFromEncoderUpgrade(segmentsLoaded: Int, durationMs: Long, elapsedMs: Long, bufferMs: Long): Boolean =
     bufferMs < unopenedUpgradeBufferMs || (segmentsLoaded >= 2 && durationMs > 0 && elapsedMs > durationMs)
+
+  fun encoderPace(mediaMs: Long, headersMs: Double?): Double? =
+    if (mediaMs >= minEncoderPaceSampleMs && headersMs != null && headersMs >= minEncoderWaitSampleMs) mediaMs / headersMs else null
+
+  fun encoderCanUpgrade(advertisedSpeed: Double?, observedSpeed: Double?, currentHeight: Int, targetHeight: Int): Boolean {
+    if (advertisedSpeed != null) return advertisedSpeed >= minRungSpeed
+    if (observedSpeed == null || currentHeight <= 0 || targetHeight <= 0) return true
+    return observedSpeed >= minRungSpeed * kotlin.math.sqrt(maxOf(1.0, targetHeight.toDouble() / currentHeight))
+  }
 
   companion object {
     fun from(plan: Map<String, Any?>): AdaptiveVodPolicy? {
@@ -63,6 +74,8 @@ internal data class AdaptiveVodPolicy(
         policy.number("openingAbandonMinMs")?.toLong() ?: Long.MAX_VALUE / 1000,
         policy.number("coldStartMinMs")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
         policy.number("coldStartTargetMultiple")?.takeIf { it.isFinite() && it > 0 } ?: 0.0,
+        policy.number("minEncoderPaceSampleMs")?.toLong() ?: 1000,
+        policy.number("minEncoderWaitSampleMs")?.toLong() ?: 100,
       )
     }
   }
