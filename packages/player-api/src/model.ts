@@ -100,6 +100,7 @@ export type Command = { id: number } & (
   | { type: 'seekBy'; seconds: number }
   | { type: 'switchPath'; pathId: string }
   | { type: 'seek'; seconds: number; local?: boolean; preferSync?: boolean }
+  | { type: 'seekPublished'; seconds: number; sourceGeneration: number; seekGeneration: number; pathId: string }
   | { type: 'volume'; value: number }
   | { type: 'mute'; muted?: boolean }
   | { type: 'audio'; trackId: string }
@@ -172,6 +173,8 @@ export interface Snapshot {
     pipReady?: boolean;
     fullscreen: boolean;
     audioSwitch: boolean;
+    /** The host can seek within an existing published stream, beyond its local buffer. */
+    publishedSeek?: boolean;
   };
   lockedQuality: string | null;
   audioTracks: Track[];

@@ -1,6 +1,6 @@
 import { fullscreenHost, type PlaybackSound } from '@vela/player-api';
 import { readRetries } from './recovery';
-import { seekFromCommand } from './command-seek';
+import { seekFromCommand, seekPublished } from './command-seek';
 import { selectAudioFromCommand, selectSubtitleFromCommand } from './command-tracks';
 import { selectQualityFromCommand, switchPathFromCommand } from './command-selection';
 import { updateSubtitlePreference } from '../universal/subtitles/preferences';
@@ -93,6 +93,9 @@ export async function executeCommand(context: HostContext, command: Command) {
         if (!(await seekFromCommand(context, command))) {
           return { kind: 'action', message: 'Command superseded', recoverable: true } satisfies Failure;
         }
+        break;
+      case 'seekPublished':
+        await seekPublished(context, command);
         break;
       case 'catchUp': {
         const target = catchUpTarget(context);

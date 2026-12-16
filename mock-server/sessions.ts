@@ -23,6 +23,10 @@ export function mockAudioShaping(request: PlaybackRequest): AudioShaping {
 
 interface PendingCodecs { neverVerify: boolean; values: Map<string, { videoCodec: string; audioCodec?: string }>; timers: Map<string, ReturnType<typeof setTimeout>> }
 export interface Session { owner: string; mediaToken: string; plan: PlaybackPlan; history: SessionEvent[]; listeners: Map<ReadableStreamDefaultController<Uint8Array>, () => void>; sequence: number; expires: number; pendingCodecs?: PendingCodecs; imageSubtitles?: ReturnType<typeof imageSubtitleFixture>;
+  cursor?: number;
+  publication?: Pick<SessionSnapshot, 'publishedRanges'> & { path: string; source: number; seek: number };
+  observationFloor?: { source: number; seek: number; sequence: number };
+  retainedReplies?: Map<string, PlaybackPlan>;
   adaptiveWarmAt?: number;
   handoffEvidence?: { source: number; seek: number; buffering: number };
   originalResumeArmed?: boolean;
@@ -178,13 +182,20 @@ export function originalLost(s: Session, versionUnavailable = false): boolean {
 const playingOf = (plan: PlaybackPlan) => ({ ...(plan.playingVersionId !== undefined ? { playingVersionId: plan.playingVersionId } : {}), ...(plan.playingLabel !== undefined ? { playingLabel: plan.playingLabel } : {}) });
 export function snapshot(s: Session): SessionSnapshot {
   const live = s.plan.live && (s.plan.paths[0]?.sourceId === 'synthetic-pluto' ? plutoWindow() : liveWindow());
-  return { ...playingOf(s.plan), ...(s.liveEvent !== undefined ? { liveEvent: s.liveEvent } : {}), cursor: String(s.plan.revision), revision: s.plan.revision, plan: s.plan, publishedRanges: live ? [{ startSeconds: live.windowStartSeconds, endSeconds: live.liveEdgeSeconds }] : s.plan.paths.length ? [{ startSeconds: 0, endSeconds: s.plan.durationSeconds ?? fixtureDurationSeconds }] : [], lastObservationSequence: s.sequence };
+  const coverage = s.publication;
+  const publishedRanges = s.plan.publishedSeek
+    ? coverage?.path === s.plan.selectedPathId && coverage.source === s.plan.sourceGeneration && coverage.seek === s.plan.seekGeneration ? coverage.publishedRanges : []
+    : live ? [{ startSeconds: live.windowStartSeconds, endSeconds: live.liveEdgeSeconds }]
+      : s.plan.paths.length ? [{ startSeconds: 0, endSeconds: s.plan.durationSeconds ?? fixtureDurationSeconds }] : [];
+  return { ...playingOf(s.plan), ...(s.liveEvent !== undefined ? { liveEvent: s.liveEvent } : {}),
+    cursor: String(s.cursor ?? s.plan.revision), revision: s.plan.revision, plan: s.plan, publishedRanges, lastObservationSequence: s.sequence };
 }
 const encode = (event: SessionEvent) => new TextEncoder().encode(`id: ${event.cursor}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 export function publish(s: Session) {
+  s.cursor = (s.cursor ?? s.plan.revision) + 1;
   s.plan.revision++;
   refreshLive(s.plan);
-  const base = { cursor: String(s.plan.revision), revision: s.plan.revision, sessionId: s.plan.sessionId, ...playingOf(s.plan) };
+  const base = { cursor: String(s.cursor), revision: s.plan.revision, sessionId: s.plan.sessionId, ...playingOf(s.plan) };
   const event: SessionEvent = s.plan.state === 'ended' ? { ...base, type: 'ended', reason: s.plan.endReason ?? 'stopped' } : { ...base, type: 'plan', plan: cloneJson(s.plan) };
   s.history.push(event); if (s.history.length > 128) s.history.shift();
   for (const [c, close] of s.listeners) { c.enqueue(encode(event)); if (event.type === 'ended') close(); }
@@ -193,6 +204,15 @@ export function publish(s: Session) {
     for (const timer of s.pendingCodecs?.timers.values() ?? []) clearTimeout(timer);
     s.pendingCodecs?.timers.clear();
   }
+}
+export function publishRanges(s: Session, publishedRanges: SessionSnapshot['publishedRanges']) {
+  s.publication = { path: s.plan.selectedPathId, source: s.plan.sourceGeneration, seek: s.plan.seekGeneration, publishedRanges };
+  s.cursor = (s.cursor ?? s.plan.revision) + 1;
+  const event: SessionEvent = { type: 'snapshot', cursor: String(s.cursor), revision: s.plan.revision,
+    sessionId: s.plan.sessionId, snapshot: cloneJson(snapshot(s)) };
+  s.history.push(event);
+  if (s.history.length > 128) s.history.shift();
+  for (const [listener] of s.listeners) listener.enqueue(encode(event));
 }
 /** Skip ranges on the fixture's 180-second timeline. */
 export function episodeMarkers(recapPreviewMarkers = false): NonNullable<PlaybackPlan['markers']> {
@@ -385,6 +405,11 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     imageSubtitleTrack(plan, base, acceptsPgs, !sidecarFixture.enabled);
     if (acceptsPgs) s.imageSubtitles = imageSubtitleFixture();
   }
+  if (faults.publishedSeek && !plan.live && plan.paths.some(path => path.id === plan.selectedPathId && path.transport === 'hls')) {
+    plan.publishedSeek = true;
+    const startSeconds = plan.paths.find(path => path.id === plan.selectedPathId)?.timelineOriginSeconds ?? 0;
+    publishRanges(s, [{ startSeconds, endSeconds: plan.durationSeconds ?? fixtureDurationSeconds }]);
+  }
   sessions.set(id, s); return s;
 }
 export function requestedInit(s: Session, resource: string, authorized: () => boolean) {
@@ -465,7 +490,7 @@ export function applyCommand(s: Session, cmd: SessionCommand) {
   return s.plan;
 }
 export function observe(s: Session, o: PlayerObservation) {
-  if (o.sequence <= s.sequence) return;
+  if (o.sequence <= Math.max(s.sequence, observationFloor(s))) return;
   if (audioShapingFixture.enabled && o.audioShaping) s.plan.audioShaping = o.audioShaping;
   if (o.state === 'paused' && faults.originalResumeHang > 0) s.originalResumeArmed = true;
   s.sequence = o.sequence; s.plan.positionSeconds = o.positionSeconds;
@@ -487,6 +512,10 @@ export function observe(s: Session, o: PlayerObservation) {
   }
   publish(s);
 }
+export function observationFloor(s: Session): number {
+  const floor = s.observationFloor;
+  return floor?.source === s.plan.sourceGeneration && floor.seek === s.plan.seekGeneration ? floor.sequence : 0;
+}
 export function events(s: Session, req: Request, authorized: () => boolean): Response {
   for (const close of s.listeners.values()) close(); s.listeners.clear();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -499,10 +528,11 @@ export function events(s: Session, req: Request, authorized: () => boolean): Res
     // immediately so slow media startup cannot look like a lost event stream.
     c.enqueue(new TextEncoder().encode(': open\n\n'));
     const cursor = req.headers.get('last-event-id') ?? new URL(req.url).searchParams.get('cursor');
-    const number = Number(cursor), oldest = Number(s.history[0]?.cursor ?? s.plan.revision);
-    if (cursor && Number.isInteger(number) && number >= oldest - 1 && number <= s.plan.revision) {
+    const current = s.cursor ?? s.plan.revision;
+    const number = Number(cursor), oldest = Number(s.history[0]?.cursor ?? current);
+    if (cursor && Number.isInteger(number) && number >= oldest - 1 && number <= current) {
       for (const event of s.history) if (Number(event.cursor) > number) c.enqueue(encode(event));
-    } else c.enqueue(encode({ type: 'snapshot', cursor: String(s.plan.revision), revision: s.plan.revision, sessionId: s.plan.sessionId, snapshot: snapshot(s) }));
+    } else c.enqueue(encode({ type: 'snapshot', cursor: String(current), revision: s.plan.revision, sessionId: s.plan.sessionId, snapshot: snapshot(s) }));
     if (s.plan.state === 'ended') { c.close(); return; }
     // The programme on air's event (Sports A6), as Ether sends it whenever that programme changes.
     if (s.liveEvent !== undefined) c.enqueue(new TextEncoder().encode(`event: liveEvent\ndata: ${JSON.stringify({ liveEvent: s.liveEvent })}\n\n`));

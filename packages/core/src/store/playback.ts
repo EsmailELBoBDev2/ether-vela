@@ -18,6 +18,7 @@ import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets,
 import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
+import { publicationOf, publishedSeekCovers, PublishedSeekFence, retainedMediaUnchanged, sameSeekMedia, sendPublishedSeek, type SeekPublication } from './published-seek';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
@@ -359,6 +360,8 @@ export class Playback {
   private stall: StallWatch | undefined;
   private retrySource?: { sessionId: string; run: () => void };
   private observationSequence?: { sessionId: string; sequence: number; final?: boolean };
+  private publication?: SeekPublication;
+  private publishedSeekFence?: PublishedSeekFence;
   private tailReport?: { plan: V.PlaybackPlan; observation: V.PlayerObservation; attempts: number; retryAt?: number; accepted?: boolean };
   /**
    * The viewer's watch its restarts count against: its target and the session its last restart
@@ -1202,6 +1205,9 @@ export class Playback {
       }
     };
     const adapter = connection.adapter;
+    const recordPublication = (snapshot: V.SessionSnapshot) => {
+      if (snapshot.plan.sessionId === sessionId && this.run === run && !controller.signal.aborted) this.publication = publicationOf(snapshot);
+    };
     const stream = this.streamingPlaybackEvents && hasEventStream(adapter) ? adapter : undefined;
     this.followNow = stream ? undefined : id => {
       if (id !== sessionId || this.run !== run || controller.signal.aborted) return;
@@ -1246,6 +1252,8 @@ export class Playback {
                 heardConnection();
                 if (this.box.get().playback.plan?.live) this.armWatchdog(sessionId);
               }
+            }, snapshot => {
+              if (!attempt.signal.aborted) recordPublication(snapshot);
             });
             // A connection whose snapshot read or stream never answers, the first one included, would otherwise leave a paused viewer waiting for ever.
             const timeout = new Promise<never>((_, reject) => {
@@ -1270,6 +1278,7 @@ export class Playback {
             this.recover(sessionId, 'session lost', undefined, false, present(snapshot.plan), undefined, false, undefined, true);
             break;
           }
+          recordPublication(snapshot);
           show(present(withPlaying(snapshot.plan, snapshot)));
           if (snapshot.plan.state !== 'ended' && refollows) heardConnection();
           refollows = 0;
@@ -1737,7 +1746,8 @@ export class Playback {
    * command gets viewer copy, and one that lost to a newer generation, or that the engine sent
    * on its own, is dropped silently (the engine plans again from the newer plan).
    */
-  async command(sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer', trackCursor?: TrackCursor, refusal?: DisplayRefusal): Promise<boolean> {
+  async command(sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer', trackCursor?: TrackCursor, refusal?: DisplayRefusal,
+    applyPublishedSeek?: (plan: V.PlaybackPlan) => number): Promise<boolean> {
     const current = this.box.get().playback;
     if (sessionId.startsWith('local-')) {
       const plan = current.sessionId === sessionId ? current.plan : null;
@@ -1838,6 +1848,8 @@ export class Playback {
       this.viewerSeekSequence === viewerSeek && this.run === run && this.owns(seek);
     const seekRetry = seek && !at?.live && !at?.catchUp
       ? { issuedOn: this.seekSources.get(command.sourceGeneration) } : undefined;
+    let retained: PublishedSeekFence | undefined;
+    let reused = false;
     let endedPlan: V.PlaybackPlan | undefined;
     try {
       let connection: Connection;
@@ -1863,10 +1875,28 @@ export class Playback {
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
       const reload = at && command.kind === 'tracks' && !at.live ? { command: command as V.Generations, before: at } : undefined;
-      const reply = this.send(connection.adapter, sessionId, command, origin, {
+      const sendOptions = {
         trackPlan: at, pickKinds: retry, trackCursor, canRetry, seekRetry,
-        onRetry: reload ? again => { reload.command = again; } : onRetry,
-      });
+        onRetry: reload ? (again: V.SessionCommand) => { reload.command = again; } : onRetry,
+      };
+      const playing = this.box.get().playback.plan;
+      if (command.kind === 'seek' && applyPublishedSeek && playing && playing.sessionId === sessionId &&
+          canRetry?.() !== false && !this.recovering && this.run === run &&
+          (this.publishedSeekFence?.landed !== false || !sameSeekMedia(this.publishedSeekFence.plan, playing)) &&
+          publishedSeekCovers(this.publication, playing, command)) {
+        // Stop issuing observations before reading the highest sequence already issued.
+        const watermark = this.observationSequence?.sessionId === sessionId ? this.observationSequence.sequence : 0;
+        retained = this.publishedSeekFence = new PublishedSeekFence(playing, watermark);
+      }
+      const reply = retained && command.kind === 'seek'
+        ? sendPublishedSeek(command, retained,
+          attempt => sendCommand(connection.adapter, sessionId, attempt),
+          (ordinary, stale) => this.send(connection.adapter, sessionId, ordinary, origin, sendOptions, stale),
+          () => this.session.key(), () => canRetry?.() === true).then(result => {
+          reused = result.reused;
+          return result.plan;
+        })
+        : this.send(connection.adapter, sessionId, command, origin, sendOptions);
       if (reload) {
         this.observationReloads = [...this.observationReloads.filter(entry => entry.before.sessionId === sessionId),
           Object.assign(reload, { reply })].slice(-8);
@@ -1987,6 +2017,12 @@ export class Playback {
         const viewerChange = !behind && origin === 'viewer' && (appliedCommand.kind === 'tracks' || appliedCommand.kind === 'switch') &&
           shown?.sourceGeneration === appliedCommand.sourceGeneration && shown.seekGeneration === appliedCommand.seekGeneration;
         this.patch({ plan: newer ? this.withLocalTracks(newer) : nextPlan }, viewerChange);
+        if (reused && retained && this.publishedSeekFence === retained && canRetry?.() === true &&
+            retainedMediaUnchanged(retained.plan, nextPlan) && sameSeekMedia(retained.plan, this.box.get().playback.plan) &&
+            Number.isFinite(nextPlan.positionSeconds)) {
+          retained.position = nextPlan.positionSeconds;
+          retained.commandId = applyPublishedSeek?.(nextPlan);
+        }
         return true;
       }
       return false;
@@ -2006,6 +2042,7 @@ export class Playback {
       if (words && this.box.get().playback.sessionId === sessionId) this.patch({ error: words });
       return false;
     } finally {
+      if (retained && this.publishedSeekFence === retained && retained.position === undefined) this.publishedSeekFence = undefined;
       if (switching) {
         this.pathSwitches.delete(switching);
         this.finishDeferredRefusal(sessionId);
@@ -2276,8 +2313,10 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor; seekRetry?: { issuedOn?: SeekSource } }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor; seekRetry?: { issuedOn?: SeekSource } },
+    stale?: VelaError): Promise<V.PlaybackPlan> {
     try {
+      if (stale) throw stale;
       return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
       // Absolute commands can race an authorized switch, Go live, or server-side recovery.
@@ -2674,6 +2713,17 @@ export class Playback {
     return read.done;
   }
 
+  /** An accepted retained seek could not be installed by the host. */
+  publishedSeekRefused(sessionId: string, id: number): void {
+    const fence = this.publishedSeekFence;
+    if (fence?.plan.sessionId !== sessionId || fence.commandId !== id || fence.landed || fence.position === undefined) return;
+    this.publishedSeekFence = undefined;
+    const { plan } = this.box.get().playback;
+    if (!plan || !sameSeekMedia(fence.plan, plan)) return;
+    void this.command(sessionId, { kind: 'seek', positionSeconds: fence.position, sourceGeneration: plan.sourceGeneration,
+      seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key() });
+  }
+
   /** The player's progress report. */
   async observe(sessionId: string, observation: V.PlayerObservation): Promise<V.Ack> {
     if (sessionId.startsWith('local-')) {
@@ -2688,6 +2738,13 @@ export class Playback {
     }
     const ended = observation.state === 'ended';
     const { plan } = this.box.get().playback;
+    const fence = this.publishedSeekFence;
+    if (fence?.plan.sessionId === sessionId) {
+      if (sameSeekMedia(fence.plan, plan)) {
+        if (fence.holds(observation)) return { accepted: true };
+        fence.landed = true;
+      } else this.publishedSeekFence = undefined;
+    }
     if ((this.observationSequence?.sessionId === sessionId && this.observationSequence.final) ||
         (plan?.sessionId === sessionId && this.currentTailReport(plan)?.accepted)) return { accepted: true };
     // Disc playback and an authored menu can exchange the video surface.

@@ -855,6 +855,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       else setFailure(error);
     },
     onCommand: event => {
+      if (!event.ok) vela.playback.publishedSeekRefused(sessionId, event.id);
       if (!event.ok && event.id === pendingQuality.current) setPendingQualityId(undefined);
       if (!event.ok && pendingAudio.current?.commandId === event.id) pendingAudio.current = null;
       if (!event.ok && pendingSubtitle.current?.commandId === event.id) pendingSubtitle.current = null;
@@ -890,7 +891,19 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const positionSeconds = belongs(current, plan) ? current.seekTarget ?? current.position : undefined;
       const cursor = event.command.kind === 'tracks' && positionSeconds !== undefined && Number.isFinite(positionSeconds)
         ? { positionSeconds, paused: viewerPaused.current || current?.state === 'paused' } : undefined;
-      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor, event.displayRefusal);
+      const applyPublishedSeek = event.command.kind === 'seek' && current?.capabilities.publishedSeek
+        ? (accepted: PlaybackPlan) => {
+          const id = ++nextId.current;
+          setSent({ on: accepted.sessionId, command: {
+            id, type: 'seekPublished', seconds: accepted.positionSeconds,
+            sourceGeneration: accepted.sourceGeneration, seekGeneration: accepted.seekGeneration, pathId: accepted.selectedPathId,
+          } });
+          return id;
+        } : undefined;
+      const origin = commandOrigin(event.command, qualityPick.current);
+      if (applyPublishedSeek) {
+        void vela.playback.command(event.sessionId, event.command, origin, cursor, event.displayRefusal, applyPublishedSeek);
+      } else void vela.playback.command(event.sessionId, event.command, origin, cursor, event.displayRefusal);
     },
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.

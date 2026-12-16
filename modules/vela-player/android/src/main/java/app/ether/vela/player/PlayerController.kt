@@ -674,6 +674,16 @@ internal class PlayerController(
         val seconds = command.number("seconds") ?: return "seekBy needs seconds"
         return requestSeek((pendingSeek ?: state.position) + seconds)
       }
+      "seekPublished" -> {
+        val active = plan ?: return "Playback session unavailable"
+        val seconds = command.number("seconds") ?: return "seek needs seconds"
+        if (!seconds.isFinite() || command.int("sourceGeneration") != active.sourceGeneration ||
+            command.int("seekGeneration") != active.seekGeneration || command["pathId"] != active.selectedPathId) {
+          return "Playback source changed"
+        }
+        awaitSeek(null)
+        seek(seconds)
+      }
       "catchUp" -> return catchUp()
       "quality", "switchPath" -> return switchPath(command.text("renditionId") ?: command.text("pathId"))
       "volume" -> {

@@ -18,7 +18,8 @@ import { allTitles, artwork, channels as defaultChannels, detail, extras, featur
 import { faults, mediaRoot, fixtureDurationSeconds, serveMedia, originalFixture, originalFixtureName, probeOriginalFixture, formatsRoot } from './media';
 import { serveLive, liveFaults } from './live';
 import { trickplaySheet } from './trickplay';
-import { audioShapingFixture, alternatePlayingVersion, applyCommand, createSession, events, failover, observe, originalLost, publish, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
+import { audioShapingFixture, alternatePlayingVersion, applyCommand, createSession, events, failover, observationFloor, observe, originalLost, publish, publishRanges, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
+import { cloneJson } from '@vela/protocol/clone-json';
 import { appearance, packAsset, serverEvents, setAppearance } from './appearance';
 import { audioSourceFor, enableGalleryFixtures, isMediaLibrary, isVideoChild, mediaArtwork, mediaChildren, mediaDetail, mediaGroups, mediaLibraries, mediaLibraryEntries, mediaLibraryPeople, mediaPerson, mediaPersonArtwork, mediaPersonTitles, mediaTitle } from '@vela/protocol/fixtures/media';
 import { bookGenerator, createAudioSession, issueReadGrant, musicGenerator, readingState, readingWriteTime, serveAudioSession, serveReadTicket, setReadingState, withReading } from './media-kinds';
@@ -1959,6 +1960,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return events(s, req, () => !g.revoked && g.expires > Date.now());
     }
     if (method === 'POST' && ['commands', 'observations'].includes(match[2])) {
+      const reuse = match[2] === 'commands' && body.kind === 'seek' ? body.reusePublishedOutput : undefined;
+      if (reuse) {
+        const replay = s.retainedReplies?.get(body.idempotencyKey);
+        if (replay) return json(replay);
+      }
       const implicitReplan = match[2] === 'commands' && body.kind === 'replan'
         && body.sourceGeneration == null && body.seekGeneration == null;
       if (!implicitReplan) checkGenerations(body, { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration });
@@ -1972,6 +1978,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (s.plan.state === 'ended') fail('conflict', 'session_ended', 'Session ended');
       if (match[2] === 'observations') {
         if (!Number.isInteger(body.sequence) || body.sequence < 1 || !Array.isArray(body.playableRanges) || !Number.isFinite(body.positionSeconds) || !['playing','paused','buffering','ended'].includes(body.state)) fail('request', 'invalid_observation', 'Invalid observation');
+        if (body.sequence <= observationFloor(s)) return json({ accepted: true });
         if (audioHandoff && s.plan.media === 'audio' && body.sequence > s.sequence) {
           const states = audioHandoff.observations[s.plan.sessionId] ??= [];
           if (!states.includes(body.state)) states.push(body.state);
@@ -2044,6 +2051,23 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (body.kind === 'goLive') { goLive(s.plan, (s.plan.paths[0]?.url ?? '').replace(/\/live\/(archive\/[^/]+\/[^/]+\/)?master\.m3u8$/, '')); publish(s); return json(s.plan); }
       const duration = s.plan.durationSeconds ?? fixtureDurationSeconds;
       if (body.kind === 'seek' && !s.plan.live && (!Number.isFinite(body.positionSeconds) || body.positionSeconds < 0 || body.positionSeconds > duration)) fail('request', 'invalid_position', `Position must be 0–${duration}`);
+      if (reuse) {
+        if (!Number.isSafeInteger(reuse.throughObservationSequence) || reuse.throughObservationSequence < 0)
+          fail('request', 'invalid_observation_sequence', 'Invalid observation watermark');
+        if (faults.publishedSeekEvictsOnce) {
+          faults.publishedSeekEvictsOnce = false;
+          publishRanges(s, []);
+        }
+        if (!s.plan.publishedSeek || !snapshot(s).publishedRanges.some(range =>
+          range.startSeconds <= body.positionSeconds && body.positionSeconds < range.endSeconds))
+          fail('conflict', 'seek_range_unavailable', 'Published seek range unavailable', {}, 409);
+        s.observationFloor = { source: s.plan.sourceGeneration, seek: s.plan.seekGeneration,
+          sequence: Math.max(observationFloor(s), reuse.throughObservationSequence) };
+        s.plan.positionSeconds = body.positionSeconds;
+        publish(s);
+        (s.retainedReplies ??= new Map()).set(body.idempotencyKey, cloneJson(s.plan));
+        return json(s.plan);
+      }
       const bitmapBurn = s.imageSubtitles && body.burnImageSubtitles === true &&
         s.plan.subtitleTracks.some(track => track.id === body.subtitleTrackId && track.delivery?.kind === 'external' &&
           track.delivery.format === 'pgs' && track.delivery.canBurnIn);
