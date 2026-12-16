@@ -163,11 +163,13 @@ internal class AdaptiveVod(private val targetBytes: Int) {
     private val period = Timeline.Period()
     private val window = Timeline.Window()
     private var vodSelection: ExoTrackSelection? = null
+    private var vodQualityBitrate: Int? = null
     private var vodLoading = false
 
     override fun onPrepared(playerId: PlayerId) {
       super.onPrepared(playerId)
       vodSelection = null
+      vodQualityBitrate = null
       vodLoading = false
     }
 
@@ -180,6 +182,9 @@ internal class AdaptiveVod(private val targetBytes: Int) {
         // so the target follows the active rendition as it changes.
         vodSelection = trackSelections.firstOrNull { it?.trackGroup?.type == C.TRACK_TYPE_VIDEO }
           ?: trackSelections.firstOrNull { it?.trackGroup?.type == C.TRACK_TYPE_AUDIO }
+        parameters.timeline.getPeriodByUid(parameters.mediaPeriodId.periodUid, period)
+        parameters.timeline.getWindow(period.windowIndex, window)
+        vodQualityBitrate = window.mediaItem.localConfiguration?.tag as? Int
       }
     }
 
@@ -230,7 +235,7 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       if (buffering.automaticVod && parameters.playerId != PlayerId.PRELOAD) {
         vodLoading = buffering.continueVodLoading(
           parameters.bufferedDurationUs, parameters.playbackSpeed, allocator.totalBytesAllocated, targetBytes,
-          vodSelection?.selectedFormat?.bitrate, vodLoading,
+          vodSelection?.selectedFormat?.bitrate?.takeIf { it > 0 } ?: vodQualityBitrate, vodLoading,
         )
         return vodLoading
       }

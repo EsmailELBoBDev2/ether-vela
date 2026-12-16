@@ -90,7 +90,7 @@ internal class Media3Engine(
   var onNoisyPause: () -> Unit = {}
   private val main = Handler(Looper.getMainLooper())
   private val adaptiveVod = context.getSystemService(ActivityManager::class.java).let { manager ->
-    val availableMemory = manager?.let { service ->
+    val availableMemory = manager?.takeUnless { preview || shared }?.let { service ->
       ActivityManager.MemoryInfo().also(service::getMemoryInfo).availMem
     }
     AdaptiveVod(playbackBufferBytes(preview, shared, manager?.memoryClass, availableMemory))
@@ -539,7 +539,7 @@ internal class Media3Engine(
     videoTrial.reset()
     loggedLiveWindow = false
     startupHasFrame = false
-    val builder = MediaItem.Builder().setUri(url)
+    val builder = MediaItem.Builder().setUri(url).setTag(plan?.selectedPath?.qualityBitrate)
     val adaptivePolicy = plan?.adaptiveVod?.takeUnless { preview || shared }
     val resume = continuation ?: adaptiveContinuation().takeIf { keepAdaptive }
     continuation = null
