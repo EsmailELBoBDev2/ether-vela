@@ -19,6 +19,8 @@ export const adaptiveVod = {
   abandonAfterDurationMultiple: 2,
   unopenedUpgradeBufferMs: 3_500,
   legacyTranscodeBufferMs: 6_000,
+  legacyUhdMinHeight: 2_160,
+  legacyUhdMinFromHeight: 1_080,
   warmTranscodeStartupMs: 3_000,
   firstCopyRepairBufferMs: 1_000,
   minTranscodeBufferGrowthMs: 150,
@@ -72,6 +74,13 @@ export function encoderCanUpgrade(
   currentHeight: number | undefined, targetHeight: number | undefined,
 ): boolean {
   if (advertisedSpeed !== undefined) return rungCanKeepUp(advertisedSpeed);
+  // On a legacy transcode, a fast SD encoder tells us little about UHD output.
+  // Require measured pace at HD or above before the sustained upgrade to UHD.
+  if (targetHeight !== undefined && targetHeight >= adaptiveVod.legacyUhdMinHeight) {
+    return observedSpeed !== undefined && currentHeight !== undefined &&
+      currentHeight >= adaptiveVod.legacyUhdMinFromHeight &&
+      observedSpeed >= adaptiveVod.minRungSpeed * Math.max(1, targetHeight / currentHeight);
+  }
   if (observedSpeed === undefined || !currentHeight || !targetHeight) return true;
   // Without server facts, reserve extra encode time as output resolution grows.
   // Decode and tone mapping can share a fixed cost, so this is a margin, not a speed prediction.

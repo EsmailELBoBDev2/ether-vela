@@ -822,6 +822,17 @@ private fun adaptiveVodThroughput() {
   check(policy.encoderCanUpgrade(null, 2.5, 240, 720))
   check(policy.encoderCanUpgrade(2.0, 1.0, 240, 1080))
   check(!policy.encoderCanUpgrade(1.1, 5.0, 240, 1080))
+  // Lab.21 Fire TV: 240p segments 3–4 looked fast over the wire but only the
+  // latter measured live encoder pace. The 2160p encoder then stalled playback.
+  val fireBodyRate = maxOf(177_470 * 8000.0 / (15.8 - 0.19), 201_484 * 8000.0 / (906.9 - 902.9))
+  val fireEncoderPace = policy.encoderPace(4000, 902.9)
+  check(policy.firstUpgradeBudget(fireBodyRate) > 29_260_000)
+  check(!policy.encoderCanUpgrade(null, fireEncoderPace, 240, 2160))
+  check(policy.encoderCanUpgrade(null, fireEncoderPace, 240, 1080))
+  check(!policy.encoderCanUpgrade(null, null, 1080, 2160))
+  check(!policy.encoderCanUpgrade(null, 2.0, 1080, 2160))
+  check(policy.encoderCanUpgrade(null, 2.5, 1080, 2160))
+  check(policy.encoderCanUpgrade(1.3, null, 240, 2160))
   check(PlanAdaptiveRung.from(3, mapOf("height" to 1080, "bandwidth" to 8_000_000, "copy" to true, "speed" to 1.1)) ==
     PlanAdaptiveRung(3, 1080, 8_000_000, true, null))
   check(policy.rungSwitchBufferMs(false, null, 4000) == 0L)

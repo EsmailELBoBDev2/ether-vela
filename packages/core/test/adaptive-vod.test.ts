@@ -48,3 +48,13 @@ test('legacy transcodes use measured header wait with a margin for larger rungs'
   expect(encoderCanUpgrade(2, 1, 240, 1080)).toBe(true);
   expect(encoderCanUpgrade(1.1, 5, 240, 1080)).toBe(false);
 });
+
+test('legacy UHD needs encoder pace measured at HD resolution', () => {
+  const fastSd = encoderPace(4000, 902.9);
+  expect(encoderCanUpgrade(undefined, fastSd, 240, 1080)).toBe(true);
+  expect(encoderCanUpgrade(undefined, fastSd, 240, 2160)).toBe(false);
+  expect(encoderCanUpgrade(undefined, undefined, 1080, 2160)).toBe(false);
+  expect(encoderCanUpgrade(undefined, 2, 1080, 2160)).toBe(false);
+  expect(encoderCanUpgrade(undefined, 2.5, 1080, 2160)).toBe(true);
+  expect(encoderCanUpgrade(1.3, undefined, 240, 2160)).toBe(true);
+});

@@ -30,6 +30,8 @@ internal data class AdaptiveVodPolicy(
   val firstUpgradeMinBodyBytes: Long = 65_536,
   val transcodeStartBufferMs: Long = 2500,
   val upgradeRetryCooldownMs: Long = 3000,
+  val legacyUhdMinHeight: Int = 2160,
+  val legacyUhdMinFromHeight: Int = 1080,
 ) {
   fun firstUpgradeBudget(peakBodyBps: Double): Double = peakBodyBps * bandwidthFraction
 
@@ -50,6 +52,10 @@ internal data class AdaptiveVodPolicy(
 
   fun encoderCanUpgrade(advertisedSpeed: Double?, observedSpeed: Double?, currentHeight: Int, targetHeight: Int): Boolean {
     if (advertisedSpeed != null) return advertisedSpeed >= minRungSpeed
+    if (targetHeight >= legacyUhdMinHeight) {
+      return observedSpeed != null && currentHeight >= legacyUhdMinFromHeight &&
+        observedSpeed >= minRungSpeed * maxOf(1.0, targetHeight.toDouble() / currentHeight)
+    }
     if (observedSpeed == null || currentHeight <= 0 || targetHeight <= 0) return true
     return observedSpeed >= minRungSpeed * kotlin.math.sqrt(maxOf(1.0, targetHeight.toDouble() / currentHeight))
   }
@@ -84,6 +90,8 @@ internal data class AdaptiveVodPolicy(
         policy.number("firstUpgradeMinBodyBytes")?.toLong()?.takeIf { it > 0 } ?: 65_536,
         policy.number("transcodeStartBufferMs")?.toLong()?.takeIf { it >= 0 } ?: 2500,
         policy.number("upgradeRetryCooldownMs")?.toLong()?.takeIf { it > 0 } ?: 3000,
+        policy.number("legacyUhdMinHeight")?.toInt()?.takeIf { it > 0 } ?: 2160,
+        policy.number("legacyUhdMinFromHeight")?.toInt()?.takeIf { it > 0 } ?: 1080,
       )
     }
   }
