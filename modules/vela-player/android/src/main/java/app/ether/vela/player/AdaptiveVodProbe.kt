@@ -69,7 +69,7 @@ internal class AdaptiveVodProbe(private val policy: AdaptiveVodPolicy, private v
     val source = ScopedMediaDataSource(grant, timeoutMs = 4_000)
     val playlist = DataSourceInputStream(source, DataSpec(uri)).use {
       it.open()
-      HlsPlaylistParser(master, null).parse(source.uri ?: uri, it) as? HlsMediaPlaylist
+      HlsPlaylistParser(master, null).parse(source.getUri() ?: uri, it) as? HlsMediaPlaylist
     } ?: return 0.0
     if (Thread.currentThread().isInterrupted) return 0.0
     val segment = playlist.segments.firstOrNull { it.relativeStartTimeUs >= nextUs - 1_000 } ?: return 0.0
