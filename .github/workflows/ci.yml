@@ -174,7 +174,7 @@ jobs:
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: e2e-web-failure-${{ env.E2E_BROWSER }}-${{ github.run_attempt }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}
+          name: e2e-web-failure-${{ env.E2E_BROWSER }}-${{ github.run_attempt }}${{ env.E2E_SHARD_INDEX && format('-shard-{0}', env.E2E_SHARD_INDEX) || '' }}
           retention-days: 7
           include-hidden-files: true
           if-no-files-found: warn
@@ -197,6 +197,7 @@ jobs:
     env:
       E2E_BROWSER: webkit
       E2E_SHARD: ${{ matrix.shard }}/3
+      E2E_SHARD_INDEX: ${{ matrix.shard }}
     steps: *web-gate-steps
 
   e2e-webkit:
