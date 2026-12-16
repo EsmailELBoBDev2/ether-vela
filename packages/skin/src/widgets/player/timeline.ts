@@ -21,7 +21,7 @@ const STALE_REPEAT_MS = 500;
 
 /** One timeline per playback source. Controls can disappear while the watch
  * stays open. Every way out takes the same last step before calling the player. */
-export function playbackTimeline(current = () => true, flush = () => {}) {
+export function playbackTimeline(current = () => true, sessionBackground = false) {
   let preview: Preview | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
   let hold: Hold | undefined;
@@ -49,11 +49,11 @@ export function playbackTimeline(current = () => true, flush = () => {}) {
   }
 
   // The target may belong to an earlier press than the one now down.
-  function consume(immediate = false) {
+  function consume() {
     const target = take();
     if (!target || !current()) return;
     target.commit(target.position - target.windowStart);
-    if (immediate) flush();
+    return target.position;
   }
 
   function run(active: Hold) {
@@ -70,7 +70,7 @@ export function playbackTimeline(current = () => true, flush = () => {}) {
         if (step !== report) return;
         step = undefined;
         stopRepeat();
-        consume(true);
+        consume();
       };
     },
     offset() {
@@ -102,17 +102,19 @@ export function playbackTimeline(current = () => true, flush = () => {}) {
     stopRepeat,
     cancelPress(direction: Direction) {
       stopRepeat(direction);
-      if (preview?.direction === direction) consume(true);
+      if (preview?.direction === direction) consume();
     },
     consume,
     finishHold() {
       stopRepeat();
       consume();
     },
-    onBackground() {
+    // The session reads the playback cursor before dispatching a boundary seek.
+    // The remote callback can run first, so it must stop input immediately.
+    onBackground(settle = !sessionBackground) {
       if (pendingPress.current) step?.(pendingPress.current.direction);
       stopRepeat();
-      consume(true);
+      if (settle) return consume();
     },
     discard() {
       take();
