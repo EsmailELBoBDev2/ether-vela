@@ -1,3 +1,4 @@
+import { currentDestination, section } from '../navigation';
 import type { BoxNode, ImageNode, Condition, Node, Style } from '../../../skin';
 import { networkTile } from '../../../network-tile';
 
@@ -31,10 +32,10 @@ const switcher: Node = {
     padding: '5px', 'border-radius': '28px', 'background-color': '#081620a6' },
   below: { 980: { display: 'none' } },
   children: [
-    { type: 'box', press: { action: 'home' }, style: { ...tab, ...white }, focus: { ...ring, 'outline-offset': '3px' },
+    { type: 'box', press: { action: 'home' }, style: tab, ...currentDestination(section('home'), white), focus: ring,
       children: [{ type: 'text', text: '{s:forYou}' }] },
     { type: 'repeat', over: 'home.media', limit: 3, item: {
-      type: 'box', press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', style: tab, focus: ring, hover: white,
+      type: 'box', press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', style: tab, focus: ring, hover: { 'background-color': '$ui.controlHover' },
       children: [{ type: 'text', text: '{dest.name}', style: { 'line-clamp': '1' } }],
     } },
   ],

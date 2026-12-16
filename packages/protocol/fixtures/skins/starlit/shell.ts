@@ -1,3 +1,4 @@
+import { currentDestination, pinnedDestinations, section, desktop } from '../navigation';
 import type { BoxNode, Node, Style } from '../../../skin';
 import { kindGlyphs } from '../jellytwin/look';
 
@@ -8,9 +9,13 @@ const hit: Style = {
   ...column, 'align-items': 'center', 'justify-content': 'center', 'flex-shrink': '0', gap: '3px',
   height: '46px', 'min-width': '44px', 'border-radius': '12px',
 };
-const desktop = { test: 'env.width', is: 'gt', value: '979' } as const;
+const active = { 'background-color': '$ui.ink', color: '$ui.inkInverse' };
+const hover = { 'background-color': '$ui.control' };
 const tab = (symbol: string, label: string, press: BoxNode['press'], order: number): BoxNode => ({
-  type: 'box', label, press, style: hit, focus, hover: focus, above: { 980: { order: String(order) } },
+  ...(press && ['home', 'live', 'search'].includes(press.action)
+    ? currentDestination(section(press.action), active)
+    : {}),
+  type: 'box', label, press, style: hit, focus, hover, above: { 980: { order: String(order) } },
   children: [
     { type: 'icon', symbol, style: { width: '22px', height: '22px' } },
     { type: 'text', text: label, style: { 'font-size': '11px', 'line-clamp': '1' }, above: { 980: { display: 'none' } } },
@@ -60,17 +65,17 @@ const navigation: BoxNode = {
     tab('home', '{t:ui.home}', { action: 'home' }, 3),
     { ...tab('radio', '{t:ui.live}', { action: 'live' }, 4), when: [{ test: 'nav.showLive' }] },
     tab('search', '{t:ui.search}', { action: 'search' }, 2),
-    { type: 'repeat', over: 'nav.destinations', style: { order: '5' }, limit: 2, when: [desktop, { test: 'dest.kind', is: 'ne', value: 'live' }],
+    ...pinnedDestinations(2, { type: 'repeat', over: 'nav.destinations', style: { order: '5' }, when: [desktop, { test: 'dest.kind', is: 'ne', value: 'live' }],
       item: {
         type: 'box', group: true, press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}',
-        style: { ...hit, order: '5', width: '64px' }, focus, hover: focus,
-        states: [{ when: [{ test: 'dest.on' }], style: { 'background-color': '$ui.control' } }],
+        style: { ...hit, order: '5', width: '64px' }, focus, hover,
+        ...currentDestination({ test: 'dest.on' }, active),
         children: [
           ...destinationIcons(22),
           { type: 'text', text: '{dest.name}', style: { display: 'none', 'font-size': '11px', 'line-clamp': '1' },
             groupHover: { display: 'flex' }, groupFocus: { display: 'flex' } },
         ],
-      } },
+      } }),
     { ...tab('grid', '{t:ui.moreNav}', { action: 'only', arg: 'more', focus: 'vela-more-menu' }, 6),
       id: 'vela-more-trigger', when: [{ test: 'env.libraryCount', is: 'gt', value: '0' }] },
     {
@@ -103,7 +108,8 @@ export const shell: Node = {
       style: panel, above: { 980: besideRail },
       children: [{ type: 'repeat', over: 'nav.destinations', item: {
         type: 'box', label: '{dest.name}', press: { action: 'library', arg: '{dest.id}' },
-        style: { ...hit, ...row, gap: '12px', 'justify-content': 'flex-start', padding: '0px 10px' }, focus, hover: focus,
+        style: { ...hit, ...row, gap: '12px', 'justify-content': 'flex-start', padding: '0px 10px' }, focus, hover,
+        ...currentDestination({ test: 'dest.on' }, active),
         children: [...destinationIcons(20), { type: 'text', text: '{dest.name}', style: { flex: '1', 'line-clamp': '1' } }],
       } }],
     },
