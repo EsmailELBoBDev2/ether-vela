@@ -541,7 +541,7 @@ internal class Media3Engine(
       startupSelector?.start(id)
       adaptiveVod.item = adaptivePolicy?.let {
         val transcode = plan?.selectedPath?.kind == "transcode"
-        val ladder = AdaptiveVodLadder(it, plan?.selectedPath?.ladder.orEmpty()) { main.post(::update) }
+        val ladder = AdaptiveVodLadder(it, plan?.ladder.orEmpty()) { main.post(::update) }
         AdaptiveVod.Item(id, it, transcode, ladder, resume?.rung, resume?.resumeLevel ?: 0)
       }
       builder.setMediaId(id)

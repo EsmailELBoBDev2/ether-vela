@@ -1,11 +1,11 @@
-import { adaptiveRungs, playerAdapts } from '@vela/core';
+import { adaptiveRungs, playerAdapts, type AdaptiveRungFact } from '@vela/core';
 import { localMediaURL } from './local-media';
 import { codecFamily } from './video-info';
 import type { PlaybackPlan, PlaybackPath, PlayerObservation, Quality } from '@vela/protocol/types';
 import type { OnDemandSource, PlaybackSession, Snapshot } from './model';
 
-function renditionFacts(path: PlaybackPath, quality: Quality) {
-  const rung = adaptiveRungs(path.ladder).find(r => r.height === quality.height && r.bandwidth === quality.bitrate);
+function renditionFacts(ladder: AdaptiveRungFact[], quality: Quality) {
+  const rung = ladder.find(r => r.height === quality.height && r.bandwidth === quality.bitrate);
   return rung ? { adaptiveVariant: rung.variant, encodeSpeed: rung.speed, copyRung: rung.copy } : {};
 }
 
@@ -26,6 +26,7 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
   const selected = plan.paths.find((p) => p.id === plan.selectedPathId);
   if (!selected) throw new Error('Plan selected path is absent');
   const edition = selected.edition ?? '';
+  const ladder = selected.adaptive === true ? adaptiveRungs(plan.ladder) : [];
   const sameSource = (path: PlaybackPath) => path.id !== selected.id &&
     !!selected.sourceId && path.sourceId === selected.sourceId &&
     !!selected.timelineId && path.timelineId === selected.timelineId &&
@@ -119,7 +120,7 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
         initialRenditionId: p.initialRenditionId,
         audioRenditions: p.audioRenditions?.map((rendition) => ({ ...rendition, url: absolute(rendition.url) })),
         renditions: p.qualities.map((q) => ({
-          ...renditionFacts(p, q),
+          ...(p.id === selected.id ? renditionFacts(ladder, q) : {}),
           id: q.id,
           url: absolute(q.url),
           bandwidth: q.bitrate,

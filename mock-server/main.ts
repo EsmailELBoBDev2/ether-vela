@@ -1934,7 +1934,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (faults.adaptiveWarmReplyDelayMs > 0) await Bun.sleep(faults.adaptiveWarmReplyDelayMs);
       const rejected = faults.adaptiveWarmRejects > 0;
       if (rejected) faults.adaptiveWarmRejects--;
-      const result = adaptiveWarm(path?.ladder, { variant, height }, rejected || Date.now() - (s.adaptiveWarmAt ?? 0) < 2000);
+      const result = adaptiveWarm(path?.adaptive === true ? s.plan.ladder : undefined, { variant, height }, rejected || Date.now() - (s.adaptiveWarmAt ?? 0) < 2000);
       if (result.warming) s.adaptiveWarmAt = Date.now();
       return Response.json(result, { status: 202, headers: { 'Cache-Control': 'no-store' } });
     }
@@ -2367,7 +2367,7 @@ async function dispatch(req: Request): Promise<Response> {
       }
     }
     if (media[3] === IMAGE_SUBTITLE_RESOURCE && s.imageSubtitles) return s.imageSubtitles(req);
-    const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal, undefined, s.plan.paths.find(path => path.id === 'transcode')?.ladder));
+    const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal, undefined, s.plan.selectedPathId === 'transcode' ? s.plan.ladder : undefined));
     if (req.method === 'GET' && response.status === 200 && media[3].endsWith('/init.mp4')) requestedInit(s, media[3], () => !g.revoked && g.expires > Date.now());
     return response;
   }

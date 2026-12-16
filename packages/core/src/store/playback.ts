@@ -276,7 +276,7 @@ export class Playback {
     const plan = this.box.get().playback.plan;
     if (!plan || plan.sessionId !== sessionId || plan.sourceGeneration !== sourceGeneration || plan.seekGeneration !== seekGeneration) return false;
     const path = plan.paths.find(candidate => candidate.id === plan.selectedPathId);
-    const rung = adaptiveRungs(path?.ladder).find(candidate => candidate.variant === variant);
+    const rung = path?.adaptive === true ? adaptiveRungs(plan.ladder).find(candidate => candidate.variant === variant) : undefined;
     if (!rung || rung.copy || !adaptiveVodPolicy(plan)) return false;
     try {
       const { adapter } = await this.session.ready();

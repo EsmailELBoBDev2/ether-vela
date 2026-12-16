@@ -887,6 +887,17 @@ private fun adaptiveVodThroughput() {
   warm.reset()
   check(!warm.ready(1, 4000))
 
+  val wireLadder = listOf(
+    mapOf("height" to 240, "bandwidth" to 464_000, "copy" to true),
+    mapOf("height" to 1080, "bandwidth" to 7_660_000, "copy" to false, "speed" to 1.8),
+  )
+  val adaptivePlan = PlaybackPlan.from(mapOf("sessionId" to "s", "revision" to 1, "sourceGeneration" to 1,
+    "seekGeneration" to 1, "selectedPathId" to "primary",
+    "paths" to listOf(mapOf("id" to "primary", "kind" to "transcode", "transport" to "hls", "readiness" to "ready")),
+    "ladder" to wireLadder))!!
+  check(adaptivePlan.ladder == listOf(PlanAdaptiveRung(0, 240, 464_000, true, null),
+    PlanAdaptiveRung(1, 1080, 7_660_000, false, 1.8)))
+
   val openingQueue = OpeningTranscodeQueue(policy)
   // Google TV was capped at 10.4 s when the first useful sample arrived.
   check(!openingQueue.allowUpgradeLoad(14_000_000L, 10_414.0, null))

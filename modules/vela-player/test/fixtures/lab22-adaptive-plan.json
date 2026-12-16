@@ -1,0 +1,147 @@
+{
+  "etherRevision": "d3ea85da93",
+  "plan": {
+    "sessionId": "sanitized-lab22-session",
+    "revision": 1,
+    "sourceGeneration": 1,
+    "seekGeneration": 1,
+    "state": "ready",
+    "positionSeconds": 0,
+    "durationSeconds": 8450.441977777,
+    "selectedPathId": "primary",
+    "audioTracks": [],
+    "subtitleTracks": [],
+    "selectedSubtitleTrackId": null,
+    "chapters": [],
+    "fallback": {
+      "state": "idle"
+    },
+    "paths": [
+      {
+        "id": "primary",
+        "adaptive": true,
+        "kind": "transcode",
+        "transport": "hls",
+        "mimeType": "application/vnd.apple.mpegurl",
+        "readiness": "ready",
+        "url": "/vela/v0/sessions/media/redacted/master.m3u8",
+        "qualities": [
+          {
+            "id": "base",
+            "height": 2160,
+            "width": 3840,
+            "bitrate": 29260000,
+            "videoCodec": "",
+            "codec": "hevc",
+            "dynamicRange": "sdr",
+            "url": "/vela/v0/sessions/media/redacted/base/index.m3u8"
+          },
+          {
+            "id": "1080p6000k-hevc-sdr",
+            "height": 1080,
+            "width": 1920,
+            "bitrate": 7660000,
+            "videoCodec": "",
+            "codec": "hevc",
+            "dynamicRange": "sdr",
+            "url": "/vela/v0/sessions/media/redacted/1080p6000k-hevc-sdr/index.m3u8"
+          },
+          {
+            "id": "720p2400k-hevc-sdr",
+            "height": 720,
+            "width": 1280,
+            "bitrate": 3187000,
+            "videoCodec": "",
+            "codec": "hevc",
+            "dynamicRange": "sdr",
+            "url": "/vela/v0/sessions/media/redacted/720p2400k-hevc-sdr/index.m3u8"
+          },
+          {
+            "id": "480p1500k-hevc-sdr",
+            "height": 480,
+            "width": 852,
+            "bitrate": 2107000,
+            "videoCodec": "",
+            "codec": "hevc",
+            "dynamicRange": "sdr",
+            "url": "/vela/v0/sessions/media/redacted/480p1500k-hevc-sdr/index.m3u8"
+          },
+          {
+            "id": "360p800k-hevc-sdr",
+            "height": 360,
+            "width": 640,
+            "bitrate": 1190000,
+            "videoCodec": "",
+            "codec": "hevc",
+            "dynamicRange": "sdr",
+            "url": "/vela/v0/sessions/media/redacted/360p800k-hevc-sdr/index.m3u8"
+          },
+          {
+            "id": "240p204k-hevc-sdr",
+            "height": 240,
+            "width": 426,
+            "bitrate": 464000,
+            "videoCodec": "",
+            "codec": "hevc",
+            "dynamicRange": "sdr",
+            "url": "/vela/v0/sessions/media/redacted/240p204k-hevc-sdr/index.m3u8"
+          }
+        ],
+        "boundaries": []
+      }
+    ],
+    "ladder": [
+      {
+        "height": 720,
+        "bandwidth": 3187000,
+        "copy": false,
+        "speed": 2.5169122450104666
+      },
+      {
+        "height": 2160,
+        "bandwidth": 29260000,
+        "copy": false,
+        "speed": 1.3906602991013999
+      },
+      {
+        "height": 1080,
+        "bandwidth": 7660000,
+        "copy": false,
+        "speed": 1.6721554369967375
+      },
+      {
+        "height": 480,
+        "bandwidth": 2107000,
+        "copy": false,
+        "speed": 2.6898655857579294
+      },
+      {
+        "height": 360,
+        "bandwidth": 1190000,
+        "copy": false,
+        "speed": 2.6898655857579294
+      },
+      {
+        "height": 240,
+        "bandwidth": 464000,
+        "copy": false,
+        "speed": 2.6898655857579294
+      }
+    ]
+  },
+  "masterSpeeds": [
+    2.5169122450104666,
+    1.3906602991013999,
+    1.6721554369967375,
+    2.6898655857579294,
+    2.6898655857579294,
+    2.6898655857579294
+  ],
+  "warmRequest": {
+    "variant": 5
+  },
+  "warmStatus": 202,
+  "warmReply": {
+    "warming": true
+  }
+}

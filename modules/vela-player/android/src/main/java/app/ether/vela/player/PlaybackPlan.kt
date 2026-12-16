@@ -148,6 +148,7 @@ internal class PlaybackPlan(
   val positionSeconds: Double,
   val durationSeconds: Double?,
   val paths: List<PlanPath>,
+  val ladder: List<PlanAdaptiveRung> = emptyList(),
   val selectedPathId: String,
   val audioTracks: List<PlanTrack>,
   val subtitleTracks: List<PlanTrack>,
@@ -221,6 +222,7 @@ internal class PlaybackPlan(
         positionSeconds = value.number("positionSeconds") ?: 0.0,
         durationSeconds = value.number("durationSeconds"),
         paths = value.objects("paths").mapNotNull(PlanPath::from),
+        ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
         selectedVersionId = value.text("selectedVersionId"),
         selectedPathId = value.text("selectedPathId") ?: return null,
         audioTracks = value.objects("audioTracks").mapNotNull(PlanTrack::from),
@@ -260,7 +262,6 @@ internal class PlanPath(
   val originalFrameRate: Double?,
   val expectsVideo: Boolean = false,
   val timelineOriginSeconds: Double = 0.0,
-  val ladder: List<PlanAdaptiveRung> = emptyList(),
 ) {
   /** An original file the server serves by byte range: the native engine's input. */
   val isOriginalFile: Boolean
@@ -280,7 +281,6 @@ internal class PlanPath(
         originalFrameRate = value.map("originalVideo")?.number("frameRate"),
         expectsVideo = value.map("originalVideo") != null,
         timelineOriginSeconds = value.number("timelineOriginSeconds")?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
-        ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
       )
     }
   }
