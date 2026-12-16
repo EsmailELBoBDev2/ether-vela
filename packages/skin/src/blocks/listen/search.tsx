@@ -288,6 +288,7 @@ function ResultGroups({ results, query }: { results: ListeningResults; query: st
   // Wide (and a TV): the top result beside the first songs (or episodes), as one band.
   const side = m.width >= (tv ? 960 : 1100);
   const rest = results.groups.filter(g => g !== lead);
+  const compactTop = !m.small && !lead;
   if (person) {
     const books = booksBy(results.groups.find(g => g.id === 'books')?.items ?? [], person);
     return (
@@ -307,7 +308,7 @@ function ResultGroups({ results, query }: { results: ListeningResults; query: st
         <View style={side ? { flexDirection: 'row', gap: 28, alignItems: 'flex-start', marginBottom: 20 } : { gap: 20, marginBottom: 12 }}>
           <View style={side ? { width: tv ? 440 : 420 } : { maxWidth: 560 }}>
             <Heading>{msg('listening.topResult')}</Heading>
-            <TopResult card={results.top} />
+            <TopResult card={results.top} compact={compactTop} />
           </View>
           {lead ? <View style={side ? { flex: 1, minWidth: 0 } : undefined}>{leadRows}</View> : null}
         </View>
@@ -347,14 +348,14 @@ function GroupRows({ group, all, onAll }: { group: ResultGroup; all: boolean; on
 }
 
 /** The best match, large: its art, name and what it is; a leaf plays, a container opens. */
-function TopResult({ card }: { card: Card }) {
+function TopResult({ card, compact }: { card: Card; compact: boolean }) {
   const app = useMusic();
   const m = useMediaLook();
   const tv = musicTV();
   const role = card.media?.role;
   const leaf = role === 'track' || role === 'episode' || role === 'part';
   const round = role === 'artist';
-  const size = tv ? 128 : m.small ? 88 : 104;
+  const size = compact ? (tv ? 92 : 80) : tv ? 128 : m.small ? 88 : 104;
   const what = card.kind === 'playlist' ? msg('music.playlist') : msg(roleLabel(card));
   const release = releaseLabel(card.airDate);
   const line = joinMeta([release || what, round ? '' : card.media?.byline]);
@@ -362,18 +363,21 @@ function TopResult({ card }: { card: Card }) {
   // Touch keeps the play button in reach; a pointer raises it on hover, as a tile's does.
   const mouse = useAndroidMouse();
   const touch = !tv && (web ? m.width < 980 : !mouse);
+  const playButton = !tv && !release;
   return (
     <Surface onPress={release && leaf ? undefined : open} onMenu={(anchor, mode, opener) => app.menu({ card, anchor, mode, opener })} focusId={`top:${card.id}`} testID={`music-search-top-${card.id}`} label={[card.name, line].filter(Boolean).join(', ')}
       style={(lit, focus) => [{ borderRadius: Number(m.ui.radiusCard) || 12, backgroundColor: lit ? m.ui.controlHover : m.ui.control, marginTop: 10 },
         tv ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.02 : 1 }] } : {}, transition('background-color, transform', 160)]}
-      contentStyle={{ padding: m.small ? 16 : 20, gap: 16, minHeight: tv ? 260 : m.small ? 180 : 220 }}>
+      contentStyle={[{ padding: m.small ? 16 : 20, gap: 16 }, compact
+        ? { flexDirection: 'row', alignItems: 'center' }
+        : { minHeight: tv ? 260 : m.small ? 180 : 220 }]}>
       {lit => <>
         <View pointerEvents="none"><Cover uri={card.poster} fit={card.posterFit} shape={round ? 'round' : 'square'} size={size} title={card.name} accent={card.accent} lift={0.6} /></View>
-        <View pointerEvents="none" style={{ gap: 6, paddingRight: 64 }}>
+        <View pointerEvents="none" style={{ gap: 6, paddingRight: playButton ? 56 : 0, ...(compact ? { flex: 1, minWidth: 0 } : {}) }}>
           <Text numberOfLines={2} style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': tv ? '34px' : m.small ? '24px' : '30px', 'line-height': '1.1', color: '$ui.ink', 'letter-spacing': '-0.01em' })}>{card.name}</Text>
           <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '18px' : '14px', color: '$ui.inkSecondary' })}>{line}</Text>
         </View>
-        {tv || release ? null : (
+        {!playButton ? null : (
           <View pointerEvents={lit || touch ? 'auto' : 'none'} style={[{ position: 'absolute', right: 20, bottom: 20, opacity: lit || touch ? 1 : 0, transform: [{ translateY: lit || touch ? 0 : 8 }] }, transition('opacity, transform', 220)]}>
             <PlayFab playing={false} size={52} onPress={() => app.playCard(card)} label={`${msg('media.ui.play')} ${card.name}`} testID="music-search-top-play" />
           </View>

@@ -199,7 +199,7 @@ function QuickTile({ card, focusKey, title, subtitle, cover, onPress }: { card?:
         <>
           <View pointerEvents="none">{cover}</View>
           <View pointerEvents="none" style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={2} style={m.text({ 'font-size': musicTV() ? '19px' : m.small ? '13px' : '15px', 'font-weight': '700', color: '$ui.ink' })}>{title}</Text>
+            <Text numberOfLines={tv ? 3 : 2} style={m.text({ 'font-size': tv ? '19px' : m.small ? '13px' : '15px', 'line-height': '1.12', 'font-weight': '700', color: '$ui.ink' })}>{title}</Text>
             {subtitle ? <Text numberOfLines={1} style={m.text({ 'font-size': '12px', color: '$ui.inkQuiet' })}>{subtitle}</Text> : null}
           </View>
           {m.small || musicTV() ? null : <View pointerEvents={lit ? 'auto' : 'none'} style={[{ position: 'absolute', right: 10, opacity: lit ? 1 : 0 }, transition('opacity', 160)]}>
@@ -387,8 +387,10 @@ export function ArtistHero({ card }: { card: Card }) {
   const slot = card.backdrop ? 'backdrop' : 'poster';
   const art = card[slot];
   const { frame, contentFit } = artworkPresentation(card[`${slot}Fit`]);
+  // Leave space for the artist actions below the image on shorter displays.
+  const height = Math.min(m.small ? 300 : 360, Math.max(200, m.height * 0.51));
   return (
-      <View style={{ height: m.small ? 300 : 360, overflow: 'hidden', justifyContent: 'flex-end' }}>
+      <View style={{ height, overflow: 'hidden', justifyContent: 'flex-end' }}>
         {art ? <Image source={host.image(art)} contentFit={contentFit} contentPosition="top" style={frame} /> : null}
         <View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, m.box({ 'background-image': `linear-gradient(180deg, ${alpha(m.ui.page, 0)} 30%, ${alpha(card.accent || m.ui.page, 0.35)} 70%, ${m.ui.page} 100%)` })]} />
         <View style={{ paddingHorizontal: pad(m), paddingBottom: 22 }}>
