@@ -5,6 +5,7 @@ import { signInMockViewer } from './sign-in';
 
 const harbor = '0000000000000001' + (6_850_000_000_000_000).toString(16).padStart(16, '0');
 const summit = '0000000000000001' + (6_850_000_000_000_001).toString(16).padStart(16, '0');
+const daybreak = '0000000000000001' + (6_850_000_000_000_002).toString(16).padStart(16, '0');
 
 for (const skin of ['Default', 'Late Night'] as const) {
   test(`${skin} Home opens a Networks tile with the server's ranked collection`, async ({ app, browser, screen }) => {
@@ -28,9 +29,24 @@ for (const skin of ['Default', 'Late Night'] as const) {
         const frame = document.querySelector(`[data-testid="network-art-${id}"]`);
         const logo = frame?.querySelector('img');
         const rect = frame?.getBoundingClientRect();
-        return !!logo?.complete && logo.naturalWidth > 0 && logo.currentSrc.includes('/artwork/network-harbor?')
+        return !!logo?.complete && logo.naturalWidth > logo.naturalHeight
+          && logo.currentSrc.includes('/artwork/network-harbor?') && new URL(logo.currentSrc).searchParams.get('width') === '640'
           && !!rect && rect.width > rect.height && frame?.parentElement?.textContent === 'Harbor TV';
       }, harbor)).toBe(true);
+
+      await expect.poll(() => browser.evaluate(({ summit, daybreak }) => {
+        const icon = document.querySelector<HTMLImageElement>(`[data-testid="network-art-${summit}"] img`);
+        const fallback = document.querySelector(`[data-testid="network-art-${daybreak}"]`);
+        const name = fallback?.querySelector('[dir]');
+        return {
+          square: !!icon?.naturalWidth && icon.naturalWidth === icon.naturalHeight,
+          background: fallback && getComputedStyle(fallback).backgroundColor,
+          ink: name && getComputedStyle(name).color,
+          label: fallback?.textContent,
+        };
+      }, { summit, daybreak })).toEqual({
+        square: true, background: 'rgb(255, 198, 92)', ink: 'rgb(0, 0, 0)', label: 'Daybreak',
+      });
 
       await first.press('ArrowRight');
       await expect(second).toBeFocused();
