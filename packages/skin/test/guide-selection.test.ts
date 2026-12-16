@@ -45,7 +45,7 @@ test('returning from playback restores the saved programme on a non-first channe
 
 test('the guide header follows the visible lineup without carrying over an excluded programme', () => {
   const drama = { id: 'drama', at: 0, span: 60 };
-  const hockey = { id: 'hockey', at: 0, span: 60 };
+  const hockey = { id: 'hockey', at: 0, span: 60 } as unknown as GuideChannel['programmes'][number];
   const news = { id: 'news', programmes: [] } as unknown as GuideChannel;
   const sports = { id: 'sports', nowId: hockey.id, programmes: [hockey] } as unknown as GuideChannel;
   const selected = { channel: 'abc', programme: drama.id, snapshot: drama } as Parameters<typeof guideHeroSelection>[2];

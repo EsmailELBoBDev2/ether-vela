@@ -314,6 +314,7 @@ const text = (value: unknown): string | undefined => typeof value === 'string' &
 
 /** Older Ether servers may put a plugin contribution identifier in the display name. */
 function rowLabel(name: string): string {
+  if (typeof name !== 'string') return name;
   const slug = /^plugin:[a-z0-9][a-z0-9._-]*\/([\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*)$/iu.exec(name.trim())?.[1];
   if (!slug) return name;
   const label = slug.replace(/[-_]/g, ' ');
