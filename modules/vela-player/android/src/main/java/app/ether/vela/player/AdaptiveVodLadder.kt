@@ -11,6 +11,7 @@ internal class AdaptiveVodLadder(
 ) {
   private val manifestBandwidth = Regex("""(?:[:,])BANDWIDTH=(\d+)""")
   private val manifestSpeed = Regex("""(?:[:,])X-ETHER-SPEED=([0-9.]+)""")
+  private val initSegment = Regex("""init(?:-\d+)?\.mp4""")
   private val warmGate = AdaptiveWarmGate(policy)
 
   @Volatile private var manifestSpeeds = emptyMap<Int, Double>()
@@ -77,7 +78,8 @@ internal class AdaptiveVodLadder(
 
   @Synchronized fun initRequested(path: String?) {
     val (variant, directory) = pendingInit ?: return
-    if (path != "$directory/init.mp4") return
+    if (path == null || path.substringBeforeLast('/') != directory ||
+      !initSegment.matches(path.substringAfterLast('/'))) return
     pendingInit = null
     warmGate.hintAgeMs(variant, SystemClock.elapsedRealtime())?.let {
       Log.i("vela-media3", "adaptive vod warm to init variant=$variant hintToInitMs=$it")

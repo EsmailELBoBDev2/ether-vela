@@ -915,7 +915,11 @@ private fun adaptiveVodThroughput() {
   check(!openingQueue.allowUpgradeLoad(14_000_000L, 5_999.0, legacyReserve))
   check(openingQueue.allowUpgradeLoad(14_000_000L, 10_414.0, legacyReserve))
   check(openingQueue.allowUpgradeLoad(14_000_000L, 7_200.0, legacyReserve))
-  check(!openingQueue.allowUpgradeLoad(18_000_000L, 11_200.0, legacyReserve))
+  // A lower-rung load can win the first boundary while the warm reply is pending.
+  check(openingQueue.allowUpgradeLoad(18_000_000L, 11_200.0, legacyReserve))
+  openingQueue.upgradeSelected()
+  check(openingQueue.allowUpgradeLoad(18_000_000L, 10_000.0, legacyReserve))
+  check(!openingQueue.allowUpgradeLoad(22_000_000L, 11_200.0, legacyReserve))
   val openingPause = OpeningTranscodeQueue(policy)
   check(!openingPause.pauseForSample(2_000, 2_000.0, false))
   check(!openingPause.pauseForSample(2_500, 6_000.0, true))

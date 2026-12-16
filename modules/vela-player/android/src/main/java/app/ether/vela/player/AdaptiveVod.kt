@@ -310,8 +310,12 @@ internal class AdaptiveVod(private val targetBytes: Int) {
       }
       super.updateSelectedTrack(playbackPositionUs, bufferedDurationUs, availableDurationUs, queue, mediaChunkIterators)
       if (upgradeTarget == selectedFormat && selectedFormat.bitrate > previousBitrate) {
-        if (!steppedUp) firstUpperBitrate = selectedFormat.bitrate
-        item?.takeIf { it === boundItem }?.ladder?.selected(selectedFormat)
+        val current = item?.takeIf { it === boundItem }
+        if (!steppedUp) {
+          firstUpperBitrate = selectedFormat.bitrate
+          if (current?.usesEncoder(selectedFormat) == true) current.openingQueue.upgradeSelected()
+        }
+        current?.ladder?.selected(selectedFormat)
         Log.d("vela-media3", "adaptive vod selected height=${selectedFormat.height} bitrate=${selectedFormat.bitrate} " +
           "bufferMs=${bufferedUs / 1000} queueChunks=${queue.size}")
       }
