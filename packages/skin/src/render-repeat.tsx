@@ -138,15 +138,12 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
   const length = items?.length ?? children?.length ?? 0;
   const guidedTV = guidedTvFocus();
-  const [pitch, setPitch] = useState(0);
   const spacer = useRef<HostInstance>(null);
   const counted = useRef(count);
   const budget = quietAfterScroll ? count : Math.max(count, wanted);
   counted.current = budget;
   const total = useRef(length);
   total.current = length;
-  // The spacer's offset at an earlier count: its movement per item is the items' pitch.
-  const sample = useRef<LazySample | null>(null);
   const route = useContext(RouteLayout);
   const row = useContext(RowScroll);
   const shown = Math.min(budget, length);
@@ -158,8 +155,8 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const heldAt = useRef<{ count: number; epoch: number } | undefined>(undefined);
   const aheadRef = useRef<(held?: boolean) => void>(() => {});
   const checkHome = useCallback(() => aheadRef.current(), []);
-  const pitchRef = useRef(pitch);
-  pitchRef.current = pitch;
+  const pitchRef = useRef(0);
+  const notePitch = useCallback((pitch: number) => { pitchRef.current = pitch; }, []);
   const cancelIdle = useCallback(() => {
     if (idle.current === undefined) return;
     cancelIdleCallback(idle.current);
@@ -281,10 +278,6 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld(demand => {
     if (matchesLazyDemand(axis, findNodeHandle(spacer.current), counted.current, demand)) aheadRef.current(true);
   })), [complete, axis, guidedTV]);
-  // Until two counts have been laid out, a row's items are taken to start its content and a page's
-  // rows to be a third of the screen apart.
-  const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
-  const extent = lazyExtent(length - shown, pitch, guess);
   // The same two slots whether or not anything is left to draw, so drawn items are never remounted.
   // On Android TV the spacer's native ID tells the activity that a press finding nothing past the
   // drawn items should wait for them (apps/vela/plugins/android-tv-keys.js).
@@ -294,19 +287,35 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   return (
     <>
       {drawn}
-      {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={guidedTV ? `vela-lazy-rest-${axis}:${shown}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}
-        onLayout={e => {
-          const at = axis === 'x' ? e.nativeEvent.layout.x : e.nativeEvent.layout.y;
-          const next = lazyPitch(sample.current, shown, at, axis);
-          if (next !== undefined) setPitch(next);
-          sample.current = { count: shown, at };
-          // Shown again (a retained section coming back) or moved: draw ahead if now within reach.
-          ahead();
-        }} />}
+      {complete ? null : <LazySpacer key="lazy-rest" axis={axis} shown={shown} length={length}
+        guided={guidedTV} spacer={spacer} notePitch={notePitch} ahead={ahead} />}
     </>
   );
 }
+
+/** Changing an estimated spacer size does not render the repeat or its mounted items again. */
+const LazySpacer = memo(function LazySpacer({ axis, shown, length, guided, spacer, notePitch, ahead }: {
+  axis: 'x' | 'y'; shown: number; length: number; guided: boolean;
+  spacer: React.RefObject<HostInstance | null>; notePitch(pitch: number): void; ahead(): void;
+}) {
+  const [pitch, setPitch] = useState(0);
+  const sample = useRef<LazySample | null>(null);
+  const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
+  const extent = lazyExtent(length - shown, pitch, guess);
+  return <View ref={spacer} nativeID={guided ? `vela-lazy-rest-${axis}:${shown}` : undefined}
+    pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+    style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}
+    onLayout={event => {
+      const at = axis === 'x' ? event.nativeEvent.layout.x : event.nativeEvent.layout.y;
+      const next = lazyPitch(sample.current, shown, at, axis);
+      sample.current = { count: shown, at };
+      if (next !== undefined) {
+        notePitch(next);
+        setPitch(next);
+      }
+      ahead();
+    }} />;
+});
 
 export function HorizontalIntentRepeat<T>({ lazy, items, draw, positions }: {
   lazy?: LazyRepeatBudget; items: T[]; draw: (item: T) => ReactElement; positions: boolean[];

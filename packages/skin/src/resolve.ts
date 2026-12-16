@@ -106,7 +106,7 @@ export interface RPress {
 }
 
 export type RNode = Common & (
-  | { kind: 'box'; children: RNode[]; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; readingStop?: true; profileMenu?: true;
+  | { kind: 'box'; children: RNode[]; cardFrame?: true; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; readingStop?: true; profileMenu?: true;
     /** Screens: a reading stop only while these hold (`vela:panel` with a bound `focusable`). */
     readingStopWhen?: Test[]; controlStates: boolean }
   | { kind: 'text'; text: Template; summary?: boolean; avatar?: boolean;
@@ -601,6 +601,7 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
       if (children.some(child => child.order !== 0)) children.sort((a, b) => a.order - b.order);
       return { ...common, kind: 'box', children, controlStates: node.controlStates !== false,
         press: node.press && pressOf(node.press, r), pager: node.pager,
+        ...(cardFrame ? { cardFrame: true as const } : {}),
         ...(node.fit === 'nav' ? { fit: 'nav' as const } : {}), ...(node.readingStop && !node.press ? { readingStop: true as const } : {}) };
     }
     // Legacy and new documents get the same safe synopsis control from this binding.

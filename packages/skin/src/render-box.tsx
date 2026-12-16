@@ -1,5 +1,6 @@
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
+import { HomePosterGroup, HomePosterOutline, HomePosterRing, LitePosterSurface, homePosterOutline } from './home-poster';
 import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
@@ -384,9 +385,13 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
-  const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
+  const paintsGroupFocus = supportsGroupFocusPaint(node);
+  const posterOutline = node.cardFrame && ctx.card && paintsGroupFocus ? use(HomePosterOutline) : null;
+  const posterGroup = posterOutline ? use(HomePosterGroup) : null;
+  const posterRow = posterGroup ? use(RowScroll) : null;
+  const focusPaint = paintsGroupFocus && !posterGroup ? use(GroupFocusPaint) : null;
   // The native worklet owns visual focus. Subscribe to React focus only when it changes layout or text.
-  const group = useGroupLook(focusPaint ? undefined : node);
+  const group = useGroupLook(focusPaint || posterGroup ? undefined : node);
   const parentGroup = focusPaint ? { hover: focusPaint.hover, focus: false } : group;
   const band = useContext(Band);
   const labelContent = useContext(PressLabelContent);
@@ -417,9 +422,21 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
     {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
   </>;
   if (node.profileMenu) children = <ProfileMenuTextLayout>{children}</ProfileMenuTextLayout>;
-  let element: ReactNode = paint
-    ? <FocusPaintFrame {...frame} paint={paint}>{children}</FocusPaintFrame>
-    : <Frame {...frame}>{children}</Frame>;
+  let element: ReactNode;
+  if (posterOutline && posterGroup) {
+    const { own } = split(rowsFor(node, ctx, env, IDLE, { hover: false, focus: true }, disabled));
+    const focused = translatedBox(own, host.viewport, text.fontSize, stableRadiusFor(node)).style;
+    const { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius } = style;
+    element = <LitePosterSurface {...frame} outline={posterOutline} group={posterGroup} row={posterRow}
+      style={{ ...frame.style, outlineWidth: 0, boxShadow: undefined }}
+      paint={{ borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
+        outlineColor: focused.outlineColor ?? uiOf(host.doc).ink, outlineStyle: focused.outlineStyle ?? 'solid',
+        outlineWidth: focused.outlineWidth || 2, outlineOffset: focused.outlineOffset ?? 0 }}>{children}</LitePosterSurface>;
+  } else {
+    element = paint
+      ? <FocusPaintFrame {...frame} paint={paint}>{children}</FocusPaintFrame>
+      : <Frame {...frame}>{children}</Frame>;
+  }
   element = <Direction.Provider value={direction}>{element}</Direction.Provider>;
   // Inside a band the box is no band of its own (Box's Band provider).
   if (band) element = <Band.Provider value={false}>{element}</Band.Provider>;
@@ -579,6 +596,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const homeRoute = !!route && env.route === 'home';
+  const parentPosterOutline = useContext(HomePosterOutline);
+  const usePosterOutline = homeRoute && liteRender() && env.tv;
+  const posterOutline = useMemo(() => usePosterOutline
+    ? homePosterOutline(() => (scrollRef.current?.getInnerViewRef?.() as HostInstance | null) ?? null)
+    : null, [usePosterOutline]);
+  useLayoutEffect(() => () => posterOutline?.dispose(), [posterOutline]);
   const routeReveal = useMemo(() => revealHeight === undefined ? null
     : revealer(scrollRef, offsetY, revealHeight, homeRoute ? () => noteHomeShelfScroll(scrollRef) : undefined), [revealHeight, homeRoute]);
   const parentHomeFocus = useContext(HomeScrollFocus);
@@ -636,8 +659,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // Cards with an artwork-owned ring and no independent button look already paint focus natively.
   const paintsOwnFocus = node.base.style.outline === 'none' && !node.controlStates
     && !node.base.focus && !node.base.hover && node.states.every(({ layer }) => !layer.focus && !layer.hover);
-  const nativeCardFocus = !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
-  const outlineHost = nativeCardFocus ? nativeFocusOutline() : undefined;
+  const sharedPosterFocus = !!(parentPosterOutline && groupStore && ctx.card && ctx.row && canFocusHome && paintsOwnFocus);
+  const nativeCardFocus = sharedPosterFocus || !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
+  const outlineHost = nativeCardFocus && !sharedPosterFocus ? nativeFocusOutline() : undefined;
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
@@ -1013,6 +1037,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       if (homeScroll) noteHomeShelfScroll(scrollRef);
       onPagerScroll?.(e);
       rowScroll.scrolled();
+      parentPosterOutline?.refresh(rowScroll);
     } : routeLayout ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       onPagerScroll?.(e);
       routeLayout.scrolled();
@@ -1055,10 +1080,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
         onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
-        onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
+        onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={posterOutline ? () => posterOutline.refresh() : onPagerContent}
         {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
         {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
         {content}
+        {posterOutline && <HomePosterRing outline={posterOutline} />}
       </AScroll>
     );
     element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
@@ -1083,6 +1109,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     }
     // Preserve the scroller's sticky header children and the row guide's styled child.
     if (!web) element = <ImpressionClips.Provider value={impressionClip}>{element}</ImpressionClips.Provider>;
+    if (posterOutline) element = <HomePosterOutline.Provider value={posterOutline}>{element}</HomePosterOutline.Provider>;
   } else {
     // A press box is the schema's full-size transparent button over its content: the button takes
     // focus (keyboard, tvOS focus engine, D-pad) and carries the label; the box keeps its motion.
@@ -1428,7 +1455,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
   if (node.group) provided = (
     <GroupReporter.Provider value={report}>
-      <Group.Provider value={groupStore}><GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
+      <Group.Provider value={groupStore}>
+        <HomePosterGroup.Provider value={sharedPosterFocus ? groupStore : null}>
+          <GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider>
+        </HomePosterGroup.Provider>
+      </Group.Provider>
     </GroupReporter.Provider>
   );
   const drawnBox = (
