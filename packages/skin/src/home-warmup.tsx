@@ -6,7 +6,7 @@ import { homeArtworkQueue, homeWarmArtwork } from './home-heat';
 export function HomeWarmup({ host }: { host: SkinHost }) {
   const rows = host.env.home?.rows;
   const resolve = host.image;
-  const [queue] = useState(() => homeArtworkQueue(url => Image.prefetch(url, 'disk')));
+  const [queue] = useState(() => homeArtworkQueue(host.tileArtwork?.download ?? (url => Image.prefetch(url, 'disk'))));
   useEffect(() => {
     const urls: string[] = [];
     for (const path of homeWarmArtwork(rows ?? [])) {

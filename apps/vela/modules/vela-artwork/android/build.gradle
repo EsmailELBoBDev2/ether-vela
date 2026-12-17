@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'app.ether.vela.artwork'
+version = '0.1.0'
+
+android {
+  namespace 'app.ether.vela.artwork'
+}
+
+dependencies {
+  // Use the same Glide instance, model keys and disk cache as expo-image.
+  implementation 'com.github.bumptech.glide:glide:5.0.5'
+}

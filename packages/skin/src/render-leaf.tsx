@@ -198,6 +198,15 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const contain = fit === 'contain';
   const defaultFit = fx.contentFit ?? (node.artworkFitBinding && !ctx.screen ? 'cover' : 'fill');
   const { frame, contentFit } = artworkPresentation(contain || fit === 'cover' ? fit : undefined, defaultFit);
+  const Tile = host.tileArtwork?.View;
+  if (Tile && host.env.route === 'home' && ctx.row && ctx.card && hidden && !node.fallback
+    && !fx.imageBlur && (src === ctx.card.poster || src === ctx.card.backdrop)
+    && (contentFit === 'cover' || contentFit === 'contain')
+    && typeof source === 'object' && source.uri && /^https?:\/\//i.test(source.uri) && !source.headers) {
+    return <Frame style={style as ViewStyle} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+      <Tile style={frame} uri={source.uri} contain={contentFit === 'contain'} />
+    </Frame>;
+  }
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
   // The box carries the node's style and motion; the image fills it.
   const image = (
