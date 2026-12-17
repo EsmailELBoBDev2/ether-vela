@@ -1247,6 +1247,21 @@ for (const programme of [undefined, 'live', 'catchUp'] as const) {
   }
 }
 
+// Live and catch-up keep main's pause rule at Home (a buffering report means not presented: not paused), with the
+// preview this branch already restored there.
+for (const programme of ['live', 'catchUp'] as const) {
+  test('Apple TV ' + programme + ' preview, paused, buffering report, Home: the preview, not paused, as main', async () => {
+    const { p, w } = watchPlayer('tvOS', 200, true, programme);
+    expect(p.send('right', 1)).toBe(130);
+    w.report(200, true, true);
+    p.background();
+    w.home();
+    const back = w.back();
+    await Promise.resolve();
+    expect([back, w.commands]).toEqual([{ position: 230, paused: false }, []]);
+  });
+}
+
 for (const programme of ['live', 'catchUp'] as const) {
   test('Apple TV ' + programme + ' follows main if the preview settles during inactive', async () => {
     const { p, w } = watchPlayer('tvOS', 200, true, programme);
@@ -2494,6 +2509,81 @@ for (const host of tvHosts) {
     });
   }
 }
+
+// Round-3 rows (written failing first; no production change yet).
+for (const host of tvHosts) {
+  for (const paused of [true, false]) {
+    // The player reports the target under way for 9 s, gives up at 10 s and plays on: Home restores where it is.
+    test(host + ' a give-up after reports of the step under way restores the reported place, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      for (let at = 0; at <= 9000; at += 1000) {
+        w.report(100, true, paused, 190);
+        advance(1000);
+      }
+      let place = 110;
+      w.report(place, false, paused);
+      for (let at = 10000; at < 15000; at += 1000) {
+        advance(1000);
+        if (!paused) place += 1;
+        w.report(place, false, paused);
+      }
+      w.home();
+      expect(w.back()).toEqual({ position: place, paused });
+    });
+
+    // Stated limit: a report from before an explicit Play or Pause took effect wins until the player's next report
+    // (on Apple TV the report right after every Play or Pause from the app is such a report). Home in between restores
+    // the earlier state; the next report settles it.
+    for (const shape of ['sent', 'queued, Home before it is sent'] as const) {
+      for (const settled of [false, true]) {
+        test(host + ' limit: a report from before an explicit ' + (paused ? 'Play' : 'Pause') + ' wins until the next report, ' + shape +
+            (settled ? ', next report' : ', Home before it'), () => {
+          const { p, w } = watchPlayer(host, 100, paused);
+          const arrow = holdInMode(p, host, 'ordinary');
+          p.send(arrow, 1);
+          if (shape === 'sent') {
+            advance(800);
+            w.renderSession();
+            expect(w.commands).toEqual([190]);
+          } else {
+            let waited = 0;
+            while (!p.seeks.length && waited < 2000) { advance(10); waited += 10; }
+            w.renderSession();
+            expect(w.commands).toEqual([]);
+          }
+          w.session.chrome.send({ type: paused ? 'play' : 'pause' });
+          w.renderSession();
+          w.report(paused ? 100 : 100.25, false, paused);
+          if (settled) w.report(100.25, true, !paused, shape === 'sent' ? 190 : null);
+          if (settled) w.report(paused ? 100.5 : 100.25, false, !paused, shape === 'sent' ? 190 : null);
+          p.background();
+          w.home();
+          expect(w.back()).toEqual({ position: 190, paused: settled ? !paused : paused });
+        });
+      }
+    }
+
+    // Once a picture is presented again, an ended target's record is gone: Home follows main.
+    test(host + ' a presented report after a refused step clears it, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.renderSession().view.onCommand!({ id: lastCommandId(w, 'seek'), ok: false });
+      w.report(100, false, paused);
+      w.report(100, true, paused);
+      w.home();
+      expect(w.back()).toEqual({ position: 100, paused: false });
+    });
+  }
+}
+
+// A new title starts with no pause intent: the last one's does not carry into a Home before its first report.
+test('Apple TV a new title does not take the last one\'s pause intent at Home', () => {
+  const w = watch(100, true);
+  w.replace('title');
+  w.session.chrome.send({ type: 'seek', seconds: 624 });
+  w.renderSession();
+  w.home();
+  expect(w.back()).toEqual({ position: 624, paused: false });
+});
 
 // Phones keep main's checkpoint: no kept target.
 for (const paused of [true, false]) {
