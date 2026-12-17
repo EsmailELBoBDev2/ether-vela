@@ -526,7 +526,6 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
   return (
     <View testID="player-live-timeline" style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
-        key={`${state.plan?.sessionId}:${state.plan?.sourceGeneration}`}
         look={look}
         view={relative}
         source={seekPreviewSource(state.plan)}

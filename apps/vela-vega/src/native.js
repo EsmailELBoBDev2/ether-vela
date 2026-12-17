@@ -1,10 +1,18 @@
 const React = require('react');
 const native = require('@amazon-devices/react-native-kepler');
+const { onBackground } = require('./background');
 const { createVegaKeyNormalizer } = require('./tv-input');
 
 const listeners = new Set();
 let sharedHandler = null;
 let sharedNormalizer = null;
+let detachBackground = null;
+
+function handleKey(normalizer, event) {
+  // A queued down must not start another hold after the background notification.
+  const state = native.AppState.currentState;
+  normalizer?.handle(event, state == null || state === 'active');
+}
 
 function ensureSharedTVHandler() {
   if (sharedHandler || !native.TVEventHandler) return;
@@ -19,9 +27,10 @@ function ensureSharedTVHandler() {
       }
     },
   });
+  detachBackground = onBackground(sharedNormalizer.background);
   const instance = new native.TVEventHandler();
   instance.enable(null, (_component, event) => {
-    if (sharedNormalizer) sharedNormalizer.handle(event);
+    handleKey(sharedNormalizer, event);
   });
   sharedHandler = instance;
 }
@@ -29,6 +38,8 @@ function ensureSharedTVHandler() {
 function teardownSharedTVHandler() {
   if (listeners.size > 0) return;
   if (sharedNormalizer) {
+    detachBackground();
+    detachBackground = null;
     sharedNormalizer.reset();
     sharedNormalizer = null;
   }
@@ -73,11 +84,15 @@ function useAdaptedTVEventHandler(handler) {
       },
     });
   }
-  React.useEffect(() => () => {
-    normalizer.current?.reset();
+  React.useEffect(() => {
+    const detach = onBackground(normalizer.current.background);
+    return () => {
+      detach();
+      normalizer.current.reset();
+    };
   }, []);
   const onEvent = React.useCallback(event => {
-    normalizer.current?.handle(event);
+    handleKey(normalizer.current, event);
   }, []);
   if (typeof native.useTVEventHandler === 'function') {
     native.useTVEventHandler(onEvent);

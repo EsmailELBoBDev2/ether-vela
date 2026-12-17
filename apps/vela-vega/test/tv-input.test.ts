@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import { createVegaKeyNormalizer, normalizeVegaEventType, type VegaHWEvent } from '../src/tv-input';
 
 describe('normalizeVegaEventType', () => {
@@ -81,6 +81,63 @@ describe('createVegaKeyNormalizer', () => {
       { eventType: 'channelUp', eventKeyAction: 1 },
     ]);
     normalizer.reset();
+  });
+
+  for (const interrupt of ['background', 'reset'] as const) {
+    for (const id of [undefined, 7]) {
+      test(interrupt + ' ignores repeated downs until up with eventId ' + id, () => {
+        jest.useFakeTimers();
+        try {
+          const seen: string[] = [];
+          const keys = createVegaKeyNormalizer({ emit: e => seen.push(e.eventType) });
+          const down = { eventType: 'right', eventKeyAction: 0, eventId: id };
+          keys.handle(down);
+          jest.advanceTimersByTime(320);
+          expect(seen).toEqual(['longRight']);
+          keys[interrupt]();
+          seen.length = 0;
+          keys.handle(down);
+          keys.handle(down);
+          jest.advanceTimersByTime(500);
+          expect(seen).toEqual([]);
+          keys.handle({ ...down, eventKeyAction: 1 });
+          expect(seen).toEqual([]);
+          keys.handle(down);
+          jest.advanceTimersByTime(320);
+          expect(seen).toEqual(['longRight']);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+    }
+  }
+
+  test('a lost up without an ID costs one fresh press', () => {
+    const seen: string[] = [];
+    const keys = createVegaKeyNormalizer({ emit: e => seen.push(e.eventType) });
+    const down = { eventType: 'right', eventKeyAction: 0 };
+    keys.handle(down);
+    keys.background();
+    for (let i = 0; i < 2; i++) {
+      keys.handle(down);
+      keys.handle({ ...down, eventKeyAction: 1 });
+    }
+    expect(seen).toEqual(['right']);
+  });
+
+  test('a new eventId can start before the interrupted press releases', () => {
+    const seen: string[] = [];
+    const keys = createVegaKeyNormalizer({ emit: e => seen.push(e.eventType) });
+    const down = { eventType: 'right', eventKeyAction: 0, eventId: 1 };
+    keys.handle(down);
+    keys.background();
+    keys.handle({ ...down, eventId: 3, eventKeyAction: 1 });
+    expect(seen).toEqual([]);
+    keys.handle({ ...down, eventId: 2 });
+    keys.handle({ ...down, eventKeyAction: 1 });
+    expect(seen).toEqual([]);
+    keys.handle({ ...down, eventId: 2, eventKeyAction: 1 });
+    expect(seen).toEqual(['right']);
   });
 
   test('reset releases active long-press holds cleanly', async () => {

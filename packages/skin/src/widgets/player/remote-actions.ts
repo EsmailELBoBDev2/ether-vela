@@ -1,5 +1,5 @@
 import type { Shortcuts } from './keys';
-import { playerHoldsPressFocus, reportsPressFocus } from '../../tv-focus';
+import { capturesTvRemote, playerHoldsPressFocus, reportsPressFocus } from '../../tv-focus';
 import { fromViewer, pressed, type RemoteEvent } from './remote-event';
 
 /** Key-down repeats are for held transport keys. Other buttons still act on release. */
@@ -106,7 +106,85 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
 const STEP_HANDOFF_MS = 180;
 
 export type StepHandoff = { until: number };
-export type RemoteTimeline = { focused: boolean; disabled: boolean; step(direction: -1 | 1): void };
+export type RemoteTimeline = {
+  focused: boolean;
+  disabled: boolean;
+  pendingPress?: { current: TimelinePress | null };
+  /** explicit grabs the timeline: nothing commits until Select. */
+  step(direction: -1 | 1, explicit?: boolean): void;
+  startRepeat?(direction: -1 | 1): void;
+  refreshRepeat?(direction: -1 | 1): void;
+  stopRepeat?(direction?: -1 | 1): void;
+  cancelPress?(direction: -1 | 1): void;
+  finishHold?(): void;
+  otherInput?(): void;
+  onBackground?(): void;
+};
+
+export type TimelinePress = { id?: number; direction: -1 | 1; state: 'down' | 'held' | 'released' | 'interrupted' };
+
+/** Route all timeline holds through the same active listener as the picture.
+ * A held arrow belongs to the timeline until up, even if the timeline unmounts. */
+export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline | null, presses: Map<string, TimelinePress>): boolean {
+  const { eventType } = event;
+  if (!capturesTvRemote() || (eventType !== 'left' && eventType !== 'right')) {
+    if (!timeline) return false;
+    const action = scrubberRemoteAction(event, timeline.focused, timeline.disabled);
+    // Select reaches the timeline as a press; a long-down is judged by the timeline itself.
+    const longDown = (eventType === 'longLeft' || eventType === 'longRight') && Number(event.eventKeyAction) === 0;
+    if (!longDown && !['select', 'longSelect', 'focus', 'blur'].includes(eventType)) timeline.otherInput?.();
+    switch (action?.type) {
+      case 'step': timeline.step(action.direction); break;
+      case 'swipe':
+        timeline.stopRepeat?.();
+        timeline.step(action.direction, true);
+        break;
+      case 'repeat': timeline.startRepeat?.(action.direction); break;
+      case 'stop': timeline.stopRepeat?.(eventType === 'longRight' ? 1 : -1); break;
+    }
+    return false;
+  }
+  const direction = eventType === 'right' ? 1 : -1;
+  const focused = timeline?.focused && !timeline.disabled;
+  const fact = event.directionPress;
+  const phase = fact?.phase ?? (pressed(event) ? 'ended' : (event.repeatCount ?? 0) > 0 ? 'repeat' : 'began');
+  if (phase === 'began') {
+    timeline?.stopRepeat?.();
+    const press: TimelinePress = { id: fact?.id, direction, state: 'down' };
+    presses.set(eventType, press);
+    if (focused && timeline.pendingPress) timeline.pendingPress.current = press;
+    return false;
+  }
+  const press = presses.get(eventType);
+  if (fact && press?.id !== fact.id) return true;
+  if (press && timeline?.pendingPress?.current === press) timeline.pendingPress.current = null;
+  if (press?.state === 'interrupted') return true;
+  if (phase === 'cancelled') {
+    if (press) press.state = 'interrupted';
+    timeline?.cancelPress?.(direction);
+    return true;
+  }
+  if (press?.state === 'released') return true;
+  if (phase === 'repeat') {
+    if (focused && press) {
+      if (press.state === 'down') {
+        press.state = 'held';
+        timeline.startRepeat?.(direction);
+      }
+      // A captured up stays ours even when the timeline has lost the hold.
+      timeline.refreshRepeat?.(direction);
+    }
+    return false;
+  }
+  const held = press?.state === 'held';
+  if (press) press.state = 'released';
+  if (held) {
+    timeline?.stopRepeat?.(direction);
+    return true;
+  }
+  if (focused) timeline.step(direction);
+  return false;
+}
 
 /** Own completed directions on press-focus hosts and cancel a handoff on other viewer input. */
 export function routePressFocusEvent(

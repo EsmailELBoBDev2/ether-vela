@@ -12,7 +12,7 @@ import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } fro
 import { directionTargetEligible, isDirection } from '../../web-direction';
 import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_ROW_DESTINATION } from './info-access';
-import { PICTURE_TEST_ID, playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
+import { PICTURE_TEST_ID, playerRemotePress, remotePress, routeTimelineArrow, routePressFocusEvent, type RemoteTimeline, type StepHandoff, type TimelinePress } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import type { PlayerBackAction } from './back-action';
 import { focusPlayerButton } from './button';
@@ -82,10 +82,12 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   const latest = useRef(shortcuts);
   latest.current = shortcuts;
   const handoff = useRef<StepHandoff | null>(null);
+  const heldArrows = useRef(new Map<string, TimelinePress>());
   const { active, visible, menuOpen, infoOpen, stepBlocked } = shortcuts;
   useLayoutEffect(() => {
+    if (active === false) timeline.current?.finishHold?.();
     if (active === false || !visible || menuOpen || infoOpen || stepBlocked) handoff.current = null;
-  }, [active, visible, menuOpen, infoOpen, stepBlocked]);
+  }, [active, visible, menuOpen, infoOpen, stepBlocked, timeline]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -387,7 +389,12 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       takeBackSteps();
     });
     // The scope forgets its presses when the app leaves the foreground.
-    const background = remote.onBackground(() => { steps.reset(); });
+    const background = remote.onBackground(() => {
+      steps.reset();
+      timeline.current?.onBackground?.();
+      // Keep the old ups suppressed even if focus changes before they arrive.
+      for (const press of heldArrows.current.values()) press.state = 'interrupted';
+    });
     // The shared code ends a hand-off: native's arrow window that Menu press opened closes.
     const resolve = steps.onResolve(press => remote.claims?.resolve(press.claim, press.id));
     return () => { facts(); background(); steps.reset(); resolve(); };
@@ -414,6 +421,8 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   usePlayerRemote(remote?.steps, event => {
     const actions = latest.current;
     if (actions.active === false) {
+      // Keep track of releases and fresh presses without driving a covered timeline.
+      routeTimelineArrow(event, null, heldArrows.current);
       if (REMOTE_TRACE && (event.eventType === 'left' || event.eventType === 'right')) {
         traceRemoteEntry({ src: 'js-router', type: event.eventType, ignored: 'inactive' });
       }
@@ -421,6 +430,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     }
     const press = playerRemotePress(event);
     if (press && fromViewer(event)) actions.activity?.();
+    if (routeTimelineArrow(event, timeline.current, heldArrows.current)) return;
     if (reportsPressFocus()) {
       const now = performance.now();
       const target = timeline.current;
