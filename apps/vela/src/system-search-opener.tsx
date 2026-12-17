@@ -44,7 +44,7 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
     const step = systemSearch.next({ phase, interactive, viewerSettled, pathname, watchPlayback, now });
     const until = systemSearch.heldUntil(now);
     if (until !== undefined) {
-      // Held for a starting watch: look again when the hold runs out.
+      // Held for a starting watch: look again when the hold runs out (the term is dropped then).
       const timer = setTimeout(() => setArrivals(count => count + 1), until - now);
       return () => clearTimeout(timer);
     }

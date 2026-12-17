@@ -212,7 +212,7 @@ describe('a term while a watch is still starting', () => {
     }
   });
 
-  test('the hold is bounded: a start that neither plays nor ends opens Search after the player\'s own wait', () => {
+  test('the hold is bounded: a start that neither plays nor ends drops the term after the player\'s own wait', () => {
     const search = createSystemSearch();
     search.deliver('jaws');
     expect(search.heldUntil(0)).toBeUndefined();
@@ -221,8 +221,23 @@ describe('a term while a watch is still starting', () => {
     // A newer term is held from the first one's start, not longer.
     search.deliver('alien');
     expect(search.next({ ...gate('failed'), now: 1_000 + START_WAIT_MS - 1 })).toBeUndefined();
-    expect(search.next({ ...gate('failed'), now: 1_000 + START_WAIT_MS })).toEqual({ open: 'alien' });
+    expect(search.next({ ...gate('failed'), now: 1_000 + START_WAIT_MS })).toBe('drop');
     expect(search.heldUntil(1_000 + START_WAIT_MS)).toBeUndefined();
+    // Nothing is kept for later: Search does not open when the player plays or goes.
+    expect(search.next({ ...gate('playing'), now: 1_000 + START_WAIT_MS + 1 })).toBeUndefined();
+    expect(search.next({ ...gate('none'), now: 1_000 + START_WAIT_MS + 2 })).toBeUndefined();
+  });
+
+  test('before the bound, playback under way or the player leaving opens the term', () => {
+    for (const [where, step] of [['playing', { open: 'jaws' }], ['paused', { open: 'jaws' }], ['none', { open: 'jaws' }],
+      ['title page', { open: 'jaws' }], ['loading', 'drop']] as const) {
+      const search = createSystemSearch();
+      search.deliver('jaws');
+      expect(search.next({ ...gate('loading'), now: 0 })).toBeUndefined();
+      expect([where, search.next({ ...gate(where), now: START_WAIT_MS - 1 })])
+        .toEqual([where, where === 'loading' ? undefined : step]);
+      if (where === 'loading') expect(search.next({ ...gate(where), now: START_WAIT_MS })).toEqual(step);
+    }
   });
 
   test('the bound starts again for a term after backgrounding, and ends with the step', () => {
@@ -238,13 +253,13 @@ describe('a term while a watch is still starting', () => {
     expect(search.heldUntil(20_001)).toBeUndefined();
   });
 
-  test('past the bound a held term still waits for a viewer, without a timer', () => {
+  test('once playback is under way the bound no longer applies: a term waiting for a viewer is kept', () => {
     const search = createSystemSearch();
     search.deliver('jaws');
     expect(search.next({ ...gate('loading'), now: 0 })).toBeUndefined();
-    expect(search.next({ ...gate('loading'), viewerSettled: false, now: START_WAIT_MS })).toBeUndefined();
-    expect(search.heldUntil(START_WAIT_MS)).toBeUndefined();
-    expect(search.next({ ...gate('loading'), now: START_WAIT_MS + 5 })).toEqual({ open: 'jaws' });
+    expect(search.next({ ...gate('playing'), viewerSettled: false, now: 1_000 })).toBeUndefined();
+    expect(search.heldUntil(1_000)).toBeUndefined();
+    expect(search.next({ ...gate('playing'), now: START_WAIT_MS + 5 })).toEqual({ open: 'jaws' });
   });
 
   test('a held term still waits for a viewer being chosen once playback is under way', () => {

@@ -67,7 +67,7 @@ export interface SystemSearch {
   background(): void;
   /** What to do with the waiting term now, if anything; a step taken clears it. */
   next(gate: SearchGate): SearchStep | undefined;
-  /** While a term is held for a starting watch: when the hold ends (later than `now`) and it opens anyway. */
+  /** While a term is held for a starting watch: when the hold ends (later than `now`) and it is dropped. */
   heldUntil(now: number): number | undefined;
   /** Called when a term arrives, so the app can look at it. */
   subscribe(listener: () => void): () => void;
@@ -101,10 +101,13 @@ export function createSystemSearch(): SystemSearch {
       }
       // A watch still starting keeps the term until its playback is under way. If it ends first (a failure,
       // Back, an unavailable title), the term opens Search wherever the viewer is then. Never for longer than
-      // the player waits before it says the start is taking longer than expected: then Search opens over it.
+      // the player waits before it says the start is taking longer than expected: then the term is dropped, and
+      // the player's own message is what the viewer sees. Search never covers a start in progress.
       if (player && watchStarting(gate)) {
         heldSince ??= gate.now;
         if (gate.now - heldSince < START_WAIT_MS) return undefined;
+        pending = text = heldSince = undefined;
+        return 'drop';
       } else {
         heldSince = undefined;
       }
