@@ -258,7 +258,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
-      {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
         ? <HomeWarmup host={host} /> : null}
       {showSlowHome ? (
         <View style={StyleSheet.absoluteFill}>
