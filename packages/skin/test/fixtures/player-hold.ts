@@ -2214,6 +2214,42 @@ for (const host of tvHosts) {
   }
 }
 
+for (const host of tvHosts) {
+  test(host + ' a target sent where playback was is released by its own report', () => {
+    const { p, w } = watchPlayer(host, 100, false);
+    p.render().onPress();
+    p.render().onPress();
+    advance(800);
+    w.renderSession();
+    expect(w.commands).toEqual([100]);
+    w.report(100.4);
+    advance(30000);
+    w.report(130);
+    p.background();
+    w.home();
+    expect(w.back()).toEqual({ position: 130, paused: false });
+  });
+
+  for (const paused of [true, false]) {
+    test(host + ' a report of an earlier sent step keeps the newer one, paused=' + paused, () => {
+      const { p, w } = watchPlayer(host, 100, paused);
+      const arrow = holdInMode(p, host, 'ordinary');
+      p.send(arrow, 1);
+      advance(800);
+      w.renderSession();
+      if (host !== 'tvOS') p.send('right', 0);
+      p.send('right', 1);
+      advance(800);
+      w.renderSession();
+      const [first, second] = w.commands;
+      w.report(first);
+      p.background();
+      w.home();
+      expect([w.commands.length, w.back()]).toEqual([2, { position: second, paused }]);
+    });
+  }
+}
+
 // Rows back to back on one player. A seek is reported where it was sent before the next row.
 function land(p: ReturnType<typeof player>, w: ReturnType<typeof watch>) {
   w.renderSession();

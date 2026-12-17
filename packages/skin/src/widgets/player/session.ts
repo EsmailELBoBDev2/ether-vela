@@ -163,7 +163,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const presented = useRef(false);
   /** A TV timeline target already sent to the player: the place a Home checkpoint records until a report
    * shows the player there. The app can be suspended before the player reports the new picture. */
-  const committedSeek = useRef<{ seconds: number; from: number; paused: boolean; sessionId: string; sourceGeneration: number } | null>(null);
+  const committedSeek = useRef<{ seconds: number; left: number[]; paused: boolean; sessionId: string; sourceGeneration: number } | null>(null);
   const reported = useRef<Snapshot | null>(null);
   const { kind, id } = target;
   const ownerRef = useRef(owner);
@@ -395,7 +395,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     if (input.type === 'seek' || input.type === 'seekBy') {
       const earlier = committedSeek.current;
       committedSeek.current = timelineCommit && input.type === 'seek' && current ? {
-        seconds: input.seconds, from: position.current, paused: presented.current ? paused.current : earlier?.paused ?? false,
+        seconds: input.seconds, left: earlier ? [...earlier.left, earlier.seconds] : [position.current],
+        paused: presented.current ? paused.current : earlier?.paused ?? false,
         sessionId: current.sessionId, sourceGeneration: current.sourceGeneration,
       } : null;
     }
@@ -866,10 +867,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           setRollbackMessage('');
         }
         presented.current = presentedAfter(presented.current, reported.current, next);
-        // A report from before the seek is still at (or playing on from) the place it left.
+        // The target landed (as a local seek does), or the picture is nearer it than every place it left. A report
+        // from before the seek is still at (or playing on from) the old place or an earlier sent step.
         const sent = committedSeek.current;
+        const off = (seconds: number) => Math.abs(next.position - seconds);
         if (sent && presented.current && next.seekTarget == null &&
-            Math.abs(next.position - sent.seconds) < Math.abs(next.position - sent.from)) committedSeek.current = null;
+            (off(sent.seconds) < 1.5 || sent.left.every(place => off(sent.seconds) < off(place)))) committedSeek.current = null;
         if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
           setSound(previous => reportedPlaybackSound(previous, next));
         }
