@@ -884,7 +884,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
         starts.push(item.positionSeconds);
         trace.push(['start', item.id, item.positionSeconds]);
       },
-      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, hasFixedQuality: true, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; },
+      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; },
     },
   };
   const sessionSlots: unknown[] = [];
@@ -2248,6 +2248,164 @@ for (const host of tvHosts) {
       expect([w.commands.length, w.back()]).toEqual([2, { position: second, paused }]);
     });
   }
+}
+
+// An ordinary hold from 100 released and sent (190), before the player has reported it.
+function sentHold(host: string, paused: boolean, programme?: 'live' | 'catchUp') {
+  const { p, w } = watchPlayer(host, 100, paused, programme);
+  const arrow = holdInMode(p, host, 'ordinary');
+  p.send(arrow, 1);
+  advance(800);
+  w.renderSession();
+  return { p, w, arrow };
+}
+const lastCommandId = (w: ReturnType<typeof watch>, type: string) =>
+  (w.trace.filter(entry => (entry as { type?: string }).type === type).at(-1) as { id: number }).id;
+
+for (const host of tvHosts) {
+  for (const paused of [true, false]) {
+    // The kept pause state is the viewer's latest explicit Play or Pause, also when a newer queued step wins.
+    for (const newer of [false, true]) {
+      test(host + ' Play or Pause after the sent step is kept for Home' + (newer ? ', newer step queued' : '') + ', paused=' + paused, () => {
+        const { p, w } = sentHold(host, paused);
+        w.session.chrome.send({ type: paused ? 'play' : 'pause' });
+        w.renderSession();
+        if (newer) {
+          if (host !== 'tvOS') p.send('right', 0);
+          p.send('right', 1);
+          p.render().onBlur();
+        }
+        p.background();
+        w.home();
+        const back = w.back();
+        expect(back.paused).toBe(!paused);
+        if (!newer) expect(back.position).toBe(190);
+      });
+    }
+
+    // A kept target ends when its seek ends, whatever the outcome.
+    test(host + ' a refused sent step is not the Home place, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.renderSession().view.onCommand!({ id: lastCommandId(w, 'seek'), ok: false });
+      w.home();
+      expect(w.back().position).toBe(100);
+    });
+
+    test(host + ' a refusal of an older command keeps the sent step, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.renderSession().view.onCommand!({ id: lastCommandId(w, 'seek') - 1, ok: false });
+      w.home();
+      expect(w.back()).toEqual({ position: 190, paused });
+    });
+
+    // The players give up an unanswered seek after 10 s and report the place playback carried on from.
+    test(host + ' an abandoned sent step is not the Home place, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.report(190, true, paused, 190);
+      advance(10000);
+      w.report(paused ? 100 : 110);
+      advance(1500);
+      w.report(paused ? 100 : 111.5);
+      w.home();
+      expect(w.back().position).toBe(paused ? 100 : 111.5);
+    });
+
+    test(host + ' a sent step still under way is the Home place, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.report(190, true, paused, 190);
+      advance(8000);
+      w.report(190, true, paused, 190);
+      w.home();
+      expect(w.back()).toEqual({ position: 190, paused });
+    });
+
+    test(host + ' a sent step with no report is the Home place until the players give up, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      advance(9000);
+      w.renderSession();
+      w.home();
+      expect(w.back()).toEqual({ position: 190, paused });
+    });
+
+    test(host + ' the player taking the sent step is not its end, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.renderSession().view.onCommand!({ id: lastCommandId(w, 'seek'), ok: true });
+      w.report(paused ? 100 : 100.5);
+      w.home();
+      expect(w.back()).toEqual({ position: 190, paused });
+    });
+
+    test(host + ' a sent step with no report at all ends after the players give up, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      advance(13000);
+      w.renderSession();
+      w.home();
+      expect(w.back().position).toBe(100);
+    });
+
+    test(host + ' a later seek from other controls replaces the sent step, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.session.chrome.send({ type: 'seek', seconds: 500 });
+      advance(800);
+      w.renderSession();
+      w.home();
+      expect(w.back().position).toBe(100);
+    });
+
+    for (const replaced of ['source', 'session'] as const) test(host + ' a step sent on a replaced ' + replaced + ' starts its own record, paused=' + paused, () => {
+      const { p, w } = sentHold(host, paused);
+      w.replace(replaced);
+      p.props.timelineOwner = w.renderSession().chrome.timeline!;
+      w.report(110);
+      p.props.view.position = 110;
+      p.render();
+      advance(5000);
+      p.render().onFocus();
+      if (host !== 'tvOS') p.send('left', 0);
+      p.send('left', 1);
+      advance(800);
+      w.renderSession();
+      const target = w.commands.at(-1)!;
+      w.report(110);
+      p.background();
+      w.home();
+      expect([target, w.back()]).toEqual([105, { position: 105, paused }]);
+    });
+  }
+
+  for (const programme of ['live', 'catchUp'] as const) {
+    test(host + ' ' + programme + ' sent step before a report follows main at Home', async () => {
+      const { p, w } = watchPlayer(host, 200, true, programme);
+      if (host !== 'tvOS') p.send('right', 0);
+      expect(p.send('right', 1)).toBe(130);
+      advance(800);
+      w.renderSession();
+      expect(w.commands).toEqual([230]);
+      p.background();
+      w.home();
+      const { position } = w.back();
+      await Promise.resolve();
+      expect(position).toBe(200);
+    });
+  }
+}
+
+// Phones keep main's checkpoint: no kept target.
+for (const paused of [true, false]) {
+  test('iPhone sent seek before a report keeps main\'s checkpoint, paused=' + paused, () => {
+    Platform.isTV = false;
+    try {
+      const w = watch(100, true);
+      w.session.chrome.send({ type: 'seek', seconds: 190 });
+      advance(90);
+      w.renderSession();
+      if (!paused) w.session.chrome.send({ type: 'play' });
+      w.home();
+      expect(w.back()).toEqual({ position: 100, paused: false });
+    } finally {
+      Platform.isTV = true;
+    }
+  });
 }
 
 // Rows back to back on one player. A seek is reported where it was sent before the next row.
