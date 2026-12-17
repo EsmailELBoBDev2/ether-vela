@@ -2510,7 +2510,8 @@ for (const host of tvHosts) {
   }
 }
 
-// Round-3 rows (written failing first; no production change yet).
+// A give-up after reports of the step under way, a report from before an explicit Play or Pause (a stated limit),
+// and a presented report ending an ended target's record.
 for (const host of tvHosts) {
   for (const paused of [true, false]) {
     // The player reports the target under way for 9 s, gives up at 10 s and plays on: Home restores where it is.
