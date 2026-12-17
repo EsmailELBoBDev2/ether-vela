@@ -914,11 +914,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const infoAboveCast = cast && pauseInfoVisible
     ? pausedCastBounds(cast.top, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, 0)
     : undefined;
+  // A short frame can run out of room for both accessories above the transport: the cast the viewer
+  // chose to show while paused keeps its place, and the details show only where they fit above it.
   const pauseInfoBounds = pauseInfoVisible
-    ? infoAboveCast ?? pausedCastBounds(accessoryAnchor, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, skipHeight)
+    ? cast ? infoAboveCast : pausedCastBounds(accessoryAnchor, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, skipHeight)
     : undefined;
-  // A short frame can run out of room for both accessories above the transport.
-  const castBounds = pauseInfoBounds && !infoAboveCast ? undefined : cast;
+  const castBounds = cast;
   const accessoryBounds = pauseInfoBounds ?? castBounds;
   const detailTitle = env.detail?.title[0];
   const watchedTitle = state.target?.kind === 'title' && state.target.id === detailTitle?.id ? detailTitle : undefined;
