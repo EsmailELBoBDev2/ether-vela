@@ -453,13 +453,32 @@ describe('Film deterministic release gate', () => {
       await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${title}-0000-4000-8000-000000000000`);
       const first: PlaybackPlan = await (await started).json();
       await waitForVideoPlayback(browser, screen);
+      // This fault refuses a server seek. A fast native file reader can buffer the
+      // target before input, so expose only the nearby buffer until the command is sent.
+      await page.evaluate(async () => {
+        const video = Array.from(document.querySelectorAll('[data-testid="watch-stage"] *'))
+          .map(element => element.shadowRoot?.querySelector('video')).find(Boolean);
+        if (!video) throw new Error('Missing native playback video');
+        const buffered = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'buffered')!.get!;
+        Object.defineProperty(video, 'buffered', { configurable: true, get() {
+          const ranges: TimeRanges = buffered.call(video);
+          return { length: ranges.length, start: (i: number) => ranges.start(i),
+            end: (i: number) => Math.max(ranges.start(i), Math.min(ranges.end(i), video.currentTime + 2)) };
+        } });
+        await new Promise(resolve => setTimeout(resolve, 300));
+        video.dispatchEvent(new Event('progress'));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        window.addEventListener('vela-test-seek-refused', () => Reflect.deleteProperty(video, 'buffered'), { once: true });
+      });
       const fault = new URL(`/__admin/sessions/${first.sessionId}/switch-before-seek`, page.url());
       expect((await page.request.post(fault.href)).status()).toBe(204);
       const refused = page.waitForResponse(response => response.status() === 409 &&
         new URL(response.url()).pathname.endsWith(`/sessions/${first.sessionId}/commands`) &&
         response.request().postDataJSON().kind === 'seek');
       await seekFraction(screen.getByTestId('player-scrub'), 0.8);
-      expect(await (await refused).json()).toMatchObject({ error: { code: 'stale_generation',
+      const rejection = await (await refused).json();
+      await page.evaluate(() => window.dispatchEvent(new Event('vela-test-seek-refused')));
+      expect(rejection).toMatchObject({ error: { code: 'stale_generation',
         currentGenerations: { sourceGeneration: first.sourceGeneration + 1, seekGeneration: first.seekGeneration + 1 } } });
 
       await screen.getByTestId('player-quality-button').tap();

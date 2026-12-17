@@ -169,12 +169,20 @@ export function useReturnFocus(focused: boolean): void {
     const returned = Date.now();
     const webTV = Platform.OS === 'web' && isTvFormFactor();
     const seasonReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|season|');
+    const episodeReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|episode|');
     let revealed = false;
     const apply = (retry = false) => {
       if (viewerInterruptedReturnSince(returned) || seasonReturn && (revealed || viewerScrolledSince(returned))) return;
       // While a web TV route resumes, its opener can redraw with the updated watch state.
       // Fill the gap if focus drops to the body, while respecting input or focus already placed.
-      if (webTV && (viewerScrolledSince(returned) || retry && document.activeElement !== document.body)) return;
+      if (webTV && !episodeReturn && (viewerScrolledSince(returned) || retry && document.activeElement !== document.body)) return;
+      if (episodeReturn) {
+        if (viewerScrolledSince(returned)) return;
+        const focus = document.activeElement;
+        // As a retained season resumes, the newly laid out Play or Close can
+        // take initial focus after the first attempt to restore the episode.
+        if (retry && focus !== document.body && !focus?.matches('[data-testid="detail-play"], [data-testid="detail-close"]')) return;
+      }
       // A detail Play button can redraw with new progress while the same action is also
       // mounted in the covered Home hero. Restore the named detail button when it returns.
       const target = webTV && pressed.focusId ? targets.get(pressed.focusId)?.view : returnFocusTarget(pressed, mounted);
@@ -192,7 +200,7 @@ export function useReturnFocus(focused: boolean): void {
       }
     };
     const frame = requestAnimationFrame(() => apply());
-    const retries = Platform.isTV || webTV ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
+    const retries = Platform.isTV || webTV || episodeReturn ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
     const timers = retries.map(ms => setTimeout(() => apply(true), ms));
     return () => {
       cancelAnimationFrame(frame);

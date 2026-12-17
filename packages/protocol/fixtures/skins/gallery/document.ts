@@ -8,9 +8,9 @@ export default {
   renderer: 37,
   id: 'gallery',
   name: 'Gallery',
-  version: '1.0.1',
+  version: '1.0.2',
   tagline: 'A midnight gallery with editorial titles and network spotlights.',
-  preview: '/vela/v0/appearance/skins/gallery/1.0.1/preview.jpg',
+  preview: '/vela/v0/appearance/skins/gallery/1.0.2/preview.jpg',
   swatches: ['#070a11', '#ffffff', '#80baff', '#141b28', '#384860'],
   ui: {
     page: '#070a11', raised: '#141b28', ink: '#ffffff', inkSecondary: '#d1d7e2', inkQuiet: '#9daaba',
