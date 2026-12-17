@@ -366,3 +366,39 @@ test('the failure action distinguishes an exhausted stop from an unavailable cha
     jest.useRealTimers();
   }
 });
+
+test('a stop the server never answers ends in the retryable stuck state instead of waiting forever', async () => {
+  jest.useFakeTimers();
+  let answer = false;
+  let stops = 0;
+  const value = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+    tune: async id => {
+      if (id === 'offline') throw new Error('Tune refused');
+      return plan(id);
+    },
+    stop: () => { stops += 1; return answer ? Promise.resolve() : new Promise<void>(() => {}); },
+  }, () => {}, () => {});
+  try {
+    value.update({ open: true, order: ['one'], remembered: '', quiet: false, canPreview: true });
+    await Promise.resolve();
+    value.followSelection('offline');
+    await Promise.resolve();
+    for (const wait of [10_000, 1000, 10_000, 3000, 10_000, 8000, 10_000]) {
+      expect(value.view().state).toBe('connecting');
+      jest.advanceTimersByTime(wait);
+      await Promise.resolve();
+    }
+    expect(stops).toBe(4);
+    expect(value.view().state).toBe('stuck');
+    answer = true;
+    value.retryStop();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(value.view().state).toBe('unavailable');
+  } finally {
+    value.dispose();
+    jest.useRealTimers();
+  }
+});

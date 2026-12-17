@@ -64,12 +64,17 @@ function cancelledTune(error: unknown): boolean {
 
 /** Waits before re-sending a stop the server did not confirm; after these the tile says so. */
 const STOP_RETRIES = [1000, 3000, 8000];
+/** A stop the server never answers counts as unconfirmed after this, so the tile cannot wait forever. */
+const STOP_ANSWER_MS = 10_000;
 
 interface Stopping {
   plan: PlaybackPlan;
   tries: number;
   failed: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  /** The attempt in flight; a late answer to an earlier attempt only counts when it confirms the stop. */
+  attempt?: number;
+  deadline?: ReturnType<typeof setTimeout>;
 }
 
 export class Tile {
@@ -445,14 +450,26 @@ export class Tile {
   }
 
   private send(entry: Stopping): void {
+    const attempt = (entry.attempt ?? 0) + 1;
+    entry.attempt = attempt;
+    const failed = (error: unknown) => {
+      if (entry.attempt !== attempt || this.stopping.get(entry.plan.sessionId) !== entry) return;
+      clearTimeout(entry.deadline);
+      entry.deadline = undefined;
+      entry.attempt = undefined;
+      previewFailure('stop', error);
+      this.stopFailed(entry);
+    };
+    entry.deadline = setTimeout(() => failed(new Error('Stop unanswered')), STOP_ANSWER_MS);
     this.source.stop(entry.plan).then(
-      () => this.stopped(entry),
-      error => { previewFailure('stop', error); this.stopFailed(entry); },
+      () => { if (this.stopping.get(entry.plan.sessionId) === entry) this.stopped(entry); },
+      failed,
     );
   }
 
   private stopped(entry: Stopping): void {
     clearTimeout(entry.timer);
+    clearTimeout(entry.deadline);
     this.stopping.delete(entry.plan.sessionId);
     this.settle();
     this.changed();
