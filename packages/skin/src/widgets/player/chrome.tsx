@@ -36,6 +36,8 @@ import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH, skipPlacement } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
+import { PausedInfo, pausedInfoHeight } from './paused-info';
+import { pausedEpisodeLine } from './paused-info-model';
 import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreviewSource, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
@@ -120,7 +122,7 @@ function waitingLabel(view: PlayerView): string {
 function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { state: PlayerChromeState }) {
   const look = usePlayerLook();
   const vela = useVela();
-  const { viewport, pointerEvents } = useHost();
+  const { viewport, pointerEvents, env } = useHost();
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
   // engine's latest clock at once (the facts, unchanged, are the drawn report's).
   const latest = state.latestSnapshot?.();
@@ -899,11 +901,28 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const pausedForCast = pausedCastTransport(view.state, waiting, scrubClearance > 0,
     lastTransport.current?.sessionId === sessionId && lastTransport.current.paused);
   const castHeight = look.size(look.short ? 44 : 56);
-  const castBounds = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
-    && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
-    ? pausedCastBounds(controlsTop - scrubClearance, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
-      skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0)
+  const accessoriesVisible = !opened && !info && !card && state.routeFocused !== false;
+  const accessoryGap = look.size(look.small ? 8 : 12);
+  const skipHeight = skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0;
+  const accessoryAnchor = controlsTop - scrubClearance;
+  const cast = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
+    && accessoriesVisible && !!state.cast?.people.length
+    ? pausedCastBounds(accessoryAnchor, frame.top, headerAnchor, castHeight, accessoryGap, skipHeight)
     : undefined;
+  const pauseInfoVisible = accessoriesVisible && view.state === 'paused' && !waiting && !active;
+  const pauseInfoHeight = pausedInfoHeight(look);
+  const infoAboveCast = cast && pauseInfoVisible
+    ? pausedCastBounds(cast.top, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, 0)
+    : undefined;
+  const pauseInfoBounds = pauseInfoVisible
+    ? infoAboveCast ?? pausedCastBounds(accessoryAnchor, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, skipHeight)
+    : undefined;
+  // A short frame can run out of room for both accessories above the transport.
+  const castBounds = pauseInfoBounds && !infoAboveCast ? undefined : cast;
+  const accessoryBounds = pauseInfoBounds ?? castBounds;
+  const detailTitle = env.detail?.title[0];
+  const watchedTitle = state.target?.kind === 'title' && state.target.id === detailTitle?.id ? detailTitle : undefined;
+  const episodeLine = pauseInfoBounds ? pausedEpisodeLine(watchedTitle) : '';
   // Every actionable surface that can share the pinned card's columns, in the frame's coordinates: the card
   // goes below them, or steps aside while they leave it no room above the controls.
   const toFrame = (rect: CaptionRect | null | undefined) => rect
@@ -918,7 +937,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     topNotice ? noticeBounds : null,
     toFrame(overlayCorners.topLeft),
     toFrame(overlayCorners.topRight),
-    castBounds && toFrame({ left: frame.left, top: castBounds.top, right: width - frame.right, bottom: castBounds.bottom }),
+    accessoryBounds && toFrame({ left: frame.left, top: accessoryBounds.top, right: width - frame.right,
+      bottom: castBounds?.bottom ?? accessoryBounds.bottom }),
   ];
   const statsCard = { left: statsBounds?.left ?? look.gutter, right: statsBounds?.right ?? look.gutter + look.size(200),
     height: statsBounds ? statsBounds.bottom - statsBounds.top : 0 };
@@ -960,7 +980,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
   });
-  const castVisible = !!castBounds;
+  const pauseAccessoryVisible = !!accessoryBounds;
   const controlsInset = captionInsets(picture, video, controlsTop).bottom;
   const topBoundary = topCaptionBoundary(topBarHeight, topBarFade);
   const source = state.snapshot?.video;
@@ -981,7 +1001,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const columns = !view.subtitleId || captionColumns(subtitleTrack);
   const room = statsEligible && statsRect && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, statsRect,
     controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
-      state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top, columns) : undefined;
+      state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, accessoryBounds?.top, columns) : undefined;
   const crowded = (!!statsBounds && statsPlace === null) || room === null;
   useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
   const statsRoom = statsWanted && room ? room : null;
@@ -997,7 +1017,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsRoom?.left, statsRoom?.right, statsRoom?.top, statsRoom?.bottom, statsRect?.left, statsRect?.right, statsRect?.top,
     statsRect?.bottom, picture.left, picture.right, picture.top, picture.bottom, columns, !view.subtitleId]);
   const { left, right, top: captionTop, bottom } = statsRoom
-    || captionInsets(picture, video, controlsTop, panels, castBounds?.top, controlsBottom);
+    || captionInsets(picture, video, controlsTop, panels, accessoryBounds?.top, controlsBottom);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
     const target = { left, right, top: captionTop, bottom };
@@ -1008,8 +1028,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       onCaptionInsets(geometry);
       markStatsClear(clearOfStatsRef.current(geometry));
     };
-    // Reserve the cast band or the stats card's room before painting either. Animate the cue back after it leaves.
-    if (!from || look.still || castVisible || statsReserve) { put(target); return; }
+    // Reserve room before painting pause accessories or stats. Animate the cue back after they leave.
+    if (!from || look.still || pauseAccessoryVisible || statsReserve) { put(target); return; }
     // The scrubber can appear in the same frame. Reserve its band before animating any other inset.
     if (from.bottom < controlsInset) put(moveCaptionInsets(from, target, 0, controlsInset));
     let tick = 0;
@@ -1022,7 +1042,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, castVisible,
+  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, pauseAccessoryVisible,
     statsReserve, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
@@ -1183,7 +1203,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
+        <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
+          title={(episodeLine && watchedTitle?.showName) || state.title} visible={idle.visible || !!failed} onClose={state.close}
+          bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
@@ -1232,6 +1254,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       </View>
       {/* Keep each accessory above the transport fade. An elevated full-frame wrapper
           covers the timeline in the TV focus engine even with box-none pointer events. */}
+      {pauseInfoBounds ? <PausedInfo look={look} episodeLine={episodeLine} view={view} live={live.live}
+        bottom={height - frame.bottom - pauseInfoBounds.bottom} zIndex={transportLayer?.zIndex} /> : null}
       {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
         bottom={height - frame.bottom - castBounds.bottom} height={castHeight} zIndex={transportLayer?.zIndex}
         availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}

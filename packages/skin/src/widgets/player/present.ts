@@ -7,7 +7,7 @@ import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modu
 import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { activeAutomaticVersion, isAutomaticVersion, selectedVersion, sizeChip, sourceVersionLabel } from '../versions';
 import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
-import { formatLines, type FormatLines } from './format';
+import { channelLabel, formatLines, type FormatLines } from './format';
 import { performanceReadings, rate } from './performance';
 export { rate };
 
@@ -94,6 +94,7 @@ export interface PlayerView {
   subtitles: TrackOption[];
   subtitleId: string;
   pendingSubtitleId: string;
+  pausedStreams?: ReturnType<typeof pausedStreamChips>;
   subtitleError: string;
   subtitleLook: SubtitleLook | null;
   /** The subtitle delay in seconds (positive shows cues later); null where the engine has none. */
@@ -351,6 +352,26 @@ function trackOption(track: AnyTrack, subtitle: boolean): TrackOption {
       value && !parts.slice(0, index).some(previous => previous.toLowerCase().includes(value.toLowerCase())),
   );
   return { id: track.id, name: kept[0] ?? track.id, detail: kept.slice(1).join(' · ') };
+}
+
+/** Follow the confirmed selections used by the menus. A pending switch keeps the current label. */
+function pausedStreamChips(
+  audioId: string, subtitleId: string, plannedAudio: readonly AnyTrack[], observedAudio: readonly AnyTrack[],
+  subtitles: readonly TrackOption[],
+): { audio: string; subtitle: string } {
+  const planned = plannedAudio.find(track => track.id === audioId);
+  const observed = observedAudio.find(track => track.id === audioId);
+  const language = observed?.language && observed.language !== 'und' ? observed.language : planned?.language;
+  const codec = (observed?.codec || planned?.codec || '').toUpperCase();
+  const channels = channelLabel(observed?.channels ?? planned?.channels);
+  const name = language && language !== 'und' ? languageLabel(language) : (observed?.label || planned?.name || '');
+  const audio = [[name, channels].filter(Boolean).join(' '), codec].filter(Boolean).join(' · ');
+  const selected = subtitles.find(track => track.id === subtitleId);
+  const subtitle = selected
+    ? [selected.name, selected.detail].filter(Boolean).join(' · ')
+        .replace(/ · (?:CEA-608|CEA-708|CC)(?= · |$)/, ' CC')
+    : subtitleId ? '' : msg('player.pause.subtitlesOff');
+  return { audio, subtitle };
 }
 
 function stats(snapshot: Snapshot | null): PlayerStats {
@@ -868,6 +889,9 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
       }
     }
   }
+  const audioId = snapshot?.audioTrackId ?? plan?.selectedAudioTrackId ?? plan?.audioTracks.find(track => track.default)?.id ?? '';
+  const subtitleId = snapshot ? (snapshot.subtitleTrackId ?? '') : (plan?.selectedSubtitleTrackId ?? '');
+  const subtitles = subtitleOptions(plan?.subtitleTracks ?? NO_TRACKS, snapshot?.subtitleTracks ?? NO_TRACKS);
   return {
     state,
     playing: state === 'playing',
@@ -892,10 +916,13 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     speed: snapshot?.speed ?? 1,
     speeds: snapshot?.speeds ?? [],
     audio: audioOptions(plan?.audioTracks ?? NO_TRACKS, snapshot?.audioTracks ?? NO_TRACKS),
-    audioId: snapshot?.audioTrackId ?? plan?.selectedAudioTrackId ?? plan?.audioTracks.find(track => track.default)?.id ?? '',
+    audioId,
     pendingAudioId: snapshot?.pendingAudioTrackId ?? '',
-    subtitles: subtitleOptions(plan?.subtitleTracks ?? NO_TRACKS, snapshot?.subtitleTracks ?? NO_TRACKS),
-    subtitleId: snapshot ? (snapshot.subtitleTrackId ?? '') : (plan?.selectedSubtitleTrackId ?? ''),
+    subtitles,
+    subtitleId,
+    pausedStreams: state === 'paused'
+      ? pausedStreamChips(audioId, subtitleId, plan?.audioTracks ?? NO_TRACKS, snapshot?.audioTracks ?? NO_TRACKS, subtitles)
+      : undefined,
     pendingSubtitleId: snapshot?.pendingSubtitleTrackId ?? '',
     subtitleError: snapshot?.subtitleError ?? '',
     subtitleLook: subtitleLookOf(snapshot?.subtitleStyleAvailable, style),
