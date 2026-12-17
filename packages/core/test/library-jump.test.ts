@@ -10,7 +10,7 @@ import type { Session } from '../src/store/session';
 import type { LibraryJumpBucket } from '../src/models';
 import type * as V from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
-import { FakeCredentials, routeFetch } from './helpers';
+import { FakeCredentials, routeFetch, type Seen } from './helpers';
 
 /** Plex's /all parameters for a window jumped to offset 340, as read before keyed jumps existed. */
 const PLEX_JUMPED_ALL = { sort: 'titleSort:asc', 'X-Plex-Container-Start': '340', 'X-Plex-Container-Size': '100' };
@@ -338,12 +338,12 @@ describe('Catalogue letter jump & offset-started reads', () => {
     const seen = routeFetch({
       'GET /vela/v0/capabilities': { features: { libraryJump: { available: true } } },
       'GET /vela/v0/libraries/movies/jump': () => tallyReady ? { buckets, total: 30_000 } : { buckets: [], total: 0 },
-      'GET /vela/v0/libraries/movies/items': ({ url }) => {
+      'GET /vela/v0/libraries/movies/items': ({ url }: Seen) => {
         const jumped = url.searchParams.get('from') === '~';
         const names = jumped ? ['東京物語'] : ['$$$', '+1', '1', '#1 Cheerleader Camp', '1 Mile To You', '1BR', '1st Impact lady crazy 坂井美桜'];
         const items = names.map((name, index) => {
           const item = entryAt(index);
-          return { ...item, title: { ...item.title, name } };
+          return { ...item, title: { ...(item as Extract<V.RowEntry, { kind: 'title' }>).title, name } };
         });
         return { library, sort: 'title', direction: 'asc', items, total: jumped ? 8_000 : 30_000, continuation: 'more', nextCursor: 'next-page' };
       },
