@@ -1,5 +1,5 @@
 import { Platform, type NativeSyntheticEvent, type ViewProps } from 'react-native';
-import { requireNativeViewManager } from 'expo-modules-core';
+import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import type { ComponentType } from 'react';
 
 export * from './model';
@@ -11,6 +11,8 @@ export interface NativeSearchProps extends ViewProps {
   active?: boolean;
   /** Bumped to move focus into the results (Return found something). */
   focusResults?: number;
+  /** Text put in the field once per serial (a query that arrived from outside the field). */
+  seed?: { text: string; serial: number };
   onChangeText?(event: NativeSyntheticEvent<{ text: string; emittedAt?: number }>): void;
   /** Return (or focus leaving the keyboard): `focused` when focus already moved into the results. */
   onSubmit?(event: NativeSyntheticEvent<{ text: string; focused: boolean }>): void;
@@ -23,3 +25,25 @@ export interface NativeSearchProps extends ViewProps {
 /** The system search screen on Apple TV; elsewhere search keeps the skin's own field. */
 export const NativeSearchView: ComponentType<NativeSearchProps> | undefined = Platform.OS === 'ios' && Platform.isTV
   ? requireNativeViewManager<NativeSearchProps>('VelaSearch') : undefined;
+
+/** Terms the system's in-app search delivered (the app's search intent): `take` hands over the
+ * latest once, `subscribe` hears each new one. Apple TV only; undefined elsewhere. */
+export interface SystemSearchRequests {
+  take(): string | undefined;
+  subscribe(listener: () => void): () => void;
+}
+
+interface NativeSearchModule {
+  takeSearchRequest(): string | null;
+  addListener(event: 'onSearchRequest', listener: () => void): { remove(): void };
+}
+
+const native = Platform.OS === 'ios' && Platform.isTV ? requireOptionalNativeModule<NativeSearchModule>('VelaSearch') : null;
+
+export const systemSearchRequests: SystemSearchRequests | undefined = native ? {
+  take: () => native.takeSearchRequest() ?? undefined,
+  subscribe(listener) {
+    const subscription = native.addListener('onSearchRequest', listener);
+    return () => subscription.remove();
+  },
+} : undefined;

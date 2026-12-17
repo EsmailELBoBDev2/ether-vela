@@ -97,6 +97,8 @@ import { canPollOwnerFeatures, OWNER_FEATURE_POLL_MS } from './owner-feature-pol
 import { useViewState } from './view-state';
 import { actionHref, webHref } from './action-href';
 import { useTvRemoteSearch } from './tv-remote-search';
+import { SystemSearchOpener } from './system-search-opener';
+import { searchAccount, viewerSettled } from './system-search';
 import { useSearchAddress } from './use-search-address';
 import { pageTitle } from './page-title';
 import { prefetchLibrary, prefetchLibrariesWhenIdle } from './browse/prefetch';
@@ -149,6 +151,8 @@ const ABOUT_APP = aboutApp();
 
 /** Routes a signed-out viewer may stay on. */
 const SIGNED_OUT_ROUTES = ['/sign-in', '/connect', '/sign-in-preview'];
+/** Apple TV: the system's in-app search opens Search (system-search.ts). */
+const appleTv = Platform.OS === 'ios' && Platform.isTV;
 
 /**
  * The core store belongs to the JavaScript runtime, not to a mount of the app's tree. On Android,
@@ -670,8 +674,14 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     setViewerPickerOpen(true);
   }, []);
   const groupPrompt = state.auth.groupPickerRevision;
+  // The offer whose picker has opened: until then a system search term waits for the choice.
+  const [groupOpened, setGroupOpened] = useState<number>();
+  const groupOfferDue = groupPrompt === state.auth.revision && state.auth.phase === 'signed-in' && groupOpened !== groupPrompt;
   useEffect(() => {
-    if (groupPrompt === state.auth.revision && state.auth.phase === 'signed-in') openViewerPicker();
+    if (groupPrompt === state.auth.revision && state.auth.phase === 'signed-in') {
+      setGroupOpened(groupPrompt);
+      openViewerPicker();
+    }
   }, [groupPrompt, state.auth.revision, state.auth.phase, openViewerPicker]);
   const viewerPrompt = useViewerPrompt(promptViewer);
   const [viewerPromptSettings, setViewerPromptSettings] = viewerPrompt;
@@ -685,13 +695,14 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     setViewerPickerOpen(false);
     setViewerPrompted(false);
   };
-  // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
-  useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, () => {
+  const closeForSearch = () => {
     resetFlags();
     closePicker();
     closeAddToPlaylist();
     setViewerPickerOpen(false);
-  });
+  };
+  // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
+  useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, closeForSearch);
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
@@ -853,6 +864,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         pathname.startsWith('/watch/') && watchReady)}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
         <OpenOnLaunch settings={launchSettings.value} live={live} viewerReady={viewerReady} />
+        {appleTv && <SystemSearchOpener store={store} phase={state.auth.phase} account={searchAccount(state.auth)} closeOverlays={closeForSearch}
+          viewerSettled={viewerSettled({ viewerId: state.auth.viewerId, pickerOpen: viewerPickerOpen, profileList: !!profiles,
+            plexSwitching: state.auth.plexSwitching, addingViewer: !!state.auth.addingViewer,
+            groupOfferPending: !!state.auth.groupPickerPending, groupOfferDue })} />}
         <Previews store={store} state={state} previewActive={previewActive} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>

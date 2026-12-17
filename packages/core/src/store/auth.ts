@@ -55,6 +55,9 @@ export interface QuickCode {
 export interface AuthState {
   addingViewer?: boolean;
   groupPickerRevision?: number;
+  /** Just signed in: the group's profiles are being read to decide whether to offer "Who's watching?"
+   * (groupPickerRevision). Cleared together with that offer. */
+  groupPickerPending?: boolean;
   phase: AuthPhase;
   serverId: string;
   serverKind: ServerKind | '';
@@ -153,8 +156,10 @@ export class Auth {
 
   private async offerGroupPicker(): Promise<void> {
     const revision = this.session.epoch;
+    this.patch({ groupPickerPending: true });
     const choices = await this.groupProfiles().catch(() => undefined);
-    if (choices?.switchable.length && this.session.epoch === revision) this.patch({ groupPickerRevision: revision });
+    const offered = !!choices?.switchable.length && this.session.epoch === revision;
+    this.patch({ groupPickerPending: false, ...(offered ? { groupPickerRevision: revision } : {}) });
   }
 
   async activateGroupProfile(profile: V.SwitchableProfile, pin?: string): Promise<'pin' | 'selected'> {

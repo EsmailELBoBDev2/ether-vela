@@ -11,8 +11,21 @@ import React
 /// The results below it stay React: the view's React children are mounted in the search
 /// controller's results view, sized by the frame `onResultsLayout` reports.
 public final class VelaSearchModule: Module {
+    private var requestObserver: NSObjectProtocol?
+
     public func definition() -> ModuleDefinition {
         Name("VelaSearch")
+        // The system's in-app search (the app's search intent) handed over a term: JS takes it.
+        Events("onSearchRequest")
+        Function("takeSearchRequest") { () -> String? in VelaSearchRequests.take() }
+        OnCreate {
+            requestObserver = NotificationCenter.default.addObserver(forName: VelaSearchRequests.delivered, object: nil, queue: nil) { [weak self] _ in
+                self?.sendEvent("onSearchRequest", [:])
+            }
+        }
+        OnDestroy {
+            if let requestObserver { NotificationCenter.default.removeObserver(requestObserver) }
+        }
         View(VelaSearchView.self) {
             Events("onChangeText", "onSubmit", "onResultsLayout", "onLeave")
             Prop("placeholder") { (view: VelaSearchView, placeholder: String) in view.placeholder = placeholder }
@@ -20,7 +33,38 @@ public final class VelaSearchModule: Module {
             Prop("active") { (view: VelaSearchView, active: Bool) in view.setActive(active) }
             // A new number asks for focus to move into the results (after Return found something).
             Prop("focusResults") { (view: VelaSearchView, serial: Int) in view.focusResults(serial) }
+            // A new serial puts its text in the field once (a query that arrived from outside);
+            // typing and dictation are never overwritten.
+            Prop("seed") { (view: VelaSearchView, seed: SearchSeed) in view.seed(seed.text, serial: seed.serial) }
         }
+    }
+}
+
+struct SearchSeed: Record {
+    @Field var text: String = ""
+    @Field var serial: Int = 0
+}
+
+/// Terms the system's in-app search hands the app (a short press of the remote's Siri button, then
+/// dictation). The app target's search intent delivers them, possibly before React has started:
+/// the latest waits here until JS takes it.
+public enum VelaSearchRequests {
+    static let delivered = Notification.Name("VelaSearchRequestDelivered")
+    private static let lock = NSLock()
+    private static var pending: String?
+
+    public static func deliver(_ term: String) {
+        lock.lock()
+        pending = term
+        lock.unlock()
+        log.debug("in-app search request delivered")
+        NotificationCenter.default.post(name: delivered, object: nil)
+    }
+
+    static func take() -> String? {
+        lock.lock()
+        defer { pending = nil; lock.unlock() }
+        return pending
     }
 }
 
@@ -285,6 +329,18 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     }
 
     // MARK: Text
+
+    private var seeded = 0
+
+    /// A query from outside the field (the search address, the system's in-app search) shown in it.
+    /// React has already searched it; the text is noted first so the field's update is not reported
+    /// back as typing.
+    func seed(_ value: String, serial next: Int) {
+        guard next != seeded else { return }
+        seeded = next
+        text = value
+        search.searchBar.text = value
+    }
 
     func updateSearchResults(for searchController: UISearchController) {
         let next = searchController.searchBar.text ?? ""

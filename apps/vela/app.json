@@ -85,7 +85,8 @@
       "./plugins/android-display-metrics",
       "./plugins/android-profileable",
       "./plugins/apple-player",
-      "@vela/top-shelf"
+      "@vela/top-shelf",
+      "@vela/search-native"
     ]
   }
 }

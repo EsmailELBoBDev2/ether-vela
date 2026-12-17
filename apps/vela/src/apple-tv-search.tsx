@@ -8,7 +8,7 @@
 // (onLeave). A Back pill at the top left of the results is the visible way out.
 import { useIsFocused, useNavigation } from 'expo-router';
 import { router } from './router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { processColor, ScrollView, View } from 'react-native';
 import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
@@ -22,10 +22,13 @@ import { useSearchReturn } from './search-return';
 import { useNativeDismissal } from './native-dismissal';
 import { useVela } from './vela';
 import { pageAppearance } from './system-bar-style';
+import { currentSearchSeed, fieldSeed, subscribeSearchSeed } from './system-search';
 
 export const appleTvSearch = NativeSearchView !== undefined;
 
-export function AppleTvSearch() {
+/** `opening`: the query this visit opened with (a link's or the system's in-app search's term),
+ * shown in the field; a term delivered while search is open is shown there too. */
+export function AppleTvSearch({ opening }: { opening: string }) {
   const vela = useVela();
   const { store } = vela;
   const host = vela.host('search', 'search');
@@ -57,6 +60,10 @@ export function AppleTvSearch() {
     if (next === 'focus') setFocusRequest(request => request + 1);
   }, [submitted, view]);
 
+  const latestSeed = useSyncExternalStore(subscribeSearchSeed, currentSearchSeed);
+  const [openedAt] = useState(latestSeed.serial);
+  const seed = useMemo(() => fieldSeed(opening, openedAt, latestSeed), [opening, openedAt, latestSeed]);
+
   const [area, setArea] = useState<{ width: number; height: number } | null>(null);
   const ui = useMemo(() => resolveUi(vela.doc?.document.ui), [vela.doc]);
   // Drawn outside the shell, the results take the text the shell's root gives its routes.
@@ -77,6 +84,7 @@ export function AppleTvSearch() {
           appearance={appearance}
           active={isCurrent}
           focusResults={focusRequest}
+          seed={seed}
           onChangeText={event => {
             setSubmitted(null);
             const { text, emittedAt } = event.nativeEvent;

@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
-import type { NativeSearchProps } from './index';
+import type { NativeSearchProps, SystemSearchRequests } from './index';
 
 export * from './model';
-export type { NativeSearchProps } from './index';
+export type { NativeSearchProps, SystemSearchRequests } from './index';
 export const NativeSearchView: ComponentType<NativeSearchProps> | undefined = undefined;
+export const systemSearchRequests: SystemSearchRequests | undefined = undefined;
