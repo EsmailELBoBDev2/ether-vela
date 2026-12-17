@@ -26,9 +26,13 @@ for (const minute of [30, 92]) {
       let scroller = tile.parentElement;
       while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
         scroller = scroller.parentElement;
-      // Yesterday must have been prepended before we check the scroll offset.
-      if (!scroller || scroller.scrollWidth < 2880 * 6) return Infinity;
-      return Math.abs(scroller.scrollLeft - ((1440 + minute) * 6 - scroller.clientWidth / 3));
+      if (!scroller) return Infinity;
+      // The default three-hour zoom fits the visible timeline. Check that
+      // yesterday has been prepended before checking the scroll offset.
+      const width = scroller.getBoundingClientRect().width;
+      const pixelsPerMinute = width / 180;
+      if (scroller.scrollWidth + 1 < 2880 * pixelsPerMinute) return Infinity;
+      return Math.abs(scroller.scrollLeft - ((1440 + minute) * pixelsPerMinute - width / 3));
     }, minute);
     const onScreen = (row: number, requireFocus = false) => cell(row).evaluate((tile, requireFocus) => {
       let scroller = tile.parentElement;

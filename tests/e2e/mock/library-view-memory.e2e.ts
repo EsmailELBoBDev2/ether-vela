@@ -242,7 +242,7 @@ describe('Library view memory release gate', () => {
 
       // A collection opened from a link to the Collections tab, left by its heading's Back.
       await openMovies(app, screen, '?view=collections');
-      await screen.getByRole('link', 'Open Studio North').tap();
+      await screen.getByRole('link', 'Open Studio North, 46 titles', { exact: true }).tap();
       await expect.poll(() => browser.evaluate(() => new URLSearchParams(location.search).get('facetTitle')), { timeout: 30_000 }).toMatch(/^Studio North/);
       await screen.getByRole('button', 'Back to Collections').first().tap();
       await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });

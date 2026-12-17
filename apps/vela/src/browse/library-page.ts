@@ -203,13 +203,10 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   useEffect(() => {
     if (!id || !kind || !focused || !needCollections) return;
     let refresh = collections.key === collectionsKey && collections.attempt !== collectionsAttempt;
-    let initial = true;
     let reading = false;
     const leave = new AbortController();
     const stopWatching = watchViewerVisibility(away => {
-      const skip = initial && !refresh && collections.key === collectionsKey && collections.load === 'ready';
-      initial = false;
-      if (skip || away || reading) return;
+      if (away || reading) return;
       reading = true;
       const cached = store.catalogue.cachedLibraryCollections(id, collectionTab, tabQuery);
       setCollections(previous => previous.key === collectionsKey && previous.load === 'ready' ? previous
@@ -223,6 +220,13 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
             return { key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: firstPage, firstPage };
           }
           if (previous.firstPage === firstPage && previous.attempt === collectionsAttempt) return previous;
+          const sameFirstPage = previous.firstPage?.items.length === firstPage.items.length
+            && firstPage.items.every((card, index) => card.id === previous.firstPage?.items[index]?.id);
+          // A changed first page owns membership and ordering. Pages fetched from
+          // the old prefix no longer describe the same collection list.
+          if (!sameFirstPage || !firstPage.cursor && previous.value.items.length > firstPage.items.length) {
+            return { key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: firstPage, firstPage };
+          }
           const items = refreshCards(previous.value.items, firstPage.items);
           const cursor = !previous.moreLoading && previous.value.cursor === previous.firstPage?.cursor
             ? firstPage.cursor : previous.value.cursor;
@@ -387,11 +391,12 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       const same = (previous: Part<CollectionPage>) => previous.key === key && previous.value?.cursor === cursor;
       setCollections(previous => same(previous) ? { ...previous, moreLoading: true } : previous);
       void store.catalogue.moreLibraryCollections(id, cursor, collectionTab, tabQuery).then(result => setCollections(previous => {
-        if (!same(previous) || !previous.value) return previous;
+        if (!same(previous) || !previous.moreLoading || !previous.value) return previous;
         const seen = new Set(previous.value.items.map(card => card.id));
         const added = result.items.filter(card => !seen.has(card.id) && !!seen.add(card.id));
         return { ...previous, moreLoading: false, value: { items: [...previous.value.items, ...added], cursor: result.cursor } };
-      })).catch(() => setCollections(previous => same(previous) ? { ...previous, moreLoading: false, moreFailed: true } : previous));
+      })).catch(() => setCollections(previous => same(previous) && previous.moreLoading
+        ? { ...previous, moreLoading: false, moreFailed: true } : previous));
       return;
     }
     if (page.view !== 'library' && page.view !== 'view') return;

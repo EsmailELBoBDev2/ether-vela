@@ -1,5 +1,5 @@
 import { createContext, useEffect, useRef, type Ref } from 'react';
-import { TVFocusGuideView, View, type ViewProps } from 'react-native';
+import { Platform, TVFocusGuideView, View, type ViewProps } from 'react-native';
 import { tvFocus, type TvFocusGuideRef } from './tv-focus';
 
 /** Native destination for Down from the shell's navigation into the active section. */
@@ -37,9 +37,11 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
     ...props,
     collapsable: false,
     pointerEvents: active ? 'auto' as const : 'none' as const,
-    accessibilityElementsHidden: !active || props.accessibilityElementsHidden,
-    importantForAccessibility: active ? props.importantForAccessibility : 'no-hide-descendants' as const,
-    'aria-hidden': !active || props['aria-hidden'],
+    ...(Platform.OS === 'web' ? {} : {
+      accessibilityElementsHidden: !active || props.accessibilityElementsHidden,
+      importantForAccessibility: active ? props.importantForAccessibility : 'no-hide-descendants' as const,
+      'aria-hidden': !active || props['aria-hidden'],
+    }),
   };
   if (!usesGuide) return <View {...common} />;
   // Keep autoFocus stable. The native guide is reconciled on layout, which can be unchanged

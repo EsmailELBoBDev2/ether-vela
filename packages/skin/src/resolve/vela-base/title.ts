@@ -691,7 +691,7 @@ export const episodeRow: Node = {
       when: [{ test: 'env.small', not: true }, { test: 'episode.unreleased', not: true }],
       press: { action: 'play', arg: '{card.id}' },
       label: '{episode.playLabel}: {episode.numberTitle}',
-      testId: 'play-episode-{card.id}',
+      testId: 'detail-play-episode-{card.id}',
       style: {
         position: 'relative',
         width: '44px',

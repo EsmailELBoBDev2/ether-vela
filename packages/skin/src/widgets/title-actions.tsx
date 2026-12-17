@@ -251,7 +251,7 @@ export function TitleActions() {
 
   return (
     <View style={{ alignItems: 'flex-start', maxWidth: '100%', gap: 4 }}>
-      <View style={{ flexDirection: 'row', flexWrap: host.env.small ? 'wrap' : 'nowrap', alignItems: 'center', gap: 8, padding: 2 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center', gap: 8, padding: 2 }}>
         {actions?.watched ? playedActions(title.kind, actions.watch, title.progressSeconds > 0 || actions.hasEpisodeProgress).map(({ played, label }) =>
           <ActionButton key={String(played)} testID={played || actions.watch.played ? 'detail-watch-played' : 'detail-watch-unwatched'} disabled={busy}
             icon={played ? 'checkmark' : 'check-circle'} active={!played && actions.watch.played}

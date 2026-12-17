@@ -84,6 +84,14 @@ function SectionsContent() {
     previousOrder.current = order;
   }, [key, order]);
 
+  const shownSection = useRef(key);
+  useEffect(() => {
+    if (!focused) return;
+    const previous = shownSection.current;
+    shownSection.current = key;
+    if (key === 'home:home' && previous !== key) void vela.store.home.refresh('ambient');
+  }, [focused, key, vela.store]);
+
   // Retained section pages can be drawn without a mounted route descriptor. Pop the
   // section stack directly so Back can reach the previous page from any focused control.
   const back = focused ? sectionBack(state.routes, state.index) : null;
@@ -135,7 +143,7 @@ function SectionsContent() {
   return <PlaybackActivity route="(sections)">
     {framedHost && shell && guidedTvFocus()
       ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
-      : <View style={{ flex: 1 }} accessibilityElementsHidden={!focused}
+      : Platform.OS === 'web' ? drawn : <View style={{ flex: 1 }} accessibilityElementsHidden={!focused}
           importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'} aria-hidden={!focused}>{drawn}</View>}
   </PlaybackActivity>;
 }

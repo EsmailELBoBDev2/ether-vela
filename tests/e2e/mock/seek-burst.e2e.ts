@@ -29,10 +29,24 @@ test('repeated seeks keep the controls responsive and play from the last target'
     expect((await write(sidecar, JSON.stringify({ enabled: true, selected: true, pathId: 'remux', windowed: true }))).status).toBe(200);
     await app.open('/vela/watch/' + title + '?positionSeconds=30');
     await waitForVideoPlayback(browser, screen);
-    const departure = (await videoState(browser)).position;
     const timing = await browser.evaluate(async () => {
       const stage = document.querySelector('[data-testid="player-stage-input"]');
       if (!stage) throw new Error('Missing player input');
+      const video = Array.from(document.querySelectorAll('[data-testid="watch-stage"] *'))
+        .map(element => element.shadowRoot?.querySelector('video')).find(Boolean);
+      if (!video) throw new Error('Missing playback video');
+      // Exercise server seeks even when native HLS has prefetched the targets.
+      // Report just the leading two seconds of the current buffer during the burst.
+      const nativeBuffered = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'buffered')!.get!;
+      Object.defineProperty(video, 'buffered', { configurable: true, get() {
+        const ranges: TimeRanges = nativeBuffered.call(video);
+        return { length: ranges.length, start: (i: number) => ranges.start(i),
+          end: (i: number) => Math.max(ranges.start(i), Math.min(ranges.end(i), video.currentTime + 2)) };
+      } });
+      // Let the engine publish the updated local seek range before pressing a key.
+      await new Promise(resolve => setTimeout(resolve, 300));
+      video.dispatchEvent(new Event('progress'));
+      await new Promise(resolve => requestAnimationFrame(resolve));
       let previous = performance.now();
       let maxFrameGap = 0;
       let frame = 0;
@@ -43,22 +57,24 @@ test('repeated seeks keep the controls responsive and play from the last target'
       };
       frame = requestAnimationFrame(record);
       try {
+        const departure = video.currentTime;
         const accepted: boolean[] = [];
+        // Keep all four inputs within one burst window even on a busy runner.
         for (const key of ['MediaFastForward', 'MediaFastForward', 'MediaRewind', 'MediaFastForward']) {
           accepted.push(!stage.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
-          await new Promise(resolve => setTimeout(resolve, 0));
         }
         await new Promise(resolve => setTimeout(resolve, 350));
-        return { accepted, maxFrameGap };
+        return { accepted, maxFrameGap, departure };
       } finally {
         cancelAnimationFrame(frame);
+        Reflect.deleteProperty(video, 'buffered');
       }
     });
     expect(timing.accepted).toEqual([true, true, true, true]);
     expect(timing.maxFrameGap).toBeGreaterThan(0);
     expect(timing.maxFrameGap).toBeLessThan(500);
     await expect.poll(() => seeks.length).toBe(1);
-    expect(Math.abs(seeks[0]! - (departure + 20))).toBeLessThan(3);
+    expect(Math.abs(seeks[0]! - (timing.departure + 20))).toBeLessThan(3);
     const scrubber = screen.getByTestId('player-scrub');
     const duration = Number(await scrubber.getAttribute('aria-valuemax'));
     const box = await page.getByTestId('player-scrub').boundingBox();
