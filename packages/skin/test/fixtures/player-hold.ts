@@ -2390,6 +2390,111 @@ for (const host of tvHosts) {
   }
 }
 
+// The pause state at Home is the viewer's latest intent, kept apart from the target: an explicit Play or Pause, or
+// the player's own report of playing or paused. Ending a target never ends that intent.
+for (const host of tvHosts) {
+  const step = (p: ReturnType<typeof player>, w: ReturnType<typeof watch>) => {
+    if (host !== 'tvOS') p.send('right', 0);
+    p.send('right', 1);
+    advance(800);
+    w.renderSession();
+  };
+  for (const paused of [true, false]) {
+    test(host + ' a second sent step keeps the latest Play or Pause, paused=' + paused, () => {
+      const { p, w } = sentHold(host, paused);
+      w.report(100);
+      w.session.chrome.send({ type: paused ? 'play' : 'pause' });
+      step(p, w);
+      p.background();
+      w.home();
+      expect(w.commands).toHaveLength(2);
+      expect(w.back()).toEqual({ position: w.commands[1], paused: !paused });
+    });
+
+    test(host + ' a refusal of the first step after a second one keeps the second, paused=' + paused, () => {
+      const { p, w } = sentHold(host, paused);
+      const first = lastCommandId(w, 'seek');
+      step(p, w);
+      expect(lastCommandId(w, 'seek')).toBeGreaterThan(first);
+      w.renderSession().view.onCommand!({ id: first, ok: false });
+      p.background();
+      w.home();
+      expect(w.back()).toEqual({ position: w.commands[1], paused });
+    });
+
+    test(host + ' a sent step the player still reports under way after 11 s is the Home place, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      for (let at = 0; at < 12000; at += 1000) {
+        w.report(100, true, paused, 190);
+        advance(1000);
+      }
+      w.report(100, true, paused, 190);
+      w.home();
+      expect(w.back()).toEqual({ position: 190, paused });
+    });
+
+    test(host + ' a new step after a silent expiry does not inherit the old one, paused=' + paused, () => {
+      const { p, w } = sentHold(host, paused);
+      advance(13000);
+      w.renderSession();
+      p.props.view.position = 100;
+      p.render().onFocus();
+      step(p, w);
+      const target = w.commands.at(-1)!;
+      expect(w.commands).toHaveLength(2);
+      // Nearer the new target than where it left (100), not nearer than the expired 190.
+      const shown = target + (190 - target) * 0.6;
+      expect(Math.abs(shown - target) < Math.abs(shown - 100) && Math.abs(shown - target) >= Math.abs(shown - 190)).toBe(true);
+      w.report(shown);
+      p.background();
+      w.home();
+      expect(w.back().position).toBe(shown);
+    });
+
+    test(host + ' a refused step keeps the pause state, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.renderSession().view.onCommand!({ id: lastCommandId(w, 'seek'), ok: false });
+      w.home();
+      expect(w.back()).toEqual({ position: 100, paused });
+    });
+
+    test(host + ' an expired step keeps the pause state, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      advance(13000);
+      w.renderSession();
+      w.home();
+      expect(w.back()).toEqual({ position: 100, paused });
+    });
+
+    test(host + ' Play or Pause from the player itself after the sent step is kept for Home, paused=' + paused, () => {
+      const { w } = sentHold(host, paused);
+      w.report(100, false, !paused);
+      w.report(100, true, !paused, 190);
+      w.home();
+      expect(w.back()).toEqual({ position: 190, paused: !paused });
+    });
+
+    for (const homeQueued of [false, true]) test(host + ' Play or Pause while the step waits in the queue is kept for Home' + (homeQueued ? ', Home before it is sent' : '') + ', paused=' + paused, () => {
+      const { p, w } = watchPlayer(host, 100, paused);
+      const arrow = holdInMode(p, host, 'ordinary');
+      p.send(arrow, 1);
+      let waited = 0;
+      while (!p.seeks.length && waited < 2000) { advance(10); waited += 10; }
+      w.renderSession();
+      expect(w.commands).toEqual([]);
+      w.session.chrome.send({ type: paused ? 'play' : 'pause' });
+      if (!homeQueued) {
+        advance(200);
+        w.renderSession();
+        expect(w.commands).toEqual([190]);
+      }
+      p.background();
+      w.home();
+      expect(w.back()).toEqual({ position: 190, paused: !paused });
+    });
+  }
+}
+
 // Phones keep main's checkpoint: no kept target.
 for (const paused of [true, false]) {
   test('iPhone sent seek before a report keeps main\'s checkpoint, paused=' + paused, () => {

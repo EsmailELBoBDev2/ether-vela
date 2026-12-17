@@ -27,9 +27,15 @@ import { watchUpNextSeek } from './up-next-model';
 
 const SEEK_BURST_MS = 90;
 const LOCAL_SEEK_COMMAND_MS = 5_000;
-/** The native players give up a seek the server never answers after 10 s; a kept timeline target ends then at the
- * latest (a host that reports nothing, or a give-up report that is not yet nearer the target than where it left). */
+/** The native players give up a seek the server never answers after 10 s. A kept timeline target the player has not
+ * reported under way for this long ends (a host that reports nothing, or a give-up report not yet nearer the target
+ * than where it left). */
 const SENT_SEEK_MS = 11_000;
+
+/** A kept timeline seek's target while it still stands: not refused, and reported under way or sent within the limit. */
+function liveTarget(sent: { seconds: number | null; until: number }): number | undefined {
+  return sent.seconds !== null && performance.now() <= sent.until ? sent.seconds : undefined;
+}
 const LOCAL_SEEK_BUFFERING_MS = 1_250;
 
 export interface PlaybackSession {
@@ -164,12 +170,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const deliverySwitch = useRef<string | null>(null);
   const [qualityNotice, setQualityNotice] = useState('');
   const presented = useRef(false);
-  /** A TV timeline target already sent to the player: the place a Home checkpoint records until its seek ends. The
-   * app can be suspended before the player reports the new picture. `paused` is the viewer's latest choice. */
+  /** A TV timeline seek already sent to the player, until a report presents a picture again: Home records its
+   * target (`seconds`, until the seek ends) and the viewer's pause intent. The app can be suspended before the
+   * player reports the new picture. */
   const committedSeek = useRef<{
-    seconds: number; left: number[]; paused: boolean; sessionId: string; sourceGeneration: number;
-    commandId: number; until: number;
+    seconds: number | null; left: number[]; sessionId: string; sourceGeneration: number; commandId: number; until: number;
   } | null>(null);
+  /** The viewer's latest play or pause intent: an explicit Play or Pause, or the player's own report of playing or
+   * paused (system remote controls reach the player without passing here). Other states say nothing about it. */
+  const pauseIntent = useRef<boolean | null>(null);
   const reported = useRef<Snapshot | null>(null);
   const { kind, id } = target;
   const ownerRef = useRef(owner);
@@ -218,6 +227,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       timelineRef.current.discard();
       seeks.cancel();
       committedSeek.current = null;
+      pauseIntent.current = null;
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -291,11 +301,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     away.current = backgroundCheckpoint(position.current, presented.current, paused.current);
     const committed = committedSeek.current;
     if (Platform.isTV && sessionId && sourceGeneration !== undefined) {
-      const sent = committed?.sessionId === sessionId && committed.sourceGeneration === sourceGeneration &&
-        performance.now() <= committed.until ? committed : undefined;
+      const sent = committed?.sessionId === sessionId && committed.sourceGeneration === sourceGeneration ? committed : undefined;
       // A newer preview supersedes an earlier step still in the VOD queue, and both supersede one already sent.
-      const seconds = timelineRef.current.takeForBackground() ?? seeks.take() ?? sent?.seconds;
-      if (sent) away.current.paused = sent.paused;
+      const seconds = timelineRef.current.takeForBackground() ?? seeks.take() ?? (sent && liveTarget(sent));
+      if ((sent || seconds !== undefined) && pauseIntent.current !== null) away.current.paused = pauseIntent.current;
       if (seconds !== undefined) {
         away.current.position = seconds;
         away.current.source = { sessionId, sourceGeneration };
@@ -399,14 +408,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setRefused('');
     if (input.type === 'pause') viewerPaused.current = true;
     else if (input.type === 'play' || input.type === 'catchUp') viewerPaused.current = false;
-    if (committedSeek.current && (input.type === 'pause' || input.type === 'play')) committedSeek.current.paused = input.type === 'pause';
+    if (input.type === 'pause' || input.type === 'play') pauseIntent.current = input.type === 'pause';
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') {
       const kept = committedSeek.current;
-      const earlier = kept && current && kept.sessionId === current.sessionId && kept.sourceGeneration === current.sourceGeneration ? kept : null;
+      const same = kept && current && kept.sessionId === current.sessionId && kept.sourceGeneration === current.sourceGeneration;
+      const earlier = same ? liveTarget(kept) : undefined;
       committedSeek.current = timelineCommit && input.type === 'seek' && current ? {
-        seconds: input.seconds, left: earlier ? [...earlier.left, earlier.seconds] : [position.current],
-        paused: earlier?.paused ?? (presented.current && paused.current),
+        seconds: input.seconds, left: earlier !== undefined ? [...kept!.left, earlier] : [position.current],
         sessionId: current.sessionId, sourceGeneration: current.sourceGeneration,
         commandId: nextId.current, until: performance.now() + SENT_SEEK_MS,
       } : null;
@@ -878,14 +887,19 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           setRollbackMessage('');
         }
         presented.current = presentedAfter(presented.current, reported.current, next);
-        // The kept target ends with its seek: it landed (as a local seek does), or the picture is nearer it than every
-        // place it left (a report from before the seek is still at, or playing on from, the old place or an earlier
-        // sent step), or the players' own limit passed. A refusal ends it in onCommand.
+        // The kept target ends with its seek: the player still reporting it under way keeps it; it landed (as a local
+        // seek does), or the picture is nearer it than every place it left (a report from before the seek is still at,
+        // or playing on from, the old place or an earlier sent step); or the players' own limit passed. A refusal ends
+        // it in onCommand. The record goes once a picture is presented and its target has ended.
         const sent = committedSeek.current;
         const off = (seconds: number) => Math.abs(next.position - seconds);
-        if (sent && next.seekTarget == null && (performance.now() > sent.until || presented.current &&
-            (off(sent.seconds) < 1.5 || sent.left.every(place => off(sent.seconds) < off(place))))) {
-          committedSeek.current = null;
+        const target = sent ? liveTarget(sent) : undefined;
+        if (sent && target !== undefined && next.seekTarget != null && Math.abs(next.seekTarget - target) < 1.5) {
+          sent.until = performance.now() + SENT_SEEK_MS;
+        } else if (sent && next.seekTarget == null) {
+          if (target === undefined) sent.seconds = null;
+          if (presented.current && (sent.seconds === null || off(sent.seconds) < 1.5 ||
+              sent.left.every(place => off(sent.seconds!) < off(place)))) committedSeek.current = null;
         }
         if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
           setSound(previous => reportedPlaybackSound(previous, next));
@@ -893,6 +907,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         reported.current = next;
         if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
         paused.current = next.state === 'paused';
+        if (next.state === 'playing' || next.state === 'paused') pauseIntent.current = paused.current;
         for (const [track, pending] of [['audio', pendingAudio], ['subtitle', pendingSubtitle]] as const) {
           const chosen = pending.current;
           const settled = chosen ? settlePick(chosen, track, next, plan) : 'wait';
@@ -925,7 +940,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     },
     onCommand: event => {
       if (!event.ok) vela.playback.publishedSeekRefused(sessionId, event.id);
-      if (!event.ok && committedSeek.current?.commandId === event.id) committedSeek.current = null;
+      if (!event.ok && committedSeek.current?.commandId === event.id) committedSeek.current.seconds = null;
       if (!event.ok && event.id === pendingQuality.current) setPendingQualityId(undefined);
       if (!event.ok && pendingAudio.current?.commandId === event.id) pendingAudio.current = null;
       if (!event.ok && pendingSubtitle.current?.commandId === event.id) pendingSubtitle.current = null;
