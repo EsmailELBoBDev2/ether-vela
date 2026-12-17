@@ -439,6 +439,7 @@ export class Catalogue {
       this.viewControllers.clear();
       this.libraryReads.clear();
       this.librarySnapshots.clear();
+      this.jumpGenerations.clear();
       for (const request of this.collectionRequests.values()) request.abort();
       this.collectionRequests.clear();
       this.collectionOrders.clear();
@@ -783,10 +784,12 @@ export class Catalogue {
     });
   }
 
-  /** A library's first-character jump buckets for title-ascending browsing, held for the session. */
+  /** A library's first-character jump buckets for title-ascending browsing. An empty index can
+   * mean the server's tally is not ready, so a later read tries again. */
   async libraryJumpIndex(id: string, refresh = false, signal?: AbortSignal): Promise<LibraryJumpBucket[] | undefined> {
     const generation = this.jumpGenerations.get(id) ?? 0;
-    const value = await this.part('jump', partKey('jump', id), 0, refresh, signal, async (connection, shared) => {
+    const retryEmpty = generation === 0 && this.cachedLibraryJumpIndex(id)?.length === 0;
+    const value = await this.part('jump', partKey('jump', id), 0, refresh || retryEmpty, signal, async (connection, shared) => {
       const adapter = connection.adapter;
       return hasLibraryJumpIndex(adapter)
         ? this.retrying(() => adapter.libraryJumpIndex(id, { sort: 'title', direction: 'asc' }), shared)
@@ -820,7 +823,7 @@ export class Catalogue {
    * listing. Anything else (no index, a failed read, an offset off a bucket start) is the top. */
   private async keyedJump(id: string, query: Omit<LibraryQuery, 'start'>, offset: number | undefined): Promise<LibraryJump> {
     if (offset === undefined || !keyedJumpQuery(query, this.libraryDefaults(id, query, offset))) return {};
-    const buckets = this.cachedLibraryJumpIndex(id) ?? await this.libraryJumpIndex(id).catch(() => undefined);
+    const buckets = await this.libraryJumpIndex(id).catch(() => undefined);
     const bucket = buckets?.find(candidate => candidate.startOffset === offset && candidate.from);
     if (!bucket) return {};
     const last = buckets!.at(-1)!;

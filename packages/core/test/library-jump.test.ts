@@ -1,5 +1,6 @@
 // Letter-jump index (Plex firstCharacter) and offset-started library reads in Catalogue.
 import { afterEach, describe, expect, test } from 'bun:test';
+import { EtherAdapter } from '../src/adapter/ether';
 import { parsePlexJumpIndex } from '../src/adapter/plex/jump-index';
 import { PlexAdapter } from '../src/adapter/plex';
 import { Catalogue, libraryKey, type LibraryQuery } from '../src/store/catalogue';
@@ -9,7 +10,7 @@ import type { Session } from '../src/store/session';
 import type { LibraryJumpBucket } from '../src/models';
 import type * as V from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
-import { FakeCredentials } from './helpers';
+import { FakeCredentials, routeFetch } from './helpers';
 
 /** Plex's /all parameters for a window jumped to offset 340, as read before keyed jumps existed. */
 const PLEX_JUMPED_ALL = { sort: 'titleSort:asc', 'X-Plex-Container-Start': '340', 'X-Plex-Container-Size': '100' };
@@ -320,6 +321,58 @@ describe('Catalogue letter jump & offset-started reads', () => {
     const callsBefore = f.jumpCalls;
     await f.catalogue.libraryJumpIndex('movies');
     expect(f.jumpCalls).toBe(callsBefore);
+  });
+
+  test('a later Movies browse can recover after Ether has no tally for its 30,000 titles yet', async () => {
+    const library: V.Library = { ...baseLibrary, tabs: [
+      { id: 'recommended', label: 'Recommendations', kind: 'recommended' },
+      { id: 'library', label: 'Library', kind: 'library' },
+      { id: 'collections', label: 'Collections', kind: 'collections' },
+    ] };
+    const buckets = [
+      { key: '#', label: '#', count: 4_000 },
+      { key: 'A', label: 'A', count: 18_000 },
+      { key: '~', label: '…', count: 8_000 },
+    ] as const;
+    let tallyReady = false;
+    const seen = routeFetch({
+      'GET /vela/v0/capabilities': { features: { libraryJump: { available: true } } },
+      'GET /vela/v0/libraries/movies/jump': () => tallyReady ? { buckets, total: 30_000 } : { buckets: [], total: 0 },
+      'GET /vela/v0/libraries/movies/items': ({ url }) => {
+        const jumped = url.searchParams.get('from') === '~';
+        const names = jumped ? ['東京物語'] : ['$$$', '+1', '1', '#1 Cheerleader Camp', '1 Mile To You', '1BR', '1st Impact lady crazy 坂井美桜'];
+        const items = names.map((name, index) => {
+          const item = entryAt(index);
+          return { ...item, title: { ...item.title, name } };
+        });
+        return { library, sort: 'title', direction: 'asc', items, total: jumped ? 8_000 : 30_000, continuation: 'more', nextCursor: 'next-page' };
+      },
+    });
+    const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web-1');
+    const box = new StateBox({ library: {}, titles: {}, related: {}, collections: {}, home: { progressRevision: 0 } } as unknown as VelaState);
+    const session = {
+      epoch: 1, selected: () => ({ adapter }), onReset() {},
+      async ready() { return { adapter, images: async () => ({ origin: 'https://fixture.test' }) }; },
+    };
+    const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
+    const query = { sort: 'title', direction: 'asc' } as const;
+    await catalogue.library('movies', query);
+    expect(box.get().library[libraryKey('movies', query)]?.value?.items[0]?.name).toBe('$$$');
+    expect(await catalogue.libraryJumpIndex('movies')).toEqual([]);
+
+    tallyReady = true;
+    expect(await catalogue.libraryJumpIndex('movies')).toEqual([
+      { ...buckets[0], startOffset: 0, from: '#' },
+      { ...buckets[1], startOffset: 4_000, from: 'A' },
+      { ...buckets[2], startOffset: 22_000, from: '~' },
+    ]);
+    const jumped = { ...query, start: 22_000 };
+    await catalogue.library('movies', jumped);
+    const model = box.get().library[libraryKey('movies', jumped)]?.value;
+    expect(model?.items[0]?.name).toBe('東京物語');
+    expect(model?.total).toBe(30_000);
+    expect(seen.filter(({ url }) => url.pathname.endsWith('/jump')).map(({ url }) => url.search))
+      .toEqual(['?sort=title&direction=asc', '?sort=title&direction=asc']);
   });
   test('Plex: a cold jumped link reads /all at the numeric offset first, with no index read before it', async () => {
     const requested: URL[] = [];
