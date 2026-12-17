@@ -88,7 +88,15 @@ export async function seekFromCommand(
       resetProgress(context, command.seconds);
       if (context.tracks.overlay)
         void context.tracks.overlay.seek(command.seconds, ++context.tracks.overlayEpoch).catch(() => {});
-      video.currentTime = target;
+      // Buffered native seeks can land before WebKit publishes a seeking snapshot.
+      // Report the intent so the session can recover a stall at the landed position.
+      context.session.pendingSeek = { position: command.seconds, startedAt: performance.now(), authorized: true };
+      try {
+        publishHostState(context, true);
+        video.currentTime = target;
+      } finally {
+        context.session.pendingSeek = undefined;
+      }
       return true;
     }
   }
