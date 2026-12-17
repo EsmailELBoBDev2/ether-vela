@@ -1205,7 +1205,9 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     const menu = page.getByTestId('player-menu');
     const preferences = 'player-preferences-button';
     await expect(screen.getByTestId(preferences)).toBeVisible();
-    expect(await menu.getByRole('button').count()).toBe(1);
+    // TV More holds Preferences and the Fit/Fill picture choice (#204).
+    expect(await menu.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('data-testid'))))
+      .toEqual([preferences, 'player-picture-button']);
     await expect(screen.getByTestId(preferences)).toBeFocused();
     await app.screenshot('menus-tv-more');
     await page.keyboard.press('Enter');
