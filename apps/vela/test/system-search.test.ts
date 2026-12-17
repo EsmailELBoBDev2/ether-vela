@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { START_WAIT_MS } from '@vela/skin/src/widgets/player/start-failure';
-import { createSystemSearch, fieldSeed, searchLinkTerm, viewerSettled, type SearchGate, type SystemSearch, type ViewerChoice } from '../src/system-search';
+import type { PlaybackPlan, Snapshot } from '@vela/player-api';
+import {
+  createSystemSearch, currentWatchPlayback, fieldSeed, reportWatchPlayback, searchAccount, searchLinkTerm, subscribeWatchPlayback,
+  viewerSettled, watchPlaybackOf, type SearchGate, type SystemSearch, type ViewerChoice,
+} from '../src/system-search';
 
 const ready: SearchGate = { phase: 'signed-in', interactive: true, viewerSettled: true, pathname: '/', now: 0 };
 
@@ -43,6 +47,14 @@ describe('a search term from the system', () => {
     expect(search.next({ ...ready, phase: 'signed-out', viewerSettled: false, pathname: '/sign-in' })).toBeUndefined();
     search.background();
     expect(search.next(ready)).toBeUndefined();
+  });
+
+  test('a term waiting on the sign-in screens of a signed-in viewer (adding a server) is not searched for the next one', () => {
+    const search = createSystemSearch();
+    search.deliver('alien');
+    expect(search.next({ ...ready, pathname: '/connect', account: 'server-1|viewer-a|3' })).toBeUndefined();
+    expect(search.next({ ...ready, pathname: '/', account: 'server-2|viewer-c|4' })).toBe('drop');
+    expect(search.next({ ...ready, pathname: '/', account: 'server-2|viewer-c|4' })).toBeUndefined();
   });
 
   test('an unreachable server keeps the term waiting', () => {
@@ -218,14 +230,26 @@ describe('a term while a watch is still starting', () => {
     expect(search.heldUntil(0)).toBeUndefined();
     expect(search.next({ ...gate('loading'), now: 1_000 })).toBeUndefined();
     expect(search.heldUntil(1_000)).toBe(1_000 + START_WAIT_MS);
-    // A newer term is held from the first one's start, not longer.
-    search.deliver('alien');
     expect(search.next({ ...gate('failed'), now: 1_000 + START_WAIT_MS - 1 })).toBeUndefined();
     expect(search.next({ ...gate('failed'), now: 1_000 + START_WAIT_MS })).toBe('drop');
     expect(search.heldUntil(1_000 + START_WAIT_MS)).toBeUndefined();
     // Nothing is kept for later: Search does not open when the player plays or goes.
     expect(search.next({ ...gate('playing'), now: 1_000 + START_WAIT_MS + 1 })).toBeUndefined();
     expect(search.next({ ...gate('none'), now: 1_000 + START_WAIT_MS + 2 })).toBeUndefined();
+  });
+
+  test('the 15 s run from when a term arrives: a newer term is held for its own 15 s, an empty one changes nothing', () => {
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    expect(search.next({ ...gate('loading'), now: 0 })).toBeUndefined();
+    search.deliver('alien');
+    expect(search.next({ ...gate('loading'), now: 10_000 })).toBeUndefined();
+    expect(search.heldUntil(10_000)).toBe(10_000 + START_WAIT_MS);
+    search.deliver('');
+    expect(search.next({ ...gate('loading'), now: 12_000 })).toBeUndefined();
+    expect(search.heldUntil(12_000)).toBe(10_000 + START_WAIT_MS);
+    // Playback begins after the player's own warning (15 s into its start): the term still opens, once playing.
+    expect(search.next({ ...gate('playing'), now: 20_000 })).toEqual({ open: 'alien' });
   });
 
   test('before the bound, playback under way or the player leaving opens the term', () => {
@@ -260,6 +284,44 @@ describe('a term while a watch is still starting', () => {
     expect(search.next({ ...gate('playing'), viewerSettled: false, now: 1_000 })).toBeUndefined();
     expect(search.heldUntil(1_000)).toBeUndefined();
     expect(search.next({ ...gate('playing'), now: START_WAIT_MS + 5 })).toEqual({ open: 'jaws' });
+  });
+
+  test('a held term belongs to the viewer it arrived for: sign-out, session loss, server or viewer change drop it', () => {
+    const a = 'server-1|viewer-a|3';
+    const changes: Record<string, Partial<SearchGate>> = {
+      'signed out (sign-in screen)': { phase: 'signed-out', viewerSettled: false, pathname: '/sign-in', account: undefined },
+      'session lost, then signed in again': { pathname: '/', account: 'server-1|viewer-a|4' },
+      'another server': { pathname: '/', account: 'server-2|viewer-c|5' },
+      'another viewer': { pathname: '/', account: 'server-1|viewer-b|4' },
+      'another viewer, same session': { pathname: '/', account: 'server-1|viewer-b|3' },
+    };
+    for (const [change, gateAfter] of Object.entries(changes)) {
+      const search = createSystemSearch();
+      search.deliver('jaws');
+      expect(search.next({ ...gate('loading'), account: a, now: 0 })).toBeUndefined();
+      expect([change, search.next({ ...ready, ...gateAfter, now: 1_000 })]).toEqual([change, 'drop']);
+      // Whoever signs in next gets no Search from the previous viewer's term.
+      expect([change, search.next({ ...ready, account: 'server-1|viewer-b|9', now: 2_000 })]).toEqual([change, undefined]);
+    }
+  });
+
+  test('the same viewer keeps a held term through a viewer picker, an unreachable server and a new term', () => {
+    const a = 'server-1|viewer-a|3';
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    expect(search.next({ ...gate('loading'), account: a, now: 0 })).toBeUndefined();
+    expect(search.next({ ...gate('loading'), viewerSettled: false, account: a, now: 1_000 })).toBeUndefined();
+    expect(search.next({ ...gate('loading'), phase: 'offline', account: a, now: 2_000 })).toBeUndefined();
+    search.deliver('alien');
+    expect(search.next({ ...gate('playing'), account: a, now: 3_000 })).toEqual({ open: 'alien' });
+  });
+
+  test('a term that arrives before a viewer is settled is for the viewer then chosen (as before)', () => {
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    expect(search.next({ ...ready, phase: 'signed-out', viewerSettled: false, pathname: '/sign-in', now: 0 })).toBeUndefined();
+    expect(search.next({ ...ready, viewerSettled: false, account: 'server-1|viewer-a|3', now: 1_000 })).toBeUndefined();
+    expect(search.next({ ...ready, account: 'server-1|viewer-b|3', now: 2_000 })).toEqual({ open: 'jaws' });
   });
 
   test('a held term still waits for a viewer being chosen once playback is under way', () => {
@@ -323,5 +385,66 @@ describe('the search field seed', () => {
     expect(fieldSeed('dune', 4, { text: 'old', serial: 4 })).toEqual({ text: 'dune', serial: 1 });
     expect(fieldSeed('dune', 4, { text: 'alien', serial: 5 })).toEqual({ text: 'alien', serial: 2 });
     expect(fieldSeed('dune', 4, { text: 'alien', serial: 7 })).toEqual({ text: 'alien', serial: 4 });
+  });
+});
+
+describe('the account a held term belongs to', () => {
+  const auth = { phase: 'signed-in' as const, revision: 3, serverId: 'server-1', viewerId: 'viewer-a' };
+  test('names the server, viewer and session revision while signed in or offline, nothing signed out', () => {
+    expect(searchAccount(auth)).toBe('server-1|viewer-a|3');
+    expect(searchAccount({ ...auth, phase: 'offline' })).toBe('server-1|viewer-a|3');
+    for (const phase of ['starting', 'redeeming', 'signed-out'] as const) expect(searchAccount({ ...auth, phase })).toBeUndefined();
+    expect(searchAccount({ ...auth, viewerId: '' })).toBeUndefined();
+    expect(searchAccount({ ...auth, revision: 4 })).not.toBe(searchAccount(auth));
+  });
+});
+
+describe('the state a watch reports', () => {
+  const plan = (sessionId: string) => ({ sessionId, sourceGeneration: 1, seekGeneration: 0 }) as PlaybackPlan;
+  const snapshot = (sessionId: string, state: Snapshot['state']) =>
+    ({ sessionId, sourceGeneration: 1, seekGeneration: 0, state }) as Snapshot;
+  test('is its player\'s state only while the snapshot belongs to the plan in front', () => {
+    expect(watchPlaybackOf(snapshot('channel-a', 'playing'), plan('channel-a'))).toBe('playing');
+    // An in-place channel change: channel A's snapshot is still there while B starts.
+    expect(watchPlaybackOf(snapshot('channel-a', 'playing'), plan('channel-b'))).toBeUndefined();
+    expect(watchPlaybackOf(snapshot('channel-a', 'playing'), null)).toBeUndefined();
+    expect(watchPlaybackOf({ ...snapshot('channel-a', 'playing'), sourceGeneration: 0 }, plan('channel-a'))).toBeUndefined();
+    expect(watchPlaybackOf(null, plan('channel-a'))).toBeUndefined();
+  });
+
+  test('a channel change in place: a term while B starts is held, not opened on A\'s playing', () => {
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    const at = (state: string | undefined, now: number) =>
+      search.next({ ...ready, pathname: '/watch/channel-b', watchPlayback: state, now });
+    expect(at(watchPlaybackOf(snapshot('channel-a', 'playing'), plan('channel-b')), 0)).toBeUndefined();
+    expect(at(watchPlaybackOf(snapshot('channel-b', 'playing'), plan('channel-b')), 1_000)).toEqual({ open: 'jaws' });
+  });
+
+  test('a new watch\'s start does not take the previous watch\'s playing, and an old watch\'s end leaves the new one', () => {
+    const heard: (string | undefined)[] = [];
+    const stop = subscribeWatchPlayback(() => heard.push(currentWatchPlayback()));
+    const first = {};
+    const second = {};
+    reportWatchPlayback(first, 'playing');
+    expect(currentWatchPlayback()).toBe('playing');
+    // The next watch takes the front before the first one's cleanup runs.
+    reportWatchPlayback(second, undefined);
+    expect(currentWatchPlayback()).toBeUndefined();
+    reportWatchPlayback(first, undefined, true);
+    expect(currentWatchPlayback()).toBeUndefined();
+    reportWatchPlayback(second, 'loading');
+    reportWatchPlayback(first, undefined, true);
+    expect(currentWatchPlayback()).toBe('loading');
+    // Or the first one ends before the next reports.
+    reportWatchPlayback(second, undefined, true);
+    expect(currentWatchPlayback()).toBeUndefined();
+    reportWatchPlayback(first, 'playing');
+    reportWatchPlayback(first, undefined, true);
+    reportWatchPlayback(second, undefined);
+    expect(currentWatchPlayback()).toBeUndefined();
+    reportWatchPlayback(second, undefined, true);
+    stop();
+    expect(heard).toEqual(['playing', undefined, 'loading', undefined, 'playing', undefined, undefined, undefined]);
   });
 });

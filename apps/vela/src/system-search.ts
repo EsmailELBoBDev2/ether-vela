@@ -4,6 +4,8 @@
 // before React, sign-in or a chosen viewer: it waits here until the app can search, then opens
 // Search with it for whichever viewer is active by then.
 import type { AuthPhase } from '@vela/core';
+import type { PlaybackPlan, Snapshot } from '@vela/player-api';
+import { belongs } from '@vela/skin/src/widgets/player/bar-facts';
 import { START_WAIT_MS } from '@vela/skin/src/widgets/player/start-failure';
 import { allowsTvRemoteSearch } from './tv-remote-search-policy';
 
@@ -22,6 +24,8 @@ export interface SearchGate {
   /** The state the player of the watch in front last reported (its snapshot's `state`), undefined until it
    * reports one or with no watch in front. */
   watchPlayback?: string;
+  /** The signed-in viewer (searchAccount): a term held for a settled viewer is dropped when this changes. */
+  account?: string;
   /** Milliseconds on a steady clock (Date.now()). */
   now: number;
 }
@@ -59,6 +63,21 @@ function watchStarting(gate: SearchGate): boolean {
   return gate.pathname.startsWith('/watch/') && gate.watchPlayback !== 'playing' && gate.watchPlayback !== 'paused';
 }
 
+/** Who a held term is for: the server, viewer and session revision (which moves on with every sign-in, sign-out
+ * and server or viewer change) while signed in or offline; undefined signed out. */
+export function searchAccount(auth: { phase: AuthPhase; revision: number; serverId: string; viewerId: string }): string | undefined {
+  return (auth.phase === 'signed-in' || auth.phase === 'offline') && auth.viewerId
+    ? `${auth.serverId}|${auth.viewerId}|${auth.revision}` : undefined;
+}
+
+/** The state a watch reports (SearchGate.watchPlayback): its player's, only while the snapshot belongs to the plan
+ * in front, as the player's chrome shows it. A channel changed in place keeps the previous channel's snapshot until
+ * the new one reports. */
+export function watchPlaybackOf(snapshot: Snapshot | null | undefined, plan: PlaybackPlan | null | undefined): string | undefined {
+  const own = snapshot ?? null;
+  return belongs(own, plan ?? null) ? own.state : undefined;
+}
+
 export interface SystemSearch {
   /** A term arrived (the latest wins; over a player an empty one does not replace one with text). Blank opens
    * Search as it is, except over a player. */
@@ -67,7 +86,7 @@ export interface SystemSearch {
   background(): void;
   /** What to do with the waiting term now, if anything; a step taken clears it. */
   next(gate: SearchGate): SearchStep | undefined;
-  /** While a term is held for a starting watch: when the hold ends (later than `now`) and it is dropped. */
+  /** While a term is held for a starting watch: when its hold ends (later than `now`) and it is dropped. */
   heldUntil(now: number): number | undefined;
   /** Called when a term arrives, so the app can look at it. */
   subscribe(listener: () => void): () => void;
@@ -77,43 +96,53 @@ export function createSystemSearch(): SystemSearch {
   let pending: string | undefined;
   /** The latest term with text since the last step: an empty one after it does not drop it over a player. */
   let text: string | undefined;
-  /** When a term was first held for a starting watch. */
+  /** When the term was first held for a starting watch (when it arrived, in practice). */
   let heldSince: number | undefined;
+  /** The account (SearchGate.account) of the settled viewer the term was first looked at for. */
+  let heldFor: string | undefined;
+  const clear = () => { pending = text = heldSince = heldFor = undefined; };
   const listeners = new Set<() => void>();
   return {
     deliver(term) {
       pending = term.trim();
-      if (pending) text = pending;
+      // A newer term with text is held for its own time; an empty one changes nothing over a player.
+      if (pending) { text = pending; heldSince = undefined; }
       listeners.forEach(listener => listener());
     },
     background() {
-      pending = text = heldSince = undefined;
+      clear();
     },
     next(gate) {
       if (pending === undefined) return undefined;
+      // A term kept for a settled viewer is theirs: signing out, losing the session, or another server or viewer
+      // drops it, so it never opens Search for whoever signs in next. A term that arrived before a viewer was
+      // settled (at launch, signed out, while "Who's watching?" is up) is for the viewer then chosen.
+      if (heldFor !== undefined && gate.account !== heldFor) { clear(); return 'drop'; }
+      if (gate.phase === 'signed-in' && gate.viewerSettled && gate.account !== undefined) heldFor = gate.account;
       const player = !allowsTvRemoteSearch(gate.pathname);
       // Over a player or interactive app a term opens Search on top, as a search link always has, so
       // the viewer can search from inside a show. An empty one leaves the player alone and is not
       // kept for later. (Remote Search on Android TV is off over a player.)
       if (player && !pending) {
         pending = text;
-        if (pending === undefined) { heldSince = undefined; return 'drop'; }
+        if (pending === undefined) { clear(); return 'drop'; }
       }
       // A watch still starting keeps the term until its playback is under way. If it ends first (a failure,
-      // Back, an unavailable title), the term opens Search wherever the viewer is then. Never for longer than
-      // the player waits before it says the start is taking longer than expected: then the term is dropped, and
-      // the player's own message is what the viewer sees. Search never covers a start in progress.
+      // Back, an unavailable title), the term opens Search wherever the viewer is then. A term is held for up to
+      // 15 s from when it arrives (START_WAIT_MS, the same length as the player's own start wait, not tied to the
+      // player's start): then it is dropped. Search never covers a start in progress; a term that arrives late in
+      // a start can still open once playback begins, after the player has shown its own message.
       if (player && watchStarting(gate)) {
         heldSince ??= gate.now;
         if (gate.now - heldSince < START_WAIT_MS) return undefined;
-        pending = text = heldSince = undefined;
+        clear();
         return 'drop';
       } else {
         heldSince = undefined;
       }
       if (gate.phase !== 'signed-in' || !gate.interactive || !gate.viewerSettled || SIGNED_OUT_ROUTES.includes(gate.pathname)) return undefined;
       const term = pending;
-      pending = text = heldSince = undefined;
+      clear();
       return { open: term };
     },
     heldUntil(now) {

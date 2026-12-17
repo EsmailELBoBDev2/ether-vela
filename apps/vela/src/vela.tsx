@@ -98,7 +98,7 @@ import { useViewState } from './view-state';
 import { actionHref, webHref } from './action-href';
 import { useTvRemoteSearch } from './tv-remote-search';
 import { SystemSearchOpener } from './system-search-opener';
-import { viewerSettled } from './system-search';
+import { searchAccount, viewerSettled } from './system-search';
 import { useSearchAddress } from './use-search-address';
 import { pageTitle } from './page-title';
 import { prefetchLibrary, prefetchLibrariesWhenIdle } from './browse/prefetch';
@@ -858,7 +858,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         pathname.startsWith('/watch/') && watchReady)}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
         <OpenOnLaunch settings={launchSettings.value} live={live} viewerReady={viewerReady} />
-        {appleTv && <SystemSearchOpener store={store} phase={state.auth.phase} closeOverlays={closeForSearch}
+        {appleTv && <SystemSearchOpener store={store} phase={state.auth.phase} account={searchAccount(state.auth)} closeOverlays={closeForSearch}
           viewerSettled={viewerSettled({ viewerId: state.auth.viewerId, pickerOpen: viewerPickerOpen, profileList: !!profiles,
             plexSwitching: state.auth.plexSwitching, addingViewer: !!state.auth.addingViewer,
             groupOfferPending: !!state.auth.groupPickerPending, groupOfferDue })} />}

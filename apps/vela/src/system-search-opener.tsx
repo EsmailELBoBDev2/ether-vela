@@ -8,9 +8,11 @@ import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { router } from './router';
 import { currentWatchPlayback, seedSearchField, subscribeWatchPlayback, systemSearch, type SearchGate } from './system-search';
 
-export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays }: {
+export function SystemSearchOpener({ store, phase, account, viewerSettled, closeOverlays }: {
   store: Store;
   phase: SearchGate['phase'];
+  /** searchAccount(auth): a held term is dropped when it changes. */
+  account: SearchGate['account'];
   viewerSettled: boolean;
   /** Menus and pickers over the page close, as for remote Search on Android TV. */
   closeOverlays(): void;
@@ -41,7 +43,7 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
 
   useEffect(() => {
     const now = Date.now();
-    const step = systemSearch.next({ phase, interactive, viewerSettled, pathname, watchPlayback, now });
+    const step = systemSearch.next({ phase, account, interactive, viewerSettled, pathname, watchPlayback, now });
     const until = systemSearch.heldUntil(now);
     if (until !== undefined) {
       // Held for a starting watch: look again when the hold runs out (the term is dropped then).
@@ -56,6 +58,6 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
       seedSearchField(term);
     }
     if (pathname !== '/search') router.navigate({ pathname: '/search', params: term ? { q: term } : {} });
-  }, [arrivals, phase, interactive, viewerSettled, pathname, watchPlayback, store]);
+  }, [arrivals, phase, account, interactive, viewerSettled, pathname, watchPlayback, store]);
   return null;
 }

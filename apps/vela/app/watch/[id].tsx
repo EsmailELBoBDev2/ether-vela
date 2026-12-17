@@ -24,7 +24,7 @@ import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-mode
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
-import { reportWatchPlayback } from '../../src/system-search';
+import { reportWatchPlayback, watchPlaybackOf } from '../../src/system-search';
 import { markPlayStart } from '../../src/play-start';
 import { watchAllowed } from '../../src/watch-gate';
 import { TrailerEmbedWatch } from '../../src/trailer-embed';
@@ -138,7 +138,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   // The chrome can show startup, Retry and Close before a media plan or frame arrives.
   useWatchLaunchReady(!!skin);
   // Apple TV's system search waits until this watch's playback is under way (system-search.ts).
-  const playerState = session.chrome.snapshot?.state;
+  const playerState = watchPlaybackOf(session.chrome.snapshot, session.chrome.plan);
   const searchOwner = useRef({});
   useEffect(() => {
     if (!focused) return;
