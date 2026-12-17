@@ -884,3 +884,12 @@ test('every built-in title uses one shared crew rail at phone, tablet, desktop a
     expect(walk(resolveDocument(doc, width, 'en').routes.title!), `${name} at ${width}px`).toBe(1);
   }
 });
+
+test('hero pause changes only when entering or leaving the shelves', () => {
+  const paint = createHeaderPaint(run => run());
+  expect(paint.railChanged(true)).toBe(true);
+  paint.releaseRowFocus();
+  expect(paint.railChanged(true)).toBe(false);
+  expect(paint.railChanged(false)).toBe(true);
+  expect(paint.railChanged(false)).toBe(false);
+});

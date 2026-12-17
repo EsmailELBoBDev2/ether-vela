@@ -1,5 +1,6 @@
 import { createContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps } from 'react';
 import { View, type HostInstance, type ViewStyle } from 'react-native';
+import { nativeFocusOutline, supportsImperativeNativeProps } from './tv-focus';
 import { GROUP_FOCUS, type groupLookStore } from './group-look';
 import { homePosterPosition, samePosterPosition, type PosterRect } from './home-poster-position';
 
@@ -77,7 +78,14 @@ type Outline = ReturnType<typeof homePosterOutline>;
 export const HomePosterOutline = createContext<Outline | null>(null);
 export const HomePosterGroup = createContext<ReturnType<typeof groupLookStore> | null>(null);
 
+const directOutline = () => !!nativeFocusOutline() && supportsImperativeNativeProps();
+
 export function HomePosterRing({ outline }: { outline: Outline }) {
+  if (directOutline()) return null;
+  return <MeasuredRing outline={outline} />;
+}
+
+function MeasuredRing({ outline }: { outline: Outline }) {
   const position = useSyncExternalStore(outline.subscribe, outline.snapshot, outline.snapshot);
   const { rect, target } = position ?? {};
   return <View pointerEvents="none" accessible={false} importantForAccessibility="no"
@@ -95,7 +103,7 @@ interface SurfaceProps extends ComponentProps<typeof View> {
   paint: ViewStyle;
 }
 
-/** One rounded surface carries the artwork and its badges. Focus paint belongs to the scroller. */
+/** One rounded surface carries the artwork and its badges. Hosts without direct paint use the scroller ring. */
 export function LitePosterSurface({ outline, group, row, style, paint, ...props }: SurfaceProps) {
   const view = useRef<HostInstance>(null);
   const { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
@@ -107,6 +115,16 @@ export function LitePosterSurface({ outline, group, row, style, paint, ...props 
   }), [row, borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
     outlineColor, outlineStyle, outlineWidth, outlineOffset]);
   useLayoutEffect(() => {
+    const surface = view.current;
+    if (directOutline() && surface) {
+      // The surface moves with both scroll axes. Only the two changing tiles
+      // repaint, without measuring windows or committing overlay geometry.
+      const update = () => surface.setNativeProps({ style: {
+        outlineWidth: group.snapshot(GROUP_FOCUS).focus ? outlineWidth : 0,
+      } });
+      if (group.snapshot(GROUP_FOCUS).focus) update();
+      return group.subscribe(GROUP_FOCUS, update);
+    }
     const update = () => {
       if (group.snapshot(GROUP_FOCUS).focus) outline.focus(target);
       else outline.blur(target);
@@ -114,6 +132,7 @@ export function LitePosterSurface({ outline, group, row, style, paint, ...props 
     const unsubscribe = group.subscribe(GROUP_FOCUS, update);
     update();
     return () => { unsubscribe(); outline.blur(target); };
-  }, [group, outline, target]);
-  return <View {...props} ref={view} collapsable={false} style={style} />;
+  }, [group, outline, target, outlineWidth]);
+  return <View {...props} ref={view} collapsable={false}
+    style={directOutline() ? { ...style, outlineColor, outlineStyle, outlineOffset } : style} />;
 }

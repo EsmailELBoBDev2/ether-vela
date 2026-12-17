@@ -258,7 +258,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
-      {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
         ? <HomeWarmup host={host} /> : null}
       {showSlowHome ? (
         <View style={StyleSheet.absoluteFill}>
@@ -488,13 +488,13 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
   }
   if (!holds(node.when, ctx, env)) return null;
   // Screens: a node whose bound value changes plays its onChange motion (a score pops).
-  if (node.onChange && !changed) return <Changed node={node} ctx={ctx} route={route} hero={hero} />;
+  if (node.onChange && !changed && !liteRender()) return <Changed node={node} ctx={ctx} route={route} hero={hero} />;
   switch (node.kind) {
     case 'box': return node.press?.action === 'openLink'
       ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} /></OpenLinkControl>
       : node.group && node.press && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
         ? <PreviewCardBox renderNode={SkinNode} node={node} ctx={ctx} />
-      : (plainBoxes || liteRender()) && !route && !hero && plainBox(node)
+      : (plainBoxes || liteRender()) && !route && !hero && plainBox(node, liteRender() && env.route === 'home' && !!ctx.row && !!ctx.card)
       ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} /> : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} />;
     case 'text': return <TextNode node={node} ctx={ctx} />;
     case 'image': return <ImageNode renderNode={SkinNode} node={node} ctx={ctx} />;

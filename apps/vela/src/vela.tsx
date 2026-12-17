@@ -1,3 +1,4 @@
+import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
 import { allowsOfflineRoute, isPlayableDownload, opensMediaPage, searchServers } from '@vela/core';
@@ -825,6 +826,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         return href && webHref(href);
       } : undefined,
       image,
+      tileArtwork: env.lite ? tileArtwork : undefined,
       openRow: previous?.host.openRow ?? (row => {
         if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
         store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'), route === 'home');

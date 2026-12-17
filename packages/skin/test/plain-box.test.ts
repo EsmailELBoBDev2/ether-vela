@@ -44,3 +44,12 @@ describe('boxes that only draw', () => {
     expect(plainBox(box({ base: { style: { width: { parts: ['', () => '50'] } as never } } }))).toBe(true);
   });
 });
+
+test('a settled Home tile wrapper skips Box without bypassing press or focus handling', () => {
+  const motion = { keyframes: 'rise', duration: 200 };
+  const wrapper = box({ motion });
+  expect(plainBox(wrapper, true)).toBe(true);
+  expect(plainBox(wrapper)).toBe(false);
+  expect(plainBox(box({ motion, group: true }), true)).toBe(false);
+  expect(plainBox(box({ motion, press: { action: 'select', arg: 'x' } }), true)).toBe(false);
+});

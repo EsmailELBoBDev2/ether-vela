@@ -67,6 +67,9 @@ export function heroHeaderMode(hero: boolean, behind: boolean, rowFocused: boole
 export function createHeaderPaint(nextFrame: (run: () => void) => void = run => requestAnimationFrame(run)) {
   let behind = true;
   let rowFocused = false;
+  // The hero stays paused between a blur and the next explicit focus, even
+  // when the header has already released its temporary solid paint.
+  let rail = false;
   let focusReport = 0;
   let mode = heroHeaderMode(true, behind, rowFocused);
   const listeners = new Set<() => void>();
@@ -83,6 +86,11 @@ export function createHeaderPaint(nextFrame: (run: () => void) => void = run => 
     },
     snapshot: () => mode,
     setHeroBehind(value: boolean) { behind = value; update(); },
+    railChanged(value: boolean) {
+      if (rail === value) return false;
+      rail = value;
+      return true;
+    },
     setRowFocused(value: boolean) { focusReport++; rowFocused = value; update(); },
     releaseRowFocus() {
       const report = ++focusReport;

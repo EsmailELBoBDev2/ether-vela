@@ -15,9 +15,15 @@ export { HostReader, HostSource } from './host-source';
 
 export type PrimaryInput = 'touch' | 'pointer' | 'remote';
 
+export interface TileArtwork {
+  download(uri: string): Promise<boolean>;
+  View: React.ComponentType<import('react-native').ViewProps & { uri: string; contain: boolean }>;
+}
+
 /** What the app gives the renderer. Areas add their capabilities (a live controller, the player
  * view) by augmenting this interface from their own files. */
 export interface SkinHost {
+  tileArtwork?: TileArtwork;
   doc: ResolvedDocument;
   /** Native font registration changes styles even when the document and viewport match. */
   fontRevision?: number;
