@@ -63,7 +63,7 @@ mock.module('../../src/widgets/multiview/context', () => ({ useMultiview() {} })
 mock.module('../../src/widgets/player/button', () => ({
   focusPlayerButton: () => false, ChromeButton() {}, OutlineInside() {}, RowFocus: { Provider: 'Row' },
 }));
-mock.module('../../src/widgets/player/chapters', () => ({ ChapterStrip() {} }));
+mock.module('../../src/widgets/player/chapters', () => ({ ChapterList() {}, ChapterStrip() {} }));
 mock.module('../../src/widgets/player/live', () => ({
   LiveDial() {}, LiveMark() {}, LiveMultiview() {}, LiveStatusLine() {}, LiveZap() {},
 }));
