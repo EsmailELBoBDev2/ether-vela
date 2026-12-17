@@ -61,7 +61,7 @@ test('dedicated transport presses retain their meaning', () => {
 });
 
 
-test('dedicated channel keys reach live tuning while directions remain navigation', () => {
+test('dedicated channel keys reach live tuning', () => {
   const calls: string[] = [];
   const actions = { liveKey: (key: string) => { calls.push(key); return true; }, wake: () => calls.push('wake') } as unknown as Shortcuts;
   remotePress('channelUp', actions);
@@ -83,6 +83,75 @@ function recorder(visible: boolean, live = false) {
   } as unknown as Shortcuts;
   return { calls, actions };
 }
+
+test('both remote routes tune in channel-button order from the hidden live picture', () => {
+  try {
+    for (const pressFocus of [false, true]) {
+      setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus });
+      for (const focus of [PICTURE_TEST_ID, 'none']) {
+        const { calls, actions } = recorder(false);
+        actions.liveCanZap = true;
+        actions.liveKey = key => { calls.push(key); return true; };
+        for (const eventType of ['up', 'down']) {
+          if (pressFocus) {
+            const down = { eventType, eventKeyAction: 0, focus };
+            const handoff = { until: 180 };
+            expect(routePressFocusEvent(down, actions, null, handoff, 0)).toEqual({ handoff });
+            expect(routePressFocusEvent({ ...down, eventKeyAction: 1 }, actions, null, handoff, 1))
+              .toEqual({ owner: 'picture', handoff: null });
+          } else {
+            remotePress(eventType, actions, focus);
+          }
+        }
+        expect(calls).toEqual(['ChannelUp', 'wake', 'ChannelDown', 'wake']);
+      }
+    }
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('vertical presses wake without tuning from visible chrome, other focus targets, VOD or non-zappable watches', () => {
+  for (const [visible, focus, live, liveCanZap, menuOpen] of [
+    [true, PICTURE_TEST_ID, true, true, false],
+    [true, 'player-toggle', true, true, false],
+    [false, 'player-toggle', true, true, false],
+    [false, PICTURE_TEST_ID, false, false, false],
+    [false, PICTURE_TEST_ID, true, false, false],
+    [false, PICTURE_TEST_ID, true, true, true],
+  ] as const) {
+    const { calls, actions } = recorder(visible);
+    actions.liveCanZap = liveCanZap;
+    actions.menuOpen = menuOpen;
+    if (live) actions.liveKey = key => { calls.push(key); return true; };
+    remotePress('up', actions, focus);
+    expect(routePressFocusEvent({ eventType: 'down', eventKeyAction: 1, focus }, actions, null, null, 0))
+      .toEqual({ owner: 'navigation', handoff: null });
+    expect(calls).toEqual(['wake', 'wake']);
+  }
+});
+
+test('on a host without press focus, missing focus uses the picture’s React focus', () => {
+  try {
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: false });
+    const { calls, actions } = recorder(false);
+    actions.liveCanZap = true;
+    actions.liveKey = key => { calls.push(key); return true; };
+    let focused = true;
+    actions.pictureFocused = () => focused;
+    remotePress('up', actions);
+    remotePress('down', actions, 'player-toggle');
+    focused = false;
+    remotePress('down', actions);
+    focused = true;
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+    expect(routePressFocusEvent({ eventType: 'down', eventKeyAction: 1 }, actions, null, null, 0))
+      .toEqual({ owner: 'navigation', handoff: null });
+    expect(calls).toEqual(['ChannelUp', 'wake', 'wake', 'wake', 'wake']);
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
 
 test('a press on the focused picture plays, pauses and steps, bringing the chrome up', () => {
   const { calls, actions } = recorder(false);

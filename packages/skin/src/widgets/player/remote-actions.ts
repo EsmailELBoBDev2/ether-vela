@@ -47,13 +47,28 @@ export function onPicture(focus: string | undefined, visible: boolean): boolean 
   return focus === PICTURE_TEST_ID || (focus === 'none' && !visible);
 }
 
+function pressChannel(key: 'ChannelUp' | 'ChannelDown', actions: Shortcuts): void {
+  actions.liveKey?.(key);
+  actions.wake();
+}
+
+/** A host without press focus can report no focus ID. The picture then supplies its own focus. */
+function pressPictureChannel(type: 'up' | 'down', actions: Shortcuts, focus?: string): boolean {
+  if (actions.visible || actions.infoOpen || actions.menuOpen || !actions.liveCanZap || !actions.liveKey) return false;
+  const picture = onPicture(focus, false)
+    || (focus === undefined && !reportsPressFocus() && actions.pictureFocused?.());
+  if (!picture) return false;
+  pressChannel(type === 'up' ? 'ChannelUp' : 'ChannelDown', actions);
+  return true;
+}
+
 /** Transport and Select shortcuts, plus directions on hosts without the press-focus capability.
- * A side press on the picture steps and reveals the timeline. Other directions wake the controls. */
+ * Side presses on the picture can step, and vertical presses can tune live channels. */
 export function remotePress(type: string, actions: Shortcuts, focus?: string): void {
   if (actions.infoOpen) return;
   switch (type) {
-    case 'channelUp': actions.liveKey?.('ChannelUp'); actions.wake(); return;
-    case 'channelDown': actions.liveKey?.('ChannelDown'); actions.wake(); return;
+    case 'channelUp': pressChannel('ChannelUp', actions); return;
+    case 'channelDown': pressChannel('ChannelDown', actions); return;
     case 'playPause': if (!actions.alertKey?.()) actions.togglePlay(); return;
     case 'play': actions.play(); return;
     case 'stop': (actions.stop ?? actions.pause)(); return;
@@ -80,7 +95,9 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
       actions.wake();
       return;
     case 'up':
-    case 'down': actions.wake(); return;
+    case 'down':
+      if (!pressPictureChannel(type, actions, focus)) actions.wake();
+      return;
   }
 }
 
@@ -105,6 +122,10 @@ export function routePressFocusEvent(
     return { handoff: fromViewer(event) ? null : handoff };
   }
   if (!pressed(event)) return { handoff };
+
+  if ((eventType === 'up' || eventType === 'down') && pressPictureChannel(eventType, actions, focus)) {
+    return { owner: 'picture', handoff: null };
+  }
 
   const canStep = !actions.infoOpen && !actions.menuOpen && !actions.stepBlocked;
   if (!horizontal || !canStep) {

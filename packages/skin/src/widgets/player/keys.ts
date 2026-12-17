@@ -21,7 +21,7 @@ import { chromeKeyAction, keyboardControl } from './key-target';
 
 export interface Shortcuts {
   active?: boolean;
-  /** The chrome stands (a hidden chrome's first press only wakes it). */
+  /** Whether the chrome is visible. */
   visible: boolean;
   activity?(): void;
   /** Wake keyboard chrome. */
@@ -57,6 +57,10 @@ export interface Shortcuts {
   hideControls(identified?: boolean): boolean | void;
   /** Live watch takes its own keys first (up and down dial channels); answers whether it took one. */
   liveKey?(key: string): boolean;
+  /** The current watch is a live channel with channel tuning available. */
+  liveCanZap?: boolean;
+  /** React focus on the picture for a host that delivers a remote event without a focus ID. */
+  pictureFocused?(): boolean;
   /** A live channel with a rewind window: the side presses step through it as on a film. */
   liveSteps?: boolean;
   /** A standing alert toast takes play/pause for its Watch; answers whether it took the press. */

@@ -674,6 +674,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const [focusOwner] = useState(() => ({}));
   const pictureRef = useRef<Focusable>(null);
   const pictureLaidOut = useRef(false);
+  const pictureFocused = useRef(false);
   const timelineRef = useRef<FocusTargetRef | null>(null);
   const keptRef = useRef(false);
   const elsewhereRef = useRef(false);
@@ -765,6 +766,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
     hideControls: hideToPicture,
     liveKey: live.live || live.archive ? live.key : undefined,
+    liveCanZap: live.live && !live.archive && live.canZap && !failed,
+    pictureFocused: () => pictureFocused.current,
     liveSteps: !!rewind,
     alertKey: takeToastKey,
     elsewhere: () => elsewhereRef.current,
@@ -1087,7 +1090,10 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // while the press that stepped (begun on the picture) is down. Any other reveal keeps the timeline's
   // ordinary preferred focus (no context).
   keptRef.current = kept;
-  if (!stageInput) pictureLaidOut.current = false;
+  if (!stageInput) {
+    pictureLaidOut.current = false;
+    pictureFocused.current = false;
+  }
   const [claimTimeline] = useState(() => (ref: FocusTargetRef | null) => {
     timelineRef.current = ref;
     runHandOff({ type: 'timelineAsk', kept: keptRef.current, elsewhere: elsewhereRef.current });
@@ -1137,7 +1143,13 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         onLayout={() => { pictureLaidOut.current = true; runHandOff({ type: 'laidOut' }); }}
         focusable={isTvFocus() ? stageInputFocusable(idle.visible, kept || hiding) : Platform.OS === 'android'}
         // Focus has left the kept picture: it goes.
-        onBlur={kept ? () => { if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', blur: true }); setStageKept(false); } : undefined}
+        onFocus={() => { pictureFocused.current = true; }}
+        onBlur={() => {
+          pictureFocused.current = false;
+          if (!kept) return;
+          if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', blur: true });
+          setStageKept(false);
+        }}
         accessibilityElementsHidden={stageHidden || undefined}
         importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.

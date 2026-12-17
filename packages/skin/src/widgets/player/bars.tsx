@@ -608,7 +608,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
     showMultiview, showTicker,
     !!state.disc?.topMenu, !!state.disc?.popupMenu, !!state.disc,
     timeline, timeline, timeline && !!state.sleep, // Speed, chapters and sleep.
-    !!state.picture, view.pip, view.fullscreen,
+    !tenFoot && !!state.picture, view.pip, view.fullscreen,
   ].filter(Boolean).length;
   const labelWidths = [...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
     ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
@@ -652,6 +652,11 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
           <MenuAction look={look} icon="preferences" label={names.preferences} testID="player-preferences-button"
             preferred={props.menuFocus === 'player-preferences-button' || !overflow}
             onPress={() => toggle('preferences', 'player-preferences-button')} />
+          {tenFoot && state.picture ? (
+            <MenuAction look={look} icon={state.picture.fill ? 'pictureFill' : 'pictureFit'}
+              label={msg(state.picture.fill ? 'player.picture.fit' : 'player.picture.fill')}
+              testID="player-picture-button" onPress={() => state.picture?.set(!state.picture.fill)} />
+          ) : null}
         </>;
       case 'preferences':
         return <PreferencesMenu look={look} />;
@@ -860,7 +865,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
             ) : null}
           </>
         ) : null}
-        {state.picture ? (
+        {!tenFoot && state.picture ? (
           <ChromeButton
             look={look}
             icon={state.picture.fill ? 'pictureFill' : 'pictureFit'}
@@ -956,7 +961,7 @@ function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, se
         {submenu('chapters', msg('ui.chapters'), 'chapters', 'player-chapters-button', !view.chapters.length)}
         {state.sleep ? submenu('moon', msg('player.sleep'), 'sleep', 'player-sleep-button') : null}
       </> : null}
-      {state.picture ? action(state.picture.fill ? 'pictureFill' : 'pictureFit',
+      {!tenFoot && state.picture ? action(state.picture.fill ? 'pictureFill' : 'pictureFit',
         msg(state.picture.fill ? 'player.picture.fit' : 'player.picture.fill'), 'player-picture-button',
         () => state.picture?.set(!state.picture.fill)) : null}
       {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' }), !view.pipReady) : null}
