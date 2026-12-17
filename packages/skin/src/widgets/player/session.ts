@@ -3,6 +3,7 @@
 // snapshots and failures, and hand the engine's session commands and observations to core, which
 // talks to the server and follows the session. Core owns the server; this owns the order of things.
 import { forcedMute, quietPlayback } from '../../quiet-playback';
+import { isTvFormFactor } from '../../tv-focus';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
@@ -66,13 +67,13 @@ const STEP_CHECK_MS = 1000;
 const QUALITY_NOTICE_MS = 6000;
 
 
-/** Native phones and tablets offer both picture modes. The watch route opts in on compact web. */
-const PICTURE_CHOICE = (Platform.OS === 'ios' || Platform.OS === 'android') && !Platform.isTV;
+/** Native handhelds offer both picture modes. The watch route opts in on compact web. */
+const HANDHELD_PICTURE_CHOICE = Platform.OS === 'ios' || Platform.OS === 'android';
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
 export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void): PlaybackSession {
-  const pictureChoice = PICTURE_CHOICE || webPicture;
+  const pictureChoice = isTvFormFactor() || HANDHELD_PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
   const titleLoudness = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.loudness : undefined);
