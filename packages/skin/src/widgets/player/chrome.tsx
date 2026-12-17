@@ -909,7 +909,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     && accessoriesVisible && !!state.cast?.people.length
     ? pausedCastBounds(accessoryAnchor, frame.top, headerAnchor, castHeight, accessoryGap, skipHeight)
     : undefined;
-  const pauseInfoVisible = accessoriesVisible && view.state === 'paused' && !waiting && !active;
+  // A pinned Playback info card already carries the stream facts and needs the room above the cast.
+  const pauseInfoVisible = accessoriesVisible && view.state === 'paused' && !waiting && !active && !statsEligible;
   const pauseInfoHeight = pausedInfoHeight(look);
   const infoAboveCast = cast && pauseInfoVisible
     ? pausedCastBounds(cast.top, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, 0)
