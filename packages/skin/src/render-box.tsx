@@ -114,7 +114,10 @@ function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css, reflow:
   if (node.press || rows['flex-direction'] !== 'row' || !node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) return;
   rows['flex-wrap'] ??= 'wrap';
   if (env.route === 'title' && node.children.some(child => titleAction(child, ctx, env))) {
-    rows['flex-wrap'] = titleActionWrap(env.small, reflow);
+    // The viewer actions have a variable number of fixed-size controls.
+    // Give that group its own row when it cannot fit beside playback.
+    rows['flex-wrap'] = node.children.some(child => child.kind === 'widget' && child.widget === 'titleActions')
+      ? 'wrap' : titleActionWrap(env.small, reflow);
   }
 }
 

@@ -110,7 +110,7 @@ const spotlight: Node = {
 
 // Keep the protocol's icon/wordmark sizing and contrast. The label is already on the door.
 const tile = networkTile() as BoxNode;
-const [observe, art] = tile.children! as [Node, BoxNode];
+const [observe, art, caption] = tile.children! as [Node, BoxNode, Node];
 const logo = art.children![0] as ImageNode;
 const still = ['env.lite', 'env.still'].map(test => ({
   when: [{ test }], style: { transition: 'none' }, groupHover: ring, groupFocus: ring,
@@ -134,7 +134,7 @@ export const door: BoxNode = {
         style: { ...state.style, 'background-color': '{card.networkSurface}' } })),
       ...still, ...art.states!.map(state => ({ ...state, groupHover: glow, groupFocus: glow })),
     ],
-  }],
+  }, caption],
 };
 const collection: BoxNode = {
   ...door, children: [observe, {
