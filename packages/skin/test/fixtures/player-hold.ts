@@ -1186,8 +1186,8 @@ test('Home after a quality switch keeps the last picture until the new source re
   expect(w.back()).toEqual({ position: 600, paused: true });
 });
 
-// Apple TV can blur before background. After dispatch these restart values
-// were recorded on main 7bcfbd1ca. A seek without a new report resumes playing.
+// Apple TV can blur before background. Main 7bcfbd1ca restarts an unreported
+// seek at the last report and playing; here the committed target and pause state are kept.
 for (const [input, target] of [['hold', 85], ['tap', 95]] as const) {
   for (const paused of [true, false]) {
     for (const atHome of ['reported', 'unreported', 'queued']) {
@@ -1215,7 +1215,7 @@ for (const [input, target] of [['hold', 85], ['tap', 95]] as const) {
         }
         w.home();
         expect(w.trace.at(-1)).toBe('stop');
-        expect(w.back()).toEqual(atHome === 'unreported' ? { position: 100, paused: false } : { position: target, paused });
+        expect(w.back()).toEqual({ position: target, paused });
         advance(1000);
         w.renderSession();
         expect(p.seeks).toEqual([target]);
@@ -2121,5 +2121,182 @@ for (const mode of modes) {
       p.render().onPress();
     }
     expect(p.seeks).toEqual([290]);
+  });
+}
+
+// A committed TV timeline target is the place Home restarts at from the moment it is committed until a
+// report shows the player there, a newer seek replaces it or the source changes, whatever has been shown.
+// Apple TV goes inactive first and can be suspended after the seek is sent but before its first picture.
+// A report from before the seek (at the old place, or playing on from it) does not replace it.
+for (const host of tvHosts) {
+  for (const paused of [true, false]) {
+    for (const [report, delays] of [['none', [0, 50, 100, 200, 700]], ['old', [700]], ['shown', [700]]] as const) {
+      for (const delay of delays) {
+        for (const blur of host === 'tvOS' ? [false, true] : [false]) {
+          test(host + ' ordinary hold, Home ' + delay + ' ms after release, after the seek, report ' + report +
+            (blur ? ', blur' : '') + ', paused=' + paused, () => {
+            const { p, w } = watchPlayer(host, 100, paused);
+            const arrow = holdInMode(p, host, 'ordinary');
+            p.send(arrow, 1);
+            advance(delay);
+            if (blur) p.render().onBlur();
+            if (host === 'tvOS') {
+              p.background();
+              w.change('inactive');
+              w.renderSession();
+            }
+            advance(800);
+            w.renderSession();
+            expect(w.commands).toEqual([190]);
+            let restart = 190;
+            if (report === 'old') w.report(paused ? 100 : 101);
+            if (report === 'shown') {
+              w.report(190);
+              advance(1000);
+              restart = paused ? 190 : 191;
+              w.report(restart);
+            }
+            if (host !== 'tvOS') p.background();
+            w.home();
+            expect(w.back()).toEqual({ position: restart, paused });
+            advance(2000);
+            w.renderSession();
+            expect([p.seeks, w.commands]).toEqual([[190], [190]]);
+          });
+        }
+      }
+    }
+  }
+}
+
+for (const host of tvHosts) {
+  for (const paused of [true, false]) {
+    test(host + ' grabbed hold sent by Select restarts there at Home before a report, paused=' + paused, () => {
+      const { p, w } = watchPlayer(host, 100, paused);
+      const arrow = holdInMode(p, host, 'grabbed');
+      p.send(arrow, 1);
+      p.render().onPress();
+      advance(800);
+      w.renderSession();
+      p.background();
+      w.home();
+      expect([w.commands, w.back()]).toEqual([[190], { position: 190, paused }]);
+    });
+
+    test(host + ' a second sent step before any report is the restart place, paused=' + paused, () => {
+      const { p, w } = watchPlayer(host, 100, paused);
+      const arrow = holdInMode(p, host, 'ordinary');
+      p.send(arrow, 1);
+      advance(800);
+      w.renderSession();
+      if (host !== 'tvOS') p.send('right', 0);
+      p.send('right', 1);
+      advance(800);
+      w.renderSession();
+      p.background();
+      w.home();
+      // The step is taken from the last place the player reported once the released target has expired.
+      expect(w.commands).toHaveLength(2);
+      expect(w.back()).toEqual({ position: w.commands[1], paused });
+    });
+
+    test(host + ' a replaced source after the sent step keeps its own place, paused=' + paused, () => {
+      const { p, w } = watchPlayer(host, 100, paused);
+      const arrow = holdInMode(p, host, 'ordinary');
+      p.send(arrow, 1);
+      advance(800);
+      w.renderSession();
+      w.replace('source');
+      p.background();
+      w.home();
+      expect([w.commands, w.back().position]).toEqual([[190], 100]);
+    });
+  }
+}
+
+// Rows back to back on one player. A seek is reported where it was sent before the next row.
+function land(p: ReturnType<typeof player>, w: ReturnType<typeof watch>) {
+  w.renderSession();
+  const reached = p.seeks.at(-1);
+  if (reached !== undefined) {
+    w.report(reached);
+    p.props.view.position = reached;
+  }
+  p.render();
+}
+
+for (const host of tvHosts) {
+  test(host + ' rows back to back match the rows run alone', () => {
+    const { p, w } = watchPlayer(host, 100, true);
+    const arrow = host === 'tvOS' ? 'longRight' : 'right';
+    // Ordinary hold, release: one seek after the settle.
+    freshHold(p, host, arrow);
+    p.send(arrow, 1);
+    advance(1000);
+    land(p, w);
+    expect(p.seeks).toEqual([190]);
+    // Hold, Select while the key is down: one seek, the hold ends.
+    freshHold(p, host, arrow);
+    p.render().onPress();
+    advance(500);
+    p.send(arrow, 1);
+    advance(1000);
+    land(p, w);
+    expect(p.seeks).toEqual([190, 280]);
+    // Select grabs, hold, release: no seek until Select.
+    p.render().onPress();
+    freshHold(p, host, arrow);
+    p.send(arrow, 1);
+    advance(2000);
+    expect([p.position(), p.seeks]).toEqual([370, [190, 280]]);
+    p.render().onPress();
+    advance(1000);
+    land(p, w);
+    expect(p.seeks).toEqual([190, 280, 370]);
+    // Ordinary hold, Home: back at the preview.
+    freshHold(p, host, arrow);
+    p.background();
+    w.home();
+    expect(w.back()).toEqual({ position: 460, paused: true });
+    p.send(arrow, 1);
+    // A new session after the return; grabbed hold, Home: back where playback was.
+    p.props.timelineOwner = w.renderSession().chrome.timeline!;
+    w.report(460);
+    p.props.view.position = 460;
+    p.render().onFocus();
+    p.render().onPress();
+    freshHold(p, host, arrow);
+    expect(p.position()).toBe(550);
+    p.background();
+    w.home();
+    expect([w.back('third'), p.seeks]).toEqual([{ position: 460, paused: true }, [190, 280, 370]]);
+  });
+
+  // Select inside the settle after an ordinary release commits that preview instead of grabbing,
+  // so each later row is one step off: the next "grabbed" hold is ordinary and seeks on release, its
+  // Select grabs, and the next "ordinary" hold is grabbed, so Home goes back where playback was.
+  test(host + ' Select inside the settle after a release commits the preview, not a grab', () => {
+    const { p, w } = watchPlayer(host, 100, true);
+    const arrow = host === 'tvOS' ? 'longRight' : 'right';
+    freshHold(p, host, arrow);
+    p.send(arrow, 1);
+    advance(300);
+    p.render().onPress();
+    expect(p.seeks).toEqual([190]);
+    advance(1000);
+    land(p, w);
+    freshHold(p, host, arrow);
+    p.send(arrow, 1);
+    advance(1000);
+    land(p, w);
+    expect(p.seeks).toEqual([190, 280]);
+    p.render().onPress();
+    advance(1000);
+    expect(p.seeks).toEqual([190, 280]);
+    freshHold(p, host, arrow);
+    expect(p.position()).toBe(370);
+    p.background();
+    w.home();
+    expect(w.back()).toEqual({ position: 280, paused: true });
   });
 }

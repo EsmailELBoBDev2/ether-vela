@@ -161,6 +161,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const deliverySwitch = useRef<string | null>(null);
   const [qualityNotice, setQualityNotice] = useState('');
   const presented = useRef(false);
+  /** A TV timeline target already sent to the player: the place a Home checkpoint records until a report
+   * shows the player there. The app can be suspended before the player reports the new picture. */
+  const committedSeek = useRef<{ seconds: number; from: number; paused: boolean; sessionId: string; sourceGeneration: number } | null>(null);
   const reported = useRef<Snapshot | null>(null);
   const { kind, id } = target;
   const ownerRef = useRef(owner);
@@ -207,6 +210,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
       timelineRef.current.discard();
       seeks.cancel();
+      committedSeek.current = null;
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -250,6 +254,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     if (!suspending && away.current?.source) away.current = null;
     timelineRef.current.discard();
     seeks.cancel();
+    committedSeek.current = null;
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
   }, [vela, external, kind, id, seeks]);
 
@@ -277,9 +282,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // watch while the app is away, until the viewer closes it.
   const suspend = useCallback(() => {
     away.current = backgroundCheckpoint(position.current, presented.current, paused.current);
+    const committed = committedSeek.current;
     if (Platform.isTV && sessionId && sourceGeneration !== undefined) {
-      // A newer preview supersedes an earlier step still in the VOD queue.
-      const seconds = timelineRef.current.takeForBackground() ?? seeks.take();
+      const sent = committed?.sessionId === sessionId && committed.sourceGeneration === sourceGeneration ? committed : undefined;
+      // A newer preview supersedes an earlier step still in the VOD queue, and both supersede one already sent.
+      const seconds = timelineRef.current.takeForBackground() ?? seeks.take() ?? sent?.seconds;
+      if (sent) away.current.paused = sent.paused;
       if (seconds !== undefined) {
         away.current.position = seconds;
         away.current.source = { sessionId, sourceGeneration };
@@ -346,7 +354,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     [vela],
   );
 
-  const dispatch = useCallback((input: CommandInput, step?: 'early' | 'settled') => {
+  const dispatch = useCallback((input: CommandInput, step?: 'early' | 'settled', timelineCommit = false) => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
     if (input.type === 'mute' || input.type === 'volume') {
       if (input.type === 'mute' && !input.muted && forcedMute()) return;
@@ -384,6 +392,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     if (input.type === 'pause') viewerPaused.current = true;
     else if (input.type === 'play' || input.type === 'catchUp') viewerPaused.current = false;
     // A seek leaves the presented place; the player's next presenting report says where it is.
+    if (input.type === 'seek' || input.type === 'seekBy') {
+      const earlier = committedSeek.current;
+      committedSeek.current = timelineCommit && input.type === 'seek' && current ? {
+        seconds: input.seconds, from: position.current, paused: presented.current ? paused.current : earlier?.paused ?? false,
+        sessionId: current.sessionId, sourceGeneration: current.sourceGeneration,
+      } : null;
+    }
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
     if (input.type === 'quality') {
       vela.playback.markQualityChoice(sessionIdRef.current);
@@ -440,11 +455,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       return !!seek && seek.plan.sessionId === current.sessionId && seek.plan.sourceGeneration === current.sourceGeneration &&
         seek.plan.seekGeneration === current.seekGeneration && performance.now() < seek.until;
     };
+    const timelineCommit = Platform.isTV && timelineRef.current.isSettling();
     if (bufferedStep && quiet && !versionRequest.current && !landing() && canSeekLocally(current, latest.current, input.seconds)) {
       // The first buffered step can reach the engine with the input event. A newer
       // step supersedes any target whose timer was delayed by the controls rendering.
       seeks.cancel();
-      dispatch(command, 'early');
+      dispatch(command, 'early', timelineCommit);
       return;
     }
     seeks.submit(input.seconds, function sendTarget(seconds) {
@@ -458,9 +474,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (active?.sessionId === current.sessionId && active.sourceGeneration === current.sourceGeneration &&
           !versionRequest.current) {
-        dispatch({ type: 'seek', seconds }, bufferedStep ? 'settled' : undefined);
+        dispatch({ type: 'seek', seconds }, bufferedStep ? 'settled' : undefined, timelineCommit);
       }
-    }, Platform.isTV && timelineRef.current.isSettling());
+    }, timelineCommit);
   }, [vela, dispatch, seeks]);
 
   // The sleep timer (core sleep.ts, as spoken audio has it): an ordinary pause after some minutes, or at
@@ -850,6 +866,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           setRollbackMessage('');
         }
         presented.current = presentedAfter(presented.current, reported.current, next);
+        // A report from before the seek is still at (or playing on from) the place it left.
+        const sent = committedSeek.current;
+        if (sent && presented.current && next.seekTarget == null &&
+            Math.abs(next.position - sent.seconds) < Math.abs(next.position - sent.from)) committedSeek.current = null;
         if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
           setSound(previous => reportedPlaybackSound(previous, next));
         }
