@@ -100,6 +100,7 @@ export type RemoteTimeline = {
   stopRepeat?(direction?: -1 | 1): void;
   cancelPress?(direction: -1 | 1): void;
   finishHold?(): void;
+  otherInput?(): void;
   onBackground?(): void;
 };
 
@@ -112,6 +113,9 @@ export function routeTimelineArrow(event: RemoteEvent, timeline: RemoteTimeline 
   if (!capturesTvRemote() || (eventType !== 'left' && eventType !== 'right')) {
     if (!timeline) return false;
     const action = scrubberRemoteAction(event, timeline.focused, timeline.disabled);
+    // Select reaches the timeline as a press; a long-down is judged by the timeline itself.
+    const longDown = (eventType === 'longLeft' || eventType === 'longRight') && Number(event.eventKeyAction) === 0;
+    if (!longDown && !['select', 'longSelect', 'focus', 'blur'].includes(eventType)) timeline.otherInput?.();
     switch (action?.type) {
       case 'step': timeline.step(action.direction); break;
       case 'swipe':

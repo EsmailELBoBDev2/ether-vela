@@ -1993,6 +1993,65 @@ for (const host of tvHosts) {
   }
 }
 
+// A held key starts again after Select only once it can be a new press: the
+// release was lost and the remote stayed quiet, or Select toggled the grab.
+// Vega's key normalizer owns the press: without the raw release it never sends
+// another long press for that key, so these rows do not apply there.
+function freshHold(p: ReturnType<typeof player>, host: string, arrow: string) {
+  p.send(arrow, 0);
+  if (host !== 'tvOS') advance(320);
+  if (host === 'Android TV' || host === 'Fire OS') p.send(arrow, 0, 1);
+  p.holdFor(arrow, 300);
+}
+for (const host of tvHosts.filter(h => h !== 'Vega')) {
+  for (const mode of modes) {
+    test(host + ' ' + mode + ' hold, Select, release lost, quiet, then a new hold', () => {
+      const p = player(host);
+      const arrow = holdInMode(p, host, mode);
+      p.render().onPress();
+      p.render();
+      advance(1500);
+      p.render();
+      freshHold(p, host, arrow);
+      expect(p.position()).toBe(280);
+      p.send(arrow, 1);
+      advance(2000);
+      p.render();
+      expect(p.seeks).toEqual([190, 280]);
+    });
+  }
+  test(host + ' hold, Select, release lost, another key, then a new hold at once', () => {
+    const p = player(host);
+    const arrow = holdInMode(p, host, 'ordinary');
+    p.render().onPress();
+    p.render();
+    p.send('up', 1);
+    p.render();
+    freshHold(p, host, arrow);
+    expect(p.position()).toBe(280);
+    p.send(arrow, 1);
+    advance(2000);
+    p.render();
+    expect(p.seeks).toEqual([190, 280]);
+  });
+  test(host + ' hold, Select, Select grabs, then a hold moves the grab', () => {
+    const p = player(host);
+    const arrow = holdInMode(p, host, 'ordinary');
+    p.render().onPress();
+    p.render().onPress();
+    p.render();
+    freshHold(p, host, arrow);
+    expect(p.position()).toBe(280);
+    p.send(arrow, 1);
+    advance(2000);
+    p.render();
+    expect(p.seeks).toEqual([190]);
+    p.render().onPress();
+    advance(2000);
+    expect(p.seeks).toEqual([190, 280]);
+  });
+}
+
 // The ramp is the same while grabbed: past 500 ms each tick adds two steps.
 for (const host of tvHosts) {
   test(host + ' grabbed hold accelerates and waits for Select', () => {

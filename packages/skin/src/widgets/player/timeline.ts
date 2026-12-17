@@ -24,6 +24,8 @@ type Preview = {
 
 const SETTLE_MS = 650;
 const STALE_REPEAT_MS = 500;
+/** A held key that Select stopped starts again once it has been quiet this long. */
+const SELECTED_QUIET_MS = 1000;
 
 /** One timeline per playback source. Controls can disappear while the watch
  * stays open. Every way out takes the same last step before calling the player. */
@@ -33,8 +35,8 @@ export function playbackTimeline(current = () => true, sessionBackground = false
   let hold: Hold | undefined;
   let step: Step | undefined;
   let settling = false;
-  /** A hold Select ended: its key is still down, and a repeated long press must not restart it. */
-  let selected: Direction | undefined;
+  /** A hold Select ended: its key may still be down, and a repeated long press must not restart it. */
+  let selected: { direction: Direction; seen: number } | undefined;
   const pendingPress = { current: null as TimelinePress | null };
 
   function stopHold() {
@@ -46,7 +48,7 @@ export function playbackTimeline(current = () => true, sessionBackground = false
   }
 
   function stopRepeat(direction?: Direction) {
-    if (!direction || selected === direction) selected = undefined;
+    if (!direction || selected?.direction === direction) selected = undefined;
     if (pendingPress.current && (!direction || pendingPress.current.direction === direction)) {
       pendingPress.current.state = 'interrupted';
       pendingPress.current = null;
@@ -117,7 +119,11 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       if (!explicit) settle = setTimeout(consume, SETTLE_MS);
     },
     startRepeat(direction: Direction) {
-      if (hold?.direction === direction || selected === direction) return;
+      if (hold?.direction === direction) return;
+      if (selected?.direction === direction && performance.now() - selected.seen < SELECTED_QUIET_MS) {
+        selected.seen = performance.now();
+        return;
+      }
       stopRepeat();
       hold = { direction, start: performance.now() };
       run(hold);
@@ -136,8 +142,12 @@ export function playbackTimeline(current = () => true, sessionBackground = false
     stopRepeat,
     /** Select: the running hold ends until its key is released; a press still down keeps its own release. */
     stopHold() {
-      if (hold) selected = hold.direction;
+      selected = hold && { direction: hold.direction, seen: performance.now() };
       stopHold();
+    },
+    /** Any other remote input ends what Select stopped. */
+    otherInput() {
+      selected = undefined;
     },
     cancelPress(direction: Direction) {
       stopRepeat(direction);
