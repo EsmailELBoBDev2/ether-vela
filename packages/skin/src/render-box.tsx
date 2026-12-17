@@ -420,7 +420,9 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, disabled, focusPaint) : null;
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
-  const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env),
+  // A lite tile wrapper only needs the final frame of its entrance motion.
+  const settled = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index) : undefined;
+  const frame = { style: { ...style, ...pointer.style, ...settled }, ...a11yProps(node, ctx, env),
     ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
@@ -570,8 +572,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const homeNativeFocusRoute = !!homeLayout && !!route && host.nativeFocusPaint;
   useEffect(() => {
     if (!homeNativeFocusRoute || !homeActive) return;
-    return () => host.setFlag(HERO_RAIL_FOCUSED, false);
-  }, [homeNativeFocusRoute, homeActive, host.setFlag]);
+    return () => {
+      homeHeader?.paint.railChanged(false);
+      host.setFlag(HERO_RAIL_FOCUSED, false);
+    };
+  }, [homeNativeFocusRoute, homeActive, host.setFlag, homeHeader?.paint]);
   const setHeroBehind = homeHeader?.paint.setHeroBehind;
   const headerBottom = homeHeader?.bottom ?? 0;
   const updateHeroBehind = useCallback(() => {
@@ -728,7 +733,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
-  if (previewLayout && cardExpansion && typeof style.width === 'number') {
+  if (!liteRender() && previewLayout && cardExpansion && typeof style.width === 'number') {
     const target = Math.max(style.width, Math.min(availableWidth, previewLayout.artworkHeight * cardExpansion.aspect));
     style = { ...style, width: target,
       transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
@@ -742,7 +747,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // redraws those few nodes, not every card that arrived with a motion.
   const opening = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true) : undefined;
   const change = useChangeMotion(node, env.still);
-  const motion = leaving ? MENU_LEAVE : change ? { ...opening, ...change } : opening;
+  const motion = leaving && !liteRender() ? MENU_LEAVE : change ? { ...opening, ...change } : opening;
   const rowId = ctx.row?.id ?? '';
 
   const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
@@ -1330,7 +1335,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           if (header?.hero && canFocusHome) {
             const shelfFocused = visible && !inHeader && !inHero && !!ctx.row;
             header.paint.setRowFocused(shelfFocused);
-            if (host.nativeFocusPaint) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
+            if (host.nativeFocusPaint && (!liteRender() || header.paint.railChanged(shelfFocused))) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
           const { card, row } = ctx;
           const homeCard = guidedTV && parentHomeFocus && card && row && target;

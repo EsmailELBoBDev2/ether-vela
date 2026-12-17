@@ -1,3 +1,4 @@
+import { liteRender } from './device-tier';
 import { Platform } from 'react-native';
 // Motion presets (docs/skin-schema.md) as Reanimated 4 CSS animations: the library's keyframes,
 // a document's own, duration, delay with stagger, easing, iterations, direction and fill. Under
@@ -22,7 +23,7 @@ export function easing(text: string | undefined): string | ReturnType<typeof cub
 export function animation(preset: Motion | undefined, own: Record<string, Keyframes>, still: boolean, index: number, stagger?: { step: number; cap: number }, instant = false, active = true): Record<string, unknown> | undefined {
   if (!preset) return undefined;
   if (!runs(preset, active, Platform.isTV)) return undefined;
-  if (usesStaticDocumentMotion()) {
+  if (liteRender() || usesStaticDocumentMotion()) {
     return preset.iterations !== 'infinite' ? settledFrame(preset, own, still) : undefined;
   }
   const name = still ? preset.still?.keyframes : preset.keyframes;

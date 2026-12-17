@@ -39,12 +39,13 @@ function layers(node: BoxNode): (CssT | undefined)[] {
 }
 
 /** Whether a box only draws. */
-export function plainBox(node: BoxNode): boolean {
+export function plainBox(node: BoxNode, settled = false): boolean {
+  if (node.motion && !settled) return false;
   const known = answers.get(node);
   if (known !== undefined) return known;
   const id = text(node.id);
   const testId = text(node.testId);
-  const plain = !node.press && !node.focusWithin && !node.group && !node.escape?.length && !node.pager && !node.motion && !node.onChange
+  const plain = !node.press && !node.focusWithin && !node.group && !node.escape?.length && !node.pager && !node.onChange
     && !node.fit && !node.navMore && !node.readingStop && !node.readingStopWhen?.length && node.role !== 'navigation'
     // Boxes the renderer knows by id: the library's views row and the search groups' grids.
     && !id.includes('vela-library') && !id.includes('vela-search-server-grid')

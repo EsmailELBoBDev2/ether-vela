@@ -203,6 +203,10 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
     && !fx.imageBlur && (src === ctx.card.poster || src === ctx.card.backdrop)
     && (contentFit === 'cover' || contentFit === 'contain')
     && typeof source === 'object' && source.uri && /^https?:\/\//i.test(source.uri) && !source.headers) {
+    if (contentFit === 'cover') {
+      return <Tile style={style as ViewStyle} uri={source.uri} contain={false}
+        pointerEvents="none" importantForAccessibility="no-hide-descendants" />;
+    }
     return <Frame style={style as ViewStyle} pointerEvents="none" importantForAccessibility="no-hide-descendants">
       <Tile style={frame} uri={source.uri} contain={contentFit === 'contain'} />
     </Frame>;
