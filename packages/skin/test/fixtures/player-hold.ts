@@ -1934,6 +1934,8 @@ function holdInMode(p: ReturnType<typeof player>, host: string, mode: Mode, viaF
 const holdEndings: Record<string, Record<Mode, [number[], boolean, number[]?]>> = {
   release: { ordinary: [[190], false, [190]], grabbed: [[], true, [190]] },
   Select: { ordinary: [[190], false, [190]], grabbed: [[190], false, [190]] },
+  // The host reports the held key as down again after Select (a repeated long press or key repeat).
+  'Select, key down again': { ordinary: [[190], false, [190]], grabbed: [[190], false, [190]] },
   swipe: { ordinary: [[], true, [220]], grabbed: [[], true, [220]] },
   cancel: { ordinary: [[190], false, [190]], grabbed: [[], true, [190]] },
   blur: { ordinary: [[190], false], grabbed: [[], false] },
@@ -1955,6 +1957,11 @@ for (const host of tvHosts) {
         const arrow = holdInMode(p, host, mode, ending === 'cancel');
         switch (ending) {
           case 'Select': p.render().onPress(); break;
+          case 'Select, key down again':
+            p.render().onPress();
+            p.render();
+            p.send(arrow, 0, 2);
+            break;
           case 'swipe': p.send('swipeRight', 0); break;
           case 'cancel': p.right('cancelled'); break;
           case 'blur': p.render().onBlur(); break;
@@ -1984,6 +1991,26 @@ for (const host of tvHosts) {
       });
     }
   }
+}
+
+// The ramp is the same while grabbed: past 500 ms each tick adds two steps.
+for (const host of tvHosts) {
+  test(host + ' grabbed hold accelerates and waits for Select', () => {
+    const p = player(host);
+    p.render().onPress();
+    const arrow = host === 'tvOS' ? 'longRight' : 'right';
+    p.send(arrow, 0);
+    if (host !== 'tvOS') advance(320);
+    if (host === 'Android TV' || host === 'Fire OS') p.send(arrow, 0, 1);
+    p.holdFor(arrow, 600);
+    expect(p.position()).toBe(280);
+    p.send(arrow, 1);
+    advance(2000);
+    expect([p.position(), p.seeks]).toEqual([280, []]);
+    p.render().onPress();
+    advance(2000);
+    expect(p.seeks).toEqual([280]);
+  });
 }
 
 // Home in either event order. An ordinary preview is the restart position; a

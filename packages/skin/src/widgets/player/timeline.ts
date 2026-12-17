@@ -33,6 +33,8 @@ export function playbackTimeline(current = () => true, sessionBackground = false
   let hold: Hold | undefined;
   let step: Step | undefined;
   let settling = false;
+  /** A hold Select ended: its key is still down, and a repeated long press must not restart it. */
+  let selected: Direction | undefined;
   const pendingPress = { current: null as TimelinePress | null };
 
   function stopHold() {
@@ -44,6 +46,7 @@ export function playbackTimeline(current = () => true, sessionBackground = false
   }
 
   function stopRepeat(direction?: Direction) {
+    if (!direction || selected === direction) selected = undefined;
     if (pendingPress.current && (!direction || pendingPress.current.direction === direction)) {
       pendingPress.current.state = 'interrupted';
       pendingPress.current = null;
@@ -114,7 +117,7 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       if (!explicit) settle = setTimeout(consume, SETTLE_MS);
     },
     startRepeat(direction: Direction) {
-      if (hold?.direction === direction) return;
+      if (hold?.direction === direction || selected === direction) return;
       stopRepeat();
       hold = { direction, start: performance.now() };
       run(hold);
@@ -131,8 +134,11 @@ export function playbackTimeline(current = () => true, sessionBackground = false
       }, STALE_REPEAT_MS);
     },
     stopRepeat,
-    /** Select: the running hold ends; a press still down keeps its own release. */
-    stopHold,
+    /** Select: the running hold ends until its key is released; a press still down keeps its own release. */
+    stopHold() {
+      if (hold) selected = hold.direction;
+      stopHold();
+    },
     cancelPress(direction: Direction) {
       stopRepeat(direction);
       if (pending?.direction === direction && !pending.explicit) consume();
