@@ -4,6 +4,7 @@
 // before React, sign-in or a chosen viewer: it waits here until the app can search, then opens
 // Search with it for whichever viewer is active by then.
 import type { AuthPhase } from '@vela/core';
+import { START_WAIT_MS } from '@vela/skin/src/widgets/player/start-failure';
 import { allowsTvRemoteSearch } from './tv-remote-search-policy';
 
 /** Routes a signed-out app shows: search waits until the viewer has left them signed in. */
@@ -18,6 +19,11 @@ export interface SearchGate {
   /** A viewer is active and none is being chosen (viewerSettled). */
   viewerSettled: boolean;
   pathname: string;
+  /** The state the player of the watch in front last reported (its snapshot's `state`), undefined until it
+   * reports one or with no watch in front. */
+  watchPlayback?: string;
+  /** Milliseconds on a steady clock (Date.now()). */
+  now: number;
 }
 
 export type SearchStep = { open: string } | 'drop';
@@ -46,41 +52,70 @@ export function viewerSettled(choice: ViewerChoice): boolean {
     && !choice.addingViewer && !choice.groupOfferPending && !choice.groupOfferDue;
 }
 
+/** A watch still starting: Search waits for its playback to be playing or paused, so it never covers a start
+ * (on Apple TV a covered player is stopped, and started again when the viewer comes back). Other players and
+ * interactive apps report no start and are searched over at once. */
+function watchStarting(gate: SearchGate): boolean {
+  return gate.pathname.startsWith('/watch/') && gate.watchPlayback !== 'playing' && gate.watchPlayback !== 'paused';
+}
+
 export interface SystemSearch {
-  /** A term arrived (the latest wins). Blank opens Search as it is, except over a player. */
+  /** A term arrived (the latest wins; over a player an empty one does not replace one with text). Blank opens
+   * Search as it is, except over a player. */
   deliver(term: string): void;
   /** The app went to the background: a term still waiting is dropped (sign-in left unfinished). */
   background(): void;
   /** What to do with the waiting term now, if anything; a step taken clears it. */
   next(gate: SearchGate): SearchStep | undefined;
+  /** While a term is held for a starting watch: when the hold ends (later than `now`) and it opens anyway. */
+  heldUntil(now: number): number | undefined;
   /** Called when a term arrives, so the app can look at it. */
   subscribe(listener: () => void): () => void;
 }
 
 export function createSystemSearch(): SystemSearch {
   let pending: string | undefined;
+  /** The latest term with text since the last step: an empty one after it does not drop it over a player. */
+  let text: string | undefined;
+  /** When a term was first held for a starting watch. */
+  let heldSince: number | undefined;
   const listeners = new Set<() => void>();
   return {
     deliver(term) {
       pending = term.trim();
+      if (pending) text = pending;
       listeners.forEach(listener => listener());
     },
     background() {
-      pending = undefined;
+      pending = text = heldSince = undefined;
     },
     next(gate) {
       if (pending === undefined) return undefined;
+      const player = !allowsTvRemoteSearch(gate.pathname);
       // Over a player or interactive app a term opens Search on top, as a search link always has, so
       // the viewer can search from inside a show. An empty one leaves the player alone and is not
       // kept for later. (Remote Search on Android TV is off over a player.)
-      if (!pending && !allowsTvRemoteSearch(gate.pathname)) {
-        pending = undefined;
-        return 'drop';
+      if (player && !pending) {
+        pending = text;
+        if (pending === undefined) { heldSince = undefined; return 'drop'; }
+      }
+      // A watch still starting keeps the term until its playback is under way. If it ends first (a failure,
+      // Back, an unavailable title), the term opens Search wherever the viewer is then. Never for longer than
+      // the player waits before it says the start is taking longer than expected: then Search opens over it.
+      if (player && watchStarting(gate)) {
+        heldSince ??= gate.now;
+        if (gate.now - heldSince < START_WAIT_MS) return undefined;
+      } else {
+        heldSince = undefined;
       }
       if (gate.phase !== 'signed-in' || !gate.interactive || !gate.viewerSettled || SIGNED_OUT_ROUTES.includes(gate.pathname)) return undefined;
       const term = pending;
-      pending = undefined;
+      pending = text = heldSince = undefined;
       return { open: term };
+    },
+    heldUntil(now) {
+      const until = pending === undefined || heldSince === undefined ? undefined : heldSince + START_WAIT_MS;
+      return until !== undefined && until > now ? until : undefined;
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -91,6 +126,26 @@ export function createSystemSearch(): SystemSearch {
 
 /** The app's one queue: the native intent's terms and search links both go here. */
 export const systemSearch = createSystemSearch();
+
+/** The watch in front and its player's last reported state (SearchGate.watchPlayback). */
+let watchPlayback: { owner: object; state?: string } | undefined;
+const watchPlaybackListeners = new Set<() => void>();
+
+/** A focused watch reports its player's state; `end` when it leaves the front, for that watch only. */
+export function reportWatchPlayback(owner: object, state: string | undefined, end = false): void {
+  if (end && watchPlayback?.owner !== owner) return;
+  watchPlayback = end ? undefined : { owner, state };
+  watchPlaybackListeners.forEach(listener => listener());
+}
+
+export function currentWatchPlayback(): string | undefined {
+  return watchPlayback?.state;
+}
+
+export function subscribeWatchPlayback(listener: () => void): () => void {
+  watchPlaybackListeners.add(listener);
+  return () => { watchPlaybackListeners.delete(listener); };
+}
 
 /** The search term a link carries (`vela://search?q=...`, `/search?q=...`): '' for a search link
  * without one, undefined for any other link. */

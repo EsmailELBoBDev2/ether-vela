@@ -1,12 +1,12 @@
 // Opens Search for a term the system delivered on Apple TV (system-search.ts holds the rules).
 import { usePathname } from 'expo-router';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { Vela as Store } from '@vela/core';
 import { systemSearchRequests } from '@vela/search-native';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { router } from './router';
-import { seedSearchField, systemSearch, type SearchGate } from './system-search';
+import { currentWatchPlayback, seedSearchField, subscribeWatchPlayback, systemSearch, type SearchGate } from './system-search';
 
 export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays }: {
   store: Store;
@@ -17,6 +17,7 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
 }) {
   const pathname = usePathname();
   const interactive = useContext(LaunchInteractive);
+  const watchPlayback = useSyncExternalStore(subscribeWatchPlayback, currentWatchPlayback);
   const [arrivals, setArrivals] = useState(0);
   const close = useRef(closeOverlays);
   close.current = closeOverlays;
@@ -39,7 +40,14 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
   }, []);
 
   useEffect(() => {
-    const step = systemSearch.next({ phase, interactive, viewerSettled, pathname });
+    const now = Date.now();
+    const step = systemSearch.next({ phase, interactive, viewerSettled, pathname, watchPlayback, now });
+    const until = systemSearch.heldUntil(now);
+    if (until !== undefined) {
+      // Held for a starting watch: look again when the hold runs out.
+      const timer = setTimeout(() => setArrivals(count => count + 1), until - now);
+      return () => clearTimeout(timer);
+    }
     if (!step || step === 'drop') return;
     const term = step.open;
     close.current();
@@ -48,6 +56,6 @@ export function SystemSearchOpener({ store, phase, viewerSettled, closeOverlays 
       seedSearchField(term);
     }
     if (pathname !== '/search') router.navigate({ pathname: '/search', params: term ? { q: term } : {} });
-  }, [arrivals, phase, interactive, viewerSettled, pathname, store]);
+  }, [arrivals, phase, interactive, viewerSettled, pathname, watchPlayback, store]);
   return null;
 }

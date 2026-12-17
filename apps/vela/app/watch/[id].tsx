@@ -24,6 +24,7 @@ import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-mode
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
+import { reportWatchPlayback } from '../../src/system-search';
 import { markPlayStart } from '../../src/play-start';
 import { watchAllowed } from '../../src/watch-gate';
 import { TrailerEmbedWatch } from '../../src/trailer-embed';
@@ -136,6 +137,15 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     : target.kind === 'title' && target.versionId ? () => selectVersion() : undefined;
   // The chrome can show startup, Retry and Close before a media plan or frame arrives.
   useWatchLaunchReady(!!skin);
+  // Apple TV's system search waits until this watch's playback is under way (system-search.ts).
+  const playerState = session.chrome.snapshot?.state;
+  const searchOwner = useRef({});
+  useEffect(() => {
+    if (!focused) return;
+    const owner = searchOwner.current;
+    reportWatchPlayback(owner, playerState);
+    return () => reportWatchPlayback(owner, undefined, true);
+  }, [focused, playerState]);
   const sessionId = session.view.plan?.sessionId ?? '';
   const channels = liveView.guide?.channels;
   // A programme from the archive flicks channels too: up and down tune the neighbours live.

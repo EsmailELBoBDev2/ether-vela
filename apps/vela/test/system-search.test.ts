@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { START_WAIT_MS } from '@vela/skin/src/widgets/player/start-failure';
 import { createSystemSearch, fieldSeed, searchLinkTerm, viewerSettled, type SearchGate, type SystemSearch, type ViewerChoice } from '../src/system-search';
 
-const ready: SearchGate = { phase: 'signed-in', interactive: true, viewerSettled: true, pathname: '/' };
+const ready: SearchGate = { phase: 'signed-in', interactive: true, viewerSettled: true, pathname: '/', now: 0 };
 
 describe('a search term from the system', () => {
   test('opens Search at once when the app can search', () => {
@@ -80,7 +81,9 @@ describe('a search term from the system', () => {
     for (const [term, pathname, step] of cases) {
       const search = createSystemSearch();
       search.deliver(term);
-      expect([term, pathname, search.next({ ...ready, pathname })]).toEqual([term, pathname, step]);
+      // A watch whose playback is under way (a watch still starting is below).
+      const watchPlayback = pathname.startsWith('/watch/') ? 'playing' : undefined;
+      expect([term, pathname, search.next({ ...ready, pathname, watchPlayback })]).toEqual([term, pathname, step]);
       // Nothing is kept for later: an empty term during playback does not open Search when it ends.
       expect(search.next(ready)).toBeUndefined();
     }
@@ -89,8 +92,8 @@ describe('a search term from the system', () => {
   test('a term during playback still waits for a viewer being chosen', () => {
     const search = createSystemSearch();
     search.deliver('jaws');
-    expect(search.next({ ...ready, viewerSettled: false, pathname: '/watch/title-1' })).toBeUndefined();
-    expect(search.next({ ...ready, pathname: '/watch/title-1' })).toEqual({ open: 'jaws' });
+    expect(search.next({ ...ready, viewerSettled: false, pathname: '/watch/title-1', watchPlayback: 'playing' })).toBeUndefined();
+    expect(search.next({ ...ready, pathname: '/watch/title-1', watchPlayback: 'playing' })).toEqual({ open: 'jaws' });
   });
 
   test('a term from a search link waits through sign-in and a viewer choice the same way', () => {
@@ -121,6 +124,138 @@ describe('a search term from the system', () => {
   });
 });
 
+describe('a term while a watch is still starting', () => {
+  const watch = '/watch/title-1';
+  // Where the app is, with what the watch's player last reported (undefined: nothing yet, e.g. no plan).
+  const at: Record<string, Partial<SearchGate>> = {
+    none: { pathname: '/' },
+    'title page': { pathname: '/title/title-1' },
+    'pushed, nothing reported': { pathname: watch },
+    idle: { pathname: watch, watchPlayback: 'idle' },
+    loading: { pathname: watch, watchPlayback: 'loading' },
+    buffering: { pathname: watch, watchPlayback: 'buffering' },
+    recovering: { pathname: watch, watchPlayback: 'recovering' },
+    playing: { pathname: watch, watchPlayback: 'playing' },
+    paused: { pathname: watch, watchPlayback: 'paused' },
+    failed: { pathname: watch, watchPlayback: 'failed' },
+    ended: { pathname: watch, watchPlayback: 'ended' },
+    disc: { pathname: '/disc/title-2' },
+    multiview: { pathname: '/multiview' },
+    'interactive app': { pathname: '/play/app/counter' },
+  };
+  const gate = (where: string): SearchGate => ({ ...ready, ...at[where] });
+  type Step = ReturnType<SystemSearch['next']>;
+
+  test('one term: held while the watch starts, opened over playing or paused playback; empty does nothing', () => {
+    const held = undefined;
+    const cases: [string, Step, Step][] = [
+      // where, a term with text, an empty term
+      ['none', { open: 'jaws' }, { open: '' }],
+      ['title page', { open: 'jaws' }, { open: '' }],
+      ['pushed, nothing reported', held, 'drop'],
+      ['idle', held, 'drop'],
+      ['loading', held, 'drop'],
+      ['buffering', held, 'drop'],
+      ['recovering', held, 'drop'],
+      ['failed', held, 'drop'],
+      ['ended', held, 'drop'],
+      ['playing', { open: 'jaws' }, 'drop'],
+      ['paused', { open: 'jaws' }, 'drop'],
+      // Players that report no start: as before, at once.
+      ['disc', { open: 'jaws' }, 'drop'],
+      ['multiview', { open: 'jaws' }, 'drop'],
+      ['interactive app', { open: 'jaws' }, 'drop'],
+    ];
+    for (const [where, text, empty] of cases) {
+      for (const [term, step] of [['jaws', text], ['  ', empty]] as const) {
+        const search = createSystemSearch();
+        search.deliver(term);
+        expect([where, term, search.next(gate(where))]).toEqual([where, term, step]);
+      }
+    }
+  });
+
+  test('order, replacement and backgrounding', () => {
+    type Action = ['deliver', string] | ['at', string, Step] | ['background'];
+    const cases: [string, Action[]][] = [
+      ['held until playing', [['deliver', 'jaws'], ['at', 'pushed, nothing reported', undefined], ['at', 'loading', undefined],
+        ['at', 'playing', { open: 'jaws' }], ['at', 'playing', undefined]]],
+      ['held until paused', [['deliver', 'jaws'], ['at', 'loading', undefined], ['at', 'paused', { open: 'jaws' }]]],
+      ['a failed start keeps it until the player is gone', [['deliver', 'jaws'], ['at', 'loading', undefined],
+        ['at', 'failed', undefined], ['at', 'none', { open: 'jaws' }]]],
+      ['Back before the player was ready: opens where the viewer went', [['deliver', 'jaws'],
+        ['at', 'pushed, nothing reported', undefined], ['at', 'title page', { open: 'jaws' }]]],
+      ['a newer term replaces a held one', [['deliver', 'jaws'], ['at', 'loading', undefined], ['deliver', 'alien'],
+        ['at', 'loading', undefined], ['at', 'playing', { open: 'alien' }], ['at', 'none', undefined]]],
+      ['an empty term leaves a held one held', [['deliver', 'jaws'], ['at', 'loading', undefined], ['deliver', ''],
+        ['at', 'loading', undefined], ['at', 'playing', { open: 'jaws' }]]],
+      ['text then empty before the queue looks', [['deliver', 'jaws'], ['deliver', ''], ['at', 'loading', undefined],
+        ['at', 'playing', { open: 'jaws' }]]],
+      ['empty then text before the queue looks', [['deliver', ''], ['deliver', 'jaws'], ['at', 'loading', undefined],
+        ['at', 'playing', { open: 'jaws' }]]],
+      ['an empty term first, then one with text', [['deliver', ''], ['at', 'loading', 'drop'], ['deliver', 'jaws'],
+        ['at', 'loading', undefined], ['at', 'playing', { open: 'jaws' }]]],
+      ['an empty term is not kept for after the player', [['deliver', ''], ['at', 'loading', 'drop'], ['at', 'none', undefined]]],
+      ['off a player the latest term wins, empty too', [['deliver', 'jaws'], ['deliver', ''], ['at', 'none', { open: '' }]]],
+      ['backgrounding drops a held term', [['deliver', 'jaws'], ['at', 'loading', undefined], ['background'],
+        ['at', 'playing', undefined], ['at', 'none', undefined]]],
+      ['a term after backgrounding is held again', [['deliver', 'jaws'], ['at', 'loading', undefined], ['background'],
+        ['deliver', 'alien'], ['at', 'loading', undefined], ['at', 'playing', { open: 'alien' }]]],
+    ];
+    for (const [name, actions] of cases) {
+      const search = createSystemSearch();
+      actions.forEach((action, index) => {
+        if (action[0] === 'deliver') search.deliver(action[1]);
+        else if (action[0] === 'background') search.background();
+        else expect([name, index, search.next(gate(action[1]))]).toEqual([name, index, action[2]]);
+      });
+    }
+  });
+
+  test('the hold is bounded: a start that neither plays nor ends opens Search after the player\'s own wait', () => {
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    expect(search.heldUntil(0)).toBeUndefined();
+    expect(search.next({ ...gate('loading'), now: 1_000 })).toBeUndefined();
+    expect(search.heldUntil(1_000)).toBe(1_000 + START_WAIT_MS);
+    // A newer term is held from the first one's start, not longer.
+    search.deliver('alien');
+    expect(search.next({ ...gate('failed'), now: 1_000 + START_WAIT_MS - 1 })).toBeUndefined();
+    expect(search.next({ ...gate('failed'), now: 1_000 + START_WAIT_MS })).toEqual({ open: 'alien' });
+    expect(search.heldUntil(1_000 + START_WAIT_MS)).toBeUndefined();
+  });
+
+  test('the bound starts again for a term after backgrounding, and ends with the step', () => {
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    expect(search.next({ ...gate('loading'), now: 0 })).toBeUndefined();
+    search.background();
+    expect(search.heldUntil(1)).toBeUndefined();
+    search.deliver('alien');
+    expect(search.next({ ...gate('loading'), now: 20_000 })).toBeUndefined();
+    expect(search.next({ ...gate('loading'), now: 20_000 + START_WAIT_MS - 1 })).toBeUndefined();
+    expect(search.next({ ...gate('playing'), now: 20_001 })).toEqual({ open: 'alien' });
+    expect(search.heldUntil(20_001)).toBeUndefined();
+  });
+
+  test('past the bound a held term still waits for a viewer, without a timer', () => {
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    expect(search.next({ ...gate('loading'), now: 0 })).toBeUndefined();
+    expect(search.next({ ...gate('loading'), viewerSettled: false, now: START_WAIT_MS })).toBeUndefined();
+    expect(search.heldUntil(START_WAIT_MS)).toBeUndefined();
+    expect(search.next({ ...gate('loading'), now: START_WAIT_MS + 5 })).toEqual({ open: 'jaws' });
+  });
+
+  test('a held term still waits for a viewer being chosen once playback is under way', () => {
+    const search = createSystemSearch();
+    search.deliver('jaws');
+    expect(search.next(gate('loading'))).toBeUndefined();
+    expect(search.next({ ...gate('playing'), viewerSettled: false })).toBeUndefined();
+    expect(search.next(gate('playing'))).toEqual({ open: 'jaws' });
+  });
+});
+
 describe('a settled viewer', () => {
   const settled: ViewerChoice = { viewerId: 'viewer-a', pickerOpen: false, profileList: false, plexSwitching: false,
     addingViewer: false, groupOfferPending: false, groupOfferDue: false };
@@ -142,7 +277,7 @@ describe('a settled viewer', () => {
   test('signed out: the term waits through sign-in and the offered profile choice, then opens for the chosen viewer', () => {
     const search = createSystemSearch();
     const gate = (choice: Partial<ViewerChoice>, phase: SearchGate['phase'] = 'signed-in', pathname = '/') =>
-      search.next({ phase, interactive: true, pathname, viewerSettled: viewerSettled({ ...settled, ...choice }) });
+      search.next({ phase, interactive: true, pathname, now: 0, viewerSettled: viewerSettled({ ...settled, ...choice }) });
     search.deliver('arrival');
     expect(gate({ viewerId: '' }, 'signed-out', '/sign-in')).toBeUndefined();
     expect(gate({ viewerId: 'viewer-a', groupOfferPending: true })).toBeUndefined();
