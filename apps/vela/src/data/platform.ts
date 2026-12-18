@@ -20,6 +20,10 @@ import { secrets } from './secrets';
 import { preferences } from './preferences';
 import { androidFocusOutline } from './native-focus-outline';
 
+const nativeRouteFocus = requireOptionalNativeModule<{
+  recoverRouteFocus?(scope: number, preferred: number | null): void;
+}>('VelaPlayer');
+
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
 const appleTv = Platform.isTV && Platform.OS === 'ios';
@@ -57,6 +61,7 @@ const tvFacts: TvHostFacts = {
   androidHardwareNavigation: Platform.OS === 'android',
   outsetFocusShadow: Platform.OS !== 'android' || Number(Platform.Version) >= 28,
   nativeScrollLayout: true,
+  recoverRouteFocus: androidTv ? nativeRouteFocus?.recoverRouteFocus : undefined,
   nativeFocusOutline: androidTv ? androidFocusOutline : undefined,
   focusAwareClipping: androidTv ? neighbours => ({
     nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: true,

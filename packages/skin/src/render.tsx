@@ -1,3 +1,4 @@
+import { PreferredRouteFocus } from './focus-boundary';
 // Select the renderer for each node and compose document routes and their host providers.
 import { homeFocusOwner, preferredFocusDestination } from './home-focus-owner';
 import type { Focusable } from './escape';
@@ -97,6 +98,11 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   const [homeHeader, setHomeHeader] = useState<Focusable>();
   const [registerHomeHeader] = useState(() => preferredFocusDestination(setHomeHeader));
   const [homeEntry, setHomeEntry] = useState<number>();
+  const setPreferredRouteFocus = useContext(PreferredRouteFocus);
+  useLayoutEffect(() => {
+    setPreferredRouteFocus?.(homeEntry);
+    return () => setPreferredRouteFocus?.(undefined);
+  }, [homeEntry, setPreferredRouteFocus]);
   const [registerHomeEntry] = useState(() => preferredFocusDestination(setHomeEntry));
   const header = useMemo(() => shell?.headers.length
     ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,

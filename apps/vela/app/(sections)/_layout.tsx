@@ -141,8 +141,9 @@ function SectionsContent() {
     : content;
   // Keep the navigator registered while the covered scene's effects are disconnected.
   return <PlaybackActivity route="(sections)">
-    {framedHost && shell && guidedTvFocus()
-      ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
+    {guidedTvFocus()
+      ? <FocusBoundary active={focused} routeKey={key} routeTransitionMs={transition.current.animated ? SECTION_SLIDE_MS : 0}
+          style={{ flex: 1 }}>{drawn}</FocusBoundary>
       : Platform.OS === 'web' ? drawn : <View style={{ flex: 1 }} accessibilityElementsHidden={!focused}
           importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'} aria-hidden={!focused}>{drawn}</View>}
   </PlaybackActivity>;
