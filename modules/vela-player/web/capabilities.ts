@@ -54,6 +54,13 @@ const audioFormats: [string, string][] = [
   ['alac', 'audio/mp4; codecs="alac"'],
   ['pcm', 'audio/wav; codecs="1"'],
 ];
+/** Container and codec combinations the browser accepts through MSE. */
+export function diagnosticMseDecoders(): { mime: string }[] {
+  const source = (globalThis as typeof globalThis & { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource
+    ?? globalThis.MediaSource;
+  return [...videoFormats, ...audioFormats].filter(([, mime]) => source?.isTypeSupported(mime)).map(([, mime]) => ({ mime }));
+}
+
 /** Audio-only files the browser opens itself (m4a and m4b are mp4). */
 const audioContainers: [string, string][] = [
   ['flac', 'audio/flac'],

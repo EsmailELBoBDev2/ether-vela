@@ -48,6 +48,10 @@ class VelaPlayerModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("VelaPlayer")
+
+    AsyncFunction("diagnosticFacts") {
+      appContext.reactContext?.let(DiagnosticFacts::read)
+    }
     Constant("liveScrubSeek") { true }
 
     Function("bufferedSeek") { viewTag: Int, seek: Map<String, Any?> ->

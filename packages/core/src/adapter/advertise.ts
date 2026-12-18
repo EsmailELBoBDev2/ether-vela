@@ -3,6 +3,7 @@ import type { ServerAdapter, ServerDescription } from './index';
 import {
   hasAiSearch,
   hasAudioFallback,
+  hasClientDiagnostics,
   hasDescriptiveSearch,
   hasDeviceGrantSignIn,
   hasDiscMenus,
@@ -49,6 +50,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
     ...server,
     ...(plexHomeProfileEnroll === true ? { plexHomeProfileEnroll } : {}),
     features: {
+      ...(hasClientDiagnostics(adapter) && description.features.clientDiagnostics
+        ? { clientDiagnostics: description.features.clientDiagnostics } : {}),
       passwordSignIn: operation('passwordSignIn', hasPasswordSignIn(adapter)),
       deviceGrant: operation('deviceGrant', hasDeviceGrantSignIn(adapter)),
       quickConnect: operation('quickConnect', hasQuickConnectSignIn(adapter)),

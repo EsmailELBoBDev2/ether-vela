@@ -121,3 +121,5 @@ export type { SwitchableProfile } from './wire';
 export { AdaptiveWarmGate, adaptiveVod, adaptiveVodPolicy, adaptiveRungs, canChangeRungHeight, canCommitFirstTarget, encoderCanUpgrade, encoderPace, encoderPacedResponse, firstUpgradeBudget, mayAbandonOpeningLoad, openingTranscodeQueueFull, queuedRepairRetainMs, shouldRetreatFromEncoderUpgrade, rungSwitchBufferMs, rungCanKeepUp, transcodeCanGrow, type AdaptiveRungFact } from './adaptive-vod';
 
 export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingDSP, shapingActive, shapingFor, type AudioShapingRoutes } from './audio/shaping';
+
+export { diagnosticOffer, type DiagnosticHostFacts } from './diagnostics';

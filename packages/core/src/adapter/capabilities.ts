@@ -35,6 +35,13 @@ export function hasTitleManagement(api: ServerAdapter): api is ServerAdapter & T
  * usually Ether) belongs here as a new capability, never as a core obligation.
  */
 
+export interface ClientDiagnostics {
+  sendDiagnostics(report: V.DiagnosticReport): Promise<V.DiagnosticReceipt>;
+}
+export function hasClientDiagnostics(adapter: ServerAdapter): adapter is ServerAdapter & ClientDiagnostics {
+  return 'sendDiagnostics' in adapter && typeof adapter.sendDiagnostics === 'function';
+}
+
 /** A public description can be read while viewer credentials are being validated. */
 export interface PublicDescription {
   readonly publicDescription: true;

@@ -32,6 +32,7 @@ import { initialSeriesTracks, SeriesTracks, type SeriesTracksState } from './ser
 import { initialLibraryOrders, LibraryOrders, type LibraryOrdersState } from './library-orders';
 import { initialLibraryViews, LibraryViews, type LibraryViewsState } from './library-views';
 import { PlexRelocator } from './plex-relocate';
+import { Diagnostics } from './diagnostics';
 import { Session } from './session';
 import { ownerFeatures, type OwnerFeatures } from './owner-features';
 import { idle, StateBox, type Loadable } from './state';
@@ -113,6 +114,7 @@ export interface Vela {
   /** The audio app's search (scopeTo its library), answering in `musicSearch`. */
   musicSearch: Search;
   playback: Playback;
+  diagnostics: Diagnostics;
   disc: Disc;
   live: Live;
   screens: Screens;
@@ -172,7 +174,10 @@ export function createVela(options: VelaOptions): Vela {
   const box = new StateBox<VelaState>(initialState);
   const session = new Session(options, next => box.update('ownerFeatures', current =>
     next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
-      && next.calendarAvailable === current.calendarAvailable ? current : next));
+      && next.calendarAvailable === current.calendarAvailable
+      && next.clientDiagnostics?.available === current.clientDiagnostics?.available
+      && next.clientDiagnostics?.maxBytes === current.clientDiagnostics?.maxBytes
+      && next.clientDiagnostics?.minIntervalSeconds === current.clientDiagnostics?.minIntervalSeconds ? current : next));
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
@@ -201,6 +206,7 @@ export function createVela(options: VelaOptions): Vela {
     musicSearch.refreshProgress();
     return true;
   };
+  const diagnostics = new Diagnostics(session);
   const playback = new Playback(
     box,
     session,
@@ -216,6 +222,7 @@ export function createVela(options: VelaOptions): Vela {
     options.markPlayStart,
     options.streamingPlaybackEvents,
     options.playbackPreferences,
+    diagnostics.ring,
   );
   const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
   const audio = new Audio(box, session, playback);
@@ -269,6 +276,7 @@ export function createVela(options: VelaOptions): Vela {
     search,
     musicSearch,
     playback,
+    diagnostics,
     disc,
     live: new Live(box, session, playback),
     screens,
