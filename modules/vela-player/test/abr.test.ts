@@ -218,3 +218,39 @@ test('a completed range supplies capacity only when explicitly unpaced and uncac
     expect(!!estimator.adaptiveBody).toBe(status === 206 && marker === '0' && !cache);
   }
 });
+
+test.each([
+  [208.8, 14.4, 54, 114, 48.2],
+  [278.6, 37.8, 47, 133, 136.2],
+])('lab.38 Auto climbs at 10s despite presentation drops at %d Mbps', (mbps, buffer, dropped, total, uhdMbps) => {
+  const abr = new AdaptiveBitrate();
+  const ladder = [720, 1080, 2160].map((height, index) => ({
+    id: String(height), height, bandwidth: [7.4e6, 24.2e6, uhdMbps * 1e6][index],
+    mime: 'video/mp4', url: '/test', copyRung: height === 2160 && uhdMbps === 136.2, encodeSpeed: 2,
+  }));
+  const low = abr.openVod(ladder, 7.4e6);
+  abr.loadedVod(low, buffer);
+  const estimator = new BandwidthEstimator();
+  const sample = (rate: number, at: number, paced = false) => {
+    const body = new SegmentBodyTransfer();
+    body.read(100_000, 0);
+    body.read(900_000, 8000 / rate);
+    estimator.sampleSegment(body, 1000, false, at, { paced });
+  };
+  // Model unpaced bodies at the card rates. The capture has no per-read timings.
+  sample(mbps, 1000);
+  sample(2, 9500, true);
+  const high = abr.chooseVod(ladder, low, buffer, estimator.vod(10000), dropped / total, 10000);
+  expect(high.height).toBe(2160);
+  abr.loadedVod(high, 23.2);
+  for (const [now, rate, ahead, ratio] of [
+    [30000, 301.8, 23.2, 11 / 28], [40000, 309.8, 33.2, 62 / 133],
+    [90000, 308.5, 31, 86 / 172], [100000, 309.2, 35.2, 73 / 133],
+  ]) {
+    sample(rate, now);
+    expect(abr.chooseVod(ladder, high, ahead, estimator.vod(now), ratio, now)).toBe(high);
+  }
+  sample(13, 102000);
+  sample(14, 103000);
+  expect(abr.chooseVod(ladder, high, 2, estimator.vod(103000), 0, 103000)).toBe(low);
+});

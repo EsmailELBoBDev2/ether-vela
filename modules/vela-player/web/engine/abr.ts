@@ -162,7 +162,7 @@ export class AdaptiveBitrate {
 
   chooseVod(
     ladder: Rendition[], current: Rendition, buffer: number, estimate: ReturnType<BandwidthEstimator['vod']>,
-    dropRatio: number, now: number, opening = false,
+    _dropRatio: number, now: number, opening = false,
   ): Rendition {
     const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
     const manual = sorted.find(r => r.id === this.manual);
@@ -178,7 +178,7 @@ export class AdaptiveBitrate {
       (this.bufferObservation?.id === current.id && this.bufferObservation.growing);
     const minimumMs = opening ? Math.min(adaptiveVod.upgradeBufferMs, adaptiveVod.legacyTranscodeBufferMs) : adaptiveVod.upgradeBufferMs;
     if ((!this.steppedUp || (growing && bufferMs >= minimumMs)) &&
-      now >= this.holdUntil && dropRatio <= 0.01) {
+      now >= this.holdUntil) {
       const budget = this.steppedUp ? estimate.sustained : estimate.first;
       const observedPace = this.encoderObservation?.id === current.id ? this.encoderObservation.pace : undefined;
       const eligible = sorted.filter(r => r.bandwidth > current.bandwidth &&
@@ -197,9 +197,10 @@ export class AdaptiveBitrate {
     }
     const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs && !this.usesEncoder(current)
       ? estimate.latest * adaptiveVod.bandwidthFraction : estimate.downgrade;
-    if (dropRatio > 0.05 || (downBudget > 0 && current.bandwidth > downBudget)) {
-      const budget = dropRatio > 0.05 ? current.bandwidth - 1 : downBudget;
-      const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= budget &&
+    // Chrome reports drops for the frames being presented, potentially many
+    // segments behind the rendition being loaded. They cannot rate this fetch.
+    if (downBudget > 0 && current.bandwidth > downBudget) {
+      const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= downBudget &&
         rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         (!this.needsStartup(r) || bufferMs < adaptiveVod.unopenedUpgradeBufferMs) &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height)).at(-1);
