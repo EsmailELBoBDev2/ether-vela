@@ -703,7 +703,7 @@ export class Catalogue {
     await this.read('related', id, async connection => {
       const data = await this.retrying(() => connection.adapter.rows({ placement: 'detail', titleId: id }), signal);
       const images = await connection.images();
-      return data.items.map(row => feedRow(row, images, this.artWidth()));
+      return data.items.map(row => feedRow(row, images, this.artWidth())).filter(row => row.items.length > 0);
     }, false, signal);
   }
 

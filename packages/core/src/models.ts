@@ -215,6 +215,8 @@ export interface DetailModel {
   themeMusicUrl: string;
   themeMusicExpiresAt: number;
   related: Row[];
+  /** The title response supplied its own related shelves, even if empty. */
+  relatedFromTitle?: true;
   mediaFacts: string[];
   /** Plugin title detail sections, bounded and cleaned for display. */
   titleGuides?: TitleGuide[];
