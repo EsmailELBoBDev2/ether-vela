@@ -1,6 +1,7 @@
 package app.ether.vela.artwork
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -107,7 +108,8 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
       current = null
       return
     }
-    val decode = artworkDecode(width, height, cornerRadius, resources.displayMetrics.density)
+    val distant = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+    val decode = artworkDecode(width, height, cornerRadius, resources.displayMetrics.density, distant)
     val key = RequestKey(url, contain, decode)
     if (key == current) return
     current = key
