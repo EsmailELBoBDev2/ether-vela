@@ -50,16 +50,30 @@ function TitleDetail({ id, titleKind, library, media, galleryFrom, parent }: Tit
   }, [parentId, id, store]);
   const [opened, setOpened] = useState<{ id: string; revision: typeof revision }>();
   const openingReadPending = opened?.id !== id || opened?.revision !== revision;
-  const withSeasonContext = useCallback((host: SkinHost): SkinHost => {
-    const detail = host.env.detail;
+  const needsRelated = useVelaState(state => {
+    const detail = state.titles[id ?? '']?.value;
+    return !!detail && !detail.relatedFromTitle && !detail.pluginContainer && !detail.related.length;
+  });
+  const fallbackRelated = useVelaState(state => needsRelated ? state.related[id ?? '']?.value : undefined);
+  useEffect(() => {
+    if (!id || openingReadPending || mediaPage || !needsRelated) return;
+    const request = new AbortController();
+    void store.catalogue.related(id, request.signal);
+    return () => request.abort();
+  }, [id, openingReadPending, mediaPage, needsRelated, store]);
+  const withDetailContext = useCallback((host: SkinHost): SkinHost => {
+    const source = host.env.detail;
+    const detail = source && !source.relatedFromTitle && !source.related.length && fallbackRelated?.length
+      ? { ...source, related: fallbackRelated }
+      : source;
     const title = detail?.title[0];
     const seasonDetail = parentPoster && title && !title.poster
       ? { ...detail!, title: [{ ...title, poster: parentPoster }] }
       : detail;
-    return openingSeason || seasonDetail !== detail
+    return openingSeason || seasonDetail !== source
       ? { ...host, env: { ...host.env, openingTitle: openingSeason, detail: seasonDetail } }
       : host;
-  }, [openingSeason, parentPoster]);
+  }, [fallbackRelated, openingSeason, parentPoster]);
   useEffect(() => (id ? openTitle(id, () => setOpened({ id, revision })) : undefined), [id, openTitle, revision]);
   const back = useModalRoute(useCallback(() => backToOrigin(() => parent && parent !== id
     ? { pathname: '/title/[id]', params: { id: parent, library } }
@@ -101,7 +115,7 @@ function TitleDetail({ id, titleKind, library, media, galleryFrom, parent }: Tit
       ? <GalleryTitleScreen id={id ?? ''} library={library} galleryFrom={galleryFrom} active={focused} back={back} />
       : mediaPage
         ? <MediaTitleScreen id={id ?? ''} library={library} active={focused} back={back} />
-        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withSeasonContext}
+        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withDetailContext}
           openingTitleReadPending={openingReadPending} seriesTitle={!!parent || titleKind === 'show' || titleKind === 'season'} />;
   const chrome = <TitleChromeLayout.Provider value={reportChrome}>{content}</TitleChromeLayout.Provider>;
   return <DetailSystemBars>{chrome}</DetailSystemBars>;
