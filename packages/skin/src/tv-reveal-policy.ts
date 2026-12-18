@@ -1,11 +1,14 @@
 const MARGIN = 16;
 const SCROLL_SETTLE_MS = 320;
 
-export function revealOffset(y: number, targetHeight: number, offset: number, height: number, topBar: number, full: boolean): number | undefined {
+export type RevealMode = boolean | 'page-top';
+
+export function revealOffset(y: number, targetHeight: number, offset: number, height: number, topBar: number, mode: RevealMode): number | undefined {
+  if (mode === 'page-top') return 0;
   const clear = topBar + MARGIN;
   if (y - offset < clear) return Math.max(0, y - clear);
   const bottom = y + targetHeight + MARGIN;
-  if (full && bottom > offset + height) return Math.min(y - clear, bottom - height);
+  if (mode && bottom > offset + height) return Math.min(y - clear, bottom - height);
   return undefined;
 }
 
