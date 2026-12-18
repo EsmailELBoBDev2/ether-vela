@@ -261,6 +261,7 @@ struct LocalSeekLanding {
 
     let request: UUID
     let target: Double
+    let exact: Bool
     private(set) var departure: Double
     private enum Submission {
         case queued
@@ -277,13 +278,20 @@ struct LocalSeekLanding {
     }
 
     private var submission = Submission.queued
+    private var landingReported = false
+    private var readySince: TimeInterval?
     private var previousPicture: Double?
     private var previousPosition: Double?
 
-    init(request: UUID, target: Double, departure: Double) {
+    init(request: UUID, target: Double, departure: Double, exact: Bool = false) {
         self.request = request
         self.target = target
         self.departure = departure
+        self.exact = exact
+    }
+
+    func reachedTarget(_ position: Double) -> Bool {
+        position.isFinite && (!exact || abs(position - target) < 1)
     }
 
     var queued: Bool {
@@ -316,6 +324,8 @@ struct LocalSeekLanding {
         switch submission {
         case .deferred(let id) where id == ticket:
             submission = .sent
+            landingReported = false
+            readySince = nil
             return false
         case .active(let id) where id == ticket:
             return true
@@ -329,6 +339,29 @@ struct LocalSeekLanding {
         // AVPlayer may still settle this ticket. Require fresh presentation evidence.
         previousPicture = nil
         previousPosition = nil
+        readySince = nil
+    }
+
+    mutating func noteLanding(ticket: UInt64) {
+        guard submission.ticket == ticket else { return }
+        landingReported = true
+    }
+
+    mutating func readyLanding(ready: Bool, position: Double, now: TimeInterval) -> Ending? {
+        guard ready, position.isFinite else {
+            readySince = nil
+            return nil
+        }
+        if landingReported, let ticket = submission.ticket, reachedTarget(position) {
+            return .landed(ticket: ticket, position: position)
+        }
+        guard case .active = submission else { return nil }
+        // A clamp or a decoder landing may miss the requested time. Once the
+        // engine is steadily ready, release the seek at the actual playhead.
+        let since = readySince ?? now
+        readySince = since
+        guard now - since >= 0.75 else { return nil }
+        return .presented(request: request, position: position)
     }
 
     /// Consumes only the request that owns the ending. The session also checks the request UUID.
@@ -337,7 +370,7 @@ struct LocalSeekLanding {
         let position: Double
         switch ending {
         case .landed(let ticket, let rendered):
-            guard seek.submission.ticket == ticket else { return nil }
+            guard seek.submission.ticket == ticket, seek.reachedTarget(rendered) else { return nil }
             position = rendered
         case .interrupted(let ticket):
             guard seek.submission.ticket == ticket else { return nil }
@@ -358,7 +391,8 @@ struct LocalSeekLanding {
 
     mutating func observe(seeking: Bool, picture: Double?, position: Double, rendering: Bool = false) -> Double? {
         if rendering, position.isFinite { departure = position }
-        guard case .active = submission, !seeking, let picture, picture.isFinite, position.isFinite else {
+        guard case .active = submission, !seeking, let picture,
+              reachedTarget(picture), reachedTarget(position) else {
             previousPicture = nil
             previousPosition = nil
             return nil

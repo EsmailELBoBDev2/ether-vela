@@ -408,14 +408,15 @@ final class PlaybackClient {
             }
             let command = seekRequest ?? UUID()
             seekCommand = command
-            localSeek = seekRequest.map { LocalSeekLanding(request: $0, target: target, departure: departure) }
+            let exact = args.last == "absolute+exact"
+            localSeek = seekRequest.map { LocalSeekLanding(request: $0, target: target, departure: departure, exact: exact) }
             resetSubtitleWindow()
             drawCaptions()
             if seekRequest != nil {
                 dispatchLocalSeek()
             } else if let engine {
                 Task { @MainActor [weak self] in
-                    await self?.performSeek(to: target, command: command, engine: engine)
+                    await self?.performSeek(to: target, exact: exact, command: command, engine: engine)
                 }
             }
         case "live-edge":
@@ -443,14 +444,14 @@ final class PlaybackClient {
             guard let self, let engine = self.engine else { return }
             let ready = self.loadPhase.acceptsSeek && engine.isSessionReady && engine.state != .loading
             guard let target = self.localSeek?.takeTarget(request: request, ready: ready) else { return }
-            await self.performSeek(to: target, command: request, engine: engine)
+            await self.performSeek(to: target, exact: self.localSeek?.exact == true, command: request, engine: engine)
         }
     }
 
-    private func performSeek(to target: Double, command: UUID, engine: AetherEngine) async {
+    private func performSeek(to target: Double, exact: Bool, command: UUID, engine: AetherEngine) async {
         guard seekCommand == command, self.engine === engine, !dead, !failed else { return }
         audioReload = nil
-        await engine.seek(to: target)
+        await engine.seek(to: target, exact: exact)
     }
 
     private func load(_ url: URL, adoptingQueuedSeek: Bool = false) {
@@ -717,6 +718,7 @@ final class PlaybackClient {
                     guard !Task.isCancelled, !self.dead, !self.failed else { return }
                 }
                 self.loadPhase = .loaded
+                self.drawCaptions()
                 if opts.audioShaping != self.audioShaping { engine.setAudioShaping(self.audioShaping) }
                 if self.remoteHLS, let item = engine.currentAVPlayer?.currentItem, self.captionItem !== item {
                     self.observeHLSCaptions(item)
@@ -969,7 +971,7 @@ final class PlaybackClient {
         self.windowedSubtitles = nil
         // Clear the visible cue immediately, including when the clock is paused.
         rendering.setWindowedSubtitleCues([])
-        if let engine { rendering.drawCaptions(engine: engine, offset: subtitleOffset) }
+        if let engine { rendering.drawCaptions(engine: engine, time: 0) }
         rendering.setWindowedSubtitleCues(nil)
     }
 
@@ -987,14 +989,20 @@ final class PlaybackClient {
 
     private func drawCaptions() {
         guard let engine else { return }
+        let target = localSeek?.target ?? audioReload?.position ?? (engineLoaded ? nil : start)
+        let time = SubtitleWindow.cueTime(sourceTime: engine.clock.sourceTime, positioningAt: target, delay: subtitleOffset)
         if let windowedSubtitles {
-            windowedSubtitles.poll(mediaTime: engine.clock.sourceTime - subtitleOffset) { [weak self] in
+            windowedSubtitles.poll(mediaTime: time) { [weak self] in
                 self?.drawCaptions()
             }
             publishSubtitleError()
             rendering.setWindowedSubtitleCues(windowedSubtitles.cues)
+        } else {
+            // Embedded/ASS/PGS cues come from Aether's current decode window. It owns
+            // their source-PTS mapping and re-anchors its readers when the seek lands.
+            rendering.setWindowedSubtitleCues(target == nil && time.isFinite ? nil : [])
         }
-        rendering.drawCaptions(engine: engine, offset: subtitleOffset)
+        rendering.drawCaptions(engine: engine, time: time)
     }
     private func supportsHLSDolbyVision(_ facts: HLSDolbyVision) -> Bool {
         #if os(iOS) || os(tvOS)
@@ -1235,8 +1243,10 @@ final class PlaybackClient {
             if event.origin == .deferred || (event.origin == .programmatic && event.departure != nil) {
                 localSeek?.began(ticket: event.id, deferred: event.origin == .deferred)
             }
-            resetSubtitleWindow()
-            drawCaptions()
+            if localSeek == nil {
+                resetSubtitleWindow()
+                drawCaptions()
+            }
         case .superseded:
             if localSeek?.superseded(ticket: event.id) == true {
                 finishLocalSeek(.interrupted(ticket: event.id))
@@ -1249,10 +1259,15 @@ final class PlaybackClient {
             }
         case .rejected where event.origin == .deferred || (event.origin == .programmatic && event.departure != nil):
             finishLocalSeek(.rejected(ticket: event.id, target: event.target))
-        case .landed(let rendered):
-            resetSubtitleWindow(landingAt: engine.map { $0.clock.sourceTime - subtitleOffset })
-            finishLocalSeek(.landed(ticket: event.id, position: rendered))
-            drawCaptions()
+        case .landed:
+            if localSeek != nil {
+                // A late landing event can arrive before Aether lowers its seek gate.
+                localSeek?.noteLanding(ticket: event.id)
+                Task { @MainActor [weak self] in self?.reportPresentation() }
+            } else {
+                resetSubtitleWindow(landingAt: engine.map { $0.clock.sourceTime - subtitleOffset })
+                drawCaptions()
+            }
         default:
             break
         }
@@ -1262,8 +1277,8 @@ final class PlaybackClient {
     private func finishLocalSeek(_ ending: LocalSeekLanding.Ending, publish: Bool = true) -> UUID? {
         guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return nil }
         seekCommand = nil
-        if case .presented = ending {
-            resetSubtitleWindow()
+        if engineLoaded || loadPhase == .correctingAudio {
+            resetSubtitleWindow(landingAt: engine.map { $0.clock.sourceTime - subtitleOffset })
             drawCaptions()
         }
         properties["time-pos"] = result.position
@@ -1278,7 +1293,7 @@ final class PlaybackClient {
         guard !dead, !failed else { return }
         let starved: Bool
         let position: Double
-        var seekLanding: (UUID, Double)?
+        var seekLanding: LocalSeekLanding.Ending?
         var seeking = false
         var rendering = false
         if let reload = audioReload, let engine, engineLoaded, audioReloadLanded(reload, engine: engine) {
@@ -1325,7 +1340,7 @@ final class PlaybackClient {
             seeking = reading.seeking
             var picture: Double?
             if rendering {
-                picture = renderedSourceClock
+                picture = renderedSourceClock ?? (engine.videoRoute == .remoteBypass ? engine.currentAVPlayer?.currentTime().seconds : nil)
             } else if renderedSourceClock == nil, reading.playing, reading.framesExpected {
                 if engine.videoRoute == .loopback {
                     // AVPlayer can present cached segments without the muxer emitting new frames.
@@ -1335,15 +1350,26 @@ final class PlaybackClient {
                     picture = min(frame, reading.sourceClock)
                 }
             }
-            if let request = localSeek?.request,
-               let landed = localSeek?.observe(seeking: reading.seeking, picture: picture, position: position, rendering: rendering) {
-                seekLanding = (request, landed)
+            if let request = localSeek?.request {
+                let player = engine.currentAVPlayer
+                let ready = engine.isSessionReady && !reading.seeking && !reading.waiting
+                    && (reading.playing || engine.state == .paused)
+                    && player?.timeControlStatus != .waitingToPlayAtSpecifiedRate
+                // Remote HLS seeks and observations use item time. Subtitle polling
+                // resumes from the engine's corrected source clock on completion.
+                let seekPosition = engine.videoRoute == .remoteBypass ? player?.currentTime().seconds ?? position : position
+                seekLanding = localSeek?.readyLanding(ready: ready, position: seekPosition, now: reading.now)
+                if seekLanding == nil,
+                   let landed = localSeek?.observe(seeking: !ready, picture: picture, position: position, rendering: rendering) {
+                    seekLanding = .presented(request: request, position: landed)
+                }
             }
         } else {
             return
         }
-        let landed = seekLanding.flatMap { finishLocalSeek(.presented(request: $0.0, position: $0.1), publish: false) }
-        let reportPosition = localSeek == nil || rendering ? position : properties["time-pos"] as? Double ?? start
+        let landed = seekLanding.flatMap { finishLocalSeek($0, publish: false) }
+        let reportPosition = (landed == nil && (localSeek == nil || rendering))
+            ? position : properties["time-pos"] as? Double ?? start
         if isLive, rendering, !starved, !seeking, !reconnecting, properties["reconnecting"] as? Bool == true {
             // A live reload can resume after replacing the item and its retry cursor.
             // Clear the published flag when the new picture actually advances.

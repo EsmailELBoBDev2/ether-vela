@@ -3,6 +3,9 @@ import Foundation
 @main struct Probe {
     static func main() {
         subtitlesKeepAuthoredWindowPlacement()
+        exactSeekKeepsSubtitleCursorAtTarget()
+        exactSeekCanSettleOutsideTarget()
+        landingWhileBufferingWaitsForReadiness()
         subtitleWindowPolling()
         subtitleClockFollowsBackwardLanding()
         subtitleLandingResetsExhaustedBudget()
@@ -271,6 +274,68 @@ import Foundation
         precondition(polling.nextRead(at: 30_000, now: 241, inFlight: false) == nil)
         precondition(polling.resetWindow(reload: true))
         precondition(polling.nextRead(at: 240_000, now: 242, inFlight: false)?.from == 240_000)
+    }
+
+    static func exactSeekCanSettleOutsideTarget() {
+        let request = UUID()
+        var seek: LocalSeekLanding? = LocalSeekLanding(request: request, target: 100, departure: 50, exact: true)
+        precondition(seek?.takeTarget(request: request, ready: true) == 100)
+        seek?.began(ticket: 40)
+        seek?.noteLanding(ticket: 40)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 10) == nil)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 10.74) == nil)
+        // Buffering interrupts the ready period and starts a fresh grace interval.
+        precondition(seek?.readyLanding(ready: false, position: 96, now: 10.75) == nil)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 11) == nil)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 11.74) == nil)
+        let ending = seek?.readyLanding(ready: true, position: 96, now: 11.75)
+        let landed = ending.flatMap { LocalSeekLanding.finish(&seek, $0) }
+        precondition(landed?.request == request && landed?.position == 96 && seek == nil)
+    }
+
+    static func landingWhileBufferingWaitsForReadiness() {
+        let request = UUID()
+        var seek: LocalSeekLanding? = LocalSeekLanding(request: request, target: 100, departure: 50, exact: true)
+        precondition(seek?.takeTarget(request: request, ready: true) == 100)
+        seek?.began(ticket: 41)
+        seek?.noteLanding(ticket: 40)
+        precondition(seek?.readyLanding(ready: true, position: 100, now: 1) == nil)
+        seek?.noteLanding(ticket: 41)
+        precondition(seek?.readyLanding(ready: false, position: 100, now: 1.25) == nil)
+        precondition(seek?.readyLanding(ready: false, position: 100, now: 2) == nil)
+        // The same event can complete a paused seek when the engine becomes ready.
+        let ending = seek?.readyLanding(ready: true, position: 100, now: 2.25)
+        let landed = ending.flatMap { LocalSeekLanding.finish(&seek, $0) }
+        precondition(landed?.request == request && landed?.position == 100 && seek == nil)
+    }
+
+    static func exactSeekKeepsSubtitleCursorAtTarget() {
+        let request = UUID()
+        var seek: LocalSeekLanding? = LocalSeekLanding(request: request, target: 40, departure: 60, exact: true)
+        let timeline = SubtitleWindow(origin: 120)
+        var polling = SubtitleWindowPolling()
+        precondition(polling.nextRead(at: timeline.cursor(mediaTime: 58.5), now: 0, inFlight: false)?.from == 178_500)
+        precondition(polling.resetWindow())
+        precondition(seek?.takeTarget(request: request, ready: true) == 40)
+        seek?.began(ticket: 31)
+
+        func cueTime(_ clock: Double) -> Double {
+            SubtitleWindow.cueTime(sourceTime: clock, positioningAt: seek?.target, delay: 1.5)
+        }
+        precondition(cueTime(60) == 38.5 && cueTime(61) == 38.5)
+        precondition(polling.nextRead(at: timeline.cursor(mediaTime: cueTime(60)), now: 0, inFlight: false)?.from == 158_500)
+        precondition(polling.nextRead(at: timeline.cursor(mediaTime: cueTime(61)), now: 0.1, inFlight: true) == nil)
+        precondition(LocalSeekLanding.finish(&seek, .landed(ticket: 31, position: 60)) == nil)
+        precondition(seek?.observe(seeking: false, picture: 60, position: 60) == nil)
+        precondition(seek?.observe(seeking: false, picture: 60.2, position: 60.2) == nil)
+        precondition(seek?.observe(seeking: true, picture: 40, position: 40) == nil)
+        precondition(seek?.observe(seeking: false, picture: 40.1, position: 40.1) == nil)
+        precondition(seek?.observe(seeking: false, picture: 40.3, position: 40.3) == 40.3)
+        precondition(LocalSeekLanding.finish(&seek, .landed(ticket: 31, position: 40.25))?.request == request)
+        precondition(cueTime(40.25) == 38.75)
+
+        let cues = try! timeline.cues(Data("WEBVTT\n\n02:38.500 --> 02:40.000\nTarget\n".utf8))
+        precondition(cues.count == 1 && cues[0].start == 38.5 && cues[0].end == 40)
     }
 
     static func subtitlesKeepAuthoredWindowPlacement() {
