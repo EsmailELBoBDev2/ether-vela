@@ -199,9 +199,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, ble
   const showFacts = !!facts.delivery || facts.output.length > 0;
   const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
   const fade = topFade(look);
-  // Keep the web header's drag bounds above the decorative fade.
   const web = Platform.OS === 'web';
-  const rowFade = web ? 0 : fade;
   const [barWidth, setBarWidth] = useState<number | null>(null);
   const gap = look.size(look.small ? 14 : 20);
   const closeSize = 46;
@@ -237,7 +235,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, ble
           gap,
           paddingTop: look.small ? (look.short ? 4 : 18) : look.size(30),
           paddingHorizontal: look.gutter,
-          paddingBottom: rowFade + reserve,
+          paddingBottom: fade + reserve,
         }}
       >
         <ChromeButton
@@ -266,10 +264,9 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, ble
           </Text>
         </View>
         {showFacts ? <BarFactRow look={look} facts={facts} openInfo={nonTvInfo} start={factsStart}
-          available={factsWidth} fade={rowFade} /> : null}
+          available={factsWidth} fade={fade} /> : null}
         {nonTvInfo ? <InfoButton look={look} open={nonTvInfo} /> : null}
       </View>
-      {web ? <View pointerEvents={menuOpen ? 'box-none' : 'auto'} style={{ height: fade }} /> : null}
     </FocusZone>
   );
 });
