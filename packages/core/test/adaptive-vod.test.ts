@@ -188,3 +188,22 @@ test('only admit an exact eligible master offer and require history for a verifi
   expect(openingQuality({ ...plan, openingVariant: { ...plan.openingVariant!, id: 'stale' } }, hint)).toBeUndefined();
   expect(openingQuality({ ...plan, openingVariant: undefined }, hint)).toBeUndefined();
 });
+
+test('an Ether-selected copy beats the seed only within the declared codecs and cap', () => {
+  const client = { mse: true, videoCodecs: ['hevc'], audioCodecs: ['aac'] } as import('../src/wire').ClientCapabilities;
+  const hint = openingHint(client, { width: 3840, height: 2160 }, false)!;
+  expect(hint.sustainableBitrateKbps).toBe(10000);
+  const copy = { id: 'copy', url: '/copy', height: 2160, width: 3840, bitrate: 48_200_000, videoCodec: 'hvc1.1', audioCodec: 'mp4a.40.2' };
+  const low = { ...copy, id: 'low', url: '/low', height: 720, width: 1280, bitrate: 7_400_000 };
+  const plan = { selectedPathId: 'master', paths: [
+    { id: 'primary', kind: 'direct', transport: 'file', original: true },
+    { id: 'master', kind: 'transcode', transport: 'hls', adaptive: true, qualities: [copy, low] },
+  ], ladder: [copy, low].map(q => ({ height: q.height, bandwidth: q.bitrate, copy: q === copy })),
+  openingVariant: { id: 'copy', height: 2160, bitrateKbps: 48200, mode: 'copy', reason: '' } } as PlaybackPlan;
+  expect(openingQuality(plan, hint, client)).toBe(copy);
+  expect(openingQuality(plan, hint, { ...client, maxBitrate: 10e6 })).toBeUndefined();
+  expect(openingQuality(plan, hint, { ...client, videoCodecs: ['h264'] })).toBeUndefined();
+  expect(openingQuality(plan, hint, { ...client, audioCodecs: [] })).toBeUndefined();
+  expect(openingQuality({ ...plan, openingVariant: { id: 'low', height: 720, bitrateKbps: 7400, mode: 'transcode', reason: '' } }, hint, client)).toBe(low);
+  expect(transcodeOpeningBudget({ ...plan, selectedPathId: 'primary' }, false)).toBe(0);
+});

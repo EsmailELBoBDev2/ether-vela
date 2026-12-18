@@ -60,17 +60,28 @@ export function openingHint(
 }
 
 /** Validate against the selected master's offers. Never manufacture a URL from a server hint. */
-export function openingQuality(plan: PlaybackPlan, hint: PlaybackRequest['abr']) {
+export function openingQuality(plan: PlaybackPlan, hint: PlaybackRequest['abr'], client?: ClientCapabilities) {
   const opening = plan.openingVariant;
   if (!hint || !opening?.id || !adaptiveVodPolicy(plan)) return;
   const path = plan.paths.find(p => p.id === plan.selectedPathId);
   const quality = path?.qualities?.find(q => q.id === opening.id);
   if (!quality || quality.height !== opening.height || quality.width > hint.viewport.width ||
     quality.height > hint.viewport.height || !(quality.bitrate > 0) ||
-    Math.ceil(quality.bitrate / 1000) !== opening.bitrateKbps || opening.bitrateKbps > hint.sustainableBitrateKbps) return;
+    Math.ceil(quality.bitrate / 1000) !== opening.bitrateKbps) return;
   const rung = adaptiveRungs(plan.ladder).find(r => r.height === quality.height && r.bandwidth === quality.bitrate);
   if (!rung || !rungCanKeepUp(rung.speed, rung.copy) || opening.mode !== (rung.copy ? 'copy' : 'transcode')) return;
-  if (rung.copy && hint.estimateSource !== 'history') return;
+  // Ether decides local vs remote. Only an explicitly selected copy may bypass the
+  // network estimate. A sibling Original or a localized decision reason is no signal.
+  if (rung.copy && client) {
+    const family = (codec: string) => codec.toLowerCase().split('.')[0]!
+      .replace(/^(avc1|avc3)$/, 'h264').replace(/^(hev1|hvc1|h265)$/, 'hevc')
+      .replace(/^av01$/, 'av1').replace(/^vp09$/, 'vp9').replace(/^mp4a$/, 'aac');
+    const supports = (codec: string, declared: string[]) => declared.some(c => family(c) === family(codec));
+    if (quality.bitrate > (client.maxBitrate ?? Infinity) || quality.width > (client.maxWidth ?? Infinity) ||
+      quality.height > (client.maxHeight ?? Infinity) ||
+      !supports(quality.codec || quality.videoCodec, client.videoCodecs) ||
+      (quality.audioCodec && !supports(quality.audioCodec, client.audioCodecs))) return;
+  } else if (opening.bitrateKbps > hint.sustainableBitrateKbps || (rung.copy && hint.estimateSource !== 'history')) return;
   return quality;
 }
 

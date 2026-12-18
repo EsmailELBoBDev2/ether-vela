@@ -40,6 +40,7 @@ export function hlsRouteFacts(context: HostContext, source: Source): HlsRouteFac
   const MS = mediaSourceClass();
   const key = routeKey(context, source);
   return {
+    adaptiveVod: source.adaptive && !context.session.current?.live,
     packetOffered: context.session.current?.live ? context.runtimes.live : context.runtimes.hls,
     packetCapable: !!context.runtimes.originalPlayback,
     packetFailed: context.recovery.browserFallbacks.has(key),

@@ -9,7 +9,8 @@ import { readPosition, readDuration, readFrameMetrics } from './position';
 import { detachMedia } from './native-events';
 import { resetMedia, activateSource, releaseOriginal } from './media';
 import { emitHostEvent, publishHostState } from './events';
-import { routeKey, candidateSources, startupFallbackSource } from './quality';
+import { hlsBackend } from '../hls-route';
+import { hlsRouteFacts, routeKey, candidateSources, startupFallbackSource } from './quality';
 import { requestSwitch } from './authorizations';
 export function failPlayback(context: HostContext, failure: Failure) {
   const position = readPosition(context);
@@ -118,14 +119,14 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
       return;
     }
     // The segment pipeline could not start this stream (a playlist or codec it does not take):
-    // the browser's own HLS, where there is one, gets one try before the next source.
+    // try any remaining HLS backend before the next source.
     if (
       !readFailure &&
       context.media.backend === 'mse' &&
       !context.watchdog.everPlayed &&
       context.media.source?.delivery === 'hls' &&
       !context.recovery.segmentFallbacks.has(routeKey(context, context.media.source)) &&
-      context.surface.video.canPlayType('application/vnd.apple.mpegurl')
+      hlsBackend({ ...hlsRouteFacts(context, context.media.source), segmentsFailed: true })
     ) {
       context.recovery.segmentFallbacks.add(routeKey(context, context.media.source));
       if (context.recovery.segmentFallbacks.size > 32)

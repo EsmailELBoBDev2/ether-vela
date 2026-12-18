@@ -1062,7 +1062,9 @@ export class Playback {
       const maxHeight = Math.min(client.maxHeight ?? Infinity, display?.height || this.session.playbackScreenSize?.()?.height || Infinity,
         sdrViewport?.maxHeight ?? Infinity);
       const prior = this.priorDeliveryRate(key);
-      const preferred = openingQuality(plan, intent.openingHint);
+      const preferred = openingQuality(plan, intent.openingHint, {
+        ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, intent.recoveryBitrateBps ?? Infinity),
+      });
       const openingBudget = preferred?.bitrate ?? transcodeOpeningBudget(plan, this.box.get().playerSettings.metered,
         prior?.bps, maxHeight, client.maxBitrate);
       this.opening = { sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration,

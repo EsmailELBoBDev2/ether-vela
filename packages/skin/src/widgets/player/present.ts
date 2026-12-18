@@ -681,6 +681,17 @@ function playingQuality(snapshot: Snapshot | null, s: Pick<PlayerStats, 'resolut
   return msg('data.starting');
 }
 
+// Some engines report the active rendition but omit the pin after a seek.
+// Remember only a confirmed viewer choice on this source, never an Auto observation.
+export type ConfirmedQuality = Pick<Snapshot, 'sessionId' | 'sourceGeneration' | 'sourceId'> & { id: string };
+
+export function confirmedQuality(snapshot: Snapshot | null, pick?: ConfirmedQuality) {
+  if (!snapshot || !pick || snapshot.lockedQuality || snapshot.sessionId !== pick.sessionId ||
+    snapshot.sourceGeneration !== pick.sourceGeneration || snapshot.sourceId !== pick.sourceId ||
+    (pick.id !== `path:${snapshot.sourceId}` && snapshot.renditionId !== pick.id)) return snapshot;
+  return { ...snapshot, lockedQuality: pick.id };
+}
+
 function lockedQuality(snapshot: Snapshot | null, path: Path | undefined): string {
   const fixedPath = path && !adapts(path) && (path.original || (!path.qualities.length && (path.id === 'primary' || path.quality)));
   return fixedPath ? `path:${path.id}` : (snapshot?.lockedQuality ?? '');
