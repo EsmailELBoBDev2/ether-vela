@@ -324,6 +324,8 @@ export interface CalendarEvent {
 export interface CalendarResponse { events: CalendarEvent[] }
 
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
+  /** Related shelves in display order. Older servers supply them through /rows. */
+  related?: Row[];
   /** Series progress on container details. On an opted-in playable title, a curated successor, null to stop, or omitted to use series order. */ nextUp?: Title | null;
   /** Read-only plugin enrichment for this title (a content guide, say). Omitted by older servers. */
   titleDetails?: PluginTitleDetail[];

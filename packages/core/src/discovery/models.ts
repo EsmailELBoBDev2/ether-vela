@@ -706,6 +706,7 @@ export function detailModel(
   /** This device embeds trailers and the server allows it (trailerEmbedAllowed). */
   trailerEmbed = false,
 ): DetailModel {
+  const related = Array.isArray(data.related) ? data.related : undefined;
   const person = (value: { id?: string; name: string; role?: string; artwork?: ArtworkRef }): Person => {
     let portrait = '';
     if (value.artwork) {
@@ -771,7 +772,8 @@ export function detailModel(
     trailerReady: !!trailer && (trailer.playback.kind === 'embed' || (extraPlaybackFeature && trailer.extra.availability !== 'unavailable')),
     themeMusicUrl: theme.url,
     themeMusicExpiresAt: theme.expiresAt,
-    related: [],
+    related: related?.filter(row => row.items?.length > 0).map(row => feedRow(row, images, artWidth)) ?? [],
+    ...(related ? { relatedFromTitle: true } : {}),
     mediaFacts: [...facts, ...mediaFacts(data)],
     titleGuides: titleGuides(data.titleDetails),
     resumePosition: clock(position),
