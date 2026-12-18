@@ -41,10 +41,18 @@ export const playedBadge: Node = {
   children: [
     {
       type: 'icon',
+      when: [{ test: 'env.lite', not: true }],
       paths: boldCheck,
       viewBox: '0 0 24 24',
       style: { width: '18px', height: '18px' },
       small: { width: '14px', height: '14px' },
+    },
+    {
+      type: 'text',
+      when: [{ test: 'env.lite' }],
+      text: '✓',
+      style: { 'font-size': '18px', 'font-weight': '700' },
+      small: { 'font-size': '14px' },
     },
   ],
 };

@@ -75,6 +75,7 @@ export function homePosterOutline(content: () => HostInstance | null) {
 }
 
 type Outline = ReturnType<typeof homePosterOutline>;
+export const PosterRadius = createContext(0);
 export const HomePosterOutline = createContext<Outline | null>(null);
 export const HomePosterGroup = createContext<ReturnType<typeof groupLookStore> | null>(null);
 
@@ -103,17 +104,14 @@ interface SurfaceProps extends ComponentProps<typeof View> {
   paint: ViewStyle;
 }
 
-/** One rounded surface carries the artwork and its badges. Hosts without direct paint use the scroller ring. */
+/** One rectangular surface carries the artwork and its badges. Hosts without direct paint use the scroller ring. */
 export function LitePosterSurface({ outline, group, row, style, paint, ...props }: SurfaceProps) {
   const view = useRef<HostInstance>(null);
-  const { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
-    outlineColor, outlineStyle, outlineWidth, outlineOffset } = paint;
+  const { outlineColor, outlineStyle, outlineWidth, outlineOffset } = paint;
   const target = useMemo<PosterOutline>(() => ({
     view: () => view.current, row,
-    paint: { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
-      outlineColor, outlineStyle, outlineWidth, outlineOffset },
-  }), [row, borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
-    outlineColor, outlineStyle, outlineWidth, outlineOffset]);
+    paint: { outlineColor, outlineStyle, outlineWidth, outlineOffset },
+  }), [row, outlineColor, outlineStyle, outlineWidth, outlineOffset]);
   useLayoutEffect(() => {
     const surface = view.current;
     if (directOutline() && surface) {

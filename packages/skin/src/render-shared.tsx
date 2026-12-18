@@ -20,6 +20,7 @@ import { INHERITED, boxStyle, textStyle, type Css } from './translate';
 import { type Ctx, type Env } from './vocabulary';
 import { deref as derefValue } from './screen/scope';
 import { type PointerMode } from './pointer-policy';
+import { flattenShelfPaint } from './lite-shelf';
 import { liteRender } from './device-tier';
 
 export type RenderNode = ComponentType<{ node: RNode; ctx: Ctx }>;
@@ -299,6 +300,7 @@ export function rowsFor(node: RNode, c: Ctx, e: Env, ui: Interaction, group: Gro
   if (ui.focus && ring && rows.outline === undefined) rows.outline = 'auto';
   if (ui.active) overlay(node.active);
   if (disabled) overlay(node.disabledStyle);
+  if (c.row && e.route === 'home' && e.lite) flattenShelfPaint(rows, node.kind === 'box' && !!node.cardFrame);
   return rows;
 }
 
