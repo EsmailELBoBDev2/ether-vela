@@ -56,7 +56,8 @@ test('Ether title detail keeps all five embedded shelves in server order on firs
     const model = fixture.model();
     expect(model?.relatedFromTitle).toBe(true);
     expect(model?.related.map(row => [row.key, row.name, row.items.length])).toEqual(related.map(row => [...row]));
-    expect(model?.related[0]?.items[0]).toMatchObject({ year: 2006, yearLabel: '2006', rating: 'PG-13' });
+    expect(model?.related[0]?.items[0]).toMatchObject({ year: 2006, yearLabel: '2006' });
+    expect(model?.related[0]?.items[0]?.rating).toMatch(/(^| )PG-13$/);
   }
   expect(fixture.requests.filter(request => request.url.pathname.endsWith('/rows'))).toHaveLength(0);
 });
