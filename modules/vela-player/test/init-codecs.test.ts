@@ -154,3 +154,92 @@ test.each(['copy', 'invalid init', 'playlist failure', 'changeType rejected'])('
     else Reflect.deleteProperty(globalThis, 'MediaSource');
   }
 });
+
+test.each(['zero', 'title', 'reset per segment', 'unsupported init'])('seed climb to 1080p at the forward boundary with %s', async clock => {
+  const { SegmentPipeline } = await import('../web/engine/pipeline');
+  const origin = 480;
+  const appended: Array<[string, number]> = [];
+  const ranges = {
+    get length() { return appended.length ? 1 : 0; },
+    start: () => origin, end: () => appended.at(-1)![1] + 4,
+  };
+  const video = Object.assign(new EventTarget(), { ownerDocument: new EventTarget(), currentTime: origin,
+    readyState: 4, paused: false, playbackRate: 1, buffered: ranges });
+  const lowInit = init(trak(1, 'vide', 90000, visual('avc1', box('avcC', u8(1, 100, 0, 31)))));
+  const highInit = init(trak(2, 'vide', 1000, visual('avc1', box('avcC', u8(1, 100, 0, 40)))));
+  const base = { mime: initFacts(lowInit)!.mime, codec: 'h264', copyRung: false, encodeSpeed: 5, url: '/playlist' };
+  const low = { ...base, id: '720', height: 720, bandwidth: 5e6 };
+  const high = { ...base, id: '1080', height: 1080, bandwidth: 12e6 };
+  let mime = base.mime;
+  let active = lowInit;
+  class Buffer extends EventTarget {
+    buffered = ranges;
+    timestampOffset = 0;
+    changeType(type: string) { mime = type; }
+    appendBuffer(bytes: ArrayBuffer) {
+      if (bytes === lowInit || bytes === highInit) {
+        if (mime !== initFacts(bytes)!.mime) {
+          this.dispatchEvent(new Event('error'));
+          return;
+        }
+        active = bytes;
+      } else {
+        const time = fragmentStart(bytes, initFacts(active)!.timescales)! + this.timestampOffset;
+        appended.push([active === highInit ? high.id : low.id, time]);
+      }
+      this.dispatchEvent(new Event('updateend'));
+    }
+  }
+  class Media extends EventTarget {
+    static isTypeSupported(type: string) {
+      return clock !== 'unsupported init' || type !== initFacts(highInit)!.mime;
+    }
+    constructor() { super(); queueMicrotask(() => this.dispatchEvent(new Event('sourceopen'))); }
+    addSourceBuffer() { return new Buffer(); }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'MediaSource');
+  const create = URL.createObjectURL;
+  const lifetime = new AbortController();
+  try {
+    Object.defineProperty(globalThis, 'MediaSource', { value: Media, configurable: true });
+    URL.createObjectURL = () => 'blob:test';
+    const pipeline = new SegmentPipeline(video as unknown as HTMLVideoElement, () => {}, () => {});
+    pipeline.adaptiveVod = true;
+    pipeline.openingBudget = 10e6;
+    pipeline.timelineOriginSeconds = origin;
+    const fake = pipeline as any;
+    fake.playlist = async ({ id }: { id: string }) => ({
+      ended: true, targetDuration: 4, segments: Array.from({ length: 7 }, (_, sequence) => ({
+        sequence, start: sequence * 4, duration: 4, init: id, url: id + '/' + sequence,
+      })),
+    });
+    fake.bytes = async (url: string) => {
+      if (url === low.id) return lowInit;
+      if (url === high.id) return highInit;
+      const [id, seq] = url.split('/');
+      const seconds = id === low.id ? Number(seq) * 4 : clock === 'title' ? origin + Number(seq) * 4
+        : clock === 'zero' ? (Number(seq) - 4) * 4 : 0;
+      return box('moof', box('traf', full('tfhd', 0, u32(id === low.id ? 1 : 2)),
+        full('tfdt', 0, u32(seconds * (id === low.id ? 90000 : 1000))))).buffer;
+    };
+    pipeline.bandwidth.vod = () => ({ latest: 40e6, first: appended.length >= 4 ? 30e6 : 0,
+      sustained: 30e6, downgrade: 30e6, usefulBodies: 3, legacyUhdBudget: 0 });
+    await pipeline.run([low, high], origin, false, lifetime.signal);
+    if (clock === 'unsupported init') {
+      expect(appended).toEqual(Array.from({ length: 7 }, (_, i) => ['720', origin + i * 4]));
+      expect(pipeline.current?.id).toBe(low.id);
+      return;
+    }
+    expect(pipeline.lastAbrChoice?.id).toBe(high.id);
+    expect(pipeline.lastAppended).toEqual({ sequence: 6, rendition: high.id, start: 504,
+      timestampOffset: clock === 'title' ? 0 : clock === 'zero' ? 496 : 504 });
+    expect(appended).toEqual([['720', 480], ['720', 484], ['720', 488], ['720', 492],
+      ['1080', 496], ['1080', 500], ['1080', 504]]);
+    expect(mime).toBe(initFacts(highInit)!.mime);
+  } finally {
+    lifetime.abort();
+    URL.createObjectURL = create;
+    if (original) Object.defineProperty(globalThis, 'MediaSource', original);
+    else Reflect.deleteProperty(globalThis, 'MediaSource');
+  }
+});
