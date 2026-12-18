@@ -479,14 +479,14 @@ internal class Media3Engine(
             it.playback(null)
             it.clearTransfers()
           }
-          if (subtitleSeek == null) beginSubtitleSeek(newPosition.positionMs)
-        }
-        if (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT && state.publishedSeekPosition == null) {
-          beginSubtitleSeek(newPosition.positionMs)
         }
         when (reason) {
           Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT,
-          Player.DISCONTINUITY_REASON_AUTO_TRANSITION, Player.DISCONTINUITY_REASON_INTERNAL -> videoTrial.pause()
+          Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> {
+            if (subtitleSeek == null) beginSubtitleSeek(newPosition.positionMs)
+            videoTrial.pause()
+          }
+          Player.DISCONTINUITY_REASON_INTERNAL -> videoTrial.pause()
         }
       }
       override fun onTracksChanged(tracks: Tracks) {
@@ -729,13 +729,11 @@ internal class Media3Engine(
     state.position = windowStart?.plus(position) ?: timeline.titleTime(position)
     val ready = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED
     val seek = subtitleSeek
-    if (seek != null && (seek.landed(positionMs, ready) ||
-        (state.finished && state.publishedSeekPosition == null))) {
+    if (seek != null && seek.landed(positionMs, ready, android.os.SystemClock.elapsedRealtime())) {
       subtitleSeek = null
       state.seeking = false
       state.publishedSeekPosition = null
-      // A sync seek can land before the cursor we prefetched. Fetch from the actual landing.
-      if (seek.targetMs != null && positionMs < seek.targetMs) windowed.seek()
+      if (seek.needsWindowRefetch(positionMs)) windowed.seek()
       if (windowedTrack == null && !imageSubtitleSelected && assTrack == null) onSubtitleCues(player.currentCues)
     }
     state.live = window?.let { readLiveWindow(it, windowStart ?: 0.0) }
