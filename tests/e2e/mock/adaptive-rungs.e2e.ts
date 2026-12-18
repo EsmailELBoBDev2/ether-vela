@@ -3,7 +3,7 @@ import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
-test('MSE opens on the sustainable encoder without warming or requesting a lower rendition', async ({ app, browser, screen }) => {
+test('MSE opens on the sustainable encoder without warming or requesting an unsustainable rendition', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   test.skip(!await browser.evaluate(() => 'MediaSource' in window || 'ManagedMediaSource' in window),
     'Requires a browser with a Media Source implementation');
@@ -45,7 +45,11 @@ test('MSE opens on the sustainable encoder without warming or requesting a lower
       await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
         height: value.videoHeight, playing: value.currentTime > 1,
       })), { timeout: 30_000 }).toEqual({ height: 360, playing: true });
-      expect([...new Set(requests)]).toEqual(['360']);
+      // It opens on the sustainable 360p encoder, never warms or asks for the unsustainable 720p
+      // (speed 0.8), and may climb to the sustainable 540p once playing (fast first upgrade).
+      expect(requests[0]).toBe('360');
+      expect(requests).not.toContain('warm');
+      expect(requests).not.toContain('720');
       await app.open('/vela/');
     }
   } finally {
