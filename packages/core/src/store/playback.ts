@@ -2914,7 +2914,7 @@ export class Playback {
   /** Records playback evidence and returns true when it starts a resolution fallback. */
   snapshot(snapshot: LiveObservation & StallSample & {
     duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null;
-    droppedFrames?: number | null; totalFrames?: number | null; speed?: number; waiting?: boolean;
+    backend?: string | null; droppedFrames?: number | null; totalFrames?: number | null; speed?: number; waiting?: boolean;
     video?: { width: number; height: number } | null;
   }, display?: { width?: number; height?: number }): boolean | undefined {
     const current = this.box.get().playback;
@@ -3076,7 +3076,10 @@ export class Playback {
     const target = current.target;
     const remembered = plan.rememberedChoice?.active || (current.versions?.sessionId === plan.sessionId &&
       current.versions.sourceGeneration >= plan.sourceGeneration && current.versions.rememberedChoice?.active);
-    const eligible = snapshot.droppedFrames != null && snapshot.totalFrames != null && current.phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId &&
+    // MSE can present an older queued rendition while adaptive VOD is already
+    // loading another. Frame counts alone must not restart it on a capped plan.
+    const eligible = !(snapshot.backend === 'mse' && adaptiveVodPolicy(plan)) &&
+      snapshot.droppedFrames != null && snapshot.totalFrames != null && current.phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId &&
       !plan.live && !plan.catchUp && !plan.sourceFailure && plan.purpose !== 'preview' && !audioOutput &&
       target?.kind === 'title' && !target.versionId && !target.mediaSourceId &&
       !this.explicitQuality && !this.fixedQuality && !remembered &&

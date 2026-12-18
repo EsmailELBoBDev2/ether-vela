@@ -1,4 +1,5 @@
 import { adaptiveVod, canChangeRungHeight, canCommitFirstTarget, encoderCanUpgrade, encoderPace, firstUpgradeBudget, rungCanKeepUp, transcodeCanGrow } from '@vela/core';
+import { DecoderPressure } from './decoder-pressure';
 import type { Rendition } from './model';
 
 export class SegmentBodyTransfer {
@@ -102,6 +103,7 @@ export class BandwidthEstimator {
   }
 }
 export class AdaptiveBitrate {
+  readonly decoder = new DecoderPressure();
   private upSince = 0;
   manual: string | null = null;
   expensive = false;
@@ -162,7 +164,7 @@ export class AdaptiveBitrate {
 
   chooseVod(
     ladder: Rendition[], current: Rendition, buffer: number, estimate: ReturnType<BandwidthEstimator['vod']>,
-    dropRatio: number, now: number, opening = false,
+    now: number, opening = false,
   ): Rendition {
     const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
     const manual = sorted.find(r => r.id === this.manual);
@@ -173,15 +175,16 @@ export class AdaptiveBitrate {
       return sorted.filter(r => r.bandwidth < current.bandwidth && rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height)).at(-1) ?? current;
     }
+    const blocked = this.decoder.blockedHeight(now);
     const bufferMs = buffer * 1000;
     const growing = !this.usesEncoder(current) ||
       (this.bufferObservation?.id === current.id && this.bufferObservation.growing);
     const minimumMs = opening ? Math.min(adaptiveVod.upgradeBufferMs, adaptiveVod.legacyTranscodeBufferMs) : adaptiveVod.upgradeBufferMs;
     if ((!this.steppedUp || (growing && bufferMs >= minimumMs)) &&
-      now >= this.holdUntil && dropRatio <= 0.01) {
+      now >= this.holdUntil) {
       const budget = this.steppedUp ? estimate.sustained : estimate.first;
       const observedPace = this.encoderObservation?.id === current.id ? this.encoderObservation.pace : undefined;
-      const eligible = sorted.filter(r => r.bandwidth > current.bandwidth &&
+      const eligible = sorted.filter(r => r.bandwidth > current.bandwidth && (r.height ?? 0) < blocked &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height) &&
         (!this.usesEncoder(r) || encoderCanUpgrade(r.encodeSpeed, observedPace, current.height, r.height)));
       // If Ether cannot serve a completed range, trial just the next encoder
@@ -197,9 +200,8 @@ export class AdaptiveBitrate {
     }
     const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs && !this.usesEncoder(current)
       ? estimate.latest * adaptiveVod.bandwidthFraction : estimate.downgrade;
-    if (dropRatio > 0.05 || (downBudget > 0 && current.bandwidth > downBudget)) {
-      const budget = dropRatio > 0.05 ? current.bandwidth - 1 : downBudget;
-      const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= budget &&
+    if (downBudget > 0 && current.bandwidth > downBudget) {
+      const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= downBudget &&
         rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         (!this.needsStartup(r) || bufferMs < adaptiveVod.unopenedUpgradeBufferMs) &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height)).at(-1);
@@ -207,6 +209,12 @@ export class AdaptiveBitrate {
         this.holdAfterStall(now);
         return lower;
       }
+    }
+    if (current.height && current.height >= blocked) {
+      // A decoder cap can start the next smaller encoder. Never cascade down
+      // through already loaded rungs or start a network stall hold for this.
+      return sorted.filter(r => r.height && r.height < blocked && rungCanKeepUp(r.encodeSpeed, r.copyRung))
+        .sort((a, b) => a.height! - b.height!).at(-1) ?? current;
     }
     return current;
   }

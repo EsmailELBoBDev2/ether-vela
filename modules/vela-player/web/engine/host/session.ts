@@ -1,5 +1,5 @@
 import { holdSeekPicture } from './seek-picture';
-import { playsOnAfterEnd } from './continuation';
+import { playsOnAfterEnd, resumeVodRung } from './continuation';
 import type { PlaybackSession } from '../model';
 import type { HostContext } from './state';
 import { bindMedia, detachMedia } from './native-events';
@@ -118,6 +118,7 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     session.seekGeneration >= pending.seek &&
     session.seekGeneration <= pending.seek + 1 &&
     (session.sourceGeneration > pending.source || session.seekGeneration > pending.seek);
+  const previousRung = pipeline?.adaptiveVod && !context.quality.manual && !pending ? pipeline.current : undefined;
   const newSession = session.id !== context.session.current?.id;
   const initialLiveSeek = newSession && session.timeshift && (session.seekGeneration ?? 0) > 0;
   const at = handoff ? Math.max(pending.position, readPosition(context)) : (session.position ?? 0);
@@ -238,7 +239,7 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   if (intentionalLiveSeek) {
     context.session.pendingSeek = { position, startedAt: performance.now(), authorized: true };
   }
-  await activateSource(context, source, position, recovery, true);
+  await activateSource(context, resumeVodRung(previous, session, previousRung, source), position, recovery, true);
 }
 export function updateSession(context: HostContext, session: PlaybackSession) {
   if (session.id !== context.session.current?.id) throw new Error('Cannot update a different session');

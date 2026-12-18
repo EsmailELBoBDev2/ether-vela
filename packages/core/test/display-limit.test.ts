@@ -135,12 +135,13 @@ test.each([
   }
 });
 
-test.each(['automatic', 'explicit quality', 'remembered version', 'refreshed remembered version'])('dropped-frame restart respects %s', async choice => {
+test.each(['automatic', 'adaptive MSE', 'explicit quality', 'remembered version', 'refreshed remembered version'])('dropped-frame restart respects %s', async choice => {
   const requests: PlaybackRequest[] = [];
   const notices: boolean[] = [];
   const rememberedChoice = { active: true, label: '4K', scope: 'title' as const };
   const original = {
     ...plan,
+    paths: plan.paths.map(path => ({ ...path, adaptive: choice === 'adaptive MSE' })),
     versions: [{ id: 'uhd', label: '4K', availability: 'instant' as const, recommended: true }],
     ...(choice === 'remembered version' ? { rememberedChoice } : {}),
   };
@@ -156,11 +157,11 @@ test.each(['automatic', 'explicit quality', 'remembered version', 'refreshed rem
       : new Promise<never>(() => {}),
   };
   const session = {
-    epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (plan: PlaybackPlan) => plan }),
+    epoch: 0, onReset() {}, ready: async () => ({ record: { origin: 'https://example.invalid' }, adapter, plan: (plan: PlaybackPlan) => plan }),
     negotiate: async () => {}, client: hdrClient, features: { sdrViewport: { available: true } },
     playbackDisplay: async () => display,
   } as unknown as Session;
-  const box = new StateBox({ playback: initialPlayback } as VelaState);
+  const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false } } as VelaState);
   const playback = new Playback(box, session, () => {}, () => {});
   function feedDrops(sessionId: string, at: number) {
     const clock = Date.now;
@@ -171,7 +172,7 @@ test.each(['automatic', 'explicit quality', 'remembered version', 'refreshed rem
         if (playback.snapshot({
           sessionId, state: 'playing', live: null, videoPresented: true, position: at + second,
           sourceGeneration: 1, seekGeneration: 1, video: { width: 3840, height: 2160 },
-          droppedFrames: second * 14, totalFrames: second * 24,
+          backend: 'mse', droppedFrames: second * 14, totalFrames: second * 24,
         }, display)) notices.push(true);
       }
     } finally {

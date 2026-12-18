@@ -62,9 +62,9 @@ test('adaptive VOD opens low and chooses the highest usable rung from the first 
   body.read(40_000, 34);
   bandwidth.sampleSegment(body, 2200, false, 1000);
   expect(abr.openVod([...vodLadder].reverse())).toBe(opening);
-  expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(target);
+  expect(abr.chooseVod(vodLadder, opening, 0.8, bandwidth.vod(1000), 1000)).toBe(target);
   const tooSlow = vodLadder.map(rung => rung === target ? { ...rung, encodeSpeed: 1.1 } : rung);
-  expect(abr.chooseVod(tooSlow, opening, 0.8, bandwidth.vod(1000), 0, 1000)).toBe(alternate);
+  expect(abr.chooseVod(tooSlow, opening, 0.8, bandwidth.vod(1000), 1000)).toBe(alternate);
 });
 
 test('later upgrades require sustained throughput and eight seconds of buffer', () => {
@@ -73,10 +73,10 @@ test('later upgrades require sustained throughput and eight seconds of buffer', 
   abr.loadedVod(opening, 1);
   abr.loadedVod(alternate, 4);
   const evidence = { latest: 15e6, first: 9e6, sustained: 6e6, downgrade: 9e6, usefulBodies: 2, legacyUhdBudget: 0 };
-  expect(abr.chooseVod(vodLadder, alternate, 7.99, evidence, 0, 1000)).toBe(alternate);
-  expect(abr.chooseVod(vodLadder, alternate, 8, { ...evidence, sustained: 0 }, 0, 1000)).toBe(alternate);
-  expect(abr.chooseVod(vodLadder, alternate, 8, evidence, 0, 1000)).toBe(target);
-  expect(abr.chooseVod(vodLadder, alternate, 1, { ...evidence, latest: 0.9e6 }, 0, 1000)).toBe(opening);
+  expect(abr.chooseVod(vodLadder, alternate, 7.99, evidence, 1000)).toBe(alternate);
+  expect(abr.chooseVod(vodLadder, alternate, 8, { ...evidence, sustained: 0 }, 1000)).toBe(alternate);
+  expect(abr.chooseVod(vodLadder, alternate, 8, evidence, 1000)).toBe(target);
+  expect(abr.chooseVod(vodLadder, alternate, 1, { ...evidence, latest: 0.9e6 }, 1000)).toBe(opening);
 });
 
 test('a transcode holds on a flat buffer or a small same-height bandwidth dip', () => {
@@ -90,14 +90,14 @@ test('a transcode holds on a flat buffer or a small same-height bandwidth dip', 
   abr.loadedVod(current, 9);
   abr.loadedVod(current, 9.1);
   const evidence = { latest: 40e6, first: 20e6, sustained: 20e6, downgrade: 20e6, usefulBodies: 2, legacyUhdBudget: 0 };
-  expect(abr.chooseVod(ladder, current, 9.1, evidence, 0, 1000)).toBe(current);
-  expect(abr.chooseVod(ladder, current, 2, { ...evidence, latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 0, 1000)).toBe(current);
+  expect(abr.chooseVod(ladder, current, 9.1, evidence, 1000)).toBe(current);
+  expect(abr.chooseVod(ladder, current, 2, { ...evidence, latest: 8e6, first: 5e6, sustained: 0, downgrade: 5.2e6 }, 1000)).toBe(current);
   abr.loadedVod(lower, 10, 4000, 1200);
   abr.loadedVod(lower, 10, 4000, 1200, true, 1700);
   const capped = { latest: 20e6, first: 13e6, sustained: 13e6, downgrade: 13e6, usefulBodies: 3, legacyUhdBudget: 13e6 };
-  expect(abr.chooseVod(ladder, lower, 10, { ...capped, legacyUhdBudget: 0 }, 0, 1000)).toBe(lower);
-  expect(abr.chooseVod(ladder, lower, 10, capped, 0, 1000)).toBe(higher);
-  expect(abr.chooseVod(ladder, lower, 10, { ...capped, sustained: 8e6 }, 0, 1000)).toBe(lower);
+  expect(abr.chooseVod(ladder, lower, 10, { ...capped, legacyUhdBudget: 0 }, 1000)).toBe(lower);
+  expect(abr.chooseVod(ladder, lower, 10, capped, 1000)).toBe(higher);
+  expect(abr.chooseVod(ladder, lower, 10, { ...capped, sustained: 8e6 }, 1000)).toBe(lower);
 });
 
 test('a slow encoder upgrade retreats one rung and holds despite strong body throughput', () => {
@@ -107,8 +107,8 @@ test('a slow encoder upgrade retreats one rung and holds despite strong body thr
   abr.loadedVod(opening, 1);
   abr.loadedVod(upper, 6);
   abr.retreatFromSlowUpgrade(upper);
-  expect(abr.chooseVod(vodLadder, upper, 6, estimate, 0, 1000)).toBe(lower);
-  expect(abr.chooseVod(vodLadder, lower, 12, estimate, 0, 4000)).toBe(lower);
+  expect(abr.chooseVod(vodLadder, upper, 6, estimate, 1000)).toBe(lower);
+  expect(abr.chooseVod(vodLadder, lower, 12, estimate, 4000)).toBe(lower);
 });
 
 test('a single slow body does not force an encoder switch at low buffer', () => {
@@ -116,8 +116,8 @@ test('a single slow body does not force an encoder switch at low buffer', () => 
   abr.expensive = true;
   const [, lower, upper] = vodLadder;
   const intermittent = { latest: 1e6, first: 9e6, sustained: 0, downgrade: 7e6, usefulBodies: 3, legacyUhdBudget: 0 };
-  expect(abr.chooseVod(vodLadder, upper, 2, intermittent, 0, 1000)).toBe(upper);
-  expect(abr.chooseVod(vodLadder, upper, 2, { ...intermittent, downgrade: 2.5e6 }, 0, 1000)).toBe(lower);
+  expect(abr.chooseVod(vodLadder, upper, 2, intermittent, 1000)).toBe(upper);
+  expect(abr.chooseVod(vodLadder, upper, 2, { ...intermittent, downgrade: 2.5e6 }, 1000)).toBe(lower);
 });
 
 test('an encoder-paced opening rung caps upgrades when the server has no ladder facts', () => {
@@ -127,9 +127,9 @@ test('an encoder-paced opening rung caps upgrades when the server has no ladder 
   abr.loadedVod(opening, 4, 4000, 1600);
   abr.loadedVod(opening, 7, 4000, 1600);
   const estimate = { latest: 20e6, first: 13e6, sustained: 0, downgrade: 13e6, usefulBodies: 2, legacyUhdBudget: 0 };
-  expect(abr.chooseVod(vodLadder, opening, 7, estimate, 0, 1000)).toBe(nearby);
+  expect(abr.chooseVod(vodLadder, opening, 7, estimate, 1000)).toBe(nearby);
   const knownLadder = vodLadder.map(rung => rung === high ? { ...rung, encodeSpeed: 1.4 } : rung);
-  expect(abr.chooseVod(knownLadder, opening, 7, estimate, 0, 1000).id).toBe(high.id);
+  expect(abr.chooseVod(knownLadder, opening, 7, estimate, 1000).id).toBe(high.id);
 });
 
 test('paced bodies do not enter the first or same-rendition UHD estimate', () => {
@@ -184,13 +184,13 @@ test('a seeded transcode climbs on unpaced evidence or trials one rung with a he
   estimator.sampleSegment(body, 4000, false, 1000, { paced: true });
   expect(estimator.adaptiveBody).toBeUndefined();
   expect(estimator.vod(1000).first).toBe(0);
-  expect(abr.chooseVod(vodLadder, low, 4, estimator.vod(1000), 0, 1000)).toBe(low);
-  expect(abr.chooseVod(vodLadder, low, 9, estimator.vod(1000), 0, 1000)).toBe(hd);
+  expect(abr.chooseVod(vodLadder, low, 4, estimator.vod(1000), 1000)).toBe(low);
+  expect(abr.chooseVod(vodLadder, low, 9, estimator.vod(1000), 1000)).toBe(hd);
   estimator.sampleSegment(body, 200, false, 2000, { paced: false });
   expect(estimator.adaptiveBody?.bps).toBe(80e6);
-  expect(abr.chooseVod(vodLadder, low, 7, estimator.vod(2000), 0, 2000)).toBe(hd);
+  expect(abr.chooseVod(vodLadder, low, 7, estimator.vod(2000), 2000)).toBe(hd);
   abr.holdAfterStall(2000);
-  expect(abr.chooseVod(vodLadder, low, 12, estimator.vod(2000), 0, 2000)).toBe(low);
+  expect(abr.chooseVod(vodLadder, low, 12, estimator.vod(2000), 2000)).toBe(low);
 });
 
 test('a completed range supplies capacity only when explicitly unpaced and uncached', async () => {
@@ -216,5 +216,105 @@ test('a completed range supplies capacity only when explicitly unpaced and uncac
     }, '/completed', signal, estimator);
     expect(ranges).toEqual(['bytes=0-524287']);
     expect(!!estimator.adaptiveBody).toBe(status === 206 && marker === '0' && !cache);
+  }
+});
+
+test.each([
+  [208.8, 14.4, 54, 114, 48.2],
+  [278.6, 37.8, 47, 133, 136.2],
+])('lab.38 Auto climbs at 10s despite presentation drops at %d Mbps', (mbps, buffer, dropped, total, uhdMbps) => {
+  const abr = new AdaptiveBitrate();
+  const ladder = [720, 1080, 2160].map((height, index) => ({
+    id: String(height), height, bandwidth: [7.4e6, 24.2e6, uhdMbps * 1e6][index],
+    mime: 'video/mp4', url: '/test', copyRung: height === 2160 && uhdMbps === 136.2, encodeSpeed: 2,
+  }));
+  const low = abr.openVod(ladder, 7.4e6);
+  abr.loadedVod(low, buffer);
+  const estimator = new BandwidthEstimator();
+  const sample = (rate: number, at: number, paced = false) => {
+    const body = new SegmentBodyTransfer();
+    body.read(100_000, 0);
+    body.read(900_000, 8000 / rate);
+    estimator.sampleSegment(body, 1000, false, at, { paced });
+  };
+  // Model unpaced bodies at the card rates. The capture has no per-read timings.
+  sample(mbps, 1000);
+  sample(2, 9500, true);
+  abr.decoder.observe(videoSample(720, 10, dropped, total), false, 10000);
+  const high = abr.chooseVod(ladder, low, buffer, estimator.vod(10000), 10000);
+  expect(high.height).toBe(2160);
+  abr.loadedVod(high, 23.2);
+  for (const [now, rate, ahead, lost, frames] of [
+    [30000, 301.8, 23.2, 11, 28], [40000, 309.8, 33.2, 73, 161],
+    [90000, 308.5, 31, 432, 890], [100000, 309.2, 35.2, 505, 1023],
+  ]) {
+    sample(rate, now);
+    abr.decoder.observe(videoSample(2160, now / 1000, lost, frames), false, now);
+    expect(abr.chooseVod(ladder, high, ahead, estimator.vod(now), now)).toBe(high);
+  }
+  sample(13, 102000);
+  sample(14, 103000);
+  expect(abr.chooseVod(ladder, high, 2, estimator.vod(103000), 103000)).toBe(low);
+});
+
+function videoSample(videoHeight: number, currentTime: number, droppedVideoFrames: number, totalVideoFrames: number) {
+  return {
+    videoHeight, currentTime, paused: false, seeking: false, playbackRate: 1,
+    getVideoPlaybackQuality: () => ({ droppedVideoFrames, totalVideoFrames, corruptedVideoFrames: 0, creationTime: 0 }),
+  };
+}
+
+test('clean visible 720p climbs at 10s, sustained UHD drops only cap UHD for a minute', () => {
+  const abr = new AdaptiveBitrate();
+  const ladder = [720, 1080, 2160].map((height, i) => ({
+    id: String(height), height, bandwidth: [7.4e6, 24.2e6, 48.2e6][i],
+    url: '/test', mime: 'video/mp4', encodeSpeed: 2, copyRung: false,
+  }));
+  const [low, hd, uhd] = ladder;
+  const estimator = new BandwidthEstimator();
+  const choose = (rung: typeof low, second: number) => {
+    const body = new SegmentBodyTransfer();
+    body.read(750000, 0);
+    body.read(750000, 40);
+    estimator.sampleSegment(body, 40, false, second * 1000, { paced: false });
+    return abr.chooseVod(ladder, rung, 31, estimator.vod(second * 1000), second * 1000);
+  };
+  abr.loadedVod(low, 14.4);
+  // Hidden drops and a large lifetime total must not poison clean playback.
+  for (let t = 0; t <= 10; t++) {
+    abr.decoder.observe(videoSample(720, t, Math.min(t, 5) * 14, t * 30), t > 5, t * 1000);
+  }
+  expect(choose(low, 10)).toBe(uhd);
+  abr.loadedVod(uhd, 31);
+  for (let t = 11; t <= 14; t++) {
+    abr.decoder.observe(videoSample(2160, t, 70 + (t - 10) * 4, t * 30), true, t * 1000);
+  }
+  expect(choose(uhd, 14)).toBe(uhd);
+  abr.decoder.observe(videoSample(2160, 15, 90, 450), true, 15000);
+  expect(choose(uhd, 15)).toBe(hd);
+  abr.loadedVod(hd, 32);
+  abr.loadedVod(hd, 34);
+  expect(choose(hd, 16)).toBe(hd);
+  // With sustained bandwidth and growth, a lower rung may still climb to HD.
+  abr.loadedVod(low, 30);
+  abr.loadedVod(low, 32);
+  expect(choose(low, 23)).toBe(hd);
+  abr.loadedVod(hd, 32);
+  abr.loadedVod(hd, 34);
+  for (const t of [33, 43, 53, 63, 74]) expect(choose(hd, t)).toBe(hd);
+  expect(choose(hd, 75)).toBe(uhd);
+});
+
+test('hidden, seeking, paused, stopped and stationary windows cannot establish decoder pressure', () => {
+  for (const state of ['hidden', 'seeking', 'paused', 'stopped', 'stationary']) {
+    const { decoder } = new AdaptiveBitrate();
+    for (let t = 0; t <= 8; t++) {
+      const sample = videoSample(2160, state === 'stationary' ? 0 : t, t * 14, t * 30);
+      sample.seeking = state === 'seeking';
+      sample.paused = state === 'paused';
+      sample.playbackRate = state === 'stopped' ? 0 : 1;
+      decoder.observe(sample, state !== 'hidden', t * 1000);
+    }
+    expect(decoder.blockedHeight(8000)).toBe(Infinity);
   }
 });
