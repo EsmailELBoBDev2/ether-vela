@@ -1,10 +1,11 @@
 package app.ether.vela.artwork
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import com.bumptech.glide.Glide
 import com.bumptech.glide.MemoryCategory
@@ -55,10 +56,11 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
   var contain = false
   var cornerRadius = 0
   private val manager = Glide.with(context.applicationContext)
-  private val bounds = Rect()
+  private val bounds = RectF()
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
   private var bitmap: Bitmap? = null
-  private var current: String? = null
+  private data class RequestKey(val url: String, val contain: Boolean, val decode: ArtworkDecode)
+  private var current: RequestKey? = null
   private val target = object : CustomTarget<Bitmap>() {
     override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
       bitmap = resource
@@ -106,23 +108,32 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
       current = null
       return
     }
-    val key = "$width:$height:$contain:$cornerRadius:$url"
+    val distant = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+    val decode = artworkDecode(width, height, cornerRadius, resources.displayMetrics.density, distant)
+    val key = RequestKey(url, contain, decode)
     if (key == current) return
     current = key
-    val request = manager.asBitmap().load(GlideUrl(url)).override(width, height)
+    val request = manager.asBitmap().load(GlideUrl(url)).override(decode.width, decode.height)
     // Crop first so rounding survives at the final bitmap edges. HWUI only
     // sees drawBitmap, including on the first frame of a newly visible row.
     val fit = if (contain) FitCenter() else CenterCrop()
-    if (cornerRadius > 0) request.transform(fit, RoundedCorners(cornerRadius)).into(target)
+    if (decode.radius > 0) request.transform(fit, RoundedCorners(decode.radius)).into(target)
     else request.transform(fit).into(target)
   }
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     val image = bitmap ?: return
-    val left = (width - image.width) / 2
-    val top = (height - image.height) / 2
-    bounds.set(left, top, left + image.width, top + image.height)
+    val w = width.toFloat()
+    val h = height.toFloat()
+    if (contain) {
+      val scale = minOf(w / image.width, h / image.height)
+      val left = (w - image.width * scale) / 2f
+      val top = (h - image.height * scale) / 2f
+      bounds.set(left, top, w - left, h - top)
+    } else {
+      bounds.set(0f, 0f, w, h)
+    }
     canvas.drawBitmap(image, null, bounds, paint)
   }
 }
