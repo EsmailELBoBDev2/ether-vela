@@ -60,6 +60,7 @@ export function bindMedia(context: HostContext, token: Generation) {
     waitingPosition = undefined;
     context.playback.status = 'playing';
     context.playback.failure = null;
+    settleMediaSeek(context, { completion: 'media' });
   };
   for (const [name, handler] of Object.entries({
     volumechange: () => {
@@ -73,6 +74,8 @@ export function bindMedia(context: HostContext, token: Generation) {
     },
     seeked: () => {
       if (context.playback.status === 'buffering') waitingPosition = video.currentTime;
+      if (!context.playback.wantsPlay && video.readyState >= 2)
+        settleMediaSeek(context, { completion: 'media' });
       if (!context.playback.wantsPlay && video.readyState >= 2 && context.playback.status === 'buffering')
         context.playback.status = 'paused';
     },
@@ -161,7 +164,7 @@ export function bindMedia(context: HostContext, token: Generation) {
       const failure = context.playback.failure;
       const pendingSeek = context.session.pendingSeek;
       handler();
-      settleMediaSeek(context, name === 'seeking' || name === 'waiting' || name === 'error');
+      settleMediaSeek(context, { interrupted: name === 'seeking' || name === 'waiting' || name === 'error' });
       const changed = previous !== context.playback.status || pendingSeek !== context.session.pendingSeek;
       if (name === 'timeupdate' && !changed) return;
       if (changed || failure !== context.playback.failure)

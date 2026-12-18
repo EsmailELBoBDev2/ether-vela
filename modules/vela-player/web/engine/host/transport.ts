@@ -35,7 +35,7 @@ export async function playMedia(context: HostContext) {
     if (['failed', 'ended'].includes(context.playback.status) || context.surface.video.error) return;
     context.playback.status = 'playing';
     context.playback.failure = null;
-    settleMediaSeek(context);
+    settleMediaSeek(context, { completion: 'play' });
     context.telemetry.lastObservation = -Infinity;
     publishHostState(context);
   } catch (error) {

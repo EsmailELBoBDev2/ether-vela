@@ -98,9 +98,8 @@ export async function seekFromCommand(
       try {
         publishHostState(context, true);
         video.currentTime = target;
-      } catch (error) {
+      } finally {
         context.session.pendingSeek = undefined;
-        throw error;
       }
       return true;
     }

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { EngineEvent, Source } from '../web/engine/model';
 import { createHostContext } from '../web/engine/host/context';
 import { settleMediaSeek } from '../web/engine/host/seek-landing';
-import { seekPublished } from '../web/engine/host/command-seek';
+import { seekFromCommand, seekPublished } from '../web/engine/host/command-seek';
 import { bindMedia, detachMedia } from '../web/engine/host/native-events';
 import { readPosition, readSubtitlePosition } from '../web/engine/host/position';
 import { publishHostState } from '../web/engine/host/events';
@@ -81,9 +81,11 @@ test.each(['file', 'hls'] as const)('native %s seek completion handles a rebased
     host.session.pendingSeek = { position: 80, authorized: true, startedAt: 0 };
     bindMedia(host, host.session.controller.start('seek'));
     video.dispatchEvent(new Event('playing'));
-    expect(host.session.pendingSeek?.position).toBe(80);
-    video.currentTime = 80;
-    video.dispatchEvent(new Event('playing'));
+    if (delivery === 'file') {
+      expect(host.session.pendingSeek?.position).toBe(80);
+      video.currentTime = 80;
+      video.dispatchEvent(new Event('playing'));
+    }
     expect(host.session.pendingSeek).toBeUndefined();
   } finally {
     detachMedia(host);
@@ -195,18 +197,69 @@ test.each(['native-hls', 'mse', 'file'] as const)('%s settles 100 to 96 and relo
   const windows: number[] = [];
   host.tracks.overlay = { seek: async (at: number) => { windows.push(at); } } as unknown as typeof host.tracks.overlay;
 
-  expect(settleMediaSeek(host, false, 0)).toBe(false);
+  expect(settleMediaSeek(host, { now: 0 })).toBe(false);
   if (backend === 'mse') {
     // The pipeline is still switching segments. Its old clock cannot start the fallback timer.
-    expect(settleMediaSeek(host, false, 1000)).toBe(false);
+    expect(settleMediaSeek(host, { now: 1000 })).toBe(false);
     host.session.pendingSeek.placed = true;
   }
-  expect(settleMediaSeek(host, true, 1600)).toBe(false);
-  expect(settleMediaSeek(host, false, 2000)).toBe(false);
-  expect(settleMediaSeek(host, false, 2749)).toBe(false);
+  expect(settleMediaSeek(host, { interrupted: true, now: 1600 })).toBe(false);
+  expect(settleMediaSeek(host, { now: 2000 })).toBe(false);
+  expect(settleMediaSeek(host, { now: 2749 })).toBe(false);
   expect(readSubtitlePosition(host)).toBe(100);
-  expect(settleMediaSeek(host, false, 2750)).toBe(true);
+  expect(settleMediaSeek(host, { now: 2750 })).toBe(true);
   expect(readSubtitlePosition(host)).toBe(96);
   expect(windows).toEqual([96]);
   expect(host.session.clampedSeekId).toBe(backend === 'file' ? undefined : 42);
+});
+
+
+test('a ready WebKit clock can settle a distant original seek without a playing event', () => {
+  const video = { currentTime: 96, paused: false, readyState: 3, seeking: false } as HTMLVideoElement;
+  const host = createHostContext(video, () => {}, undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  host.media.backend = 'file';
+  host.media.source = { delivery: 'file', original: true } as Source;
+  host.playback.wantsPlay = true;
+  host.playback.status = 'buffering';
+  host.session.pendingSeek = { position: 100, authorized: true, startedAt: 0 };
+  expect(settleMediaSeek(host, { now: 0 })).toBe(false);
+  expect(settleMediaSeek(host, { now: 750 })).toBe(true);
+  expect(host.playback).toMatchObject({ status: 'playing' });
+  expect(readSubtitlePosition(host)).toBe(96);
+});
+
+test('a normal published seek lands as soon as its clock is at the target, even with only current data', () => {
+  const video = { currentTime: 100, paused: false, readyState: 2, seeking: false } as HTMLVideoElement;
+  const host = createHostContext(video, () => {}, undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  host.media.backend = 'native-hls';
+  host.playback.wantsPlay = true;
+  host.playback.status = 'buffering';
+  host.session.pendingSeek = { position: 100, authorized: true, published: true, startedAt: 0 };
+  expect(settleMediaSeek(host, { now: 0 })).toBe(true);
+  expect(host.session.pendingSeek).toBeUndefined();
+});
+
+
+test('a buffered original-file scrub releases its temporary seek after assigning currentTime', async () => {
+  const video = Object.assign(new EventTarget(), {
+    currentTime: 10, error: null, muted: true, paused: false, readyState: 4, seeking: true, volume: 0,
+    buffered: { length: 1, start: () => 0, end: () => 120 }, duration: 120, videoWidth: 0,
+  });
+  const page = globalThis as Record<string, unknown>;
+  const hasDocument = 'document' in page;
+  if (!hasDocument) page.document = {};
+  const host = createHostContext(video as unknown as HTMLVideoElement, () => {}, undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  try {
+    host.media.backend = 'file';
+    host.media.source = { delivery: 'file', original: true } as Source;
+    host.playback.status = 'playing';
+    await seekFromCommand(host, { id: 1, type: 'seek', seconds: 96, local: true });
+    expect(video.currentTime).toBe(96);
+    expect(host.session.pendingSeek).toBeUndefined();
+  } finally {
+    if (!hasDocument) delete page.document;
+  }
 });
