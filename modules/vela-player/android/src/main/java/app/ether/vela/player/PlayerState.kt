@@ -24,6 +24,7 @@ internal class PlayerState {
   var paused = true
   var pausedForCache = false
   var seeking = false
+  var publishedSeekPosition: Double? = null
   /** The view ended playback itself (a preview whose grant expired). */
   var finished = false
   /** Seconds of media read ahead of the position. */

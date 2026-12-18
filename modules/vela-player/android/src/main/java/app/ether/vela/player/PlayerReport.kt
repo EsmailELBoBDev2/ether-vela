@@ -57,6 +57,7 @@ internal class PlayerReport(
   private var lastPhase = ""
   private var lastVideoPresented = false
   private var lastObservation = 0L
+  private var lastPublishedSeekPosition: Double? = null
   private var endedReported = ""
   private var planFailureKey: String? = null
   private var failureReported = ""
@@ -106,6 +107,7 @@ internal class PlayerReport(
     pathId = ""
     source = null
     planFailureKey = null
+    lastPublishedSeekPosition = null
   }
 
   fun hasSource(plan: PlaybackPlan): Boolean =
@@ -337,17 +339,20 @@ internal class PlayerReport(
     if (ambient || !hasSource(plan) || (awaitingSeek && !force)) {
       return
     }
-    val ended = state.phase == PlayerState.Phase.ENDED
+    val publishedPosition = state.publishedSeekPosition
+    val publishedSeekChanged = publishedPosition != lastPublishedSeekPosition
+    val ended = publishedPosition == null && state.phase == PlayerState.Phase.ENDED
     val generation = generation(plan)
     if (ended && endedReported == generation) {
       return
     }
     val now = SystemClock.elapsedRealtime()
     val due = now - lastObservation >= 1000 && state.phase != PlayerState.Phase.LOADING
-    if (!force && !ended && !due) {
+    if (!force && !ended && !due && !publishedSeekChanged) {
       return
     }
     lastObservation = now
+    lastPublishedSeekPosition = publishedPosition
     if (ended) {
       endedReported = generation
     }
@@ -358,9 +363,10 @@ internal class PlayerReport(
       "seekGeneration" to plan.seekGeneration,
       "sequence" to sequence,
       "observedAt" to isoTime.format(Date()),
-      "positionSeconds" to state.position,
-      "state" to observedState(state.phase),
-      "playableRanges" to playable(state).map { mapOf("startSeconds" to it.first, "endSeconds" to it.second) },
+      "positionSeconds" to (publishedPosition ?: state.position),
+      "state" to if (publishedPosition != null) "buffering" else observedState(state.phase),
+      "playableRanges" to if (publishedPosition != null) emptyList() else
+        playable(state).map { mapOf("startSeconds" to it.first, "endSeconds" to it.second) },
       "selectedPathId" to pathId,
     )
     throughput(state)?.let { observation["throughputBps"] = it }

@@ -39,13 +39,14 @@ internal data class PgsPlaybackWindow(
 /** Uses the same decoder and CueGroup output as Media3's embedded PGS. */
 internal class ImageSubtitleWindow(
   private val main: Handler,
-  private val titleMillis: () -> Double,
+  private val titleMillis: () -> Double?,
   private val output: (CueGroup) -> Unit,
 ) {
   private val worker = Executors.newSingleThreadExecutor()
   private var window: PgsPlaybackWindow? = null
   private var active: PgsDisplaySet? = null
   private var pending: Future<*>? = null
+  private var generation = 0
   private val tick = object : Runnable {
     override fun run() {
       if (window == null) return
@@ -53,6 +54,8 @@ internal class ImageSubtitleWindow(
       main.postDelayed(this, 50)
     }
   }
+
+  fun seek() = show(null)
 
   fun set(value: PgsPlaybackWindow?) {
     if (window === value) return
@@ -63,7 +66,7 @@ internal class ImageSubtitleWindow(
 
   private fun display(): PgsDisplaySet? {
     val window = window ?: return null
-    val time = titleMillis()
+    val time = titleMillis() ?: return null
     if (time >= window.endMs || (window.startMs > 0 && time < window.startMs)) return null
     return window.displays.lastOrNull { it.titleMs <= time }
   }
@@ -73,6 +76,7 @@ internal class ImageSubtitleWindow(
   private fun show(set: PgsDisplaySet?) {
     if (set == active) return
     active = set
+    val epoch = ++generation
     pending?.cancel(false)
     output(CueGroup.EMPTY_TIME_ZERO)
     if (set == null || set.segments.isEmpty()) return
@@ -84,7 +88,7 @@ internal class ImageSubtitleWindow(
         }
         group
       }.getOrDefault(CueGroup.EMPTY_TIME_ZERO)
-      main.post { if (active === set && display() == set) output(result) }
+      main.post { if (epoch == generation && display() == set) output(result) }
     }
   }
 

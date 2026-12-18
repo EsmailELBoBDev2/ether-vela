@@ -19,7 +19,8 @@ import java.util.concurrent.Future
 internal class WindowedSubtitles(
   private val main: Handler,
   private val grant: MediaAccess?,
-  private val mediaMicros: () -> Long,
+  private val mediaMicros: () -> Long?,
+  private val positioning: () -> Boolean,
   private val output: (CueGroup) -> Unit,
 ) {
   private val worker = Executors.newSingleThreadExecutor()
@@ -35,8 +36,10 @@ internal class WindowedSubtitles(
   private val tick = object : Runnable {
     override fun run() {
       val target = url ?: return
-      val media = mediaMicros()
-      val active = windows.firstOrNull { media >= it.startTimeUs && media < it.endTimeUs }?.cues.orEmpty()
+      main.postDelayed(this, 50)
+      val media = mediaMicros() ?: return
+      val active = if (positioning()) emptyList() else
+        windows.firstOrNull { media >= it.startTimeUs && media < it.endTimeUs }?.cues.orEmpty()
       if (active != shown) {
         shown = active
         output(CueGroup(active, media))
@@ -45,7 +48,6 @@ internal class WindowedSubtitles(
         val from = clock.fromMillis(media, base)
         fetch(target, from)
       }
-      main.postDelayed(this, 50)
     }
   }
 

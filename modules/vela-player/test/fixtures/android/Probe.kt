@@ -62,6 +62,18 @@ fun main(args: Array<String>) {
   check(subtitle.fromMillis(102_500_000, 63_000) == 163_000L)
   check(subtitle.fromMillis(44_000_000, null) == 104_500L) // first request after a seek
   check(subtitle.fromMillis(1_000_000, 163_000) == 61_500L)
+  val published = SubtitleSeek(44_000)
+  check(!published.landed(2_500, ready = true)) // previous clock, even if the old buffer was ready
+  check(!published.landed(44_000, ready = false)) // Media3's masked seek position
+  check(!published.landed(45_000, ready = true))
+  check(published.landed(44_999, ready = true))
+  check(published.landed(44_000, ready = true)) // paused seeks can also land in READY
+  check(SubtitleSeek(44_000, preferSync = true).landed(42_750, ready = true))
+  check(!SubtitleSeek(null).landed(0, ready = false)) // default live position
+  check(SubtitleSeek(null).landed(85_000, ready = true))
+  val delayedSeekClock = subtitleMicros(checkNotNull(published.targetMs), 250_000)
+  check(subtitle.fromMillis(delayedSeekClock, null) == 104_250L)
+  check(subtitle.mediaMicros(104_250_000L) == delayedSeekClock) // title origin and delay each applied once
 
   val clock = TimeshiftClock(edgeSeconds = 1200.0, edgeAtMs = 1_800_000_000_000, plannedStartSeconds = 1080.0)
   val loadedStart = clock.edgeAtMs - 100_000

@@ -46,7 +46,7 @@ internal interface PlaybackEngine {
   fun setAudioShaping(value: ShapingSettings?) {}
   fun warmAdmission(fields: Map<String, Any?>) {}
   fun volume(value: Float)
-  fun seek(seconds: Double, preferSync: Boolean = false)
+  fun seek(seconds: Double, preferSync: Boolean = false, publishedPosition: Double? = null)
   fun seekToDefaultPosition()
   fun windowedSubtitle(url: Uri?) {}
   fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {}
@@ -228,11 +228,19 @@ internal class Media3Engine(
   private val playbackHandler by lazy { Handler(player.playbackLooper) }
   private var plan: PlaybackPlan? = null
   private var timeline = MediaTimeline()
+  private var subtitleSeek: SubtitleSeek? = null
+  private var redrawAss = false
   private var windowedTrack: Uri? = null
   private val windowed = WindowedSubtitles(main, grant,
-    { player.currentPosition * 1000 - subtitleDelay.offsetUs }, { onSubtitleCues(it) })
+    {
+      val seek = subtitleSeek
+      val positionMs = if (seek == null) player.currentPosition else seek.targetMs
+      positionMs?.let { subtitleMicros(it, subtitleDelay.offsetUs) }
+    },
+    { subtitleSeek != null }, { onSubtitleCues(it) })
   private val imageWindow = ImageSubtitleWindow(main,
-    { titleSeconds(player.currentPosition / 1000.0) * 1000 - subtitleDelay.offsetUs / 1000.0 },
+    { if (subtitleSeek != null) null
+      else titleSeconds(player.currentPosition / 1000.0) * 1000 - subtitleDelay.offsetUs / 1000.0 },
     { onSubtitleCues(it) })
   private var imageSubtitleSelected = false
   override fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {
@@ -457,7 +465,9 @@ internal class Media3Engine(
       }
       // libass draws the selected ASS track; Media3's plainer cues for it would be a second copy.
       override fun onCues(cueGroup: CueGroup) {
-        if (windowedTrack == null && !imageSubtitleSelected) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
+        if (subtitleSeek == null && windowedTrack == null && !imageSubtitleSelected) {
+          onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
+        }
       }
       override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         val target = timeline.titleTime(newPosition.positionMs / 1000.0)
@@ -469,7 +479,10 @@ internal class Media3Engine(
             it.playback(null)
             it.clearTransfers()
           }
-          windowed.seek()
+          if (subtitleSeek == null) beginSubtitleSeek(newPosition.positionMs)
+        }
+        if (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT && state.publishedSeekPosition == null) {
+          beginSubtitleSeek(newPosition.positionMs)
         }
         when (reason) {
           Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT,
@@ -537,6 +550,7 @@ internal class Media3Engine(
 
   override fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean, recoveryAtMs: Double?, windowOffset: Boolean, keepAdaptive: Boolean) {
     windowedSubtitle(null)
+    imageWindow.set(null)
     this.plan = plan
     tracedVideoLoad = false
     originalUri = url.takeIf { plan?.selectedPath?.isOriginalFile == true }
@@ -603,7 +617,9 @@ internal class Media3Engine(
         "estimateBps" to DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate,
         "maxVideoBitrateBps" to selector.parameters.maxVideoBitrate)
     }
-    player.setMediaItem(builder.build(), start?.let { (timeline.mediaTime(it) * 1000).toLong() } ?: C.TIME_UNSET)
+    val startMs = start?.let { (timeline.mediaTime(it) * 1000).toLong() }
+    beginSubtitleSeek(startMs)
+    player.setMediaItem(builder.build(), startMs ?: C.TIME_UNSET)
     player.prepare()
   }
 
@@ -682,14 +698,16 @@ internal class Media3Engine(
       when (placement) {
         is TimeshiftPlacement.Seek -> {
           Log.i("vela-media3", "timeshift startup seek ${requested}s to window +${placement.windowSeconds}s")
-          player.seekTo((placement.windowSeconds * 1000).toLong())
+          val targetMs = (placement.windowSeconds * 1000).toLong()
+          beginSubtitleSeek(targetMs)
+          player.seekTo(targetMs)
         }
         TimeshiftPlacement.Evicted -> {
           Log.i("vela-media3", "timeshift startup position ${requested}s expired; joining live")
           state.timeshiftRecoveryEvicted = reportTimeshiftEviction
-          player.seekToDefaultPosition()
+          seekToDefaultPosition()
         }
-        TimeshiftPlacement.Live -> player.seekToDefaultPosition()
+        TimeshiftPlacement.Live -> seekToDefaultPosition()
       }
     }
     state.audioShapingState = when {
@@ -704,10 +722,22 @@ internal class Media3Engine(
     state.pausedForCache = player.playbackState == Player.STATE_BUFFERING
     state.finished = player.playbackState == Player.STATE_ENDED
     val windowStart = timeshiftStart(window)
-    val mediaPosition = player.currentPosition / 1000.0
+    val positionMs = player.currentPosition
+    val mediaPosition = positionMs / 1000.0
     state.livePosition = (windowStart ?: 0.0) + mediaPosition
     val position = mediaPosition.coerceAtLeast(0.0)
     state.position = windowStart?.plus(position) ?: timeline.titleTime(position)
+    val ready = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED
+    val seek = subtitleSeek
+    if (seek != null && (seek.landed(positionMs, ready) ||
+        (state.finished && state.publishedSeekPosition == null))) {
+      subtitleSeek = null
+      state.seeking = false
+      state.publishedSeekPosition = null
+      // A sync seek can land before the cursor we prefetched. Fetch from the actual landing.
+      if (seek.targetMs != null && positionMs < seek.targetMs) windowed.seek()
+      if (windowedTrack == null && !imageSubtitleSelected && assTrack == null) onSubtitleCues(player.currentCues)
+    }
     state.live = window?.let { readLiveWindow(it, windowStart ?: 0.0) }
     if (player.playbackState == Player.STATE_READY) state.reconnecting = false
     state.speed = player.playbackParameters.speed.toDouble()
@@ -844,6 +874,7 @@ internal class Media3Engine(
       player.createMessage { _, _ -> startup.restart(id, generation) }.send()
     }
     updateTunneling(player.playbackParameters.speed)
+    beginSubtitleSeek(positionMs, publishedPosition = state.publishedSeekPosition)
     player.seekTo(positionMs)
     play(audioRecovery.wantsPlay)
     player.prepare()
@@ -913,11 +944,23 @@ internal class Media3Engine(
     adaptiveVod.item?.ladder?.resolveWarm(variant, attempt, admitted)
   }
 
-  override fun seek(seconds: Double, preferSync: Boolean) {
+  private fun beginSubtitleSeek(targetMs: Long?, preferSync: Boolean = false, publishedPosition: Double? = null) {
+    subtitleSeek = SubtitleSeek(targetMs, preferSync)
+    state.seeking = true
+    state.publishedSeekPosition = publishedPosition
+    framePts = -1
+    redrawAss = true
+    windowed.seek()
+    imageWindow.seek()
+    onSubtitleCues(CueGroup.EMPTY_TIME_ZERO)
+  }
+
+  override fun seek(seconds: Double, preferSync: Boolean, publishedPosition: Double?) {
     val target = timeshiftStart()?.let { (seconds - it).coerceAtLeast(0.0) } ?: timeline.mediaTime(seconds)
     val targetMs = (target * 1000).toLong()
     val range = state.localSeekRange
     if (!preferSync || range == null || seconds < range.first || seconds >= range.second) {
+      beginSubtitleSeek(targetMs, publishedPosition = publishedPosition)
       player.seekTo(targetMs)
       return
     }
@@ -927,6 +970,7 @@ internal class Media3Engine(
     val previous = player.seekParameters
     player.setSeekParameters(SeekParameters(before, after))
     try {
+      beginSubtitleSeek(targetMs, preferSync = true)
       player.seekTo(targetMs)
     } finally {
       player.setSeekParameters(previous)
@@ -934,6 +978,7 @@ internal class Media3Engine(
   }
   override fun seekToDefaultPosition() {
     timeshiftSeek = null
+    beginSubtitleSeek(null)
     player.seekToDefaultPosition()
   }
 
@@ -969,12 +1014,18 @@ internal class Media3Engine(
 
   override fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int {
     val track = assTrack ?: return -1
+    if (subtitleSeek != null) return 2
     val width = (state.videoParams["w"] as? Long)?.toInt() ?: 0
     val height = (state.videoParams["h"] as? Long)?.toInt() ?: 0
     // While playing, the picture tracks the last released frame (whose release may be up to a frame ahead).
     val since = (System.nanoTime() - frameRelease) / 1_000_000
-    val time = if (player.isPlaying && framePts >= 0 && since in -100..250) framePts / 1000 + since else player.currentPosition
-    return ass?.render(track, time - subtitleDelay.offsetUs / 1000, bitmap, width, height, topEdge, minimumTextPixels, force) ?: -1
+    val frameMs = framePts / 1000 + since
+    val time = if (player.isPlaying && framePts >= 0 && since in -100..250 &&
+      kotlin.math.abs(frameMs - player.currentPosition) < 1000) frameMs else player.currentPosition
+    val render = ass?.render(track, subtitleMicros(time, subtitleDelay.offsetUs) / 1000, bitmap, width, height,
+      topEdge, minimumTextPixels, force || redrawAss) ?: -1
+    redrawAss = false
+    return render
   }
   override fun release() {
     released = true
