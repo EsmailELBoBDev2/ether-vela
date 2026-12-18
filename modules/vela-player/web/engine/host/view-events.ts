@@ -54,6 +54,7 @@ export function createViewEvents(props: () => VelaPlayerProps, engine: () => Pla
       snapshot.audioTrackId,
       snapshot.subtitleTrackId,
       engine().publishedSeekPosition,
+      engine().clampedSeekId,
     ]);
     const now = performance.now();
     if (
@@ -70,7 +71,7 @@ export function createViewEvents(props: () => VelaPlayerProps, engine: () => Pla
     if (report && snapshot.sessionId) {
       lastReport = now;
       reportedTracks = trackKey;
-      current.onObservation?.({ sessionId: snapshot.sessionId, observation: report });
+      current.onObservation?.({ sessionId: snapshot.sessionId, observation: report, clampedSeekId: engine().clampedSeekId });
     }
   };
 }

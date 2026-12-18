@@ -81,6 +81,7 @@ export function createBrowserPlayerView(
               value.snapshot.audioTrackId,
               value.snapshot.subtitleTrackId,
               handle.engine.publishedSeekPosition,
+              handle.engine.clampedSeekId,
             ])
           : '';
       if (
@@ -106,7 +107,7 @@ export function createBrowserPlayerView(
           handle.reportedTracks = trackKey;
           event(
             8,
-            JSON.stringify({ type: 'observation', sessionId: value.snapshot.sessionId, observation: report }),
+            JSON.stringify({ type: 'observation', sessionId: value.snapshot.sessionId, observation: report, clampedSeekId: handle.engine.clampedSeekId }),
           );
         }
       }

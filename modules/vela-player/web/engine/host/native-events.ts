@@ -12,6 +12,7 @@ import { publishHostState } from './events';
 import { readPosition } from './position';
 import { originalEndedEarly, originalLostResponse } from '../original-lost';
 import { refreshLostOriginal } from './original-refresh';
+import { settleMediaSeek } from './seek-landing';
 import { applyNativeCaptions } from './native-captions';
 export function detachMedia(context: HostContext) {
   for (const remove of context.lifecycle.listeners) remove();
@@ -59,17 +60,6 @@ export function bindMedia(context: HostContext, token: Generation) {
     waitingPosition = undefined;
     context.playback.status = 'playing';
     context.playback.failure = null;
-    if (seekLanded()) context.session.pendingSeek = undefined;
-  };
-  const seekLanded = () => {
-    const seek = context.session.pendingSeek;
-    if (!seek?.authorized) return false;
-    if (seek.published) return !video.seeking && Math.abs(readPosition(context) - seek.position) < 1;
-    const source = context.media.source;
-    // A failed original file can reset currentTime before sending its error. Live
-    // and segmented transports can land on a rebased or clamped media timeline.
-    return source?.delivery !== 'file' || !source.original ||
-      (!video.seeking && Math.abs(readPosition(context) - seek.position) < 1);
   };
   for (const [name, handler] of Object.entries({
     volumechange: () => {
@@ -83,18 +73,10 @@ export function bindMedia(context: HostContext, token: Generation) {
     },
     seeked: () => {
       if (context.playback.status === 'buffering') waitingPosition = video.currentTime;
-      if (
-        seekLanded() &&
-        !context.playback.wantsPlay &&
-        context.surface.video.readyState >= 2
-      )
-        context.session.pendingSeek = undefined;
       if (!context.playback.wantsPlay && video.readyState >= 2 && context.playback.status === 'buffering')
         context.playback.status = 'paused';
     },
     timeupdate: () => {
-      if (!context.media.pipeline && context.session.pendingSeek?.published && video.readyState >= 2 && seekLanded())
-        context.session.pendingSeek = undefined;
       // WebKit can advance after a seek without dispatching another playing event.
       if (
         context.playback.status === 'buffering' && context.playback.wantsPlay &&
@@ -179,6 +161,7 @@ export function bindMedia(context: HostContext, token: Generation) {
       const failure = context.playback.failure;
       const pendingSeek = context.session.pendingSeek;
       handler();
+      settleMediaSeek(context, name === 'seeking' || name === 'waiting' || name === 'error');
       const changed = previous !== context.playback.status || pendingSeek !== context.session.pendingSeek;
       if (name === 'timeupdate' && !changed) return;
       if (changed || failure !== context.playback.failure)

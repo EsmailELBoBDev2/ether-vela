@@ -19,6 +19,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
   let videoParams: { dw: number; dh: number; rotate?: number } | null = null;
   let hasFrame = false;
   let seeking = false;
+  let sampledAt = 0;
   let sid = 0;
   const subtitleCommands: unknown[][] = [];
   const subtitleWindows: number[] = [];
@@ -66,7 +67,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     require: (name: keyof typeof overrides) => overrides[name] ?? requireHost(name),
     process: { platform: 'linux', env: { DISPLAY: ':test' } },
     setInterval: (callback: () => void) => { tick = callback; }, clearInterval() {},
-    setTimeout,
+    setTimeout, performance: { now: () => sampledAt },
   });
   const { create } = module.exports as typeof import('../host.js');
   const observations: Record<string, unknown>[] = [];
@@ -157,7 +158,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     await host.update({ plan: rebased, subtitleAppearance: { offsetSeconds: 0.5 } });
     tick!();
     await new Promise(setImmediate);
-    expect(subtitleWindows).toEqual([60_000]);
+    expect(subtitleWindows).toEqual([99_500]);
     expect(subtitleCommands).toContainEqual(['sub-delay', -89.5]);
     tick!();
     await new Promise(setImmediate);
@@ -167,9 +168,9 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     tick!();
     await new Promise(setImmediate);
     expect(seekTargets.at(-1)).toBe(105);
-    expect(subtitleWindows).toEqual([60_000, 180_000]);
+    expect(subtitleWindows).toEqual([99_500, 194_500]);
     expect(subtitleCommands.slice(-3)).toEqual([
-      ['sub-visibility', false], ['sub-remove', 1], ['sub-add', 'https://example.test/sub?from_ms=180000'],
+      ['sub-visibility', false], ['sub-remove', 1], ['sub-add', 'https://example.test/sub?from_ms=194500'],
     ]);
     expect(observations.at(-1)).toMatchObject({ positionSeconds: 195, state: 'buffering', playableRanges: [] });
 
@@ -190,9 +191,26 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     expect(seekTargets.at(-1)).toBe(0);
     expect(observations.at(-1)).toMatchObject({ positionSeconds: 90, state: 'buffering' });
 
+    await host.update({ plan: { ...rebased, seekGeneration: 4, positionSeconds: 100 } });
+    tick!();
+    await new Promise(setImmediate);
+    position = 6;
+    tick!();
+    await new Promise(setImmediate);
+    sampledAt = 749;
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ position: 100, seekTarget: 100, state: 'buffering' });
+    sampledAt = 750;
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ position: 96, seekTarget: null });
+    expect(subtitleWindows.slice(-2)).toEqual([100_000, 96_000]);
+    expect(observations.at(-1)).toMatchObject({ positionSeconds: 96 });
+
     position = 10;
     returnsEntry = false;
-    await host.update({ plan: { ...plan, revision: 5, sourceGeneration: 3, seekGeneration: 3 } });
+    await host.update({ plan: { ...plan, revision: 5, sourceGeneration: 3, seekGeneration: 4 } });
     sendMpvEvent!({ event: 'start-file', playlist_entry_id: 3 });
     sendMpvEvent!({ event: 'file-loaded' });
     tick!();
@@ -201,7 +219,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
 
     // A failed open at a resume position has no file-loaded and never confirms delivery.
     returnsEntry = true;
-    await host.update({ plan: { ...plan, revision: 6, sourceGeneration: 4, seekGeneration: 3 } });
+    await host.update({ plan: { ...plan, revision: 6, sourceGeneration: 4, seekGeneration: 4 } });
     position = null;
     sendMpvEvent!({ event: 'start-file', playlist_entry_id: 4 });
     tick!();

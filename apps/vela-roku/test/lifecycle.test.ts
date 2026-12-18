@@ -204,7 +204,7 @@ test('a refused start keeps its message and request key, and Back stops the next
 test('Roku holds a rebased seek target while the replacement video exposes the old position', () => {
   expect(run(`
     sub Main()
-      m.playing = { started: true, origin: 90, position: 195, seekTarget: 195, sequence: 0,
+      m.playing = { started: true, origin: 90, position: 195, seekTarget: 195, seekClock: { TotalMilliseconds: sampleTime }, sequence: 0,
         plan: { sessionId: "fixture", sourceGeneration: 1, seekGeneration: 2 } }
       m.video = { position: 10, state: "playing" }
       updatePlayerPosition()
@@ -220,6 +220,9 @@ test('Roku holds a rebased seek target while the replacement video exposes the o
       updatePlayerPosition()
       print m.playing.position = 197
     end sub
+    function sampleTime() as integer
+      return 0
+    end function
   `)).toBe('true\ntrue\ntrue\ntrue');
 });
 
@@ -242,4 +245,35 @@ test('a queued response from the pre-seek caption task leaves the new window alo
       return { code: 200, text: "", complete: "1" }
     end function
   `)).toBe('new\n0');
+});
+
+
+test('Roku settles 100 to 96 after continuous readiness and drops the target subtitle window', () => {
+  expect(run(`
+    sub Main()
+      m.caption = {}
+      m.captionTrack = { windowed: true, complete: false, cues: ["old"], retryAt: 50 }
+      m.playing = { started: true, origin: 90, position: 100, seekTarget: 100, seekClock: { time: 0, TotalMilliseconds: sampleTime } }
+      m.video = { position: 6, state: "playing" }
+      updatePlayerPosition()
+      m.playing.seekClock.time = 749
+      updatePlayerPosition()
+      print m.playing.position = 100
+      m.video.state = "buffering"
+      updatePlayerPosition()
+      m.video.state = "paused"
+      m.playing.seekClock.time = 1000
+      updatePlayerPosition()
+      m.playing.seekClock.time = 1749
+      updatePlayerPosition()
+      print m.playing.position = 100
+      m.playing.seekClock.time = 1750
+      updatePlayerPosition()
+      print m.playing.position = 96 and m.playing.seekTarget = invalid
+      print m.captionTrack.cues.Count() = 0 and m.captionTrack.retryAt = 0
+    end sub
+    function sampleTime() as integer
+      return m.time
+    end function
+  `)).toBe('true\ntrue\ntrue\ntrue');
 });

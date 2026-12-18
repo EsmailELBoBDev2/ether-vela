@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, seekLanded, titleTime, variantForQuality } from '../src/vega/timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { SeekLanding } from '../web/engine/seek-landing';
 import { readCaptionWindow } from '../src/vega/caption-window';
 import { QUIET_SECONDS } from '../../../packages/core/src/store/stall';
 
@@ -18,12 +19,16 @@ test('a reissued HLS presentation keeps its offset out of the decoder clock', ()
   expect(titleTime(6, 90)).toBe(96);
 });
 
-test('a seek on a rebased HLS presentation holds until the title clock reaches the target', () => {
-  expect(seekLanded(42, 90, 96, false)).toBe(false);
-  expect(seekLanded(6, 90, 96, true)).toBe(false);
-  expect(seekLanded(NaN, 90, 96, false)).toBe(false);
-  expect(seekLanded(6.5, 90, 96, false)).toBe(true);
-  expect(seekLanded(96, 0, 96, false)).toBe(true);
+test('a rebased Vega seek to 100 accepts a stable landing at 96 after 750 ms', () => {
+  const landing = new SeekLanding();
+  const target = mediaTime(100, 90);
+  expect(landing.sample(6, target, true, 0)).toBe(false);
+  expect(landing.sample(6, target, true, 749)).toBe(false);
+  expect(landing.sample(6, target, false, 750)).toBe(false);
+  expect(landing.sample(6, target, true, 1000)).toBe(false);
+  expect(landing.sample(6, target, true, 1750)).toBe(true);
+  landing.reset();
+  expect(landing.sample(9.5, target, true, 2000)).toBe(true);
 });
 
 test('a canceled caption read cannot publish old cues after a new title-time window loads', async () => {

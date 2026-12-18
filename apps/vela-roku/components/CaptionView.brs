@@ -1,4 +1,4 @@
-sub clearCaptions()
+sub cancelCaptionRead()
     m.caption.visible = false
     m.caption.text = ""
     if m.captionTask <> invalid
@@ -6,7 +6,19 @@ sub clearCaptions()
         m.captionTask.control = "stop"
         m.captionTask = invalid
     end if
+end sub
+
+sub clearCaptions()
+    cancelCaptionRead()
     m.captionTrack = invalid
+end sub
+
+sub clearPartialCaptions()
+    track = m.captionTrack
+    if track = invalid or track.complete then return
+    cancelCaptionRead()
+    track.cues = []
+    track.retryAt = 0
 end sub
 
 sub configureCaptions(plan as object)

@@ -6,7 +6,7 @@ export async function readCaptionWindow(url: string, fromSeconds: number | null,
   const target = mediaReference(url);
   if (fromSeconds !== null) {
     target.searchParams.set('ether_window', '1');
-    target.searchParams.set('from_ms', String(fromSeconds * 1000));
+    target.searchParams.set('from_ms', String(Math.round(fromSeconds * 1000)));
   }
   const response = await mediaRequest(target.href, { signal });
   if (response.status === 503) return null;

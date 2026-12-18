@@ -1,3 +1,4 @@
+import { settleMediaSeek } from './seek-landing';
 import { holdSeekPicture } from './seek-picture';
 import { playsOnAfterEnd, resumeVodRung } from './continuation';
 import type { PlaybackSession } from '../model';
@@ -25,6 +26,7 @@ export function retireMediaAuthorization(context: HostContext) {
   context.session.current = undefined;
   context.media.source = undefined;
   context.session.pendingSeek = undefined;
+  context.session.clampedSeekId = undefined;
   context.session.pendingSwitch = undefined;
   context.session.droppedSwitch = undefined;
   context.tracks.pendingTracks = undefined;
@@ -37,7 +39,7 @@ export async function loadSession(context: HostContext, session: PlaybackSession
       checkWaiting(context);
       adaptLive(context);
       adaptCoreQuality(context);
-      publishHostState(context);
+      publishHostState(context, settleMediaSeek(context));
     }, 1000);
   const versionChanged = session.selectedVersionId !== context.session.current?.selectedVersionId;
   const returningLive = context.session.current?.id === session.id && context.session.current.startOver

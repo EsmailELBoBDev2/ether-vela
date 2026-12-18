@@ -31,12 +31,12 @@ export function VegaCaptions({ position, plan, insets, onError }: {
     const update = () => {
       const now = position();
       if (!Number.isFinite(now)) return;
-      const window = format === 'webvtt-window' ? Math.max(0, Math.floor(now / 60) * 60) : 0;
-      if (!complete && windowStart !== window) {
+      const windowed = format === 'webvtt-window';
+      if (!complete && (windowStart < 0 || (windowed && (now < windowStart - 1 || now >= windowStart + 60)))) {
         request?.abort();
         request = undefined;
         index = new SubtitleCueIndex([]);
-        windowStart = window;
+        windowStart = Math.max(0, Math.floor(now * 1000) / 1000);
         nextPoll = 0;
       }
       const current = index.active(now);

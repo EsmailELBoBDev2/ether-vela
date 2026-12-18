@@ -149,7 +149,8 @@ export interface VelaPlayerProps {
   /** Network/source failures reach the host after engine-local read retries are exhausted.
    * The host replaces the server session; engines must accept a different sessionId in plan. */
   onError?: (failure: Failure & { displayRefusal?: DisplayRefusal }) => void;
-  onObservation?: (event: { sessionId: string; observation: PlayerObservation }) => void;
+  /** A clamped seek ID is local to the player and never sent to the broker. */
+  onObservation?: (event: { sessionId: string; observation: PlayerObservation; clampedSeekId?: number }) => void;
   /** A command finished: done, or refused with the reason (unsupported, no user activation, stale). */
   onCommand?: (event: { id: number; ok: boolean; failure?: Failure }) => void;
   /** The engine needs the server to apply a session command (a seek, track change, path switch or

@@ -224,8 +224,13 @@ function subtitleDelay(offset, track, origin) {
   return (Number.isFinite(offset) ? offset : 0) - (track?.delivery?.kind === 'external' ? origin : 0);
 }
 
-function seekLanded(time, seeking, target) {
-  return Number.isFinite(time) && !seeking && Math.abs(time - target) < 1;
+function seekLanded(seek, position, ready, now) {
+  if (!ready || !Number.isFinite(position)) {
+    seek.readySince = undefined;
+    return false;
+  }
+  seek.readySince ??= now;
+  return Math.abs(position - seek.target) < 1 || now - seek.readySince >= 750;
 }
 
 Object.assign(module.exports, { seekLanded, subtitleDelay });

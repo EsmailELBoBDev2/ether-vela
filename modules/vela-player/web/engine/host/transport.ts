@@ -1,5 +1,6 @@
 import type { HostContext } from './state';
 import { publishHostState } from './events';
+import { settleMediaSeek } from './seek-landing';
 import { failPlayback } from './recovery';
 import { PlayIntent, playErrorKind } from '../play-intent';
 
@@ -34,7 +35,7 @@ export async function playMedia(context: HostContext) {
     if (['failed', 'ended'].includes(context.playback.status) || context.surface.video.error) return;
     context.playback.status = 'playing';
     context.playback.failure = null;
-    if (context.session.pendingSeek?.authorized) context.session.pendingSeek = undefined;
+    settleMediaSeek(context);
     context.telemetry.lastObservation = -Infinity;
     publishHostState(context);
   } catch (error) {

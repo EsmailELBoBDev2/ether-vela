@@ -17,11 +17,15 @@ export async function seekPublished(context: HostContext, command: Extract<Comma
   const seconds = command.seconds;
   const runtime = context.media.runtime;
   const pipeline = context.media.pipeline;
+  const pending = { position: seconds, startedAt: performance.now(), authorized: true, published: !runtime,
+    commandId: command.id, placed: !pipeline };
   if (!runtime && pipeline && !pipeline.seekPublished(seconds, () => {
+    pending.placed = true;
     if (context.session.controller.current(token) && context.media.pipeline === pipeline && context.playback.wantsPlay)
       void playMedia(context);
   })) throw new Error('Published position is unavailable on the active playlist');
-  context.session.pendingSeek = { position: seconds, startedAt: performance.now(), authorized: true, published: !runtime };
+  context.session.clampedSeekId = undefined;
+  context.session.pendingSeek = pending;
   resetProgress(context, seconds);
   publishHostState(context, true);
   if (context.tracks.overlay)
@@ -94,8 +98,9 @@ export async function seekFromCommand(
       try {
         publishHostState(context, true);
         video.currentTime = target;
-      } finally {
+      } catch (error) {
         context.session.pendingSeek = undefined;
+        throw error;
       }
       return true;
     }

@@ -84,11 +84,13 @@ async function create({ window, emit }) {
   }
   async function applySubtitleWindow(track, position, delay) {
     const url = track.delivery.url;
-    const from = Math.max(0, Math.floor((position - delay) / 60) * 60_000);
+    const stamp = Math.max(0, Math.floor((position - delay) * 1000));
     const previous = subtitleWindow;
     const sameTrack = previous?.url === url;
     if (sameTrack && previous.complete) return;
-    const sameWindow = sameTrack && previous.from === from && previous.epoch === subtitleEpoch;
+    const sameWindow = sameTrack && previous.epoch === subtitleEpoch && stamp >= previous.from - 1000 &&
+      stamp < previous.from + 60_000;
+    const from = sameWindow ? previous.from : stamp;
     if (sameWindow && Date.now() < previous.nextPoll) return;
     if (!sameWindow) await removeSubtitleWindow();
     const window = subtitleWindow = { url, from, epoch: subtitleEpoch, nextPoll: Date.now() + 3000, complete: false,
@@ -107,7 +109,7 @@ async function create({ window, emit }) {
   }
   const updateSubtitlePosition = () => cmd('set_property', 'sub-pos', Math.min(subtitlePosition, 100 - captionLift)).catch(() => {});
   // Live timeshift: when the plan arrived (its edge grows from then), the behind-live verdict held between
-  // snapshots, and a local live seek in flight ({ target, at }, on the axis of the reported position).
+  // snapshots, and a local live seek in flight ({ target }, on the axis of the reported position).
   let planReceivedAt = 0, liveBehind = false, liveSeek = null, liveStartup, liveStartupId = 0;
   const playback = settings(), sink = sinkFor(playback.audioDevice), audio = audioOptions(playback, sink);
   const windowEvents=['move','resize','show','hide','minimize','restore','focus','blur','enter-full-screen','leave-full-screen'];
@@ -214,11 +216,14 @@ async function create({ window, emit }) {
       }
       if (expectedEntry != null && openedEntry === expectedEntry && p['time-pos'] != null) await describe(p);
       const clock = p['time-pos'];
-      if (pendingSeek && clock != null) {
-        if (!pendingSeek.issued) {
+      const seekReady = !p.seeking && !p['paused-for-cache'] && Number.isFinite(clock);
+      const sampledAt = performance.now();
+      if (pendingSeek) {
+        if (!pendingSeek.issued && clock != null) {
           await cmd('seek', pendingSeek.target, 'absolute+exact');
           pendingSeek.issued = true;
-        } else if (seekLanded(clock, p.seeking, pendingSeek.target)) {
+        } else if (pendingSeek.issued && seekLanded(pendingSeek, clock, seekReady, sampledAt)) {
+          if (Math.abs(clock - pendingSeek.target) >= 1) subtitleEpoch++;
           pendingSeek = null;
         }
       }
@@ -227,7 +232,10 @@ async function create({ window, emit }) {
       const bufferAheadSeconds = pendingSeek ? null : p['demuxer-cache-duration'] ?? null;
       let live = null;
       if (isLive(plan)) {
-        if (liveSeek && (!p.seeking && Math.abs(position - liveSeek.target) < 2 || Date.now() - liveSeek.at > 10000)) liveSeek = null;
+        if (liveSeek && seekLanded(liveSeek, position, seekReady, sampledAt)) {
+          if (Math.abs(position - liveSeek.target) >= 1) subtitleEpoch++;
+          liveSeek = null;
+        }
         const window = liveWindow({ plan, cacheState: p['demuxer-cache-state'], origin: offset, receivedAt: planReceivedAt, now: Date.now(), targetDuration: proxy.targetDuration() });
         // A stall while playing is the connection, not a seek or a pause.
         const reconnecting = state === 'buffering' && !p.pause && !p.seeking && !liveSeek && pendingSeek == null;
@@ -281,7 +289,7 @@ async function create({ window, emit }) {
   }
   /** A seek inside the live window mpv holds; false when mpv refused it. */
   async function liveSeekTo(target, origin, startup = false) {
-    liveSeek = { target, at: Date.now(), startup }; pendingSeek = null;
+    liveSeek = { target, startup }; pendingSeek = null;
     try {
       await showCaptions(false);
       await cmd('seek', Math.max(0, target - origin), 'absolute+exact');

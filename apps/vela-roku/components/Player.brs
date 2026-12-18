@@ -65,6 +65,8 @@ sub applyPlan(plan as object)
     player.origin = numberOr(path.timelineOriginSeconds, 0)
     player.position = numberOr(plan.positionSeconds, 0)
     player.seekTarget = player.position
+    player.seekReadySince = invalid
+    player.seekClock = CreateObject("roTimespan")
     player.started = false
     player.message = "Buffering…"
     content = CreateObject("roSGNode", "ContentNode")
@@ -125,6 +127,7 @@ sub videoStateChanged()
     player = m.playing
     if player = invalid or player.closing or player.plan = invalid then return
     state = m.video.state
+    if state <> "playing" and state <> "paused" then player.seekReadySince = invalid
     if state = "playing" or state = "paused"
         player.started = true
         updatePlayerPosition()
@@ -171,15 +174,25 @@ end sub
 
 sub updatePlayerPosition()
     player = m.playing
-    if player = invalid or not player.started or m.video.position = invalid then return
+    if player = invalid or not player.started then return
     state = m.video.state
-    if state <> "playing" and state <> "paused" then return
+    if m.video.position = invalid or (state <> "playing" and state <> "paused")
+        player.seekReadySince = invalid
+        return
+    end if
     stamp = player.origin + m.video.position
     if player.seekTarget <> invalid
         target = player.seekTarget
         if target < player.origin then target = player.origin
-        if Abs(stamp - target) > 1 then return
+        if Abs(stamp - target) > 1
+            now = player.seekClock.TotalMilliseconds()
+            if player.seekReadySince = invalid then player.seekReadySince = now
+            if now - player.seekReadySince < 750 then return
+            ' Reopen the caption window even when the old cursor still covers the new clock.
+            clearPartialCaptions()
+        end if
         player.seekTarget = invalid
+        player.seekReadySince = invalid
     end if
     player.position = stamp
 end sub

@@ -977,7 +977,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         : routes.includes('server') && (shapingActive(serverShaping) || !routes.includes('client')) ? 'server'
         : routes.includes('client') && !clientShaping ? 'client' : undefined;
       const audioShaping = appliedBy ? { ...AUDIO_SHAPING_OFF, ...shapingFor(shaping, shapingPaths, appliedBy), appliedBy } as const : undefined;
-      vela.playback.observe(event.sessionId, audioShaping ? { ...observation, audioShaping } : observation).catch(error => {
+      vela.playback.observe(event.sessionId, audioShaping ? { ...observation, audioShaping } : observation, event.clampedSeekId).catch(error => {
         const gone = error instanceof VelaError && (error.status === 404 || error.status === 410);
         if (gone) startOver(event.sessionId);
         else console.warn(`Playback observation not delivered: ${String(error)}`);
