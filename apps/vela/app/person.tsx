@@ -18,7 +18,10 @@ function PersonContent() {
   const { id = '', title = '', name = '', library = '' } = useLocalSearchParams<{ id?: string; title: string; name: string; library?: string }>();
   const store = useVela();
   const detail = useVelaState(state => state.titles[title]);
-  const credit = detail?.value && [...detail.value.castPeople, ...detail.value.crewPeople]
+  const titleCard = detail?.value?.title[0];
+  const showCast = useVelaState(state => titleCard?.kind === 'episode' && titleCard.showId !== title
+    ? state.titles[titleCard.showId]?.value?.castPeople : undefined);
+  const credit = [...(showCast ?? []), ...(detail?.value?.castPeople ?? []), ...(detail?.value?.crewPeople ?? [])]
     .find(person => id ? person.id === id : person.name === name);
   // Opened from a library (its people tab, a title in it): that library's scope and card shape.
   const libraries = useVelaState(state => state.libraries.load);
