@@ -96,6 +96,9 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   override val shouldUseAndroidLayout = true
 
   init {
+    // This view draws the picture. React owns the guide and watch controls above it.
+    isFocusable = false
+    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
     setBackgroundColor(Color.BLACK)
     video.holder.addCallback(object : SurfaceHolder.Callback {
       override fun surfaceCreated(holder: SurfaceHolder) {
@@ -313,6 +316,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   }
 
   fun release() {
+    WindowFocus.relinquish(this)
     live.remove(this)
     leavePictureInPicture()
     PictureInPicture.release(this, appContext.currentActivity)
@@ -336,6 +340,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   }
 
   override fun onDetachedFromWindow() {
+    WindowFocus.relinquish(this)
     live.remove(this)
     preview.setOnScreen(false)
     preview.release()

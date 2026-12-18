@@ -46,18 +46,27 @@ class VelaPlayerModule : Module() {
     try { appContext.permissions?.askForPermissions({ }, permission) } catch (_: Exception) { }
   }
 
+  private fun resolveView(tag: Int) = appContext.runtime.reactContext?.let { react ->
+    runCatching { UIManagerHelper.getUIManagerForReactTag(react, tag)?.resolveView(tag) }.getOrNull()
+  }
+
   override fun definition() = ModuleDefinition {
     Name("VelaPlayer")
     Constant("liveScrubSeek") { true }
+
+    Function("recoverRouteFocus") { scopeTag: Int, preferredTag: Int? ->
+      main.post {
+        val scope = resolveView(scopeTag) ?: return@post
+        WindowFocus.recover(scope, preferredTag?.let(::resolveView))
+      }
+      Unit
+    }
 
     Function("bufferedSeek") { viewTag: Int, seek: Map<String, Any?> ->
       // ExoPlayer belongs to the main looper. Enqueue directly from the synchronous
       // Expo call so the command does not wait for React to render and mount props.
       main.post {
-        val react = appContext.runtime.reactContext ?: return@post
-        val view = runCatching {
-          UIManagerHelper.getUIManagerForReactTag(react, viewTag)?.resolveView(viewTag)
-        }.getOrNull() as? VelaPlayerView
+        val view = resolveView(viewTag) as? VelaPlayerView
         view?.bufferedSeek(seek)
       }
       Unit
