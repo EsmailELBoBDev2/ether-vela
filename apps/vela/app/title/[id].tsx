@@ -8,7 +8,7 @@ import { DetailSystemBars, DocumentScreen } from '../../src/screen';
 import { useVela } from '../../src/vela';
 import { useVelaState } from '@vela/core/react';
 import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
-import { opensMediaPage } from '@vela/core';
+import { needsRelatedRows, opensMediaPage } from '@vela/core';
 import { MediaTitleScreen } from '../../src/media/screen';
 import { ReadTitleScreen } from '../../src/experiences/read-title';
 import { GalleryTitleScreen } from '../../src/experiences/gallery-title';
@@ -50,20 +50,16 @@ function TitleDetail({ id, titleKind, library, media, galleryFrom, parent }: Tit
   }, [parentId, id, store]);
   const [opened, setOpened] = useState<{ id: string; revision: typeof revision }>();
   const openingReadPending = opened?.id !== id || opened?.revision !== revision;
-  const needsRelated = useVelaState(state => {
-    const detail = state.titles[id ?? '']?.value;
-    return !!detail && !detail.relatedFromTitle && !detail.pluginContainer && !detail.related.length;
-  });
+  const focused = useIsFocused();
+  const needsRelated = useVelaState(state => needsRelatedRows(state.titles[id ?? '']?.value));
   const fallbackRelated = useVelaState(state => needsRelated ? state.related[id ?? '']?.value : undefined);
   useEffect(() => {
-    if (!id || openingReadPending || mediaPage || !needsRelated) return;
-    const request = new AbortController();
-    void store.catalogue.related(id, request.signal);
-    return () => request.abort();
-  }, [id, openingReadPending, mediaPage, needsRelated, store]);
+    if (!focused || !id || openingReadPending || mediaPage || !needsRelated) return;
+    return store.catalogue.viewRelated(id);
+  }, [focused, id, openingReadPending, mediaPage, needsRelated, store]);
   const withDetailContext = useCallback((host: SkinHost): SkinHost => {
     const source = host.env.detail;
-    const detail = source && !source.relatedFromTitle && !source.related.length && fallbackRelated?.length
+    const detail = source && needsRelatedRows(source) && fallbackRelated?.length
       ? { ...source, related: fallbackRelated }
       : source;
     const title = detail?.title[0];
@@ -80,7 +76,6 @@ function TitleDetail({ id, titleKind, library, media, galleryFrom, parent }: Tit
     : library
       ? { pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } }
       : '/'), [store, library, parent, id]));
-  const focused = useIsFocused();
   useEffect(() => {
     if (!focused || !seasons?.length) return;
     const warm = new AbortController();

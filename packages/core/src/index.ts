@@ -29,7 +29,7 @@ export type { Load, Loadable } from './store/state';
 export type { AuthPhase, AuthState, QuickCode } from './store/auth';
 export type { PlexChoiceOption, PlexLinkView, ProbeResult, ServerOption, ServerResult, ServersState } from './store/servers';
 export type { HomeState } from './store/home';
-export { personSectionLabels, libraryKey, type CollectionPage, type LibraryQuery, type LibraryScope } from './store/catalogue';
+export { personSectionLabels, libraryKey, needsRelatedRows, type CollectionPage, type LibraryQuery, type LibraryScope } from './store/catalogue';
 export type { LiveChannelResult, LiveProgrammeResult, SearchLane, SearchState } from './store/search';
 export { currentSearchTrace, markSearchInput, markSearchTiming, searchProfileEnabled, searchTimingEnabled } from './store/search-timing';
 export { namesTitle, normalizeQuery, readsAsDescription, searchList, wantsDescription, type SearchList } from './store/search-list';

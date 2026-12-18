@@ -1,10 +1,9 @@
-// Following a partial title answer: while the server says parts of a title are still being made
-// (seasons, episodes, extras, the trailer or plugin details) and the title is on screen, it is read again
-// after the server's `refreshAfterMs`, backing off, at most five times. A complete answer, the
-// title leaving the screen, or a session change ends the follow.
+// Follow partial title details or shelves while the title is on screen, with bounded backoff.
 import type * as V from '../wire';
 
 const MAX_READS = 5;
+// Five retries at Ether's 2 s hint reach only 26.375 s. A sixth covers slower shelves.
+const MAX_RELATED_READS = 6;
 const DEFAULT_REFRESH_MS = 2000;
 const BACKOFF = 1.5;
 
@@ -17,8 +16,11 @@ export class PendingTitles {
   private readonly viewers = new Map<string, { count: number; controller: AbortController }>();
   private readonly follows = new Map<string, Follow>();
 
-  /** `reread` reads the title again in place and reports its answer back through `answered`. */
-  constructor(private readonly reread: (id: string, signal: AbortSignal) => void) {}
+  /** `reread` reads again in place and reports its answer back through `answered`. */
+  constructor(
+    private readonly reread: (id: string, signal: AbortSignal) => void,
+    private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
+  ) {}
 
   /** A title page is on screen; call the returned function when it leaves. */
   view(id: string): () => void {
@@ -46,11 +48,14 @@ export class PendingTitles {
     }
     const follow = this.follows.get(id) ?? { reads: 0 };
     if (follow.timer) clearTimeout(follow.timer);
-    if (follow.reads >= MAX_READS) return;
+    if (follow.reads >= (pending.includes('related') ? MAX_RELATED_READS : MAX_READS)) return;
     const base = Number.isFinite(answer.refreshAfterMs) && answer.refreshAfterMs! > 0 ? answer.refreshAfterMs! : DEFAULT_REFRESH_MS;
     const delay = base * BACKOFF ** follow.reads;
-    follow.reads++;
-    follow.timer = setTimeout(() => this.reread(id, viewer.controller.signal), delay);
+    follow.timer = this.schedule(() => {
+      follow.timer = undefined;
+      follow.reads++;
+      this.reread(id, viewer.controller.signal);
+    }, delay);
     this.follows.set(id, follow);
   }
 

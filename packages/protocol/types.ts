@@ -300,7 +300,7 @@ export interface Chapter { id: ID; name: string; startSeconds: number; endSecond
  * audio.default marks the preferred track; an absent subtitleCount means the count is unknown. */
 export interface MediaSummary { video: { codec?: string; width?: number; height?: number; bitDepth?: number; colorTransfer?: string; dolbyVisionProfile?: number }[]; audio: { codec?: string; channels?: number; language?: string; default?: boolean }[]; subtitleCount?: number }
 /** Parts of a title answer the server is still producing (confirmed queued or running work only). */
-export type PendingPart = 'seasons' | 'episodes' | 'extras' | 'trailer';
+export type PendingPart = 'seasons' | 'episodes' | 'extras' | 'trailer' | 'related';
 /** A partial answer: `pending` names the parts still in flight; ask again after `refreshAfterMs`. */
 export interface PartialAnswer { pending?: PendingPart[]; refreshAfterMs?: number }
 export type CalendarFilter = 'all' | 'mine' | 'picks';
@@ -411,6 +411,7 @@ export interface Bootstrap { viewer: Viewer; capabilities: ServerCapabilities; d
   /** Plugin surfaces this client may show (player overlays, toasts, Home rows, title panels), filtered, capped and ordered by Ether. */
   surfaces?: SurfaceContribution[] }
 export interface RowsQuery { cursor?: Cursor; limit?: number; placement?: 'home' | 'detail' | 'library'; titleId?: ID; libraryId?: ID }
+export interface RowsPage extends Page<Row | SurfaceRow>, PartialAnswer {}
 /** `auto` (only with features.unifiedSearch): one ranked list; the server decides when description matches lead. */
 export interface SearchRequest extends Mutation, SearchOptions { query: string; generation: number; mode: 'fast' | 'descriptive' | 'auto'; cursor?: Cursor; limit?: number }
 export interface LiveSearchResults { channels: Channel[]; programmes: Programme[]; programmeChannels?: Channel[] }

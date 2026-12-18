@@ -573,7 +573,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   /** Rows lists may hold plugin surface rows, which Ether sends only to a client that says its renderer. */
   rows(rowsQuery: V.RowsQuery, fresh = false) {
-    return this.http.request<V.Page<V.Row | V.SurfaceRow>>('GET', `/rows${query(rowsQuery)}`, undefined, { ...(fresh ? FRESH : CACHED), headers: this.screenHeaders });
+    return this.http.request<V.RowsPage>('GET', `/rows${query(rowsQuery)}`, undefined, { ...(fresh ? FRESH : CACHED), headers: this.screenHeaders });
   }
 
   row(id: string, cursor?: string, limit?: number) {
