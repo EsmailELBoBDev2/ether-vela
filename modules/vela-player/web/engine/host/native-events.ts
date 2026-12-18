@@ -7,7 +7,7 @@ import { PlaybackFault } from '../pipeline';
 import type { HostContext } from './state';
 import { saveVolume } from './platform';
 import { endPlayback } from './session';
-import { recoverPlayback } from './recovery';
+import { adaptiveVodSnapshot, recoverPlayback } from './recovery';
 import { publishHostState } from './events';
 import { readPosition } from './position';
 import { originalEndedEarly, originalLostResponse } from '../original-lost';
@@ -135,6 +135,7 @@ export function bindMedia(context: HostContext, token: Generation) {
       const kind = e.code === 2 ? 'network' : e.code === 3 ? 'decoder' : 'source';
       const generation = context.session.controller.token();
       // WebKit can clear currentTime or roll it back before the HTTP probe finishes.
+      const snapshot = adaptiveVodSnapshot(context);
       const recoveryPosition = context.session.pendingSeek?.position ?? readPosition(context);
       void (async () => {
         let message = e.message || `Media error ${e.code}`;
@@ -152,7 +153,7 @@ export function bindMedia(context: HostContext, token: Generation) {
               return;
             }
             if (!response.ok) {
-              await recoverPlayback(context, MediaHttpError.from(response, message), generation);
+              await recoverPlayback(context, MediaHttpError.from(response, message), generation, snapshot);
               return;
             }
           } catch (error) {
@@ -160,7 +161,7 @@ export function bindMedia(context: HostContext, token: Generation) {
             message = 'Network read failed'; failureKind = 'network';
           }
         }
-        await recoverPlayback(context, new PlaybackFault(message, failureKind), generation);
+        await recoverPlayback(context, new PlaybackFault(message, failureKind), generation, snapshot);
       })();
     },
   })) {

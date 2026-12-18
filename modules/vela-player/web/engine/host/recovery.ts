@@ -1,7 +1,8 @@
 import { ReadRetryBudget, mediaHttpError, transientMediaHttpStatus, transientReadFailure } from '../read-retry';
 import { playbackMark } from '../timing';
 import { decoderRetry } from '../universal/retry';
-import type { Failure } from '../model';
+import { timeRanges } from '../gap-jump';
+import type { Failure, Rendition } from '../model';
 import { delay, type Generation } from '../session';
 import { PlaybackFault } from '../pipeline';
 import type { HostContext } from './state';
@@ -28,7 +29,33 @@ export function failPlayback(context: HostContext, failure: Failure) {
   publishHostState(context);
 }
 export const readRetries = new WeakMap<HostContext, ReadRetryBudget>();
-export async function recoverPlayback(context: HostContext, error: unknown, token: Generation) {
+function rung(r?: Rendition) {
+  return r ? { id: r.id, height: r.height ?? null, bandwidth: r.bandwidth, copyRung: r.copyRung ?? null } : null;
+}
+
+// A media error may need an asynchronous HTTP probe. Copy values before
+// the browser resets the element or a replacement source disposes the pipeline.
+export function adaptiveVodSnapshot(context: HostContext) {
+  const { pipeline, source } = context.media;
+  if (!pipeline?.adaptiveVod && (!source?.adaptive || context.session.current?.live)) return;
+  const video = context.surface.video;
+  const ranges = timeRanges(video.buffered);
+  const index = ranges.findIndex(range => range.end >= video.currentTime);
+  const around = index < 0 ? ranges.length : index;
+  return {
+    current: rung(pipeline?.current),
+    lastAbrChoice: rung(pipeline?.lastAbrChoice),
+    lastAppended: pipeline?.lastAppended ? { ...pipeline.lastAppended } : null,
+    readyState: video.readyState,
+    videoWidth: video.videoWidth,
+    videoHeight: video.videoHeight,
+    currentTime: video.currentTime,
+    buffered: ranges.slice(Math.max(0, around - 1), around + 2),
+  };
+}
+
+export async function recoverPlayback(context: HostContext, error: unknown, token: Generation,
+  snapshot = adaptiveVodSnapshot(context)) {
   if (!context.session.controller.current(token) || context.recovery.active) return;
   context.recovery.active = true;
   const http = mediaHttpError(error);
@@ -58,13 +85,10 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
     readAheadSeconds: readout?.readAheadSeconds ?? null,
   });
   // A replacement session clears the history before a lab can inspect it.
-  if (context.media.pipeline?.adaptiveVod) {
-    console.warn('adaptive VOD recovery', {
-      ...context.recovery.history.snapshot().at(-1),
-      height: context.media.pipeline.current?.height,
-      copy: context.media.pipeline.current?.copyRung,
-      readyState: context.surface.video.readyState,
-    });
+  if (snapshot) {
+    const diagnostic = context.recovery.history.snapshot().at(-1);
+    // Browser console previews truncate objects after a handful of properties.
+    console.warn('adaptive VOD recovery', JSON.stringify({ ...diagnostic, ...snapshot }));
   }
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);
   context.watchdog.startTimer = undefined;
