@@ -1,6 +1,7 @@
 import { focusWithinTracker } from './focus-within';
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
+import { posterBitmapRadius } from './home-poster-position';
 import { PosterRadius, HomePosterGroup, HomePosterOutline, HomePosterRing, LitePosterSurface, homePosterOutline } from './home-poster';
 import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
@@ -357,11 +358,9 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   style = usePreviewArtworkStyle(node, style);
   let posterRadius: number | undefined;
   if (node.cardFrame && ctx.row && host.env.route === 'home' && host.env.lite) {
-    const { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius, ...flat } = style;
-    posterRadius = Number(borderRadius ?? borderTopLeftRadius) || 0;
-    // Let the page show through the decoded corners. Keep a solid named placeholder.
-    if (ctx.card?.poster || ctx.card?.backdrop) delete flat.backgroundColor;
-    style = flat;
+    posterRadius = posterBitmapRadius(style);
+    // Keep the skin's corners for clipping and focus, but let the page show through the artwork.
+    if (ctx.card?.poster || ctx.card?.backdrop) style = { ...style, backgroundColor: undefined };
   }
   return { own, text, fx, style, parentDirection, posterRadius };
 }
@@ -451,7 +450,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
       : <Frame {...frame}>{children}</Frame>;
   }
   element = <Direction.Provider value={direction}>{element}</Direction.Provider>;
-  if (posterRadius) element = <PosterRadius.Provider value={posterRadius}>{element}</PosterRadius.Provider>;
+  if (posterRadius !== undefined) element = <PosterRadius.Provider value={posterRadius}>{element}</PosterRadius.Provider>;
   // Inside a band the box is no band of its own (Box's Band provider).
   if (band) element = <Band.Provider value={false}>{element}</Band.Provider>;
   return (
@@ -1511,7 +1510,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       </Group.Provider>
     </GroupReporter.Provider>
   );
-  if (posterRadius) provided = <PosterRadius.Provider value={posterRadius}>{provided}</PosterRadius.Provider>;
+  if (posterRadius !== undefined) provided = <PosterRadius.Provider value={posterRadius}>{provided}</PosterRadius.Provider>;
   if (within) provided = <FocusWithin.Provider value={within}>{provided}</FocusWithin.Provider>;
   const drawnBox = (
     <Inherited.Provider value={text}>

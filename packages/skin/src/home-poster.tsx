@@ -2,7 +2,7 @@ import { createContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, 
 import { View, type HostInstance, type ViewStyle } from 'react-native';
 import { nativeFocusOutline, supportsImperativeNativeProps } from './tv-focus';
 import { GROUP_FOCUS, type groupLookStore } from './group-look';
-import { homePosterPosition, samePosterPosition, type PosterRect } from './home-poster-position';
+import { homePosterRingCorners, homePosterPosition, samePosterPosition, type PosterRect } from './home-poster-position';
 
 interface PosterOutline {
   view(): HostInstance | null;
@@ -104,14 +104,15 @@ interface SurfaceProps extends ComponentProps<typeof View> {
   paint: ViewStyle;
 }
 
-/** One rectangular surface carries the artwork and its badges. Hosts without direct paint use the scroller ring. */
+/** One rounded surface carries the artwork and its badges. Hosts without direct paint use the scroller ring. */
 export function LitePosterSurface({ outline, group, row, style, paint, ...props }: SurfaceProps) {
   const view = useRef<HostInstance>(null);
   const { outlineColor, outlineStyle, outlineWidth, outlineOffset } = paint;
   const target = useMemo<PosterOutline>(() => ({
     view: () => view.current, row,
-    paint: { outlineColor, outlineStyle, outlineWidth, outlineOffset },
-  }), [row, outlineColor, outlineStyle, outlineWidth, outlineOffset]);
+    paint: { ...homePosterRingCorners(style), outlineColor, outlineStyle, outlineWidth, outlineOffset },
+  }), [row, style.borderRadius, style.borderTopLeftRadius, style.borderTopRightRadius,
+    style.borderBottomLeftRadius, style.borderBottomRightRadius, outlineColor, outlineStyle, outlineWidth, outlineOffset]);
   useLayoutEffect(() => {
     const surface = view.current;
     if (directOutline() && surface) {
