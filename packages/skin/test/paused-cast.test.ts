@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 import type { Card, DetailModel } from '@vela/core';
+import { tvPixelScale } from '../src/tv-pixel-scale';
+import { tvControlScale } from '../src/tv-scale';
 import { captionInsets } from '../src/widgets/player/caption-area';
-import { pausedCastBounds, pausedCastSource, pausedCastStripLayout, pausedCastTransport } from '../src/widgets/player/paused-cast-model';
+import { pausedAccessoryBounds, pausedAccessoryVisibility, pausedCastBounds, pausedCastSource, pausedCastStripLayout } from '../src/widgets/player/paused-cast-model';
+import { bottomBarPadding, bottomBarReach, phoneControlLayout } from '../src/widgets/player/phone-layout';
 
 const defaults = { hideEpisodeStills: false, hideEpisodeSummaries: false, hideEpisodeNames: false };
 const credit = { name: 'Nora Pike', portrait: '', role: 'Visitor' };
@@ -85,13 +88,42 @@ test('cast credit width clamps to min, max, and narrow viewports', () => {
 });
 
 test('paused cast stays visible through transient seek states during a preview', () => {
-  for (const state of ['buffering', 'loading', 'recovering', 'paused'] as const) {
-    expect(pausedCastTransport(state, true, true, true)).toBe(true);
-    expect(pausedCastTransport(state, true, false, true)).toBe(false);
-    expect(pausedCastTransport(state, true, true, false)).toBe(false);
+  for (const state of ['buffering', 'loading', 'recovering'] as const) {
+    expect(pausedAccessoryVisibility(state, true, true, true, false)).toEqual({ cast: true, info: false });
+    expect(pausedAccessoryVisibility(state, false, false, true, false)).toEqual({ cast: false, info: false });
+    expect(pausedAccessoryVisibility(state, true, true, false, false)).toEqual({ cast: false, info: false });
   }
-  expect(pausedCastTransport('paused', false, false, false)).toBe(true);
   for (const state of ['playing', 'ended', 'failed', 'idle'] as const) {
-    expect(pausedCastTransport(state, true, true, true)).toBe(false);
+    expect(pausedAccessoryVisibility(state, true, true, true, false)).toEqual({ cast: false, info: false });
   }
+});
+
+test('pinned stats reserve the pause info slot while leaving the cast eligible', () => {
+  expect(pausedAccessoryVisibility('paused', false, false, true, true)).toEqual({ cast: true, info: false });
+});
+
+test('a 960×540 TV frame fits pause info and cast above the transport and skip button', () => {
+  const width = 960;
+  const height = 540;
+  const layout = phoneControlLayout(width, height, false, true);
+  const look = {
+    small: layout.compact,
+    short: layout.short,
+    size: (px: number) => Math.round(px * tvControlScale(height)),
+    factLineHeight: Math.ceil(18 * tvPixelScale(width, height)),
+  };
+  // Allow 100 dp for the measured timeline, timecodes and button row.
+  const controlsTop = height - bottomBarReach(100, bottomBarPadding(look, 0));
+  const headerHeight = look.size(108);
+  const bounds = pausedAccessoryBounds(look, controlsTop, 0, headerHeight, true, { cast: true, info: true });
+  expect(bounds.cast).toEqual({ top: 331, bottom: 370 });
+  expect(bounds.info).toEqual({ top: 286, bottom: 323 });
+  expect(bounds.info!.top).toBeGreaterThan(headerHeight);
+});
+
+test('the cast keeps its slot when a short phone has no room left for pause info', () => {
+  const look = { small: true, short: true, size: (px: number) => px, factLineHeight: 16 };
+  const bounds = pausedAccessoryBounds(look, 177, 0, 54, true, { cast: true, info: true });
+  expect(bounds.cast).toEqual({ top: 71, bottom: 115 });
+  expect(bounds.info).toBeUndefined();
 });

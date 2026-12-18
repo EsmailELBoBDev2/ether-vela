@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { localeContext, withLocale } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
+import { pausedAccessoryVisibility } from '../src/widgets/player/paused-cast-model';
 import { automaticQualityCommand, automaticQualitySelected, cappedAutomaticSelected, confirmedQuality, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
 
 function plan(): PlaybackPlan {
@@ -11,6 +12,25 @@ function plan(): PlaybackPlan {
     ...[1080, 720, 480, 360].map(height => ({ ...base, id: `convert-${height}`, readiness: 'on-demand', quality: { width: height * 16 / 9, height, codec: 'h264', bitrate: height * 4000 } })),
   ], audioTracks: [], subtitleTracks: [] } as unknown as PlaybackPlan;
 }
+
+test('a paused transcode can fill its buffer without hiding the pause accessories', () => {
+  const source = plan();
+  const snapshot = {
+    sessionId: 's', sourceGeneration: 1, seekGeneration: 1, sourceId: 'hls',
+    state: 'paused', waiting: true, position: 9, seekTarget: null, capabilities: {},
+  } as Snapshot;
+  const paused = present(source, snapshot);
+  expect(paused.waiting).toBe(false);
+  expect(pausedAccessoryVisibility(paused.state, false, false, true, false)).toEqual({ cast: true, info: true });
+
+  const stalled = present(source, { ...snapshot, state: 'buffering' });
+  expect(stalled.waiting).toBe(true);
+  expect(pausedAccessoryVisibility(stalled.state, false, false, true, false)).toEqual({ cast: false, info: false });
+
+  const seeking = present(source, { ...snapshot, seekTarget: 60 });
+  expect(seeking.state).toBe('buffering');
+  expect(seeking.waiting).toBe(true);
+});
 
 test('one descending resolution list merges HLS renditions with server paths, without treating codec verification as a pending command', () => {
   const view = present(plan(), null);
