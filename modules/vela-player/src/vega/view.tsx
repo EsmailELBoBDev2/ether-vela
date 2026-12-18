@@ -8,7 +8,7 @@ import { decodedVideoFrame } from '../../web/engine/first-video-frame';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
-import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, seekLanded, titleTime, variantForQuality } from './timeline';
 import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
@@ -25,7 +25,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
   const path = props.plan?.paths.find(path => path.id === props.plan?.selectedPathId);
   const url = appActive && props.active !== false && !props.serverError && path?.readiness === 'ready' ? path.url : undefined;
-  const [surface, setSurface] = useState<VideoPlayer | null>(null);
+  const [surface, setSurface] = useState<{ video: VideoPlayer; position(): number } | null>(null);
+  const [captionSeek, setCaptionSeek] = useState(0);
   const engine = useRef<{ command(command: Command): void; updateSound(): void } | null>(null);
   const commandId = useRef(-1);
   const sequence = useRef(0);
@@ -100,7 +101,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let lastReport = 0;
     let reportedState: Snapshot['state'] | undefined;
     let lockedQuality: string | null = null;
-    let seekTarget: number | null = null;
+    const loadStart = shakaStartTime(initial, startingPosition, origin);
+    let seekTarget: number | null = hls && loadStart !== null ? startingPosition : null;
+    let publishedSeek = false;
     let renewing: ReturnType<typeof setTimeout> | undefined;
     let fileReady: (() => void) | undefined;
     let fileFailed: ((error: Error) => void) | undefined;
@@ -114,7 +117,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
 
     function emit(next = state) {
       if (disposed || (failure && next !== 'failed') || (originalRefreshPending() && next !== 'recovering')) return;
-      state = next;
+      state = publishedSeek && seekTarget !== null && (next === 'playing' || next === 'paused')
+        ? 'buffering' : next;
       const plan = currentPlan();
       const currentPath = plan.paths.find(option => option.id === selectedPath.id) ?? selectedPath;
       const choices = player?.getVariantTracks() ?? [];
@@ -225,13 +229,28 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     }
 
     function seekPresented() {
-      if (!ready) return;
-      // Vega can report seeked on the pre-seek frame in URL mode. Hold the
-      // resume point until the native clock reaches the requested position.
-      if (selectedPath.transport === 'file' && seekTarget !== null &&
-          (video.seeking || Math.abs(video.currentTime - seekTarget) > 1)) return;
+      if (!ready || video.readyState < 2 || seekTarget === null || !seekLanded(video.currentTime, origin, seekTarget, video.seeking)) return false;
       seekTarget = null;
-      emit(pause.paused ? 'paused' : video.paused || video.seeking ? 'buffering' : 'playing');
+      if (publishedSeek) lastReport = -Infinity;
+      publishedSeek = false;
+      emit(pause.paused ? 'paused' : video.paused || video.readyState < 3 ? 'buffering' : 'playing');
+      return true;
+    }
+
+    function placeSeek(target: number, published = false) {
+      const previousTarget = seekTarget;
+      const previouslyPublished = publishedSeek;
+      seekTarget = target;
+      publishedSeek = published;
+      if (published) lastReport = -Infinity;
+      try { video.currentTime = mediaTime(target, origin); }
+      catch (error) {
+        seekTarget = previousTarget;
+        publishedSeek = previouslyPublished;
+        throw error;
+      }
+      setCaptionSeek(revision => revision + 1);
+      if (seekTarget !== null) emit(pause.paused && !published ? 'paused' : 'buffering');
     }
 
     const listeners = {
@@ -244,14 +263,13 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         noteFrame('seeking');
         if (ready && !pause.paused) emit('buffering');
       },
-      seeked: () => { noteFrame('seeked'); seekPresented(); },
+      seeked: () => { noteFrame('seeked'); if (!seekPresented()) emit(); },
       timeupdate: () => {
         noteFrame('timeupdate');
         if (!ready) return;
-        if (selectedPath.transport === 'file' && seekTarget !== null) seekPresented();
-        else emit();
+        if (!seekPresented()) emit();
       },
-      ended: () => { seekTarget = null; emit('ended'); },
+      ended: () => { if (seekTarget === null || seekPresented()) emit('ended'); },
       error: () => {
         if (disposed) return;
         logMediaError({ nativeCode: video.error?.code });
@@ -294,9 +312,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         return;
       }
       if (Math.abs(video.currentTime - local) < 0.05) return;
-      seekTarget = target;
-      try { video.currentTime = local; } catch (error) { seekTarget = null; throw error; }
-      emit(pause.paused ? 'paused' : 'buffering');
+      placeSeek(target);
     }
 
     engine.current = {
@@ -320,9 +336,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 if (plan.sourceGeneration !== command.sourceGeneration || plan.seekGeneration !== command.seekGeneration ||
                     plan.selectedPathId !== command.pathId || !Number.isFinite(command.seconds) || !ready)
                   throw new Error('Playback source changed');
-                seekTarget = command.seconds;
-                try { video.currentTime = mediaTime(command.seconds, origin); } catch (error) { seekTarget = null; throw error; }
-                emit(pause.paused ? 'paused' : 'buffering');
+                placeSeek(command.seconds, true);
                 break;
               case 'seekBy': seek(position() + command.seconds, command.id); break;
               case 'catchUp': {
@@ -334,9 +348,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 const range = ready ? player?.seekRange() : undefined;
                 if (range && range.end > range.start) {
                   const targetLocal = Math.max(range.start, range.end - 2);
-                  seekTarget = titleTime(targetLocal, origin);
-                  video.currentTime = targetLocal;
                   pause.paused = false;
+                  placeSeek(titleTime(targetLocal, origin));
                   await video.play();
                   emit('buffering');
                 }
@@ -402,10 +415,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (disposed) return;
       updateSound();
       for (const [event, listener] of Object.entries(listeners)) video.addEventListener(event, listener);
-      setSurface(video);
+      setCaptionSeek(revision => revision + 1);
+      setSurface({ video, position });
       emit();
       const begin = mediaTime(startingPosition, origin);
-      const loadStart = shakaStartTime(initial, startingPosition, origin);
       let progressivePlay: Promise<void> | undefined;
       if (hls) {
         const audio = initial.audioTracks.find(track => track.id === initial.selectedAudioTrackId);
@@ -474,7 +487,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         if ((state as Snapshot['state']) === 'buffering' && seekTarget === null && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
       }
     })().catch(error => recover(error));
-    const tick = setInterval(() => { if (initialized && !failure && !renewing && !originalRefreshPending()) emit(); }, 1000);
+    const tick = setInterval(() => { if (initialized && !failure && !renewing && !originalRefreshPending() && !seekPresented()) emit(); }, 1000);
     return () => {
       savePosition();
       disposed = true;
@@ -511,9 +524,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
 
   return <View style={props.style}>{surface && (
     <>
-      <KeplerVideoView videoPlayer={surface} showControls={false} showCaptions={false}
+      <KeplerVideoView videoPlayer={surface.video} showControls={false} showCaptions={false}
         style={StyleSheet.absoluteFill} scalingmode={props.videoFill ? 'fill' : 'fit'} />
-      <VegaCaptions player={surface} plan={props.plan} origin={path?.transport === 'hls' ? path.timelineOriginSeconds ?? 0 : 0} insets={props.captionInsets}
+      <VegaCaptions key={captionSeek} position={surface.position} plan={props.plan} insets={props.captionInsets}
         onError={message => { subtitleError.current = message; }} />
     </>
   )}</View>;

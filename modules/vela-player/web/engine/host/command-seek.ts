@@ -21,7 +21,7 @@ export async function seekPublished(context: HostContext, command: Extract<Comma
     if (context.session.controller.current(token) && context.media.pipeline === pipeline && context.playback.wantsPlay)
       void playMedia(context);
   })) throw new Error('Published position is unavailable on the active playlist');
-  context.session.pendingSeek = { position: seconds, startedAt: performance.now(), authorized: true, published: !!pipeline };
+  context.session.pendingSeek = { position: seconds, startedAt: performance.now(), authorized: true, published: !runtime };
   resetProgress(context, seconds);
   publishHostState(context, true);
   if (context.tracks.overlay)

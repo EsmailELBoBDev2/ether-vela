@@ -40,6 +40,8 @@ sub fetchCaptions()
 end sub
 
 sub captionsReceived(event as object)
+    if m.captionTask = invalid then return
+    if not m.captionTask.IsSameNode(event.GetRoSGNode()) then return
     m.captionTask = invalid
     track = m.captionTrack
     if track = invalid then return
@@ -55,9 +57,10 @@ sub captionsReceived(event as object)
 end sub
 
 sub captionPosition()
-    if m.captionTrack = invalid or m.playing = invalid or not m.playing.started or m.video.position = invalid then return
-    stamp = m.playing.origin + m.video.position
-    body = cueText(m.captionTrack.cues, stamp)
+    if m.captionTrack = invalid or m.playing = invalid or not m.playing.started then return
+    updatePlayerPosition()
+    if m.playing.seekTarget <> invalid then return
+    body = cueText(m.captionTrack.cues, m.playing.position)
     y = 905
     if m.playing.visible or hasSkip(playerActions()) then y = 662
     m.caption.translation = [230, y]

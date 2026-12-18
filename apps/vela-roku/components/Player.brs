@@ -64,6 +64,7 @@ sub applyPlan(plan as object)
     end if
     player.origin = numberOr(path.timelineOriginSeconds, 0)
     player.position = numberOr(plan.positionSeconds, 0)
+    player.seekTarget = player.position
     player.started = false
     player.message = "Buffering…"
     content = CreateObject("roSGNode", "ContentNode")
@@ -77,6 +78,7 @@ sub applyPlan(plan as object)
     m.video.setCertificatesFile("common:/certs/ca-bundle.crt")
     m.video.content = content
     m.video.control = "play"
+    fetchCaptions()
     drawPlayer()
 end sub
 
@@ -125,9 +127,10 @@ sub videoStateChanged()
     state = m.video.state
     if state = "playing" or state = "paused"
         player.started = true
+        updatePlayerPosition()
         player.message = ""
         if state = "paused" then player.visible = true
-        if m.task = invalid then observation(state)
+        if m.task = invalid and player.seekTarget = invalid then observation(state)
     else if state = "finished"
         player.position = numberOr(player.plan.durationSeconds, player.position)
         if player.nextTitle <> invalid
@@ -151,9 +154,7 @@ sub playerTick()
     player = m.playing
     if player = invalid or player.plan = invalid or player.closing then return
     state = m.video.state
-    if player.started and (state = "playing" or state = "paused")
-        player.position = player.origin + m.video.position
-    end if
+    updatePlayerPosition()
     fetchCaptions()
     if m.task = invalid and player.lookup <> invalid
         lookupNext()
@@ -161,11 +162,26 @@ sub playerTick()
         player.elapsed = player.elapsed + 1
         if player.elapsed >= 8
             player.elapsed = 0
-            if state <> "playing" and state <> "paused" then state = "buffering"
+            if player.seekTarget <> invalid or (state <> "playing" and state <> "paused") then state = "buffering"
             observation(state)
         end if
     end if
     drawPlayer()
+end sub
+
+sub updatePlayerPosition()
+    player = m.playing
+    if player = invalid or not player.started or m.video.position = invalid then return
+    state = m.video.state
+    if state <> "playing" and state <> "paused" then return
+    stamp = player.origin + m.video.position
+    if player.seekTarget <> invalid
+        target = player.seekTarget
+        if target < player.origin then target = player.origin
+        if Abs(stamp - target) > 1 then return
+        player.seekTarget = invalid
+    end if
+    player.position = stamp
 end sub
 
 sub observation(state as string)
@@ -220,9 +236,7 @@ sub finishPlayer(completed as boolean, playNext as boolean)
     if m.startRetryTimer <> invalid then m.startRetryTimer.control = "stop"
     player.completed = completed
     player.playNext = playNext
-    if not completed and player.started and (m.video.state = "playing" or m.video.state = "paused")
-        player.position = player.origin + m.video.position
-    end if
+    if not completed then updatePlayerPosition()
     m.video.control = "stop"
     if m.task = invalid then continuePlayerClose()
 end sub

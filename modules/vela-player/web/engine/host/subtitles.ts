@@ -4,7 +4,7 @@ import type { SubtitleSession } from '../universal/subtitles/session';
 import type { SubtitleFailure } from '../universal/subtitles/types';
 import type { HostContext } from './state';
 import type { PlaybackSession } from '../model';
-import { readPosition } from './position';
+import { readSubtitlePosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { requestTracks } from './authorizations';
 import { applyNativeCaptions } from './native-captions';
@@ -62,7 +62,7 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
         seekGeneration: context.session.controller.seek,
       },
       epoch: ++context.tracks.overlayEpoch,
-      clock: () => readPosition(context),
+      clock: () => readSubtitlePosition(context),
       imageWindow: (trackId, codec) => {
         const window = codec === 'pgs' ? context.surface.pgsWindow : context.surface.vobSubWindow;
         if (window?.trackId === trackId && window.sessionId === session.id &&

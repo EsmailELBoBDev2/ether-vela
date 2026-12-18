@@ -218,3 +218,14 @@ async function applySubtitle(applied, track, nativeTracks, command, mediaSource)
   return selected;
 }
 module.exports.applySubtitle = applySubtitle;
+
+/** Broker sidecars use title time, while mpv renders against its local timeline. */
+function subtitleDelay(offset, track, origin) {
+  return (Number.isFinite(offset) ? offset : 0) - (track?.delivery?.kind === 'external' ? origin : 0);
+}
+
+function seekLanded(time, seeking, target) {
+  return Number.isFinite(time) && !seeking && Math.abs(time - target) < 1;
+}
+
+Object.assign(module.exports, { seekLanded, subtitleDelay });

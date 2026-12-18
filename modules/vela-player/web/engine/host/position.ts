@@ -8,6 +8,11 @@ export function readPosition(context: HostContext) {
       : context.playback.resumePosition)
   );
 }
+export function readSubtitlePosition(context: HostContext) {
+  const seek = context.session.pendingSeek;
+  return seek?.authorized ? seek.position : readPosition(context);
+}
+
 export function readDuration(context: HostContext) {
   if (context.session.current?.live) return null;
   return (

@@ -45,6 +45,30 @@ test('proxy rewrites HLS and refuses redirects outside grant before attaching cr
     expect(leaked).toBe(false);
   } finally { proxy.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+test('proxy opens a title-time subtitle window and records complete documents', async () => {
+  const http = await import('node:http');
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1');
+    if (url.searchParams.get('from_ms') !== '180000' || url.searchParams.get('ether_window') !== '1' ||
+        url.searchParams.get('ticket') !== 'abc+123' || req.headers.authorization !== 'Bearer fixture') {
+      res.writeHead(400).end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/vtt', 'X-Ether-Subtitle-Complete': '1' });
+    res.end('WEBVTT\n\n00:03:14.000 --> 00:03:18.000\nNew window');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const proxy = await createProxy({ origin, pathPrefix: '/media', headers: { Authorization: 'Bearer fixture' } });
+  try {
+    const window = { complete: false };
+    const route = proxy.registerSubtitleWindow('/media/sub.vtt?ticket=abc%2B123&from_ms=0', 180_000, window);
+    const response = await fetch(route);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('00:03:14.000 --> 00:03:18.000');
+    expect(window.complete).toBe(true);
+  } finally { proxy.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
 test('live never changes rate to recover latency; VOD permits bounded user speed', () => {
   const { playbackRate } = require('../logic');
   expect(playbackRate({channelId:'live'},2)).toBe(1);

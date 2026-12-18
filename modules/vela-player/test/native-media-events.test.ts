@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import type { EngineEvent, Source } from '../web/engine/model';
 import { createHostContext } from '../web/engine/host/context';
+import { seekPublished } from '../web/engine/host/command-seek';
 import { bindMedia, detachMedia } from '../web/engine/host/native-events';
+import { readPosition, readSubtitlePosition } from '../web/engine/host/position';
 import { publishHostState } from '../web/engine/host/events';
 
 
@@ -85,6 +87,43 @@ test.each(['file', 'hls'] as const)('native %s seek completion handles a rebased
       video.dispatchEvent(new Event('playing'));
       expect(host.session.pendingSeek).toBeUndefined();
     }
+  } finally {
+    detachMedia(host);
+    if (!hasDocument) delete page.document;
+  }
+});
+
+test('native HLS retains an authorized published seek across a premature seeked event', async () => {
+  const video = Object.assign(new EventTarget(), {
+    currentTime: 10, error: null, muted: true, paused: true, readyState: 4, seeking: false, volume: 0,
+    buffered: { length: 0 }, duration: 120, videoWidth: 0,
+  });
+  const page = globalThis as Record<string, unknown>;
+  const hasDocument = 'document' in page;
+  if (!hasDocument) page.document = {};
+  const host = createHostContext(video as unknown as HTMLVideoElement, () => {}, undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  try {
+    host.media.backend = 'native-hls';
+    host.media.source = { id: 'path', delivery: 'hls' } as Source;
+    host.media.nativeOrigin = 90;
+    host.playback.wantsPlay = false;
+    const token = host.session.controller.start('seek');
+    bindMedia(host, token);
+    await seekPublished(host, { id: 1, type: 'seekPublished', pathId: 'path', seconds: 150,
+      sourceGeneration: token.source, seekGeneration: token.seek });
+    expect(video.currentTime).toBe(60);
+
+    video.currentTime = 10;
+    video.dispatchEvent(new Event('seeked'));
+    expect(host.session.pendingSeek).toMatchObject({ position: 150, authorized: true, published: true });
+    expect(readPosition(host)).toBe(100);
+    expect(readSubtitlePosition(host)).toBe(150);
+    video.currentTime = 60;
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(host.session.pendingSeek).toBeUndefined();
+    video.currentTime = 61;
+    expect(readSubtitlePosition(host)).toBe(151);
   } finally {
     detachMedia(host);
     if (!hasDocument) delete page.document;

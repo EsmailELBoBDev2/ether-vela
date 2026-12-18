@@ -93,6 +93,8 @@ export function bindMedia(context: HostContext, token: Generation) {
         context.playback.status = 'paused';
     },
     timeupdate: () => {
+      if (!context.media.pipeline && context.session.pendingSeek?.published && video.readyState >= 2 && seekLanded())
+        context.session.pendingSeek = undefined;
       // WebKit can advance after a seek without dispatching another playing event.
       if (
         context.playback.status === 'buffering' && context.playback.wantsPlay &&
@@ -175,9 +177,11 @@ export function bindMedia(context: HostContext, token: Generation) {
         return;
       const previous = context.playback.status;
       const failure = context.playback.failure;
+      const pendingSeek = context.session.pendingSeek;
       handler();
-      if (name === 'timeupdate' && previous === context.playback.status) return;
-      if (previous !== context.playback.status || failure !== context.playback.failure)
+      const changed = previous !== context.playback.status || pendingSeek !== context.session.pendingSeek;
+      if (name === 'timeupdate' && !changed) return;
+      if (changed || failure !== context.playback.failure)
         context.telemetry.lastObservation = -Infinity;
       publishHostState(context);
     };

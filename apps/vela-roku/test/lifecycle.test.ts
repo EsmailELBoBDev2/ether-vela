@@ -200,3 +200,46 @@ test('a refused start keeps its message and request key, and Back stops the next
     end sub
   `, { stubPlayerRender: true })).toBe('Waiting for the source…\ntrue\nplan\noriginal\ntrue\nPreparing playback…\ndetail\ntrue\ntrue');
 });
+
+test('Roku holds a rebased seek target while the replacement video exposes the old position', () => {
+  expect(run(`
+    sub Main()
+      m.playing = { started: true, origin: 90, position: 195, seekTarget: 195, sequence: 0,
+        plan: { sessionId: "fixture", sourceGeneration: 1, seekGeneration: 2 } }
+      m.video = { position: 10, state: "playing" }
+      updatePlayerPosition()
+      print m.playing.position = 195 and m.playing.seekTarget = 195
+      m.video.position = 105
+      m.video.state = "buffering"
+      updatePlayerPosition()
+      print m.playing.seekTarget = 195
+      m.video.state = "playing"
+      updatePlayerPosition()
+      print m.playing.position = 195 and m.playing.seekTarget = invalid
+      m.video.position = 107
+      updatePlayerPosition()
+      print m.playing.position = 197
+    end sub
+  `)).toBe('true\ntrue\ntrue\ntrue');
+});
+
+test('a queued response from the pre-seek caption task leaves the new window alone', () => {
+  expect(run(`
+    sub Main()
+      m.captionTask = { id: "new", IsSameNode: sameNode }
+      m.captionTrack = { cues: [], complete: false }
+      captionsReceived({ GetRoSGNode: previous, GetData: oldCues })
+      print m.captionTask.id
+      print m.captionTrack.cues.Count()
+    end sub
+    function sameNode(node as object) as boolean
+      return m.id = node.id
+    end function
+    function previous() as object
+      return { id: "old" }
+    end function
+    function oldCues() as object
+      return { code: 200, text: "", complete: "1" }
+    end function
+  `)).toBe('new\n0');
+});

@@ -18,6 +18,10 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
   let position: number | null = null;
   let videoParams: { dw: number; dh: number; rotate?: number } | null = null;
   let hasFrame = false;
+  let seeking = false;
+  let sid = 0;
+  const subtitleCommands: unknown[][] = [];
+  const subtitleWindows: number[] = [];
   let sendMpvEvent: (event: object) => void;
   let entry = 0;
   let returnsEntry = true;
@@ -29,7 +33,12 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     },
     'node:fs': { ...requireHost('node:fs'), existsSync: () => true },
     './mpv-ipc': { connect: (_socket: string, onEvent: (event: object) => void) => ({
-      command: async (command: string, property: string | number) => {
+      command: async (command: string, property: string | number, value?: unknown) => {
+        if (property === 'sub-visibility' || property === 'sub-delay') subtitleCommands.push([property, value]);
+        if (command === 'sub-add') { subtitleCommands.push([command, property]); sid++; }
+        if (command === 'sub-remove') subtitleCommands.push([command, property]);
+        if (command === 'get_property' && property === 'sid') return sid;
+        if (command === 'get_property' && property === 'seeking') return seeking;
         sendMpvEvent = onEvent;
         if (command === 'loadfile') {
           entry++;
@@ -46,7 +55,9 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
       },
       close() {},
     }) },
-    './media-proxy': { createProxy: async () => ({ register: (url: string) => url, close() {} }) },
+    './media-proxy': { createProxy: async () => ({ register: (url: string) => url,
+      registerSubtitleWindow: (url: string, from: number) => { subtitleWindows.push(from); return url + '?from_ms=' + from; },
+      close() {} }) },
     electron: { app: { getPath: () => '/unused' } },
   };
 
@@ -58,9 +69,13 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     setTimeout,
   });
   const { create } = module.exports as typeof import('../host.js');
+  const observations: Record<string, unknown>[] = [];
   const ranges: unknown[] = [];
   const host = await create({ window, emit: (event: string, value: Record<string, unknown>) => {
-    if (event === 'observation') ranges.push((value.observation as { playableRanges: unknown }).playableRanges);
+    if (event === 'observation') {
+      observations.push(value.observation as Record<string, unknown>);
+      ranges.push(observations.at(-1)?.playableRanges);
+    }
     if (event === 'snapshot') snapshots.push(value);
     if (event === 'fallback') fallbacks.push(value);
   } });
@@ -133,8 +148,51 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     await new Promise(setImmediate);
     expect(snapshots.at(-1)?.video).toMatchObject({ width: 576, height: 1024 });
 
+    // Replace a subtitle window on the same mpv entry. The old seek clock must
+    // never report as playing, even after mpv accepts the seek command.
+    const subtitle = { id: 'cc', delivery: { kind: 'external', format: 'webvtt-window', url: 'https://example.test/sub' } };
+    const rebased = { ...plan, paths: [{ ...ready, timelineOriginSeconds: 90 }], selectedPathId: ready.id,
+      revision: 4, sourceGeneration: 2, seekGeneration: 1, positionSeconds: 100,
+      subtitleTracks: [subtitle], selectedSubtitleTrackId: subtitle.id };
+    await host.update({ plan: rebased, subtitleAppearance: { offsetSeconds: 0.5 } });
+    tick!();
+    await new Promise(setImmediate);
+    expect(subtitleWindows).toEqual([60_000]);
+    expect(subtitleCommands).toContainEqual(['sub-delay', -89.5]);
+    tick!();
+    await new Promise(setImmediate);
+    expect(subtitleCommands.at(-1)).toEqual(['sub-visibility', true]);
+
+    await host.update({ plan: { ...rebased, seekGeneration: 2, positionSeconds: 195 }, subtitleAppearance: { offsetSeconds: 0.5 } });
+    tick!();
+    await new Promise(setImmediate);
+    expect(seekTargets.at(-1)).toBe(105);
+    expect(subtitleWindows).toEqual([60_000, 180_000]);
+    expect(subtitleCommands.slice(-3)).toEqual([
+      ['sub-visibility', false], ['sub-remove', 1], ['sub-add', 'https://example.test/sub?from_ms=180000'],
+    ]);
+    expect(observations.at(-1)).toMatchObject({ positionSeconds: 195, state: 'buffering', playableRanges: [] });
+
+    position = 105;
+    seeking = true;
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ position: 195, seekTarget: 195, state: 'buffering' });
+    seeking = false;
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ position: 195, seekTarget: null });
+    expect(subtitleCommands.at(-1)).toEqual(['sub-visibility', true]);
+
+    await host.update({ plan: { ...rebased, seekGeneration: 3, positionSeconds: 90 } });
+    tick!();
+    await new Promise(setImmediate);
+    expect(seekTargets.at(-1)).toBe(0);
+    expect(observations.at(-1)).toMatchObject({ positionSeconds: 90, state: 'buffering' });
+
+    position = 10;
     returnsEntry = false;
-    await host.update({ plan: { ...plan, revision: 4, sourceGeneration: 3 } });
+    await host.update({ plan: { ...plan, revision: 5, sourceGeneration: 3, seekGeneration: 3 } });
     sendMpvEvent!({ event: 'start-file', playlist_entry_id: 3 });
     sendMpvEvent!({ event: 'file-loaded' });
     tick!();
@@ -143,7 +201,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
 
     // A failed open at a resume position has no file-loaded and never confirms delivery.
     returnsEntry = true;
-    await host.update({ plan: { ...plan, revision: 5, sourceGeneration: 4 } });
+    await host.update({ plan: { ...plan, revision: 6, sourceGeneration: 4, seekGeneration: 3 } });
     position = null;
     sendMpvEvent!({ event: 'start-file', playlist_entry_id: 4 });
     tick!();

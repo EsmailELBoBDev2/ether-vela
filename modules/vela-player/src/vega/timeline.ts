@@ -22,6 +22,11 @@ export function titleTime(position: number, origin: number) {
   return Math.max(0, position + origin);
 }
 
+/** A native seek event can arrive while Vega still exposes the previous clock. */
+export function seekLanded(position: number, origin: number, target: number, seeking: boolean) {
+  return !seeking && Number.isFinite(position) && Math.abs(position - mediaTime(target, origin)) < 1;
+}
+
 /** Shaka's IDs are local to a load. Only associate a variant with an Ether rung
  * when its manifest dimensions and peak bandwidth uniquely identify it. */
 export function qualityForVariant(path: Path, variant: Variant) {
