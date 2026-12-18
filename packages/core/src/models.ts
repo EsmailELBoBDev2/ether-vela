@@ -217,6 +217,8 @@ export interface DetailModel {
   related: Row[];
   /** The title response supplied its own related shelves, even if empty. */
   relatedFromTitle?: true;
+  /** Ether is still preparing the title's related shelves. */
+  relatedPending?: true;
   mediaFacts: string[];
   /** Plugin title detail sections, bounded and cleaned for display. */
   titleGuides?: TitleGuide[];

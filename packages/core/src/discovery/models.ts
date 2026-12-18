@@ -774,6 +774,7 @@ export function detailModel(
     themeMusicExpiresAt: theme.expiresAt,
     related: related?.filter(row => row.items?.length > 0).map(row => feedRow(row, images, artWidth)) ?? [],
     ...(related ? { relatedFromTitle: true } : {}),
+    ...(data.pending?.includes('related') ? { relatedPending: true } : {}),
     mediaFacts: [...facts, ...mediaFacts(data)],
     titleGuides: titleGuides(data.titleDetails),
     resumePosition: clock(position),

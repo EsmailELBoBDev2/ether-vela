@@ -26,7 +26,7 @@ import { msg } from '../i18n';
 import { Lane } from './lane';
 import { PendingTitles } from './pending';
 import type { Session } from './session';
-import { failed, loading, ready, StateBox, type Loadable } from './state';
+import { failed, idle, loading, ready, StateBox, type Loadable } from './state';
 import type { Home } from './home';
 import type { VelaState } from './index';
 import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
@@ -50,6 +50,11 @@ export interface LibraryQuery {
   start?: number;
   /** Titles per page, when the view asks other than 100 (the music app's albums asks 50). */
   limit?: number;
+}
+
+/** Whether a title detail page needs shelves from the rows endpoint. */
+export function needsRelatedRows(detail: DetailModel | undefined): boolean {
+  return !!detail && !detail.relatedPending && !detail.relatedFromTitle && !detail.pluginContainer && !detail.related.length;
 }
 
 function normalizedStart(start: number | undefined): number | undefined {
@@ -418,7 +423,10 @@ export class Catalogue {
   private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string; order?: CollectionOrder }>();
   /** Titles on screen whose answer was partial, read again until complete. */
   private readonly reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
-  private readonly pending = new PendingTitles((id, signal) => void this.refreshTitle(id, signal, true));
+  private readonly pending = new PendingTitles((id, signal) => void this.refreshTitle(id, signal, true),
+    (fn, ms) => this.schedule(fn, ms));
+  private readonly pendingRelated = new PendingTitles((id, signal) => void this.related(id, signal),
+    (fn, ms) => this.schedule(fn, ms));
 
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -448,6 +456,7 @@ export class Catalogue {
       this.parts.update('held', () => new Map());
       this.rowsDue.clear();
       this.pending.clear();
+      this.pendingRelated.clear();
       for (const timer of this.reconcileTimers) clearTimeout(timer);
       this.reconcileTimers.clear();
       this.box.update('titleFeedback', () => ({ hidden: new Set(), revision: 0 }));
@@ -696,15 +705,38 @@ export class Catalogue {
     }
   }
 
-  /** The rows the server relates to a title. */
+  /** Show fallback rows while the detail page is focused, following partial answers in place. */
+  viewRelated(id: string): () => void {
+    if (!needsRelatedRows(this.box.get().titles[id]?.value)) return () => {};
+    const release = this.pendingRelated.view(id);
+    const request = new AbortController();
+    this.viewControllers.add(request);
+    void this.related(id, request.signal).finally(() => this.viewControllers.delete(request));
+    return () => {
+      request.abort();
+      this.viewControllers.delete(request);
+      release();
+    };
+  }
+
+  /** The rows the server relates to a title. Partial rows remain visible and retryable. */
   async related(id: string, signal?: AbortSignal): Promise<void> {
     const known = this.box.get().related[id];
-    if (known && known.load !== 'failed') return;
+    if (known?.load === 'ready' || known?.load === 'loading') return;
+    const epoch = this.session.epoch;
+    let partial = false;
     await this.read('related', id, async connection => {
-      const data = await this.retrying(() => connection.adapter.rows({ placement: 'detail', titleId: id }), signal);
+      const data = await this.retrying(() =>
+        connection.adapter.rows({ placement: 'detail', titleId: id }, known?.value !== undefined), signal);
       const images = await connection.images();
-      return data.items.map(row => feedRow(row, images, this.artWidth())).filter(row => row.items.length > 0);
-    }, false, signal);
+      const rows = data.items.map(row => feedRow(row, images, this.artWidth())).filter(row => row.items.length > 0);
+      partial = data.pending?.includes('related') === true || data.continuation === 'unknown';
+      if (epoch === this.session.epoch && !signal?.aborted) this.pendingRelated.answered(id, {
+        pending: partial ? ['related'] : [],
+        refreshAfterMs: data.refreshAfterMs,
+      });
+      return rows;
+    }, false, signal, undefined, () => !partial);
   }
 
   /**
@@ -1122,6 +1154,8 @@ export class Catalogue {
     signal?: AbortSignal,
     /** Whether the value just built may still be published; when not, it is built again. */
     publishable?: () => boolean,
+    /** A partial value can be shown but remains eligible for another read. */
+    complete?: () => boolean,
   ): Promise<void> {
     if (signal?.aborted) return;
     const epoch = this.session.epoch;
@@ -1151,7 +1185,9 @@ export class Catalogue {
       if (signal?.aborted) return;
       let value = await work(connection);
       while (publishable && !publishable() && epoch === this.session.epoch && !signal?.aborted) value = await work(connection);
-      if (epoch === this.session.epoch && !signal?.aborted) set(ready(value));
+      if (epoch === this.session.epoch && !signal?.aborted) {
+        set(complete && !complete() ? { ...idle(), value } : ready(value));
+      }
     } catch (error) {
       if (signal?.aborted || epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;

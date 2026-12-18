@@ -19,7 +19,7 @@ export interface ServerAdapter {
   /** The signed-in viewer's home: rows, heroes and the server's description. */
   home(fresh?: boolean, signal?: AbortSignal): Promise<Home>;
   /** `fresh`: past every cache (a Home read afresh after its row ids were re-minted). */
-  rows(query: V.RowsQuery, fresh?: boolean): Promise<V.Page<V.Row | V.SurfaceRow>>;
+  rows(query: V.RowsQuery, fresh?: boolean): Promise<V.RowsPage>;
   row(id: string, cursor?: string, limit?: number): Promise<V.Row>;
   libraries(query: V.LibrariesQuery): Promise<V.Page<V.Library>>;
   library(id: string, query: V.LibraryBrowseQuery, options?: { fresh?: boolean; snapshot?: boolean }): Promise<V.LibraryContents>;
