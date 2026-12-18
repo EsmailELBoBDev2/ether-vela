@@ -13,7 +13,7 @@ protocol PlaybackRendering: AnyObject {
     func matchHLSDolbyVision(frameRate: Double, compatibleBase: Bool?)
     /// `offset` is the viewer's subtitle delay: positive shows cues later.
     func setWindowedSubtitleCues(_ cues: [SubtitleCue]?)
-    func drawCaptions(engine: AetherEngine, offset: Double)
+    func drawCaptions(engine: AetherEngine, time: Double)
     func freezePicture(frame: CGImage?, aspectFill: Bool)
     /// The picture fills the view (cropping) instead of fitting it: captions keep to the part that shows.
     func setAspectFill(_ fill: Bool)

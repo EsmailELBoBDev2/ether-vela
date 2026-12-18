@@ -261,6 +261,7 @@ struct LocalSeekLanding {
 
     let request: UUID
     let target: Double
+    let exact: Bool
     private(set) var departure: Double
     private enum Submission {
         case queued
@@ -280,10 +281,15 @@ struct LocalSeekLanding {
     private var previousPicture: Double?
     private var previousPosition: Double?
 
-    init(request: UUID, target: Double, departure: Double) {
+    init(request: UUID, target: Double, departure: Double, exact: Bool = false) {
         self.request = request
         self.target = target
         self.departure = departure
+        self.exact = exact
+    }
+
+    func reachedTarget(_ position: Double) -> Bool {
+        position.isFinite && (!exact || abs(position - target) < 1)
     }
 
     var queued: Bool {
@@ -337,7 +343,7 @@ struct LocalSeekLanding {
         let position: Double
         switch ending {
         case .landed(let ticket, let rendered):
-            guard seek.submission.ticket == ticket else { return nil }
+            guard seek.submission.ticket == ticket, seek.reachedTarget(rendered) else { return nil }
             position = rendered
         case .interrupted(let ticket):
             guard seek.submission.ticket == ticket else { return nil }
@@ -358,7 +364,8 @@ struct LocalSeekLanding {
 
     mutating func observe(seeking: Bool, picture: Double?, position: Double, rendering: Bool = false) -> Double? {
         if rendering, position.isFinite { departure = position }
-        guard case .active = submission, !seeking, let picture, picture.isFinite, position.isFinite else {
+        guard case .active = submission, !seeking, let picture,
+              reachedTarget(picture), reachedTarget(position) else {
             previousPicture = nil
             previousPosition = nil
             return nil

@@ -51,12 +51,16 @@ final class PlaybackSession {
     private var pendingSeek: Double? {
         didSet {
             localSeekRequest = nil
+            report.publishedSeekTarget = nil
             state.rendering = false
         }
     }
     private var localSeekRequest: UUID?
     private var reportedSeekTarget: Double? {
-        state.rendering && localSeekRequest != nil ? nil : pendingSeek
+        if plan?.isLive == true, state.rendering, localSeekRequest != nil, report.publishedSeekTarget == nil {
+            return nil
+        }
+        return pendingSeek
     }
     private var wantsPlay = true
     private var preroll = false
@@ -567,6 +571,7 @@ final class PlaybackSession {
     }
 
     func stop() {
+        pendingSeek = nil
         report.clearSource()
         state = PlayerState()
         sourceTask?.cancel()
@@ -683,6 +688,7 @@ final class PlaybackSession {
             guard localSeekRequest == request else { return }
             state.position = timeline.titleTime(position)
             pendingSeek = nil
+            state.seeking = false
             if !loggedOutput {
                 loggedOutput = true
                 logOutput()
@@ -840,12 +846,14 @@ final class PlaybackSession {
         report.publish(state, seekTarget: nil, force: true)
     }
 
-    private func seek(to seconds: Double) {
+    private func seek(to seconds: Double, published: Bool = false) {
         let target: Double
         if plan?.isLive == true {
             // A live stream has no duration; it seeks inside the window its HLS retains.
             guard let window = state.live, let clamped = LiveTimeline.clamp(seconds, in: window) else { return }
             target = clamped
+        } else if published {
+            target = seconds
         } else {
             let end = (state.duration ?? .infinity) - 1
             target = max(0, min(seconds, end))
@@ -853,7 +861,9 @@ final class PlaybackSession {
         let request = UUID()
         pendingSeek = target
         localSeekRequest = request
-        player?.command(["seek", String(timeline.mediaTime(target)), "absolute+keyframes"], seekRequest: request)
+        if published { report.publishedSeekTarget = target }
+        let mode = plan?.isLive == true ? "absolute+keyframes" : "absolute+exact"
+        player?.command(["seek", String(timeline.mediaTime(target)), mode], seekRequest: request)
     }
 
     // MARK: Commands
@@ -908,7 +918,7 @@ final class PlaybackSession {
                   number(command["seekGeneration"]) == Double(current.seekGeneration),
                   command["pathId"] as? String == current.selectedPathId else { return "Playback source changed" }
             endAwaitedSeek()
-            seek(to: seconds)
+            seek(to: seconds, published: true)
             return nil
         case "catchUp":
             return catchUp()

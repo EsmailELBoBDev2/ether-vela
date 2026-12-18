@@ -373,6 +373,37 @@ func oldFailuresAndBackendsStayWithTheirLoad() {
     precondition(snapshot["state"] as? String == "loading" && snapshot["backend"] is NSNull)
 }
 
+func publishedSeekObservations() {
+    var observations: [[String: Any]] = []
+    let report = PlayerReport(snapshot: { _ in }, observation: {
+        if let observation = $0["observation"] as? [String: Any] { observations.append(observation) }
+    }, error: { _ in }, sessionCommand: { _ in })
+    let hls = plan()
+    report.adopt(hls, newSession: true)
+    report.bindSource(hls, path: hls.selectedPath!)
+    var state = PlayerState()
+    state.loaded = true
+    state.hasFrame = true
+    state.paused = false
+    state.position = 60
+    report.publish(state, seekTarget: nil)
+    precondition(observations.last?["positionSeconds"] as? Double == 60)
+
+    report.publishedSeekTarget = 40
+    report.publish(state, seekTarget: 40)
+    precondition(observations.count == 2)
+    precondition(observations.last?["positionSeconds"] as? Double == 40)
+    precondition(observations.last?["state"] as? String == "buffering")
+    precondition(observations.last?["seekGeneration"] as? Int == hls.seekGeneration)
+
+    report.publishedSeekTarget = nil
+    state.position = 40.25
+    report.publish(state, seekTarget: nil)
+    precondition(observations.count == 3)
+    precondition(observations.last?["positionSeconds"] as? Double == 40.25)
+    precondition(observations.last?["state"] as? String == "playing")
+}
+
 @main struct Probe {
     static func main() {
         reportedHLSDimensions()
@@ -384,6 +415,7 @@ func oldFailuresAndBackendsStayWithTheirLoad() {
         embeddedAfterSidecar()
         audioAfterLocalPick()
         localChoicesOnServerPath()
+        publishedSeekObservations()
         print("subtitle sidecar passed")
     }
 }

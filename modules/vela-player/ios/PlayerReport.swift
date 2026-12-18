@@ -388,6 +388,11 @@ final class PlayerReport {
 
     /// True while a seek the server applies is awaited: the old position is not reported meanwhile.
     var holdsObservations = false
+    var publishedSeekTarget: Double? {
+        didSet {
+            if publishedSeekTarget != oldValue { lastObservation = .distantPast }
+        }
+    }
 
     /// An observation when none was sent for `heartbeatInterval`, whatever the state.
     func heartbeat(_ state: PlayerState, seekTarget: Double?) {
@@ -401,7 +406,8 @@ final class PlayerReport {
         guard let path = currentPath(plan) else {
             return
         }
-        let phase = reportPhase(state, seekTarget: seekTarget)
+        let publishedTarget = state.failure == nil ? publishedSeekTarget : nil
+        let phase = publishedTarget == nil ? reportPhase(state, seekTarget: seekTarget) : .buffering
         let ended = phase == .ended
         if holdsObservations && !force && !ended {
             return
@@ -428,7 +434,7 @@ final class PlayerReport {
             "seekGeneration": plan.seekGeneration,
             "sequence": sequence,
             "observedAt": ISO8601DateFormatter().string(from: Date()),
-            "positionSeconds": state.position,
+            "positionSeconds": publishedTarget ?? state.position,
             "state": FirstFrameReport.state(phase, awaitingFrame: awaitingFrame) ?? observedState(phase),
             "playableRanges": playable(state).map { ["startSeconds": $0.start, "endSeconds": $0.end] },
             "selectedPathId": path.id,

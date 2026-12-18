@@ -169,9 +169,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         windowedSubtitleCues = cues
     }
 
-    func drawCaptions(engine: AetherEngine, offset: Double) {
+    func drawCaptions(engine: AetherEngine, time: Double) {
         guard let surface else { return }
-        let time = engine.clock.sourceTime - offset
         let cues = (windowedSubtitleCues ?? engine.subtitleCues).filter { $0.startTime <= time && time < $0.endTime }
         let imageIDs = Set(cues.compactMap { cue -> Int? in
             if case .image = cue.body { return cue.id }; return nil

@@ -86,10 +86,9 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     }
     func setWindowedSubtitleCues(_ cues: [SubtitleCue]?) { windowedSubtitleCues = cues }
 
-    func drawCaptions(engine: AetherEngine, offset: Double) {
+    func drawCaptions(engine: AetherEngine, time: Double) {
         configureDynamicRange(engine: engine)
         guard let surface else { return }
-        let time = engine.clock.sourceTime - offset
         let cues = (windowedSubtitleCues ?? engine.subtitleCues).filter { $0.startTime <= time && time < $0.endTime }
         let ids = Set(cues.map(\.id))
         for id in Array(images.keys) where !ids.contains(id) { images.removeValue(forKey: id)?.removeFromSuperlayer() }

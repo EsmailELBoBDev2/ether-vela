@@ -14,6 +14,10 @@ struct SubtitleWindow {
 
     let origin: Double
 
+    static func cueTime(sourceTime: Double, positioningAt target: Double?, delay: Double) -> Double {
+        (target ?? sourceTime) - delay
+    }
+
     func cursor(mediaTime: Double) -> Int64 {
         Int64(max(0, (mediaTime + origin) * 1000).rounded(.down))
     }
