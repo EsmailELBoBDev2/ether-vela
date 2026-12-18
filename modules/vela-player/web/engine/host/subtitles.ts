@@ -70,7 +70,7 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
       },
       positioning: () => context.surface.video.seeking ||
         context.media.pipeline?.initialPositionPlaced === false ||
-        (!!context.media.runtime && !!context.session.pendingSeek?.authorized),
+        !!context.session.pendingSeek?.authorized,
       signal: job.signal,
       describedTracks: describedSubtitles(session),
       getViewport: () => {

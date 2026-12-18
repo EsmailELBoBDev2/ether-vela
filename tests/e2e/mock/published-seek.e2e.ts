@@ -90,9 +90,13 @@ for (const evicted of [false, true]) {
       await expect.poll(() => observations.some(o => o.sequence > seeks[0]!.watermark &&
         o.seekGeneration === seeks.at(-1)!.reply!.seekGeneration && o.positionSeconds > target - 2 &&
         o.positionSeconds < target + 8 && o.state === 'playing'), { timeout: 20_000 }).toBe(true);
-      if (!evicted) expect(await probe.evaluate(proof => ({
-        reopens: proof.reopens, src: proof.media.currentSrc, connected: proof.media.isConnected,
-      }))).toEqual({ reopens: 0, src: stream, connected: true });
+      if (!evicted) {
+        expect(observations.find(o => o.sequence > seeks[0]!.watermark &&
+          o.positionSeconds === seeks[0]!.reply!.positionSeconds)).toMatchObject({ state: 'buffering' });
+        expect(await probe.evaluate(proof => ({
+          reopens: proof.reopens, src: proof.media.currentSrc, connected: proof.media.isConnected,
+        }))).toEqual({ reopens: 0, src: stream, connected: true });
+      }
     } finally {
       try { await app.open('/vela/'); } finally {
         expect((await write(faults, JSON.stringify({ publishedSeek: saved.publishedSeek,

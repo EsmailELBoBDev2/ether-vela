@@ -46,6 +46,8 @@ export interface HostSessionState {
     position: number;
     startedAt: number;
     authorized: boolean;
+    /** The broker accepted this position without replacing the output generations. */
+    published?: boolean;
     /** A later target, asked for while the server had yet to answer the seek before it. */
     queued?: boolean;
   };

@@ -120,6 +120,7 @@ export class SegmentPipeline {
     if (this.publishedStart === null || this.publishedEdge === null || !Number.isFinite(position)
       || position < this.publishedStart || position >= this.publishedEdge) return false;
     this.pendingSeek = { position, positioned };
+    if (!liveSeekLanding(position, timeRanges(this.video.buffered))) this.request?.abort();
     return true;
   }
 
@@ -547,6 +548,8 @@ export class SegmentPipeline {
       if (this.pendingSeek !== null) {
         const { position: desired, positioned } = this.pendingSeek;
         this.pendingSeek = null;
+        replacement = undefined;
+        replaceThrough = 0;
         seekPositioned = positioned;
         const targetSegment = list.segments.find(segment => segment.start + segment.duration > desired);
         if (targetSegment) {
@@ -669,7 +672,7 @@ export class SegmentPipeline {
         const retainMs = queuedRepairRetainMs(this.abr.usesEncoder(choice), firstUpgrade);
         // Never overwrite a queued encoder GOP with copy samples from a different
         // decoder configuration. Cross that boundary at the forward segment.
-        const replace = vod && !this.abr.usesEncoder(rendition) && !this.abr.manual && retainMs !== undefined &&
+        const replace = vod && seekingTo === null && !this.abr.usesEncoder(rendition) && !this.abr.manual && retainMs !== undefined &&
           (firstUpgrade ||
           rank.indexOf(choice.bandwidth) - rank.indexOf(rendition.bandwidth) >= adaptiveVod.replaceMinRungs);
         const retained = () => this.video.currentTime + (retainMs ?? 0) / 1000 * this.video.playbackRate;
@@ -806,6 +809,7 @@ export class SegmentPipeline {
         init = next.init;
         preparedInit = undefined;
       }
+      if (this.pendingSeek !== null) continue;
       this.segmentStarted = performance.now();
       this.segmentDuration = next.duration;
       const request = (this.request = new AbortController());
@@ -849,6 +853,7 @@ export class SegmentPipeline {
         replacement = undefined;
       } catch (error) {
         cancelled(signal);
+        if (this.pendingSeek !== null && request.signal.aborted) continue;
         if (!this.streamingAllowed && request.signal.aborted) continue;
         if (!abandon) throw request.signal.reason instanceof PlaybackFault ? request.signal.reason : error;
         if (vod) {
@@ -889,6 +894,7 @@ export class SegmentPipeline {
         clearTimeout(timeout);
         signal.removeEventListener('abort', abort);
       }
+      if (this.pendingSeek !== null) continue;
       // After a discontinuity the media's own clock may restart or jump: it is spliced onto the
       // end of what is buffered, so the timeline goes on where the previous segment ended.
       if (next.discontinuity && !first && this.buffer.buffered.length) {

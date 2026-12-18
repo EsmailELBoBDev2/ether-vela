@@ -80,6 +80,7 @@ export function createBrowserPlayerView(
               value.snapshot.seekGeneration,
               value.snapshot.audioTrackId,
               value.snapshot.subtitleTrackId,
+              handle.engine.publishedSeekPosition,
             ])
           : '';
       if (
@@ -99,7 +100,7 @@ export function createBrowserPlayerView(
           .join(':');
         if (value.snapshot.state === 'ended' && handle.endedReport === endedKey) return;
         if (value.snapshot.state === 'ended') handle.endedReport = endedKey;
-        const report = observation(value.snapshot, ++handle.sequence);
+        const report = observation(value.snapshot, ++handle.sequence, handle.engine.publishedSeekPosition);
         if (report) {
           handle.lastReport = now;
           handle.reportedTracks = trackKey;

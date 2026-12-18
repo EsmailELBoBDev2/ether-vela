@@ -138,7 +138,7 @@ export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBu
   };
 }
 /** Deliberately no decoder/bandwidth estimates when the backend cannot observe them. */
-export function observation(snapshot: Snapshot, sequence: number): PlayerObservation | null {
+export function observation(snapshot: Snapshot, sequence: number, publishedSeekPosition?: number): PlayerObservation | null {
   if (!snapshot.sessionId || !snapshot.sourceId) return null;
   return {
     idempotencyKey: `${snapshot.sessionId}:${snapshot.sourceGeneration}:${snapshot.seekGeneration}:${sequence}`,
@@ -146,7 +146,7 @@ export function observation(snapshot: Snapshot, sequence: number): PlayerObserva
     seekGeneration: snapshot.seekGeneration,
     sequence,
     observedAt: new Date().toISOString(),
-    positionSeconds: snapshot.position,
+    positionSeconds: publishedSeekPosition ?? snapshot.position,
     state:
       snapshot.state === 'playing'
         ? 'playing'
