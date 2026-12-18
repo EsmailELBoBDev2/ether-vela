@@ -11,14 +11,15 @@ import { useHost } from '../host';
 import { isTvFocus, isTvFormFactor } from '../tv-focus';
 import { tvCanvasScale } from '../tv-scale';
 import { rowFocusDestination, type RowDirection } from '../web-row-navigation';
-import { Heading, Words } from './common/controls';
+import { Heading, Pill, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, startupRows }: {
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, startupRows, problemReport }: {
   active?: boolean;
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
+  problemReport?: { version: string; open(): void };
   startupRows?: readonly SettingRow[];
   displayMatching?: DisplayMatchingSettings;
   upscaling?: SettingRow;
@@ -71,6 +72,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
         back ? [back] : [],
         ...Array.from(panel.querySelectorAll('[role="radiogroup"]'), group =>
           Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]:not([aria-disabled="true"])'))),
+        Array.from(panel.querySelectorAll<HTMLElement>('[data-testid="report-a-problem"]')),
       ].filter(row => row.length > 0);
       const row = rows.findIndex(items => items.some(item => item === event.target));
       if (row < 0) return;
@@ -107,6 +109,11 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
             {group.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{group.note}</Words> : null}
           </View>
         ))}
+        {problemReport && <View style={{ gap: size(10) }}>
+          <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{msg('ui.about')}</Words>
+          <Words rows={{ color: '$ui.inkSecondary' }}>{msg('diagnostics.version', { version: problemReport.version })}</Words>
+          <Pill focusId="report-a-problem" testID="report-a-problem" label={msg('diagnostics.title')} onPress={problemReport.open} align="flex-start" />
+        </View>}
       </View>
     </ScrollView>
   );

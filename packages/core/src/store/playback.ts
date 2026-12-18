@@ -1,3 +1,4 @@
+import type { DiagnosticRing } from '../diagnostics';
 import { hasAdaptiveRungWarming } from '../adapter/capabilities';
 import { AUDIO_SHAPING_KEYS, audioShapingDefaults, audioShapingRoutes, shapingActive, shapingFor, type AudioShapingRoutes } from '../audio/shaping';
 import type { Downloads } from './downloads';
@@ -504,6 +505,7 @@ export class Playback {
     private readonly markPlayStart?: (actionId: string, event: string) => void,
     private readonly streamingPlaybackEvents = true,
     private readonly playbackPreferences?: SecretStore,
+    private readonly diagnostics?: DiagnosticRing,
   ) {
     this.trickplay.subscribe(() => this.trickplayChanged());
     session.onReset(kind => {
@@ -1146,7 +1148,7 @@ export class Playback {
    * unless the viewer already watched and has recovery attempts left.
    */
   private startedDead(intent: Intent, plan: V.PlaybackPlan, attempt: number, preparation: number): void {
-    console.warn(`Vela playback: the server answered a start with session ${plan.sessionId}, which has already ended${intent.fresh ? '' : '; asking again'}`);
+    this.warnPlayback(`Vela playback: the server answered a start with session ${plan.sessionId}, which has already ended${intent.fresh ? '' : '; asking again'}`);
     if (!intent.fresh) {
       void this.request({ ...intent, key: `${intent.key}-fresh`, fresh: true }, attempt, preparation);
       return;
@@ -1515,11 +1517,12 @@ export class Playback {
       ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
     if (verdict === 'give-up') {
       if (dropLimit) return false;
-      console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
+      this.warnPlayback(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
       this.giveUp(!!endedPlan, '', endedPlan);
       return false;
     }
-    console.warn(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
+    this.diagnostics?.playback({ ...this.diagnosticContext(current), phase: 'recovering', error: { message: reason } });
+    this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
     const recoveryBitrateBps = stalled && current.target.kind === 'title' && !this.fixedQuality &&
       adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
     this.frameDropLimit = dropLimit ?? this.frameDropLimit;
@@ -2594,7 +2597,7 @@ export class Playback {
         this.recover(raw.sessionId, 'stopped by the server', undefined, false, raw);
         return;
       }
-      console.warn(`Vela playback: session ${raw.sessionId} stopped by the server; giving up`);
+      this.warnPlayback(`Vela playback: session ${raw.sessionId} stopped by the server; giving up`);
       this.giveUp(true);
       return;
     }
@@ -3258,6 +3261,7 @@ export class Playback {
       if (this.lastPosition === attempted) this.lastPosition = last;
       report.retryAt = Date.now() + 1_000;
       console.warn(`Playback end observation not delivered: ${String(error)}`);
+      this.diagnostics?.log('warn', 'playback', 'Playback end observation not delivered');
       if (this.currentTailReport(this.box.get().playback.plan) === report) this.armWatchdog(sessionId);
     });
   }
@@ -3722,6 +3726,30 @@ export class Playback {
     };
   }
 
+  private warnPlayback(message: string): void {
+    console.warn(message);
+    this.diagnostics?.log('warn', 'playback', message);
+  }
+
+  recordPlayerFailure(sessionId: string, kind: string): void {
+    const context = this.diagnosticContext();
+    if (!this.diagnostics || !sessionId || context.sessionId !== sessionId) return;
+    const message = `Player failure (${kind})`;
+    this.diagnostics.playback({ ...context, phase: 'failed', error: { class: kind, message } });
+    this.diagnostics.log('error', 'player', message);
+  }
+
+  diagnosticContext(playback = this.box.get().playback) {
+    const { plan, target } = playback;
+    const path = plan?.paths?.find(path => path.id === plan.selectedPathId);
+    return {
+      sessionId: playback.sessionId || undefined,
+      titleId: plan?.titleId ?? (target?.kind === 'title' ? target.id : undefined),
+      pathKind: path?.kind,
+      delivery: path?.transport,
+    };
+  }
+
   private patch(change: Partial<PlaybackState>, viewerChange = false): void {
     if (change.plan) {
       this.refreshHeld(change.plan);
@@ -3745,6 +3773,16 @@ export class Playback {
       }
       this.takePick(change.plan);
       if (!change.plan.live) this.seekSources.set(change.plan.sourceGeneration, seekSource(change.plan));
+    }
+    if (change.phase === 'failed' && this.diagnostics) {
+      const before = this.box.get().playback;
+      const context = this.diagnosticContext({ ...before, target: change.target ?? before.target, plan: change.plan ?? before.plan });
+      // The viewer-facing message may be arbitrary server text, including release information.
+      const code = change.errorCode || undefined;
+      this.diagnostics.playback({ ...context, phase: 'failed', error: {
+        class: change.errorClass || undefined, code, message: code ?? 'Playback failed',
+      } });
+      this.diagnostics.log('error', 'playback', code ? `Playback failed (${code})` : 'Playback failed');
     }
     this.box.update('playback', playback => ({ ...playback, ...change }));
   }

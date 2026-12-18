@@ -2,6 +2,7 @@
 // fields, the waiting pulse, a code drawn one tile per character, headings and alerts. Each
 // tracks its own hover, focus and pressed states, so the same look works by pointer, keyboard,
 // the tvOS focus engine and a D-pad.
+import { focusTarget } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
@@ -262,6 +263,7 @@ interface PillProps {
   /** Draws the pulse in place of the label's start while something is in flight. */
   busy?: boolean;
   testID?: string;
+  focusId?: string;
   /** Fill the column (sign-in buttons), or hug the label where the column places it (Cancel). */
   align?: 'stretch' | 'center' | 'flex-start';
   children?: ReactNode;
@@ -282,6 +284,7 @@ export function Pill({
   disabled = false,
   busy = false,
   testID,
+  focusId,
   align = 'stretch',
   children,
   preferFocus,
@@ -316,6 +319,7 @@ export function Pill({
   const ink = look.text({ color: rows.color, 'font-size': `${labelSize}px`, 'font-weight': rows['font-weight'] });
   return (
     <APressable
+      ref={focusId ? focusTarget(focusId) : undefined}
       onPress={onPress}
       disabled={disabled}
       focusable={!disabled}
@@ -359,7 +363,7 @@ interface FieldProps {
   onSubmit?(): void;
   inputRef?: Ref<FieldHandle>;
   secure?: boolean;
-  kind?: 'url' | 'username' | 'password';
+  kind?: 'url' | 'username' | 'password' | 'search';
   placeholder?: string;
   testID?: string;
   /** Android TV's own keyboard: the words on its done key (Done, Next by default for a username). */
@@ -374,6 +378,7 @@ const KINDS = {
   url: { autoComplete: 'url', content: 'URL', keyboard: 'url', submit: 'go' },
   username: { autoComplete: 'username', content: 'username', keyboard: 'default', submit: 'next' },
   password: { autoComplete: 'current-password', content: 'password', keyboard: 'default', submit: 'go' },
+  search: { autoComplete: 'off', content: 'none', keyboard: 'default', submit: 'done' },
 } as const;
 
 /** The base's sign-in field: a label over a glass input that rings in the accent on focus. */

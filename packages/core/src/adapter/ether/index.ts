@@ -99,6 +99,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
   AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, LibraryJumpIndex, LibraryJumpKeys, EventStream, Appearance, Versions,
   Multiview, TileReplan, LiveRecordings, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
+  sendDiagnostics(report: V.DiagnosticReport): Promise<V.DiagnosticReceipt> {
+    return this.http.request('POST', '/diagnostics', report);
+  }
+
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
   private lineupBatchLimit: number | undefined;

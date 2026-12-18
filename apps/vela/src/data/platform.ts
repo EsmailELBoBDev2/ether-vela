@@ -6,7 +6,7 @@ import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modu
 import Constants from 'expo-constants';
 import { AppState, DeviceEventEmitter, Dimensions, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { canReadBooks } from '../media/experience-capabilities';
-import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
+import { platformEmbedsTrailers, type DiagnosticHostFacts, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, playerPressClaims, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { preferFocus, isTvFormFactor, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type LibraryPressScopeProps, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { tvKeyboardEnabled } from '@vela/skin/src/tv-keyboard-preference';
@@ -148,6 +148,35 @@ const PLATFORM_NAMES: Record<VelaPlatform['device']['platform'], string> = {
 export function aboutApp(): { version: string; build: string; platform: string } {
   const code = Platform.OS === 'android' ? Constants.expoConfig?.android?.versionCode : undefined;
   return { version: config.appVersion, build: code ? String(code) : '', platform: PLATFORM_NAMES[device().platform] ?? '' };
+}
+
+export async function diagnosticHostFacts(): Promise<DiagnosticHostFacts> {
+  const android = Platform.OS === 'android';
+  const version = config.appVersion;
+  const build = android ? Constants.expoConfig?.android?.versionCode : Constants.expoConfig?.ios?.buildNumber;
+  const app = {
+    version, build: String(build ?? ''),
+    platform: android ? (androidTv ? 'android-tv' : 'android') : (appleTv ? 'tvos' : 'ios'),
+  } satisfies DiagnosticHostFacts['app'];
+  if (android) {
+    const player = requireOptionalNativeModule<{
+      diagnosticFacts?(): Promise<Omit<DiagnosticHostFacts, 'app'> | null>;
+    }>('VelaPlayer');
+    const facts = await player?.diagnosticFacts?.().catch(() => null);
+    if (facts) return { app, ...facts };
+  }
+  const { width, height, scale } = Dimensions.get('screen');
+  return {
+    app,
+    device: {
+      manufacturer: android ? undefined : 'Apple',
+      model: device().name,
+      os: PLATFORM_NAMES[device().platform],
+      osVersion: String(Platform.Version),
+      display: { width: Math.round(width * scale), height: Math.round(height * scale), density: scale },
+    },
+    decoders: [],
+  };
 }
 
 export { screenArtWidth };

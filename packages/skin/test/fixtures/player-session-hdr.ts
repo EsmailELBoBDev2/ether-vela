@@ -23,6 +23,7 @@ function session() {
     openingSelection: () => ({ openingBudget: 0 }),
     audioShapingPaths: () => ({ nightMode: 'unavailable', dialogueBoost: 'unavailable', loudness: 'unavailable' }),
     recoverDecoder: mock<Vela['playback']['recoverDecoder']>(() => true),
+    recordPlayerFailure: mock<Vela['playback']['recordPlayerFailure']>(() => {}),
     command: mock<Vela['playback']['command']>(async () => false),
   };
   const vela = { getState: () => state, playback } as unknown as Vela;

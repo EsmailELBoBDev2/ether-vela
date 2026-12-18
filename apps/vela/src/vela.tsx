@@ -1,3 +1,4 @@
+import type { DiagnosticPlayback } from '@vela/protocol/types';
 import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
@@ -200,6 +201,18 @@ export function VelaProvider({ children }: { children: ReactNode }) {
   // Development: probes (tools/perf/screen-record-push.ts) push records through the real store.
   if (__DEV__ && typeof globalThis !== 'undefined') (globalThis as { __velaStore?: unknown }).__velaStore = store;
   const [consoleUrl, setConsoleUrl] = useState(boot.page?.consoleUrl);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const receive = (event: Event) => {
+      const detail = (event as CustomEvent<Omit<DiagnosticPlayback, 'at'>>).detail;
+      const context = store.playback.diagnosticContext();
+      if (!context.sessionId || context.sessionId !== detail.sessionId) return;
+      store.diagnostics.ring.playback({ ...context, ...detail });
+      store.diagnostics.ring.log('warn', detail.renditions ? 'adaptive VOD recovery' : 'media recovery', JSON.stringify(detail));
+    };
+    window.addEventListener('vela:playback-recovery', receive);
+    return () => window.removeEventListener('vela:playback-recovery', receive);
+  }, [store]);
   useEffect(() => {
     if (!started.has(store)) {
       started.add(store);

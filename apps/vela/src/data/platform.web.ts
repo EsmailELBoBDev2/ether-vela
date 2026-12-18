@@ -4,7 +4,8 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { preferences } from './preferences';
 import { canListen, canReadBooks } from '../media/experience-capabilities.web';
-import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
+import { clientLaunchOrigin, platformEmbedsTrailers, type DiagnosticHostFacts, type VelaPlatform } from '@vela/core';
+import { diagnosticMseDecoders } from '@vela/player/web/capabilities';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
 import { preferFocus, isTvFormFactor, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
@@ -93,6 +94,27 @@ export function desktopShell(): DesktopShell | undefined {
 export function aboutApp(): { version: string; build: string; platform: string } {
   const desktop = desktopShell();
   return { version: config.appVersion, build: '', platform: desktop ? { windows: 'Windows', mac: 'macOS', linux: 'Linux' }[desktop.platform] : webAppHost()?.name ?? 'Web' };
+}
+
+export async function diagnosticHostFacts(): Promise<DiagnosticHostFacts> {
+  const desktop = desktopShell();
+  const host = webAppHost()?.name;
+  const ua = navigator as Navigator & { userAgentData?: { platform?: string }; deviceMemory?: number };
+  const density = window.devicePixelRatio || 1;
+  return {
+    app: {
+      version: config.appVersion,
+      build: '',
+      platform: desktop ? 'desktop' : host?.toLowerCase().includes('webos') ? 'webos'
+        : host?.toLowerCase().includes('roku') ? 'roku' : 'web',
+    },
+    device: {
+      os: desktop ? aboutApp().platform : ua.userAgentData?.platform || ua.platform || host || 'Web',
+      memoryMb: ua.deviceMemory === undefined ? undefined : ua.deviceMemory * 1024,
+      display: { width: Math.round(screen.width * density), height: Math.round(screen.height * density), density },
+    },
+    decoders: diagnosticMseDecoders(),
+  };
 }
 
 export function platform(): VelaPlatform {

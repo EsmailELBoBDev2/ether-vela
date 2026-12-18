@@ -1,3 +1,4 @@
+import type { DiagnosticPlayback } from '@vela/protocol/types';
 import { ReadRetryBudget, mediaHttpError, transientMediaHttpStatus, transientReadFailure } from '../read-retry';
 import { playbackMark } from '../timing';
 import { decoderRetry } from '../universal/retry';
@@ -54,6 +55,12 @@ export function adaptiveVodSnapshot(context: HostContext) {
   };
 }
 
+function diagnosticRenditions(snapshot: ReturnType<typeof adaptiveVodSnapshot>) {
+  if (!snapshot) return {};
+  const { readyState, ...renditions } = snapshot;
+  return { readyState, renditions };
+}
+
 export async function recoverPlayback(context: HostContext, error: unknown, token: Generation,
   snapshot = adaptiveVodSnapshot(context)) {
   if (!context.session.controller.current(token) || context.recovery.active) return;
@@ -84,6 +91,16 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
     bufferAheadSeconds: readout?.bufferAheadSeconds ?? null,
     readAheadSeconds: readout?.readAheadSeconds ?? null,
   });
+  if (typeof window !== 'undefined') {
+    const detail: Omit<DiagnosticPlayback, 'at'> = {
+      sessionId: token.sessionId,
+      delivery: context.media.source?.delivery,
+      phase: 'recovering',
+      error: { class: kind, message: http ? `Media request returned HTTP ${http.httpStatus}` : `Media recovery (${kind})` },
+      ...diagnosticRenditions(snapshot),
+    };
+    window.dispatchEvent(new CustomEvent('vela:playback-recovery', { detail }));
+  }
   // A replacement session clears the history before a lab can inspect it.
   if (snapshot) {
     const diagnostic = context.recovery.history.snapshot().at(-1);

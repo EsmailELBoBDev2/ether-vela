@@ -88,6 +88,7 @@ export interface ServerCapabilities {
   /** Ether can enroll another Plex Home viewer without revoking the initiating grant. */
   plexHomeProfileEnroll?: boolean;
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
+    clientDiagnostics?: ClientDiagnosticsFeature;
     profileSwitching?: Feature;
     /** Opt in on title detail to read the curated playback successor. */
     watchOrderNextUp?: Feature;
@@ -976,3 +977,69 @@ export interface ReadingProgressRequest extends Mutation { locator: string; frac
 /** Why a path an adaptive-HLS client gets is single-variant (Ether 0.3.25): a code and the viewer's words. Earlier
  * lab builds sent the code as a bare string beside `adaptiveUnavailableMessage`. */
 export interface AdaptiveUnavailable { reason: string; message?: string }
+
+export interface ClientDiagnosticsFeature {
+  available: boolean;
+  maxBytes?: number;
+  minIntervalSeconds?: number;
+}
+
+export type DiagnosticCategory = 'playback' | 'picture' | 'subtitles' | 'library' | 'other';
+
+export interface DiagnosticPlayback {
+  at: string;
+  sessionId?: string;
+  titleId?: string;
+  pathKind?: string;
+  delivery?: string;
+  phase?: string;
+  error?: { class?: string; code?: string; message: string };
+  /** Engine recovery snapshot limited to rendition and media-element facts. */
+  renditions?: {
+    current: DiagnosticRendition | null;
+    lastAbrChoice: DiagnosticRendition | null;
+    lastAppended: { sequence: number; rendition: string; start: number; timestampOffset: number } | null;
+    videoWidth: number;
+    videoHeight: number;
+    currentTime: number;
+    buffered: { start: number; end: number }[];
+  };
+  readyState?: number;
+}
+
+interface DiagnosticRendition {
+  id: string;
+  height: number | null;
+  bandwidth: number;
+  copyRung: boolean | null;
+}
+
+export interface DiagnosticReport {
+  generation: 1;
+  category: DiagnosticCategory;
+  app: {
+    version: string;
+    build: string;
+    platform: 'android-tv' | 'android' | 'ios' | 'tvos' | 'web' | 'desktop' | 'vega' | 'webos' | 'roku';
+    skin: string;
+  };
+  device: {
+    manufacturer?: string;
+    model?: string;
+    os: string;
+    osVersion?: string;
+    abi?: string;
+    memoryMb?: number;
+    display: { width: number; height: number; density?: number; hdr?: string[] };
+  };
+  decoders: { mime: string; name?: string; hardware?: boolean; maxWidth?: number; maxHeight?: number; profiles?: string[] }[];
+  audio?: { passthrough?: string[]; channels?: number };
+  playback: DiagnosticPlayback[];
+  log: { at: string; level: string; tag: string; message: string }[];
+  note?: string;
+}
+
+export interface DiagnosticReceipt {
+  reportId: string;
+  receivedAt: string;
+}

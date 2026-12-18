@@ -158,7 +158,7 @@ internal object PlayerCapabilities {
   }
 
   /** A hardware decoder; before Android 10 the platform's software codecs are known by name. */
-  private fun hardware(codec: MediaCodecInfo): Boolean {
+  fun hardware(codec: MediaCodecInfo): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       return codec.isHardwareAccelerated && !codec.isAlias
     }

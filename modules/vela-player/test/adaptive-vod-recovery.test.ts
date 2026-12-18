@@ -9,6 +9,11 @@ test('adaptive recovery retains the error-time buffer and rungs across source te
   class Div {}
   globalThis.HTMLDivElement = Div as typeof HTMLDivElement;
   const warn = console.warn;
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const events = new EventTarget();
+  const reports: unknown[] = [];
+  events.addEventListener('vela:playback-recovery', event => reports.push((event as CustomEvent).detail));
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: events });
   const warnings: unknown[][] = [];
   try {
     const video = { parentElement: new Div(), currentTime: 494.85, readyState: 4, videoWidth: 1280, videoHeight: 720,
@@ -37,6 +42,15 @@ test('adaptive recovery retains the error-time buffer and rungs across source te
       host.session.controller.token(), snapshot);
     host.session.controller.cancel();
     await recovery;
+    expect(reports).toEqual([{
+      sessionId: 'vod', delivery: 'hls', phase: 'recovering', error: { class: 'decoder', message: 'Media recovery (decoder)' },
+      readyState: 4,
+      renditions: {
+        current, lastAbrChoice: choice, lastAppended: { sequence: 3, rendition: '720', start: 492, timestampOffset: 480 },
+        videoWidth: 1280, videoHeight: 720, currentTime: 494.85,
+        buffered: [{ start: 480, end: 495.9 }, { start: 496, end: 504 }],
+      },
+    }]);
     expect(warnings[0]?.[0]).toBe('adaptive VOD recovery');
     expect(JSON.parse(String(warnings[0]?.[1]))).toMatchObject({
       kind: 'decoder', message: 'SourceBuffer rejected media', current, lastAbrChoice: choice,
@@ -46,6 +60,8 @@ test('adaptive recovery retains the error-time buffer and rungs across source te
     });
   } finally {
     console.warn = warn;
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
     if (previous) globalThis.HTMLDivElement = previous;
     else Reflect.deleteProperty(globalThis, 'HTMLDivElement');
   }
