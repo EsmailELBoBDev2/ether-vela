@@ -5,7 +5,7 @@
 import { createContext } from 'react';
 import type { Focusable } from './escape';
 import { guidedTvFocus } from './tv-focus';
-import { revealOffset, revealScrollDeduplicator } from './tv-reveal-policy';
+import { revealOffset, revealScrollDeduplicator, type RevealMode } from './tv-reveal-policy';
 
 /** The height of the bar floating over the top of routes (the shell's navigation box). */
 let topBar = 0;
@@ -21,7 +21,7 @@ export function noteTopBar(height: number, pinned: boolean): void {
 }
 
 /** Brings a focused control of the route below the bar; null off Android TV. */
-export type Reveal = (target: Focusable, full?: boolean, animated?: boolean, measuredTop?: (y: number) => void) => void;
+export type Reveal = (target: Focusable, mode?: RevealMode, animated?: boolean, measuredTop?: (y: number) => void) => void;
 export const RevealContext = createContext<Reveal | null>(null);
 
 interface MeasurableView {
@@ -37,19 +37,19 @@ interface RouteScroll {
 export function revealer(scroll: { current: unknown }, offset: { current: number }, height: number, onAnimate?: () => void): Reveal {
   let latest = 0;
   const scrollDestination = revealScrollDeduplicator<RouteScroll>();
-  return (target, full, animated = !full, measuredTop) => {
+  return (target, mode = false, animated = mode !== true, measuredTop) => {
     const request = ++latest;
     const view = scroll.current as RouteScroll | null;
     const content = view?.getInnerViewRef?.();
     const measurable = target as MeasurableView;
-    if ((!topBar && !measuredTop) || !view || !content || !measurable.measureLayout) return;
+    if ((!topBar && mode !== 'page-top' && !measuredTop) || !view || !content || !measurable.measureLayout) return;
     measurable.measureLayout(content, (_x, y, _width, targetHeight) => {
       if (request !== latest || scroll.current !== view || view.getInnerViewRef?.() !== content) return;
       measuredTop?.(y);
-      if (!topBar) return;
+      if (!topBar && mode !== 'page-top') return;
       // A programmatically restored result can already be focused without being scrolled into view.
       const current = offset.current;
-      const next = revealOffset(y, targetHeight, current, height, topBar, !!full);
+      const next = revealOffset(y, targetHeight, current, height, topBar, mode);
       const destination = scrollDestination(view, next, current, animated, Date.now());
       if (destination === undefined) return;
       if (animated) onAnimate?.();

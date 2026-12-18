@@ -12,6 +12,12 @@ test('a focused control above the top bar scrolls down into view', () => {
   expect(revealOffset(10, 36, 70, 540, 35, true)).toBe(0);
 });
 
+test('focusing the first section reveals the page top even when its control is already visible', () => {
+  expect(revealOffset(300, 36, 240, 540, 35, false)).toBeUndefined();
+  expect(revealOffset(300, 36, 240, 540, 35, 'page-top')).toBe(0);
+  expect(revealOffset(300, 36, 280, 540, 35, 'page-top')).toBe(0);
+});
+
 test('focus stops requesting the same offset share one in-flight native scroll', () => {
   const scroll = revealScrollDeduplicator<object>();
   const view = {};

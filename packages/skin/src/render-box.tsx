@@ -43,7 +43,7 @@ import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerMovedSince } from './route-focus';
-import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
+import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type Reveal } from './tv-reveal';
 import { focusAwareClipping, guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
@@ -550,7 +550,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const stop = !unfocusable && (readingStop || (Platform.isTV && marked));
   const routeFocus = useRouteFocusContext();
   const episodeNav = useContext(EpisodeNavigation);
-  const reveal = useContext(RevealContext);
+  const parentReveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
   const offsetY = useRef(0);
   const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
@@ -634,7 +634,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     ?? (ctx.person ? contextCard(ctx.person.id || ctx.person.name, 'person', ctx.person.name, ctx.person.portrait) : undefined)
     ?? (ctx.extra ? contextCard(ctx.extra.id, 'extra', ctx.extra.name) : undefined);
   const cardArg = node.press ? fill(node.press.arg, ctx, env) : '';
-  const heroAction = !!ctx.hero && !!node.press && !isHeroControl(node.press.action, cardArg);
+  const heroControl = isHeroControl(node.press?.action, cardArg);
+  const heroAction = !!ctx.hero && !!node.press && !heroControl;
+  // The hero is Home's first section. Some skins render its carousel controls alongside it.
+  const pageTop = env.route === 'home' && (hero || heroControl);
+  const reveal = useMemo<Reveal | null>(() => pageTop && parentReveal
+    ? (target, mode, animated = mode !== true, measuredTop) => parentReveal(target, 'page-top', animated, measuredTop)
+    : parentReveal, [pageTop, parentReveal]);
   const cardHref = node.press ? host.href?.(node.press.action, cardArg) : undefined;
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
@@ -1225,7 +1231,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // The hero pager: a segment per featured title (one tab stop on the web), and its controls,
     // which hold the rotation while keyboard focus is on them.
     const heroSegment = web && isHeroSegment(press?.action, pressArg, ctx.index, !!ctx.hero);
-    const heroControl = isHeroControl(press?.action, pressArg);
     const href = cardHref;
     const onPress = press && ((event: GestureResponderEvent) => {
       if (web && href) {
@@ -1482,7 +1487,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // one is set. Each is fixed by the node and where it sits, so the tree's shape never changes.
   const ownBand = Platform.isTV && (vertical || node.id === 'vela-library-alternative');
   if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
-  let provided: ReactNode = routeReveal ? <RevealContext.Provider value={routeReveal}>{element}</RevealContext.Provider> : element;
+  const ownReveal = routeReveal ?? (hero ? reveal : null);
+  let provided: ReactNode = ownReveal ? <RevealContext.Provider value={ownReveal}>{element}</RevealContext.Provider> : element;
   if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}>{provided}</SectionBodyFocus.Provider>;
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
