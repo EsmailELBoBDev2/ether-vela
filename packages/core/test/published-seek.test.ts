@@ -31,6 +31,14 @@ test('observations wait during the request and landing, and pre-seek sequences s
   expect(fence.holds({ ...observation, state: 'buffering' })).toBe(true);
   expect(fence.holds({ ...observation, positionSeconds: 42, state: 'buffering' })).toBe(false);
   expect(fence.holds({ ...observation, positionSeconds: 42, state: 'paused' })).toBe(false);
+  fence.position = 100;
+  fence.commandId = 9;
+  const clamped = { ...observation, positionSeconds: 96 };
+  expect(fence.holds(clamped)).toBe(true);
+  expect(fence.holds(clamped, 8)).toBe(true);
+  expect(fence.holds({ ...clamped, sequence: 17 }, 9)).toBe(true);
+  expect(fence.holds({ ...clamped, state: 'buffering' }, 9)).toBe(true);
+  expect(fence.holds(clamped, 9)).toBe(false);
   fence.landed = true;
   expect(fence.holds({ ...observation, sequence: 17 })).toBe(true);
   expect(fence.holds(observation)).toBe(false);

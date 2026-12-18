@@ -1,15 +1,12 @@
-import type { VideoPlayer } from '@amazon-devices/react-native-w3cmedia';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { CaptionInsets, PlaybackPlan } from '@vela/player-api';
-import { parseTextSubtitles, SubtitleCueIndex, type SubtitleTextCue } from '../../web/engine/universal/subtitles/text';
-import { mediaReference, mediaRequest } from './media-access';
-import { titleTime } from './timeline';
+import { SubtitleCueIndex, type SubtitleTextCue } from '../../web/engine/universal/subtitles/text';
+import { readCaptionWindow } from './caption-window';
 
-export function VegaCaptions({ player, plan, origin, insets, onError }: {
-  player: VideoPlayer;
+export function VegaCaptions({ position, plan, insets, onError }: {
+  position(): number;
   plan?: PlaybackPlan;
-  origin: number;
   insets?: CaptionInsets;
   onError(message: string | null): void;
 }) {
@@ -25,20 +22,21 @@ export function VegaCaptions({ player, plan, origin, insets, onError }: {
     setActive([]);
     report.current(null);
     if (!url || format === 'ass' || delivery?.kind === 'burn-in') return;
-    const controller = new AbortController();
     let complete = false;
-    let loading = false;
+    let request: AbortController | undefined;
     let nextPoll = 0;
     let windowStart = -1;
     let previous: SubtitleTextCue[] = [];
     let index = new SubtitleCueIndex([]);
     const update = () => {
-      if (!Number.isFinite(player.currentTime)) return;
-      const now = titleTime(player.currentTime, origin);
-      const window = Math.floor(now / 60) * 60;
-      if (!complete && windowStart !== window) {
+      const now = position();
+      if (!Number.isFinite(now)) return;
+      const windowed = format === 'webvtt-window';
+      if (!complete && (windowStart < 0 || (windowed && (now < windowStart - 1 || now >= windowStart + 60)))) {
+        request?.abort();
+        request = undefined;
         index = new SubtitleCueIndex([]);
-        windowStart = window;
+        windowStart = Math.max(0, Math.floor(now * 1000) / 1000);
         nextPoll = 0;
       }
       const current = index.active(now);
@@ -46,36 +44,28 @@ export function VegaCaptions({ player, plan, origin, insets, onError }: {
         previous = current;
         setActive(current);
       }
-      if (complete || loading || Date.now() < nextPoll) return;
-      loading = true;
+      if (complete || request || Date.now() < nextPoll) return;
+      const pending = request = new AbortController();
       const from = windowStart;
       nextPoll = Date.now() + 2000;
       void (async () => {
         try {
-          const target = mediaReference(url);
-          if (format === 'webvtt-window') {
-            target.searchParams.set('ether_window', '1');
-            target.searchParams.set('from_ms', String(from * 1000));
-          }
-          const response = await mediaRequest(target.href, { signal: controller.signal });
-          if (response.status === 503) return;
-          if (!response.ok) throw new Error('Subtitle request failed');
-          const document = await response.text();
-          if (document.length > 8 * 1024 * 1024) throw new Error('Subtitle document exceeds size bound');
-          if (controller.signal.aborted || from !== windowStart) return;
-          index = new SubtitleCueIndex(parseTextSubtitles(document, 'webvtt'));
-          complete = format !== 'webvtt-window' || response.headers.get('X-Ether-Subtitle-Complete') === '1';
+          const result = await readCaptionWindow(url, format === 'webvtt-window' ? from : null, pending.signal);
+          if (!result || pending.signal.aborted) return;
+          index = result.index;
+          complete = result.complete;
           report.current(null);
         } catch {
-          if (!controller.signal.aborted) report.current('Vega could not load the selected subtitles');
+          if (!pending.signal.aborted) report.current('Vega could not load the selected subtitles');
         } finally {
-          loading = false;
+          if (request === pending) request = undefined;
         }
       })();
     };
+    update();
     const tick = setInterval(update, 250);
-    return () => { controller.abort(); clearInterval(tick); };
-  }, [url, player, origin, format, delivery?.kind]);
+    return () => { request?.abort(); clearInterval(tick); };
+  }, [url, position, format, delivery?.kind]);
 
   if (!active.length) return null;
   return <View pointerEvents="none" style={[styles.overlay, { left: insets?.left ?? 0, right: insets?.right ?? 0, bottom: 24 + (insets?.bottom ?? 0) }]}>

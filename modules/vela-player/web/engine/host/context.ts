@@ -7,6 +7,7 @@ import { LiveLatency } from '../live-latency';
 import type { BrowserMediaAccess } from '../media-auth';
 import { RecoveryHistory } from '../recovery-history';
 import type { HostContext, ExtendedVideo } from './state';
+import { settleMediaSeek } from './seek-landing';
 import { checkWaiting } from './watchdog';
 import { adaptLive } from './live';
 import { adaptCoreQuality } from './quality';
@@ -141,7 +142,7 @@ export function createHostContext(
     checkWaiting(context);
     adaptLive(context);
     adaptCoreQuality(context);
-    publishHostState(context);
+    publishHostState(context, settleMediaSeek(context));
   }, 1000);
   return context;
 }

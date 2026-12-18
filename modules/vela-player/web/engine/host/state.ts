@@ -1,3 +1,4 @@
+import type { SeekLanding } from '../seek-landing';
 import type { HlsVariantReference } from '../hls';
 import type { AudioShapingDSP, CaptionInsets, PgsPlaybackWindow, VobSubPlaybackWindow } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './services';
@@ -42,12 +43,16 @@ export interface HostSessionState {
   /** A switch given up while its media played on (switch-wait.ts): no longer awaited, but the
    * server may still answer it, and that answer is handed off where the media then is. */
   droppedSwitch?: PendingSwitch;
+  clampedSeekId?: number;
   pendingSeek?: {
     position: number;
     startedAt: number;
     authorized: boolean;
     /** The broker accepted this position without replacing the output generations. */
     published?: boolean;
+    commandId?: number;
+    placed?: boolean;
+    landing?: SeekLanding;
     /** A later target, asked for while the server had yet to answer the seek before it. */
     queued?: boolean;
   };

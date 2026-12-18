@@ -2771,7 +2771,7 @@ export class Playback {
   }
 
   /** The player's progress report. */
-  async observe(sessionId: string, observation: V.PlayerObservation): Promise<V.Ack> {
+  async observe(sessionId: string, observation: V.PlayerObservation, clampedSeekId?: number): Promise<V.Ack> {
     if (sessionId.startsWith('local-')) {
       const { playback } = this.box.get();
       if (playback.sessionId === sessionId && !observation.error && observation.state !== 'buffering') {
@@ -2787,7 +2787,7 @@ export class Playback {
     const fence = this.publishedSeekFence;
     if (fence?.plan.sessionId === sessionId) {
       if (sameSeekMedia(fence.plan, plan)) {
-        if (fence.holds(observation)) return { accepted: true };
+        if (fence.holds(observation, clampedSeekId)) return { accepted: true };
         if (observation.state !== 'buffering' || observation.error) fence.landed = true;
       } else this.publishedSeekFence = undefined;
     }

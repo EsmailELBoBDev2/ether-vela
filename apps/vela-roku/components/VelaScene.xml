@@ -9,7 +9,7 @@
     <script type="text/brightscript" uri="pkg:/components/CaptionView.brs" />
     <children>
         <Group id="browse" />
-        <Video id="video" width="1920" height="1080" visible="false" enableUI="false" positionInfoOnlyWhenPlaying="false" />
+        <Video id="video" width="1920" height="1080" visible="false" enableUI="false" seekMode="accurate" positionInfoOnlyWhenPlaying="false" />
         <Label id="caption" width="1460" height="135" translation="[230, 905]" horizAlign="center" vertAlign="center" wrap="true" maxLines="3" color="0xf5f1e9ff" visible="false" />
         <Group id="overlay" visible="false" />
         <Timer id="startRetryTimer" />

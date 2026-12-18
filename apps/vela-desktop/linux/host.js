@@ -8,7 +8,7 @@ const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
 const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, audioOptions, subtitleProperties, applySubtitle,
-  isLive, isStartOver, demuxerOptions, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget } = require('./logic');
+  isLive, isStartOver, demuxerOptions, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, seekLanded, subtitleDelay } = require('./logic');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become the validated local
 // paths, which mpv opens itself; the media proxy and its grant are never involved.
 const downloads = () => downloadsRoot(require('electron').app.getPath('userData'));
@@ -71,9 +71,45 @@ async function create({ window, emit }) {
   let loadedStrategy = null, expectedEntry = null, openedEntry = null;
   const clearLoad = () => { activeEntry = expectedEntry = openedEntry = loadedStrategy = null; };
   let subtitlePosition = 100, captionLift = 0;
+  let subtitleWindow, subtitleEpoch = 0, appliedDelay;
+  let captionsVisible = true;
+  async function showCaptions(visible) {
+    if (captionsVisible === visible) return;
+    await cmd('set_property', 'sub-visibility', visible);
+    captionsVisible = visible;
+  }
+  async function removeSubtitleWindow() {
+    if (subtitleWindow?.id != null) await cmd('sub-remove', subtitleWindow.id);
+    subtitleWindow = undefined;
+  }
+  async function applySubtitleWindow(track, position, delay) {
+    const url = track.delivery.url;
+    const stamp = Math.max(0, Math.floor((position - delay) * 1000));
+    const previous = subtitleWindow;
+    const sameTrack = previous?.url === url;
+    if (sameTrack && previous.complete) return;
+    const sameWindow = sameTrack && previous.epoch === subtitleEpoch && stamp >= previous.from - 1000 &&
+      stamp < previous.from + 60_000;
+    const from = sameWindow ? previous.from : stamp;
+    if (sameWindow && Date.now() < previous.nextPoll) return;
+    if (!sameWindow) await removeSubtitleWindow();
+    const window = subtitleWindow = { url, from, epoch: subtitleEpoch, nextPoll: Date.now() + 3000, complete: false,
+      id: sameWindow ? previous.id : undefined };
+    const address = proxy.registerSubtitleWindow(url, from, window);
+    try {
+      await cmd('sub-add', address, 'select');
+      const id = await get('sid');
+      if (window.id != null && id !== window.id) await cmd('sub-remove', window.id);
+      window.id = id;
+    } catch (error) {
+      if (error?.message !== 'Native command failed') throw error;
+      // Ether can still be generating the window. Keep the old cues discarded and retry.
+      window.complete = false;
+    }
+  }
   const updateSubtitlePosition = () => cmd('set_property', 'sub-pos', Math.min(subtitlePosition, 100 - captionLift)).catch(() => {});
   // Live timeshift: when the plan arrived (its edge grows from then), the behind-live verdict held between
-  // snapshots, and a local live seek in flight ({ target, at }, on the axis of the reported position).
+  // snapshots, and a local live seek in flight ({ target }, on the axis of the reported position).
   let planReceivedAt = 0, liveBehind = false, liveSeek = null, liveStartup, liveStartupId = 0;
   const playback = settings(), sink = sinkFor(playback.audioDevice), audio = audioOptions(playback, sink);
   const windowEvents=['move','resize','show','hide','minimize','restore','focus','blur','enter-full-screen','leave-full-screen'];
@@ -179,15 +215,27 @@ async function create({ window, emit }) {
         liveStartup.placed = true;
       }
       if (expectedEntry != null && openedEntry === expectedEntry && p['time-pos'] != null) await describe(p);
-      // The buffer read above predates this seek: it is reported as unknown until the next tick reads the new place.
-      const seeked = pendingSeek != null && p['time-pos'] != null;
-      const bufferAheadSeconds = seeked ? null : p['demuxer-cache-duration'] ?? null;
-      if (seeked) { await cmd('seek',pendingSeek,'absolute+exact'); pendingSeek=null; }
-      const position = (p['time-pos'] || 0) + offset;
-      const state = p['eof-reached'] ? 'ended' : p['paused-for-cache'] ? 'buffering' : p.pause ? 'paused' : p['time-pos'] == null ? 'loading' : 'playing';
+      const clock = p['time-pos'];
+      const seekReady = !p.seeking && !p['paused-for-cache'] && Number.isFinite(clock);
+      const sampledAt = performance.now();
+      if (pendingSeek) {
+        if (!pendingSeek.issued && clock != null) {
+          await cmd('seek', pendingSeek.target, 'absolute+exact');
+          pendingSeek.issued = true;
+        } else if (pendingSeek.issued && seekLanded(pendingSeek, clock, seekReady, sampledAt)) {
+          if (Math.abs(clock - pendingSeek.target) >= 1) subtitleEpoch++;
+          pendingSeek = null;
+        }
+      }
+      const position = pendingSeek ? pendingSeek.target + offset : (clock || 0) + offset;
+      const state = pendingSeek ? (clock == null ? 'loading' : 'buffering') : p['eof-reached'] ? 'ended' : p['paused-for-cache'] ? 'buffering' : p.pause ? 'paused' : clock == null ? 'loading' : 'playing';
+      const bufferAheadSeconds = pendingSeek ? null : p['demuxer-cache-duration'] ?? null;
       let live = null;
       if (isLive(plan)) {
-        if (liveSeek && (!p.seeking && Math.abs(position - liveSeek.target) < 2 || Date.now() - liveSeek.at > 10000)) liveSeek = null;
+        if (liveSeek && seekLanded(liveSeek, position, seekReady, sampledAt)) {
+          if (Math.abs(position - liveSeek.target) >= 1) subtitleEpoch++;
+          liveSeek = null;
+        }
         const window = liveWindow({ plan, cacheState: p['demuxer-cache-state'], origin: offset, receivedAt: planReceivedAt, now: Date.now(), targetDuration: proxy.targetDuration() });
         // A stall while playing is the connection, not a seek or a pause.
         const reconnecting = state === 'buffering' && !p.pause && !p.seeking && !liveSeek && pendingSeek == null;
@@ -202,8 +250,20 @@ async function create({ window, emit }) {
       }
       const subtitle = plan.subtitleTracks?.find(t => t.id === plan.selectedSubtitleTrackId);
       if (subtitle || !plan.selectedSubtitleTrackId) {
-        appliedSubtitle = await applySubtitle(appliedSubtitle, subtitle, p['track-list'], cmd, mediaSource);
+        const delay = subtitleDelay(latestProps?.subtitleAppearance?.offsetSeconds, subtitle, offset);
+        if (delay !== appliedDelay) {
+          await cmd('set_property', 'sub-delay', delay);
+          appliedDelay = delay;
+        }
+        if (subtitle?.delivery?.format === 'webvtt-window') {
+          appliedSubtitle = undefined;
+          await applySubtitleWindow(subtitle, liveSeek?.target ?? position, delay + offset);
+        } else {
+          await removeSubtitleWindow();
+          appliedSubtitle = await applySubtitle(appliedSubtitle, subtitle, p['track-list'], cmd, mediaSource);
+        }
       }
+      await showCaptions(!pendingSeek && !liveSeek && !p.seeking);
       const strategy = expectedEntry != null && openedEntry === expectedEntry ? loadedStrategy : null;
       let video = null;
       const params = p['video-out-params'];
@@ -214,7 +274,7 @@ async function create({ window, emit }) {
         video = { width: quarterTurn ? params.dh : params.dw, height: quarterTurn ? params.dw : params.dh,
           codec: p['video-format'] ?? '', dynamicRange: null };
       }
-      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,video,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] ?? null,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:strategy ? facts : null,output:output()});
+      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,video,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? (pendingSeek ? position : null),bufferAheadSeconds,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] ?? null,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:strategy ? facts : null,output:output()});
       if (liveSeek?.startup) return;
       send('observation', {sessionId:plan.sessionId,observation:{idempotencyKey:`${source}:${++sequence}`,sequence,
         sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,observedAt:new Date().toISOString(),positionSeconds:position,state:state === 'loading' ? 'buffering' : state,
@@ -229,8 +289,13 @@ async function create({ window, emit }) {
   }
   /** A seek inside the live window mpv holds; false when mpv refused it. */
   async function liveSeekTo(target, origin, startup = false) {
-    liveSeek = { target, at: Date.now(), startup }; pendingSeek = null;
-    try { await cmd('seek', Math.max(0, target - origin), 'absolute+exact'); return true; }
+    liveSeek = { target, startup }; pendingSeek = null;
+    try {
+      await showCaptions(false);
+      await cmd('seek', Math.max(0, target - origin), 'absolute+exact');
+      subtitleEpoch++;
+      return true;
+    }
     catch { liveSeek = null; return false; }
   }
   /**
@@ -277,7 +342,7 @@ async function create({ window, emit }) {
         subtitleAppearance = appearance;
         for (const [name, value] of subtitleProperties(props.subtitleAppearance)) {
           if (name === 'sub-pos') { subtitlePosition = value; await updateSubtitlePosition(); }
-          else await cmd('set_property', name, value).catch(() => {});
+          else if (name !== 'sub-delay') await cmd('set_property', name, value).catch(() => {});
         }
       }
       if (!acceptPlan(plan, props.plan)) return;
@@ -309,14 +374,19 @@ async function create({ window, emit }) {
         expectedEntry = Number.isSafeInteger(result?.playlist_entry_id) ? result.playlist_entry_id : null;
         loadedStrategy = selected.kind;
         source=key; localSource=local; appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
-        liveBehind=false; liveSeek=null;
+        liveBehind=false; liveSeek=null; subtitleWindow=undefined; appliedDelay=undefined;
         await cmd('set_property','speed',1);
       }
       const seekKey = `${key}:${plan.seekGeneration}`;
       if (seek !== seekKey) {
         const target = Math.max(0,plan.positionSeconds-(selected.timelineOriginSeconds || 0));
         // A channel joins at its edge: its plan position is not on mpv's timeline. Start over starts at its position.
-        pendingSeek = target > 0 && (!isLive(plan) || isStartOver(plan)) ? target : null; seek=seekKey;
+        pendingSeek = (target > 0 || !loading) && (!isLive(plan) || isStartOver(plan)) ? { target, issued: false } : null;
+        if (pendingSeek) {
+          subtitleEpoch++;
+          await showCaptions(false);
+        }
+        seek=seekKey;
       }
       // Live pause and play are the viewer's, held here: a refreshed live plan does not undo them.
       if (!isLive(plan) || loading) await cmd('set_property','pause',plan.state === 'paused');
@@ -333,7 +403,7 @@ async function create({ window, emit }) {
         const kind = {play:'resume',audio:'tracks',subtitle:'tracks',seekBy:'seek',switchPath:'switch'}[c.type] || c.type;
         if (['play','pause','seek','seekBy','audio','subtitle','switchPath'].includes(c.type)) {
           const payload = {kind,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,idempotencyKey:require('node:crypto').randomUUID()};
-          if (c.type === 'seek' || c.type === 'seekBy') payload.positionSeconds = Math.max(0,(c.type === 'seekBy' ? ((await get('time-pos')) || 0) + (selected.timelineOriginSeconds || 0) : 0) + c.seconds);
+          if (c.type === 'seek' || c.type === 'seekBy') payload.positionSeconds = Math.max(0,(c.type === 'seekBy' ? (pendingSeek?.target ?? ((await get('time-pos')) || 0)) + (selected.timelineOriginSeconds || 0) : 0) + c.seconds);
           if (c.type === 'audio') payload.audioTrackId=c.trackId;
           if (c.type === 'subtitle') payload.subtitleTrackId=c.trackId;
           if (c.type === 'switchPath') { payload.pathId=c.pathId; payload.atSeconds=((await get('time-pos')) || 0)+(selected.timelineOriginSeconds || 0); }

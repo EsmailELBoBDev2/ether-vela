@@ -28,7 +28,7 @@ export class PublishedSeekFence {
 
   constructor(readonly plan: PlaybackPlan, readonly watermark: number) {}
 
-  holds(observation: PlayerObservation): boolean {
+  holds(observation: PlayerObservation, clampedSeekId?: number): boolean {
     if (observation.sourceGeneration !== this.plan.sourceGeneration ||
         observation.seekGeneration !== this.plan.seekGeneration ||
         observation.selectedPathId !== this.plan.selectedPathId) return true;
@@ -39,6 +39,10 @@ export class PublishedSeekFence {
       // Only a report at the broker-authorized destination can pass before a picture lands.
       return observation.positionSeconds !== this.position;
     }
+    // The active player verified a settled clamp for this exact command. The sequence
+    // and generation fences above still apply, and this ID never goes on the wire.
+    if (clampedSeekId !== undefined && this.commandId === clampedSeekId &&
+        (observation.state === 'playing' || observation.state === 'paused')) return false;
     return !observation.error && observation.state !== 'ended' &&
       Math.abs(observation.positionSeconds - this.position) >= 2;
   }

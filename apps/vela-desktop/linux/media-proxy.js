@@ -31,7 +31,7 @@ async function createProxy(grant) {
     const parts = req.url.split('/');
     const route = parts.length === 3 && parts[1] === secret && routes.get(parts[2]);
     if (closed || !route || !['GET','HEAD'].includes(req.method)) { res.writeHead(404).end(); return; }
-    const { url: address, startup } = route;
+    const { url: address, startup, subtitleWindow } = route;
     const controller = new AbortController(); requests.add(controller);
     res.on('close', () => controller.abort());
     try {
@@ -45,6 +45,9 @@ async function createProxy(grant) {
         await response.body?.cancel();
         url = new URL(response.headers.get('location'), url).href;
         if (n === 5) throw new Error('Too many redirects');
+      }
+      if (subtitleWindow && response.ok && req.method === 'GET') {
+        subtitleWindow.complete = /^(1|true)$/.test(response.headers.get('X-Ether-Subtitle-Complete') || '');
       }
       const contentType = response.headers.get('content-type') || '';
       const playlist = /mpegurl/i.test(contentType) || /\.m3u8($|\?)/i.test(url);
@@ -80,6 +83,14 @@ async function createProxy(grant) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
-  return { register, targetDuration: () => targetDuration, close() { closed = true; for (const c of requests) c.abort(); routes.clear(); reverse.clear(); server.closeAllConnections(); server.close(); } };
+  function registerSubtitleWindow(address, from, window) {
+    const url = new URL(address, grant.origin);
+    url.searchParams.set('ether_window', '1');
+    url.searchParams.set('from_ms', String(from));
+    const route = register(url.href);
+    routes.get(reverse.get(url.href)).subtitleWindow = window;
+    return route;
+  }
+  return { register, registerSubtitleWindow, targetDuration: () => targetDuration, close() { closed = true; for (const c of requests) c.abort(); routes.clear(); reverse.clear(); server.closeAllConnections(); server.close(); } };
 }
 module.exports = { inScope, createProxy };

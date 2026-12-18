@@ -64,6 +64,9 @@ export class PlaybackEngine {
   get observationAllowed() {
     return observationAllowed(this.context);
   }
+  get clampedSeekId() {
+    return this.context.session.clampedSeekId;
+  }
   get publishedSeekPosition() {
     const seek = this.context.session.pendingSeek;
     return seek?.published ? seek.position : undefined;

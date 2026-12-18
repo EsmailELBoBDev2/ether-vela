@@ -1,4 +1,4 @@
-sub clearCaptions()
+sub cancelCaptionRead()
     m.caption.visible = false
     m.caption.text = ""
     if m.captionTask <> invalid
@@ -6,7 +6,19 @@ sub clearCaptions()
         m.captionTask.control = "stop"
         m.captionTask = invalid
     end if
+end sub
+
+sub clearCaptions()
+    cancelCaptionRead()
     m.captionTrack = invalid
+end sub
+
+sub clearPartialCaptions()
+    track = m.captionTrack
+    if track = invalid or track.complete then return
+    cancelCaptionRead()
+    track.cues = []
+    track.retryAt = 0
 end sub
 
 sub configureCaptions(plan as object)
@@ -40,6 +52,8 @@ sub fetchCaptions()
 end sub
 
 sub captionsReceived(event as object)
+    if m.captionTask = invalid then return
+    if not m.captionTask.IsSameNode(event.GetRoSGNode()) then return
     m.captionTask = invalid
     track = m.captionTrack
     if track = invalid then return
@@ -55,9 +69,10 @@ sub captionsReceived(event as object)
 end sub
 
 sub captionPosition()
-    if m.captionTrack = invalid or m.playing = invalid or not m.playing.started or m.video.position = invalid then return
-    stamp = m.playing.origin + m.video.position
-    body = cueText(m.captionTrack.cues, stamp)
+    if m.captionTrack = invalid or m.playing = invalid or not m.playing.started then return
+    updatePlayerPosition()
+    if m.playing.seekTarget <> invalid then return
+    body = cueText(m.captionTrack.cues, m.playing.position)
     y = 905
     if m.playing.visible or hasSkip(playerActions()) then y = 662
     m.caption.translation = [230, y]
