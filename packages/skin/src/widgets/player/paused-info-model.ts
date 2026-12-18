@@ -1,4 +1,9 @@
 import { msg, type Card } from '@vela/core';
+import type { PlayerLook } from './look';
+
+export function pausedInfoHeight(look: Pick<PlayerLook, 'size' | 'factLineHeight'>): number {
+  return Math.max(look.size(17), look.factLineHeight) * 2 + look.size(18);
+}
 
 type EpisodeFacts = Pick<Card, 'kind' | 'name' | 'seasonNumberLabel' | 'episodeNumberLabel'>;
 

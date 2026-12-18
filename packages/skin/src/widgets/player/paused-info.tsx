@@ -2,12 +2,8 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { msg, time } from '@vela/core';
 import type { PlayerLook } from './look';
-import { playbackEndsAt } from './paused-info-model';
+import { pausedInfoHeight, playbackEndsAt } from './paused-info-model';
 import type { PlayerView } from './present';
-
-export function pausedInfoHeight(look: PlayerLook): number {
-  return Math.max(look.size(17), look.factLineHeight) * 2 + look.size(18);
-}
 
 interface Props {
   look: PlayerLook;

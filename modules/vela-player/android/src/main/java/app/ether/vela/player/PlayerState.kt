@@ -63,8 +63,10 @@ internal class PlayerState {
       reconnecting -> Phase.RECOVERING
       finished -> Phase.ENDED
       !loaded -> Phase.LOADING
-      pausedForCache || seeking -> Phase.BUFFERING
+      seeking -> Phase.BUFFERING
+      // Media3 can refill its cache while playWhenReady is false.
       paused -> Phase.PAUSED
+      pausedForCache -> Phase.BUFFERING
       else -> Phase.PLAYING
     }
 

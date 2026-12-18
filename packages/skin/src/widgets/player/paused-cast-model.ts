@@ -1,6 +1,9 @@
 import type { Snapshot } from '@vela/player-api';
 import type { DetailModel, EpisodeSpoilerSettings } from '@vela/core';
 import { episodeSpoilersFor } from '../../episode-spoilers';
+import type { PlayerLook } from './look';
+import { PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { pausedInfoHeight } from './paused-info-model';
 
 export const PAUSED_CAST_CREDIT_WIDTH = {
   small: 158,
@@ -34,13 +37,17 @@ export function pausedCastSource(detail: DetailModel | undefined, settings: Epis
   return !detail?.castPeople.length || (spoilers && Object.values(spoilers).some(Boolean)) ? 'show' : 'title';
 }
 
-/** A held preview keeps a paused viewer's cast visible while a seek refills or reopens media. */
-export function pausedCastTransport(
-  state: Snapshot['state'], waiting: boolean, preview: boolean, wasPaused: boolean,
-): boolean {
-  if (state === 'paused' && !waiting) return true;
-  return preview && wasPaused &&
-    (state === 'paused' || state === 'buffering' || state === 'loading' || state === 'recovering');
+export function pausedAccessoryVisibility(
+  state: Snapshot['state'], active: boolean, preview: boolean, wasPaused: boolean, statsEligible: boolean,
+) {
+  const paused = state === 'paused';
+  // A held preview keeps a paused viewer's cast visible while a seek refills or reopens media.
+  const previewFromPause = preview && wasPaused &&
+    (state === 'buffering' || state === 'loading' || state === 'recovering');
+  return {
+    info: paused && !active && !statsEligible,
+    cast: (paused || previewFromPause) && (!active || preview),
+  };
 }
 
 /** Place the compact strip above the measured transport (and its optional skip button). */
@@ -50,6 +57,22 @@ export function pausedCastBounds(
   const bottom = controlsTop - gap - skipHeight;
   const top = bottom - stripHeight;
   if (Number.isFinite(top) && top >= chromeTop + headerHeight) return { top, bottom };
+}
+
+/** Reserve the cast's slot first so it survives on short frames. */
+export function pausedAccessoryBounds(
+  look: Pick<PlayerLook, 'small' | 'short' | 'size' | 'factLineHeight'>,
+  controlsTop: number, chromeTop: number, headerHeight: number, skip: boolean,
+  visible: { cast: boolean; info: boolean },
+) {
+  const gap = look.size(look.small ? 8 : 12);
+  const skipHeight = skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0;
+  const castHeight = look.size(look.short ? 44 : 56);
+  const cast = visible.cast ? pausedCastBounds(controlsTop, chromeTop, headerHeight, castHeight, gap, skipHeight) : undefined;
+  const info = visible.info
+    ? pausedCastBounds(cast?.top ?? controlsTop, chromeTop, headerHeight, pausedInfoHeight(look), gap, cast ? 0 : skipHeight)
+    : undefined;
+  return { cast, info, castHeight };
 }
 
 /** Size the cast strip to hug its credits up to the available width, scrolling only past it. */

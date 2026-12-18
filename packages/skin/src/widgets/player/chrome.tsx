@@ -33,10 +33,10 @@ import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
-import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH, skipPlacement } from './phone-layout';
+import { bottomBarPadding, bottomBarReach, phoneRowFit, skipPlacement } from './phone-layout';
 import { PausedCast } from './paused-cast';
-import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
-import { PausedInfo, pausedInfoHeight } from './paused-info';
+import { pausedAccessoryBounds, pausedAccessoryVisibility } from './paused-cast-model';
+import { PausedInfo } from './paused-info';
 import { pausedEpisodeLine } from './paused-info-model';
 import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreviewSource, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
@@ -898,29 +898,15 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       lastTransport.current = { sessionId, paused: view.state === 'paused' };
     }
   }, [sessionId, view.state]);
-  const pausedForCast = pausedCastTransport(view.state, waiting, scrubClearance > 0,
-    lastTransport.current?.sessionId === sessionId && lastTransport.current.paused);
-  const castHeight = look.size(look.short ? 44 : 56);
   const accessoriesVisible = !opened && !info && !card && state.routeFocused !== false;
-  const accessoryGap = look.size(look.small ? 8 : 12);
-  const skipHeight = skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0;
-  const accessoryAnchor = controlsTop - scrubClearance;
-  const cast = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
-    && accessoriesVisible && !!state.cast?.people.length
-    ? pausedCastBounds(accessoryAnchor, frame.top, headerAnchor, castHeight, accessoryGap, skipHeight)
-    : undefined;
   // A pinned Playback info card already carries the stream facts and needs the room above the cast.
-  const pauseInfoVisible = accessoriesVisible && view.state === 'paused' && !waiting && !active && !statsEligible;
-  const pauseInfoHeight = pausedInfoHeight(look);
-  const infoAboveCast = cast && pauseInfoVisible
-    ? pausedCastBounds(cast.top, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, 0)
-    : undefined;
-  // A short frame can run out of room for both accessories above the transport: the cast the viewer
-  // chose to show while paused keeps its place, and the details show only where they fit above it.
-  const pauseInfoBounds = pauseInfoVisible
-    ? cast ? infoAboveCast : pausedCastBounds(accessoryAnchor, frame.top, headerAnchor, pauseInfoHeight, accessoryGap, skipHeight)
-    : undefined;
-  const castBounds = cast;
+  const pausedAccessories = pausedAccessoryVisibility(view.state, active, scrubClearance > 0,
+    lastTransport.current?.sessionId === sessionId && lastTransport.current.paused, statsEligible);
+  const { cast: castBounds, info: pauseInfoBounds, castHeight } = pausedAccessoryBounds(
+    look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, {
+      cast: accessoriesVisible && pausedAccessories.cast && choices.showCastWhenPaused && !!state.cast?.people.length,
+      info: accessoriesVisible && pausedAccessories.info,
+    });
   const accessoryBounds = pauseInfoBounds ?? castBounds;
   const detailTitle = env.detail?.title[0];
   const watchedTitle = state.target?.kind === 'title' && state.target.id === detailTitle?.id ? detailTitle : undefined;

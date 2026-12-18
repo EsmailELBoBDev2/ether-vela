@@ -908,7 +908,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     playing: state === 'playing',
     ended: state === 'ended',
     waiting:
-      state !== 'failed' &&
+      state !== 'failed' && state !== 'paused' &&
       ((snapshot?.waiting ?? true) || ['idle', 'loading', 'buffering', 'recovering'].includes(state)),
     position,
     duration,
