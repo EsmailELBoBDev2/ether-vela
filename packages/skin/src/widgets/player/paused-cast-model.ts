@@ -30,11 +30,32 @@ export interface PausedCastStripLayout {
 }
 
 /** Use the show's billing when there are no episode credits or guest credits could spoil an unwatched episode. */
-export function pausedCastSource(detail: DetailModel | undefined, settings: EpisodeSpoilerSettings): 'title' | 'show' {
+export function pausedCastSource(detail: DetailModel | undefined, settings?: EpisodeSpoilerSettings): 'title' | 'show' {
   const card = detail?.title[0];
   if (!card || card.kind !== 'episode') return 'title';
   const spoilers = episodeSpoilersFor(card, settings);
   return !detail?.castPeople.length || (spoilers && Object.values(spoilers).some(Boolean)) ? 'show' : 'title';
+}
+
+function normalizedName(name: string): string {
+  return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** Keep the show's billing order, followed by any additional episode credits. */
+export function mergeCastPeople(detail: DetailModel, show?: DetailModel, settings?: EpisodeSpoilerSettings): DetailModel['castPeople'] {
+  if (detail.title[0]?.kind !== 'episode') return detail.castPeople;
+  if (pausedCastSource(detail, settings) === 'show') return show?.castPeople ?? [];
+  if (!show?.castPeople.length) return detail.castPeople;
+
+  const people = [...show.castPeople];
+  for (const guest of detail.castPeople) {
+    if (!people.some(person => guest.id && person.id
+      ? guest.id === person.id
+      : normalizedName(guest.name) === normalizedName(person.name))) {
+      people.push(guest);
+    }
+  }
+  return people;
 }
 
 export function pausedAccessoryVisibility(
