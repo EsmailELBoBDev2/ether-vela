@@ -1,5 +1,38 @@
 package app.ether.vela.player
 
+import kotlin.math.abs
+
+/** Media3 exposes the requested position before its playback thread has finished the seek. */
+internal class SubtitleSeek(val targetMs: Long?, private val preferSync: Boolean = false) {
+  private var readySinceMs: Long? = null
+
+  fun landed(positionMs: Long, ready: Boolean, nowMs: Long): Boolean {
+    if (!ready) {
+      readySinceMs = null
+      return false
+    }
+    val toleranceMs = if (preferSync) 1500L else WINDOW_TOLERANCE_MS
+    if (targetMs == null || abs(positionMs - targetMs) < toleranceMs) return true
+
+    // A keyframe snap or a sliding window can leave the player ready outside the requested range.
+    val since = readySinceMs ?: nowMs.also { readySinceMs = it }
+    return nowMs - since >= SETTLED_MS
+  }
+
+  fun needsWindowRefetch(positionMs: Long): Boolean {
+    val target = targetMs ?: return false
+    // A request can omit cues that end before its cursor, even for a small backward adjustment.
+    return positionMs < target || positionMs - target >= WINDOW_TOLERANCE_MS
+  }
+
+  private companion object {
+    const val WINDOW_TOLERANCE_MS = 1_000L
+    const val SETTLED_MS = 750L
+  }
+}
+
+internal fun subtitleMicros(positionMs: Long, offsetUs: Long) = positionMs * 1000 - offsetUs
+
 /** Ether windows and timestamps are on the title clock. The renderer uses the media clock. */
 internal class SubtitleWindowClock(private val originUs: Long) {
   fun titleMillis(mediaUs: Long): Long = ((mediaUs + originUs) / 1000).coerceAtLeast(0)

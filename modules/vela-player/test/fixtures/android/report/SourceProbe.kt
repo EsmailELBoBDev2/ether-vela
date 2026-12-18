@@ -12,8 +12,10 @@ private fun plan(path: String, generation: Int, seek: Int = 1, fileURL: String =
 
 fun main() {
   var snapshot = emptyMap<String, Any?>()
+  val observations = mutableListOf<Map<*, *>>()
   val errors = mutableListOf<String>()
-  val report = PlayerReport({ snapshot = it }, {}, { errors += it["message"] as String }, {}, {})
+  val report = PlayerReport({ snapshot = it }, { observations += it["observation"] as Map<*, *> },
+    { errors += it["message"] as String }, {}, {})
   val file = plan("file", 1)
   report.adopt(file, newSession = true)
   report.bindSource(file, checkNotNull(file.selectedPath))
@@ -79,4 +81,23 @@ fun main() {
   report.adopt(plan("hls", 2, seek = 2), newSession = false)
   report.publish(replacement, null, force = true)
   check(snapshot["video"] == null && snapshot["format"] == null && snapshot["warmRung"] == null)
+
+  val current = plan("hls", 2, seek = 2)
+  report.bindSource(current, checkNotNull(current.selectedPath))
+  replacement.loaded = true
+  replacement.position = 12.0
+  replacement.cacheAhead = 5.0
+  replacement.seeking = true
+  replacement.publishedSeekPosition = 42.1234
+  report.publish(replacement, 42.1234)
+  check(observations.last()["positionSeconds"] == 42.1234)
+  check(observations.last()["state"] == "buffering")
+  check(observations.last()["seekGeneration"] == 2)
+  check(observations.last()["playableRanges"] == emptyList<Any>())
+  replacement.publishedSeekPosition = null
+  replacement.seeking = false
+  replacement.position = 42.3
+  report.publish(replacement, null)
+  check(observations.last()["positionSeconds"] == 42.3)
+  check(observations.last()["state"] == "paused")
 }

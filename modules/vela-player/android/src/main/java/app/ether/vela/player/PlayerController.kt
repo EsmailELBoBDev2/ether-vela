@@ -415,9 +415,7 @@ internal class PlayerController(
         videoChanged()
         host.keepScreenOn(!ambient && state.phase == PlayerState.Phase.PLAYING)
         if (ownsDisplay) host.pictureInPicture(!state.paused && state.failure == null)
-        pendingSeek?.let { if (abs(state.position - it) < 2) pendingSeek = null }
-        // A live window slides under a seek; once playback settles again the seek has landed.
-        if (this.plan?.live == true && state.loaded && !state.pausedForCache) pendingSeek = null
+        if (!state.seeking && awaitedSeek == null) pendingSeek = null
         startOverPlacement()
         if (state.phase == PlayerState.Phase.ENDED && streamedOriginalEndedEarly(path, url, state.position, plan.durationSeconds)) {
           askForFreshPlan("original ended before its planned duration", true)
@@ -634,8 +632,8 @@ internal class PlayerController(
     report.publish(state, null, force = true)
   }
 
-  private fun seek(seconds: Double, preferSync: Boolean = false) {
-    val target = if (plan?.live == true) {
+  private fun seek(seconds: Double, preferSync: Boolean = false, published: Boolean = false) {
+    val target = if (published) seconds else if (plan?.live == true) {
       // A live stream has no duration; it seeks inside the window its playlist retains.
       LiveTimeline.clamp(seconds, state.live ?: return) ?: return
     } else {
@@ -643,7 +641,7 @@ internal class PlayerController(
       max(0.0, min(seconds, end))
     }
     pendingSeek = target
-    engine?.seek(target, preferSync)
+    engine?.seek(target, preferSync, publishedPosition = seconds.takeIf { published })
   }
 
   /** Start over, once the window is known: Media3 honours the plan position given at load, so this only
@@ -697,7 +695,7 @@ internal class PlayerController(
           return "Playback source changed"
         }
         awaitSeek(null)
-        seek(seconds)
+        seek(seconds, published = true)
       }
       "catchUp" -> return catchUp()
       "quality", "switchPath" -> return switchPath(command.text("renditionId") ?: command.text("pathId"))
