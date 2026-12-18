@@ -8,9 +8,10 @@ import type { HostContext } from './state';
 import { saveVolume } from './platform';
 import { endPlayback } from './session';
 import { recoverPlayback } from './recovery';
-import { emitHostEvent, publishHostState } from './events';
+import { publishHostState } from './events';
 import { readPosition } from './position';
 import { originalEndedEarly, originalLostResponse } from '../original-lost';
+import { refreshLostOriginal } from './original-refresh';
 import { applyNativeCaptions } from './native-captions';
 export function detachMedia(context: HostContext) {
   for (const remove of context.lifecycle.listeners) remove();
@@ -117,9 +118,7 @@ export function bindMedia(context: HostContext, token: Generation) {
     ended: () => {
       const session = context.session.current;
       if (context.media.source?.original && session && originalEndedEarly(readPosition(context), session.duration)) {
-        context.playback.status = 'loading';
-        emitHostEvent(context, { type: 'session-refresh', sessionId: session.id,
-          reason: 'original_lost', positionSeconds: readPosition(context), sourceGeneration: token.source });
+        refreshLostOriginal(context, token, readPosition(context));
         return;
       }
       endPlayback(context);
@@ -147,12 +146,9 @@ export function bindMedia(context: HostContext, token: Generation) {
             const response = await (context.surface.mediaAccess?.fetch ?? fetch)(context.media.source.url, {
               headers: { Range: 'bytes=0-0' }, signal: AbortSignal.any([generation.signal, AbortSignal.timeout(5000)]),
             });
-            void response.body?.cancel();
-            if (originalLostResponse(response) && context.session.current) {
-              context.playback.status = 'loading';
-              emitHostEvent(context, { type: 'session-refresh', sessionId: context.session.current.id,
-                reason: 'original_lost', positionSeconds: recoveryPosition, sourceGeneration: generation.source });
-              publishHostState(context, true);
+            void response.body?.cancel().catch(() => {});
+            if (originalLostResponse(response)) {
+              refreshLostOriginal(context, generation, recoveryPosition);
               return;
             }
             if (!response.ok) {

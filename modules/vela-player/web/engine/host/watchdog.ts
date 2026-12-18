@@ -4,7 +4,9 @@ import { emitHostEvent } from './events';
 import { failPlayback, recoverPlayback, readRetries } from './recovery';
 import { readPosition, readFrameMetrics } from './position';
 import { switchWait } from './switch-wait';
+import { originalRefreshPending } from './original-refresh';
 export function checkWaiting(context: HostContext) {
+  if (originalRefreshPending(context, context.session.controller.token())) return;
   if (context.tracks.pendingTracks && performance.now() - context.tracks.pendingTracks.startedAt > 15000) {
     if (context.tracks.pendingTracks.subtitle !== undefined)
       context.tracks.subtitlePreference = context.tracks.pendingTracks.previousSubtitlePreference;

@@ -21,6 +21,7 @@ import { applyNativeAudio } from './platform';
 import { releaseSeekPicture } from './seek-picture';
 import { playMedia, retirePlayIntent } from './transport';
 import { startEncodedCaptions } from './encoded-captions';
+import { originalRefreshPending, refreshLostOriginal, refreshLostPlaylist } from './original-refresh';
 export function releaseOriginal(context: HostContext) {
   releaseOverlay(context);
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);
@@ -66,6 +67,10 @@ export async function activateSource(
   initial = false,
   retry?: DecoderRetry,
 ) {
+  if (initial && originalRefreshPending(context, context.session.controller.token())) {
+    context.session.controller.suspend();
+    return;
+  }
   context.watchdog.startupDeadlineMs = source.renditions?.some((r) => !codecKnown(r)) ? 60000 : 45000;
   // A source is admitted only after its plan arrives. Server preparation and
   // the earlier Play intent are outside this client startup deadline.
@@ -105,10 +110,11 @@ export async function activateSource(
     }, 8000);
   }
   try {
+    const fetchPlaylist = refreshLostPlaylist(context, token);
     let initialPosition: Promise<void> | undefined;
     if (source.delivery === 'hls' && source.adaptive && source.renditions?.length && !context.quality.manual &&
         (usesPacketRuntime(context, source) || backendFor(context, source) === 'mse')) {
-      const variants = await readAdaptiveMaster(source.url, token.signal, context.surface.mediaAccess?.fetch);
+      const variants = await readAdaptiveMaster(source.url, token.signal, fetchPlaylist);
       const renditions = masterRenditions(variants, source.renditions);
       if (!renditions.length) throw new PlaybackFault('The adaptive master has no described renditions', 'source');
       context.media.masterVariants = variants;
@@ -143,6 +149,7 @@ export async function activateSource(
         },
         context.surface.mediaAccess?.fetch,
         startEncodedCaptions(context),
+        () => refreshLostOriginal(context, token),
       ));
       pipeline.timelineOriginSeconds = source.timelineOriginSeconds ?? 0;
       pipeline.audioRenditions = source.audioRenditions ?? [];
@@ -185,7 +192,7 @@ export async function activateSource(
               pinned?.url ?? source.url,
               token.signal,
               0,
-              context.surface.mediaAccess?.fetch,
+              fetchPlaylist,
               source.adaptive === true && !pinned,
             )
           : { url: source.url, duration: null };

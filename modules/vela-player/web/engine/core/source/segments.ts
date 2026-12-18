@@ -6,6 +6,7 @@ import { LiveWindow } from './live-window';
 import { BandwidthEstimator } from '../../abr';
 import { CustomPathedSource, CustomSource } from 'mediabunny';
 import { abortable, delay } from '../async';
+import { originalLostError, originalLostResponse } from '../../original-lost';
 import { MediaReadError, MediaHttpError, transientMediaHttpStatus } from '../../read-retry';
 
 const MAX_OBJECT = 16 * 1024 * 1024,
@@ -50,6 +51,7 @@ export class SegmentReader {
     private readonly allowed?: (url: URL) => boolean,
     private readonly cacheIdentity = 'local',
     live = false,
+    private readonly onOriginalLost?: (error: Error) => void,
   ) {
     this.root = this.scoped(url);
     if (live) this.liveWindow = new LiveWindow();
@@ -214,6 +216,7 @@ export class SegmentReader {
         }
       }
     } finally {
+      if (this.lifetime.signal.aborted) this.retrying = false;
       this.active--;
       this.waiters.values().next().value?.();
     }
@@ -245,6 +248,13 @@ export class SegmentReader {
     }
     const firstByte = performance.now();
     try {
+      if (originalLostResponse(response)) {
+        signal.throwIfAborted();
+        const error = originalLostError('refused');
+        this.lifetime.abort(error);
+        this.onOriginalLost?.(error);
+        throw error;
+      }
       if (response.status !== 200) {
         if (transientMediaHttpStatus(response.status)) throw MediaHttpError.from(response);
         throw new SegmentFailure(`Segment HTTP ${response.status}`, response.status);

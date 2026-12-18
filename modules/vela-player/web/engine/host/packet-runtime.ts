@@ -13,6 +13,7 @@ import { endPlayback } from './session';
 import { isOriginalLostError, originalEndedEarly } from '../original-lost';
 import { startEncodedCaptions } from './encoded-captions';
 import { hlsCaptions } from '../hls';
+import { refreshLostOriginal, refreshLostPlaylist } from './original-refresh';
 export async function activatePacketRuntime(
   context: HostContext,
   source: Source,
@@ -41,12 +42,8 @@ export async function activatePacketRuntime(
     onFailure: (reason, _position, transport) => {
       if (current()) {
         const generation = context.media.runtimeGeneration!;
-        if (isOriginalLostError(reason) && context.session.current) {
-          context.playback.status = 'loading';
-          context.playback.failure = null;
-          emitHostEvent(context, { type: 'session-refresh', sessionId: context.session.current.id,
-            reason: 'original_lost', positionSeconds: _position, sourceGeneration: generation.source });
-          publishHostState(context, true);
+        if (isOriginalLostError(reason)) {
+          refreshLostOriginal(context, generation, _position);
           return;
         }
         if (transport?.httpStatus === 410 && awaitingReplacement(context, generation)) {
@@ -77,11 +74,7 @@ export async function activatePacketRuntime(
         const currentSession = context.session.current;
         if (context.media.source?.original && currentSession &&
             originalEndedEarly(context.media.runtime.readout.position, currentSession.duration)) {
-          context.playback.status = 'loading';
-          emitHostEvent(context, { type: 'session-refresh', sessionId: currentSession.id,
-            reason: 'original_lost', positionSeconds: context.media.runtime.readout.position,
-            sourceGeneration: context.session.controller.source });
-          publishHostState(context, true);
+          refreshLostOriginal(context, context.media.runtimeGeneration!, context.media.runtime.readout.position);
           return;
         }
         endPlayback(context);
@@ -102,7 +95,7 @@ export async function activatePacketRuntime(
       ? context.quality.automatic.choose(source.renditions ?? [], source.initialRenditionId)
       : undefined;
   if (captions) {
-    const fetchSource = context.surface.mediaAccess?.fetch ?? fetch;
+    const fetchSource = refreshLostPlaylist(context, token);
     const base = new URL(source.url, parent.ownerDocument.baseURI).href;
     void fetchSource(base, { signal: job.signal }).then(response => {
       if (!response.ok) return '';
