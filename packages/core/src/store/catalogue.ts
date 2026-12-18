@@ -431,7 +431,8 @@ export class Catalogue {
     private readonly platformEmbedsTrailers = false,
     private readonly platformLaunchesApps?: boolean,
     private readonly home?: Pick<Home, 'operation' | 'feedback' | 'progressed'>,
-    private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
+    // Browsers refuse setTimeout called as a method of another object (Illegal invocation).
+    private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = (fn, ms) => setTimeout(fn, ms),
   ) {
     session.onReset(() => {
       this.launchPreparation.clear();
