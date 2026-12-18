@@ -110,6 +110,15 @@ describe('series track matching', () => {
     expect(matchTrack(ambiguousTracks, { language: 'en', codecFamily: 'aac' }, 'audio')).toBeUndefined();
   });
 
+  test('matches a saved English subtitle when the neighbouring track only labels itself SDH', () => {
+    const regular: Track = { id: '2', kind: 'subtitle', language: 'eng', name: '', codec: 'webvtt' };
+    const sdh: Track = { ...regular, id: '3', name: 'SDH' };
+    expect(matchTrack([sdh, regular], { language: 'en', codecFamily: 'text' }, 'subtitle')?.id).toBe('2');
+    expect(trackChoiceOf(sdh)).toEqual({ language: 'en', codecFamily: 'text', hearingImpaired: true });
+    expect(matchTrack([sdh, regular], trackChoiceOf(sdh)!, 'subtitle')?.id).toBe('3');
+    expect(trackChoiceOf({ ...sdh, hearingImpaired: false })).toEqual({ language: 'en', codecFamily: 'text' });
+  });
+
   test('never learns or matches undetermined language tracks', () => {
     expect(trackChoiceOf({ kind: 'audio', language: 'und', codec: 'aac' })).toBeNull();
     expect(trackChoiceOf({ kind: 'subtitle', language: '', codec: 'srt' })).toBeNull();

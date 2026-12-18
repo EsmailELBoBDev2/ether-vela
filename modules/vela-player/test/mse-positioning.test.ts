@@ -23,6 +23,59 @@ test('an early media timeout consumes the segment retry budget and retries', asy
   expect(pipeline.retrying).toBe(false);
 });
 
+test('an unbuffered published seek aborts the old media read and opens at the target segment', async () => {
+  const terminal = new AbortController();
+  const video = Object.assign(new EventTarget(), {
+    currentTime: 0, paused: false, readyState: 4, playbackRate: 1, buffered: ranges(0, 0),
+  });
+  class Media extends EventTarget {
+    static isTypeSupported() { return true; }
+    constructor() {
+      super();
+      queueMicrotask(() => this.dispatchEvent(new Event('sourceopen')));
+    }
+    addSourceBuffer() { return { buffered: video.buffered }; }
+  }
+  const mediaSource = Object.getOwnPropertyDescriptor(globalThis, 'MediaSource');
+  const createObjectURL = URL.createObjectURL;
+  try {
+    Object.defineProperty(globalThis, 'MediaSource', { value: Media, configurable: true });
+    URL.createObjectURL = () => 'blob:test';
+    const pipeline = new SegmentPipeline(video, () => {}, () => {});
+    const rendition = { id: 'vod', bandwidth: 8e6, mime: 'video/mp4; codecs="avc1.640028"', url: origin + '/index.m3u8' };
+    const manifest = parsePlaylist(header + fullSegments + '#EXT-X-ENDLIST\n', rendition.url);
+    const fetched: string[] = [];
+    let filling: () => void;
+    const started = new Promise<void>(resolve => { filling = resolve; });
+    pipeline.playlist = async () => manifest;
+    pipeline.bytes = async (url: string, signal: AbortSignal) => {
+      const file = new URL(url).pathname;
+      if (file === '/init.mp4') return bytes;
+      fetched.push(file);
+      if (file === '/first.m4s') {
+        return new Promise<ArrayBuffer>((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          filling();
+        });
+      }
+      video.buffered = ranges(4, 6);
+      return bytes;
+    };
+    pipeline.append = async () => {};
+    const run = pipeline.run([rendition], 0, false, terminal.signal);
+    await started;
+    expect(pipeline.seekPublished(4.5, () => terminal.abort())).toBe(true);
+    await run;
+    expect(fetched).toEqual(['/first.m4s', '/third.m4s']);
+    expect(video.currentTime).toBe(4.5);
+  } finally {
+    terminal.abort();
+    URL.createObjectURL = createObjectURL;
+    if (mediaSource) Object.defineProperty(globalThis, 'MediaSource', mediaSource);
+    else Reflect.deleteProperty(globalThis, 'MediaSource');
+  }
+});
+
 test('a low-delay parts startup reports its seek landing while the playlist stays live', async () => {
   const terminal = new AbortController();
   const video = { currentTime: 0, buffered: ranges(0, 0), paused: true, readyState: 3 };
