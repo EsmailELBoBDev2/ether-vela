@@ -9,6 +9,10 @@ import android.graphics.drawable.Drawable
 import com.bumptech.glide.Glide
 import com.bumptech.glide.MemoryCategory
 import com.bumptech.glide.load.model.GlideUrl
+import com.bumptech.glide.load.resource.bitmap.CenterCrop
+import com.bumptech.glide.load.resource.bitmap.FitCenter
+import com.bumptech.glide.load.resource.bitmap.RoundedCorners
+import kotlin.math.roundToInt
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import expo.modules.kotlin.AppContext
@@ -37,6 +41,7 @@ class VelaArtworkModule : Module() {
 
     View(VelaArtworkView::class) {
       Prop("uri") { view: VelaArtworkView, uri: String? -> view.uri = uri }
+      Prop("cornerRadius") { view: VelaArtworkView, points: Double -> view.cornerRadius = (points * view.resources.displayMetrics.density).roundToInt() }
       Prop("contain") { view: VelaArtworkView, contain: Boolean -> view.contain = contain }
       OnViewDidUpdateProps { view: VelaArtworkView -> view.refresh() }
     }
@@ -48,6 +53,7 @@ class VelaArtworkModule : Module() {
 class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   var uri: String? = null
   var contain = false
+  var cornerRadius = 0
   private val manager = Glide.with(context.applicationContext)
   private val bounds = Rect()
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -72,6 +78,7 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
     if (!limited) {
       Glide.get(context).setMemoryCategory(MemoryCategory.LOW)
       limited = true
+      warmShelfPaint()
     }
     setWillNotDraw(false)
   }
@@ -99,11 +106,15 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
       current = null
       return
     }
-    val key = "$width:$height:$contain:$url"
+    val key = "$width:$height:$contain:$cornerRadius:$url"
     if (key == current) return
     current = key
     val request = manager.asBitmap().load(GlideUrl(url)).override(width, height)
-    (if (contain) request.fitCenter() else request.centerCrop()).into(target)
+    // Crop first so rounding survives at the final bitmap edges. HWUI only
+    // sees drawBitmap, including on the first frame of a newly visible row.
+    val fit = if (contain) FitCenter() else CenterCrop()
+    if (cornerRadius > 0) request.transform(fit, RoundedCorners(cornerRadius)).into(target)
+    else request.transform(fit).into(target)
   }
 
   override fun onDraw(canvas: Canvas) {

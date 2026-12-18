@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
+import { shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
@@ -151,4 +151,33 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(scrollAudience(false, true, true)).toBe('row');
     expect(scrollAudience(false, true, false)).toBeNull();
   });
+});
+
+test('idle lookahead builds only the next shelf and its first screen of cards', () => {
+  const page = shelfLookahead();
+  expect(page.needs(undefined, 1, 0, 1280)).toBe(false);
+  page.focus(0);
+  expect(page.needs(undefined, 1, 0, 1280)).toBe(true);
+  expect(page.needs(undefined, 2, 0, 1280)).toBe(false);
+  expect(page.needs(1, 3, 850, 1280)).toBe(true);
+  expect(page.needs(1, 5, 1280, 1280)).toBe(false);
+  expect(page.needs(2, 1, 250, 1280)).toBe(false);
+  page.focus(1);
+  expect(page.needs(undefined, 2, 0, 1280)).toBe(true);
+  expect(page.needs(1, 3, 850, 1280)).toBe(false);
+  page.focus(0);
+  expect(page.needs(undefined, 3, 0, 1280)).toBe(false);
+});
+
+test('focus without scrolling wakes only the page and next mounted rail once', () => {
+  const page = shelfLookahead();
+  const calls: string[] = [];
+  const stop = page.watch(undefined, () => calls.push('page'));
+  page.watch(1, () => calls.push('one'));
+  page.watch(2, () => calls.push('two'));
+  page.focus(0);
+  page.focus(0);
+  stop();
+  page.focus(1);
+  expect(calls).toEqual(['page', 'one', 'two']);
 });

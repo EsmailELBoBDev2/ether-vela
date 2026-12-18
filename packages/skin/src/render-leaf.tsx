@@ -1,4 +1,5 @@
 // Draw text, images, icons, slots and widgets with inherited document styles.
+import { PosterRadius } from './home-poster';
 import { paintBackground } from './background-paint';
 import { controlHeight } from './control-height';
 import { FittedTitle } from './fitted-title';
@@ -203,12 +204,13 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
     && !fx.imageBlur && (src === ctx.card.poster || src === ctx.card.backdrop)
     && (contentFit === 'cover' || contentFit === 'contain')
     && typeof source === 'object' && source.uri && /^https?:\/\//i.test(source.uri) && !source.headers) {
+    const cornerRadius = use(PosterRadius);
     if (contentFit === 'cover') {
-      return <Tile style={style as ViewStyle} uri={source.uri} contain={false}
+      return <Tile cornerRadius={cornerRadius} style={style as ViewStyle} uri={source.uri} contain={false}
         pointerEvents="none" importantForAccessibility="no-hide-descendants" />;
     }
     return <Frame style={style as ViewStyle} pointerEvents="none" importantForAccessibility="no-hide-descendants">
-      <Tile style={frame} uri={source.uri} contain={contentFit === 'contain'} />
+      <Tile cornerRadius={cornerRadius} style={frame} uri={source.uri} contain={contentFit === 'contain'} />
     </Frame>;
   }
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;

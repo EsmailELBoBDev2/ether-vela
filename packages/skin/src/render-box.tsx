@@ -1,7 +1,8 @@
 import { focusWithinTracker } from './focus-within';
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
-import { HomePosterGroup, HomePosterOutline, HomePosterRing, LitePosterSurface, homePosterOutline } from './home-poster';
+import { posterBitmapRadius } from './home-poster-position';
+import { PosterRadius, HomePosterGroup, HomePosterOutline, HomePosterRing, LitePosterSurface, homePosterOutline } from './home-poster';
 import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
@@ -70,7 +71,7 @@ import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, type LibraryT
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
-import { GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
+import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
@@ -326,7 +327,7 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   </RNAnimated.View>;
 });
 
-function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, headerTop?: number) {
+function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, ctx: Ctx, headerTop?: number) {
   const parentText = useContext(Inherited);
   const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
@@ -355,7 +356,13 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
     if (backgroundColor !== style.backgroundColor) style = { ...style, backgroundColor };
   }
   style = usePreviewArtworkStyle(node, style);
-  return { own, text, fx, style, parentDirection };
+  let posterRadius: number | undefined;
+  if (node.cardFrame && ctx.row && host.env.route === 'home' && host.env.lite) {
+    posterRadius = posterBitmapRadius(style);
+    // Keep the skin's corners for clipping and focus, but let the page show through the artwork.
+    if (ctx.card?.poster || ctx.card?.backdrop) style = { ...style, backgroundColor: undefined };
+  }
+  return { own, text, fx, style, parentDirection, posterRadius };
 }
 
 function useBoxPointer(node: Extract<RNode, { kind: 'box' }>, style: ViewStyle) {
@@ -411,7 +418,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   wrapActionRow(node, rows, reflowTitle, ctx, env);
   if (labelContent === 'resume') fitHeroResumePart(node, rows);
   if (labelContent === 'title-action') fitTitleActionContent(rows);
-  const { text, fx, style } = useBoxLayout(node, rows, host);
+  const { text, fx, style, posterRadius } = useBoxLayout(node, rows, host, ctx);
   const pointer = useBoxPointer(node, style);
   if (fx.hidden) return null;
   // An absolute decoration with no content or hit target can wait until its paint becomes visible.
@@ -433,11 +440,9 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   if (posterOutline && posterGroup) {
     const { own } = split(rowsFor(node, ctx, env, IDLE, { hover: false, focus: true }, disabled));
     const focused = translatedBox(own, host.viewport, text.fontSize, stableRadiusFor(node)).style;
-    const { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius } = style;
     element = <LitePosterSurface {...frame} outline={posterOutline} group={posterGroup} row={posterRow}
       style={{ ...frame.style, outlineWidth: 0, boxShadow: undefined }}
-      paint={{ borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius,
-        outlineColor: focused.outlineColor ?? uiOf(host.doc).ink, outlineStyle: focused.outlineStyle ?? 'solid',
+      paint={{ outlineColor: focused.outlineColor ?? uiOf(host.doc).ink, outlineStyle: focused.outlineStyle ?? 'solid',
         outlineWidth: focused.outlineWidth || 2, outlineOffset: focused.outlineOffset ?? 0 }}>{children}</LitePosterSurface>;
   } else {
     element = paint
@@ -445,6 +450,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
       : <Frame {...frame}>{children}</Frame>;
   }
   element = <Direction.Provider value={direction}>{element}</Direction.Provider>;
+  if (posterRadius !== undefined) element = <PosterRadius.Provider value={posterRadius}>{element}</PosterRadius.Provider>;
   // Inside a band the box is no band of its own (Box's Band provider).
   if (band) element = <Band.Provider value={false}>{element}</Band.Provider>;
   return (
@@ -621,6 +627,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const routeReveal = useMemo(() => revealHeight === undefined ? null
     : revealer(scrollRef, offsetY, revealHeight, homeRoute ? () => noteHomeShelfScroll(scrollRef) : undefined), [revealHeight, homeRoute]);
   const parentHomeFocus = useContext(HomeScrollFocus);
+  const shelf = useContext(HomeShelf);
   const homePage = guidedTV && homeRoute;
   const homeRows = homePage ? env.home?.rows : undefined;
   const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
@@ -728,7 +735,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     rows['min-height'] = `max(${minimum}, ${rows['min-height'] ?? '0px'})`;
   }
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
-  const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
+  const { own, text, fx, style: baseStyle, parentDirection, posterRadius } = useBoxLayout(node, rows, host, ctx, headerTop);
   let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
   if (reflowAction) style = reflowTitleActionStyle(style as ViewStyle);
   if (largeMenuText && node.press) {
@@ -1343,6 +1350,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
             if (host.nativeFocusPaint && (!liteRender() || header.paint.railChanged(shelfFocused))) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
           const { card, row } = ctx;
+          if (shelf) shelf.cursor.focus(shelf.slot);
           const homeCard = guidedTV && parentHomeFocus && card && row && target;
           if (homeCard) parentHomeFocus.focus(drawnAs(row), card.id, homeCard, reveal ?? undefined);
           else if (guidedTV) leaveHomeCard();
@@ -1502,6 +1510,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       </Group.Provider>
     </GroupReporter.Provider>
   );
+  if (posterRadius !== undefined) provided = <PosterRadius.Provider value={posterRadius}>{provided}</PosterRadius.Provider>;
   if (within) provided = <FocusWithin.Provider value={within}>{provided}</FocusWithin.Provider>;
   const drawnBox = (
     <Inherited.Provider value={text}>

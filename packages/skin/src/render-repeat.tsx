@@ -1,7 +1,7 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -126,6 +126,8 @@ function lazyQuiet(homeSettled: boolean) {
   return (homeSettled || lazyScrolledAt <= cutoff) && !viewerPressedSince(cutoff);
 }
 
+export const HomeShelf = createContext<{ cursor: ReturnType<typeof shelfLookahead>; slot: number } | null>(null);
+
 type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean };
 
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
@@ -148,6 +150,10 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const row = useContext(RowScroll);
   const shown = Math.min(budget, length);
   const complete = shown >= length;
+  const shelf = useContext(HomeShelf);
+  const page = useMemo(() => viewportOnly && axis === 'y' ? shelfLookahead() : undefined, [viewportOnly, axis]);
+  const cursor = page ?? (viewportOnly ? shelf?.cursor : undefined);
+  const slot = page ? undefined : shelf?.slot;
   const prefix = useMemo<ReactElement[]>(() => [], [items, draw]);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const measuring = useRef(false);
@@ -205,7 +211,9 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
       const screen = Dimensions.get('window');
       const lite = liteRender();
       const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite);
-      const near = lazyNear(axis, rect, screen, reach);
+      const visible = lazyNear(axis, rect, screen, reach);
+      const nextShelf = () => cursor?.needs(slot, at, x, screen.width);
+      const near = visible || nextShelf();
       // A generic horizontal request can expose a next card only in a rail already in view.
       const drawnForFocus = requested && (!quietAfterScroll || axis === 'y' || (rect.y < screen.height && rect.y + rect.height > 0));
       if (!near && !(drawnForFocus && lazyNear(axis, rect, screen, 1))) return;
@@ -219,6 +227,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
           aheadRef.current();
           return;
         }
+        if (!visible && !requested && !nextShelf()) return;
         // Across the page, space out idle mounts so the native renderer can upload artwork
         // between shelf updates.
         if (!requested && !moving && (lite || !lazyNear(axis, rect, screen, lazyReach(axis, true, Platform.isTV, lite)))) {
@@ -253,7 +262,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
         grow();
       }
     });
-  }, [axis, batch, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry]);
+  }, [axis, batch, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry, cursor, slot]);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
   const scrolled = useCallback((fillVisible: boolean) => {
@@ -273,6 +282,10 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
     const frame = requestAnimationFrame(() => ahead());
     return () => cancelAnimationFrame(frame);
   }, [budget, complete, ahead]);
+  // Focus can arrive before the first scroll sample. Let the existing
+  // settle and idle checks revalidate the destination after that press.
+  useLayoutEffect(() => complete ? undefined : cursor?.watch(slot, () => retry(LAZY_STILL_MS)),
+    [complete, cursor, slot, retry]);
   useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(!viewportOnly && (axis === 'y' || !liteRender())))), [complete, route, scrolled, axis, viewportOnly]);
   useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(!viewportOnly))), [complete, row, scrolled, axis, viewportOnly]);
   useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld(demand => {
@@ -282,7 +295,10 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   // On Android TV the spacer's native ID tells the activity that a press finding nothing past the
   // drawn items should wait for them (apps/vela/plugins/android-tv-keys.js).
   const drawn = items && draw
-    ? extendLazyPrefix(prefix, items, draw, shown)
+    ? extendLazyPrefix(prefix, items, page ? (entry, slot) => {
+      const item = draw(entry, slot);
+      return <HomeShelf.Provider key={item.key} value={{ cursor: page, slot }}>{item}</HomeShelf.Provider>;
+    } : draw, shown)
     : children?.slice(0, shown);
   return (
     <>
