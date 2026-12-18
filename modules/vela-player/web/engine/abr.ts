@@ -23,22 +23,27 @@ export class BandwidthEstimator {
   private samples: number[] = [];
   private media: { rate: number; at: number; bytes: number; rendition?: string }[] = [];
   private observingSince = 0;
+  private pacedAt?: number;
 
   clearMedia() {
     this.media = [];
+    this.pacedAt = undefined;
   }
 
-  vod(now: number, rendition?: string) {
+  vod(now: number, rendition?: string): {
+    latest: number; first: number; sustained: number; downgrade: number; usefulBodies: number; legacyUhdBudget: number; paced?: boolean;
+  } {
+    const paced = this.pacedAt !== undefined && now - this.pacedAt <= adaptiveVod.upgradeDownloadMs;
     const latest = this.media.at(-1);
     if (!latest || now - latest.at > adaptiveVod.upgradeDownloadMs) {
-      return { latest: 0, first: 0, sustained: 0, downgrade: 0, usefulBodies: 0, legacyUhdBudget: 0 };
+      return { paced, latest: 0, first: 0, sustained: 0, downgrade: 0, usefulBodies: 0, legacyUhdBudget: 0 };
     }
     const recent = this.media.filter(sample => now - sample.at <= adaptiveVod.upgradeDownloadMs);
     const useful = recent.filter(sample => sample.bytes >= adaptiveVod.firstUpgradeMinBodyBytes);
     const sameRung = useful.filter(sample => rendition !== undefined && sample.rendition === rendition);
     const previous = useful.at(-2)?.rate ?? 0;
     return {
-      latest: latest.rate,
+      paced, latest: latest.rate,
       first: firstUpgradeBudget(Math.max(0, ...useful.map(sample => sample.rate))),
       usefulBodies: useful.length,
       legacyUhdBudget: sameRung.length >= adaptiveVod.legacyUhdBodySamples
@@ -68,7 +73,11 @@ export class BandwidthEstimator {
     evidence?: { rendition?: string; paced: boolean },
   ) {
     // A single read supplies no body interval. Bound timing precision for short bursts.
-    if (cached || evidence?.paced || body.bytes < adaptiveVod.bodySampleMinBytes || body.durationMs <= 0) return;
+    if (!cached && evidence?.paced) {
+      this.pacedAt = now;
+      return;
+    }
+    if (cached || body.bytes < adaptiveVod.bodySampleMinBytes || body.durationMs <= 0) return;
     const transferMs = Math.max(body.durationMs, 1);
     // Keep the smoothing time scale independent of how quickly the body arrived.
     this.record(body.bytes, transferMs, elapsedMs);
@@ -144,7 +153,8 @@ export class AdaptiveBitrate {
 
   openVod(ladder: Rendition[], budget = 0, preferred?: string) {
     const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
-    this.steppedUp = budget > 0;
+    // The opening budget may be a seed. Only an actual climb ends the first jump.
+    this.steppedUp = false;
     return sorted.find(r => r.id === this.manual) ??
       sorted.find(r => r.id === preferred && r.bandwidth === budget && rungCanKeepUp(r.encodeSpeed, r.copyRung)) ??
       sorted.filter(r => r.bandwidth <= budget && rungCanKeepUp(r.encodeSpeed, r.copyRung)).at(-1) ?? sorted[0];
@@ -174,6 +184,11 @@ export class AdaptiveBitrate {
       const eligible = sorted.filter(r => r.bandwidth > current.bandwidth &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height) &&
         (!this.usesEncoder(r) || encoderCanUpgrade(r.encodeSpeed, observedPace, current.height, r.height)));
+      // If Ether cannot serve a completed range, trial just the next encoder
+      // under the normal switch reserve and two-segment retreat guard.
+      if (estimate.paced && !estimate.latest && bufferMs >= adaptiveVod.upgradeBufferMs &&
+        this.usesEncoder(current) && eligible[0] && this.usesEncoder(eligible[0]) &&
+        (eligible[0].height ?? 0) < adaptiveVod.legacyUhdMinHeight) return eligible[0];
       const target = eligible.filter(r => r.bandwidth <= budget && (!this.usesEncoder(r) || r.encodeSpeed !== undefined ||
         (r.height ?? 0) < adaptiveVod.legacyUhdMinHeight || r.bandwidth <= estimate.legacyUhdBudget)).at(-1);
       if (target && (this.steppedUp || canCommitFirstTarget(

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { localeContext, withLocale } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { automaticQualityCommand, automaticQualitySelected, cappedAutomaticSelected, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
+import { automaticQualityCommand, automaticQualitySelected, cappedAutomaticSelected, confirmedQuality, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
 
 function plan(): PlaybackPlan {
   const base = { sourceId: 'file', timelineId: 'timeline', edition: '1080p release', transport: 'hls', kind: 'transcode', qualities: [], boundaries: [] };
@@ -497,4 +497,15 @@ test('identical subtitle titles use language, format or default before using ord
   expect(choices.map(choice => choice.name)).toEqual(Array(4).fill('French forced'));
   expect(new Set(choices.map(choice => choice.detail)).size).toBe(4);
   expect(choices.at(-1)?.detail).toContain('Default track');
+});
+
+test('a confirmed rendition stays checked across a seek while Auto playing that same rung stays automatic', () => {
+  const snapshot = aether('adaptive-hls', { backend: 'mse', renditionId: 'rung-1080', seekGeneration: 2 });
+  const source = { ...adaptivePlan(), seekGeneration: 2 };
+  const pick = { sessionId: 's', sourceId: 'adaptive-hls', sourceGeneration: 1, id: 'rung-1080' };
+  const manual = present(source, confirmedQuality(snapshot, pick));
+  expect(automaticQualitySelected(manual)).toBe(false);
+  expect(manual.qualities.filter(q => qualityRowState(manual, q, false).selected).map(q => q.id)).toEqual([pick.id]);
+  expect(automaticQualitySelected(present(source, confirmedQuality(snapshot)))).toBe(true);
+  expect(confirmedQuality(snapshot, { ...pick, sourceGeneration: 0 })).toBe(snapshot);
 });

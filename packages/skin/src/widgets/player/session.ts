@@ -12,7 +12,7 @@ import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/prot
 import type { BufferedSeek, Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
 import { playbackTimeline } from './timeline';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
-import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
+import { belongs, cappedAutomaticSelected, confirmedQuality, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type ConfirmedQuality, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
@@ -140,6 +140,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }, LOCAL_SEEK_BUFFERING_MS);
     return () => clearTimeout(timer);
   }, [localSeek, localSeekWaiting]);
+  const [confirmedPick, setConfirmedPick] = useState<ConfirmedQuality>();
   const pendingQuality = useRef(0);
   const pendingQualitySource = useRef<number | undefined>(undefined);
   const [pendingQualityId, setPendingQualityId] = useState<string>();
@@ -240,6 +241,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       setSnapshot(null);
       setFailure(null);
       setRefused('');
+      setConfirmedPick(undefined);
       pendingQuality.current = 0;
       pendingQualitySource.current = undefined;
       setPendingQualityId(undefined);
@@ -718,8 +720,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     selected: selectedRecoveryVersion(plan, restoringVersion), choose: restartVersion,
   } : undefined;
   useEffect(() => {
-    if (pendingQualityId && snapshot?.sourceGeneration !== pendingQualitySource.current && qualityReached(pendingQualityId, snapshot, plan))
+    if (pendingQualityId && snapshot && snapshot.sourceGeneration !== pendingQualitySource.current && qualityReached(pendingQualityId, snapshot, plan)) {
+      const { sessionId, sourceGeneration, sourceId } = snapshot;
+      const automatic = pendingQualityId === 'auto' || (pendingQualityId.startsWith('path:') && playerAdapts(plan, sourceId ?? undefined));
+      setConfirmedPick(automatic ? undefined
+        : { sessionId, sourceGeneration, sourceId, id: pendingQualityId });
       setPendingQualityId(undefined);
+    }
   }, [pendingQualityId, snapshot, plan]);
   useEffect(() => {
     if (playback.error) {
@@ -1053,7 +1060,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       snapshot: playback.phase === 'preparing' ? null
         : snapshot && plan?.sourceFailure === 'version_unavailable'
           ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }
-          : snapshot,
+          : confirmedQuality(snapshot, confirmedPick),
       startFailure: playback.errorCode === 'unsupported_client_build' ? startFailure(playback, chromeTarget, airDate) : showVersionRecovery ? {
         capacity: false, versionUnavailable: true,
         message: unavailableSource ? msg('player.version.unavailable')

@@ -12,6 +12,7 @@ export type HlsBackend = 'packet' | 'mse' | 'native';
 
 export interface HlsRouteFacts {
   /** The bundle offers the packet runtime for this kind of session (live or on-demand HLS). */
+  adaptiveVod?: boolean;
   packetOffered: boolean;
   /** This page can run it: a secure context with WebGPU, WebCodecs frames and workers. */
   packetCapable: boolean;
@@ -35,6 +36,8 @@ export interface HlsRouteFacts {
 export function hlsBackend(facts: HlsRouteFacts): HlsBackend | null {
   const segments = facts.mediaSource && !facts.segmentsFailed;
   if (facts.lowDelay && segments && !facts.renditions.length) return 'mse';
+  // Only the segment pipeline can adapt VOD up and down without reopening the source.
+  if (facts.adaptiveVod && segments && facts.renditions.some(r => !r.known || r.supported)) return 'mse';
   if (facts.packetOffered && facts.packetCapable && !facts.packetFailed) return 'packet';
   if (!facts.renditions.length) {
     // No ladder: the pipeline reads the stream's own init. Safari's HLS plays such a stream as well.

@@ -64,3 +64,11 @@ test('a bundle without the packet runtime, or a browser without MSE', () => {
   expect(hlsBackend({ ...insecureChrome, mediaSource: false })).toBe('native');
   expect(hlsBackend({ ...insecureChrome, mediaSource: false, nativeHls: false })).toBeNull();
 });
+
+test('adaptive VOD uses segment ABR when playable and preserves packet fallback', () => {
+  const vod = { ...secureChrome, adaptiveVod: true, renditions: ladder };
+  expect(hlsBackend(vod)).toBe('mse');
+  expect(hlsBackend({ ...vod, segmentsFailed: true })).toBe('packet');
+  expect(hlsBackend({ ...vod, mediaSource: false })).toBe('packet');
+  expect(hlsBackend({ ...vod, renditions: [{ known: true, supported: false }] })).toBe('packet');
+});

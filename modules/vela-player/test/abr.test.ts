@@ -171,3 +171,50 @@ test('tiny startup cuts cannot force a downgrade or populate history on a high o
   expect(estimator.vod(5200).downgrade).toBe(0);
   expect(estimator.adaptiveBody).toBeUndefined();
 });
+
+test('a seeded transcode climbs on unpaced evidence or trials one rung with a healthy buffer', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const estimator = new BandwidthEstimator();
+  const low = vodLadder[1], hd = vodLadder[2];
+  expect(abr.openVod(vodLadder, low.bandwidth)).toBe(low);
+  const body = new SegmentBodyTransfer();
+  body.read(80000, 0);
+  body.read(80000, 16);
+  estimator.sampleSegment(body, 4000, false, 1000, { paced: true });
+  expect(estimator.adaptiveBody).toBeUndefined();
+  expect(estimator.vod(1000).first).toBe(0);
+  expect(abr.chooseVod(vodLadder, low, 4, estimator.vod(1000), 0, 1000)).toBe(low);
+  expect(abr.chooseVod(vodLadder, low, 9, estimator.vod(1000), 0, 1000)).toBe(hd);
+  estimator.sampleSegment(body, 200, false, 2000, { paced: false });
+  expect(estimator.adaptiveBody?.bps).toBe(80e6);
+  expect(abr.chooseVod(vodLadder, low, 7, estimator.vod(2000), 0, 2000)).toBe(hd);
+  abr.holdAfterStall(2000);
+  expect(abr.chooseVod(vodLadder, low, 12, estimator.vod(2000), 0, 2000)).toBe(low);
+});
+
+test('a completed range supplies capacity only when explicitly unpaced and uncached', async () => {
+  const { probeCompletedSegment } = await import('../web/engine/pipeline');
+  const estimator = new BandwidthEstimator();
+  const signal = new AbortController().signal;
+  for (const [status, marker, cache] of [[200, '0', ''], [206, '1', ''], [206, '', ''], [206, '0', 'hit'], [206, '0', '']] as const) {
+    const headers = new Headers({ 'X-Cache': cache });
+    if (marker) headers.set('X-Ether-Paced', marker);
+    const ranges: (string | null)[] = [];
+    await probeCompletedSegment(async (_, init) => {
+      ranges.push(new Headers(init?.headers).get('Range'));
+      return new Response(new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(65536));
+          await Bun.sleep(2);
+          if (controller.desiredSize !== 0) {
+            controller.enqueue(new Uint8Array(65536));
+            controller.close();
+          }
+        },
+      }), { status, headers });
+    }, '/completed', signal, estimator);
+    expect(ranges).toEqual(['bytes=0-524287']);
+    expect(!!estimator.adaptiveBody).toBe(status === 206 && marker === '0' && !cache);
+  }
+});

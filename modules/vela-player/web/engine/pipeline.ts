@@ -175,6 +175,8 @@ export class SegmentPipeline {
   private dropRatio = 0;
   /** Media bytes this pipeline has received, as they arrive (Snapshot.loadProgress). */
   receivedBytes = 0;
+  private nextProbeAt = 0;
+  private probeCount = 0;
   private readonly originalLifetime = new AbortController();
   constructor(
     private video: HTMLVideoElement,
@@ -185,6 +187,7 @@ export class SegmentPipeline {
     private readonly onOriginalLost?: () => void,
   ) {}
   dispose() {
+    this.originalLifetime.abort();
     this.audio?.dispose();
     this.audio = undefined;
     this.detachStreaming?.();
@@ -276,7 +279,20 @@ export class SegmentPipeline {
       const paced = encoderPacedResponse(response.headers.get('X-Ether-Paced'), response.headers.get('Accept-Ranges'),
         response.headers.get('Content-Length'));
       this.bandwidth.sampleSegment(body, elapsedMs, cached, performance.now(), { rendition, paced });
-      if (!cached) segmentHeaders?.(headersMs, paced);
+      // Explicit throttling says nothing about encoder speed. Preserve the
+      // legacy keepalive timing heuristic only for servers without the marker.
+      if (!cached && response.headers.get('X-Ether-Paced') !== '1') segmentHeaders?.(headersMs, paced);
+      if (this.adaptiveVod && rendition && paced && !cached && !this.abr.manual &&
+        response.headers.get('X-Ether-Paced') === '1' && performance.now() >= this.nextProbeAt &&
+        this.ladder.some(r => r.bandwidth > (this.current?.bandwidth ?? Infinity)) &&
+        this.bandwidth.vod(performance.now()).usefulBodies < 2) {
+        // Bound probe traffic on a long, permanently paced stream. A short
+        // burst covers the sustained window, then give normal transfers priority.
+        const rest = ++this.probeCount === 3;
+        if (rest) this.probeCount = 0;
+        this.nextProbeAt = performance.now() + (rest ? adaptiveVod.smoothPlaybackMs : adaptiveVod.upgradeDownloadMs / 2);
+        void probeCompletedSegment(this.fetcher, url, signal, this.bandwidth);
+      }
     }
     else this.bandwidth.sample(size, elapsedMs, cached);
     return bytes.buffer;
@@ -1043,4 +1059,34 @@ export class SegmentPipeline {
     const to = gapJump(this.video.currentTime, timeRanges(this.video.buffered), liveStarting, browserStartsAtZero);
     if (to !== null) this.video.currentTime = to;
   }
+}
+
+// A completed fragment may now be served directly from Ether's segment store.
+// Keep the request off the playback critical path and reject ignored ranges.
+export async function probeCompletedSegment(fetcher: MediaFetch, url: string, lifetime: AbortSignal, bandwidth: BandwidthEstimator) {
+  const signal = AbortSignal.any([lifetime, AbortSignal.timeout(2000)]);
+  const limit = 512 * 1024;
+  const start = performance.now();
+  try {
+    const response = await fetcher(url, { signal, cache: 'no-store', credentials: 'same-origin',
+      headers: { Range: `bytes=0-${limit - 1}` } });
+    if (response.status !== 206 || response.headers.get('X-Ether-Paced') !== '0' ||
+      Number(response.headers.get('Age')) > 0 || /hit/i.test(response.headers.get('X-Cache') ?? '') || !response.body) {
+      await response.body?.cancel();
+      return;
+    }
+    const reader = response.body.getReader();
+    const body = new SegmentBodyTransfer();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (body.bytes + value.length > limit) {
+        await reader.cancel();
+        return;
+      }
+      body.read(value.length, performance.now());
+    }
+    if (!signal.aborted && body.bytes >= adaptiveVod.firstUpgradeMinBodyBytes)
+      bandwidth.sampleSegment(body, performance.now() - start, false);
+  } catch { /* An optional measurement must never interrupt playback. */ }
 }
