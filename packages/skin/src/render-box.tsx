@@ -70,7 +70,7 @@ import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, type LibraryT
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
-import { GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
+import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
@@ -628,6 +628,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const routeReveal = useMemo(() => revealHeight === undefined ? null
     : revealer(scrollRef, offsetY, revealHeight, homeRoute ? () => noteHomeShelfScroll(scrollRef) : undefined), [revealHeight, homeRoute]);
   const parentHomeFocus = useContext(HomeScrollFocus);
+  const shelf = useContext(HomeShelf);
   const homePage = guidedTV && homeRoute;
   const homeRows = homePage ? env.home?.rows : undefined;
   const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
@@ -1350,6 +1351,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
             if (host.nativeFocusPaint && (!liteRender() || header.paint.railChanged(shelfFocused))) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
           const { card, row } = ctx;
+          if (shelf) shelf.cursor.focus(shelf.slot);
           const homeCard = guidedTV && parentHomeFocus && card && row && target;
           if (homeCard) parentHomeFocus.focus(drawnAs(row), card.id, homeCard, reveal ?? undefined);
           else if (guidedTV) leaveHomeCard();

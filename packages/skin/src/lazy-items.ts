@@ -117,3 +117,27 @@ export function scrollAudience(route: boolean, horizontal: boolean, lazyRow: boo
   if (route || !horizontal) return 'route';
   return lazyRow ? 'row' : null;
 }
+
+/** One Home repeat owns its focus cursor. Wake only the vertical spacer and
+ * the destination rail, even when focus changes without a scroll event. */
+export function shelfLookahead() {
+  let next: number | undefined;
+  const checks = new Map<number | undefined, () => void>();
+  return {
+    focus(slot: number) {
+      if (next === slot + 1) return;
+      next = slot + 1;
+      checks.get(undefined)?.();
+      checks.get(next)?.();
+    },
+    watch(slot: number | undefined, check: () => void) {
+      checks.set(slot, check);
+      return () => { if (checks.get(slot) === check) checks.delete(slot); };
+    },
+    // The vertical spacer starts at the first unbuilt shelf. Horizontally,
+    // fill just one screen of the next shelf, never its entire catalogue.
+    needs(slot: number | undefined, shown: number, x: number, width: number) {
+      return next !== undefined && (slot === undefined ? shown === next : slot === next && x < width);
+    },
+  };
+}
