@@ -131,6 +131,7 @@ export async function openSourceSession(
         allowed,
         input.cacheIdentity,
         !!input.live,
+        error => failCore(context, error),
       ),
       originUs: input.originUs,
       live: input.live,

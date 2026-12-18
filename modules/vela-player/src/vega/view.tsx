@@ -32,6 +32,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const pauseIntent = useRef<{ session: string; paused: boolean } | null>(null);
   const disposal = useRef(Promise.resolve());
   const refresh = useRef<{ sessionId: string; url: string; at: number } | null>(null);
+  const lostOriginal = useRef<{ sessionId: string; sourceGeneration: number } | null>(null);
   const subtitleError = useRef<string | null>(null);
   const [reload, setReload] = useState(0);
   const held = useRef<{ session: string; generation: number; position: number } | null>(null);
@@ -48,6 +49,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   useEffect(() => {
     if (!url || !props.plan || !path) return;
     const initial = props.plan;
+    const originalRefreshPending = () => lostOriginal.current?.sessionId === initial.sessionId &&
+      lostOriginal.current.sourceGeneration === initial.sourceGeneration;
+    if (originalRefreshPending()) return;
     const saved = held.current;
     const startingPosition = saved?.session === initial.sessionId && saved.generation === initial.seekGeneration
       ? saved.position : initial.positionSeconds;
@@ -109,7 +113,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       ? titleTime(video.currentTime, origin) : startingPosition);
 
     function emit(next = state) {
-      if (disposed || (failure && next !== 'failed')) return;
+      if (disposed || (failure && next !== 'failed') || (originalRefreshPending() && next !== 'recovering')) return;
       state = next;
       const plan = currentPlan();
       const currentPath = plan.paths.find(option => option.id === selectedPath.id) ?? selectedPath;
@@ -201,7 +205,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     }
 
     function recover(error?: ShakaError) {
-      if (disposed || failure || renewing) return;
+      if (disposed || failure || renewing || originalRefreshPending()) return;
       const value = error?.category === 1 ? error.data?.[1] : undefined;
       const status = typeof value === 'number' && value >= 400 && value <= 599 ? value : undefined;
       if (typeof error?.code === 'number') logMediaError({ shakaCode: error.code, category: error.category, status });
@@ -409,7 +413,19 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           lowDelay: initial.live.mode === 'low-delay' || initial.livePolicy?.latencyProfile === 'low',
           targetLatencySeconds: initial.livePolicy?.targetLatencySeconds,
         } : undefined;
-        player = adaptivePlayer(video, audio, liveOptions);
+        player = adaptivePlayer(video, () => {
+          const current = latest.current.plan;
+          if (disposed || originalRefreshPending() || current?.sessionId !== initial.sessionId ||
+              current.sourceGeneration !== initial.sourceGeneration) return;
+          const positionSeconds = position();
+          lostOriginal.current = { sessionId: initial.sessionId, sourceGeneration: initial.sourceGeneration };
+          clearTimeout(renewing);
+          emit('recovering');
+          latest.current.onSessionRefresh?.({
+            sessionId: initial.sessionId, reason: 'original_lost', positionSeconds,
+            sourceGeneration: initial.sourceGeneration,
+          });
+        }, audio, liveOptions);
         player.addEventListener('error', event => { if (event.detail?.severity === 2) recover(event.detail); });
         player.addEventListener('adaptation', () => emit());
         player.addEventListener('variantchanged', () => emit());
@@ -458,7 +474,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         if ((state as Snapshot['state']) === 'buffering' && seekTarget === null && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
       }
     })().catch(error => recover(error));
-    const tick = setInterval(() => { if (initialized && !failure && !renewing) emit(); }, 1000);
+    const tick = setInterval(() => { if (initialized && !failure && !renewing && !originalRefreshPending()) emit(); }, 1000);
     return () => {
       savePosition();
       disposed = true;

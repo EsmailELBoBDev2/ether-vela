@@ -13,6 +13,7 @@ import { codecKnown, type LiveSnapshot, type Rendition } from './model';
 import { livePlaylistReloadDelayMs } from './core/source/reload';
 import { finiteTailTarget, gapJump, liveSeekLanding, playableBufferAhead, startupPosition, timeRanges } from './gap-jump';
 import { fragmentCaptions, fragmentStart, initFacts, mp4DolbyVision, type InitFacts, type TimedCaptionPairs } from './init-codecs';
+import { originalLostResponse } from './original-lost';
 import type { MediaFetch } from './media-auth';
 import { MediaHttpError, transientMediaHttpStatus } from './read-retry';
 
@@ -174,12 +175,14 @@ export class SegmentPipeline {
   private dropRatio = 0;
   /** Media bytes this pipeline has received, as they arrive (Snapshot.loadProgress). */
   receivedBytes = 0;
+  private readonly originalLifetime = new AbortController();
   constructor(
     private video: HTMLVideoElement,
     private onRendition: (r: Rendition) => void,
     private refreshPlan: () => void,
     private readonly fetcher: MediaFetch = (...args) => fetch(...args),
     private readonly captions?: CaptionInput,
+    private readonly onOriginalLost?: () => void,
   ) {}
   dispose() {
     this.audio?.dispose();
@@ -206,6 +209,8 @@ export class SegmentPipeline {
     segmentHeaders?: (elapsedMs: number, paced: boolean) => void,
     rendition?: string,
   ): Promise<ArrayBuffer> {
+    signal = AbortSignal.any([signal, this.originalLifetime.signal]);
+    cancelled(signal);
     const started = performance.now();
     const timeout = AbortSignal.timeout(timeoutMs);
     const response = await this.fetcher(url, {
@@ -215,6 +220,12 @@ export class SegmentPipeline {
     const headersMs = performance.now() - started;
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
+      if (originalLostResponse(response)) {
+        cancelled(signal);
+        this.originalLifetime.abort();
+        this.onOriginalLost?.();
+        cancelled(signal);
+      }
       if (transientMediaHttpStatus(response.status)) throw MediaHttpError.from(response);
       throw new PlaybackFault(`Media HTTP ${response.status}`, 'network', response.status === 404);
     }
@@ -342,6 +353,8 @@ export class SegmentPipeline {
   }
   /** `streamUrl`: the source manifest, played as the only rendition when `ladder` is empty. */
   async run(ladder: Rendition[], position: number, live: boolean, signal: AbortSignal, streamUrl?: string, positioned?: () => void) {
+    signal = AbortSignal.any([signal, this.originalLifetime.signal]);
+    cancelled(signal);
     this.live = live;
     const MS = mediaSourceClass();
     if (!MS) throw new PlaybackFault('MediaSource unavailable', 'source');

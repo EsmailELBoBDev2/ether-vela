@@ -44,6 +44,9 @@ export class SessionController {
       !t.signal.aborted && t.sessionId === this.sessionId && t.source === this.source && t.seek === this.seek
     );
   }
+  suspend() {
+    this.abort.abort();
+  }
   cancel() {
     this.supersede();
   }
