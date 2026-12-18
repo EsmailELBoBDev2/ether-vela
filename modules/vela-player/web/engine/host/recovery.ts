@@ -57,6 +57,15 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
     bufferAheadSeconds: readout?.bufferAheadSeconds ?? null,
     readAheadSeconds: readout?.readAheadSeconds ?? null,
   });
+  // A replacement session clears the history before a lab can inspect it.
+  if (context.media.pipeline?.adaptiveVod) {
+    console.warn('adaptive VOD recovery', {
+      ...context.recovery.history.snapshot().at(-1),
+      height: context.media.pipeline.current?.height,
+      copy: context.media.pipeline.current?.copyRung,
+      readyState: context.surface.video.readyState,
+    });
+  }
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);
   context.watchdog.startTimer = undefined;
   playbackMark('source:failed');

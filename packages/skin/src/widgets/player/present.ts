@@ -722,6 +722,13 @@ function pathCap(path: Path | undefined): number | undefined {
   return path && 'maxBitrate' in path && typeof path.maxBitrate === 'number' && path.maxBitrate > 0 ? path.maxBitrate : undefined;
 }
 
+// An Auto pick must go through startPlayback with the same history and client
+// limits as opening the title. A path switch asks Ether for that specific master.
+export function reopenAutomatic(plan: PlaybackPlan, id: string | null, webAuto: boolean): boolean {
+  return cappedAutomaticSelected(plan, id) || (webAuto && (id === null ||
+    plan.paths.some(path => adapts(path) && id === `path:${path.id}`)));
+}
+
 /** Ether keeps a path's cap when restarting that same path. A new watch restores its default budget. */
 export function cappedAutomaticSelected(plan: PlaybackPlan, renditionId: string | null): boolean {
   if (renditionId !== `path:${plan.selectedPathId}`) return false;
@@ -854,7 +861,7 @@ const serverStreamOf = lastFor((choice: string, selected: boolean) => ({ choice,
 const NO_TRACKS: AnyTrack[] = [];
 
 export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?: PlaybackSound,
-  restoringVersionCursor?: { position: number; duration?: number }): PlayerView {
+  restoringVersionCursor?: { position: number; duration?: number }, automaticPath = false): PlayerView {
   const snapshot = belongs(own, plan) ? own : null;
   const position = restoringVersionCursor?.position ?? snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
   const duration = snapshot?.duration ?? plan?.durationSeconds ?? restoringVersionCursor?.duration ?? 0;
@@ -942,7 +949,8 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     serverStream: unnamed ? serverStreamOf(`path:${unnamed.id}`, path?.id === unnamed.id) : undefined,
     qualityAuto: auto.offered,
     qualityAutoId: auto.id,
-    lockedQuality: auto.id && path && !adapts(path) ? `path:${path.id}` : lockedQuality(snapshot, path),
+    lockedQuality: automaticPath && auto.offered ? snapshot?.lockedQuality ?? ''
+      : auto.id && path && !adapts(path) ? `path:${path.id}` : lockedQuality(snapshot, path),
     nativeQualityPath: native && path ? `path:${path.id}` : undefined,
     qualityId,
     qualityCap: cap ? `≤ ${cap}` : undefined,

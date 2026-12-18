@@ -152,7 +152,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const leaveStats = useRef(() => {});
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info, escapeFirst);
   const view = useMemo(() => {
-    const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
+    const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor, state.automaticPath);
     return {
       ...playback,
       audioShaping: state.audioShaping,
@@ -160,7 +160,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       fullscreen: fullscreen.available || playback.fullscreen,
       fullscreenActive: fullscreen.active,
     };
-  }, [state.plan, snapshot, state.sound, state.audioShaping, state.restoringVersionCursor, state.pipSupported, fullscreen.available, fullscreen.active]);
+  }, [state.plan, snapshot, state.sound, state.audioShaping, state.restoringVersionCursor, state.automaticPath, state.pipSupported, fullscreen.available, fullscreen.active]);
   const toggleFullscreen = () => {
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });

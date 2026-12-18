@@ -91,3 +91,66 @@ test("a fragment's start is its first track's tfdt in that track's timescale", (
   expect(fragmentStart(segment(traf(3, 0, 1)), timescales)).toBeNull();
   expect(fragmentStart(box('mdat').buffer, timescales)).toBeNull();
 });
+
+test.each(['copy', 'invalid init', 'playlist failure', 'changeType rejected'])('MSE encoder to copy boundary with %s', async scenario => {
+  const { SegmentPipeline } = await import('../web/engine/pipeline');
+  const trace: string[] = [];
+  const video = Object.assign(new EventTarget(), { ownerDocument: new EventTarget(), currentTime: 0,
+    readyState: 3, paused: false, playbackRate: 1, buffered: { length: 0 } });
+  const encoderInit = init(trak(1, 'vide', 90000, visual('avc1', box('avcC', u8(1, 100, 0, 31)))));
+  const copyInit = scenario === 'invalid init' ? zeros(8).buffer
+    : init(trak(2, 'vide', 1000, visual('avc1', box('avcC', u8(1, 100, 0, 51)))));
+  const fragment = box('moof', box('traf', full('tfhd', 0, u32(2)), full('tfdt', 0, u32(0)))).buffer;
+  const buffer = { timestampOffset: 0, changeType(mime: string) {
+    if (scenario === 'changeType rejected') throw new DOMException('unsupported', 'NotSupportedError');
+    trace.push(mime);
+  } };
+  class Media extends EventTarget {
+    static isTypeSupported() { return true; }
+    constructor() { super(); queueMicrotask(() => this.dispatchEvent(new Event('sourceopen'))); }
+    addSourceBuffer() { return buffer; }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'MediaSource');
+  const create = URL.createObjectURL;
+  const lifetime = new AbortController();
+  try {
+    Object.defineProperty(globalThis, 'MediaSource', { value: Media, configurable: true });
+    URL.createObjectURL = () => 'blob:test';
+    const pipeline = new SegmentPipeline(video as unknown as HTMLVideoElement, r => trace.push(r.id), () => {});
+    pipeline.adaptiveVod = true;
+    pipeline.openingBudget = 4e6;
+    const base = { mime: 'video/mp4; codecs="avc1.64001f"', codec: 'h264', url: '/playlist' };
+    const encoder = { ...base, id: 'encoder', bandwidth: 4e6, copyRung: false };
+    const copy = { ...base, id: 'copy', bandwidth: 25e6, copyRung: true };
+    const fake = pipeline as any;
+    fake.playlist = async ({ id }: { id: string }) => {
+      if (id === 'copy' && scenario === 'playlist failure') throw new Error('upgrade unavailable');
+      return { ended: true, targetDuration: 4, segments: [0, 1].map(sequence => ({
+        sequence, start: sequence * 4, duration: 4, init: id, url: id + sequence,
+      })) };
+    };
+    fake.bytes = async (url: string) => {
+      trace.push(url);
+      return url === 'copy' ? copyInit : url === 'encoder' ? encoderInit : fragment;
+    };
+    fake.append = async (bytes: ArrayBuffer) => {
+      if (bytes === fragment) trace.push('offset ' + buffer.timestampOffset);
+    };
+    pipeline.bandwidth.vod = () => ({ latest: 400e6, first: trace.includes('encoder0') ? 260e6 : 0,
+      sustained: 260e6, downgrade: 260e6,
+      usefulBodies: trace.length > 1 ? 2 : 0, legacyUhdBudget: 0 });
+    await pipeline.run([encoder, copy], 0, false, lifetime.signal);
+    expect(trace.slice(0, 4)).toEqual(['encoder', 'encoder', 'encoder0', 'offset 0']);
+    if (scenario === 'copy') {
+      expect(trace.slice(4)).toEqual(['copy', 'video/mp4; codecs="avc1.640033"', 'copy', 'copy1', 'offset 4']);
+    } else {
+      expect(trace.slice(-2)).toEqual(['encoder1', 'offset 0']);
+      expect(pipeline.current?.id).toBe('encoder');
+    }
+  } finally {
+    lifetime.abort();
+    URL.createObjectURL = create;
+    if (original) Object.defineProperty(globalThis, 'MediaSource', original);
+    else Reflect.deleteProperty(globalThis, 'MediaSource');
+  }
+});

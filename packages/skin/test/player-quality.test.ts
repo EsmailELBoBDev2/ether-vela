@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { localeContext, withLocale } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { pausedAccessoryVisibility } from '../src/widgets/player/paused-cast-model';
-import { automaticQualityCommand, automaticQualitySelected, cappedAutomaticSelected, confirmedQuality, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
+import { reopenAutomatic, automaticQualityCommand, automaticQualitySelected, cappedAutomaticSelected, confirmedQuality, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
 
 function plan(): PlaybackPlan {
   const base = { sourceId: 'file', timelineId: 'timeline', edition: '1080p release', transport: 'hls', kind: 'transcode', qualities: [], boundaries: [] };
@@ -528,4 +528,20 @@ test('a confirmed rendition stays checked across a seek while Auto playing that 
   expect(manual.qualities.filter(q => qualityRowState(manual, q, false).selected).map(q => q.id)).toEqual([pick.id]);
   expect(automaticQualitySelected(present(source, confirmedQuality(snapshot)))).toBe(true);
   expect(confirmedQuality(snapshot, { ...pick, sourceGeneration: 0 })).toBe(snapshot);
+});
+
+test('web Auto owns a direct Original until it is pinned, then Auto reopens through the planner', () => {
+  const plan = adaptivePlan('primary');
+  const view = present(plan, null, undefined, undefined, true);
+  expect(automaticQualitySelected(view)).toBe(true);
+  expect(automaticQualityCommand(view, false)).toBeNull();
+  const original = view.qualities.find(row => row.aliases.includes('path:primary'))!;
+  expect(qualityRowState(view, original, false).selected).toBe(false);
+  const fixed = present(plan, null);
+  expect(qualityRowState(fixed, original, false).selected).toBe(true);
+  const pick = automaticQualityCommand(fixed, false)!;
+  expect(reopenAutomatic(plan, pick.renditionId, true)).toBe(true);
+  expect(reopenAutomatic(plan, 'path:primary', true)).toBe(false);
+  expect(reopenAutomatic(plan, pick.renditionId, false)).toBe(false);
+  expect(reopenAutomatic(adaptivePlan(), null, true)).toBe(true);
 });

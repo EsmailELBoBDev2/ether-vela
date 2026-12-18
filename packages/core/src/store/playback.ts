@@ -360,7 +360,7 @@ export class Playback {
    * eligible for cleanup. An attached session is its owner's, never held.
    */
   private readonly held = new Map<string, { adapter: ServerAdapter; plan: V.PlaybackPlan; epoch: number; declaredHDR: boolean;
-    displayLimited?: boolean; deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
+    webAuto?: boolean; displayLimited?: boolean; deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
   /** Progress of the current session (stall.ts): when it is stalled, and how many restarts it has had. */
   private stall: StallWatch | undefined;
   private retrySource?: { sessionId: string; run: () => void };
@@ -782,7 +782,9 @@ export class Playback {
           ...(target.kind === 'title' && target.versionId ? { versionId: target.versionId } : {}),
           ...(target.kind === 'title' && target.context && this.session.features?.playContexts?.available ? { context: target.context } : {}),
           ...(target.kind === 'title' && target.audioTrackId && !this.recovering ? { audioTrackId: target.audioTrackId } : {}),
-          client: recoveryBitrateBps === undefined ? client : {
+          // On web the last working rung limits startup only. A client cap would
+          // remove higher renditions from the replacement session permanently.
+          client: recoveryBitrateBps === undefined || (client.mse && intent.openingHint) ? client : {
             ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, recoveryBitrateBps),
           },
           ...(sdrViewport ? { sdrViewport } : {}),
@@ -897,8 +899,13 @@ export class Playback {
       }
     }
     // Resolve the viewer's fixed path (or Automatic) before publishing the replacement.
+    // Ether can answer the same Auto request with a direct file or an adaptive master.
+    const webAuto = !!intent.openingHint && client.mse === true;
+    const heldSession = this.held.get(plan.sessionId);
+    if (heldSession) heldSession.webAuto = webAuto;
+    const directAuto = webAuto && plan.paths.some(path => path.id === plan.selectedPathId && path.kind === 'direct');
     const choice = this.recovering && target.kind === 'title' ? this.fixedQuality : undefined;
-    if (choice || intent.resumeAutomatic && !playerAdapts(plan)) {
+    if (choice || intent.resumeAutomatic && !directAuto && !playerAdapts(plan)) {
       const unavailable = new VelaError({ class: 'request', code: 'quality_unavailable',
         message: msg('player.quality.adaptiveUnavailable'), retry: { allowed: false } }, 422);
       let failure: { error: unknown } | undefined;
@@ -1062,11 +1069,10 @@ export class Playback {
       const maxHeight = Math.min(client.maxHeight ?? Infinity, display?.height || this.session.playbackScreenSize?.()?.height || Infinity,
         sdrViewport?.maxHeight ?? Infinity);
       const prior = this.priorDeliveryRate(key);
-      const preferred = openingQuality(plan, intent.openingHint, {
-        ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, intent.recoveryBitrateBps ?? Infinity),
-      });
+      const openingLimit = Math.min(client.maxBitrate ?? Infinity, intent.recoveryBitrateBps ?? Infinity);
+      const preferred = openingQuality(plan, intent.openingHint, { ...client, maxBitrate: openingLimit });
       const openingBudget = preferred?.bitrate ?? transcodeOpeningBudget(plan, this.box.get().playerSettings.metered,
-        prior?.bps, maxHeight, client.maxBitrate);
+        prior?.bps, maxHeight, openingLimit);
       this.opening = { sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration,
         seekGeneration: plan.seekGeneration, key, openingBudget, openingId: preferred?.id, openingHeight: preferred?.height };
     }
@@ -1764,6 +1770,8 @@ export class Playback {
     this.qualitySwitch++;
     this.fixedQuality = path.adaptive ? undefined : { id: path.id, quality: path.quality };
   }
+
+  get usesWebAuto(): boolean { return this.held.get(this.box.get().playback.sessionId)?.webAuto === true; }
 
   hasAutomaticDisplayLimit(sessionId: string): boolean { return this.held.get(sessionId)?.displayLimited === true; }
 

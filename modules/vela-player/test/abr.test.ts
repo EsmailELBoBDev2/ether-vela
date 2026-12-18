@@ -318,3 +318,20 @@ test('hidden, seeking, paused, stopped and stationary windows cannot establish d
     expect(decoder.blockedHeight(8000)).toBe(Infinity);
   }
 });
+
+test('a stalled copy does not pin a full 240p queue on a fast link', () => {
+  const abr = new AdaptiveBitrate();
+  abr.expensive = true;
+  const [floor, hd, fullHD, uhd] = vodLadder;
+  const copy = { ...uhd, copyRung: true, bandwidth: 25e6 };
+  const ladder = [floor, hd, fullHD, copy];
+  abr.loadedVod(hd, 8);
+  abr.loadedVod(copy, 12);
+  abr.holdAfterStall(1000, copy);
+  abr.loadedVod(floor, 30, 4000, 100);
+  abr.loadedVod(floor, 30, 4000, 100, true, 150);
+  const estimate = { latest: 400e6, first: 260e6, sustained: 260e6, downgrade: 260e6, usefulBodies: 3, legacyUhdBudget: 0 };
+  expect(abr.chooseVod(ladder, floor, 30, estimate, 2000)).toBe(floor);
+  expect(abr.chooseVod(ladder, floor, 30, estimate, 8000)).toBe(fullHD);
+  expect(abr.chooseVod(ladder, floor, 30, estimate, 31000)).toBe(copy);
+});

@@ -12,7 +12,7 @@ import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/prot
 import type { BufferedSeek, Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
 import { playbackTimeline } from './timeline';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
-import { belongs, cappedAutomaticSelected, confirmedQuality, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type ConfirmedQuality, type PendingPick } from './present';
+import { belongs, reopenAutomatic, confirmedQuality, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type ConfirmedQuality, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
@@ -389,7 +389,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     const current = vela.getState().playback.plan;
     if (input.type === 'quality' && current?.sessionId === sessionIdRef.current && current
-      && !external && cappedAutomaticSelected(current, input.renditionId)) {
+      && !external && reopenAutomatic(current, input.renditionId, vela.playback.usesWebAuto)) {
       resumePaused.current = paused.current;
       begin(position.current, current.selectedVersionId);
       return;
@@ -436,6 +436,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingQualitySource.current = current && input.renditionId === `path:${current.selectedPathId}` ? current.sourceGeneration : undefined;
       if (current && pendingQualitySource.current !== undefined) {
         vela.playback.rememberActiveQuality(current.sessionId, current.selectedPathId);
+        if (!external && vela.playback.usesWebAuto && vela.playback.hasFixedQuality) {
+          // Pinning the direct file already on screen needs no generation change.
+          setPendingQualityId(undefined);
+          setConfirmedPick({ sessionId: current.sessionId, sourceGeneration: current.sourceGeneration,
+            sourceId: current.selectedPathId, id: input.renditionId! });
+          return;
+        }
       }
       qualityPick.current = input.renditionId ?? 'auto';
       setPendingQualityId(qualityPick.current);
@@ -1079,6 +1086,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingQualityId,
       pendingVersionId,
       versionMessage: showVersionRecovery ? '' : rollbackMessage || versionMessage,
+      automaticPath: !external && vela.playback.usesWebAuto && !vela.playback.hasFixedQuality,
       restoringVersionCursor: restoringVersion,
       startVersion: recoveryVersion,
       useAutomatic: recoveryVersion?.selected ? () => restartVersion() : undefined,

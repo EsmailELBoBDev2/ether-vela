@@ -301,7 +301,7 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean }, run: (h: {
+async function withPlayback(options: { web?: boolean; echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number, blocked?: boolean) => Promise<void>; now: () => number;
   requests: string[]; bitrateCaps: (number | undefined)[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
@@ -377,15 +377,17 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
         return { accepted: true };
       },
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, record: { origin: 'https://ether.test' }, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: { maxBitrate: options.maxBitrate } };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, record: { kind: options.web ? 'ether' : undefined, origin: 'https://ether.test' }, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: { maxBitrate: options.maxBitrate, mse: options.web },
+      playbackScreenSize: () => ({ width: 1440, height: 900 }), features: { adaptiveHLS: { available: options.web } } };
     const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
     await run({ playback, box, advance, now: () => clock, requests, bitrateCaps, startPositions, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
 
-test('an Auto stall restart carries a proven rendition cap, and an explicit start uses the viewer cap', async () => {
-  await withPlayback({ adaptive: true, maxBitrate: 4_000_000 }, async ({ playback, advance, requests, bitrateCaps }) => {
+test.each([true, false])('a stall limits the opening rung but only non-MSE clients carry a session cap (web %s)', async web => {
+  const recoveryCap = web ? 4_000_000 : 800_000;
+  await withPlayback({ web, adaptive: true, maxBitrate: 4_000_000 }, async ({ playback, advance, requests, bitrateCaps }) => {
     const target = { kind: 'title', id: 'allen' } as const;
     await playback.start(target);
     const sample = { sessionId: 's1', live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0 };
@@ -396,11 +398,11 @@ test('an Auto stall restart carries a proven rendition cap, and an explicit star
     playback.snapshot({ ...sample, state: 'buffering', position: 2469, currentBitrateBps: 3_359_000 });
     await advance(11 * S);
     expect(requests).toEqual(['s1', 's2']);
-    expect(bitrateCaps).toEqual([4_000_000, 800_000]);
+    expect(bitrateCaps).toEqual([4_000_000, recoveryCap]);
     playback.snapshot({ ...sample, sessionId: 's2', state: 'buffering', position: 2469 });
     await advance(21 * S);
     expect(requests).toEqual(['s1', 's2', 's3']);
-    expect(bitrateCaps.at(-1)).toBe(800_000);
+    expect(bitrateCaps.at(-1)).toBe(recoveryCap);
     await playback.start(target);
     expect(bitrateCaps.at(-1)).toBe(4_000_000);
     await playback.stop();
