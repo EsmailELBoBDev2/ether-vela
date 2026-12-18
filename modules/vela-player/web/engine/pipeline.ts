@@ -423,6 +423,17 @@ export class SegmentPipeline {
     });
     cancelled(signal);
     const vod = this.adaptiveVod && !live && candidates.length > 1;
+    if (vod) {
+      const reset = () => this.abr.decoder.reset();
+      const page = this.video.ownerDocument;
+      page.addEventListener('visibilitychange', reset, { signal });
+      for (const event of ['seeking', 'seeked', 'pause', 'waiting', 'ratechange', 'resize']) {
+        this.video.addEventListener(event, reset, { signal });
+      }
+      this.video.addEventListener('timeupdate', () => {
+        this.abr.decoder.observe(this.video, page.visibilityState === 'visible', performance.now());
+      }, { signal });
+    }
     let rendition = (vod ? this.abr.openVod(candidates, this.openingBudget, this.initialRenditionId) : undefined) ?? candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
     this.abr.expensive = this.expensiveSwitches;
     const shifted = !live && this.timelineOriginSeconds > 0;
@@ -565,7 +576,7 @@ export class SegmentPipeline {
         await delay(250, signal);
         continue;
       }
-      const quality = this.video.getVideoPlaybackQuality?.();
+      const quality = !vod && this.video.getVideoPlaybackQuality?.();
       if (quality) {
         const total = quality.totalVideoFrames - this.dropPrevious.total;
         if (total >= 30) {
@@ -596,7 +607,7 @@ export class SegmentPipeline {
       if (vod && (sequence >= replaceThrough || this.abr.manual) &&
         (encoderUpgradeSegments === undefined || this.abr.manual || ahead * 1000 < adaptiveVod.unopenedUpgradeBufferMs)) {
         choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now, rendition.id),
-          this.dropRatio, now, ramping);
+          now, ramping);
       } else if (!vod && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
       }
@@ -693,6 +704,7 @@ export class SegmentPipeline {
               encoderUpgradeSegments = vod && !this.abr.manual && this.abr.usesEncoder(verified) &&
                 verified.bandwidth > rendition.bandwidth ? 0 : undefined;
               previousEncoderUpgradeSlow = false;
+              this.abr.decoder.reset();
               rendition = verified;
               list = candidate;
               if (live) this.published(list);
@@ -829,6 +841,7 @@ export class SegmentPipeline {
           if (!vod || !permitsVodSwitch(abandon)) throw new PlaybackFault('Replacement codec changed', 'source');
           this.buffer.changeType(abandon.mime);
         }
+        this.abr.decoder.reset();
         rendition = abandon;
         list = candidate;
         this.current = rendition;
