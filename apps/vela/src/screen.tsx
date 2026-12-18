@@ -137,7 +137,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   return (
     <ScreenActive.Provider value={settled}>
       {/* On TV a covered screen (home under a title page, a section behind another) takes no focus. */}
-      <FocusBoundary active={isCurrent} entered={false} style={{ flex: 1 }}>
+      <FocusBoundary active={isCurrent} routeKey={sharedShell ? undefined : `${route}:${entry}`} entered={false} style={{ flex: 1 }}>
         {/* A shared section shell draws its own first, before its navigation. */}
         {!sharedShell && <SkipToContent target={mainId} />}
         {shell ? <SkinRoot host={{ ...host, children: main }} node={shell} /> : main}

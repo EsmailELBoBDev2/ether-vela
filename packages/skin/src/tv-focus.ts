@@ -68,6 +68,8 @@ export interface TvHostFacts {
   imperativeNativeProps?: boolean;
   /** Apply skin-provided outline opacity during native focus dispatch, ahead of React paint. */
   nativeFocusOutline?: NativeFocusOutlineHost;
+  /** Atomically focus a route's preferred target if its window has lost focus. */
+  recoverRouteFocus?(scope: number, preferred: number | null): void;
   /** Detach distant scroll children while keeping the requested focus neighbours available. */
   focusAwareClipping?: FocusAwareClipping;
   /** Scroll commands in this host must run on the UI thread after native layout. */
@@ -107,6 +109,10 @@ export function libraryPressScope() {
 
 export function nativeFocusOutline() {
   return facts.nativeFocusOutline;
+}
+
+export function routeFocusRecovery() {
+  return isTvFocus() ? facts.recoverRouteFocus : undefined;
 }
 
 export function focusAwareClipping() {
