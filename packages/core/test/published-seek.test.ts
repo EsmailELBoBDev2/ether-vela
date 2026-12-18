@@ -28,7 +28,8 @@ test('observations wait during the request and landing, and pre-seek sequences s
   expect(fence.holds(observation)).toBe(true);
   fence.position = 42;
   expect(fence.holds(observation)).toBe(true);
-  expect(fence.holds({ ...observation, positionSeconds: 42, state: 'buffering' })).toBe(true);
+  expect(fence.holds({ ...observation, state: 'buffering' })).toBe(true);
+  expect(fence.holds({ ...observation, positionSeconds: 42, state: 'buffering' })).toBe(false);
   expect(fence.holds({ ...observation, positionSeconds: 42, state: 'paused' })).toBe(false);
   fence.landed = true;
   expect(fence.holds({ ...observation, sequence: 17 })).toBe(true);

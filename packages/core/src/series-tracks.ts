@@ -81,15 +81,22 @@ function normalizedLanguage(code: string | undefined): string {
   return key;
 }
 
+type TrackTraits = Pick<V.Track, 'kind' | 'language' | 'codec' | 'forced' | 'hearingImpaired'> & Partial<Pick<V.Track, 'name'>>;
+
+function hearingImpaired(track: TrackTraits): boolean {
+  // Some sources label the track SDH without supplying a disposition flag.
+  return track.hearingImpaired ?? (track.kind === 'subtitle' && /\bSDH\b/i.test(track.name ?? ''));
+}
+
 /** Extract portable series traits from a track, or null when the track has no matchable language. */
-export function trackChoiceOf(track: Pick<V.Track, 'kind' | 'language' | 'codec' | 'forced' | 'hearingImpaired'>): SeriesTrackChoice | null {
+export function trackChoiceOf(track: TrackTraits): SeriesTrackChoice | null {
   const language = normalizedLanguage(track.language);
   if (!language) return null;
   const family = trackCodecFamily(track.codec, track.kind);
   return {
     language,
     ...(track.forced ? { forced: true } : {}),
-    ...(track.hearingImpaired ? { hearingImpaired: true } : {}),
+    ...(hearingImpaired(track) ? { hearingImpaired: true } : {}),
     ...(family ? { codecFamily: family } : {}),
   };
 }
@@ -114,7 +121,7 @@ export function matchTrack(
     return lang !== ''
       && sameLanguage(lang, wanted)
       && Boolean(track.forced) === forced
-      && Boolean(track.hearingImpaired) === sdh;
+      && hearingImpaired(track) === sdh;
   });
 
   if (candidates.length === 0) return undefined;

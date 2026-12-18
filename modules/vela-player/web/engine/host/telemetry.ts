@@ -237,7 +237,7 @@ export function observationAllowed(context: HostContext) {
   // previous audio clock while the replacement epoch is still opening.
   return (
     context.session.current?.serverState !== 'ended' &&
-    !context.session.pendingSeek &&
+    (!context.session.pendingSeek || context.session.pendingSeek.published) &&
     !context.surface.video.seeking &&
     !context.session.pendingSwitch &&
     (context.watchdog.frameSeen ||

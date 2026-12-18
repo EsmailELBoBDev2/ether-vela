@@ -64,6 +64,10 @@ export class PlaybackEngine {
   get observationAllowed() {
     return observationAllowed(this.context);
   }
+  get publishedSeekPosition() {
+    const seek = this.context.session.pendingSeek;
+    return seek?.published ? seek.position : undefined;
+  }
   snapshot(): Snapshot {
     return snapshotHost(this.context);
   }

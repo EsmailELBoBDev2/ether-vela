@@ -35,8 +35,12 @@ export class PublishedSeekFence {
     if (observation.sequence <= this.watermark) return true;
     if (this.landed) return false;
     if (this.position === undefined) return true;
-    return !observation.error && (observation.state === 'buffering' ||
-      (observation.state !== 'ended' && Math.abs(observation.positionSeconds - this.position) >= 2));
+    if (observation.state === 'buffering' && !observation.error) {
+      // Only a report at the broker-authorized destination can pass before a picture lands.
+      return observation.positionSeconds !== this.position;
+    }
+    return !observation.error && observation.state !== 'ended' &&
+      Math.abs(observation.positionSeconds - this.position) >= 2;
   }
 }
 

@@ -64,6 +64,7 @@ export function bindMedia(context: HostContext, token: Generation) {
   const seekLanded = () => {
     const seek = context.session.pendingSeek;
     if (!seek?.authorized) return false;
+    if (seek.published) return !video.seeking && Math.abs(readPosition(context) - seek.position) < 1;
     const source = context.media.source;
     // A failed original file can reset currentTime before sending its error. Live
     // and segmented transports can land on a rebased or clamped media timeline.

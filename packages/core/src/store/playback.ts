@@ -2785,7 +2785,7 @@ export class Playback {
     if (fence?.plan.sessionId === sessionId) {
       if (sameSeekMedia(fence.plan, plan)) {
         if (fence.holds(observation)) return { accepted: true };
-        fence.landed = true;
+        if (observation.state !== 'buffering' || observation.error) fence.landed = true;
       } else this.publishedSeekFence = undefined;
     }
     if ((this.observationSequence?.sessionId === sessionId && this.observationSequence.final) ||

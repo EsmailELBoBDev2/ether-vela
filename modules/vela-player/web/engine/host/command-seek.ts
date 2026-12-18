@@ -15,11 +15,17 @@ export async function seekPublished(context: HostContext, command: Extract<Comma
     throw new Error('Playback source changed');
   }
   const seconds = command.seconds;
-  context.session.pendingSeek = { position: seconds, startedAt: performance.now(), authorized: true };
+  const runtime = context.media.runtime;
+  const pipeline = context.media.pipeline;
+  if (!runtime && pipeline && !pipeline.seekPublished(seconds, () => {
+    if (context.session.controller.current(token) && context.media.pipeline === pipeline && context.playback.wantsPlay)
+      void playMedia(context);
+  })) throw new Error('Published position is unavailable on the active playlist');
+  context.session.pendingSeek = { position: seconds, startedAt: performance.now(), authorized: true, published: !!pipeline };
   resetProgress(context, seconds);
+  publishHostState(context, true);
   if (context.tracks.overlay)
     void context.tracks.overlay.seek(seconds, ++context.tracks.overlayEpoch).catch(() => {});
-  const runtime = context.media.runtime;
   if (runtime) {
     await runtime.seek(seconds);
     if (context.session.controller.current(token) && context.media.runtime === runtime) {
@@ -27,13 +33,7 @@ export async function seekPublished(context: HostContext, command: Extract<Comma
       context.session.pendingSeek = undefined;
       context.playback.status = runtime.readout.state;
     }
-  } else if (context.media.pipeline) {
-    const pipeline = context.media.pipeline;
-    if (!pipeline.seekPublished(seconds, () => {
-      if (context.session.controller.current(token) && context.media.pipeline === pipeline && context.playback.wantsPlay)
-        void playMedia(context);
-    })) throw new Error('Published position is unavailable on the active playlist');
-  } else {
+  } else if (!pipeline) {
     context.surface.video.currentTime = Math.max(0, seconds - context.media.nativeOrigin);
     if (context.playback.wantsPlay) void playMedia(context);
   }
