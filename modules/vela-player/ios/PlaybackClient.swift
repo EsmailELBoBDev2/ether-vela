@@ -1259,23 +1259,11 @@ final class PlaybackClient {
             }
         case .rejected where event.origin == .deferred || (event.origin == .programmatic && event.departure != nil):
             finishLocalSeek(.rejected(ticket: event.id, target: event.target))
-        case .landed(let rendered):
+        case .landed:
             if localSeek != nil {
                 // A late landing event can arrive before Aether lowers its seek gate.
-                let request = localSeek?.request
-                Task { @MainActor [weak self] in
-                    guard let self, !self.dead, !self.failed, self.localSeek?.request == request,
-                          let engine = self.engine, !engine.isSeeking else { return }
-                    // Remote HLS seeks use item time. The caption clock keeps the
-                    // engine's source-time correction once the item has landed.
-                    var position = rendered
-                    if engine.videoRoute == .remoteBypass, self.localSeek?.exact == true,
-                       let player = engine.currentAVPlayer {
-                        guard !engine.isBuffering, player.timeControlStatus != .waitingToPlayAtSpecifiedRate else { return }
-                        position = player.currentTime().seconds
-                    }
-                    self.finishLocalSeek(.landed(ticket: event.id, position: position))
-                }
+                localSeek?.noteLanding(ticket: event.id)
+                Task { @MainActor [weak self] in self?.reportPresentation() }
             } else {
                 resetSubtitleWindow(landingAt: engine.map { $0.clock.sourceTime - subtitleOffset })
                 drawCaptions()
@@ -1305,7 +1293,7 @@ final class PlaybackClient {
         guard !dead, !failed else { return }
         let starved: Bool
         let position: Double
-        var seekLanding: (UUID, Double)?
+        var seekLanding: LocalSeekLanding.Ending?
         var seeking = false
         var rendering = false
         if let reload = audioReload, let engine, engineLoaded, audioReloadLanded(reload, engine: engine) {
@@ -1362,15 +1350,26 @@ final class PlaybackClient {
                     picture = min(frame, reading.sourceClock)
                 }
             }
-            if let request = localSeek?.request,
-               let landed = localSeek?.observe(seeking: reading.seeking, picture: picture, position: position, rendering: rendering) {
-                seekLanding = (request, landed)
+            if let request = localSeek?.request {
+                let player = engine.currentAVPlayer
+                let ready = engine.isSessionReady && !reading.seeking && !reading.waiting
+                    && (reading.playing || engine.state == .paused)
+                    && player?.timeControlStatus != .waitingToPlayAtSpecifiedRate
+                // Remote HLS seeks and observations use item time. Subtitle polling
+                // resumes from the engine's corrected source clock on completion.
+                let seekPosition = engine.videoRoute == .remoteBypass ? player?.currentTime().seconds ?? position : position
+                seekLanding = localSeek?.readyLanding(ready: ready, position: seekPosition, now: reading.now)
+                if seekLanding == nil,
+                   let landed = localSeek?.observe(seeking: !ready, picture: picture, position: position, rendering: rendering) {
+                    seekLanding = .presented(request: request, position: landed)
+                }
             }
         } else {
             return
         }
-        let landed = seekLanding.flatMap { finishLocalSeek(.presented(request: $0.0, position: $0.1), publish: false) }
-        let reportPosition = localSeek == nil || rendering ? position : properties["time-pos"] as? Double ?? start
+        let landed = seekLanding.flatMap { finishLocalSeek($0, publish: false) }
+        let reportPosition = (landed == nil && (localSeek == nil || rendering))
+            ? position : properties["time-pos"] as? Double ?? start
         if isLive, rendering, !starved, !seeking, !reconnecting, properties["reconnecting"] as? Bool == true {
             // A live reload can resume after replacing the item and its retry cursor.
             // Clear the published flag when the new picture actually advances.

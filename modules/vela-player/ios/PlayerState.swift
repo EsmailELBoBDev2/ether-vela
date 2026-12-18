@@ -278,6 +278,8 @@ struct LocalSeekLanding {
     }
 
     private var submission = Submission.queued
+    private var landingReported = false
+    private var readySince: TimeInterval?
     private var previousPicture: Double?
     private var previousPosition: Double?
 
@@ -322,6 +324,8 @@ struct LocalSeekLanding {
         switch submission {
         case .deferred(let id) where id == ticket:
             submission = .sent
+            landingReported = false
+            readySince = nil
             return false
         case .active(let id) where id == ticket:
             return true
@@ -335,6 +339,29 @@ struct LocalSeekLanding {
         // AVPlayer may still settle this ticket. Require fresh presentation evidence.
         previousPicture = nil
         previousPosition = nil
+        readySince = nil
+    }
+
+    mutating func noteLanding(ticket: UInt64) {
+        guard submission.ticket == ticket else { return }
+        landingReported = true
+    }
+
+    mutating func readyLanding(ready: Bool, position: Double, now: TimeInterval) -> Ending? {
+        guard ready, position.isFinite else {
+            readySince = nil
+            return nil
+        }
+        if landingReported, let ticket = submission.ticket, reachedTarget(position) {
+            return .landed(ticket: ticket, position: position)
+        }
+        guard case .active = submission else { return nil }
+        // A clamp or a decoder landing may miss the requested time. Once the
+        // engine is steadily ready, release the seek at the actual playhead.
+        let since = readySince ?? now
+        readySince = since
+        guard now - since >= 0.75 else { return nil }
+        return .presented(request: request, position: position)
     }
 
     /// Consumes only the request that owns the ending. The session also checks the request UUID.

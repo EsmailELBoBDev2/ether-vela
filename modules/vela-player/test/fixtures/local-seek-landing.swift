@@ -4,6 +4,8 @@ import Foundation
     static func main() {
         subtitlesKeepAuthoredWindowPlacement()
         exactSeekKeepsSubtitleCursorAtTarget()
+        exactSeekCanSettleOutsideTarget()
+        landingWhileBufferingWaitsForReadiness()
         subtitleWindowPolling()
         subtitleClockFollowsBackwardLanding()
         subtitleLandingResetsExhaustedBudget()
@@ -272,6 +274,39 @@ import Foundation
         precondition(polling.nextRead(at: 30_000, now: 241, inFlight: false) == nil)
         precondition(polling.resetWindow(reload: true))
         precondition(polling.nextRead(at: 240_000, now: 242, inFlight: false)?.from == 240_000)
+    }
+
+    static func exactSeekCanSettleOutsideTarget() {
+        let request = UUID()
+        var seek: LocalSeekLanding? = LocalSeekLanding(request: request, target: 100, departure: 50, exact: true)
+        precondition(seek?.takeTarget(request: request, ready: true) == 100)
+        seek?.began(ticket: 40)
+        seek?.noteLanding(ticket: 40)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 10) == nil)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 10.74) == nil)
+        // Buffering interrupts the ready period and starts a fresh grace interval.
+        precondition(seek?.readyLanding(ready: false, position: 96, now: 10.75) == nil)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 11) == nil)
+        precondition(seek?.readyLanding(ready: true, position: 96, now: 11.74) == nil)
+        let ending = seek?.readyLanding(ready: true, position: 96, now: 11.75)
+        let landed = ending.flatMap { LocalSeekLanding.finish(&seek, $0) }
+        precondition(landed?.request == request && landed?.position == 96 && seek == nil)
+    }
+
+    static func landingWhileBufferingWaitsForReadiness() {
+        let request = UUID()
+        var seek: LocalSeekLanding? = LocalSeekLanding(request: request, target: 100, departure: 50, exact: true)
+        precondition(seek?.takeTarget(request: request, ready: true) == 100)
+        seek?.began(ticket: 41)
+        seek?.noteLanding(ticket: 40)
+        precondition(seek?.readyLanding(ready: true, position: 100, now: 1) == nil)
+        seek?.noteLanding(ticket: 41)
+        precondition(seek?.readyLanding(ready: false, position: 100, now: 1.25) == nil)
+        precondition(seek?.readyLanding(ready: false, position: 100, now: 2) == nil)
+        // The same event can complete a paused seek when the engine becomes ready.
+        let ending = seek?.readyLanding(ready: true, position: 100, now: 2.25)
+        let landed = ending.flatMap { LocalSeekLanding.finish(&seek, $0) }
+        precondition(landed?.request == request && landed?.position == 100 && seek == nil)
     }
 
     static func exactSeekKeepsSubtitleCursorAtTarget() {
