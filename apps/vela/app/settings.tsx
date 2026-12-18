@@ -1,21 +1,25 @@
 // Settings (/settings), from the profile menu. The screen is the skin's, the same on every device;
 // this route gives it the safe area, the page's colour and Back to wherever it was opened from.
+import { diagnosticOffer } from '@vela/core';
+import { useVelaState } from '@vela/core/react';
 import { HostContext, useHost } from '@vela/skin/src/host';
+import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { isTvFocus, isTvFormFactor, offersTvKeyboardPreference, usesOwnTvKeyboard } from '@vela/skin/src/tv-focus';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { SettingsScreen } from '@vela/skin/src/widgets/settings';
 import { useFocusEffect, useIsFocused } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBoundary } from '../src/focus-boundary';
 import { useNativeDismissal } from '../src/native-dismissal';
 import { useVideoUpscalingPreference } from '../src/video-upscaling-preference';
 import { useDisplayMatchingPreferences } from '../src/display-matching-preferences';
 import { backToOrigin } from '../src/router';
-import { setTvKeyboardPreference } from '../src/data/platform';
+import { aboutApp, setTvKeyboardPreference } from '../src/data/platform';
 import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel } from '../src/viewer-prompt-settings';
 import { useVela } from '../src/vela';
+import { ProblemReportSheet } from '../src/problem-report-sheet';
 import { televisionTopClearance } from '../src/window-clearance';
 
 const leaveSettings = () => backToOrigin();
@@ -47,12 +51,23 @@ function SettingsPage({ active }: { active: boolean }) {
     paddingBottom: televisionTopClearance(safeArea.bottom, viewport.height),
   } : undefined;
   const { launchSettings, viewerPrompt: [prompt, setPrompt] } = useVela();
+  const [reportServer, setReportServer] = useState<string>();
+  const serverId = useVelaState(state => state.auth.serverId);
+  const offer = useVelaState(state => state.auth.phase === 'signed-in'
+    && state.auth.serverId === state.servers.selectedId
+    && diagnosticOffer(state.auth.serverKind, state.ownerFeatures.clientDiagnostics));
+  useRefreshOwnerFeaturesOnOpen(active ? serverId : undefined);
+  const reportOpen = active && !!offer && reportServer === serverId;
+  useEffect(() => {
+    if (!active || !offer || reportServer !== serverId) setReportServer(undefined);
+  }, [active, offer, reportServer, serverId]);
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
   const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
-      <SettingsScreen active={active} onBack={leaveSettings} launch={launchSettings} startupRows={[
+      <SettingsScreen active={active && !reportOpen} onBack={leaveSettings} launch={launchSettings}
+        problemReport={offer ? { version: aboutApp().version, open: () => setReportServer(serverId) } : undefined} startupRows={[
         { id: 'viewer-ask-on-open', name: viewerOnOpenLabel, enabled: true, current: prompt.onOpen ? 'on' : 'off',
           choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
           pick: value => setPrompt({ ...prompt, onOpen: value === 'on' }) },
@@ -66,6 +81,8 @@ function SettingsPage({ active }: { active: boolean }) {
           setVelaKeyboard(enabled);
         },
       } : undefined} />
+      {offer && <ProblemReportSheet key={serverId} serverId={serverId} open={reportOpen}
+        close={() => setReportServer(undefined)} />}
     </SafeAreaView>
   );
 }

@@ -948,6 +948,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     },
     onError: error => {
       if (vela.getState().playback.sessionId !== sessionId) return;
+      vela.playback.recordPlayerFailure(sessionId, error.kind);
       if (error.kind === 'decoder' && error.displayRefusal && vela.playback.recoverDecoder(error.displayRefusal)) return;
       setPendingQualityId(undefined);
       pendingAudio.current = null;
