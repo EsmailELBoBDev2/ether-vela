@@ -109,6 +109,7 @@ export class AdaptiveBitrate {
   expensive = false;
   private downSince = 0;
   private holdUntil = 0;
+  private readonly retryAfter = new Map<string, number>();
   private retreatFrom?: string;
   private readonly loadedRenditions = new Set<string>();
 
@@ -147,8 +148,13 @@ export class AdaptiveBitrate {
     this.retreatFrom = rendition.id;
   }
 
-  holdAfterStall(now: number) {
-    this.holdUntil = now + adaptiveVod.holdAfterStallMs;
+  available(id: string, now: number) {
+    return now >= (this.retryAfter.get(id) ?? 0);
+  }
+
+  holdAfterStall(now: number, failed?: Rendition) {
+    if (failed) this.retryAfter.set(failed.id, now + adaptiveVod.holdAfterStallMs);
+    this.holdUntil = now + adaptiveVod.defaultSegmentMs;
     this.bufferObservation = undefined;
     this.encoderObservation = undefined;
   }
@@ -169,10 +175,11 @@ export class AdaptiveBitrate {
     const sorted = [...ladder].sort((a, b) => a.bandwidth - b.bandwidth);
     const manual = sorted.find(r => r.id === this.manual);
     if (manual) return manual;
+    const available = sorted.filter(r => this.available(r.id, now));
     if (this.retreatFrom === current.id) {
       this.retreatFrom = undefined;
-      this.holdAfterStall(now);
-      return sorted.filter(r => r.bandwidth < current.bandwidth && rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
+      this.holdAfterStall(now, current);
+      return available.filter(r => r.bandwidth < current.bandwidth && rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height)).at(-1) ?? current;
     }
     const blocked = this.decoder.blockedHeight(now);
@@ -184,7 +191,7 @@ export class AdaptiveBitrate {
       now >= this.holdUntil) {
       const budget = this.steppedUp ? estimate.sustained : estimate.first;
       const observedPace = this.encoderObservation?.id === current.id ? this.encoderObservation.pace : undefined;
-      const eligible = sorted.filter(r => r.bandwidth > current.bandwidth && (r.height ?? 0) < blocked &&
+      const eligible = available.filter(r => r.bandwidth > current.bandwidth && (r.height ?? 0) < blocked &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height) &&
         (!this.usesEncoder(r) || encoderCanUpgrade(r.encodeSpeed, observedPace, current.height, r.height)));
       // If Ether cannot serve a completed range, trial just the next encoder
@@ -201,12 +208,12 @@ export class AdaptiveBitrate {
     const downBudget = bufferMs < adaptiveVod.unopenedUpgradeBufferMs && !this.usesEncoder(current)
       ? estimate.latest * adaptiveVod.bandwidthFraction : estimate.downgrade;
     if (downBudget > 0 && current.bandwidth > downBudget) {
-      const lower = sorted.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= downBudget &&
+      const lower = available.filter(r => r.bandwidth < current.bandwidth && r.bandwidth <= downBudget &&
         rungCanKeepUp(r.encodeSpeed, r.copyRung) &&
         (!this.needsStartup(r) || bufferMs < adaptiveVod.unopenedUpgradeBufferMs) &&
         canChangeRungHeight(this.usesEncoder(r), current.height, r.height)).at(-1);
       if (lower) {
-        this.holdAfterStall(now);
+        this.holdAfterStall(now, current);
         return lower;
       }
     }

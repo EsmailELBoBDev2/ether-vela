@@ -14,7 +14,7 @@ const subtitle = (id: string, language: string, more: Partial<Track> = {}): Trac
 /** `ether`: track commands must name the current generations. `seekOnlyTracks`: a track reload advances just the seek generation.
  * `unavailable`: the plan shows
  * its version as `version_unavailable`. */
-interface File { adaptivePathId?: string; automatic?: boolean; source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; seekOnlyTracks?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
+interface File { web?: boolean; adaptivePathId?: string; automatic?: boolean; source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; seekOnlyTracks?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
 
 const stale = (file: File) => new VelaError({ class: 'conflict', code: 'stale_generation', message: 'stale generation',
   currentGenerations: { sourceGeneration: file.generation ?? 0, seekGeneration: file.seek ?? 0 }, retry: { allowed: false } } as never, 409);
@@ -129,11 +129,13 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
           files.set(id, versions[c.versionId]!); const reply = plan(id); await switchHeld; return reply;
         } } : {}),
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p, record: { id: 'server', origin: 'https://ether.test' } }), negotiate: async () => {}, key: () => 'key', client: { audioCodecs: [] },
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p, record: { kind: queue[0]?.web ? 'ether' : undefined, id: 'server', origin: 'https://ether.test' } }), negotiate: async () => {}, key: () => 'key', client: { audioCodecs: [], mse: !!queue[0]?.web },
+      ...(queue[0]?.web ? { playbackScreenSize: () => ({ width: 1440, height: 900 }), features: { adaptiveHLS: { available: true } } } : {}),
       ...(series ? { tokens: async () => ({ viewer: { id: 'viewer' } }) } : {}) };
     const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
     const seriesTracks = series ? { get: () => series, hasForViewer: () => true, rememberAudio() {}, rememberSubtitle() {} } as unknown as SeriesTracks : undefined;
-    const playback = new Playback(box, session as unknown as Session, () => {}, () => {}, seriesTracks);
+    const playback = new Playback(box, session as unknown as Session, () => {}, () => {}, seriesTracks, undefined, undefined, true,
+      queue[0]?.web ? { get: key => key.startsWith('abr.body.') ? JSON.stringify({ bps: 391_824_000, at: Date.now() }) : null, set() {} } : undefined);
     const run = async (ms?: number) => {
       for (const [id, timer] of [...timers]) if (timers.has(id) && (ms === undefined || timer.ms === ms)) { timers.delete(id); await timer.fire(); }
       for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -4712,5 +4714,28 @@ test.each([['consecutive reloads', false], ['later seek', true]] as const)('prog
       expect(observations).toHaveLength(2);
       expect(observations[1]).toMatchObject({ sourceGeneration: 2, seekGeneration: 2, positionSeconds: 183, sequence: 8 });
     }
+  });
+});
+
+test('web Auto uses the same history on open and restart and accepts a direct replan', async () => {
+  const direct = { web: true, adaptivePathId: 'master', audioTracks: [], subtitleTracks: [] };
+  await lab([{ ...direct, automatic: true }, direct, direct], async ({ playback, box, commands, starts, run }) => {
+    const title = { kind: 'title', id: 'movie' } as const;
+    await playback.start(title);
+    playback.recover('s1');
+    await run();
+    expect(box.get().playback.plan?.selectedPathId).toBe('p');
+    expect(playback.usesWebAuto).toBe(true);
+    expect(commands).toEqual([]);
+    playback.rememberActiveQuality('s2', 'p');
+    expect(playback.hasFixedQuality).toBe(true);
+    await playback.start({ ...title, positionSeconds: 20 });
+    expect(playback.hasFixedQuality).toBe(false);
+    expect(starts[0].abr).toMatchObject({ estimateSource: 'history', sustainableBitrateKbps: 254685,
+      viewport: { width: 1440, height: 900 } });
+    expect(starts[1].abr).toEqual(starts[0].abr);
+    expect(starts[2].abr).toEqual(starts[0].abr);
+    expect(starts[2].client.maxBitrate).toBeUndefined();
+    expect(box.get().playback.plan?.selectedPathId).toBe('p');
   });
 });

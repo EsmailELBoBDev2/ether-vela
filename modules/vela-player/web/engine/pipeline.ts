@@ -347,12 +347,12 @@ export class SegmentPipeline {
     this.captions.samples(samples);
   }
   /** The MIME type of a stream init, which MSE must take; the init's timescales are kept for its fragments. */
-  private streamMime(bytes: ArrayBuffer) {
+  private streamMime(bytes: ArrayBuffer, commit = true) {
     const facts = initFacts(bytes);
     if (!facts) throw new PlaybackFault('Stream initialization codecs are unreadable', 'source');
     if (!mediaSourceClass()?.isTypeSupported(facts.mime))
       throw new PlaybackFault(`Stream codecs are not supported by this browser (${facts.mime})`, 'source');
-    this.timescales = facts.timescales;
+    if (commit) this.timescales = facts.timescales;
     return facts.mime;
   }
   private updateStreamInit(rendition: Rendition, bytes: ArrayBuffer): Rendition {
@@ -528,7 +528,7 @@ export class SegmentPipeline {
     let replaceThrough = 0;
     let openingDeadlineUsed = false;
     let firstPlayingAt: number | undefined;
-    let openingQueueLimited = false;
+    let queueLimited = false;
     let observedSegmentMs: number = adaptiveVod.defaultSegmentMs;
     let stalled = false;
     const incompatibleSwitches = new Set<string>();
@@ -599,7 +599,7 @@ export class SegmentPipeline {
         const waiting = played && !this.video.paused && this.video.readyState < 3 && bufferAhead(this.video) < 0.1;
         if (waiting && !stalled) {
           this.bandwidth.clearMedia();
-          this.abr.holdAfterStall(now);
+          this.abr.holdAfterStall(now, rendition);
         }
         stalled = waiting;
       }
@@ -648,7 +648,13 @@ export class SegmentPipeline {
       };
       const previousRendition = rendition;
       if (choice.id !== rendition.id) {
-        const candidate = await this.playlist(choice, signal);
+        // Failure to prepare an optional upgrade must leave the playing path intact.
+        const candidate = await this.playlist(choice, signal).catch(error => {
+          cancelled(signal);
+          if (!vod || this.abr.manual || choice.bandwidth <= rendition.bandwidth) throw error;
+          this.abr.holdAfterStall(performance.now(), choice);
+        });
+        if (!candidate) continue;
         const anchor = candidate.segments.find(s => list.segments.some(old => old.sequence === s.sequence));
         if (anchor) {
           const offset = list.segments.find(s => s.sequence === anchor.sequence)!.start - anchor.start;
@@ -657,7 +663,10 @@ export class SegmentPipeline {
         const rank = [...new Set(switchable.map(r => r.bandwidth))].sort((a, b) => a - b);
         const firstUpgrade = this.abr.firstUpgradePending && choice.bandwidth > rendition.bandwidth;
         const retainMs = queuedRepairRetainMs(this.abr.usesEncoder(choice), firstUpgrade);
-        const replace = vod && !this.abr.manual && retainMs !== undefined && (firstUpgrade ||
+        // Never overwrite a queued encoder GOP with copy samples from a different
+        // decoder configuration. Cross that boundary at the forward segment.
+        const replace = vod && !this.abr.usesEncoder(rendition) && !this.abr.manual && retainMs !== undefined &&
+          (firstUpgrade ||
           rank.indexOf(choice.bandwidth) - rank.indexOf(rendition.bandwidth) >= adaptiveVod.replaceMinRungs);
         const retained = () => this.video.currentTime + (retainMs ?? 0) / 1000 * this.video.playbackRate;
         const prefetchMs = adaptiveVod.unopenedUpgradeBufferMs;
@@ -666,22 +675,25 @@ export class SegmentPipeline {
           s.start < this.video.currentTime + bufferAhead(this.video)) : undefined;
         const refill = boundary && candidate.segments.find(s =>
           s.sequence === boundary.sequence && !s.gap && !s.discontinuity && Math.abs(s.start - boundary.start) < 0.001);
-        const forward = candidate.segments.find(s => s.sequence === sequence);
+        const forward = candidate.segments.find(s => s.sequence === sequence && (!vod || !s.gap));
         const entry = anchor && (refill || forward);
         if (entry) {
           let verified: Rendition | undefined = choice;
-          if (!codecKnown(choice)) {
+          if (!codecKnown(choice) || (vod && (choice.copyRung || choice.bandwidth > rendition.bandwidth))) {
             try {
               logWarmInit();
               const bytes = await this.bytes(entry.init, signal);
-              verified = await this.verified(choice, signal);
+              if (!codecKnown(choice)) verified = await this.verified(choice, signal);
+              if (vod && verified.copyRung) verified = { ...verified, mime: this.streamMime(bytes, false) };
               preparedInit = { url: entry.init, bytes };
-            } catch {
+            } catch (error) {
               cancelled(signal);
-              incompatibleSwitches.add(choice.id);
+              if (error instanceof PlaybackFault && error.kind === 'source') incompatibleSwitches.add(choice.id);
+              else this.abr.holdAfterStall(performance.now(), choice);
               verified = undefined;
             }
           }
+          if (verified && vod && !permitsVodSwitch(verified)) incompatibleSwitches.add(choice.id);
           if (verified && (vod ? permitsVodSwitch(verified) : verified.mime === rendition.mime)) {
             if (refill && refill.start >= retained()) {
               // Fetch both pieces before mutating MSE, so a slow encoder cannot drain the safe buffer.
@@ -700,7 +712,20 @@ export class SegmentPipeline {
               }
             }
             if (replacement || forward) {
-              if (rendition.mime !== verified.mime) this.buffer.changeType(verified.mime);
+              if (rendition.mime !== verified.mime) {
+                try {
+                  this.buffer.changeType(verified.mime);
+                } catch (error) {
+                  if (!vod || this.abr.manual || !(error instanceof DOMException && error.name === 'NotSupportedError')) throw error;
+                  incompatibleSwitches.add(choice.id);
+                  preparedInit = undefined;
+                  if (replacement) {
+                    sequence = replaceThrough;
+                    replacement = undefined;
+                  }
+                  continue;
+                }
+              }
               encoderUpgradeSegments = vod && !this.abr.manual && this.abr.usesEncoder(verified) &&
                 verified.bandwidth > rendition.bandwidth ? 0 : undefined;
               previousEncoderUpgradeSlow = false;
@@ -718,7 +743,7 @@ export class SegmentPipeline {
       if (vod && (openingCapReached || (!ramping && ahead >= target)) &&
         !(encoderForwardLoad && rendition.id !== previousRendition.id) &&
         sequence >= replaceThrough && !replacement && seekingTo === null) {
-        if (openingCapReached) openingQueueLimited = true;
+        queueLimited = true;
         if (!first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
         await delay(250, signal);
         continue;
@@ -780,9 +805,10 @@ export class SegmentPipeline {
       let abandon: Rendition | undefined;
       let bytes: ArrayBuffer;
       const lowerRenditions = switchable.filter(r => r.bandwidth < rendition.bandwidth &&
+        (!vod || this.abr.available(r.id, now)) &&
         (!vod || canChangeRungHeight(this.abr.usesEncoder(r), rendition.height, r.height)))
         .sort((a, b) => a.bandwidth - b.bandwidth);
-      const lower = encoderUpgradeSegments !== undefined ? lowerRenditions.at(-1)
+      const lower = vod ? lowerRenditions.at(-1)
         : lowerRenditions.find(r => !this.abr.needsStartup(r)) ?? lowerRenditions[0];
       const opening = vod && first && lower && !openingDeadlineUsed &&
         mayAbandonOpeningLoad(played, !first, this.abr.usesEncoder(rendition));
@@ -805,7 +831,7 @@ export class SegmentPipeline {
           const buffered = bufferAhead(this.video);
           if (lower && (vod || (startupBuffered && !this.expensiveSwitches)) &&
             (encoderUpgradeSegments === undefined || buffered * 1000 / this.video.playbackRate < adaptiveVod.unopenedUpgradeBufferMs) &&
-            this.abr.abandon(rendition, lower, next!.duration, received, elapsed, buffered)) {
+            this.abr.abandon(rendition, lower, next!.duration, received, vod ? bodyMs : elapsed, buffered)) {
             abandon = lower;
             request.abort();
           }
@@ -818,7 +844,7 @@ export class SegmentPipeline {
         if (!abandon) throw request.signal.reason instanceof PlaybackFault ? request.signal.reason : error;
         if (vod) {
           this.bandwidth.clearMedia();
-          this.abr.holdAfterStall(performance.now());
+          this.abr.holdAfterStall(performance.now(), rendition);
           encoderUpgradeSegments = undefined;
         }
         const candidate = await this.playlist(abandon, signal);
@@ -861,11 +887,11 @@ export class SegmentPipeline {
         const start = fragmentStart(bytes, this.timescales);
         if (start === null) throw new PlaybackFault('Discontinuous segment has no readable start', 'source');
         this.buffer.timestampOffset = this.buffer.buffered.end(this.buffer.buffered.length - 1) - start;
-      } else if (shifted && newInit) {
+      } else if (newInit && (shifted || (vod && !first))) {
         // The playlist is on the title clock, while a transcoder may start its fragments at zero.
         const start = fragmentStart(bytes, this.timescales);
-        if (start === null) throw new PlaybackFault('Chapter segment has no readable timestamp', 'source');
-        this.buffer.timestampOffset = next.start - start;
+        if (start === null && shifted) throw new PlaybackFault('Chapter segment has no readable timestamp', 'source');
+        if (start !== null) this.buffer.timestampOffset = next.start - start;
       }
       await this.append(bytes, signal);
       if (encoderUpgradeSegments !== undefined) {
@@ -889,7 +915,8 @@ export class SegmentPipeline {
         const mediaMs = next.duration * 1000;
         if (mediaMs >= adaptiveVod.defaultSegmentMs / 2) observedSegmentMs = mediaMs;
         this.abr.loadedVod(rendition, bufferAhead(this.video), mediaMs, paced ? loadMs : headersMs,
-          ramping && openingQueueLimited, loadMs);
+          queueLimited, loadMs);
+        queueLimited = false;
       }
       if (first && live && this.liveWindowStart === null && this.buffer.buffered.length) {
         const offset = this.buffer.buffered.start(0) - next.start;
