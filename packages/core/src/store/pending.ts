@@ -19,7 +19,7 @@ export class PendingTitles {
   /** `reread` reads again in place and reports its answer back through `answered`. */
   constructor(
     private readonly reread: (id: string, signal: AbortSignal) => void,
-    private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
+    private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = (fn, ms) => setTimeout(fn, ms),
   ) {}
 
   /** A title page is on screen; call the returned function when it leaves. */
