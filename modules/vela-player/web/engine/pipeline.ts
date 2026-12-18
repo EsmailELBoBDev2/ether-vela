@@ -88,6 +88,8 @@ export class SegmentPipeline {
     }
   }
   current?: Rendition;
+  lastAbrChoice?: Rendition;
+  lastAppended?: { sequence: number; rendition: string; start: number; timestampOffset: number };
   private streamDolbyVision?: ReturnType<typeof hlsDolbyVision>;
   private initDolbyVision?: ReturnType<typeof mp4DolbyVision>;
   get dolbyVision() { return this.initDolbyVision ?? this.streamDolbyVision; }
@@ -435,6 +437,7 @@ export class SegmentPipeline {
       }, { signal });
     }
     let rendition = (vod ? this.abr.openVod(candidates, this.openingBudget, this.initialRenditionId) : undefined) ?? candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
+    if (vod) this.lastAbrChoice = rendition;
     this.abr.expensive = this.expensiveSwitches;
     const shifted = !live && this.timelineOriginSeconds > 0;
     let startupBuffered = false;
@@ -608,6 +611,7 @@ export class SegmentPipeline {
         (encoderUpgradeSegments === undefined || this.abr.manual || ahead * 1000 < adaptiveVod.unopenedUpgradeBufferMs)) {
         choice = this.abr.chooseVod(switchable, rendition, bufferAhead(this.video), this.bandwidth.vod(now, rendition.id),
           now, ramping);
+        this.lastAbrChoice = choice;
       } else if (!vod && (startupBuffered || this.abr.manual)) {
         choice = this.abr.choose(compatibleRenditions, rendition, ahead, this.bandwidth.bps, this.dropRatio, now);
       }
@@ -684,7 +688,12 @@ export class SegmentPipeline {
               logWarmInit();
               const bytes = await this.bytes(entry.init, signal);
               if (!codecKnown(choice)) verified = await this.verified(choice, signal);
-              if (vod && verified.copyRung) verified = { ...verified, mime: this.streamMime(bytes, false) };
+              // The plan can advertise the same AVC level for both encoders.
+              // Check the actual map before committing the switch or touching MSE.
+              if (vod && (verified.copyRung || verified.bandwidth > rendition.bandwidth)) {
+                const mime = this.streamMime(bytes, false);
+                if (mime.toLowerCase() !== verified.mime.toLowerCase()) verified = { ...verified, mime };
+              }
               preparedInit = { url: entry.init, bytes };
             } catch (error) {
               cancelled(signal);
@@ -887,13 +896,19 @@ export class SegmentPipeline {
         const start = fragmentStart(bytes, this.timescales);
         if (start === null) throw new PlaybackFault('Discontinuous segment has no readable start', 'source');
         this.buffer.timestampOffset = this.buffer.buffered.end(this.buffer.buffered.length - 1) - start;
-      } else if (newInit && (shifted || (vod && !first))) {
+      } else if ((newInit && shifted) || (vod && !first && (newInit || this.abr.usesEncoder(rendition)))) {
         // The playlist is on the title clock, while a transcoder may start its fragments at zero.
         const start = fragmentStart(bytes, this.timescales);
-        if (start === null && shifted) throw new PlaybackFault('Chapter segment has no readable timestamp', 'source');
-        if (start !== null) this.buffer.timestampOffset = next.start - start;
+        if (start === null && shifted && newInit) throw new PlaybackFault('Chapter segment has no readable timestamp', 'source');
+        // Independently encoded fragments can restart at zero under the same
+        // map. Leave continuous clocks alone to preserve frame rounding and A/V sync.
+        if (start !== null && (newInit || (start === 0 && next.start !== this.buffer.timestampOffset)))
+          this.buffer.timestampOffset = next.start - start;
       }
       await this.append(bytes, signal);
+      if (vod) this.lastAppended = {
+        sequence, rendition: rendition.id, start: next.start, timestampOffset: this.buffer.timestampOffset,
+      };
       if (encoderUpgradeSegments !== undefined) {
         encoderUpgradeSegments++;
         const bufferMs = bufferAhead(this.video) * 1000 / this.video.playbackRate;
