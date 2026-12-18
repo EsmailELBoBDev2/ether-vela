@@ -8,6 +8,7 @@ import { DetailSystemBars, DocumentScreen } from '../../src/screen';
 import { useVela } from '../../src/vela';
 import { useVelaState } from '@vela/core/react';
 import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
+import { mergeCastPeople } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { needsRelatedRows, opensMediaPage } from '@vela/core';
 import { MediaTitleScreen } from '../../src/media/screen';
 import { ReadTitleScreen } from '../../src/experiences/read-title';
@@ -51,6 +52,14 @@ function TitleDetail({ id, titleKind, library, media, galleryFrom, parent }: Tit
   const [opened, setOpened] = useState<{ id: string; revision: typeof revision }>();
   const openingReadPending = opened?.id !== id || opened?.revision !== revision;
   const focused = useIsFocused();
+  const episodeShowId = useVelaState(state => {
+    const title = state.titles[id ?? '']?.value?.title[0];
+    return title?.kind === 'episode' && title.showId !== id ? title.showId : undefined;
+  });
+  const episodeShow = useVelaState(state => episodeShowId ? state.titles[episodeShowId]?.value : undefined);
+  useEffect(() => {
+    if (focused && episodeShowId) void store.catalogue.title(episodeShowId);
+  }, [focused, episodeShowId, store, revision]);
   const needsRelated = useVelaState(state => needsRelatedRows(state.titles[id ?? '']?.value));
   const fallbackRelated = useVelaState(state => needsRelated ? state.related[id ?? '']?.value : undefined);
   useEffect(() => {
@@ -66,10 +75,14 @@ function TitleDetail({ id, titleKind, library, media, galleryFrom, parent }: Tit
     const seasonDetail = parentPoster && title && !title.poster
       ? { ...detail!, title: [{ ...title, poster: parentPoster }] }
       : detail;
-    return openingSeason || seasonDetail !== source
-      ? { ...host, env: { ...host.env, openingTitle: openingSeason, detail: seasonDetail } }
+    const castPeople = seasonDetail && mergeCastPeople(seasonDetail, episodeShow, host.env.episodeSpoilers);
+    const pageDetail = seasonDetail && castPeople && castPeople !== seasonDetail.castPeople
+      ? { ...seasonDetail, castPeople, cast: castPeople.map(({ name, role }) => role ? `${name} (${role})` : name) }
+      : seasonDetail;
+    return openingSeason || pageDetail !== source
+      ? { ...host, env: { ...host.env, openingTitle: openingSeason, detail: pageDetail } }
       : host;
-  }, [fallbackRelated, openingSeason, parentPoster]);
+  }, [fallbackRelated, openingSeason, parentPoster, episodeShow]);
   useEffect(() => (id ? openTitle(id, () => setOpened({ id, revision })) : undefined), [id, openTitle, revision]);
   const back = useModalRoute(useCallback(() => backToOrigin(() => parent && parent !== id
     ? { pathname: '/title/[id]', params: { id: parent, library } }

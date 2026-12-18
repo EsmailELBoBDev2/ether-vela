@@ -21,7 +21,7 @@ import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@ve
 import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { removalIsBack } from '@vela/skin/src/back-holds';
 import { backFromNavigation, nextTitleLabel, ScopedBackProvider, useBackHeld, useScopedBack, useScopedBackHost, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
-import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
+import { mergeCastPeople } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
@@ -219,21 +219,21 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const episodeSpoilers = useVelaState(state => state.playerSettings.episodeSpoilers);
   const detail = skin?.env.detail;
   const playingDetail = target.kind === 'title' && detailTitle?.id === id ? detail : undefined;
-  const castShowId = playingDetail && detailTitle?.kind === 'episode' ? detailTitle.showId || showId : undefined;
-  const showDetail = useVelaState(state => castShowId ? state.titles[castShowId]?.value : undefined);
   const showCast = useVelaState(state => state.playerSettings.showCastWhenPaused);
-  const castSource = pausedCastSource(playingDetail, episodeSpoilers);
-  const castFallback = showCast && castSource === 'show' && castShowId && castShowId !== id ? castShowId : undefined;
+  const parentShowId = playingDetail && detailTitle?.kind === 'episode' ? detailTitle.showId || showId : undefined;
+  const castShowId = showCast && parentShowId !== id ? parentShowId : undefined;
+  const showDetail = useVelaState(state => castShowId ? state.titles[castShowId]?.value : undefined);
   useEffect(() => {
-    if (castFallback && !offline) return openTitle(castFallback);
-  }, [castFallback, offline, openTitle]);
-  const castDetail = castSource === 'show' ? (castFallback ? showDetail : undefined) : playingDetail;
-  const castTitle = castDetail && castDetail.title[0];
-  const cast = castTitle && castDetail && {
-    people: castDetail.castPeople,
-    openPerson: offline ? undefined : (person: Person) =>
-      router.push({ pathname: '/person', params: { title: castTitle.id, name: person.name, library: libraryId ?? '' } }),
-  };
+    if (castShowId && !offline) return openTitle(castShowId);
+  }, [castShowId, offline, openTitle]);
+  const cast = useMemo(() => playingDetail && showCast ? {
+    people: mergeCastPeople(playingDetail, showDetail, episodeSpoilers),
+    openPerson: offline ? undefined : (person: Person) => {
+      const title = showDetail?.castPeople.includes(person) ? castShowId : id;
+      const personId = parentShowId ? person.id : undefined;
+      router.push({ pathname: '/person', params: { title, name: person.name, library: libraryId ?? '', ...(personId ? { id: personId } : {}) } });
+    },
+  } : undefined, [playingDetail, showCast, showDetail, episodeSpoilers, offline, castShowId, id, parentShowId, libraryId]);
   const nextDisplay = useMemo(() => next && playbackSuccessorSpoilerCard(next, episodeSpoilers), [next, episodeSpoilers]);
   const nextEpisode = useMemo<NextEpisode | null>(() => next && nextDisplay ? {
     episode: nextDisplay,

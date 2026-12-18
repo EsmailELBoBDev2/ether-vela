@@ -3,7 +3,7 @@ import type { Card, DetailModel } from '@vela/core';
 import { tvPixelScale } from '../src/tv-pixel-scale';
 import { tvControlScale } from '../src/tv-scale';
 import { captionInsets } from '../src/widgets/player/caption-area';
-import { pausedAccessoryBounds, pausedAccessoryVisibility, pausedCastBounds, pausedCastSource, pausedCastStripLayout } from '../src/widgets/player/paused-cast-model';
+import { mergeCastPeople, pausedAccessoryBounds, pausedAccessoryVisibility, pausedCastBounds, pausedCastStripLayout } from '../src/widgets/player/paused-cast-model';
 import { bottomBarPadding, bottomBarReach, phoneControlLayout } from '../src/widgets/player/phone-layout';
 
 const defaults = { hideEpisodeStills: false, hideEpisodeSummaries: false, hideEpisodeNames: false };
@@ -13,16 +13,53 @@ function detail(kind: Card['kind'], castPeople: DetailModel['castPeople'], progr
   return { title: [{ kind, progressSeconds, played } as Card], castPeople } as DetailModel;
 }
 
-test('episode credits take precedence over the show unless they are missing or would spoil an unwatched episode', () => {
-  expect(pausedCastSource(detail('episode', [credit]), defaults)).toBe('title');
-  expect(pausedCastSource(detail('episode', []), defaults)).toBe('show');
+test('episode cast lists show regulars in billing order followed by guests in credit order', () => {
+  const first = { ...credit, id: '1', name: 'First Regular' };
+  const second = { ...credit, id: '2', name: 'Second Regular' };
+  const guest = { ...credit, id: '3', name: 'Another Guest' };
+  const show = detail('show', [first, second]);
+  expect(mergeCastPeople(detail('episode', [credit, guest]), show, defaults)).toEqual([first, second, credit, guest]);
+  expect(mergeCastPeople(detail('episode', []), show, defaults)).toBe(show.castPeople);
+});
+
+test('episode cast deduplicates IDs and uses normalized names when either credit has no ID', () => {
+  const first = { ...credit, id: '1', name: 'First Regular' };
+  const second = { ...credit, name: 'Éva Cole' };
+  const sameNameDifferentId = { ...first, id: '2' };
+  const episode = detail('episode', [
+    { ...first, name: 'Different billing' },
+    { ...first, id: undefined, name: ' first   REGULAR ' },
+    { ...second, id: '3', name: ' E\u0301VA  COLE ' },
+    sameNameDifferentId,
+    credit,
+    { ...credit, name: 'nora pike' },
+  ]);
+  expect(mergeCastPeople(episode, detail('show', [first, second]), defaults))
+    .toEqual([first, second, sameNameDifferentId, credit]);
+});
+
+test('spoiler settings show only the show billing until the episode has been started or watched', () => {
+  const regular = { ...credit, name: 'Regular' };
+  const show = detail('show', [regular]);
   for (const key of Object.keys(defaults)) {
     const spoilers = { ...defaults, [key]: true };
-    expect(pausedCastSource(detail('episode', [credit]), spoilers)).toBe('show');
-    expect(pausedCastSource(detail('episode', [credit], 10), spoilers)).toBe('title');
-    expect(pausedCastSource(detail('episode', [credit], 0, true), spoilers)).toBe('title');
-    expect(pausedCastSource(detail('movie', [credit]), spoilers)).toBe('title');
+    expect(mergeCastPeople(detail('episode', [credit]), show, spoilers)).toBe(show.castPeople);
+    expect(mergeCastPeople(detail('episode', [credit]), undefined, spoilers)).toEqual([]);
+    expect(mergeCastPeople(detail('episode', [credit], 10), show, spoilers)).toEqual([regular, credit]);
+    expect(mergeCastPeople(detail('episode', [credit], 0, true), show, spoilers)).toEqual([regular, credit]);
   }
+});
+
+test('episode credits are visible while show detail is unavailable', () => {
+  const episode = detail('episode', [credit]);
+  expect(mergeCastPeople(episode, undefined, defaults)).toBe(episode.castPeople);
+  expect(mergeCastPeople(episode, detail('show', []), defaults)).toBe(episode.castPeople);
+});
+
+test('movies keep their own credits even when show credits and spoiler settings are supplied', () => {
+  const movie = detail('movie', [credit, credit]);
+  const show = detail('show', [{ ...credit, name: 'Regular' }]);
+  expect(mergeCastPeople(movie, show, { ...defaults, hideEpisodeNames: true })).toBe(movie.castPeople);
 });
 
 test('the strip sits above transport and skip, and keeps the caption band clear', () => {
