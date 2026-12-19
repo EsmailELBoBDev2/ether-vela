@@ -212,6 +212,10 @@ test('playback shortcuts work after clicking a player button', async ({ app, bro
         return { position: Math.round(state.position), seeking: state.seeking };
       }).toEqual({ position: position + offset, seeking: false });
     }
+    // The seeks can outlast the paused chrome's idle timer on a slow host, and the first key
+    // after the chrome hides only wakes it. Wake it with the pointer so M is a shortcut.
+    await page.mouse.move(730, 700);
+    await expect.poll(() => page.locator('[data-player-focus-zone][inert]').count()).toBe(0);
     await page.keyboard.press('m');
     await expect.poll(async () => (await media()).muted).toBe(!muted);
     await page.keyboard.press('k');
