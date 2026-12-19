@@ -959,7 +959,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const accessoryBounds = pausedRowBounds;
   const detailTitle = env.detail?.title[0];
   const watchedTitle = state.target?.kind === 'title' && state.target.id === detailTitle?.id ? detailTitle : undefined;
-  const episodeLine = pausedActiveTab === 'info' ? pausedEpisodeLine(watchedTitle) : '';
+  const pausedEpisode = pausedActiveTab ? pausedEpisodeLine(watchedTitle) : '';
+  const episodeLine = pausedActiveTab === 'info' ? pausedEpisode : '';
   // Every actionable surface that can share the pinned card's columns, in the frame's coordinates: the card
   // goes below them, or steps aside while they leave it no room above the controls.
   const toFrame = (rect: CaptionRect | null | undefined) => rect
@@ -1247,7 +1248,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
-          title={(episodeLine && watchedTitle?.showName) || state.title} visible={idle.visible || !!failed} onClose={state.close}
+          title={(pausedEpisode && watchedTitle?.showName) || state.title} visible={idle.visible || !!failed} onClose={state.close}
           bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}

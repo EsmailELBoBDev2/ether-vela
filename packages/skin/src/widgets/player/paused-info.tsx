@@ -26,6 +26,7 @@ export function PausedInfoContent({ look, episodeLine, view, live, paddingHorizo
   const geom = pausedRailGeometry(look.radiusCard, look.size);
   const lineHeight = Math.max(look.size(17), look.factLineHeight);
   const text = { ...look.factText(look.ink), lineHeight, includeFontPadding: false };
+  const streamLine = [view.pausedStreams?.audio, view.pausedStreams?.subtitle].filter(Boolean).join(' · ');
   const clockText = { ...text, fontVariant: ['tabular-nums' as const], textAlign: 'right' as const };
   return (
     <View
@@ -44,23 +45,7 @@ export function PausedInfoContent({ look, episodeLine, view, live, paddingHorizo
     >
       <View style={{ flex: 1, minWidth: 0, gap: look.size(3) }}>
         {episodeLine ? <Text numberOfLines={1} style={text}>{episodeLine}</Text> : null}
-        <View style={{ flexDirection: 'row', gap: look.size(4) }}>
-          {[view.pausedStreams?.audio, view.pausedStreams?.subtitle].map((label, index) => label ? (
-            <View
-              key={index}
-              style={{
-                flexShrink: 1,
-                minWidth: 0,
-                backgroundColor: look.glass,
-                paddingHorizontal: look.size(6),
-                paddingVertical: look.size(2),
-                borderRadius: geom.thumbRadius,
-              }}
-            >
-              <Text numberOfLines={1} style={text}>{label}</Text>
-            </View>
-          ) : null)}
-        </View>
+        {streamLine ? <Text numberOfLines={1} style={[text, { color: look.inkSecondary }]}>{streamLine}</Text> : null}
       </View>
       <View style={{ maxWidth: '44%' }}>
         <Text numberOfLines={1} style={clockText}>{time(now)}</Text>

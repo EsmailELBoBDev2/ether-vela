@@ -462,7 +462,7 @@ function PausedTabStrip({
                   numberOfLines={1}
                   style={look.text(
                     labelSize,
-                    active ? 650 : 500,
+                    600,
                     active ? (toggleFocused ? look.inkInverse : look.ink) : (toggleFocused ? look.inkSecondary : look.inkQuiet),
                   )}
                 >
@@ -559,7 +559,7 @@ function TabLabelButton({
     >
       <Text
         numberOfLines={1}
-        style={look.text(fontSize, active ? 650 : 500, focused ? look.inkInverse : active || hovered ? look.ink : look.inkQuiet)}
+        style={look.text(fontSize, 600, focused ? look.inkInverse : active || hovered ? look.ink : look.inkQuiet)}
       >
         {label}
       </Text>
