@@ -229,6 +229,23 @@ test('a ready WebKit clock can settle a distant original seek without a playing 
   expect(readSubtitlePosition(host)).toBe(96);
 });
 
+test('an ordinary live seek on a rebased clock waits for its completion event instead of resetting progress', () => {
+  const video = { currentTime: 40, paused: false, readyState: 4, seeking: false } as HTMLVideoElement;
+  const host = createHostContext(video, () => {}, undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  host.media.backend = 'native-hls';
+  host.media.source = { delivery: 'hls', original: false } as Source;
+  host.playback.wantsPlay = true;
+  host.playback.status = 'playing';
+  host.session.pendingSeek = { position: 100, authorized: true, startedAt: 0, commandId: 7 };
+  expect(settleMediaSeek(host, { now: 0 })).toBe(false);
+  expect(settleMediaSeek(host, { now: 5000 })).toBe(false);
+  expect(host.session.clampedSeekId).toBeUndefined();
+  expect(settleMediaSeek(host, { completion: 'media', now: 5001 })).toBe(true);
+  expect(host.session.pendingSeek).toBeUndefined();
+  expect(host.session.clampedSeekId).toBeUndefined();
+});
+
 test('a normal published seek lands as soon as its clock is at the target, even with only current data', () => {
   const video = { currentTime: 100, paused: false, readyState: 2, seeking: false } as HTMLVideoElement;
   const host = createHostContext(video, () => {}, undefined, false, undefined, {} as never);

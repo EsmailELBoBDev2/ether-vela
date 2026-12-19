@@ -24,6 +24,9 @@ export function settleMediaSeek(context: HostContext, options: {
   const immediate = atTarget || (!seek.published && (options.completion === 'play' ||
     (options.completion === 'media' && (source?.delivery !== 'file' || !source.original))));
   if (!immediate) {
+    // Only published seeks and original files could stall before; a segmented or live
+    // seek (whose clock can be rebased) still lands only on its completion events.
+    if (!seek.published && (source?.delivery !== 'file' || !source.original)) return false;
     const ready = !options.interrupted && !video.seeking && !video.error && Number.isFinite(video.currentTime) &&
       (!pipeline || (pipeline.initialPositionPlaced && seek.placed !== false)) &&
       (wantsPlay ? !video.paused && video.readyState >= 3 : video.paused && video.readyState >= 2);
