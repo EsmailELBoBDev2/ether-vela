@@ -37,13 +37,13 @@ version=$(node -p "require('./apps/vela/app.json').expo.version")
 if [ "$play" = 1 ]; then
   export VELA_PLAY_BUNDLE=1
   umask 077
-  tools/android-tv.sh --prebuild --bundle "${phone[@]}"
+  tools/android-tv.sh --prebuild --bundle ${phone[@]+"${phone[@]}"}
   install -m 600 "$(dirname "$GRADLE_USER_HOME")/gradle-build/android/Vela/app/outputs/bundle/release/app-release.aab" \
     "$out/Vela-$version-$suffix.aab"
   (cd "$out" && sha256sum "Vela-$version-$suffix.aab")
   exit 0
 fi
-tools/android-tv.sh --prebuild --no-install "${phone[@]}"
+tools/android-tv.sh --prebuild --no-install ${phone[@]+"${phone[@]}"}
 apk="$(dirname "$GRADLE_USER_HOME")/gradle-build/android/Vela/app/outputs/apk/release/app-release.apk"
 cp "$apk" "$out/Vela-$version-$suffix.apk"
 sha256sum "$out/Vela-$version-$suffix.apk"
@@ -54,7 +54,7 @@ cp "$(dirname "$GRADLE_USER_HOME")/gradle-build/android/Vela/app/outputs/bundle/
 # Large universal downloads also get smaller ARM alternatives; universal remains the default.
 if [ "$(wc -c < "$apk")" -gt 104857600 ]; then
   for abi in armeabi-v7a arm64-v8a; do
-    VELA_ANDROID_ABI="$abi" tools/android-tv.sh --prebuild --no-install "${phone[@]}"
+    VELA_ANDROID_ABI="$abi" tools/android-tv.sh --prebuild --no-install ${phone[@]+"${phone[@]}"}
     cp "$apk" "$out/Vela-$version-$suffix-$abi.apk"
   done
 fi
