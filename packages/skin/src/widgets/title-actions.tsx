@@ -132,7 +132,8 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
     finally { setBusy(false); }
   };
   const quiet = look.text({ 'font-size': small ? '13px' : '16px', color: '$ui.inkSecondary' });
-  const panelRadius = Math.min(look.ui.radiusPanel, 28);
+  const px = look.px;
+  const panelRadius = px(Math.min(look.ui.radiusPanel, 28));
   const row = (version: VersionItem) => ({
     version, selected: version.id === currentId, disabled: !open || busy, small,
     controlRef: version.id === entryId ? entry : undefined, run: () => onChoose(version),
@@ -142,37 +143,37 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
       onRequestClose={onClose} onClosed={onClosed} initialFocus={entry}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, small
         ? { justifyContent: 'flex-end', alignItems: 'stretch' }
-        : { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        : { justifyContent: 'center', alignItems: 'center', padding: px(24) }]}>
         <ScrollView testID="versions-sheet" style={{
-          flexGrow: 0, flexShrink: 1, maxHeight: small ? '88%' : '90%', width: small ? '100%' : 720, maxWidth: '100%',
+          flexGrow: 0, flexShrink: 1, maxHeight: small ? '88%' : '90%', width: small ? '100%' : px(720), maxWidth: '100%',
           backgroundColor: look.ui.page, borderRadius: panelRadius,
           ...(small ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null),
-        }} contentContainerStyle={{ paddingHorizontal: small ? 16 : 28, paddingTop: small ? 10 : 24, paddingBottom: small ? 28 : 28, gap: small ? 14 : 18 }}>
+        }} contentContainerStyle={{ paddingHorizontal: small ? 16 : px(28), paddingTop: small ? 10 : px(24), paddingBottom: small ? 28 : px(28), gap: small ? 14 : px(18) }}>
           {small ? <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: look.ui.trackStrong }} /> : null}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : px(14) }}>
             <SheetChoice label="Close" disabled={!open} run={onClose} controlRef={entryId === undefined ? entry : undefined}
-              style={focused => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+              style={focused => ({ width: px(44), height: px(44), borderRadius: px(22), alignItems: 'center', justifyContent: 'center',
                 borderWidth: 2, borderColor: focused ? look.ui.accent : 'transparent', backgroundColor: focused ? look.ui.focusFill : 'transparent' })}>
-              <Glyph symbol="back" size={small ? 22 : 26} color={look.ui.ink} />
+              <Glyph symbol="back" size={small ? 22 : px(26)} color={look.ui.ink} />
             </SheetChoice>
             <Text accessibilityRole="header" style={look.text({ 'font-size': small ? '22px' : '30px', 'font-weight': '700' })}>Versions</Text>
           </View>
           {auto ? <AutoVersionCard {...row(auto)} pick={pick} reason={data.autoSelectionReason?.message} /> : null}
-          {groups.map(group => <View key={group.tier} style={{ gap: small ? 8 : 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 2 }}>
+          {groups.map(group => <View key={group.tier} style={{ gap: small ? 8 : px(10) }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: px(8), paddingHorizontal: px(2) }}>
               <Text style={[look.text({ 'font-size': small ? '14px' : '17px', 'font-weight': '600', color: '$ui.inkSecondary' }), { textTransform: 'uppercase', letterSpacing: 0.6 }]}>{group.heading}</Text>
               {tierAbove(group.tier, pick) ? <Text style={[look.text({ 'font-size': small ? '12px' : '15px', color: '$ui.inkSecondary' }), {
-                paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, borderWidth: 1, borderColor: look.ui.glassEdgeStrong,
+                paddingHorizontal: px(10), paddingVertical: px(3), borderRadius: 999, borderWidth: 1, borderColor: look.ui.glassEdgeStrong,
               }]}>Higher quality</Text> : null}
             </View>
-            <View style={{ backgroundColor: look.ui.raised, borderRadius: Math.min(panelRadius, 18), overflow: 'hidden' }}>
+            <View style={{ backgroundColor: look.ui.raised, borderRadius: Math.min(panelRadius, px(18)), overflow: 'hidden' }}>
               {group.versions.map((version, index) => <VersionRow key={version.id} {...row(version)} first={index === 0} />)}
             </View>
           </View>)}
           {data.rememberedChoice?.scope === 'show' ? <Text style={quiet}>Remembered for this show: {data.rememberedChoice.label}</Text> : null}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
           {data.rememberedChoice ? <SheetChoice label="Use automatic" run={() => void automatic()} disabled={!open || busy}
-            style={focused => ({ ...versionControlLayout(look.ui.radiusControl), alignSelf: 'flex-start', justifyContent: 'center',
+            style={focused => ({ ...canvasControlLayout(look), alignSelf: 'flex-start', justifyContent: 'center',
               borderColor: focused ? look.ui.accent : 'transparent', backgroundColor: focused ? look.ui.focusFill : look.ui.control })}>
             <Text style={look.text({ 'font-size': small ? '15px' : '19px', 'font-weight': '700' })}>Use automatic</Text>
           </SheetChoice> : null}
@@ -192,30 +193,40 @@ function versionRowLabel(version: VersionItem): string {
   return [name, versionStereoLabel(version), facts, release, versionBadge(version, 'detail'), versionAvailability(version)].filter(Boolean).join('. ');
 }
 
+/** A version control's layout in this screen's points: `versionControlLayout` authored on the TV canvas. */
+function canvasControlLayout(look: ReturnType<typeof useLook>) {
+  const layout = versionControlLayout(look.ui.radiusControl);
+  return {
+    ...layout, minHeight: look.px(layout.minHeight), borderRadius: look.px(layout.borderRadius),
+    paddingHorizontal: look.px(layout.paddingHorizontal), paddingVertical: look.px(layout.paddingVertical),
+  };
+}
+
 function AutoVersionCard({ version, selected, disabled, small, run, controlRef, pick, reason }: SheetRowProps & { pick?: VersionItem; reason?: string }) {
   const look = useLook();
   const unavailable = versionIsUnavailable(version);
   const facts = pick ? versionRowFacts(pick) : '';
   const detail = reason || facts || 'The best version for this device';
+  const px = look.px;
   return (
     <SheetChoice controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
       label={versionRowLabel(version)} style={focused => ({
-        flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: small ? 14 : 18, paddingHorizontal: small ? 16 : 22,
-        borderRadius: Math.min(look.ui.radiusPanel, 18), borderWidth: 2,
+        flexDirection: 'row', alignItems: 'center', gap: px(12), paddingVertical: small ? 14 : px(18), paddingHorizontal: small ? 16 : px(22),
+        borderRadius: px(Math.min(look.ui.radiusPanel, 18)), borderWidth: 2,
         borderColor: focused ? look.ui.ink : look.ui.accent, backgroundColor: focused ? look.ui.focusFill : look.ui.focusHalo,
       })}>
-      <View style={{ flex: 1, gap: 4 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+      <View style={{ flex: 1, gap: px(4) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: px(10) }}>
           <Text style={[look.text({ 'font-size': small ? '14px' : '17px', 'font-weight': '700', color: '$ui.onAccent' }), {
-            backgroundColor: look.ui.accent, paddingHorizontal: 10, paddingVertical: 2, borderRadius: 999, overflow: 'hidden',
+            backgroundColor: look.ui.accent, paddingHorizontal: px(10), paddingVertical: px(2), borderRadius: 999, overflow: 'hidden',
           }]}>Auto</Text>
           {pick ? <Text style={look.text({ 'font-size': small ? '19px' : '24px', 'font-weight': '700' })}>{versionRowTitle(pick)}</Text> : null}
-          {selected ? <Glyph symbol="checkmark" size={small ? 16 : 20} color={look.ui.accent} /> : null}
+          {selected ? <Glyph symbol="checkmark" size={small ? 16 : px(20)} color={look.ui.accent} /> : null}
         </View>
         <Text style={look.text({ 'font-size': small ? '14px' : '17px', color: '$ui.inkSecondary' })} numberOfLines={2}>{unavailable ? versionAvailability(version) : detail}</Text>
       </View>
-      <View style={{ width: small ? 44 : 52, height: small ? 44 : 52, borderRadius: 26, backgroundColor: look.ui.accent, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ marginLeft: 3 }}><Glyph symbol="play-fill" size={small ? 20 : 24} color={look.ui.onAccent} /></View>
+      <View style={{ width: small ? 44 : px(52), height: small ? 44 : px(52), borderRadius: px(26), backgroundColor: look.ui.accent, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ marginLeft: px(3) }}><Glyph symbol="play-fill" size={small ? 20 : px(24)} color={look.ui.onAccent} /></View>
       </View>
     </SheetChoice>
   );
@@ -232,29 +243,30 @@ function VersionRow({ version, selected, disabled, small, run, controlRef, first
   const release = versionSheetFacts(version).release;
   const secondary = look.text({ 'font-size': small ? '14px' : '17px', color: '$ui.inkSecondary' });
   const lines = unavailable ? [status] : [facts, ready ? '' : status].filter(Boolean);
+  const px = look.px;
   return (
     <SheetChoice controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
       label={versionRowLabel(version)} style={focused => ({
-        flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: small ? 12 : 16, paddingHorizontal: small ? 16 : 22,
-        borderWidth: 2, borderColor: focused ? look.ui.accent : 'transparent', borderRadius: Math.min(look.ui.radiusPanel, 18),
+        flexDirection: 'row', alignItems: 'center', gap: px(12), paddingVertical: small ? 12 : px(16), paddingHorizontal: small ? 16 : px(22),
+        borderWidth: 2, borderColor: focused ? look.ui.accent : 'transparent', borderRadius: px(Math.min(look.ui.radiusPanel, 18)),
         backgroundColor: focused ? look.ui.focusFill : 'transparent', opacity: unavailable ? 0.5 : 1,
       })}>
-      {first ? null : <View pointerEvents="none" style={{ position: 'absolute', top: -1, left: small ? 16 : 22, right: small ? 16 : 22, height: StyleSheet.hairlineWidth, backgroundColor: look.ui.track }} />}
-      <View style={{ flex: 1, gap: 3 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+      {first ? null : <View pointerEvents="none" style={{ position: 'absolute', top: -1, left: small ? 16 : px(22), right: small ? 16 : px(22), height: StyleSheet.hairlineWidth, backgroundColor: look.ui.track }} />}
+      <View style={{ flex: 1, gap: px(3) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: px(8) }}>
           <Text style={look.text({ 'font-size': small ? '17px' : '21px', 'font-weight': '700' })}>{versionRowTitle(version)}</Text>
           {badge ? <Text style={[look.text({ 'font-size': small ? '12px' : '14px', 'font-weight': '600', color: '$ui.inkSecondary' }), {
-            paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: look.ui.control, overflow: 'hidden',
+            paddingHorizontal: px(8), paddingVertical: px(2), borderRadius: 999, backgroundColor: look.ui.control, overflow: 'hidden',
           }]}>{badge}</Text> : null}
         </View>
         {lines.map(line => <Text key={line} style={secondary}>{line}</Text>)}
         {release ? <Text style={look.text({ 'font-size': small ? '12px' : '15px', color: '$ui.inkQuiet' })} numberOfLines={1}>{release}</Text> : null}
       </View>
       {unavailable ? null : <View style={{
-        width: small ? 34 : 40, height: small ? 34 : 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+        width: small ? 34 : px(40), height: small ? 34 : px(40), borderRadius: px(20), alignItems: 'center', justifyContent: 'center',
         borderWidth: selected ? 0 : 2, borderColor: look.ui.inkSecondary, backgroundColor: selected ? look.ui.accent : 'transparent',
       }}>
-        <View style={{ marginLeft: 2 }}><Glyph symbol={selected ? 'checkmark' : 'play-fill'} size={small ? 14 : 16} color={selected ? look.ui.onAccent : look.ui.inkSecondary} /></View>
+        <View style={{ marginLeft: px(2) }}><Glyph symbol={selected ? 'checkmark' : 'play-fill'} size={small ? 14 : px(16)} color={selected ? look.ui.onAccent : look.ui.inkSecondary} /></View>
       </View>}
     </SheetChoice>
   );
@@ -284,7 +296,7 @@ function VersionControl({ label, selected, disabled, run, testID, children, cont
     aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
     onFocus={() => { setFocused(true); onEntryFocus?.(); }} onBlur={() => setFocused(false)}
     style={{
-      ...versionControlLayout(look.ui.radiusControl), justifyContent: 'center', gap: 2,
+      ...canvasControlLayout(look), justifyContent: 'center', gap: look.px(2),
       borderColor: focused ? look.ui.accent : 'transparent',
       backgroundColor: focused ? look.ui.focusFill : look.ui.raised,
       opacity: disabled ? 0.55 : 1,
@@ -526,10 +538,10 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
     <SheetModal open={!!choices || (showPreparation && !!preparation)} openedBy={lastInput()}
       dismissOnBackdrop={!busy && !preparation}
       scrim={look.ui.scrim} still={look.still} onRequestClose={closeChoices} initialFocus={entry}>
-      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: look.px(16) }]}>
         <ScrollView testID="download-quality-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '90%',
-          width: 480, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
-          contentContainerStyle={{ padding: 16, gap: 8 }}>
+          width: look.px(480), maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.px(look.ui.radiusPanel) }}
+          contentContainerStyle={{ padding: look.px(16), gap: look.px(8) }}>
           <Text accessibilityRole="header" style={look.text({ 'font-size': '22px', 'font-weight': '700' })}>
             {busy || preparation ? 'Preparing download' : 'Download quality'}
           </Text>
