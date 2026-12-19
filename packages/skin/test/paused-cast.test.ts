@@ -3,7 +3,7 @@ import type { Card, DetailModel } from '@vela/core';
 import { tvPixelScale } from '../src/tv-pixel-scale';
 import { tvControlScale } from '../src/tv-scale';
 import { captionInsets } from '../src/widgets/player/caption-area';
-import { mergeCastPeople, pausedAccessoryBounds, pausedAccessoryVisibility, pausedCastBounds, pausedCastStripLayout } from '../src/widgets/player/paused-cast-model';
+import { mergeCastPeople, pausedAccessoryBounds, pausedAccessoryVisibility, pausedCastBounds, pausedCastStripLayout, pausedRailsEligible } from '../src/widgets/player/paused-cast-model';
 import { bottomBarPadding, bottomBarReach, phoneControlLayout } from '../src/widgets/player/phone-layout';
 
 const defaults = { hideEpisodeStills: false, hideEpisodeSummaries: false, hideEpisodeNames: false };
@@ -163,4 +163,58 @@ test('the cast keeps its slot when a short phone has no room left for pause info
   const bounds = pausedAccessoryBounds(look, 177, 0, 54, true, { cast: true, info: true });
   expect(bounds.cast).toEqual({ top: 71, bottom: 115 });
   expect(bounds.info).toBeUndefined();
+});
+
+test('a 960×540 TV frame fits pause info, chapters, play queue and cast within the height budget', () => {
+  const width = 960;
+  const height = 540;
+  const layout = phoneControlLayout(width, height, false, true);
+  const look = {
+    small: layout.compact,
+    short: layout.short,
+    size: (px: number) => Math.round(px * tvControlScale(height)),
+    factLineHeight: Math.ceil(18 * tvPixelScale(width, height)),
+  };
+  const controlsTop = height - bottomBarReach(100, bottomBarPadding(look, 0));
+  const headerHeight = look.size(108);
+  const bounds = pausedAccessoryBounds(look, controlsTop, 0, headerHeight, true, {
+    cast: true, info: true, chapters: true, playQueue: true,
+  });
+  expect(bounds.cast).toBeDefined();
+  expect(bounds.playQueue).toBeDefined();
+  expect(bounds.chapters).toBeDefined();
+  expect(bounds.info).toBeDefined();
+  // Visual stack top-to-bottom: info -> chapters -> playQueue -> cast.
+  expect(bounds.info!.top).toBeGreaterThanOrEqual(headerHeight);
+  expect(bounds.info!.bottom).toBeLessThan(bounds.chapters!.top);
+  expect(bounds.chapters!.bottom).toBeLessThan(bounds.playQueue!.top);
+  expect(bounds.playQueue!.bottom).toBeLessThan(bounds.cast!.top);
+});
+
+test('short frames keep cast over rails, and let chapters take the slot when cast is absent', () => {
+  const look = { small: true, short: true, size: (px: number) => px, factLineHeight: 16 };
+  const withCast = pausedAccessoryBounds(look, 177, 0, 54, true, {
+    cast: true, info: true, chapters: true, playQueue: true,
+  });
+  expect(withCast.cast).toEqual({ top: 71, bottom: 115 });
+  expect(withCast.info).toBeUndefined();
+  expect(withCast.chapters).toBeUndefined();
+  expect(withCast.playQueue).toBeUndefined();
+
+  const withoutCast = pausedAccessoryBounds(look, 177, 0, 54, false, {
+    cast: false, info: false, chapters: true, playQueue: true,
+  });
+  expect(withoutCast.chapters).toEqual({ top: 93, bottom: 169 });
+  expect(withoutCast.playQueue).toBeUndefined();
+});
+
+test('pausedRailsEligible follows PausedInfo visibility and stays off live TV', () => {
+  const paused = pausedAccessoryVisibility('paused', false, false, true, false);
+  const scrubbing = pausedAccessoryVisibility('paused', true, true, true, false);
+  const statsPinned = pausedAccessoryVisibility('paused', false, false, true, true);
+  expect(pausedRailsEligible(true, paused, false)).toBe(true);
+  expect(pausedRailsEligible(false, paused, false)).toBe(false);
+  expect(pausedRailsEligible(true, paused, true)).toBe(false);
+  expect(pausedRailsEligible(true, scrubbing, false)).toBe(false);
+  expect(pausedRailsEligible(true, statsPinned, false)).toBe(false);
 });

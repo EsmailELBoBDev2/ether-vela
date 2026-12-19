@@ -904,6 +904,7 @@
   "player.pausedCast": "Cast",
   "player.pause.endsAt": "Ends at {time}",
   "player.pause.subtitlesOff": "Subtitles off",
+  "player.pause.playQueue": "Play Queue",
   "player.upNextCountdown": "Up Next countdown",
   "player.secondsOption": "{seconds} s",
   "player.autoplayNext": "Autoplay next episode",

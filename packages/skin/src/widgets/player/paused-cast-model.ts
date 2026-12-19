@@ -20,6 +20,12 @@ export const PAUSED_CAST_CREDIT_MAX_WIDTH = {
   regular: 208,
 } as const;
 
+/** Design height of a paused rail (section header + one row of compact horizontal cards). */
+export const PAUSED_RAIL_HEIGHT = {
+  short: 76,
+  regular: 90,
+} as const;
+
 export interface PausedCastStripLayout {
   creditWidth: number;
   minCreditWidth: number;
@@ -71,6 +77,15 @@ export function pausedAccessoryVisibility(
   };
 }
 
+/** Paused rails follow the same pause-only and occlusion rules as PausedInfo, and stay off live TV. */
+export function pausedRailsEligible(
+  accessoriesVisible: boolean,
+  accessories: { info: boolean },
+  live: boolean,
+): boolean {
+  return accessoriesVisible && accessories.info && !live;
+}
+
 /** Place the compact strip above the measured transport (and its optional skip button). */
 export function pausedCastBounds(
   controlsTop: number, chromeTop: number, headerHeight: number, stripHeight: number, gap: number, skipHeight: number,
@@ -80,20 +95,56 @@ export function pausedCastBounds(
   if (Number.isFinite(top) && top >= chromeTop + headerHeight) return { top, bottom };
 }
 
-/** Reserve the cast's slot first so it survives on short frames. */
+/**
+ * Reserve vertical slots above the transport within the frame's height budget.
+ * Priority when space is short: cast, then info, then chapters, then play queue.
+ * Accepted surfaces stack from the bottom up: cast, play queue, chapters, info
+ * (so info crowns the paused stack visually and rails replace cast when cast is absent).
+ */
 export function pausedAccessoryBounds(
   look: Pick<PlayerLook, 'small' | 'short' | 'size' | 'factLineHeight'>,
   controlsTop: number, chromeTop: number, headerHeight: number, skip: boolean,
-  visible: { cast: boolean; info: boolean },
+  visible: { cast: boolean; info: boolean; chapters?: boolean; playQueue?: boolean },
 ) {
   const gap = look.size(look.small ? 8 : 12);
   const skipHeight = skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0;
   const castHeight = look.size(look.short ? 44 : 56);
-  const cast = visible.cast ? pausedCastBounds(controlsTop, chromeTop, headerHeight, castHeight, gap, skipHeight) : undefined;
-  const info = visible.info
-    ? pausedCastBounds(cast?.top ?? controlsTop, chromeTop, headerHeight, pausedInfoHeight(look), gap, cast ? 0 : skipHeight)
-    : undefined;
-  return { cast, info, castHeight };
+  const railHeight = look.size(look.short ? PAUSED_RAIL_HEIGHT.short : PAUSED_RAIL_HEIGHT.regular);
+  const infoHeight = pausedInfoHeight(look);
+  const minTop = chromeTop + headerHeight;
+
+  let cursor = controlsTop - skipHeight;
+  const reserve = (wanted: boolean | undefined, height: number): boolean => {
+    if (!wanted) return false;
+    const nextTop = cursor - gap - height;
+    if (!Number.isFinite(nextTop) || nextTop < minTop) return false;
+    cursor = nextTop;
+    return true;
+  };
+
+  const keepCast = reserve(visible.cast, castHeight);
+  const keepInfo = reserve(visible.info, infoHeight);
+  const keepChapters = reserve(visible.chapters, railHeight);
+  const keepPlayQueue = reserve(visible.playQueue, railHeight);
+
+  let anchor = controlsTop;
+  let pendingSkip = skipHeight;
+  const place = (keep: boolean, height: number): { top: number; bottom: number } | undefined => {
+    if (!keep) return undefined;
+    const rect = pausedCastBounds(anchor, chromeTop, headerHeight, height, gap, pendingSkip);
+    if (rect) {
+      anchor = rect.top;
+      pendingSkip = 0;
+    }
+    return rect;
+  };
+
+  const cast = place(keepCast, castHeight);
+  const playQueue = place(keepPlayQueue, railHeight);
+  const chapters = place(keepChapters, railHeight);
+  const info = place(keepInfo, infoHeight);
+
+  return { cast, info, chapters, playQueue, castHeight, railHeight };
 }
 
 /** Size the cast strip to hug its credits up to the available width, scrolling only past it. */

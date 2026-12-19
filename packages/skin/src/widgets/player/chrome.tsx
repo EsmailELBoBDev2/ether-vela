@@ -34,10 +34,13 @@ import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, skipPlacement } from './phone-layout';
+import { chapterAt } from './chapters';
 import { PausedCast } from './paused-cast';
-import { pausedAccessoryBounds, pausedAccessoryVisibility } from './paused-cast-model';
+import { pausedAccessoryBounds, pausedAccessoryVisibility, pausedRailsEligible } from './paused-cast-model';
 import { PausedInfo } from './paused-info';
 import { pausedEpisodeLine } from './paused-info-model';
+import { PausedChaptersRail, PausedPlayQueueRail } from './paused-rail';
+import { hasPausedChapters, hasPausedPlayQueue, pausedRailKeyMove, pausedRailOrder, pausedRailVerticalTarget, type PausedRailDirection, type PausedRailKeyState, type PausedRailKind } from './paused-rails-model';
 import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreviewSource, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
@@ -741,6 +744,24 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown,
   });
 
+  const [timelineNode, setTimelineNode] = useState<number | undefined>();
+  const [toggleNode, setToggleNode] = useState<number | undefined>();
+  const [chaptersNode, setChaptersNode] = useState<number | undefined>();
+  const [playQueueNode, setPlayQueueNode] = useState<number | undefined>();
+  const [rememberedRail, setRememberedRail] = useState<Partial<Record<PausedRailKind, number>>>({});
+  useEffect(() => { setRememberedRail({}); }, [sessionId, state.target?.id]);
+  const pausedRailKeyState = useRef<PausedRailKeyState>({
+    rails: [],
+    counts: { chapters: 0, playQueue: 0 },
+    remembered: {},
+    currentChapter: 0,
+  });
+  const navigatePausedRails = (direction: PausedRailDirection, activeId: string | null | undefined) => {
+    const move = pausedRailKeyMove(direction, activeId, pausedRailKeyState.current);
+    if (!move.consumed) return false;
+    if (move.target) focusPlayerButton(move.target);
+    return true;
+  };
   const remoteTimeline = useRef<RemoteTimeline | null>(null);
   useShortcuts({
     active: state.routeFocused !== false,
@@ -759,7 +780,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     stepBlocked: blocked,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
-    toggleInfo, enterRowInfo,
+    toggleInfo, enterRowInfo, navigatePausedRails,
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => popMenu('route'),
     close: state.close,
@@ -902,12 +923,39 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // A pinned Playback info card already carries the stream facts and needs the room above the cast.
   const pausedAccessories = pausedAccessoryVisibility(view.state, active, scrubClearance > 0,
     lastTransport.current?.sessionId === sessionId && lastTransport.current.paused, statsEligible);
-  const { cast: castBounds, info: pauseInfoBounds, castHeight } = pausedAccessoryBounds(
+  const railsEligible = pausedRailsEligible(accessoriesVisible, pausedAccessories, live.live);
+  const hasChaptersRail = railsEligible && hasPausedChapters(view.chapters);
+  const hasPlayQueueRail = railsEligible && hasPausedPlayQueue(state.playQueue?.episodes);
+  const {
+    cast: castBounds,
+    info: pauseInfoBounds,
+    chapters: chaptersBounds,
+    playQueue: playQueueBounds,
+    castHeight,
+    railHeight,
+  } = pausedAccessoryBounds(
     look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, {
       cast: accessoriesVisible && pausedAccessories.cast && choices.showCastWhenPaused && !!state.cast?.people.length,
       info: accessoriesVisible && pausedAccessories.info,
+      chapters: hasChaptersRail,
+      playQueue: hasPlayQueueRail,
     });
-  const accessoryBounds = pauseInfoBounds ?? castBounds;
+  const visibleRails = pausedRailOrder({ chapters: !!chaptersBounds, playQueue: !!playQueueBounds });
+  pausedRailKeyState.current = {
+    rails: visibleRails,
+    counts: { chapters: view.chapters.length, playQueue: state.playQueue?.episodes.length ?? 0 },
+    remembered: rememberedRail,
+    currentChapter: chapterAt(view.chapters, view.position),
+  };
+  const railNode = (kind: PausedRailKind) => (kind === 'chapters' ? chaptersNode : playQueueNode);
+  const resolveVerticalNode = (stop: ReturnType<typeof pausedRailVerticalTarget>): number | undefined => {
+    if (stop === 'timeline') return timelineNode;
+    if (stop === 'toggle') return toggleNode;
+    return stop ? railNode(stop) : undefined;
+  };
+  const timelineNextFocusDown = visibleRails.length ? railNode(visibleRails[0]!) : undefined;
+  const accessoryBounds = pauseInfoBounds ?? chaptersBounds ?? playQueueBounds ?? castBounds;
+  const bottomAccessory = castBounds ?? playQueueBounds ?? chaptersBounds ?? pauseInfoBounds;
   const detailTitle = env.detail?.title[0];
   const watchedTitle = state.target?.kind === 'title' && state.target.id === detailTitle?.id ? detailTitle : undefined;
   const episodeLine = pauseInfoBounds ? pausedEpisodeLine(watchedTitle) : '';
@@ -926,7 +974,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     toFrame(overlayCorners.topLeft),
     toFrame(overlayCorners.topRight),
     accessoryBounds && toFrame({ left: frame.left, top: accessoryBounds.top, right: width - frame.right,
-      bottom: castBounds?.bottom ?? accessoryBounds.bottom }),
+      bottom: bottomAccessory?.bottom ?? accessoryBounds.bottom }),
   ];
   const statsCard = { left: statsBounds?.left ?? look.gutter, right: statsBounds?.right ?? look.gutter + look.size(200),
     height: statsBounds ? statsBounds.bottom - statsBounds.top : 0 };
@@ -1070,6 +1118,13 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     onNextIntent: idle.stir,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
     timelineFocus: (focused: boolean) => { if (focused) setStageKept(false); },
+    onTimelineNode: (tag: number | undefined) => setTimelineNode(previous => (previous === tag ? previous : tag)),
+    onToggleNode: (tag: number | undefined) => setToggleNode(previous => (previous === tag ? previous : tag)),
+    onChaptersNode: (tag: number | undefined) => setChaptersNode(previous => (previous === tag ? previous : tag)),
+    onPlayQueueNode: (tag: number | undefined) => setPlayQueueNode(previous => (previous === tag ? previous : tag)),
+    rememberChapters: (index: number) => setRememberedRail(previous => (previous.chapters === index ? previous : { ...previous, chapters: index })),
+    rememberPlayQueue: (index: number) => setRememberedRail(previous => (previous.playQueue === index ? previous : { ...previous, playQueue: index })),
+    onRailFocusActivity: () => { if (tv) idle.stir(); },
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
@@ -1212,6 +1267,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           stepFrom={steady.stepFrom}
           remoteTimeline={remoteTimeline}
           onTimelineFocus={steady.timelineFocus}
+          timelineNextFocusDown={timelineNextFocusDown}
+          onTimelineNode={steady.onTimelineNode}
+          onToggleNode={steady.onToggleNode}
           blocked={blocked}
           opened={opened}
           inlineChapters={inlineChapters}
@@ -1247,6 +1305,22 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
         bottom={height - frame.bottom - castBounds.bottom} height={castHeight} zIndex={transportLayer?.zIndex}
         availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
+      {chaptersBounds ? <PausedChaptersRail look={look} view={view} thumbnail={state.thumbnail} disabled={blocked}
+        onSeek={steady.seek} bottom={height - frame.bottom - chaptersBounds.bottom} height={railHeight}
+        zIndex={transportLayer?.zIndex} availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)}
+        rememberedIndex={rememberedRail.chapters}
+        nextFocusUp={resolveVerticalNode(pausedRailVerticalTarget(visibleRails, 'chapters', 'up'))}
+        nextFocusDown={resolveVerticalNode(pausedRailVerticalTarget(visibleRails, 'chapters', 'down'))}
+        onEntryNode={steady.onChaptersNode} onRememberIndex={steady.rememberChapters}
+        onFocusActivity={steady.onRailFocusActivity} /> : null}
+      {playQueueBounds && state.playQueue ? <PausedPlayQueueRail look={look} playQueue={state.playQueue}
+        bottom={height - frame.bottom - playQueueBounds.bottom} height={railHeight}
+        zIndex={transportLayer?.zIndex} availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)}
+        rememberedIndex={rememberedRail.playQueue}
+        nextFocusUp={resolveVerticalNode(pausedRailVerticalTarget(visibleRails, 'playQueue', 'up'))}
+        nextFocusDown={resolveVerticalNode(pausedRailVerticalTarget(visibleRails, 'playQueue', 'down'))}
+        onEntryNode={steady.onPlayQueueNode} onRememberIndex={steady.rememberPlayQueue}
+        onFocusActivity={steady.onRailFocusActivity} /> : null}
       {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipLayout.offset}
         zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seek} /> : null}
       <View
