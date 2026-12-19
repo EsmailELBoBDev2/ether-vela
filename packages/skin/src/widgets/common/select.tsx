@@ -91,7 +91,7 @@ function Choices({
     'box-shadow': '0px 24px 80px $ui.shadow',
   });
   return (
-    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', padding: 24, paddingLeft: 24 + (sides?.left ?? 0), paddingRight: 24 + (sides?.right ?? 0) }]}>
+    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', padding: look.px(24), paddingLeft: look.px(24) + (sides?.left ?? 0), paddingRight: look.px(24) + (sides?.right ?? 0) }]}>
       <Pressable
         style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.scrim }]}
         onPress={onClose}

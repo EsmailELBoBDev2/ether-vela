@@ -67,17 +67,18 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
   }).current;
   useEffect(() => holdBack(() => { goBack(); return true; }), []);
   const { width: vw, height: vh } = host.viewport;
+  const px = look.px;
   const panelWidth = Math.min(width, vw - 32);
   const frame = placement === 'popover' && anchor
     ? { position: 'absolute' as const, top: anchor.y + anchor.height + 8, left: Math.max(16, Math.min(anchor.x + anchor.width - panelWidth, vw - panelWidth - 16)), width: panelWidth, maxHeight: Math.max(240, vh - anchor.y - anchor.height - 24) }
-    : { width: Platform.isTV ? Math.min(560, vw - 64) : panelWidth, maxHeight: vh * 0.8 };
+    : { width: Platform.isTV ? Math.min(px(560), vw - px(64)) : panelWidth, maxHeight: vh * 0.8 };
   const surface = look.box({ 'background-color': blurSurfaceBackground(look.ui.popover, supportsBackdropBlur()), border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 24px 80px $ui.shadow',
     'border-radius': '$ui.radiusPanel' });
   const chrome = [surface, Platform.OS === 'web' ? { backdropFilter: 'blur(28px) saturate(1.4)', WebkitBackdropFilter: 'blur(28px) saturate(1.4)' } as never : null];
-  const contentStyle = { padding: 16, gap: 14 };
+  const contentStyle = { padding: px(16), gap: px(14) };
   const accessibility = { accessibilityViewIsModal: true, accessibilityRole: Platform.OS === 'web' ? 'dialog' as never : undefined, accessibilityLabel: label };
   return <SheetModal openedBy={lastInput()} open scrim={placement === 'popover' ? 'rgba(0, 0, 0, 0.16)' : look.ui.scrim} still={look.still} onRequestClose={systemTvFocus() ? () => close.current() : goBack}>
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, placement === 'centre' ? { alignItems: 'center', justifyContent: 'center', padding: 20 } : null]}>
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, placement === 'centre' ? { alignItems: 'center', justifyContent: 'center', padding: px(20) } : null]}>
       <FocusPressable style={StyleSheet.absoluteFill} focusable={false} accessibilityLabel={msg('ui.close')} onPress={onClose} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})} />
       {placement === 'sheet'
         ? <BottomSheet {...accessibility} insets={sheetInsets(host.viewport)} style={chrome} contentContainerStyle={contentStyle}>
@@ -195,7 +196,7 @@ function ValueRow({ label, count, selected, multi, onPress }: { label: string; c
     {...(Platform.OS === 'web' ? { 'aria-checked': selected } : {})} onPress={onPress} onFocus={() => focus(true)} onBlur={() => focus(false)}
     style={look.box({ display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '10px', padding: '0px 12px', ...controlHeightRows('40px'), 'flex-shrink': '0',
       'border-radius': '$ui.radiusControl', 'background-color': focused ? '$ui.controlHover' : selected ? '$ui.control' : 'transparent', border: `1px solid ${focused ? '$ui.accent' : 'transparent'}` })}>
-    <View style={{ width: 18, alignItems: 'center' }}>{selected && <Glyph symbol="checkmark" size={16} color={look.ui.accent} />}</View>
+    <View style={{ width: look.px(18), alignItems: 'center' }}>{selected && <Glyph symbol="checkmark" size={look.px(16)} color={look.ui.accent} />}</View>
     <Text accessible={false} style={[look.text({ 'font-size': '$ui.controlFontSize', 'font-weight': selected ? '650' : '500' }), { flex: 1, minWidth: 0 }]}>{label}</Text>
     {count !== undefined && <Text accessible={false} style={[look.text({ 'font-size': '13px', 'font-weight': '500' }), { color: ink }]}>{number(count)}</Text>}
   </FocusPressable>;
@@ -325,6 +326,8 @@ const JUMP_PANEL_WIDTH = 416;
 /** First-character jump index in server title-sort order. Picking a letter jumps straight to its offset. */
 export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClose(): void; onJump(startOffset: number): void }) {
   const host = useHost();
+  const look = useLook();
+  const px = look.px;
   const placement = usePlacement(anchor);
   const page = host.env.library;
   const buckets = page?.jumpBuckets;
@@ -332,13 +335,15 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
   const active = activeJumpBucket(buckets, page?.jumpStart);
   const preferredKey = active?.key ?? buckets[0]?.key;
   const vw = host.viewport.width;
+  const tvCentre = placement === 'centre' && Platform.isTV;
   const outerWidth = placement === 'sheet'
     ? vw
-    : placement === 'centre' && Platform.isTV
-      ? Math.min(560, vw - 64)
-      : Math.min(JUMP_PANEL_WIDTH, vw - 32);
-  // Panel has 16px horizontal padding and a 1px border on each side.
-  const columns = jumpGridColumns(outerWidth - 34, Platform.isTV);
+    : tvCentre
+      ? Math.min(px(560), vw - px(64))
+      : Math.min(px(JUMP_PANEL_WIDTH), vw - px(32));
+  // Columns are counted in canvas units (the panel's 16px padding and 1px borders, scaled by
+  // `px` on a TV), so a TV gets the same tile count whichever canvas it draws on.
+  const columns = jumpGridColumns((tvCentre ? 560 : outerWidth) - (px(32) + 2), Platform.isTV);
   const rows = jumpGridRows(buckets, columns);
   const choose = (bucket: LibraryJumpBucket) => {
     onJump(jumpTo(host, bucket));
@@ -346,8 +351,8 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
   };
   return <Panel label={msg('library.jumpTitle')} anchor={anchor} onClose={onClose} width={JUMP_PANEL_WIDTH}>
     <PanelHeader title={msg('library.jumpTitle')} onDone={onClose} />
-    <PanelList contentStyle={{ gap: JUMP_TILE_GAP, paddingVertical: 2 }}>
-      {rows.map((row, rowIndex) => <View key={rowIndex} style={{ flexDirection: 'row', gap: JUMP_TILE_GAP, width: '100%' }}>
+    <PanelList contentStyle={{ gap: px(JUMP_TILE_GAP), paddingVertical: px(2) }}>
+      {rows.map((row, rowIndex) => <View key={rowIndex} style={{ flexDirection: 'row', gap: px(JUMP_TILE_GAP), width: '100%' }}>
         {row.map(bucket => <JumpTile key={bucket.key} bucket={bucket}
           selected={active ? active.key === bucket.key : bucket.startOffset === 0}
           preferred={bucket.key === preferredKey}

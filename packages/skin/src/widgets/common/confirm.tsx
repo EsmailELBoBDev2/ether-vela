@@ -5,6 +5,7 @@ import { Alert, Platform, View } from 'react-native';
 import { msg } from '@vela/core';
 import { Heading, Pill } from './controls';
 import { Dialog } from './dialog';
+import { useLook } from './look';
 
 export function confirmAction(title: string, message: string, action: string): Promise<boolean> {
   if (Platform.OS === 'web') {
@@ -24,10 +25,11 @@ export function ConfirmDialog({ title, action, onCancel, onConfirm }: {
   onCancel(): void;
   onConfirm(): void;
 }) {
+  const look = useLook();
   return (
     <Dialog label={title} width={400} onClose={onCancel}>
       <Heading title={title} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 12 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: look.px(12) }}>
         <Pill label={msg('ui.cancel')} preferFocus onPress={onCancel} />
         <Pill label={action} onPress={onConfirm} />
       </View>

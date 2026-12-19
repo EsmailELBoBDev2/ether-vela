@@ -3,7 +3,8 @@
 // translated by the same style matrix as document nodes. Every document's look reaches these
 // surfaces through its `ui` values, as it reaches the Vela base's routes.
 import { useMemo } from 'react';
-import { useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
+import { tvCanvasPx } from '../../tv-scale';
 import { resolveUi, uiValue } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
 import { animation } from '../../motion';
@@ -18,6 +19,11 @@ export interface Look {
   layer(rows: Css): { style: ViewStyle; blur?: number };
   /** Text rows over the document's sans face in its ink. */
   text(rows: Css): TextStyle;
+  /** A raw geometry length authored on the 1080-point TV canvas, in this screen's points.
+   * On a TV it scales with the canvas (the player look's `Platform.isTV` test); elsewhere
+   * it is the number itself, so phone and web are unchanged. Text from `text()` already
+   * scales through the document measure and must not go through this. */
+  px(n: number): number;
   /** A motion preset of the document (the Vela base's `velaEnter60`, `velaPulse0`, …) as an
    * animation style for an Animated view; under reduced motion its still alternative, or none. */
   motion(name: string, index?: number, stagger?: { step: number; cap: number }): ViewStyle;
@@ -62,6 +68,7 @@ function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport
         const fontSize = fontSizeOf(filled['font-size'], ROOT_FONT, m);
         return textStyle(filled, measure(viewport, fontSize)).style;
       },
+      px: (n: number) => tvCanvasPx(n, viewport.height, Platform.isTV),
       motion: (name, index = 0, stagger) =>
         ((doc && animation(doc.motion[name], doc.keyframes, still, index, stagger)) ?? {}) as ViewStyle,
     };

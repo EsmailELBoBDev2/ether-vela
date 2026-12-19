@@ -117,7 +117,7 @@ function GuideSheet({ guides, open, onClose }: { guides: TitleGuide[]; open: boo
   const first = guides.findIndex(guide => guide.categories.some(category => category.items.length > 0));
   return <SheetModal label={msg('detail.pluginDetails')} openedBy={lastInput()} open={open} dismissOnBackdrop
     scrim={look.ui.scrim} still={look.still} onRequestClose={onClose} initialFocus={entry} returnFocus={guideTrigger}>
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: look.px(16) }]}>
       <ScrollView testID="title-guide-sheet"
         ref={view => {
           if (Platform.OS !== 'web' || !view) return;
@@ -125,8 +125,8 @@ function GuideSheet({ guides, open, onClose }: { guides: TitleGuide[]; open: boo
           node.addEventListener('keydown', moveGuideFocus);
           return () => node.removeEventListener('keydown', moveGuideFocus);
         }}
-        style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
-        contentContainerStyle={{ padding: small ? 12 : 20, gap: 16 }}>
+        style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: look.px(800), maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.px(look.ui.radiusPanel) }}
+        contentContainerStyle={{ padding: small ? 12 : look.px(20), gap: look.px(16) }}>
         <GuideClose target={first === -1} controlRef={entry} onClose={onClose} />
         {guides.map((guide, index) => <GuideSection key={JSON.stringify([guide.key, guide.title, index])}
           guide={guide} initial={index === first ? guide.categories.findIndex(category => category.items.length > 0) : -1} entry={entry} />)}
