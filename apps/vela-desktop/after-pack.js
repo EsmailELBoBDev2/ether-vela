@@ -2,6 +2,7 @@
 // asks the viewer to confirm the first open). With VELA_MAC_SIGN_IDENTITY configured, electron-builder signs it.
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { signNativeMac } = require('./mac-signing.js');
 const { utimesSync, existsSync, readdirSync, statSync, chmodSync } = require('node:fs');
 
 function effectiveTransportSecurity(settings) {
@@ -42,8 +43,11 @@ exports.default = async function afterPack(context) {
   // SwiftPM binary frameworks are read-only. Only mutate the packaged copy so
   // codesign can replace their upstream signatures with Vela's identity.
   makeWritable(path.join(app, 'Contents', 'Resources', 'native-mac'));
-  if (!process.env.VELA_MAC_SIGN_IDENTITY)
+  if (process.env.VELA_MAC_SIGN_IDENTITY) {
+    signNativeMac(app, process.env.VELA_MAC_SIGN_IDENTITY);
+  } else {
     execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
+  }
   // electron-builder caches ZIPs using this directory's mtime, not nested app files.
   // Rebuilding the same version must archive the newly signed app.
   const now = new Date();

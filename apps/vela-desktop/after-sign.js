@@ -2,8 +2,11 @@
 const { execFileSync, spawnSync } = require('node:child_process');
 const { mkdtempSync, rmSync } = require('node:fs');
 const path = require('node:path');
+const { verifyMacRelease } = require('./mac-signing.js');
 exports.default = async function afterSign(context) {
   if (context.electronPlatformName !== 'darwin' || !process.env.VELA_MAC_SIGN_IDENTITY) return;
+  const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+  verifyMacRelease(app);
   const profile = process.env.VELA_NOTARY_PROFILE || 'vela-notary';
   const probe = spawnSync('xcrun', ['notarytool', 'history', '--keychain-profile', profile, '--output-format', 'json'], { encoding: 'utf8' });
   if (probe.status !== 0) {
@@ -13,7 +16,6 @@ exports.default = async function afterSign(context) {
     }
     throw new Error(`Cannot access notarization profile ${profile}; check notarytool credentials and connectivity.`);
   }
-  const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
   const temp = mkdtempSync(path.join(context.appOutDir, '.vela-notary-'));
   try {
     const zip = path.join(temp, 'Vela.zip');
