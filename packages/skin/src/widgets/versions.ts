@@ -268,3 +268,66 @@ export function playingElsewhere(versions: VersionItem[] | undefined, playingVer
   if (playingVersionId !== null && versions?.some(version => version.id === playingVersionId)) return '';
   return msg('player.version.playingRelease', { release: playingLabel });
 }
+
+export type VersionTier = '4K' | '1080p' | '720p' | 'SD' | 'other';
+const TIERS: readonly VersionTier[] = ['4K', '1080p', '720p', 'SD', 'other'];
+const TIER_HEADINGS: Record<VersionTier, string> = { '4K': '4K · 2160p', '1080p': '1080p', '720p': '720p', SD: 'SD', other: 'Other' };
+
+export function versionTier(version: VersionItem): VersionTier {
+  switch (version.resolution) {
+    case '4K': case '1080p': case '720p': return version.resolution;
+    case '576p': case '480p': case 'SD': return 'SD';
+    default: return 'other';
+  }
+}
+
+export function versionTierHeading(tier: VersionTier): string {
+  return TIER_HEADINGS[tier];
+}
+
+/** The version sheet: Auto as its own card, then every release grouped by picture tier, best first, in server order. */
+export function versionSheetSections(versions: readonly VersionItem[]): {
+  auto?: VersionItem; groups: { tier: VersionTier; heading: string; versions: VersionItem[] }[];
+} {
+  const auto = versions.find(isAutomaticVersion);
+  const releases = versions.filter(version => !isAutomaticVersion(version));
+  const groups = TIERS.map(tier => ({ tier, heading: versionTierHeading(tier), versions: releases.filter(version => versionTier(version) === tier) }))
+    .filter(group => group.versions.length > 0);
+  return { auto, groups };
+}
+
+/** The release Auto plays, when the list says: the server's recommended release. */
+export function automaticPick(versions: readonly VersionItem[]): VersionItem | undefined {
+  return versions.find(version => !isAutomaticVersion(version) && version.recommended && !versionIsUnavailable(version));
+}
+
+/** A tier above Auto's pick: shown as a higher version than Auto plays. */
+export function tierAbove(tier: VersionTier, pick: VersionItem | undefined): boolean {
+  if (!pick || tier === 'other') return false;
+  const picked = versionTier(pick);
+  return picked !== 'other' && TIERS.indexOf(tier) < TIERS.indexOf(picked);
+}
+
+/** Average bitrate from the release's size and verified running time ('' when either is unknown). */
+export function versionBitrate(version: VersionItem): string {
+  const { sizeBytes, durationSeconds } = version;
+  if (!sizeBytes || !durationSeconds || !Number.isFinite(sizeBytes) || !Number.isFinite(durationSeconds) || sizeBytes <= 0 || durationSeconds <= 0) return '';
+  const mbps = sizeBytes * 8 / durationSeconds / 1_000_000;
+  return `${mbps.toFixed(mbps >= 100 ? 0 : 1)} Mbps`;
+}
+
+/** A release's name in the sheet: its picture tier, then what tells same-tier releases apart. */
+export function versionRowTitle(version: VersionItem): string {
+  if (isAutomaticVersion(version) || !version.resolution) return versionLabel(version);
+  const picture = version.resolution === '4K' ? '4K Ultra HD' : version.resolution;
+  const source = version.disc?.format === 'dvd' ? 'DVD' : version.disc?.format === 'bluray' ? 'Blu-ray' : version.source;
+  return [version.stereo3d ? '3D' : '', picture, source, version.edition].filter(Boolean).join(' · ');
+}
+
+/** The one-line technical facts under a release: codecs, range, bitrate and size. */
+export function versionRowFacts(version: VersionItem): string {
+  if (isAutomaticVersion(version)) return '';
+  const range = version.dynamicRange && version.dynamicRange !== 'sdr' ? ranges[version.dynamicRange] ?? '' : '';
+  return [codec(version.videoCodec), range, sourceAudio(version), versionBitrate(version), sizeChip(version.sizeBytes)]
+    .filter((value, index, all): value is string => !!value && all.indexOf(value) === index).join(' · ');
+}
