@@ -20,11 +20,26 @@ export const PAUSED_CAST_CREDIT_MAX_WIDTH = {
   regular: 208,
 } as const;
 
-/** Design height of a paused rail (section header + one row of compact horizontal cards). */
-export const PAUSED_RAIL_HEIGHT = {
-  short: 76,
-  regular: 90,
+/**
+ * Single paused accessory row height directly above the scrubber (one card height):
+ * ~60-64px on TV/desktop (cards ~56px inside 4px vertical padding), smaller on phones.
+ */
+export const PAUSED_ACCESSORY_ROW_HEIGHT = {
+  short: 48,
+  compact: 54,
+  regular: 64,
 } as const;
+
+export type PausedAccessoryTab = 'info' | 'chapters' | 'playQueue' | 'cast';
+
+export interface PausedAccessoryBounds {
+  /** Bounds of the single paused accessory row directly above the timeline (and optional skip button). */
+  row?: { top: number; bottom: number };
+  /** Height budget of the single row (identical regardless of which tab is active). */
+  rowHeight: number;
+  /** The single active tab placed in `row`, or `null` when nothing is eligible or fits. */
+  activeTab: PausedAccessoryTab | null;
+}
 
 export interface PausedCastStripLayout {
   creditWidth: number;
@@ -86,6 +101,16 @@ export function pausedRailsEligible(
   return accessoriesVisible && accessories.info && !live;
 }
 
+/** Height of the single paused accessory row, sized so Info and horizontal cards share one constant height. */
+export function pausedAccessoryRowHeight(look: Pick<PlayerLook, 'small' | 'short' | 'size' | 'factLineHeight'>): number {
+  const target = look.short
+    ? PAUSED_ACCESSORY_ROW_HEIGHT.short
+    : look.small
+      ? PAUSED_ACCESSORY_ROW_HEIGHT.compact
+      : PAUSED_ACCESSORY_ROW_HEIGHT.regular;
+  return Math.max(look.size(target), pausedInfoHeight(look));
+}
+
 /** Place the compact strip above the measured transport (and its optional skip button). */
 export function pausedCastBounds(
   controlsTop: number, chromeTop: number, headerHeight: number, stripHeight: number, gap: number, skipHeight: number,
@@ -96,58 +121,27 @@ export function pausedCastBounds(
 }
 
 /**
- * Reserve vertical slots above the transport within the frame's height budget.
- * Priority when space is short: cast, then info, then chapters, then play queue.
- * Accepted surfaces stack from the bottom up: cast, play queue, chapters, info
- * (so info crowns the paused stack visually and rails replace cast when cast is absent).
+ * Reserve the single paused accessory row directly above the timeline (and optional skip button).
+ * Info, Chapters, Play Queue and Cast share this single row; two accessories never stack.
  */
 export function pausedAccessoryBounds(
   look: Pick<PlayerLook, 'small' | 'short' | 'size' | 'factLineHeight'>,
-  controlsTop: number, chromeTop: number, headerHeight: number, skip: boolean,
-  visible: { cast: boolean; info: boolean; chapters?: boolean; playQueue?: boolean },
-) {
+  controlsTop: number,
+  chromeTop: number,
+  headerHeight: number,
+  skip: boolean,
+  activeTab: PausedAccessoryTab | null,
+): PausedAccessoryBounds {
   const gap = look.size(look.small ? 8 : 12);
   const skipHeight = skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0;
-  const castHeight = look.size(look.short ? 44 : 56);
-  const railHeight = look.size(look.short ? PAUSED_RAIL_HEIGHT.short : PAUSED_RAIL_HEIGHT.regular);
-  const infoHeight = pausedInfoHeight(look);
-  const minTop = chromeTop + headerHeight;
-
-  let cursor = controlsTop - skipHeight;
-  const reserve = (wanted: boolean | undefined, height: number): boolean => {
-    if (!wanted) return false;
-    const nextTop = cursor - gap - height;
-    if (!Number.isFinite(nextTop) || nextTop < minTop) return false;
-    cursor = nextTop;
-    return true;
-  };
-
-  const keepCast = reserve(visible.cast, castHeight);
-  const keepInfo = reserve(visible.info, infoHeight);
-  const keepChapters = reserve(visible.chapters, railHeight);
-  const keepPlayQueue = reserve(visible.playQueue, railHeight);
-
-  let anchor = controlsTop;
-  let pendingSkip = skipHeight;
-  const place = (keep: boolean, height: number): { top: number; bottom: number } | undefined => {
-    if (!keep) return undefined;
-    const rect = pausedCastBounds(anchor, chromeTop, headerHeight, height, gap, pendingSkip);
-    if (rect) {
-      anchor = rect.top;
-      pendingSkip = 0;
-    }
-    return rect;
-  };
-
-  const cast = place(keepCast, castHeight);
-  const playQueue = place(keepPlayQueue, railHeight);
-  const chapters = place(keepChapters, railHeight);
-  const info = place(keepInfo, infoHeight);
-
-  return { cast, info, chapters, playQueue, castHeight, railHeight };
+  const rowHeight = pausedAccessoryRowHeight(look);
+  const row = activeTab
+    ? pausedCastBounds(controlsTop, chromeTop, headerHeight, rowHeight, gap, skipHeight)
+    : undefined;
+  return { row, rowHeight, activeTab: row ? activeTab : null };
 }
 
-/** Size the cast strip to hug its credits up to the available width, scrolling only past it. */
+/** Size a horizontal card strip to hug its cards up to the available width, scrolling only past it. */
 export function pausedCastStripLayout(
   count: number,
   availableWidth: number,

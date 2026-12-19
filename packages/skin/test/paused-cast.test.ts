@@ -3,7 +3,16 @@ import type { Card, DetailModel } from '@vela/core';
 import { tvPixelScale } from '../src/tv-pixel-scale';
 import { tvControlScale } from '../src/tv-scale';
 import { captionInsets } from '../src/widgets/player/caption-area';
-import { mergeCastPeople, pausedAccessoryBounds, pausedAccessoryVisibility, pausedCastBounds, pausedCastStripLayout, pausedRailsEligible } from '../src/widgets/player/paused-cast-model';
+import {
+  mergeCastPeople,
+  pausedAccessoryBounds,
+  pausedAccessoryRowHeight,
+  pausedAccessoryVisibility,
+  pausedCastBounds,
+  pausedCastStripLayout,
+  pausedRailsEligible,
+  type PausedAccessoryTab,
+} from '../src/widgets/player/paused-cast-model';
 import { bottomBarPadding, bottomBarReach, phoneControlLayout } from '../src/widgets/player/phone-layout';
 
 const defaults = { hideEpisodeStills: false, hideEpisodeSummaries: false, hideEpisodeNames: false };
@@ -139,33 +148,7 @@ test('pinned stats reserve the pause info slot while leaving the cast eligible',
   expect(pausedAccessoryVisibility('paused', false, false, true, true)).toEqual({ cast: true, info: false });
 });
 
-test('a 960×540 TV frame fits pause info and cast above the transport and skip button', () => {
-  const width = 960;
-  const height = 540;
-  const layout = phoneControlLayout(width, height, false, true);
-  const look = {
-    small: layout.compact,
-    short: layout.short,
-    size: (px: number) => Math.round(px * tvControlScale(height)),
-    factLineHeight: Math.ceil(18 * tvPixelScale(width, height)),
-  };
-  // Allow 100 dp for the measured timeline, timecodes and button row.
-  const controlsTop = height - bottomBarReach(100, bottomBarPadding(look, 0));
-  const headerHeight = look.size(108);
-  const bounds = pausedAccessoryBounds(look, controlsTop, 0, headerHeight, true, { cast: true, info: true });
-  expect(bounds.cast).toEqual({ top: 331, bottom: 370 });
-  expect(bounds.info).toEqual({ top: 286, bottom: 323 });
-  expect(bounds.info!.top).toBeGreaterThan(headerHeight);
-});
-
-test('the cast keeps its slot when a short phone has no room left for pause info', () => {
-  const look = { small: true, short: true, size: (px: number) => px, factLineHeight: 16 };
-  const bounds = pausedAccessoryBounds(look, 177, 0, 54, true, { cast: true, info: true });
-  expect(bounds.cast).toEqual({ top: 71, bottom: 115 });
-  expect(bounds.info).toBeUndefined();
-});
-
-test('a 960×540 TV frame fits pause info, chapters, play queue and cast within the height budget', () => {
+test('pausedAccessoryBounds returns a single row whose height never exceeds one row whichever rail is active', () => {
   const width = 960;
   const height = 540;
   const layout = phoneControlLayout(width, height, false, true);
@@ -177,35 +160,49 @@ test('a 960×540 TV frame fits pause info, chapters, play queue and cast within 
   };
   const controlsTop = height - bottomBarReach(100, bottomBarPadding(look, 0));
   const headerHeight = look.size(108);
-  const bounds = pausedAccessoryBounds(look, controlsTop, 0, headerHeight, true, {
-    cast: true, info: true, chapters: true, playQueue: true,
-  });
-  expect(bounds.cast).toBeDefined();
-  expect(bounds.playQueue).toBeDefined();
-  expect(bounds.chapters).toBeDefined();
-  expect(bounds.info).toBeDefined();
-  // Visual stack top-to-bottom: info -> chapters -> playQueue -> cast.
-  expect(bounds.info!.top).toBeGreaterThanOrEqual(headerHeight);
-  expect(bounds.info!.bottom).toBeLessThan(bounds.chapters!.top);
-  expect(bounds.chapters!.bottom).toBeLessThan(bounds.playQueue!.top);
-  expect(bounds.playQueue!.bottom).toBeLessThan(bounds.cast!.top);
+  const oneRowHeight = pausedAccessoryRowHeight(look);
+
+  const tabs: PausedAccessoryTab[] = ['info', 'chapters', 'playQueue', 'cast'];
+  const rects = tabs.map(tab => pausedAccessoryBounds(look, controlsTop, 0, headerHeight, true, tab));
+
+  for (let i = 0; i < tabs.length; i++) {
+    const result = rects[i]!;
+    expect(result.activeTab).toBe(tabs[i]!);
+    expect(result.row).toBeDefined();
+    expect(result.rowHeight).toBe(oneRowHeight);
+    // Accessory height never exceeds a single row regardless of active rail.
+    expect(result.row!.bottom - result.row!.top).toBe(oneRowHeight);
+    expect(result.row!.top).toBeGreaterThanOrEqual(headerHeight);
+    // Every rail occupies the exact same single row directly above the timeline/skip slot.
+    expect(result.row).toEqual(rects[0]!.row);
+  }
+
+  // No active tab yields no row at all.
+  const none = pausedAccessoryBounds(look, controlsTop, 0, headerHeight, true, null);
+  expect(none.row).toBeUndefined();
+  expect(none.activeTab).toBeNull();
 });
 
-test('short frames keep cast over rails, and let chapters take the slot when cast is absent', () => {
+test('short phone frames fit the single row when space allows and drop it when header room is exhausted', () => {
   const look = { small: true, short: true, size: (px: number) => px, factLineHeight: 16 };
-  const withCast = pausedAccessoryBounds(look, 177, 0, 54, true, {
-    cast: true, info: true, chapters: true, playQueue: true,
-  });
-  expect(withCast.cast).toEqual({ top: 71, bottom: 115 });
-  expect(withCast.info).toBeUndefined();
-  expect(withCast.chapters).toBeUndefined();
-  expect(withCast.playQueue).toBeUndefined();
+  const fits = pausedAccessoryBounds(look, 177, 0, 54, true, 'info');
+  expect(fits.row).toEqual({ top: 63, bottom: 115 });
+  expect(fits.row!.bottom - fits.row!.top).toBe(fits.rowHeight);
+  expect(fits.activeTab).toBe('info');
 
-  const withoutCast = pausedAccessoryBounds(look, 177, 0, 54, false, {
-    cast: false, info: false, chapters: true, playQueue: true,
-  });
-  expect(withoutCast.chapters).toEqual({ top: 93, bottom: 169 });
-  expect(withoutCast.playQueue).toBeUndefined();
+  const tooTight = pausedAccessoryBounds(look, 150, 0, 54, true, 'chapters');
+  expect(tooTight.row).toBeUndefined();
+  expect(tooTight.activeTab).toBeNull();
+});
+
+test('single row height stays compact on phone and card-sized (~56-64px) on TV/desktop', () => {
+  const desktop = pausedAccessoryRowHeight({ small: false, short: false, size: px => px, factLineHeight: 16 });
+  const phone = pausedAccessoryRowHeight({ small: true, short: false, size: px => px, factLineHeight: 16 });
+  const shortPhone = pausedAccessoryRowHeight({ small: true, short: true, size: px => px, factLineHeight: 16 });
+  expect(desktop).toBeGreaterThanOrEqual(56);
+  expect(desktop).toBeLessThanOrEqual(64);
+  expect(phone).toBeLessThan(desktop);
+  expect(shortPhone).toBeLessThanOrEqual(phone);
 });
 
 test('pausedRailsEligible follows PausedInfo visibility and stays off live TV', () => {

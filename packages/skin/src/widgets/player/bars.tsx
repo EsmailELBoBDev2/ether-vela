@@ -289,7 +289,7 @@ interface BottomProps {
   /** The timeline gained or lost focus. */
   onTimelineFocus?(focused: boolean): void;
   /** TV: native focus target below the timeline (first paused rail when mounted). */
-  timelineNextFocusDown?: number;
+  timelineNextFocusUp?: number;
   onTimelineNode?(tag: number | undefined): void;
   onToggleNode?(tag: number | undefined): void;
   blocked: boolean;
@@ -485,7 +485,7 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusDown, onTimelineNode }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
@@ -494,7 +494,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
         view={view}
         source={seekPreviewSource(state.plan)}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
-        nextFocusDown={timelineNextFocusDown}
+        nextFocusUp={timelineNextFocusUp}
         onScrubberNode={onTimelineNode}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
@@ -638,7 +638,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   const toggleRef = useRef<Focusable | null>(null);
   const lastToggleNode = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
-    const tag = toggleRef.current ? (findNodeHandle(toggleRef.current as never) ?? undefined) : undefined;
+    const tag = toggleRef.current && look.tv ? (findNodeHandle(toggleRef.current as never) ?? undefined) : undefined;
     if (lastToggleNode.current !== tag) {
       lastToggleNode.current = tag;
       props.onToggleNode?.(tag);
