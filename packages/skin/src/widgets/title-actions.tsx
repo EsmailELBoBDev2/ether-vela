@@ -20,7 +20,7 @@ import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { isAutomaticVersion, selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionBadge, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
+import { automaticPick, isAutomaticVersion, selectedVersion, tierAbove, versionSheetEntry, titleVersionArg, versionAvailability, versionBadge, versionControlLayout, versionIsUnavailable, versionRowFacts, versionRowTitle, versionSheetFacts, versionSheetSections, versionStereoLabel, versionSummary } from './versions';
 
 const PreparedTitleActions = createContext<{ id: string; actions: Actions | null } | undefined>(undefined);
 
@@ -117,11 +117,12 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
   const vela = useVela();
   const look = useLook();
   const { small } = useHost().env;
-  const actionLabel = look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' });
   const entry = useRef<ComponentRef<typeof FocusPressable>>(null);
   const entryId = versionSheetEntry(data.versions, currentId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { auto, groups } = versionSheetSections(data.versions);
+  const pick = automaticPick(data.versions);
   const automatic = async () => {
     if (busy) return;
     setBusy(true);
@@ -130,60 +131,147 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
     catch (e) { setError(e instanceof Error ? e.message : 'Could not clear your choice'); }
     finally { setBusy(false); }
   };
+  const quiet = look.text({ 'font-size': small ? '13px' : '16px', color: '$ui.inkSecondary' });
+  const panelRadius = Math.min(look.ui.radiusPanel, 28);
+  const row = (version: VersionItem) => ({
+    version, selected: version.id === currentId, disabled: !open || busy, small,
+    controlRef: version.id === entryId ? entry : undefined, run: () => onChoose(version),
+  });
   return (
     <SheetModal openedBy={lastInput()} open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
       onRequestClose={onClose} onClosed={onClosed} initialFocus={entry}>
-      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
-        <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
-          contentContainerStyle={{ padding: small ? 12 : 20, gap: 8 }}>
-          <Text accessibilityRole="header" style={[look.text({ 'font-size': small ? '22px' : '28px', 'font-weight': '700' }), { paddingHorizontal: 4 }]}>Versions</Text>
-          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Remembered for this show: {data.rememberedChoice.label}</Text> : null}
-          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === currentId}
-            controlRef={version.id === entryId ? entry : undefined} disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, small
+        ? { justifyContent: 'flex-end', alignItems: 'stretch' }
+        : { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        <ScrollView testID="versions-sheet" style={{
+          flexGrow: 0, flexShrink: 1, maxHeight: small ? '88%' : '90%', width: small ? '100%' : 720, maxWidth: '100%',
+          backgroundColor: look.ui.page, borderRadius: panelRadius,
+          ...(small ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null),
+        }} contentContainerStyle={{ paddingHorizontal: small ? 16 : 28, paddingTop: small ? 10 : 24, paddingBottom: small ? 28 : 28, gap: small ? 14 : 18 }}>
+          {small ? <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: look.ui.trackStrong }} /> : null}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 14 }}>
+            <SheetChoice label="Close" disabled={!open} run={onClose} controlRef={entryId === undefined ? entry : undefined}
+              style={focused => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+                borderWidth: 2, borderColor: focused ? look.ui.accent : 'transparent', backgroundColor: focused ? look.ui.focusFill : 'transparent' })}>
+              <Glyph symbol="back" size={small ? 22 : 26} color={look.ui.ink} />
+            </SheetChoice>
+            <Text accessibilityRole="header" style={look.text({ 'font-size': small ? '22px' : '30px', 'font-weight': '700' })}>Versions</Text>
+          </View>
+          {auto ? <AutoVersionCard {...row(auto)} pick={pick} reason={data.autoSelectionReason?.message} /> : null}
+          {groups.map(group => <View key={group.tier} style={{ gap: small ? 8 : 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 2 }}>
+              <Text style={[look.text({ 'font-size': small ? '14px' : '17px', 'font-weight': '600', color: '$ui.inkSecondary' }), { textTransform: 'uppercase', letterSpacing: 0.6 }]}>{group.heading}</Text>
+              {tierAbove(group.tier, pick) ? <Text style={[look.text({ 'font-size': small ? '12px' : '15px', color: '$ui.inkSecondary' }), {
+                paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, borderWidth: 1, borderColor: look.ui.glassEdgeStrong,
+              }]}>Higher quality</Text> : null}
+            </View>
+            <View style={{ backgroundColor: look.ui.raised, borderRadius: Math.min(panelRadius, 18), overflow: 'hidden' }}>
+              {group.versions.map((version, index) => <VersionRow key={version.id} {...row(version)} first={index === 0} />)}
+            </View>
+          </View>)}
+          {data.rememberedChoice?.scope === 'show' ? <Text style={quiet}>Remembered for this show: {data.rememberedChoice.label}</Text> : null}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
-          {data.rememberedChoice ? <VersionControl label="Use automatic" run={() => void automatic()} disabled={!open || busy}>
-            <Text style={actionLabel}>Use automatic</Text>
-          </VersionControl> : null}
-          <VersionControl controlRef={entryId === undefined ? entry : undefined} label="Close" run={onClose} disabled={!open}>
-            <Text style={actionLabel}>Close</Text>
-          </VersionControl>
+          {data.rememberedChoice ? <SheetChoice label="Use automatic" run={() => void automatic()} disabled={!open || busy}
+            style={focused => ({ ...versionControlLayout(look.ui.radiusControl), alignSelf: 'flex-start', justifyContent: 'center',
+              borderColor: focused ? look.ui.accent : 'transparent', backgroundColor: focused ? look.ui.focusFill : look.ui.control })}>
+            <Text style={look.text({ 'font-size': small ? '15px' : '19px', 'font-weight': '700' })}>Use automatic</Text>
+          </SheetChoice> : null}
         </ScrollView>
       </View>
     </SheetModal>
   );
 }
 
-function VersionRow({ version, selected, disabled, small, run, controlRef }: {
+type SheetRowProps = {
   controlRef?: Ref<ComponentRef<typeof FocusPressable>>; version: VersionItem; selected: boolean; disabled: boolean; small: boolean; run(): void;
-}) {
-  const look = useLook();
+};
+
+/** The accessible name keeps every fact a viewer could need, whatever the row shows. */
+function versionRowLabel(version: VersionItem): string {
   const { name, facts, release } = versionSheetFacts(version);
+  return [name, versionStereoLabel(version), facts, release, versionBadge(version, 'detail'), versionAvailability(version)].filter(Boolean).join('. ');
+}
+
+function AutoVersionCard({ version, selected, disabled, small, run, controlRef, pick, reason }: SheetRowProps & { pick?: VersionItem; reason?: string }) {
+  const look = useLook();
+  const unavailable = versionIsUnavailable(version);
+  const facts = pick ? versionRowFacts(pick) : '';
+  const detail = reason || facts || 'The best version for this device';
+  return (
+    <SheetChoice controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
+      label={versionRowLabel(version)} style={focused => ({
+        flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: small ? 14 : 18, paddingHorizontal: small ? 16 : 22,
+        borderRadius: Math.min(look.ui.radiusPanel, 18), borderWidth: 2,
+        borderColor: focused ? look.ui.ink : look.ui.accent, backgroundColor: focused ? look.ui.focusFill : look.ui.focusHalo,
+      })}>
+      <View style={{ flex: 1, gap: 4 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <Text style={[look.text({ 'font-size': small ? '14px' : '17px', 'font-weight': '700', color: '$ui.onAccent' }), {
+            backgroundColor: look.ui.accent, paddingHorizontal: 10, paddingVertical: 2, borderRadius: 999, overflow: 'hidden',
+          }]}>Auto</Text>
+          {pick ? <Text style={look.text({ 'font-size': small ? '19px' : '24px', 'font-weight': '700' })}>{versionRowTitle(pick)}</Text> : null}
+          {selected ? <Glyph symbol="checkmark" size={small ? 16 : 20} color={look.ui.accent} /> : null}
+        </View>
+        <Text style={look.text({ 'font-size': small ? '14px' : '17px', color: '$ui.inkSecondary' })} numberOfLines={2}>{unavailable ? versionAvailability(version) : detail}</Text>
+      </View>
+      <View style={{ width: small ? 44 : 52, height: small ? 44 : 52, borderRadius: 26, backgroundColor: look.ui.accent, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ marginLeft: 3 }}><Glyph symbol="play-fill" size={small ? 20 : 24} color={look.ui.onAccent} /></View>
+      </View>
+    </SheetChoice>
+  );
+}
+
+function VersionRow({ version, selected, disabled, small, run, controlRef, first }: SheetRowProps & { first: boolean }) {
+  const look = useLook();
   const unavailable = versionIsUnavailable(version);
   const status = versionAvailability(version);
-  const stereoLabel = versionStereoLabel(version);
+  // Plain availability is the normal case; only a note, a wait or an unverified delivery is worth a line.
+  const ready = ['player.version.deliveryReady', 'player.version.sourceAvailable', 'player.version.sourceCached'].some(key => status === msg(key));
   const badge = versionBadge(version, 'detail');
-  const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
+  const facts = versionRowFacts(version);
+  const release = versionSheetFacts(version).release;
+  const secondary = look.text({ 'font-size': small ? '14px' : '17px', color: '$ui.inkSecondary' });
+  const lines = unavailable ? [status] : [facts, ready ? '' : status].filter(Boolean);
   return (
-    <VersionControl controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
-      label={[name, stereoLabel, facts, release, badge, status].filter(Boolean).join('. ')}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-        <Text style={[look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' }), { flex: 1 }]}>{name}</Text>
-        {selected ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-          <Glyph symbol="checkmark" size={small ? 14 : 18} color={look.ui.ink} />
-          <Text style={look.text({ 'font-size': small ? '13px' : '17px', 'font-weight': '700' })}>Current</Text>
-        </View> : null}
+    <SheetChoice controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
+      label={versionRowLabel(version)} style={focused => ({
+        flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: small ? 12 : 16, paddingHorizontal: small ? 16 : 22,
+        borderWidth: 2, borderColor: focused ? look.ui.accent : 'transparent', borderRadius: Math.min(look.ui.radiusPanel, 18),
+        backgroundColor: focused ? look.ui.focusFill : 'transparent', opacity: unavailable ? 0.5 : 1,
+      })}>
+      {first ? null : <View pointerEvents="none" style={{ position: 'absolute', top: -1, left: small ? 16 : 22, right: small ? 16 : 22, height: StyleSheet.hairlineWidth, backgroundColor: look.ui.track }} />}
+      <View style={{ flex: 1, gap: 3 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <Text style={look.text({ 'font-size': small ? '17px' : '21px', 'font-weight': '700' })}>{versionRowTitle(version)}</Text>
+          {badge ? <Text style={[look.text({ 'font-size': small ? '12px' : '14px', 'font-weight': '600', color: '$ui.inkSecondary' }), {
+            paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: look.ui.control, overflow: 'hidden',
+          }]}>{badge}</Text> : null}
+        </View>
+        {lines.map(line => <Text key={line} style={secondary}>{line}</Text>)}
+        {release ? <Text style={look.text({ 'font-size': small ? '12px' : '15px', color: '$ui.inkQuiet' })} numberOfLines={1}>{release}</Text> : null}
       </View>
-      {facts ? <Text style={secondary}>{facts}</Text> : null}
-      {release ? <Text style={secondary}>{release}</Text> : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
-        {stereoLabel ? <Text style={[look.text({ 'font-size': small ? '10px' : '13px', 'font-weight': '600', color: '$ui.inkSecondary' }), {
-          alignSelf: 'center', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: look.ui.control,
-        }]}>3D</Text> : null}
-        {badge ? <Text style={secondary}>{badge}</Text> : null}
-        <Text style={secondary}>{status}</Text>
-      </View>
-    </VersionControl>
+      {unavailable ? null : <View style={{
+        width: small ? 34 : 40, height: small ? 34 : 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+        borderWidth: selected ? 0 : 2, borderColor: look.ui.inkSecondary, backgroundColor: selected ? look.ui.accent : 'transparent',
+      }}>
+        <View style={{ marginLeft: 2 }}><Glyph symbol={selected ? 'checkmark' : 'play-fill'} size={small ? 14 : 16} color={selected ? look.ui.onAccent : look.ui.inkSecondary} /></View>
+      </View>}
+    </SheetChoice>
   );
+}
+
+function SheetChoice({ label, selected, disabled, run, testID, children, controlRef, style }: {
+  controlRef?: Ref<ComponentRef<typeof FocusPressable>>; label: string; selected?: boolean; disabled: boolean; run(): void; testID?: string;
+  children: ReactNode; style(focused: boolean): ViewStyle;
+}) {
+  const [focused, setFocused] = useState(false);
+  const { focusable, onEntryFocus } = useSheetEntryFocus(!!controlRef);
+  return <FocusPressable ref={controlRef} focusable={focusable} accessible={focusable} accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
+    aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
+    onFocus={() => { setFocused(true); onEntryFocus?.(); }} onBlur={() => setFocused(false)}
+    style={{ ...style(focused), opacity: disabled ? 0.55 : style(focused).opacity ?? 1 }}>
+    {children}
+  </FocusPressable>;
 }
 
 function VersionControl({ label, selected, disabled, run, testID, children, controlRef }: {

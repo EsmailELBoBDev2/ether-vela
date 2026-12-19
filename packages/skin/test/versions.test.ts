@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChoiceId, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChoiceId, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS, versionSheetSections, automaticPick, tierAbove, versionRowTitle, versionRowFacts, versionBitrate, versionTier } from '../src/widgets/versions';
 
 test('a tall version card keeps its content clear of the rounded focus stroke', () => {
   const square = versionControlLayout(4);
@@ -254,4 +254,41 @@ test('a saved release reads as remembered when Auto is the current selection', (
   expect(versionMenuChips(auto)).toEqual(['Recommended']);
   expect(versionMenuChips(remembered)).toContain('Remembered');
   expect(versionBadge(remembered, 'detail')).toBe('Remembered');
+});
+
+const release = (id: string, resolution: VersionItem['resolution'], extra: Partial<VersionItem> = {}): VersionItem =>
+  ({ id, label: `${resolution} release`, recommended: false, resolution, availability: 'instant', ...extra });
+
+test('the version sheet puts Auto first and groups releases by picture tier, best first, in server order', () => {
+  const auto: VersionItem = { id: 'auto', label: 'Auto', recommended: false, availability: 'instant' };
+  const list = [auto, release('a', '720p'), release('b', '4K'), release('c', '1080p'), release('d', '480p'), release('e', '4K'), release('f', undefined)];
+  const { auto: head, groups } = versionSheetSections(list);
+  expect(head?.id).toBe('auto');
+  expect(groups.map(group => [group.heading, group.versions.map(version => version.id)])).toEqual([
+    ['4K · 2160p', ['b', 'e']], ['1080p', ['c']], ['720p', ['a']], ['SD', ['d']], ['Other', ['f']],
+  ]);
+  expect(versionSheetSections([release('x', '1080p')]).auto).toBeUndefined();
+});
+
+test('tiers above the release Auto plays are marked higher; unknown tiers never are', () => {
+  const pick = automaticPick([release('a', '4K', { recommended: true, availability: 'unavailable' }), release('b', '1080p', { recommended: true })]);
+  expect(pick?.id).toBe('b');
+  expect(tierAbove('4K', pick)).toBe(true);
+  expect(tierAbove('1080p', pick)).toBe(false);
+  expect(tierAbove('720p', pick)).toBe(false);
+  expect(tierAbove('other', pick)).toBe(false);
+  expect(tierAbove('4K', undefined)).toBe(false);
+});
+
+test('a release row names its tier and lists codecs, range, bitrate and size on one line', () => {
+  const remux = release('r', '4K', { source: 'Remux', videoCodec: 'hevc', dynamicRange: 'hdr10', audio: { codec: 'truehd', channels: '7.1', atmos: true },
+    sizeBytes: 2.4 * 1024 ** 3, durationSeconds: 1450 });
+  expect(versionRowTitle(remux)).toBe('4K Ultra HD · Remux');
+  expect(versionRowFacts(remux)).toBe('HEVC · HDR10 · TrueHD Atmos 7.1 · 14.2 Mbps · 2.4 GB');
+  expect(versionBitrate({ ...remux, durationSeconds: undefined })).toBe('');
+  const plain = release('p', '1080p', { videoCodec: 'h264', dynamicRange: 'sdr', audio: { codec: 'aac' } });
+  expect(versionRowTitle(plain)).toBe('1080p');
+  expect(versionRowFacts(plain)).toBe('H.264 · AAC');
+  expect(versionRowTitle({ id: 'n', label: 'Some release', recommended: false, availability: 'instant' })).toBe('Some release');
+  expect(versionTier(release('s', '576p'))).toBe('SD');
 });
