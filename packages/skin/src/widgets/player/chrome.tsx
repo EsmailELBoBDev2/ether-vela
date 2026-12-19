@@ -930,9 +930,11 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     playQueue: railsEligible && hasPausedPlayQueue(state.playQueue?.episodes),
     cast: accessoriesVisible && pausedAccessories.cast && choices.showCastWhenPaused && !!state.cast?.people.length,
   });
+  // Playing again starts the next pause on Info. A sheet opened from the row (a person, a menu)
+  // only hides it for a moment, so coming back keeps the tab the viewer chose.
   useEffect(() => {
-    if (!availablePausedTabs.length && selectedPausedTab !== null) setSelectedPausedTab(null);
-  }, [availablePausedTabs.length, selectedPausedTab]);
+    if (view.state === 'playing') setSelectedPausedTab(null);
+  }, [view.state]);
   const resolvedPausedTab = resolvePausedTab(selectedPausedTab, availablePausedTabs);
   const {
     row: pausedRowBounds,
