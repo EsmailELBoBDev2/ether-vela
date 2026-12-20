@@ -209,8 +209,15 @@ export async function activateSource(
         (!Number.isFinite(source.timelineOriginSeconds) || source.timelineOriginSeconds < 0)
       )
         throw new Error('Invalid media timeline origin');
+      // A live playlist's time zero is its first segment, at the plan's window start:
+      // the MSE pipeline shifts by exactly that (pipeline.liveWindowStart) and Vega
+      // falls back to it for its origin. The native element's timeline starts at the
+      // same first segment, so without this fallback a broadcast-clock seek target
+      // (window start + position in the window) is applied raw to a window-relative
+      // timeline and lands outside the seekable range on any full, sliding window.
       context.media.nativeOrigin =
-        source.delivery === 'hls' ? (source.timelineOriginSeconds ?? (legacyOffset ? position : 0)) : 0;
+        source.delivery === 'hls' ? (source.timelineOriginSeconds
+          ?? (context.session.current?.live ? context.session.current.liveWindowStart ?? 0 : legacyOffset ? position : 0)) : 0;
       let attached: string;
       if (context.session.current?.id.startsWith('local-')) {
         const local = localMediaURL(media.url);

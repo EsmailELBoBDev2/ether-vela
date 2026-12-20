@@ -113,7 +113,10 @@ export async function activatePacketRuntime(
     ...(source.delivery === 'hls'
       ? {
           hls: {
-            originSeconds: source.timelineOriginSeconds ?? 0,
+            // As in Vega (live.ts timelineOriginSeconds): a live path that carries no
+            // origin of its own starts at the plan's window start, so a broadcast-clock
+            // position maps onto the playlist instead of hours past its first segment.
+            originSeconds: source.timelineOriginSeconds ?? context.session.current?.liveWindowStart ?? 0,
             ...(context.session.current?.live
               ? {
                   live: {
