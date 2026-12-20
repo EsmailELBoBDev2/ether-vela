@@ -95,10 +95,7 @@ export function serverLiveEdge(plan: PlaybackPlan, nowMs = Date.now()): number |
  */
 export function shakaStartTime(plan: PlaybackPlan, startingPosition: number, origin: number): number | null {
   if (!plan.live) return Math.max(0, startingPosition - origin);
-  // seekGeneration 1 is every fresh plan's generation, not an explicit seek: only a
-  // later generation (or Start over) names a position to open at. A fresh tune joins
-  // at the live edge below, even when its plan position sits at the window's start.
-  if (plan.live.mode === 'startOver' || plan.seekGeneration > 1) {
+  if (plan.live.mode === 'startOver' || plan.seekGeneration > 0) {
     return Math.max(0, startingPosition - origin);
   }
   if (Number.isFinite(plan.live.behindLiveSeconds) && plan.live.behindLiveSeconds! > 2 && startingPosition > origin) {

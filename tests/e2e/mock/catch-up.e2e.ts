@@ -100,6 +100,12 @@ describe('Live TV catch-up release gate', () => {
       // picture), so what proves a live-edge join is the distance to the window's end.
       const behindEdge = async () => Number(await scrubber.getAttribute('aria-valuemax')) - await position();
       await expect.poll(behindEdge, { timeout: 20_000 }).toBeLessThan(30);
+      // Near the edge is not enough: a frozen picture sits there too. The picture must
+      // move, on the video's absolute clock or as the window's end itself advances.
+      const pictureAt = (await videoState(browser)).position;
+      const edgeAt = Number(await scrubber.getAttribute('aria-valuemax'));
+      await expect.poll(async () => (await videoState(browser)).position > pictureAt
+        || Number(await scrubber.getAttribute('aria-valuemax')) > edgeAt, { timeout: 20_000 }).toBe(true);
       await browser.mouse.move(720, 440);
       await expect(mute).toHaveAttribute('aria-label', 'Unmute');
       await app.screenshot('guide-preview-muted-fullscreen');

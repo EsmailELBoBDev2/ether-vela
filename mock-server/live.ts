@@ -3,15 +3,18 @@ import { rebaseFragment } from './live-fragment';
 import { mediaRoot, serveMedia } from './media';
 
 // One shared broadcast clock; URLs keep sequence identity across playlist refreshes. With catch-up
-// (VELA_MOCK_CATCHUP, on unless 0) the broadcast began twenty minutes before the mock did, so a channel
-// opens with a rewind window that keeps growing to VELA_MOCK_TIMESHIFT_MINUTES (60).
+// (VELA_MOCK_CATCHUP, on unless 0) the broadcast began 66 minutes before the mock did, past the
+// 60-minute rewind window, so a channel opens with a full window that slides, as on a channel
+// Ether has run for hours: the gate never depends on mock uptime to reach that case.
 export const catchUpEnabled = process.env.VELA_MOCK_CATCHUP !== '0';
-export const timeshiftMinutes = catchUpEnabled ? Math.max(0, Math.min(240, Number(process.env.VELA_MOCK_TIMESHIFT_MINUTES ?? 60) || 0)) : 0;
-/** How old the broadcast is when the mock starts (VELA_MOCK_LIVE_AGE_MINUTES): past
- * VELA_MOCK_TIMESHIFT_MINUTES the rewind window is full and slides, as on a channel Ether
- * has run for hours. The gate sets this so the full-window case does not depend on uptime. */
-const ageMinutes = Number(process.env.VELA_MOCK_LIVE_AGE_MINUTES);
-const epoch = Date.now() - (timeshiftMinutes ? (Number.isFinite(ageMinutes) && ageMinutes >= 0 ? ageMinutes : 20) * 60_000 : 60_000);
+const timeshiftRaw = process.env.VELA_MOCK_TIMESHIFT_MINUTES;
+export const timeshiftMinutes = catchUpEnabled ? Math.max(0, Math.min(240, Number(timeshiftRaw === undefined || timeshiftRaw === '' ? 60 : timeshiftRaw) || 0)) : 0;
+/** How old the broadcast is when the mock starts (VELA_MOCK_LIVE_AGE_MINUTES; 66 when unset,
+ * an empty pass-through counts as unset): past VELA_MOCK_TIMESHIFT_MINUTES the rewind
+ * window is full and slides. Set it below the window for a still-growing window. */
+const ageRaw = process.env.VELA_MOCK_LIVE_AGE_MINUTES;
+const ageMinutes = Number(ageRaw === undefined || ageRaw === '' ? 66 : ageRaw);
+const epoch = Date.now() - (timeshiftMinutes ? (Number.isFinite(ageMinutes) && ageMinutes >= 0 ? ageMinutes : 66) * 60_000 : 60_000);
 /**
  * mediaLeadSeconds: every live segment's media starts this much later than its playlist time, as a
  * relay starting from its backlog published it (Ether, November 2026: 5 s). A player that parks at
