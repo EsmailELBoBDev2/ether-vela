@@ -3,8 +3,14 @@
 // run for hours. A fresh tune must still open at the live edge, with the plan, playlist
 // headers and segment times Ether publishes (frontend.LiveAnchor: the first segment).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import type * as V from '@vela/protocol/types';
 import { launchMock, type RunningMock } from './launch';
+import { mediaRoot } from '../media';
+
+// Starting playback needs the generated HLS fixture (mock-server/scripts/make-media.ts); CI has none.
+const mediaGenerated = existsSync(join(mediaRoot, 'master.m3u8'));
 
 const device: V.Device = { id: 'full-window-device', name: 'Test', platform: 'web', appVersion: '0.1.0' };
 const client = { device, protocolVersions: [0], containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['webvtt'], hls: true, mse: true };
@@ -21,7 +27,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await mock?.stop(); });
 
-test('a fresh tune on a full, sliding window opens at the edge, anchored on the first segment', async () => {
+test.skipIf(!mediaGenerated)('a fresh tune on a full, sliding window opens at the edge, anchored on the first segment', async () => {
   const channels = await (await call('/live/channels?limit=1')).json() as V.Page<V.Channel>;
   const plan = await (await post('/playback', { channelId: channels.items[0]!.id, client, idempotencyKey: 'full-window-tune' })).json() as V.PlaybackPlan;
   const live = plan.live!;

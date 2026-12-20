@@ -342,6 +342,13 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       plan.selectedAudioTrackId = undefined;
     }
     if (faults.audioOnlyChannel && request.channelId === 'channel-1') {
+      // The radio path is a plain file on its own timeline from zero, not the HLS live
+      // timeline: Ether only aligns a position to the edge when the plan carries live
+      // window bounds (output.go liveWindowBounds/alignUnobservedLivePosition), and a
+      // file path has none. Publishing the broadcast window and edge position here
+      // would seek the short audio file hours past its end, so it never plays.
+      delete plan.live;
+      plan.positionSeconds = 0;
       plan.media = 'audio';
       plan.paths = [{ id: 'radio', kind: 'direct', transport: 'file', url: `${base}/radio.m4a`,
         mimeType: 'audio/mp4', sourceId: 'synthetic-radio', timelineId: 'synthetic-radio',
