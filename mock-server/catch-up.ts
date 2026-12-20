@@ -91,12 +91,6 @@ export function refreshLive(plan: V.PlaybackPlan): void {
   const window = liveWindow();
   Object.assign(plan.live, { anchor: window.anchor, windowStartSeconds: window.windowStartSeconds, liveEdgeSeconds: window.liveEdgeSeconds, edgeAt: window.edgeAt, timeshift: window.timeshift,
     behindLiveSeconds: Math.max(0, window.liveEdgeSeconds - plan.positionSeconds) });
-  // Ether's alignUnobservedLivePosition: a position that was never inside this window
-  // (a fresh tune at zero) starts at the edge, never parked at the window's first segment.
-  if (plan.state !== 'paused' && (plan.positionSeconds < window.windowStartSeconds || plan.positionSeconds > window.liveEdgeSeconds)) {
-    plan.positionSeconds = window.liveEdgeSeconds;
-    plan.live.behindLiveSeconds = 0;
-  }
 }
 
 /** A live or Start over session's command checks (spec B2, C5); throws the C6 refusals. */

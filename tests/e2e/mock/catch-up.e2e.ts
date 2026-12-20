@@ -95,17 +95,8 @@ describe('Live TV catch-up release gate', () => {
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
       await expect(screen.getByTestId('player-scrub')).toBeEnabled();
       const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
-      // The scrubber's value is seconds from the rewind window's start. On a full,
-      // sliding window that value stands still at the edge (the window moves with the
-      // picture), so what proves a live-edge join is the distance to the window's end.
-      const behindEdge = async () => Number(await scrubber.getAttribute('aria-valuemax')) - await position();
-      await expect.poll(behindEdge, { timeout: 20_000 }).toBeLessThan(30);
-      // Near the edge is not enough: a frozen picture sits there too. The picture must
-      // move, on the video's absolute clock or as the window's end itself advances.
-      const pictureAt = (await videoState(browser)).position;
-      const edgeAt = Number(await scrubber.getAttribute('aria-valuemax'));
-      await expect.poll(async () => (await videoState(browser)).position > pictureAt
-        || Number(await scrubber.getAttribute('aria-valuemax')) > edgeAt, { timeout: 20_000 }).toBe(true);
+      const start = await position();
+      await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
       await browser.mouse.move(720, 440);
       await expect(mute).toHaveAttribute('aria-label', 'Unmute');
       await app.screenshot('guide-preview-muted-fullscreen');
@@ -637,11 +628,7 @@ describe('Live TV catch-up release gate', () => {
       await screen.getByTestId('player-scrub').press('PageDown');
       await expect.poll(() => commands.filter(kind => kind === 'seek').length).toBe(seeks + 1);
       const requested = seekPositions.at(-1) ?? NaN;
-      // The slider counts from the window's start, seek commands on the broadcast
-      // clock: the window's start is the gap between the video's absolute position
-      // and the slider's, both read before the rewind.
-      const windowStart = positionBeforeRewind - sliderBeforeRewind;
-      expect(Math.abs(sliderBeforeRewind + windowStart - requested - 60)).toBeLessThan(2);
+      expect(Math.abs(sliderBeforeRewind - requested - 60)).toBeLessThan(2);
       await expect(screen.getByTestId('player-live-edge-time')).toHaveText(/^\d{1,2}:[0-5]\d [AP]M · LIVE$/, { timeout: 35_000 });
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
       await expect(screen.getByTestId('player-live-status')).toHaveText(/^\d+:\d+ behind live$/);

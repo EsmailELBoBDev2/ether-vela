@@ -39,8 +39,6 @@ const mock = spawn(bun, ['run', 'mock-server/main.ts'], {
     VELA_MOCK_NOW: '2026-11-26T15:00:00.000Z',
     VELA_MOCK_SPORTS_FREEZE: '1',
     VELA_MOCK_READ_FREEZE: '1',
-    ...(process.env.VELA_MOCK_LIVE_AGE_MINUTES ? { VELA_MOCK_LIVE_AGE_MINUTES: process.env.VELA_MOCK_LIVE_AGE_MINUTES } : {}),
-    ...(process.env.VELA_MOCK_TIMESHIFT_MINUTES ? { VELA_MOCK_TIMESHIFT_MINUTES: process.env.VELA_MOCK_TIMESHIFT_MINUTES } : {}),
     ...(process.env.VELA_MOCK_MEDIA_ROOT ? { VELA_MOCK_MEDIA_ROOT: process.env.VELA_MOCK_MEDIA_ROOT } : {}),
     ...(process.env.VELA_MOCK_MUSIC_ROOT ? { VELA_MOCK_MUSIC_ROOT: process.env.VELA_MOCK_MUSIC_ROOT } : {}),
     ...(process.env.VELA_MOCK_FORMATS_ROOT ? { VELA_MOCK_FORMATS_ROOT: process.env.VELA_MOCK_FORMATS_ROOT } : {}),
