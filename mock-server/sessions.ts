@@ -315,7 +315,10 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       ? plan.paths.find(path => path.id === 'direct') : undefined;
     plan.durationSeconds = undefined;
     plan.live = { ...liveWindow(), mode: request.liveMode ?? 'adaptive' };
-    plan.positionSeconds = 0;
+    // Ether starts an unobserved live viewer at the edge (alignUnobservedLivePosition):
+    // a fresh plan's position is its live edge, not zero, and it is not behind live.
+    plan.positionSeconds = plan.live.liveEdgeSeconds ?? 0;
+    plan.live.behindLiveSeconds = 0;
     plan.paths = [{ id: 'live', kind: 'remux', transport: 'hls', url: `${base}/live/master.m3u8`, mimeType: 'application/vnd.apple.mpegurl', sourceId: 'synthetic-live', timelineId: 'synthetic-live', readiness: 'ready', boundaries: [],
       qualities: [[360, 640, 700000], [540, 960, 1400000], [720, 1280, 2600000]].map(([height, width, bitrate]) => ({ id: `${height}p`, width, height, bitrate, videoCodec: 'avc1.64001f', ...(!videoOnlyLive ? { audioCodec: 'mp4a.40.2' } : {}), url: `${base}/live/v${height}/index.m3u8` })) }];
     plan.selectedPathId = 'live';
@@ -333,6 +336,7 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       plan.selectedAudioTrackId = tracks[0]!.id;
     } else if (liveFaults.pluto) {
       plan.live = plutoWindow();
+      plan.positionSeconds = plan.live.liveEdgeSeconds ?? 0;
       plan.paths[0] = { ...plan.paths[0]!, readiness: 'ready', sourceId: 'synthetic-pluto', timelineId: 'synthetic-pluto', url: `${base}/live/pluto/index.m3u8`, qualities: [] };
       plan.audioTracks = [];
       plan.selectedAudioTrackId = undefined;

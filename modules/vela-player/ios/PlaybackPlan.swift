@@ -38,7 +38,9 @@ struct VelaPlan: Decodable {
     }
 
     var explicitLiveStart: Double? {
-        guard isLive, !joinsLowLatencyEdge, live?.mode == "startOver" || seekGeneration > 0 else { return nil }
+        // seekGeneration 1 is every fresh plan's generation, not an explicit seek: a fresh
+        // tune joins at the live edge (nil here) even when its plan position is at zero.
+        guard isLive, !joinsLowLatencyEdge, live?.mode == "startOver" || seekGeneration > 1 else { return nil }
         return positionSeconds
     }
 
