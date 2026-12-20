@@ -95,8 +95,11 @@ describe('Live TV catch-up release gate', () => {
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
       await expect(screen.getByTestId('player-scrub')).toBeEnabled();
       const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
-      const start = await position();
-      await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
+      // The scrubber's value is seconds from the rewind window's start. On a full,
+      // sliding window that value stands still at the edge (the window moves with the
+      // picture), so what proves a live-edge join is the distance to the window's end.
+      const behindEdge = async () => Number(await scrubber.getAttribute('aria-valuemax')) - await position();
+      await expect.poll(behindEdge, { timeout: 20_000 }).toBeLessThan(30);
       await browser.mouse.move(720, 440);
       await expect(mute).toHaveAttribute('aria-label', 'Unmute');
       await app.screenshot('guide-preview-muted-fullscreen');
@@ -628,7 +631,11 @@ describe('Live TV catch-up release gate', () => {
       await screen.getByTestId('player-scrub').press('PageDown');
       await expect.poll(() => commands.filter(kind => kind === 'seek').length).toBe(seeks + 1);
       const requested = seekPositions.at(-1) ?? NaN;
-      expect(Math.abs(sliderBeforeRewind - requested - 60)).toBeLessThan(2);
+      // The slider counts from the window's start, seek commands on the broadcast
+      // clock: the window's start is the gap between the video's absolute position
+      // and the slider's, both read before the rewind.
+      const windowStart = positionBeforeRewind - sliderBeforeRewind;
+      expect(Math.abs(sliderBeforeRewind + windowStart - requested - 60)).toBeLessThan(2);
       await expect(screen.getByTestId('player-live-edge-time')).toHaveText(/^\d{1,2}:[0-5]\d [AP]M · LIVE$/, { timeout: 35_000 });
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
       await expect(screen.getByTestId('player-live-status')).toHaveText(/^\d+:\d+ behind live$/);

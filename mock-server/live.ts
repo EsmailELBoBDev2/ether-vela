@@ -7,7 +7,11 @@ import { mediaRoot, serveMedia } from './media';
 // opens with a rewind window that keeps growing to VELA_MOCK_TIMESHIFT_MINUTES (60).
 export const catchUpEnabled = process.env.VELA_MOCK_CATCHUP !== '0';
 export const timeshiftMinutes = catchUpEnabled ? Math.max(0, Math.min(240, Number(process.env.VELA_MOCK_TIMESHIFT_MINUTES ?? 60) || 0)) : 0;
-const epoch = Date.now() - (timeshiftMinutes ? 20 * 60_000 : 60_000);
+/** How old the broadcast is when the mock starts (VELA_MOCK_LIVE_AGE_MINUTES): past
+ * VELA_MOCK_TIMESHIFT_MINUTES the rewind window is full and slides, as on a channel Ether
+ * has run for hours. The gate sets this so the full-window case does not depend on uptime. */
+const ageMinutes = Number(process.env.VELA_MOCK_LIVE_AGE_MINUTES);
+const epoch = Date.now() - (timeshiftMinutes ? (Number.isFinite(ageMinutes) && ageMinutes >= 0 ? ageMinutes : 20) * 60_000 : 60_000);
 /**
  * mediaLeadSeconds: every live segment's media starts this much later than its playlist time, as a
  * relay starting from its backlog published it (Ether, November 2026: 5 s). A player that parks at
@@ -21,11 +25,12 @@ export const sequenceAt = (ms: number) => Math.floor((ms - epoch) / 4000);
 const windowSegments = () => liveFaults.rewindSegments || (timeshiftMinutes ? timeshiftMinutes * 15 : 12);
 export function liveWindow() {
   const edgeSeq = edgeSequence(), edge = edgeSeq * 4;
-  // As Ether publishes it: one exact sequence and its time from the playlist this plan was made
-  // from. The newest published segment stays in the window longest. Vela's packet runtime (https or
-  // localhost) refuses a live playlist it cannot anchor.
-  const anchorSeq = Math.max(0, edgeSeq - 1);
-  return { mode: 'adaptive' as const, anchor: { mediaSequence: anchorSeq, windowStartSeconds: anchorSeq * 4 }, windowStartSeconds: Math.max(0, edgeSeq - windowSegments()) * 4, liveEdgeSeconds: edge, maxDriftSeconds: 45,
+  // As Ether publishes it (frontend.LiveAnchor): the anchor is the first segment in the
+  // published playlist and that segment's time on the broadcast clock, the same anchor the
+  // playlist response headers carry. Vela's packet runtime (https or localhost) refuses a
+  // live playlist it cannot anchor.
+  const firstSeq = Math.max(0, edgeSeq - windowSegments());
+  return { mode: 'adaptive' as const, anchor: { mediaSequence: firstSeq, windowStartSeconds: firstSeq * 4 }, windowStartSeconds: firstSeq * 4, liveEdgeSeconds: edge, maxDriftSeconds: 45,
     ...(timeshiftMinutes ? { timeshift: { maxMinutes: timeshiftMinutes }, edgeAt: new Date(epoch + edgeSeq * 4000).toISOString() } : {}) };
 }
 /** A programme from the archive, on its own timeline from zero: its start, and its end (still airing: open). */
@@ -93,7 +98,9 @@ export async function serveLive(req: Request, resource: string): Promise<Respons
   const playlist = /^(v360|v540|v720)\/index\.m3u8$/.exec(resource);
   if (playlist) {
     const edge = edgeSequence(), first = Math.max(0, edge - windowSegments());
-    const lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS', '#EXT-X-TARGETDURATION:4', `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-MAP:URI="init.mp4"'];
+    // Ether's live playlists carry a negative EXT-X-START (its target latency), so a player
+    // that joins by the playlist alone lands near the edge, not at the window's first segment.
+    const lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS', '#EXT-X-TARGETDURATION:4', `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-START:TIME-OFFSET=-12.000,PRECISE=NO', '#EXT-X-MAP:URI="init.mp4"'];
     for (let seq = first; seq < edge; seq++) {
       lines.push(`#EXT-X-PROGRAM-DATE-TIME:${new Date(epoch + seq * 4000).toISOString()}`, '#EXTINF:4.000,');
       if (liveFaults.gapEvery > 0 && seq % liveFaults.gapEvery === 0) lines.push('#EXT-X-GAP');

@@ -367,7 +367,7 @@ async function create({ window, emit }) {
       if (loading) {
         // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
         liveStartup = selected.transport === 'hls' && plan.live?.timeshift && !isStartOver(plan)
-          ? { key: ++liveStartupId, live: plan.live, requested: plan.seekGeneration > 0 ? plan.positionSeconds : null } : undefined;
+          ? { key: ++liveStartupId, live: plan.live, requested: plan.seekGeneration > 1 ? plan.positionSeconds : null } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
         clearLoad();
         const result = await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');
