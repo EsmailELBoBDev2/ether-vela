@@ -44,7 +44,7 @@ function readFragment(fragment: string) {
 }
 
 /** Ether can reuse an existing tab: fragment-only navigation never reruns the bundle. */
-export function listenWebHandoff(receive: (value: { code?: string; consoleUrl?: string }) => void): () => void {
+export function listenWebHandoff(receive: (value: { code?: string; consoleUrl?: string; item?: string }) => void): () => void {
   const consume = () => {
     const boot = globalThis as { __VELA_WEB_HANDOFF__?: string };
     const fragment = boot.__VELA_WEB_HANDOFF__;

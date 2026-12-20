@@ -191,7 +191,9 @@ export function VelaProvider({ children }: { children: ReactNode }) {
     return listenWebHandoff(link => {
       setConsoleUrl(link.consoleUrl);
       if (link.code !== undefined) void store.auth.signInWithWebCode(link.code).then(signedIn => {
-        if (signedIn) router.replace((previewReturnPath() ?? '/') as never);
+        if (!signedIn) return;
+        if (link.item) router.replace({ pathname: '/title/[id]', params: { id: link.item } });
+        else router.replace((previewReturnPath() ?? '/') as never);
       });
     });
   }, [store]);
