@@ -19,3 +19,9 @@ test('only an http(s) page origin implies a server; a desktop shell origin is st
   expect(pageServerOrigin('http://192.168.1.20')).toBe('http://192.168.1.20');
   for (const origin of ['vela-app://app', 'file://', 'null', '', 'app://vela']) expect(pageServerOrigin(origin)).toBeUndefined();
 });
+
+test('a console title link carries only a 32-hex item id', () => {
+  expect(parseWebHandoff('#code=c&item=0000000000000001000E35FDE9D8B286', 'http://ether.local').item).toBe('0000000000000001000e35fde9d8b286');
+  expect(parseWebHandoff('#code=c&item=../../x', 'http://ether.local').item).toBeUndefined();
+  expect(parseWebHandoff('#code=c', 'http://ether.local').item).toBeUndefined();
+});

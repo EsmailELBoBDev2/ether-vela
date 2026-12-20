@@ -1,9 +1,12 @@
 /** Parse a captured fragment without retaining it in location, history or storage. */
-export function parseWebHandoff(fragment: string, origin: string): { code?: string; consoleUrl?: string } {
+export function parseWebHandoff(fragment: string, origin: string): { code?: string; consoleUrl?: string; item?: string } {
   const params = new URLSearchParams(fragment.replace(/^#/, ''));
+  // A console title link names the title to open: only a 32-hex item id is accepted.
+  const item = params.get('item') ?? '';
   return {
     code: params.has('code') ? params.get('code')! : undefined,
     consoleUrl: consoleURL(params.get('console'), origin),
+    ...(/^[0-9a-f]{32}$/i.test(item) ? { item: item.toLowerCase() } : {}),
   };
 }
 
