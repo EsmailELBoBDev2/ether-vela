@@ -213,6 +213,8 @@ export function platform(): VelaPlatform {
 }
 
 /** Native applications do not consume web console handoffs. */
+export function takeHandoffItem(): string | undefined { return undefined; }
+
 export function listenWebHandoff(_receive: (value: { code?: string; consoleUrl?: string; item?: string }) => void): () => void {
   return () => {};
 }

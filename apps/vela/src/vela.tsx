@@ -60,7 +60,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, primaryInput, rootBackLeavesApp, screenArtWidth, subscribePrimaryInput } from './data/platform';
+import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, primaryInput, rootBackLeavesApp, screenArtWidth, subscribePrimaryInput, takeHandoffItem } from './data/platform';
 import { documentPixelScale } from './document-viewport';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { resolveSearchArtwork } from './asset-source';
@@ -290,6 +290,12 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useRouteSession(state);
+  // A fresh tab opened from a console title link signs in at startup; open that title once signed in.
+  useEffect(() => {
+    if (!signedIn) return;
+    const item = takeHandoffItem();
+    if (item) router.replace({ pathname: '/title/[id]', params: { id: item } });
+  }, [signedIn]);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
   const hidden = homeHiddenLibraries(state);
   useTopShelf(auth, state.home, state.playerSettings.episodeSpoilers, hidden);
