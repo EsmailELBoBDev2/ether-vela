@@ -118,7 +118,8 @@ export function goLive(plan: V.PlaybackPlan, base: string): void {
     plan.channelId = plan.catchUp.channelId;
     delete plan.catchUp;
     archives.delete(plan.sessionId);
-    plan.paths = plan.paths.map(path => ({ ...path, sourceId: 'synthetic-live', timelineId: 'synthetic-live', url: `${base}/live/master.m3u8`,
+    // Ether's Go live from the archive resets the path origin to 0 (catchup.go:419).
+    plan.paths = plan.paths.map(path => ({ ...path, sourceId: 'synthetic-live', timelineId: 'synthetic-live', timelineOriginSeconds: 0, url: `${base}/live/master.m3u8`,
       qualities: path.qualities.map(q => ({ ...q, url: `${base}/live/v${q.height}/index.m3u8` })) }) as V.PlaybackPath);
     plan.live = { ...liveWindow(), mode: 'adaptive' };
     // Tuning the live channel publishes a fresh source, as Ether does. The archive's

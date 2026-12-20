@@ -319,7 +319,13 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     // a fresh plan's position is its live edge, not zero, and it is not behind live.
     plan.positionSeconds = plan.live.liveEdgeSeconds ?? 0;
     plan.live.behindLiveSeconds = 0;
-    plan.paths = [{ id: 'live', kind: 'remux', transport: 'hls', url: `${base}/live/master.m3u8`, mimeType: 'application/vnd.apple.mpegurl', sourceId: 'synthetic-live', timelineId: 'synthetic-live', readiness: 'ready', boundaries: [],
+    // Ether sends timelineOriginSeconds on every HLS path: the requested position at
+    // creation (frontends/vela/playback.go:388), overwritten by the stream session's
+    // TimelineOrigin (output.go:69) — the broadcast encoder's base, 0 here as the
+    // mock's first segment sits at media time 0. Live seeks never update it
+    // (live_commands.go commandLive), and Go live from the archive resets it to 0
+    // (catchup.go:419), so it stays 0 for this path's whole life.
+    plan.paths = [{ id: 'live', kind: 'remux', transport: 'hls', url: `${base}/live/master.m3u8`, mimeType: 'application/vnd.apple.mpegurl', sourceId: 'synthetic-live', timelineId: 'synthetic-live', readiness: 'ready', timelineOriginSeconds: 0, boundaries: [],
       qualities: [[360, 640, 700000], [540, 960, 1400000], [720, 1280, 2600000]].map(([height, width, bitrate]) => ({ id: `${height}p`, width, height, bitrate, videoCodec: 'avc1.64001f', ...(!videoOnlyLive ? { audioCodec: 'mp4a.40.2' } : {}), url: `${base}/live/v${height}/index.m3u8` })) }];
     plan.selectedPathId = 'live';
     plan.audioTracks = videoOnlyLive ? [] : [tracks[0]];

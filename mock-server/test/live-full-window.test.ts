@@ -37,6 +37,9 @@ test.skipIf(!mediaGenerated)('a fresh tune on a full, sliding window opens at th
   // Ether starts an unobserved viewer at the edge: no full window of behind-live.
   expect(Math.abs(plan.positionSeconds - live.liveEdgeSeconds!)).toBeLessThan(8);
   expect(live.behindLiveSeconds ?? 0).toBeLessThan(8);
+  // Ether sends timelineOriginSeconds on every HLS path (the broadcast encoder's
+  // base, 0), on a fresh tune as after Go live and seeks.
+  expect(plan.paths[0]!.timelineOriginSeconds).toBe(0);
 
   const variant = new URL('v360/index.m3u8', new URL(plan.paths[0]!.url ?? '', mock.url));
   const response = await fetch(variant);

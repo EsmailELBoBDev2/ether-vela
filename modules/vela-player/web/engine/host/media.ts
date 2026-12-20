@@ -13,7 +13,7 @@ import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
 import { bindMedia, detachMedia } from './native-events';
-import { readPosition } from './position';
+import { nativeOriginSeconds, readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { usesPacketRuntime, backendFor } from './quality';
 import { recoverPlayback } from './recovery';
@@ -209,15 +209,14 @@ export async function activateSource(
         (!Number.isFinite(source.timelineOriginSeconds) || source.timelineOriginSeconds < 0)
       )
         throw new Error('Invalid media timeline origin');
-      // A live playlist's time zero is its first segment, at the plan's window start:
-      // the MSE pipeline shifts by exactly that (pipeline.liveWindowStart) and Vega
-      // falls back to it for its origin. The native element's timeline starts at the
-      // same first segment, so without this fallback a broadcast-clock seek target
-      // (window start + position in the window) is applied raw to a window-relative
-      // timeline and lands outside the seekable range on any full, sliding window.
       context.media.nativeOrigin =
-        source.delivery === 'hls' ? (source.timelineOriginSeconds
-          ?? (context.session.current?.live ? context.session.current.liveWindowStart ?? 0 : legacyOffset ? position : 0)) : 0;
+        source.delivery === 'hls' ? nativeOriginSeconds({
+          timelineOriginSeconds: source.timelineOriginSeconds,
+          live: !!context.session.current?.live,
+          liveWindowStart: context.session.current?.liveWindowStart,
+          legacyOffset,
+          position,
+        }) : 0;
       let attached: string;
       if (context.session.current?.id.startsWith('local-')) {
         const local = localMediaURL(media.url);
