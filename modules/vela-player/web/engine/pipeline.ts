@@ -325,15 +325,16 @@ export class SegmentPipeline {
       this.retrying = false;
     }
   }
-  private async playlistText(url: string, signal: AbortSignal) {
-    let headers = new Headers();
-    const bytes = await this.bytes(url, signal, undefined, undefined, undefined, value => { headers = value; });
-    return { text: new TextDecoder().decode(bytes), headers };
-  }
-  private async playlist(r: Rendition, signal: AbortSignal, cursor?: { sequence: number; index: number }): Promise<Playlist> {
-    const url = new URL(r.url, document.baseURI).href;
+  private async playlist(
+    rendition: Rendition,
+    signal: AbortSignal,
+    cursor?: { sequence: number; index: number },
+    onHeaders?: (headers: Headers) => void,
+  ): Promise<Playlist> {
+    const url = new URL(rendition.url, this.video.ownerDocument?.baseURI).href;
     const request = cursor ? partPlaylistURL(url, cursor.sequence, cursor.index) : url;
-    return parsePlaylist(new TextDecoder().decode(await this.bytes(request, signal)), url);
+    const bytes = await this.bytes(request, signal, undefined, undefined, undefined, onHeaders);
+    return parsePlaylist(new TextDecoder().decode(bytes), url);
   }
   private append(bytes: ArrayBuffer, signal: AbortSignal) {
     return appendBuffer(this.buffer!, bytes, this.video, signal);
@@ -448,11 +449,13 @@ export class SegmentPipeline {
     this.abr.expensive = this.expensiveSwitches;
     const shifted = !live && this.timelineOriginSeconds > 0;
     let startupBuffered = false;
-    let manifest: { text: string; headers: Headers };
-    let base = new URL(rendition.url, document.baseURI).href;
+    let list: Playlist;
+    let playlistHeaders: Headers | undefined;
+    const onHeaders = live ? (headers: Headers) => { playlistHeaders = headers; } : undefined;
     if (rendition === this.stream) {
-      manifest = await this.playlistText(base, signal);
-      const { text } = manifest;
+      const base = new URL(rendition.url, this.video.ownerDocument?.baseURI).href;
+      const bytes = await this.bytes(base, signal, undefined, undefined, undefined, onHeaders);
+      const text = new TextDecoder().decode(bytes);
       const variant = defaultHlsVariant(text, base);
       if (variant) {
         const declaration = text.split(/\r?\n/).find(line => line.trimStart().startsWith('#EXT-X-STREAM-INF:'));
@@ -461,21 +464,22 @@ export class SegmentPipeline {
         // Stay on the default variant when the server owns quality selection.
         rendition = this.stream = { ...rendition, url: variant };
         this.ladder = [rendition];
-        base = variant;
-        manifest = await this.playlistText(base, signal);
+        playlistHeaders = undefined;
+        list = await this.playlist(rendition, signal, undefined, onHeaders);
+      } else {
+        list = parsePlaylist(text, base);
       }
     } else {
       if (this.captions && streamUrl && rendition.url !== streamUrl) {
         void this.bytes(streamUrl, signal).then(bytes => {
           if (!signal.aborted) {
-            const base = new URL(streamUrl, document.baseURI).href;
+            const base = new URL(streamUrl, this.video.ownerDocument?.baseURI).href;
             this.captions?.declare(hlsCaptions(new TextDecoder().decode(bytes), base, rendition.url));
           }
         }).catch(() => {});
       }
-      manifest = await this.playlistText(base, signal);
+      list = await this.playlist(rendition, signal, undefined, onHeaders);
     }
-    let list = parsePlaylist(manifest.text, base);
     if (shifted)
       list.segments.forEach((s) => {
         s.start += this.timelineOriginSeconds;
@@ -484,7 +488,8 @@ export class SegmentPipeline {
       list.lowLatency.parts.some(part => part.independent && !part.gap);
     if (live) {
       // The plan may still point at the previous first segment of a sliding window.
-      this.liveWindowStart = playlistWindowStart(list, manifest.headers) ?? this.liveWindowStart;
+      if (playlistHeaders)
+        this.liveWindowStart = playlistWindowStart(list, playlistHeaders) ?? this.liveWindowStart;
       shiftPlaylist(list, this.liveWindowStart ?? 0);
     }
     this.published(list, useParts);
