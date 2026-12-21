@@ -54,6 +54,7 @@ mock.module('@vela/core/react', () => ({
 mock.module('react-native', () => ({ Platform, AppState, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View' }));
 mock.module('react-native-reanimated', () => ({ default: { View: 'View' }, useAnimatedStyle: () => ({}), useSharedValue: () => ({}) }));
 mock.module('expo-image', () => ({ Image: 'Image' }));
+mock.module('../../src/host', () => ({ useHost: () => ({ image: (uri: string) => ({ uri }) }) }));
 mock.module('../../src/widgets/player/stats-overlay', () => ({ STATS_CLOSE: 'player-stats-close' }));
 mock.module('../../src/focus', () => ({ FocusPressable: 'Pressable' }));
 mock.module('../../src/menu-key', () => ({ useBackHeld() {}, scopedOwnedFact() {}, holdBack() {}, useScopedBackParent: () => null, useScopedHostOpen: () => false }));
