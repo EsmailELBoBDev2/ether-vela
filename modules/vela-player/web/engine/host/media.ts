@@ -4,7 +4,7 @@ import { playbackMark } from '../timing';
 import { type DecoderRetry } from '../universal/retry';
 import { codecKnown } from '../model';
 import type { Source } from '../model';
-import { cancelled, type Generation } from '../session';
+import { cancelled, delay, type Generation } from '../session';
 import { PlaybackFault, SegmentPipeline } from '../pipeline';
 import { nativeMediaPlaylist } from '../native-hls';
 import { masterRenditions, readAdaptiveMaster } from '../adaptive-master';
@@ -13,7 +13,7 @@ import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
 import { bindMedia, detachMedia } from './native-events';
-import { nativeOriginSeconds, readPosition } from './position';
+import { nativeOriginSeconds, nativeSeekTime, readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { usesPacketRuntime, backendFor } from './quality';
 import { recoverPlayback } from './recovery';
@@ -112,6 +112,8 @@ export async function activateSource(
   try {
     const fetchPlaylist = refreshLostPlaylist(context, token);
     let initialPosition: Promise<void> | undefined;
+    let legacyOffset = false;
+    const liveWindowStart = context.session.current?.liveWindowStart;
     if (source.delivery === 'hls' && source.adaptive && source.renditions?.length && !context.quality.manual &&
         (usesPacketRuntime(context, source) || backendFor(context, source) === 'mse')) {
       const variants = await readAdaptiveMaster(source.url, token.signal, fetchPlaylist);
@@ -198,7 +200,7 @@ export async function activateSource(
           : { url: source.url, duration: null };
       cancelled(token.signal);
       context.media.nativeDolbyVision = 'dolbyVision' in media && !!media.dolbyVision;
-      const legacyOffset =
+      legacyOffset =
         !context.session.current?.live &&
         position > 0 &&
         media.duration !== null &&
@@ -209,14 +211,9 @@ export async function activateSource(
         (!Number.isFinite(source.timelineOriginSeconds) || source.timelineOriginSeconds < 0)
       )
         throw new Error('Invalid media timeline origin');
-      context.media.nativeOrigin =
-        source.delivery === 'hls' ? nativeOriginSeconds({
-          timelineOriginSeconds: source.timelineOriginSeconds,
-          live: !!context.session.current?.live,
-          liveWindowStart: context.session.current?.liveWindowStart,
-          legacyOffset,
-          position,
-        }) : 0;
+      if (source.delivery === 'hls' && !context.session.current?.live)
+        context.media.nativeOrigin = nativeOriginSeconds({ timelineOriginSeconds: source.timelineOriginSeconds,
+          live: false, legacyOffset, position });
       let attached: string;
       if (context.session.current?.id.startsWith('local-')) {
         const local = localMediaURL(media.url);
@@ -241,6 +238,28 @@ export async function activateSource(
     }
     await Promise.all([metadata(context, token), initialPosition]);
     cancelled(token.signal);
+    if (context.media.backend === 'native-hls' && context.session.current?.live) {
+      const video = context.surface.video;
+      if (liveWindowStart !== undefined) {
+        // Metadata can precede the first seekable range. Assigning currentTime
+        // with no range can drop the seek, including when opening paused.
+        while (!video.seekable.length && !video.error) {
+          if (performance.now() - context.watchdog.waitSince >= context.watchdog.startupDeadlineMs)
+            throw new PlaybackFault('Live seekable range deadline exceeded', 'network', true);
+          await delay(50, token.signal);
+        }
+        if (video.error) return; // The native error listener owns recovery.
+      }
+      const seekable = video.seekable;
+      context.media.nativeOrigin = nativeOriginSeconds({
+        timelineOriginSeconds: source.timelineOriginSeconds,
+        live: true,
+        liveWindowStart,
+        seekableStart: seekable.length ? seekable.start(0) : undefined,
+        legacyOffset,
+        position,
+      });
+    }
     if (context.media.pipeline?.startupPositionPending) {
       // WebKit can expose metadata before the first buffered range. Start
       // playback once startup media has arrived and any initial seek has settled.
@@ -251,7 +270,7 @@ export async function activateSource(
     context.surface.video.playbackRate = context.playback.speed;
     if (context.media.backend !== 'mse' && (position > 0 || context.session.current?.startOver)) {
       const video = context.surface.video;
-      const target = Math.max(0, position - context.media.nativeOrigin);
+      const target = nativeSeekTime(position, context.media.nativeOrigin);
       video.currentTime = context.media.backend === 'native-hls' && !context.session.current?.live && Number.isFinite(video.duration)
         ? finiteTailTarget(target, 0, video.duration)
         : target;

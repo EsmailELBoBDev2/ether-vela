@@ -5,7 +5,7 @@ import { PlaybackFault, mutation, appendBuffer } from './buffer';
 export { PlaybackFault } from './buffer';
 import { AdaptiveBitrate, BandwidthEstimator, SegmentBodyTransfer } from './abr';
 import {
-  alignLivePlaylist, defaultHlsVariant, hlsDolbyVision, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged,
+  alignLivePlaylist, defaultHlsVariant, hlsDolbyVision, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged, playlistWindowStart,
   shiftPlaylist, hlsCaptions, type HlsCaption, type LivePart, type Playlist,
 } from './hls';
 import { cancelled, delay } from './session';
@@ -214,6 +214,7 @@ export class SegmentPipeline {
     timeoutMs = 12000,
     segmentHeaders?: (elapsedMs: number, paced: boolean) => void,
     rendition?: string,
+    onHeaders?: (headers: Headers) => void,
   ): Promise<ArrayBuffer> {
     signal = AbortSignal.any([signal, this.originalLifetime.signal]);
     cancelled(signal);
@@ -235,6 +236,7 @@ export class SegmentPipeline {
       if (transientMediaHttpStatus(response.status)) throw MediaHttpError.from(response);
       throw new PlaybackFault(`Media HTTP ${response.status}`, 'network', response.status === 404);
     }
+    onHeaders?.(response.headers);
     const chunks: Uint8Array[] = [];
     const body = !this.live && segmentProgress ? new SegmentBodyTransfer() : undefined;
     let size = 0;
@@ -301,12 +303,13 @@ export class SegmentPipeline {
     return bytes.buffer;
   }
   private async bytes(url: string, signal: AbortSignal, segmentProgress?: (bytes: number, elapsed: number) => void,
-    segmentHeaders?: (elapsedMs: number, paced: boolean) => void, rendition?: string) {
+    segmentHeaders?: (elapsedMs: number, paced: boolean) => void, rendition?: string,
+    onHeaders?: (headers: Headers) => void) {
     const deadline = performance.now() + 12000;
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await this.fetchBytes(url, signal, segmentProgress, undefined, segmentHeaders, rendition);
+          return await this.fetchBytes(url, signal, segmentProgress, undefined, segmentHeaders, rendition, onHeaders);
         } catch (error) {
           cancelled(signal);
           const retryable = error instanceof TypeError ||
@@ -322,12 +325,16 @@ export class SegmentPipeline {
       this.retrying = false;
     }
   }
-  private async playlist(r: Rendition, signal: AbortSignal, cursor?: { sequence: number; index: number }): Promise<Playlist> {
-    const url = new URL(r.url, document.baseURI).href;
-    return parsePlaylist(
-      new TextDecoder().decode(await this.bytes(cursor ? partPlaylistURL(url, cursor.sequence, cursor.index) : url, signal)),
-      url,
-    );
+  private async playlist(
+    rendition: Rendition,
+    signal: AbortSignal,
+    cursor?: { sequence: number; index: number },
+    onHeaders?: (headers: Headers) => void,
+  ): Promise<Playlist> {
+    const url = new URL(rendition.url, this.video.ownerDocument?.baseURI).href;
+    const request = cursor ? partPlaylistURL(url, cursor.sequence, cursor.index) : url;
+    const bytes = await this.bytes(request, signal, undefined, undefined, undefined, onHeaders);
+    return parsePlaylist(new TextDecoder().decode(bytes), url);
   }
   private append(bytes: ArrayBuffer, signal: AbortSignal) {
     return appendBuffer(this.buffer!, bytes, this.video, signal);
@@ -443,9 +450,12 @@ export class SegmentPipeline {
     const shifted = !live && this.timelineOriginSeconds > 0;
     let startupBuffered = false;
     let list: Playlist;
+    let playlistHeaders: Headers | undefined;
+    const onHeaders = live ? (headers: Headers) => { playlistHeaders = headers; } : undefined;
     if (rendition === this.stream) {
-      const text = new TextDecoder().decode(await this.bytes(rendition.url, signal));
-      const base = new URL(rendition.url, document.baseURI).href;
+      const base = new URL(rendition.url, this.video.ownerDocument?.baseURI).href;
+      const bytes = await this.bytes(base, signal, undefined, undefined, undefined, onHeaders);
+      const text = new TextDecoder().decode(bytes);
       const variant = defaultHlsVariant(text, base);
       if (variant) {
         const declaration = text.split(/\r?\n/).find(line => line.trimStart().startsWith('#EXT-X-STREAM-INF:'));
@@ -454,7 +464,8 @@ export class SegmentPipeline {
         // Stay on the default variant when the server owns quality selection.
         rendition = this.stream = { ...rendition, url: variant };
         this.ladder = [rendition];
-        list = await this.playlist(rendition, signal);
+        playlistHeaders = undefined;
+        list = await this.playlist(rendition, signal, undefined, onHeaders);
       } else {
         list = parsePlaylist(text, base);
       }
@@ -462,12 +473,12 @@ export class SegmentPipeline {
       if (this.captions && streamUrl && rendition.url !== streamUrl) {
         void this.bytes(streamUrl, signal).then(bytes => {
           if (!signal.aborted) {
-            const base = new URL(streamUrl, document.baseURI).href;
+            const base = new URL(streamUrl, this.video.ownerDocument?.baseURI).href;
             this.captions?.declare(hlsCaptions(new TextDecoder().decode(bytes), base, rendition.url));
           }
         }).catch(() => {});
       }
-      list = await this.playlist(rendition, signal);
+      list = await this.playlist(rendition, signal, undefined, onHeaders);
     }
     if (shifted)
       list.segments.forEach((s) => {
@@ -476,6 +487,9 @@ export class SegmentPipeline {
     const useParts = live && this.lowDelay && rendition === this.stream && !!list.lowLatency &&
       list.lowLatency.parts.some(part => part.independent && !part.gap);
     if (live) {
+      // The plan may still point at the previous first segment of a sliding window.
+      if (playlistHeaders)
+        this.liveWindowStart = playlistWindowStart(list, playlistHeaders) ?? this.liveWindowStart;
       shiftPlaylist(list, this.liveWindowStart ?? 0);
     }
     this.published(list, useParts);

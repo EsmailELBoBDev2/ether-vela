@@ -62,8 +62,8 @@ export function liveBounds(context: HostContext): {
   let start = context.media.runtime?.live?.startSeconds ?? context.media.pipeline?.publishedStart ?? null;
   let source: LiveSnapshot['edgeSource'] = edge === null ? null : 'playlist';
   if (edge === null && seekable.length) {
-    edge = seekable.end(seekable.length - 1);
-    start = seekable.start(0);
+    edge = context.media.nativeOrigin + seekable.end(seekable.length - 1);
+    start = context.media.nativeOrigin + seekable.start(0);
     source = 'seekable';
   }
   if (edge === null && Number.isFinite(context.session.current?.liveEdge)) {

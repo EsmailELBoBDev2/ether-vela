@@ -1,38 +1,46 @@
-// The native element's timeline starts at the playlist's first segment, while
-// plan positions are on the media-timestamp axis. Ether's live HLS path carries
-// timelineOriginSeconds 0 (the broadcast encoder's base), so a live native seek
-// must be mapped through the plan's window start, not that origin.
 import { expect, test } from 'bun:test';
-import { nativeOriginSeconds } from '../web/engine/host/position';
+import { nativeOriginSeconds, nativeSeekTime } from '../web/engine/host/position';
 
-test('a live native seek maps through the window start, not Ether\u2019s encoder origin', () => {
-  // Ether on a full, sliding window: origin 0, first segment at 3600 on the
-  // media axis, seek target 60 behind an edge at 3960.
+test.each([
+  { seekableStart: 660, nativePosition: 4244.28, nativeTarget: 4184.28 },
+  { seekableStart: 4, nativePosition: 3588.28, nativeTarget: 3528.28 },
+])('live rewind keeps the attached clock when the full window slides ($seekableStart)', ({
+  seekableStart, nativePosition, nativeTarget,
+}) => {
+  // The plan opened at [656, 4256], and the seekable window already moved
+  // four seconds by the time the element exposed it.
   const origin = nativeOriginSeconds({
-    timelineOriginSeconds: 0, live: true, liveWindowStart: 3600, legacyOffset: false, position: 3900,
+    timelineOriginSeconds: 0, live: true, liveWindowStart: 656, seekableStart, legacyOffset: false, position: 4256,
   });
-  expect(origin).toBe(3600);
-  // The element is asked for the position inside its own window-relative timeline.
-  expect(3900 - origin).toBe(300);
+  const position = nativePosition + origin;
+  expect(position).toBeCloseTo(4244.28, 6);
+
+  // A later plan and the element's window have advanced again by seek time.
+  const nextWindowStart = 664;
+  const nextSeekableStart = seekableStart + 4;
+  const target = nativeSeekTime(position - 60, origin);
+  expect(position - 60).toBeGreaterThan(nextWindowStart);
+  expect(target).toBeGreaterThan(nextSeekableStart);
+  expect(target).toBeCloseTo(nativeTarget, 6);
 });
 
-test('live without a published window falls back to the path origin', () => {
+test('a growing live window and live without seekable bounds keep the path origin', () => {
   expect(nativeOriginSeconds({
-    timelineOriginSeconds: 0, live: true, liveWindowStart: undefined, legacyOffset: false, position: 30,
+    timelineOriginSeconds: 0, live: true, liveWindowStart: 0, seekableStart: 0, legacyOffset: false, position: 30,
   })).toBe(0);
   expect(nativeOriginSeconds({
-    timelineOriginSeconds: undefined, live: true, liveWindowStart: 120, legacyOffset: false, position: 30,
-  })).toBe(120);
+    timelineOriginSeconds: 0, live: true, liveWindowStart: 120, legacyOffset: false, position: 30,
+  })).toBe(0);
 });
 
 test('on-demand HLS keeps the path origin and the legacy offset', () => {
   expect(nativeOriginSeconds({
-    timelineOriginSeconds: 47, live: false, liveWindowStart: undefined, legacyOffset: false, position: 47,
+    timelineOriginSeconds: 47, live: false, legacyOffset: false, position: 47,
   })).toBe(47);
   expect(nativeOriginSeconds({
-    timelineOriginSeconds: undefined, live: false, liveWindowStart: undefined, legacyOffset: true, position: 90,
+    legacyOffset: true, live: false, position: 90,
   })).toBe(90);
   expect(nativeOriginSeconds({
-    timelineOriginSeconds: undefined, live: false, liveWindowStart: undefined, legacyOffset: false, position: 90,
+    legacyOffset: false, live: false, position: 90,
   })).toBe(0);
 });

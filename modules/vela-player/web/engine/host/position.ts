@@ -1,25 +1,33 @@
 import type { HostContext } from './state';
-/**
- * The plan-axis time the native element's time zero represents. For an on-demand
- * HLS stream that is the path's timelineOriginSeconds (the position the stream was
- * started at). For live it is the plan's window start: Ether's live origin is the
- * broadcast encoder's base (0, frontends/vela output.go TimelineOrigin), which is
- * the zero of the media-timestamp axis, not of the playlist — a live playlist's
- * first segment sits at windowStartSeconds on that axis (frontend.LiveAnchor),
- * and the native element's timeline starts at that first segment. Mapping a
- * broadcast-clock position through the encoder origin instead lands it a whole
- * window start outside the element's seekable range on a full, sliding window.
+/** The plan-axis time represented by native media time zero. For live HLS,
+ * choose the clock at attachment and keep it as the seekable window moves.
  */
 export function nativeOriginSeconds(input: {
   timelineOriginSeconds?: number;
   live: boolean;
   liveWindowStart?: number;
+  seekableStart?: number;
   legacyOffset: boolean;
   position: number;
 }): number {
-  if (input.live) return input.liveWindowStart ?? input.timelineOriginSeconds ?? 0;
-  return input.timelineOriginSeconds ?? (input.legacyOffset ? input.position : 0);
+  if (!input.live) return input.timelineOriginSeconds ?? (input.legacyOffset ? input.position : 0);
+
+  const origin = input.timelineOriginSeconds ?? 0;
+  const { liveWindowStart, seekableStart } = input;
+  if (liveWindowStart === undefined || seekableStart === undefined) return origin;
+
+  // The element can expose the source timestamps or begin at zero. A playlist
+  // can advance between the plan and metadata, so compare proximity to the two
+  // expected starts instead of requiring an exact match.
+  return Math.abs(seekableStart + origin - liveWindowStart) <= Math.abs(seekableStart)
+    ? origin
+    : liveWindowStart;
 }
+
+export function nativeSeekTime(seconds: number, origin: number): number {
+  return Math.max(0, seconds - origin);
+}
+
 export function readPosition(context: HostContext) {
   return (
     context.playback.terminalMedia?.position ??
