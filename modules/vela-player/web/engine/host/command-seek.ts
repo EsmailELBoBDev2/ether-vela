@@ -1,6 +1,6 @@
 import type { Command } from '../model';
 import type { HostContext } from './state';
-import { readDuration } from './position';
+import { nativeSeekTime, readDuration } from './position';
 import { requestSeek } from './authorizations';
 import { activateSource } from './media';
 import { publishHostState } from './events';
@@ -38,7 +38,7 @@ export async function seekPublished(context: HostContext, command: Extract<Comma
       context.playback.status = runtime.readout.state;
     }
   } else if (!pipeline) {
-    context.surface.video.currentTime = Math.max(0, seconds - context.media.nativeOrigin);
+    context.surface.video.currentTime = nativeSeekTime(seconds, context.media.nativeOrigin);
     if (context.playback.wantsPlay) void playMedia(context);
   }
   publishHostState(context);
@@ -129,6 +129,6 @@ export async function seekFromCommand(
     }
   } else if (context.media.backend === 'mse' && context.media.source)
     await activateSource(context, context.media.source, command.seconds, false, true);
-  else context.surface.video.currentTime = Math.max(0, command.seconds - context.media.nativeOrigin);
+  else context.surface.video.currentTime = nativeSeekTime(command.seconds, context.media.nativeOrigin);
   return true;
 }

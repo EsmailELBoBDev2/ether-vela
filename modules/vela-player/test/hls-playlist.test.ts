@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { defaultHlsVariant, parsePlaylist } from '../web/engine/hls';
+import { defaultHlsVariant, parsePlaylist, playlistWindowStart, shiftPlaylist } from '../web/engine/hls';
 import { nativeMediaPlaylist } from '../web/engine/native-hls';
 import { masterRenditions, readAdaptiveMaster } from '../web/engine/adaptive-master';
 
@@ -8,6 +8,27 @@ const base = 'http://192.168.68.65:32550/sessions/media/S/G/live/index.m3u8';
 const auto = new URL('../master.m3u8?start=opening&maxBitrate=40000000&tag=a%20b&tag=a+b', base).href;
 const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,VIDEO-RANGE=PQ\n720/index.m3u8?tag=a%2Bb\n' +
   '#EXT-X-STREAM-INF:BANDWIDTH=29000000,VIDEO-RANGE=PQ\n2160/index.m3u8\n';
+
+test('a sliding MSE playlist selects the rewind segment using its own response anchor', () => {
+  const list = parsePlaylist([
+    '#EXTM3U', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:165', '#EXT-X-MAP:URI="init.mp4"',
+    '#EXTINF:4.000,', 'segment-165.m4s', '#EXTINF:4.000,', 'segment-166.m4s',
+  ].join('\n'), base);
+  const previousPlanStart = 656;
+  const previousHeaders = new Headers({
+    'X-Ether-Live-Media-Sequence': '164', 'X-Ether-Live-Window-Start': String(previousPlanStart),
+  });
+  expect(playlistWindowStart(list, previousHeaders)).toBeUndefined();
+
+  const headers = new Headers({
+    'X-Ether-Live-Media-Sequence': '165', 'X-Ether-Live-Window-Start': '660',
+  });
+  shiftPlaylist(list, playlistWindowStart(list, headers) ?? previousPlanStart);
+  const requested = 662;
+  const segment = list.segments.find(s => s.start + s.duration > requested);
+  expect(segment?.sequence).toBe(165);
+  expect(segment?.start).toBe(660);
+});
 
 test('native adaptive HLS keeps the exact master URL and lets native ABR select its media playlist', async () => {
   const fetched: string[] = [];

@@ -58,6 +58,16 @@ export interface LivePart extends Segment {
   independent: boolean;
 }
 
+/** An Ether anchor is scoped to the media playlist in the same response. */
+export function playlistWindowStart(list: Playlist, headers: Headers): number | undefined {
+  const sequence = headers.get('X-Ether-Live-Media-Sequence');
+  const start = headers.get('X-Ether-Live-Window-Start');
+  if (!sequence?.trim() || !start?.trim() || Number(sequence) !== list.segments[0]?.sequence)
+    return undefined;
+  const seconds = Number(start);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+}
+
 export function partPlaylistURL(url: string, sequence: number, index: number): string {
   const request = new URL(url);
   request.searchParams.set('_HLS_msn', String(sequence));
