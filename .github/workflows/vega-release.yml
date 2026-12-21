@@ -68,7 +68,7 @@ jobs:
       - name: Install Vega dependencies for the Metro smoke
         if: github.ref_type != 'tag' && inputs.build_vpkg != true
         working-directory: apps/vela-vega
-        run: npm ci --no-audit --no-fund
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
 
       - name: Typecheck the Vega host
         if: github.ref_type != 'tag' && inputs.build_vpkg != true
@@ -166,7 +166,7 @@ jobs:
 
       - name: Install Vega host dependencies
         working-directory: apps/vela-vega
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Typecheck the Vega host
         run: bun node_modules/typescript/bin/tsc -p apps/vela-vega

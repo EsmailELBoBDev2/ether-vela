@@ -4,10 +4,10 @@ Vela's Amazon Vega OS host runs the shared Vela store, skin renderer, and screen
 
 ## Build the Release VPKG
 
-From this directory on a Vega SDK 2.0.15159 host with Node.js 22 (npm 10) and Java 21 or newer on `PATH`. Install the root workspace with `bun install --frozen-lockfile` before building:
+From this directory on a Vega SDK 2.0.15159 host with Node.js 22 (npm 10) and Java 21 or newer on `PATH`. Install the root workspace with `bun install --frozen-lockfile` before building. The lockfile was resolved with legacy peer dependencies, so always pass `--legacy-peer-deps`; the repository tracks no `.npmrc`, because the web release packager refuses any tracked `.npmrc`:
 
 ```sh
-npm ci
+npm ci --legacy-peer-deps
 bash scripts/build-release.sh
 ```
 
