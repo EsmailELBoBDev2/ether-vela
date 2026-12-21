@@ -34,6 +34,7 @@ import {
   PAUSED_CAST_CREDIT_WIDTH,
 } from './paused-cast-model';
 import { PausedInfoContent } from './paused-info';
+import { pausedInfoLayout } from './paused-info-model';
 import {
   chapterThumbnailOrder,
   MAX_CHAPTER_THUMB_SHEETS,
@@ -85,6 +86,7 @@ export interface PausedAccessoryRowProps {
   availableWidth: number;
   /** Info tab data. */
   episodeLine: string;
+  onEpisodeFits?(fits: boolean): void;
   view: Pick<PlayerView, 'chapters' | 'position' | 'duration' | 'speed' | 'pausedStreams'>;
   live: boolean;
   /** Chapters tab data. */
@@ -128,6 +130,7 @@ export function PausedAccessoryRow({
   zIndex,
   availableWidth,
   episodeLine,
+  onEpisodeFits,
   view,
   live,
   thumbnail,
@@ -143,10 +146,21 @@ export function PausedAccessoryRow({
 }: PausedAccessoryRowProps) {
   const [tabToggleNode, setTabToggleNode] = useState<number | undefined>();
   const [cardEntryNode, setCardEntryNode] = useState<number | undefined>();
+  const [tabStripWidth, setTabStripWidth] = useState<number>();
+  const [clockWidth, setClockWidth] = useState<number>();
   const lastReportedEntry = useRef<number | undefined>(undefined);
 
   const hasTabStrip = tabs.length > 1;
   const geom = pausedRailGeometry(look.radiusCard, look.size);
+  const infoInset = hasTabStrip ? look.size(8) : geom.cardInset;
+  const tabsWidth = hasTabStrip ? tabStripWidth : 0;
+  const infoLayout = activeTab === 'info' && clockWidth !== undefined && tabsWidth !== undefined
+    ? pausedInfoLayout(look, availableWidth, tabsWidth, clockWidth, infoInset)
+    : undefined;
+  const episodeFits = infoLayout?.showEpisode;
+  useEffect(() => {
+    if (episodeFits !== undefined) onEpisodeFits?.(episodeFits);
+  }, [episodeFits, onEpisodeFits]);
   const cardHeight = Math.max(look.size(38), height - geom.rowPadding * 2);
   const currentChapter = chapterAt(view.chapters, view.position);
   const trickplayFrames = useChapterThumbnails(
@@ -252,18 +266,23 @@ export function PausedAccessoryRow({
     ? look.size(PAUSED_CAST_CREDIT_MAX_WIDTH[sizeKey])
     : look.size(PAUSED_RAIL_CARD_MAX_WIDTH[sizeKey]);
 
-  // Span the full row width whenever Info or multiple tabs are shown (zero width jump on switch).
+  // Span the full row width whenever Info or multiple tabs are shown.
   // When Cast is the sole visible accessory (e.g., pinned stats or scrub preview), hug short cast lists.
   const singleStripLayout = !hasTabStrip && activeTab !== 'info'
     ? pausedRailStripLayout(cardItems.length, availableWidth, baseCardWidth, minCardWidth, maxCardWidth, cardGap, geom.rowPadding)
     : null;
-  const rowWidth = singleStripLayout ? singleStripLayout.stripWidth : availableWidth;
+  const extraWidth = infoLayout?.extraWidth ?? 0;
+  const rowWidth = singleStripLayout ? singleStripLayout.stripWidth : availableWidth + extraWidth;
   if (rowWidth <= 0) return null;
 
   const content = (
     <>
       {hasTabStrip ? (
-        <>
+        <View
+          pointerEvents="box-none"
+          onLayout={event => setTabStripWidth(event.nativeEvent.layout.width)}
+          style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0 }}
+        >
           <PausedTabStrip
             look={look}
             tabs={tabs}
@@ -288,7 +307,7 @@ export function PausedAccessoryRow({
               flexShrink: 0,
             }}
           />
-        </>
+        </View>
       ) : null}
       {activeTab === 'info' ? (
         <PausedInfoContent
@@ -296,7 +315,10 @@ export function PausedAccessoryRow({
           episodeLine={episodeLine}
           view={view}
           live={live}
-          paddingHorizontal={hasTabStrip ? look.size(8) : geom.cardInset}
+          paddingHorizontal={infoInset}
+          showEpisode={episodeFits}
+          showStream={infoLayout?.showStream}
+          onClockWidth={setClockWidth}
         />
       ) : (
         <PausedRowCards
@@ -330,12 +352,12 @@ export function PausedAccessoryRow({
 
   const shellStyle = {
     position: 'absolute' as const,
-    left: look.gutter,
+    left: look.gutter - extraWidth / 2,
     bottom,
     height,
     zIndex,
     width: rowWidth,
-    maxWidth: availableWidth,
+    maxWidth: availableWidth + extraWidth,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     borderRadius: geom.rowRadius,
@@ -426,7 +448,7 @@ function PausedTabStrip({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          flexShrink: activeTab === 'info' ? 1 : 0,
+          flexShrink: 0,
           gap: look.size(2),
           marginLeft: look.size(6),
           marginRight: look.size(4),
@@ -454,7 +476,6 @@ function PausedTabStrip({
                 style={{
                   paddingHorizontal: labelPadX,
                   paddingVertical: labelPadY,
-                  flexShrink: 1,
                   borderRadius: thumbRadius,
                   backgroundColor: active ? (toggleFocused ? look.ink : look.controlHover) : 'transparent',
                 }}
@@ -483,7 +504,7 @@ function PausedTabStrip({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        flexShrink: activeTab === 'info' ? 1 : 0,
+        flexShrink: 0,
         gap: look.size(2),
         paddingLeft: look.size(look.small ? 6 : 10),
         paddingRight: look.size(look.small ? 4 : 6),
@@ -554,7 +575,6 @@ function TabLabelButton({
       style={{
         paddingHorizontal: padX,
         paddingVertical: padY,
-        flexShrink: 1,
         borderRadius: radius,
         backgroundColor: focused ? look.ink : active || hovered ? look.controlHover : 'transparent',
       }}

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { time, withLocale } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { tvControlScale } from '../src/tv-scale';
-import { pausedEpisodeLine, pausedInfoShowsStream, pausedTitle, playbackEndsAt } from '../src/widgets/player/paused-info-model';
+import { pausedEpisodeLine, pausedInfoLayout, pausedTitle, playbackEndsAt } from '../src/widgets/player/paused-info-model';
 import { present } from '../src/widgets/player/present';
 
 const english = { locale: 'en', resolvedLocale: 'en', formatLocale: 'en-GB', timeZone: 'America/Toronto', utcOffset: -300 };
@@ -17,21 +17,24 @@ const movie = {
 };
 
 test.each([
-  { layout: 'narrow phone portrait', metadataWidth: 28, scale: 1, showStream: false },
-  { layout: 'iPhone 12 portrait', metadataWidth: 64, scale: 1, showStream: true },
-  { layout: 'phone landscape', metadataWidth: 450, scale: 1, showStream: true },
-  { layout: 'tablet', metadataWidth: 492, scale: 1, showStream: true },
-  { layout: 'TV', metadataWidth: 648, scale: tvControlScale(540), showStream: true },
-])('paused Info stream detail at $layout width', ({ metadataWidth, scale, showStream }) => {
-  const look = { size: (px: number) => Math.round(px * scale) };
-  expect(pausedInfoShowsStream(look, metadataWidth)).toBe(showStream);
+  { layout: '320-point phone portrait', rowWidth: 288, scale: 1, extraWidth: 14, showEpisode: false, showStream: false },
+  { layout: '390-point phone portrait', rowWidth: 358, scale: 1, extraWidth: 0, showEpisode: false, showStream: false },
+  { layout: 'phone landscape', rowWidth: 812, scale: 1, extraWidth: 0, showEpisode: true, showStream: true },
+  { layout: 'tablet', rowWidth: 736, scale: 1, extraWidth: 0, showEpisode: true, showStream: true },
+  { layout: 'TV', rowWidth: 912, scale: tvControlScale(540), extraWidth: 0, showEpisode: true, showStream: true },
+])('paused Info allocation at $layout width', ({ rowWidth, scale, extraWidth, showEpisode, showStream }) => {
+  const look = { size: (px: number) => Math.round(px * scale), gutter: 16 };
+  expect(pausedInfoLayout(look, rowWidth, look.size(204), look.size(90), look.size(8)))
+    .toEqual({ extraWidth, showEpisode, showStream });
 });
 
-test('the stream detail cutoff uses the same scaling as the paused row', () => {
-  const look = { size: (px: number) => Math.round(px * tvControlScale(540)) };
-  const cutoff = look.size(48);
-  expect(pausedInfoShowsStream(look, cutoff - 1)).toBe(false);
-  expect(pausedInfoShowsStream(look, cutoff)).toBe(true);
+test('as the measured clock grows, stream detail disappears before the episode moves to the header', () => {
+  const look = { size: (px: number) => Math.round(px * tvControlScale(540)), gutter: 16 };
+  const inset = look.size(8);
+  const rowWidth = 204 + 90 + inset * 3 + look.size(48);
+  expect(pausedInfoLayout(look, rowWidth, 204, 90, inset)).toMatchObject({ showEpisode: true, showStream: true });
+  expect(pausedInfoLayout(look, rowWidth, 204, 91, inset)).toMatchObject({ showEpisode: true, showStream: false });
+  expect(pausedInfoLayout(look, rowWidth, 204, 95, inset)).toMatchObject({ showEpisode: false, showStream: false });
 });
 
 test('the pause heading gives an episode its show identity and keeps the episode line', () => {

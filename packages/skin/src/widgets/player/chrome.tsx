@@ -745,6 +745,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const [timelineNode, setTimelineNode] = useState<number | undefined>();
   const [pausedRowNode, setPausedRowNode] = useState<number | undefined>();
   const [selectedPausedTab, setSelectedPausedTab] = useState<PausedTabKind | null>(null);
+  const [pausedEpisodeFits, setPausedEpisodeFits] = useState(true);
   const [rememberedCard, setRememberedCard] = useState<Partial<Record<PausedCardTabKind, number>>>({});
   useEffect(() => {
     setSelectedPausedTab(null);
@@ -1250,7 +1251,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
           title={pauseHeading?.name || state.title} logo={pauseHeading?.logo}
-          episode={pausedActiveTab !== 'info' && pauseHeading?.showName ? pauseHeading.episode : undefined}
+          episode={(pausedActiveTab !== 'info' || !pausedEpisodeFits) && pauseHeading?.showName ? pauseHeading.episode : undefined}
           visible={idle.visible || !!failed} onClose={state.close}
           bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
@@ -1315,6 +1316,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           zIndex={transportLayer?.zIndex}
           availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)}
           episodeLine={episodeLine}
+          onEpisodeFits={setPausedEpisodeFits}
           view={view}
           live={live.live}
           thumbnail={state.thumbnail}
