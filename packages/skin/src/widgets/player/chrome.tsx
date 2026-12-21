@@ -36,7 +36,7 @@ import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, skipPlacement } from './phone-layout';
 import { chapterAt } from './chapters';
 import { pausedAccessoryBounds, pausedAccessoryVisibility, pausedRailsEligible } from './paused-cast-model';
-import { pausedEpisodeLine } from './paused-info-model';
+import { pausedTitle } from './paused-info-model';
 import { PausedAccessoryRow } from './paused-rail';
 import { hasPausedChapters, hasPausedPlayQueue, nextPausedTab, pausedRowKeyMove, pausedTabOrder, resolvePausedTab, type PausedCardTabKind, type PausedRowDirection, type PausedRowKeyState, type PausedTabKind } from './paused-rails-model';
 import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreviewSource, type PlayerView } from './present';
@@ -959,10 +959,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   };
   const timelineNextFocusUp = pausedRowBounds ? pausedRowNode : undefined;
   const accessoryBounds = pausedRowBounds;
-  const detailTitle = env.detail?.title[0];
-  const watchedTitle = state.target?.kind === 'title' && state.target.id === detailTitle?.id ? detailTitle : undefined;
-  const pausedEpisode = pausedActiveTab ? pausedEpisodeLine(watchedTitle) : '';
-  const episodeLine = pausedActiveTab === 'info' ? pausedEpisode : '';
+  const pauseHeading = view.state === 'paused' && state.target?.kind === 'title'
+    ? pausedTitle(state.target.id, state.title, state.playingTitle) : undefined;
+  const episodeLine = pausedActiveTab === 'info' ? pauseHeading?.episode ?? '' : '';
   // Every actionable surface that can share the pinned card's columns, in the frame's coordinates: the card
   // goes below them, or steps aside while they leave it no room above the controls.
   const toFrame = (rect: CaptionRect | null | undefined) => rect
@@ -1250,7 +1249,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
-          title={(pausedEpisode && watchedTitle?.showName) || state.title} visible={idle.visible || !!failed} onClose={state.close}
+          title={pauseHeading?.name || state.title} logo={pauseHeading?.logo}
+          episode={pausedActiveTab !== 'info' && pauseHeading?.showName ? pauseHeading.episode : undefined}
+          visible={idle.visible || !!failed} onClose={state.close}
           bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}

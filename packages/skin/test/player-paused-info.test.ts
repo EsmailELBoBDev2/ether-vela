@@ -1,10 +1,49 @@
 import { expect, test } from 'bun:test';
 import { time, withLocale } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { pausedEpisodeLine, playbackEndsAt } from '../src/widgets/player/paused-info-model';
+import { pausedEpisodeLine, pausedTitle, playbackEndsAt } from '../src/widgets/player/paused-info-model';
 import { present } from '../src/widgets/player/present';
 
 const english = { locale: 'en', resolvedLocale: 'en', formatLocale: 'en-GB', timeZone: 'America/Toronto', utcOffset: -300 };
+
+const playingEpisode = {
+  id: 'episode', kind: 'episode', name: 'Episode title', showId: 'show', showName: 'Series title',
+  logo: 'episode-logo', seasonNumberLabel: '2', episodeNumberLabel: '5',
+};
+const movie = {
+  id: 'movie', kind: 'movie', name: 'Movie title', showId: '', showName: '',
+  logo: 'movie-logo', seasonNumberLabel: '', episodeNumberLabel: '',
+};
+
+test('the pause heading gives an episode its show identity and keeps the episode line', () => {
+  withLocale(english, () => {
+    expect(pausedTitle('episode', 'Now playing', { title: playingEpisode })).toEqual({
+      name: 'Series title', logo: 'episode-logo', episode: 'S2 · E5 · Episode title', showName: 'Series title',
+    });
+    const title = { ...playingEpisode, logo: '' };
+    expect(pausedTitle('episode', 'Now playing', { title })).toMatchObject({ name: 'Series title', logo: '' });
+    const show = { id: 'show', kind: 'show', name: 'Series title', logo: 'show-logo' };
+    expect(pausedTitle('episode', 'Now playing', { title: { ...title, showName: '' }, show }))
+      .toMatchObject({ name: 'Series title', logo: 'show-logo' });
+    expect(pausedTitle('episode', 'Now playing', { title, show: { ...show, id: 'other-show' } }).logo).toBe('');
+  });
+});
+
+test('a paused movie uses its own name with or without a logo', () => {
+  expect(pausedTitle('movie', 'Now playing', { title: movie }))
+    .toMatchObject({ name: 'Movie title', logo: 'movie-logo', episode: '' });
+  expect(pausedTitle('movie', 'Now playing', { title: { ...movie, logo: '' } }))
+    .toMatchObject({ name: 'Movie title', logo: '', episode: '' });
+});
+
+test('the pause heading uses a matching playback card before detail arrives', () => {
+  for (const title of [undefined, movie]) {
+    expect(pausedTitle('episode', 'Episode from plan', { title, card: playingEpisode }))
+      .toMatchObject({ name: 'Series title', logo: 'episode-logo' });
+  }
+  expect(pausedTitle('episode', 'Episode from plan', { title: movie, card: movie }))
+    .toMatchObject({ name: 'Episode from plan', logo: '', episode: '' });
+});
 
 test('the pause episode line uses localized number labels and omits films', () => {
   const episode = { kind: 'episode' as const, name: 'Episode title', seasonNumberLabel: '2', episodeNumberLabel: '5' };

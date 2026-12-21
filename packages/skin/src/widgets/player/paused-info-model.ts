@@ -7,6 +7,29 @@ export function pausedInfoHeight(look: Pick<PlayerLook, 'size' | 'factLineHeight
 
 type EpisodeFacts = Pick<Card, 'kind' | 'name' | 'seasonNumberLabel' | 'episodeNumberLabel'>;
 
+type TitleFacts = EpisodeFacts & Pick<Card, 'id' | 'showId' | 'showName' | 'logo'>;
+
+export interface PlayingTitleFacts {
+  title?: TitleFacts;
+  card?: TitleFacts;
+  showId?: string;
+  show?: Pick<Card, 'id' | 'kind' | 'name' | 'logo'>;
+}
+
+export function pausedTitle(id: string, fallback: string, facts: PlayingTitleFacts = {}) {
+  const card = facts.card?.id === id ? facts.card : undefined;
+  const title = facts.title?.id === id ? facts.title : card;
+  const logo = title?.logo || card?.logo || '';
+  if (title && title.kind !== 'episode') {
+    return { name: title.name || fallback, logo, episode: '', showName: '' };
+  }
+  const showId = title?.showId || card?.showId || facts.showId;
+  const show = facts.show?.kind === 'show' && facts.show.id === showId ? facts.show : undefined;
+  const showName = title?.showName || card?.showName || show?.name || '';
+  const episode = pausedEpisodeLine(title) || (showName ? fallback : '');
+  return { name: showName || episode || fallback, logo: showName ? logo || show?.logo || '' : '', episode, showName };
+}
+
 export function pausedEpisodeLine(title: EpisodeFacts | undefined): string {
   if (title?.kind !== 'episode') return '';
   const { name, seasonNumberLabel: season, episodeNumberLabel: episode } = title;

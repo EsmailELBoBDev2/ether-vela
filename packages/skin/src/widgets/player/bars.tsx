@@ -3,11 +3,13 @@
 // the clock, then icon transport and the screening controls with their menus). Both fade
 // in place with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
+import { useHost } from '../../host';
 import { ChromeButton, focusPlayerButton, OutlineInside, RowFocus, type RowFocusEvent } from './button';
 import { ChapterList, ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
@@ -186,6 +188,8 @@ interface TopProps {
   openInfo?(input: InfoInput): void;
   look: PlayerLook;
   title: string;
+  logo?: string;
+  episode?: string;
   visible: boolean;
   bleed?: ViewStyle;
   fadeTrim: number;
@@ -195,7 +199,11 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
+export const TopBar = memo(function TopBar({ menuOpen, look, title, logo, episode, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
+  const { image } = useHost();
+  const [failedLogo, setFailedLogo] = useState<string>();
+  const source = useMemo(() => logo && image(logo), [image, logo]);
+  const titleSize = look.small ? 24 : 34;
   const showFacts = !!facts.delivery || facts.output.length > 0;
   const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
   const fade = topFade(look);
@@ -250,16 +258,20 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, ble
           >
             {msg('ui.nowPlaying')}
           </Text>
-          <Text
-            testID="player-title"
-            numberOfLines={1}
-            style={[
-              look.display(look.small ? 24 : 34),
-              { textShadowColor: look.shadow, textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 18 },
-            ]}
-          >
-            {title}
-          </Text>
+          {source && failedLogo !== logo ? (
+            <Image key={logo} source={source} testID="player-title" accessible accessibilityLabel={title}
+              contentFit="contain" contentPosition="left" onError={() => setFailedLogo(logo)}
+              style={{ alignSelf: 'stretch', height: look.size(titleSize * 2.4) }} />
+          ) : (
+            <Text testID="player-title" numberOfLines={1}
+              style={[
+                look.display(titleSize),
+                { textShadowColor: look.shadow, textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 18 },
+              ]}>
+              {title}
+            </Text>
+          )}
+          {episode ? <Text numberOfLines={1} style={look.text(14, 500)}>{episode}</Text> : null}
         </View>
         {showFacts ? <BarFactRow look={look} facts={facts} openInfo={nonTvInfo} start={factsStart}
           available={factsWidth} fade={fade} /> : null}

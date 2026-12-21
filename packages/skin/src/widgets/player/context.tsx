@@ -5,6 +5,7 @@
 import type { Person, PlaybackChoices, Sleep, SleepMode, StreamingSettings, TrickplayFrame } from '@vela/core';
 import { createContext, useContext } from 'react';
 import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
+import type { PlayingTitleFacts } from './paused-info-model';
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 /** A view command before the route numbers it. */
@@ -68,6 +69,7 @@ export interface PlayerChromeState {
   };
   /** The heading: the title, or "Season 1, Episode 2: Name". */
   title: string;
+  playingTitle?: PlayingTitleFacts;
   /** Whether a pushed watch can take Back; another watch may cover it. */
   routeFocused?: boolean;
   backExits?: boolean;

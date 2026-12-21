@@ -14,7 +14,6 @@ import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-nat
 import { msg, type Card, type Person, type PlaybackTarget } from '@vela/core';
 import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } from '@vela/player';
 import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
-import type { DetailModel } from '@vela/skin';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
@@ -34,9 +33,8 @@ import { extraWatchTitle, watchExtra } from '../../src/watch-extra';
 import { WatchSessionHandoff } from '../../src/watch-session-handoff';
 
 /** "S1 · E2 · Name" for an episode, the name otherwise. */
-function heading(detail: DetailModel | undefined): string {
-  const title = detail?.title[0];
-  if (!title) return msg('ui.nowPlaying');
+function heading(title: Card | undefined, fallback: string): string {
+  if (!title) return fallback;
   if (title.kind === 'episode' && title.seasonNumber > 0 && title.episodeNumber > 0) {
     const numbers = { season: title.seasonNumberLabel, episode: title.episodeNumberLabel };
     return msg('ui.sSeasonEEpisodeTitle', { ...numbers, title: title.name });
@@ -202,15 +200,23 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
 
   // Media authorization belongs to the signed-in session (src/media-access.ts), not to a watch.
 
-  // The playback successor: the chrome offers it (and on the final credits, in place of Skip
-  // credits). Starting it keeps this route, so the session in hand stops before the next begins.
-  const detailTitle = skin?.env.detail?.title[0];
+  // Read the watch route's own catalogue entry, with card facts available before that read settles.
+  const titleEntry = useVelaState(state => target.kind === 'title' ? state.titles[id] : undefined);
+  const detail = titleEntry?.value;
+  const detailTitle = detail?.title[0]?.id === id ? detail.title[0] : undefined;
+  const queuedTitle = useRef<Card>(undefined);
+  const home = useVelaState(state => target.kind === 'title' ? state.home.value : undefined);
+  const homeTitle = useMemo(() => home?.hero.find(card => card.id === id) ??
+    home?.rows.flatMap(row => row.items).find(card => card.id === id), [home, id]);
+  const startingCard = target.kind === 'title' && queuedTitle.current?.id === id ? queuedTitle.current : homeTitle;
+  const playingCard = detailTitle ?? startingCard;
+  // Starting a successor keeps this route and replaces the current playback session.
   const lookUpNext = !offline && !local && target.kind === 'title';
-  const titleLoad = useVelaState(state => state.titles[id]?.load);
-  const next = useNextTitle(lookUpNext && detailTitle?.id === id ? detailTitle : undefined);
-  const upcoming = useNextEpisodes(lookUpNext && detailTitle?.id === id ? detailTitle : undefined);
+  const titleLoad = titleEntry?.load;
+  const next = useNextTitle(lookUpNext ? detailTitle : undefined);
+  const upcoming = useNextEpisodes(lookUpNext ? detailTitle : undefined);
   const nextEpisodePending = lookUpNext && (next === undefined
-    || (detailTitle?.id !== id && titleLoad !== 'ready' && titleLoad !== 'failed'));
+    || (!detailTitle && titleLoad !== 'ready' && titleLoad !== 'failed'));
   const [episodeHandoff, setEpisodeHandoff] = useState<string | null>(null);
   const terminalPlaybackFailure = useVelaState(state => state.playback.target?.id === id &&
     state.playback.phase === 'failed' && state.playback.retryAfterSeconds === 0);
@@ -218,24 +224,28 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     if (episodeHandoff === id && (sessionId || terminalPlaybackFailure)) setEpisodeHandoff(null);
   }, [episodeHandoff, id, terminalPlaybackFailure, sessionId]);
   const episodeSpoilers = useVelaState(state => state.playerSettings.episodeSpoilers);
-  const detail = skin?.env.detail;
-  const playingDetail = target.kind === 'title' && detailTitle?.id === id ? detail : undefined;
+  const playingDetail = detailTitle ? detail : undefined;
   const showCast = useVelaState(state => state.playerSettings.showCastWhenPaused);
-  const parentShowId = playingDetail && detailTitle?.kind === 'episode' ? detailTitle.showId || showId : undefined;
+  const parentShowId = playingCard?.kind === 'episode' || (!playingCard && target.kind === 'title')
+    ? playingCard?.showId || startingCard?.showId || showId : undefined;
   const castShowId = showCast && parentShowId !== id ? parentShowId : undefined;
-  const showDetail = useVelaState(state => castShowId ? state.titles[castShowId]?.value : undefined);
+  const artworkShowId = parentShowId !== id && (!playingCard?.logo || !playingCard.showName) ? parentShowId : undefined;
+  const readShowId = castShowId || artworkShowId;
+  const showDetail = useVelaState(state => parentShowId && parentShowId !== id ? state.titles[parentShowId]?.value : undefined);
   useEffect(() => {
-    if (castShowId && !offline) return openTitle(castShowId);
-  }, [castShowId, offline, openTitle]);
+    if (readShowId && !offline) return openTitle(readShowId);
+  }, [readShowId, offline, openTitle]);
+  const castDetail = castShowId && showDetail?.title[0]?.id === castShowId ? showDetail : undefined;
   const cast = useMemo(() => playingDetail && showCast ? {
-    people: mergeCastPeople(playingDetail, showDetail, episodeSpoilers),
+    people: mergeCastPeople(playingDetail, castDetail, episodeSpoilers),
     openPerson: offline ? undefined : (person: Person) => {
-      const title = showDetail?.castPeople.includes(person) ? castShowId : id;
+      const title = castDetail?.castPeople.includes(person) ? castShowId : id;
       const personId = parentShowId ? person.id : undefined;
       router.push({ pathname: '/person', params: { title, name: person.name, library: libraryId ?? '', ...(personId ? { id: personId } : {}) } });
     },
-  } : undefined, [playingDetail, showCast, showDetail, episodeSpoilers, offline, castShowId, id, parentShowId, libraryId]);
+  } : undefined, [playingDetail, showCast, castDetail, episodeSpoilers, offline, castShowId, id, parentShowId, libraryId]);
   const startNextTitle = useCallback((targetTitle: Card, completeEpisode?: boolean) => {
+    queuedTitle.current = targetTitle;
     // Keep the native window's mode request alive while the next plan is fetched.
     if (Platform.OS === 'android' && Platform.isTV) setEpisodeHandoff(targetTitle.id);
     if (completeEpisode) void store.playback.stop({ completeEpisode: id });
@@ -325,7 +335,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
       router.replace({ pathname: '/title/[id]', params: { id: titleId } });
     }
   };
-  const endReturn = target.kind === 'title' && detailTitle?.id === id
+  const endReturn = detailTitle
     ? { title: detailTitle, nextKnown: next !== undefined, open: openAfterEnd } : undefined;
 
   const liveChannelId = session.view.plan?.channelId || (target.kind === 'channel' ? id : '');
@@ -339,14 +349,18 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
       ? session.view.plan?.title ?? 'Live'
     : target.kind === 'extra'
       ? extraTitle || session.view.plan?.title || msg('ui.nowPlaying')
-      : heading(skin?.env.detail);
+      : heading(playingCard, session.chrome.plan?.title || msg('ui.nowPlaying'));
   // Now Playing (the system's controls): the heading the chrome shows, and the title's poster.
-  const poster = target.kind === 'title' ? skin?.env.detail?.title[0]?.poster : undefined;
+  const poster = target.kind === 'title' ? playingCard?.poster : undefined;
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
     <ScopedBackProvider value={scopedHost}>
-      <RouteSurface host={skin} state={{ ...chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+      <RouteSurface host={skin} state={{ ...chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title: holdingPicture ? oldPlan?.title || msg('ui.nowPlaying') : title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: playingCard?.kind === 'episode',
+        playingTitle: target.kind === 'title' && !holdingPicture ? {
+          title: detailTitle, card: startingCard, showId: parentShowId, show: showDetail?.title[0],
+        } : undefined,
+      }}>
         {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
           <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
             <WatchSessionHandoff {...session.view} ref={playerView} handoffFrom={stageReplacement ? handoffFrom : undefined}

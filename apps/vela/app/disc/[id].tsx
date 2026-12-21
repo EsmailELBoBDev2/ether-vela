@@ -2,7 +2,7 @@ import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-route
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { discTerminalReport, msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
+import { discTerminalReport, msg, type Card, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { liveScrubSeek, playDiscSound, VelaPlayer, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -220,7 +220,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       const { width, height } = event.nativeEvent.layout;
       setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
     }}>
-      {play ? <DiscFeature key={play.plan.sessionId} id={id} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
+      {play ? <DiscFeature key={play.plan.sessionId} id={id} titleCard={title} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={returningToMenu ? opening : sceneView} focused={focused && !returningToMenu} />
         : returningToMenu ? opening : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
           ? <Stream key={streamAttempt} onError={reason => disc.streamFailed(streamAttempt, reason)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
@@ -337,8 +337,9 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   );
 }
 
-function DiscFeature({ id, play, onSnapshot, onFailure, onClose, sendKey, stop, overlay, focused }: {
+function DiscFeature({ id, titleCard, play, onSnapshot, onFailure, onClose, sendKey, stop, overlay, focused }: {
   id: string;
+  titleCard?: Card;
   play: Playing;
   onSnapshot(snapshot: Snapshot): void;
   onFailure(sessionId: string): void;
@@ -366,7 +367,7 @@ function DiscFeature({ id, play, onSnapshot, onFailure, onClose, sendKey, stop, 
   }, [failed, onFailure, sessionId, viewFailed]);
   const skin = host('watch', id);
   if (!skin) return null;
-  const title = play.plan.title ?? skin.env.detail?.title[0]?.name ?? msg('ui.nowPlaying');
+  const title = play.plan.title ?? (titleCard?.id === id ? titleCard.name : msg('ui.nowPlaying'));
   const actions = {
     topMenu: play.menus.top ? () => sendKey('topMenu') : undefined,
     popupMenu: play.menus.popup ? () => sendKey('popupMenu') : undefined,
@@ -376,7 +377,7 @@ function DiscFeature({ id, play, onSnapshot, onFailure, onClose, sendKey, stop, 
     <View style={styles.stage} testID="disc-play">
       {/* The disc VM decides what follows a title. The disc contract exposes no next episode. */}
       <WatchSurface host={skin} overlay={overlay}
-        state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close: onClose, disc: actions, routeFocused: focused }}>
+        state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, playingTitle: { title: titleCard }, close: onClose, disc: actions, routeFocused: focused }}>
         {captionInsets => session.view.plan?.sessionId === play.plan.sessionId
           ? <DiscPicture {...session.view} metadata={{ title }} captionInsets={captionInsets} />
           : null}
