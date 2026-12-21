@@ -5,6 +5,24 @@ export function pausedInfoHeight(look: Pick<PlayerLook, 'size' | 'factLineHeight
   return Math.max(look.size(17), look.factLineHeight) * 2 + look.size(18);
 }
 
+export function pausedInfoLayout(
+  look: Pick<PlayerLook, 'size' | 'gutter'>,
+  rowWidth: number,
+  tabsWidth: number,
+  clockWidth: number,
+  inset: number,
+) {
+  const fixedWidth = tabsWidth + clockWidth + inset;
+  const metadataWidth = rowWidth - fixedWidth - inset - look.size(8);
+  // Borrow from the outer gutters when the tab strip and clock alone need more room.
+  const extraWidth = Math.min(look.gutter * 2, Math.max(0, fixedWidth - rowWidth));
+  return {
+    extraWidth,
+    showEpisode: metadataWidth >= look.size(44),
+    showStream: metadataWidth >= look.size(48),
+  };
+}
+
 type EpisodeFacts = Pick<Card, 'kind' | 'name' | 'seasonNumberLabel' | 'episodeNumberLabel'>;
 
 type TitleFacts = EpisodeFacts & Pick<Card, 'id' | 'showId' | 'showName' | 'logo'>;
