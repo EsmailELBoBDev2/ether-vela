@@ -46,6 +46,25 @@ fun main(args: Array<String>) {
   check(!usesFfmpegFlac("audio/flac", false) { false })
   check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
   check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
+  val aac = "audio/mp4a-latm"
+  val ac3 = "audio/ac3"
+  val fallback = AudioDecoderFallback { it == aac || it == ac3 }
+  fallback.selectItem("live")
+  check(!fallback.excludes(aac, secure = false))
+  check(fallback.retry(aac))
+  check(fallback.excludes(aac, secure = false))
+  check(!fallback.excludes(aac, secure = true))
+  check(!fallback.excludes(ac3, secure = false))
+  check(!fallback.retry(aac))
+  check(fallback.retry(ac3))
+  check(!fallback.retry("audio/unknown"))
+  fallback.selectItem("live")
+  check(fallback.excludes(aac, secure = false))
+  check(!fallback.retry(aac))
+  fallback.selectItem("another item")
+  check(!fallback.excludes(aac, secure = false))
+  check(!fallback.excludes(ac3, secure = false))
+  check(fallback.retry(aac))
 
   videoCapabilityRecovery()
   rollingLiveVideoTrial()
