@@ -5,6 +5,11 @@ export function pausedInfoHeight(look: Pick<PlayerLook, 'size' | 'factLineHeight
   return Math.max(look.size(17), look.factLineHeight) * 2 + look.size(18);
 }
 
+/** Keep stream detail only when the space left beside the clock can show a useful prefix. */
+export function pausedInfoShowsStream(look: Pick<PlayerLook, 'size'>, metadataWidth: number): boolean {
+  return metadataWidth >= look.size(48);
+}
+
 type EpisodeFacts = Pick<Card, 'kind' | 'name' | 'seasonNumberLabel' | 'episodeNumberLabel'>;
 
 type TitleFacts = EpisodeFacts & Pick<Card, 'id' | 'showId' | 'showName' | 'logo'>;

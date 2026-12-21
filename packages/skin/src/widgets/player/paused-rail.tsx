@@ -426,7 +426,7 @@ function PausedTabStrip({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          flexShrink: 0,
+          flexShrink: activeTab === 'info' ? 1 : 0,
           gap: look.size(2),
           marginLeft: look.size(6),
           marginRight: look.size(4),
@@ -454,6 +454,7 @@ function PausedTabStrip({
                 style={{
                   paddingHorizontal: labelPadX,
                   paddingVertical: labelPadY,
+                  flexShrink: 1,
                   borderRadius: thumbRadius,
                   backgroundColor: active ? (toggleFocused ? look.ink : look.controlHover) : 'transparent',
                 }}
@@ -482,7 +483,7 @@ function PausedTabStrip({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        flexShrink: 0,
+        flexShrink: activeTab === 'info' ? 1 : 0,
         gap: look.size(2),
         paddingLeft: look.size(look.small ? 6 : 10),
         paddingRight: look.size(look.small ? 4 : 6),
@@ -553,6 +554,7 @@ function TabLabelButton({
       style={{
         paddingHorizontal: padX,
         paddingVertical: padY,
+        flexShrink: 1,
         borderRadius: radius,
         backgroundColor: focused ? look.ink : active || hovered ? look.controlHover : 'transparent',
       }}

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { time, withLocale } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { pausedEpisodeLine, pausedTitle, playbackEndsAt } from '../src/widgets/player/paused-info-model';
+import { tvControlScale } from '../src/tv-scale';
+import { pausedEpisodeLine, pausedInfoShowsStream, pausedTitle, playbackEndsAt } from '../src/widgets/player/paused-info-model';
 import { present } from '../src/widgets/player/present';
 
 const english = { locale: 'en', resolvedLocale: 'en', formatLocale: 'en-GB', timeZone: 'America/Toronto', utcOffset: -300 };
@@ -14,6 +15,24 @@ const movie = {
   id: 'movie', kind: 'movie', name: 'Movie title', showId: '', showName: '',
   logo: 'movie-logo', seasonNumberLabel: '', episodeNumberLabel: '',
 };
+
+test.each([
+  { layout: 'narrow phone portrait', metadataWidth: 28, scale: 1, showStream: false },
+  { layout: 'iPhone 12 portrait', metadataWidth: 64, scale: 1, showStream: true },
+  { layout: 'phone landscape', metadataWidth: 450, scale: 1, showStream: true },
+  { layout: 'tablet', metadataWidth: 492, scale: 1, showStream: true },
+  { layout: 'TV', metadataWidth: 648, scale: tvControlScale(540), showStream: true },
+])('paused Info stream detail at $layout width', ({ metadataWidth, scale, showStream }) => {
+  const look = { size: (px: number) => Math.round(px * scale) };
+  expect(pausedInfoShowsStream(look, metadataWidth)).toBe(showStream);
+});
+
+test('the stream detail cutoff uses the same scaling as the paused row', () => {
+  const look = { size: (px: number) => Math.round(px * tvControlScale(540)) };
+  const cutoff = look.size(48);
+  expect(pausedInfoShowsStream(look, cutoff - 1)).toBe(false);
+  expect(pausedInfoShowsStream(look, cutoff)).toBe(true);
+});
 
 test('the pause heading gives an episode its show identity and keeps the episode line', () => {
   withLocale(english, () => {

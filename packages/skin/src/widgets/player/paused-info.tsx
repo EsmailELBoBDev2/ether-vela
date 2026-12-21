@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { msg, time } from '@vela/core';
 import type { PlayerLook } from './look';
-import { pausedInfoHeight, playbackEndsAt } from './paused-info-model';
-import { pausedRailGeometry } from './paused-rails-model';
+import { pausedInfoHeight, pausedInfoShowsStream, playbackEndsAt } from './paused-info-model';
+import { PAUSED_INFO_TEST_ID, pausedRailGeometry } from './paused-rails-model';
 import type { PlayerView } from './present';
 
 export interface PausedInfoContentProps {
@@ -18,6 +18,7 @@ export interface PausedInfoContentProps {
 /** Inline Info slot content (episode line, audio/subtitle chips, clock and ends-at) rendered inside the single paused row. */
 export function PausedInfoContent({ look, episodeLine, view, live, paddingHorizontal }: PausedInfoContentProps) {
   const [now, setNow] = useState(Date.now);
+  const [metadataWidth, setMetadataWidth] = useState<number>();
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -27,27 +28,22 @@ export function PausedInfoContent({ look, episodeLine, view, live, paddingHorizo
   const lineHeight = Math.max(look.size(17), look.factLineHeight);
   const text = { ...look.factText(look.ink), lineHeight, includeFontPadding: false };
   const streamLine = [view.pausedStreams?.audio, view.pausedStreams?.subtitle].filter(Boolean).join(' · ');
+  const showStream = metadataWidth === undefined || pausedInfoShowsStream(look, metadataWidth);
   const clockText = { ...text, fontVariant: ['tabular-nums' as const], textAlign: 'right' as const };
+  const inset = paddingHorizontal ?? geom.cardInset;
+  // Keep both columns in the same flex row as the tabs so the clock gets its intrinsic width.
   return (
-    <View
-      testID="player-paused-info"
-      pointerEvents="none"
-      focusable={false}
-      style={{
-        flex: 1,
-        minWidth: 0,
-        height: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: look.size(8),
-        paddingHorizontal: paddingHorizontal ?? geom.cardInset,
-      }}
-    >
-      <View style={{ flex: 1, minWidth: 0, gap: look.size(3) }}>
+    <>
+      <View
+        pointerEvents="none"
+        focusable={false}
+        onLayout={event => setMetadataWidth(event.nativeEvent.layout.width)}
+        style={{ flex: 1, minWidth: 0, gap: look.size(3), marginStart: inset, marginEnd: look.size(8) }}
+      >
         {episodeLine ? <Text numberOfLines={1} style={text}>{episodeLine}</Text> : null}
-        {streamLine ? <Text numberOfLines={1} style={[text, { color: look.inkSecondary }]}>{streamLine}</Text> : null}
+        {showStream && streamLine ? <Text numberOfLines={1} style={[text, { color: look.inkSecondary }]}>{streamLine}</Text> : null}
       </View>
-      <View style={{ maxWidth: '44%' }}>
+      <View testID={PAUSED_INFO_TEST_ID} pointerEvents="none" focusable={false} style={{ flexShrink: 0, marginEnd: inset }}>
         <Text numberOfLines={1} style={clockText}>{time(now)}</Text>
         {end === undefined ? null : (
           <Text numberOfLines={1} style={[clockText, { color: look.inkSecondary }]}>
@@ -55,7 +51,7 @@ export function PausedInfoContent({ look, episodeLine, view, live, paddingHorizo
           </Text>
         )}
       </View>
-    </View>
+    </>
   );
 }
 
@@ -81,6 +77,8 @@ export function PausedInfo({ look, episodeLine, view, live, bottom, zIndex }: Pr
         bottom,
         zIndex,
         height: pausedInfoHeight(look),
+        flexDirection: 'row',
+        alignItems: 'center',
         borderRadius: geom.rowRadius,
         backgroundColor: look.page,
         overflow: 'hidden',
