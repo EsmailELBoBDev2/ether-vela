@@ -148,14 +148,15 @@ export function PausedAccessoryRow({
   const [cardEntryNode, setCardEntryNode] = useState<number | undefined>();
   const [tabStripWidth, setTabStripWidth] = useState<number>();
   const [clockWidth, setClockWidth] = useState<number>();
+  const [lineWidths, setLineWidths] = useState<{ episode: number; stream: number }>();
   const lastReportedEntry = useRef<number | undefined>(undefined);
 
   const hasTabStrip = tabs.length > 1;
   const geom = pausedRailGeometry(look.radiusCard, look.size);
   const infoInset = hasTabStrip ? look.size(8) : geom.cardInset;
   const tabsWidth = hasTabStrip ? tabStripWidth : 0;
-  const infoLayout = activeTab === 'info' && clockWidth !== undefined && tabsWidth !== undefined
-    ? pausedInfoLayout(look, availableWidth, tabsWidth, clockWidth, infoInset)
+  const infoLayout = activeTab === 'info' && clockWidth !== undefined && tabsWidth !== undefined && lineWidths !== undefined
+    ? pausedInfoLayout(look, availableWidth, tabsWidth, clockWidth, infoInset, lineWidths)
     : undefined;
   const episodeFits = infoLayout?.showEpisode;
   useEffect(() => {
@@ -319,6 +320,7 @@ export function PausedAccessoryRow({
           showEpisode={episodeFits}
           showStream={infoLayout?.showStream}
           onClockWidth={setClockWidth}
+          onLineWidths={setLineWidths}
         />
       ) : (
         <PausedRowCards

@@ -16,13 +16,17 @@ export interface PausedInfoContentProps {
   showEpisode?: boolean;
   showStream?: boolean;
   onClockWidth?(width: number): void;
+  /** Reports the episode and stream lines' unwrapped widths so the row can keep each whole or drop it. */
+  onLineWidths?(widths: { episode: number; stream: number }): void;
 }
 
 /** Inline Info slot content (episode line, audio/subtitle chips, clock and ends-at) rendered inside the single paused row. */
 export function PausedInfoContent({
-  look, episodeLine, view, live, paddingHorizontal, showEpisode = true, showStream = true, onClockWidth,
+  look, episodeLine, view, live, paddingHorizontal, showEpisode = true, showStream = true, onClockWidth, onLineWidths,
 }: PausedInfoContentProps) {
   const [now, setNow] = useState(Date.now);
+  const [episodeWidth, setEpisodeWidth] = useState<number>();
+  const [streamWidth, setStreamWidth] = useState<number>();
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -34,9 +38,30 @@ export function PausedInfoContent({
   const streamLine = [view.pausedStreams?.audio, view.pausedStreams?.subtitle].filter(Boolean).join(' · ');
   const clockText = { ...text, fontVariant: ['tabular-nums' as const], textAlign: 'right' as const };
   const inset = paddingHorizontal ?? geom.cardInset;
+  const measuredEpisode = episodeLine ? episodeWidth : 0;
+  const measuredStream = streamLine ? streamWidth : 0;
+  useEffect(() => {
+    if (measuredEpisode !== undefined && measuredStream !== undefined) {
+      onLineWidths?.({ episode: measuredEpisode, stream: measuredStream });
+    }
+  }, [measuredEpisode, measuredStream, onLineWidths]);
   // Keep both columns in the same flex row as the tabs so the clock gets its intrinsic width.
   return (
     <>
+      {onLineWidths ? (
+        // Unwrapped copies, never seen or announced: their widths decide whether each line fits whole.
+        <View
+          pointerEvents="none"
+          focusable={false}
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{ position: 'absolute', left: 0, top: 0, width: 10000, opacity: 0, alignItems: 'flex-start' }}
+        >
+          {episodeLine ? <Text numberOfLines={1} style={text} onLayout={event => setEpisodeWidth(event.nativeEvent.layout.width)}>{episodeLine}</Text> : null}
+          {streamLine ? <Text numberOfLines={1} style={text} onLayout={event => setStreamWidth(event.nativeEvent.layout.width)}>{streamLine}</Text> : null}
+        </View>
+      ) : null}
       <View
         pointerEvents="none"
         focusable={false}

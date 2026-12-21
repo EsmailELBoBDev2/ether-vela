@@ -37,6 +37,16 @@ test('as the measured clock grows, stream detail disappears before the episode m
   expect(pausedInfoLayout(look, rowWidth, 204, 95, inset)).toMatchObject({ showEpisode: false, showStream: false });
 });
 
+test('an inline line shows only when it fits whole, so a squeezed episode moves to the header', () => {
+  const look = { size: (px: number) => px, gutter: 16 };
+  // iPhone 12 portrait as measured: 358 row, 185 tabs, 80 clock, 8 inset leaves 61 points.
+  const layout = (episode: number, stream: number) => pausedInfoLayout(look, 358, 185, 80, 8, { episode, stream });
+  expect(layout(140, 120)).toMatchObject({ showEpisode: false, showStream: false });
+  expect(layout(58, 120)).toMatchObject({ showEpisode: true, showStream: false });
+  expect(layout(58, 49.4)).toMatchObject({ showEpisode: true, showStream: true });
+  expect(layout(0, 0)).toMatchObject({ showEpisode: true, showStream: true });
+});
+
 test('the pause heading gives an episode its show identity and keeps the episode line', () => {
   withLocale(english, () => {
     expect(pausedTitle('episode', 'Now playing', { title: playingEpisode })).toEqual({
