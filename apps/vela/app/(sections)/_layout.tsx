@@ -184,21 +184,31 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
   const retained = useRef(new Map<string, { key: string; content: ReactNode }>());
   const last = useRef<{ key: string; content: ReactNode } | null>(null);
   const outgoing = useRef<{ key: string; content: ReactNode } | null>(null);
+  const animated = transition.animated && !reducedMotion;
   const [, refresh] = useState(0);
   if (route && last.current?.key !== sectionKey) {
-    outgoing.current = reducedMotion ? null : last.current;
+    outgoing.current = last.current;
     last.current = { key: sectionKey, content: current };
   } else if (route) {
     last.current = { key: sectionKey, content: current };
   }
-  useEffect(() => {
-    if (!outgoing.current) return;
-    const timer = setTimeout(() => {
+  useLayoutEffect(() => {
+    const leaving = outgoing.current;
+    if (!leaving) return;
+    const retire = () => {
+      if (outgoing.current !== leaving) return;
       outgoing.current = null;
       refresh(value => value + 1);
-    }, SECTION_SLIDE_MS);
-    return () => clearTimeout(timer);
-  }, [sectionKey, reducedMotion]);
+    };
+    if (animated) {
+      const timer = setTimeout(retire, SECTION_SLIDE_MS);
+      return () => clearTimeout(timer);
+    }
+    // With reduced motion the outgoing scene is hidden immediately. Keep it mounted through
+    // the first painted frame so the visibility and focus handoff commits before eviction.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(retire); });
+    return () => cancelAnimationFrame(frame);
+  }, [sectionKey, animated]);
   if (last.current) retained.current.set(last.current.key, last.current);
   trimSectionCache(retained.current, sectionKey, outgoing.current?.key, recentSectionLimit(appDeviceFacts()));
   // Keep native child order independent of LRU order so revisits do not move mounted guides.
@@ -208,14 +218,14 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
     <View style={{ flex: 1 }}>
       {scenes.map(scene => {
         const isCurrent = scene.key === sectionKey;
-        const visible = isCurrent || (!reducedMotion && scene.key === outgoing.current?.key);
+        const visible = isCurrent || (animated && scene.key === outgoing.current?.key);
         return (
           <SectionScene
             key={scene.key}
             testID={`section-${scene.key}`}
             current={isCurrent}
             visible={visible}
-            animated={transition.animated && !reducedMotion}
+            animated={animated}
             direction={transition.direction}
             axis={transition.axis}
             transitionKey={sectionKey}

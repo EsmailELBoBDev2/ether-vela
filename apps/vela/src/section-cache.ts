@@ -1,8 +1,9 @@
 const HOME = 'home:home';
 
 export function recentSectionLimit({ lowRam, totalMemoryMiB }: { lowRam?: boolean; totalMemoryMiB?: number }): number {
-  // Keep only transition participants on devices with up to 3 GiB, or without memory facts.
-  return !lowRam && totalMemoryMiB !== undefined && Number.isFinite(totalMemoryMiB) && totalMemoryMiB > 3072 ? 1 : 0;
+  if (lowRam) return 0;
+  if (totalMemoryMiB === undefined || !Number.isFinite(totalMemoryMiB) || totalMemoryMiB <= 0) return 3;
+  return totalMemoryMiB <= 3072 ? 0 : 1;
 }
 
 /** Map order is least to most recently visited. Record the current visit before evicting. */
