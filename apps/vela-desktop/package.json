@@ -99,6 +99,34 @@
       "synopsis": "A cinematic client for Ether, Jellyfin, Emby and Plex",
       "executableName": "vela"
     },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2 | libasound2t64",
+        "libpulse0",
+        "libva2",
+        "libva-drm2",
+        "libvdpau1",
+        "libegl1",
+        "liblcms2-2",
+        "libfribidi0",
+        "libharfbuzz0b",
+        "libfontconfig1",
+        "libfreetype6",
+        "libxfixes3",
+        "libssl3 | libssl3t64",
+        "libbz2-1.0",
+        "liblzma5"
+      ]
+    },
     "afterPack": "./after-pack.js",
     "afterSign": "./after-sign.js",
     "publish": {

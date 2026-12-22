@@ -23,12 +23,16 @@ socket.onmessage = event => { const reply = JSON.parse(event.data); pending.get(
 const send = (method, params = {}) => new Promise(resolve => { pending.set(++id, resolve); socket.send(JSON.stringify({ id, method, params })); });
 const read = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
 
+// A new install opens on the welcome page, with no server yet.
+const welcome = /Enter a server address/;
 let text = '';
-while (Date.now() < deadline && !/type its address/.test(text)) { text = await read('document.body?.innerText ?? ""') ?? ''; await wait(250); }
-if (!/type its address/.test(text)) throw new Error(`Vela did not reach sign-in: ${JSON.stringify(text.slice(0, 200))}`);
+// load-guard.js reloads a page that opened without its preload, so read the text and the preload together.
+const ready = 'typeof window.__VELA_DESKTOP__ === "undefined" ? "" : document.body?.innerText ?? ""';
+while (Date.now() < deadline && !welcome.test(text)) { text = await read(ready) ?? ''; await wait(250); }
+if (!welcome.test(text)) throw new Error(`Vela did not reach its welcome page: ${JSON.stringify(text.slice(0, 200))}`);
 const hasNative = await read('typeof window.__VELA_NATIVE_PLAYER__ !== "undefined"');
 const { result } = await send('Page.captureScreenshot', { format: 'png' });
 if (result?.data) await writeFile(shot, Buffer.from(result.data, 'base64'));
 socket.close();
 if (hasNative !== (native === 'yes')) throw new Error(`Native player ${hasNative ? 'is on' : 'is off'}, expected ${native}`);
-console.log(`opened at sign-in, native player ${hasNative ? 'on' : 'off'}`);
+console.log(`opened at the welcome page, native player ${hasNative ? 'on' : 'off'}`);

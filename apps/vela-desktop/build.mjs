@@ -9,6 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { normalizeStaticTree } from '../../packages/release/archive-modes.mjs';
 import { desktopPackageOptions } from './linux-package.mjs';
 
+// electron-builder and its tools inherit this, so no private umask reaches the package's folders.
+process.umask(0o022);
 const arch = process.argv.find(a => a.startsWith('--arch='))?.slice(7);
 if (arch && !['arm64', 'x64'].includes(arch)) throw new Error('Supported desktop architectures: arm64, x64');
 const output = process.argv.find(a => a.startsWith('--output='))?.slice(9);

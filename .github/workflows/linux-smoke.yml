@@ -72,6 +72,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xcompmgr libx11-dev libfuse2 libgl1-mesa-dri libegl1 "$RUNNER_TEMP/vela.deb"
+      - name: Check that any account can run the installed player
+        run: |
+          set -euo pipefail
+          test -z "$(find /opt/Vela ! -perm -o=r ! -type l -print -quit)"
+          payload=/opt/Vela/resources/native-linux
+          LD_LIBRARY_PATH=$payload/lib ldd "$payload/vela-mpv" > "$RUNNER_TEMP/ldd.txt"
+          if grep 'not found' "$RUNNER_TEMP/ldd.txt"; then echo 'The .deb does not depend on every library its player needs'; exit 1; fi
       - name: Launch
         run: |
           mkdir -p "$RUNNER_TEMP/linux-smoke"
