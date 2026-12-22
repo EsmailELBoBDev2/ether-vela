@@ -56,10 +56,11 @@ jobs:
                 --disable-x86asm --disable-programs --disable-doc --disable-avdevice >/dev/null && make install-headers >/dev/null)
               mkdir -p /build/prefix/include/mpv && cp /build/src/mpv/include/mpv/*.h /build/prefix/include/mpv/
               node linux/build.mjs
-              (cd /build/prefix/lib && sha256sum *) | (cd native-linux/lib && sha256sum -c --quiet -)
               node linux/audit-glibc.mjs --json native-linux > /build/native-abi.json
               bash linux/test/probe.sh native-linux/vela-mpv
             '
+          # Only the helper may differ from the release.
+          diff -r "$RUNNER_TEMP/deb/opt/Vela/resources/native-linux/lib" apps/vela-desktop/native-linux/lib
           tar -C apps/vela-desktop -czf "$RUNNER_TEMP/native-linux.tar.gz" native-linux
           sha256sum "$RUNNER_TEMP/native-linux.tar.gz" apps/vela-desktop/native-linux/vela-mpv
 
