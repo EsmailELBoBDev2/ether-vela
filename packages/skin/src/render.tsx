@@ -1,3 +1,4 @@
+import { useArtworkAvailability } from './use-artwork-failure';
 import type { ArtworkAvailability } from './artwork-failure';
 import { PreferredRouteFocus } from './focus-boundary';
 // Select the renderer for each node and compose document routes and their host providers.
@@ -14,7 +15,7 @@ import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
 import { createHeaderPaint, hasHomeHero, sameShellGeometry, shellHeader } from './shell-header';
-import { memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
@@ -412,6 +413,21 @@ function OpenLinkControl({ press, node, ctx: given, children }: { press: RPress;
   return reason === null ? children : null;
 }
 
+function BoxArtwork({ bindings, ctx, parent, box }: {
+  bindings: readonly string[];
+  ctx: Ctx;
+  parent?: ArtworkAvailability;
+  box: ReactElement<{ parentArtwork?: ArtworkAvailability }>;
+}) {
+  const { env } = useHost();
+  const artwork = useArtworkAvailability(bindings, ctx, env, parent);
+  return cloneElement(box, { parentArtwork: artwork });
+}
+
+function withBoxArtwork(node: Extract<RNode, { kind: 'box' }>, ctx: Ctx, parent: ArtworkAvailability | undefined, box: ReactElement<{ parentArtwork?: ArtworkAvailability }>) {
+  return node.imageBindings ? <BoxArtwork bindings={node.imageBindings} ctx={ctx} parent={parent} box={box} /> : box;
+}
+
 function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { node: RNode; ctx: Ctx; route?: boolean; hero?: boolean; changed?: boolean; artwork?: ArtworkAvailability }) {
   // Screens: this node reads records through its own reader, so a push redraws only its readers.
   const ctx = useScopedReads(given);
@@ -436,12 +452,12 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
     && node.children.some(child => child.id === 'vela-library-views')) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />
+      {withBoxArtwork(node, ctx, artwork, <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />)}
     </View>;
   }
   if (hiddenLibraryNav && node.id === 'vela-library-views' && (node.kind === 'box' || node.kind === 'widget')) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {node.kind === 'box' ? <Box renderNode={SkinNode} node={node} ctx={ctx} /> : <Widget node={node} ctx={ctx} />}
+      {node.kind === 'box' ? withBoxArtwork(node, ctx, artwork, <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />) : <Widget node={node} ctx={ctx} />}
     </View>;
   }
   if (node.kind === 'repeat') {
@@ -491,18 +507,24 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   // A menu or drawer that opens with a motion also leaves with one (not on TV, whose focus motion
   // is the only one).
   if (node.kind === 'box' && node.press?.action !== 'openLink' && node.escape?.length && node.motion && !Platform.isTV) {
-    return <MenuPresence shown={holds(node.when, ctx, env, artwork)} still={env.still}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} /></MenuPresence>;
+    const box = <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />;
+    return <MenuPresence shown={holds(node.when, ctx, env, artwork)} still={env.still}>{withBoxArtwork(node, ctx, artwork, box)}</MenuPresence>;
   }
   if (!holds(node.when, ctx, env, artwork)) return null;
   // Screens: a node whose bound value changes plays its onChange motion (a score pops).
   if (node.onChange && !changed && !liteRender()) return <Changed node={node} ctx={ctx} route={route} hero={hero} artwork={artwork} />;
   switch (node.kind) {
-    case 'box': return node.press?.action === 'openLink'
-      ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} /></OpenLinkControl>
-      : node.group && node.press && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
+    case 'box': {
+      const box = node.group && node.press && node.press.action !== 'openLink' && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
         ? <PreviewCardBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />
-      : (plainBoxes || liteRender()) && !route && !hero && plainBox(node, liteRender() && env.route === 'home' && !!ctx.row && !!ctx.card)
-      ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} /> : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />;
+        : node.press?.action !== 'openLink' && (plainBoxes || liteRender()) && !route && !hero && plainBox(node, liteRender() && env.route === 'home' && !!ctx.row && !!ctx.card)
+          ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />
+          : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />;
+      const drawn = withBoxArtwork(node, ctx, artwork, box);
+      return node.press?.action === 'openLink'
+        ? <OpenLinkControl press={node.press} node={node} ctx={ctx}>{drawn}</OpenLinkControl>
+        : drawn;
+    }
     case 'text': return <TextNode node={node} ctx={ctx} />;
     case 'image': return <ImageNode renderNode={SkinNode} node={node} ctx={ctx} artwork={artwork} />;
     case 'icon': return <Icon node={node} ctx={ctx} />;

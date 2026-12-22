@@ -1,5 +1,4 @@
 import type { ArtworkAvailability } from './artwork-failure';
-import { useArtworkAvailability } from './use-artwork-failure';
 import { focusWithinTracker } from './focus-within';
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
@@ -393,10 +392,9 @@ const isOff = () => false;
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
-export function PlainBox({ node, ctx, parentArtwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
+export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
   const { env } = host;
-  const artwork = useArtworkAvailability(node.imageBindings, ctx, env, parentArtwork);
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
@@ -414,7 +412,7 @@ export function PlainBox({ node, ctx, parentArtwork, renderNode: SkinNode }: { n
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
   if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
-    return <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={parentArtwork} />;
+    return <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />;
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
@@ -504,9 +502,8 @@ export function PreviewCardBox({ node, ctx, parentArtwork, renderNode }: { node:
 
 const FocusWithin = createContext<ReturnType<typeof focusWithinTracker> | undefined>(undefined);
 
-export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
+export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtwork: artwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
-  const artwork = useArtworkAvailability(node.imageBindings, ctx, host.env, parentArtwork);
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
   const labelContent = useContext(PressLabelContent);

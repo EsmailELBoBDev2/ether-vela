@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { join } from 'node:path';
 import { recordArtworkFailure, resetArtworkFailures, type ArtworkFailures } from '../src/artwork-failure';
 import { convertNode, fill, holds, type Test } from '../src/resolve';
 import lounge from '@vela/protocol/fixtures/skins/lounge/document';
@@ -63,4 +64,10 @@ test('a placeholder outside the image clip shares the card’s failed artwork', 
   expect(holds(placeholder.when, ctx, env)).toBe(false);
   expect(holds(placeholder.when, ctx, env, artwork)).toBe(true);
   expect(fill(placeholder.children[0].text, ctx, env)).toBe('The Last Observatory');
+});
+
+test('the shared renderer preserves image identity and its empty frame across load failures', () => {
+  // Keep the renderer's host and hook stand-ins isolated from the other skin tests.
+  const result = Bun.spawnSync([process.execPath, 'test', join(import.meta.dir, 'fixtures/artwork-render.ts')]);
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
 });

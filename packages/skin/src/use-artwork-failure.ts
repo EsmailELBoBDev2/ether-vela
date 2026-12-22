@@ -3,15 +3,15 @@ import { recordArtworkFailure, resetArtworkFailures, type ArtworkAvailability, t
 import { VOCABULARY, type Ctx, type Env } from './vocabulary';
 
 /** A box's conditional image siblings share availability without mounting a fallback view. */
-export function useArtworkAvailability(bindings: readonly string[] | undefined, ctx: Ctx, env: Env, parent?: ArtworkAvailability): ArtworkAvailability | undefined {
-  const local = useMemo(() => parent && bindings ? bindings.filter(binding => !parent.owns(binding)) : bindings, [bindings, parent]);
-  const key = local?.length ? JSON.stringify([ctx.searchSection?.id, ...local.map(binding => VOCABULARY[binding]!(ctx, env))]) : undefined;
+export function useArtworkAvailability(bindings: readonly string[], ctx: Ctx, env: Env, parent?: ArtworkAvailability): ArtworkAvailability | undefined {
+  const local = useMemo(() => parent ? bindings.filter(binding => !parent.owns(binding)) : bindings, [bindings, parent]);
+  const key = local.length ? JSON.stringify([ctx.searchSection?.id, ...local.map(binding => VOCABULARY[binding]!(ctx, env))]) : undefined;
   const request = useMemo(() => key === undefined ? undefined : { key }, [key, bindings]);
   const [stored, setStored] = useState<ArtworkFailures>({ request, urls: [] });
   const failures = resetArtworkFailures(stored, request);
   if (failures !== stored) setStored(failures);
   return useMemo(() => {
-    if (!local || !request) return parent;
+    if (!request) return parent;
     return {
       owns: binding => local.includes(binding) || !!parent?.owns(binding),
       missing: (binding, url) => local.includes(binding) ? failures.urls.includes(url) : !!parent?.missing(binding, url),

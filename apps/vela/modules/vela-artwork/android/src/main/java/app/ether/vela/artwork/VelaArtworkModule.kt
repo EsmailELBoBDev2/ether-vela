@@ -9,12 +9,16 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import com.bumptech.glide.Glide
 import com.bumptech.glide.MemoryCategory
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.load.model.GlideUrl
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
 import com.bumptech.glide.load.resource.bitmap.FitCenter
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
 import kotlin.math.roundToInt
+import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.CustomTarget
+import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.Promise
@@ -72,13 +76,26 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
     override fun onLoadFailed(errorDrawable: Drawable?) {
       bitmap = null
       invalidate()
-      if (current != null) onLoadError(emptyMap())
     }
 
     override fun onLoadCleared(placeholder: Drawable?) {
       bitmap = null
       invalidate()
     }
+  }
+
+  private val requestListener = object : RequestListener<Bitmap> {
+    override fun onLoadFailed(e: GlideException?, model: Any?, target: Target<Bitmap>, isFirstResource: Boolean): Boolean {
+      val failedUri = (model as? GlideUrl)?.toStringUrl() ?: return false
+      if (current?.url != failedUri) return true
+      // Leave Glide's callback before JS can update or remove the tile.
+      post {
+        if (current?.url == failedUri) onLoadError(mapOf("uri" to failedUri))
+      }
+      return false
+    }
+
+    override fun onResourceReady(resource: Bitmap, model: Any, target: Target<Bitmap>, dataSource: DataSource, isFirstResource: Boolean): Boolean = false
   }
 
   private companion object { var limited = false }
@@ -122,7 +139,7 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
     val key = RequestKey(url, contain, decode)
     if (key == current) return
     current = key
-    val request = manager.asBitmap().load(GlideUrl(url)).override(decode.width, decode.height)
+    val request = manager.asBitmap().load(GlideUrl(url)).override(decode.width, decode.height).listener(requestListener)
     // Crop first so rounding survives at the final bitmap edges. HWUI only
     // sees drawBitmap, including on the first frame of a newly visible row.
     val fit = if (contain) FitCenter() else CenterCrop()

@@ -17,7 +17,7 @@ export type PrimaryInput = 'touch' | 'pointer' | 'remote';
 
 export interface TileArtwork {
   download(uri: string): Promise<boolean>;
-  View: React.ComponentType<import('react-native').ViewProps & { uri: string; contain: boolean; cornerRadius: number; onLoadError?: () => void }>;
+  View: React.ComponentType<import('react-native').ViewProps & { uri: string; contain: boolean; cornerRadius: number; onLoadError?: (event: { nativeEvent: { uri: string } }) => void }>;
 }
 
 /** What the app gives the renderer. Areas add their capabilities (a live controller, the player

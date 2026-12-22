@@ -13,7 +13,7 @@ import { inheritText as inheritFrom } from './text-inheritance';
 import { declaredPageTop, PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
 import { Image } from 'expo-image';
 import { BackdropImage } from './widgets/common/backdrop-image';
-import { use, useContext, useMemo, useState } from 'react';
+import { use, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -181,21 +181,25 @@ export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNo
   const searchServerId = !ctx.screen && artwork && [artwork.poster, artwork.backdrop, artwork.logo, artwork.thumbnail].includes(src)
     ? ctx.searchSection?.id : undefined;
   const source = useMemo(() => src ? resolveImage(path, searchServerId) : undefined, [resolveImage, path, src, searchServerId]);
-  const request = useMemo(() => ({ key: JSON.stringify([src, searchServerId]) }), [src, searchServerId]);
-  const [stored, setLoadState] = useState<{ request: typeof request; ok?: boolean }>({ request });
-  const loadState = stored.request === request ? stored : { request };
-  if (stored !== loadState) setLoadState(loadState);
+  const uri = typeof source === 'object' ? source.uri : undefined;
+  const request = useMemo(() => ({ src, searchServerId, uri }), [src, searchServerId, uri]);
+  const currentRequest = useRef<typeof request | undefined>(undefined);
+  useLayoutEffect(() => {
+    currentRequest.current = request;
+    return () => { currentRequest.current = undefined; };
+  }, [request]);
+  const [loadState, setLoadState] = useState<{ request: typeof request; ok: boolean }>();
   if (fx.hidden) return null;
-  const onError = () => {
+  const fail = (failedUri?: string) => {
+    if (currentRequest.current !== request || (failedUri && request.uri && failedUri !== request.uri)) return;
     if (node.imageBinding && availability?.owns(node.imageBinding)) availability.fail(node.imageBinding, src);
-    else setLoadState(previous => previous.request === request ? { request, ok: false } : previous);
+    else setLoadState(previous => previous?.request === request && !previous.ok ? previous : { request, ok: false });
   };
   // Keep the skin's image frame when swapping in text or alternative artwork. Screen fallbacks
   // own their geometry, and absolute screen fallbacks can also show during loading.
-  const state = loadState.ok;
+  const state = loadState?.request === request ? loadState.ok : undefined;
   const failed = !source || state === false;
   if (ctx.screen && node.fallback && failed) return <SkinNode node={node.fallback} ctx={ctx} />;
-  if (state === false && !node.fallback) return null;
   const replacement = !ctx.screen && failed ? node.fallback : undefined;
   const replacementContext = replacement && ctx.card?.network && src === ctx.card.logo
     ? { ...ctx, networkWordmark: true } : ctx;
@@ -209,17 +213,18 @@ export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNo
   const defaultFit = fx.contentFit ?? (node.artworkFitBinding && !ctx.screen ? 'cover' : 'fill');
   const { frame, contentFit } = artworkPresentation(contain || fit === 'cover' ? fit : undefined, defaultFit);
   const Tile = host.tileArtwork?.View;
-  if (Tile && host.env.route === 'home' && ctx.row && ctx.card && hidden && !node.fallback
+  if (!failed && Tile && host.env.route === 'home' && ctx.row && ctx.card && hidden && !node.fallback
     && !fx.imageBlur && (src === ctx.card.poster || src === ctx.card.backdrop)
     && (contentFit === 'cover' || contentFit === 'contain')
     && typeof source === 'object' && source.uri && /^https?:\/\//i.test(source.uri) && !source.headers) {
     const cornerRadius = use(PosterRadius);
+    const onLoadError = ({ nativeEvent }: { nativeEvent: { uri: string } }) => fail(nativeEvent.uri);
     if (contentFit === 'cover') {
-      return <Tile key={src} onLoadError={onError} cornerRadius={cornerRadius} style={style as ViewStyle} uri={source.uri} contain={false}
+      return <Tile onLoadError={onLoadError} cornerRadius={cornerRadius} style={style as ViewStyle} uri={source.uri} contain={false}
         pointerEvents="none" importantForAccessibility="no-hide-descendants" />;
     }
     return <Frame style={style as ViewStyle} pointerEvents="none" importantForAccessibility="no-hide-descendants">
-      <Tile key={src} onLoadError={onError} cornerRadius={cornerRadius} style={frame} uri={source.uri} contain={contentFit === 'contain'} />
+      <Tile onLoadError={onLoadError} cornerRadius={cornerRadius} style={frame} uri={source.uri} contain={contentFit === 'contain'} />
     </Frame>;
   }
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
@@ -228,9 +233,9 @@ export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNo
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
       accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
-      {replacement ? <SkinNode node={replacement} ctx={replacementContext} /> : source ? (
+      {replacement ? <SkinNode node={replacement} ctx={replacementContext} /> : !failed ? (
         <Picture
-          key={request.key}
+          key={Picture === BackdropImage ? src : undefined}
           source={source}
           style={frame}
           contentFit={contentFit}
@@ -245,10 +250,16 @@ export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNo
           onDisplay={probe?.onDisplay}
           onLoad={probe || fallback ? event => {
             probe?.onLoad(event);
-            if (fallback) setLoadState(previous => previous.request === request && previous.ok === undefined
-              ? { request, ok: true } : previous);
+            if (fallback && currentRequest.current === request) {
+              setLoadState(previous => previous?.request === request ? previous : { request, ok: true });
+            }
           } : undefined}
-          onError={onError}
+          onError={event => {
+            // Expo Image's web adapter includes the failing URL. Native errors may only have a message.
+            const prefix = 'Failed to load image from url: ';
+            const failedUri = event.error?.startsWith(prefix) ? event.error.slice(prefix.length) : undefined;
+            fail(failedUri);
+          }}
         />
       ) : null}
     </Frame>
