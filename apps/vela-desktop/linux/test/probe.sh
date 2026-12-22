@@ -4,6 +4,8 @@
 # Needs Xvfb, xcompmgr, cc and libx11-dev. Usage: probe.sh <path to vela-mpv>
 set -euo pipefail
 helper=$(realpath "$1")
+# The host starts the helper with its bundled libraries on this path (linux/host.js).
+libraries=$(dirname "$helper")/lib
 scratch=$(mktemp -d)
 server= owner=
 cleanup() {
@@ -36,7 +38,7 @@ expect() {
   local want=$1 label=$2 got=
   # The server and the owner start in the background, so allow them ten seconds.
   for _ in $(seq 100); do
-    got=0; "$helper" --probe || got=$?
+    got=0; LD_LIBRARY_PATH="$libraries" "$helper" --probe || got=$?
     [[ $got = "$want" ]] && { echo "probe: $label -> $got"; return; }
     sleep 0.1
   done
