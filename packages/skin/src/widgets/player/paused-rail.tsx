@@ -446,6 +446,18 @@ function PausedTabStrip({
   const labelSize = look.small ? 10 : 12;
   const labelPadX = look.size(look.small ? 5 : 8);
   const labelPadY = look.size(look.small ? 3 : 5);
+  const activeIndex = tabs.indexOf(activeTab);
+  const separator = (index: number) => index > 0 ? (
+    <Text
+      accessible={false}
+      style={[
+        look.text(labelSize, 500, look.inkQuiet),
+        { opacity: activeIndex === index || activeIndex === index - 1 ? 0 : 0.6 },
+      ]}
+    >
+      ·
+    </Text>
+  ) : null;
 
   if (look.tenFoot) {
     return (
@@ -484,14 +496,7 @@ function PausedTabStrip({
           const active = tab === activeTab;
           return (
             <Fragment key={tab}>
-              {index > 0 ? (
-                <Text
-                  accessible={false}
-                  style={[look.text(labelSize, 500, look.inkQuiet), { opacity: 0.65, paddingHorizontal: look.size(1) }]}
-                >
-                  ·
-                </Text>
-              ) : null}
+              {separator(index)}
               <View
                 style={{
                   paddingHorizontal: labelPadX,
@@ -532,14 +537,7 @@ function PausedTabStrip({
     >
       {tabs.map((tab, index) => (
         <Fragment key={tab}>
-          {index > 0 ? (
-            <Text
-              accessible={false}
-              style={[look.text(labelSize, 500, look.inkQuiet), { opacity: 0.6 }]}
-            >
-              ·
-            </Text>
-          ) : null}
+          {separator(index)}
           <TabLabelButton
             testID={PAUSED_TAB_TEST_ID[tab]}
             look={look}
