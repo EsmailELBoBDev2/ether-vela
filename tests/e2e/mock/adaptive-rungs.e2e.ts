@@ -119,8 +119,10 @@ test('cold Auto plays the original file without an opening hint', async ({ app, 
   const watch = origin + '/__admin/download-watch/title-1-2';
   const savedWatch = await (await fetch(watch)).json();
   const media: string[] = [];
+  const starts: Record<string, unknown>[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.endsWith('/playback')) starts.push(request.postDataJSON());
     if (path.startsWith('/sessions/media/')) media.push(path);
   });
   try {
@@ -128,9 +130,11 @@ test('cold Auto plays the original file without an opening hint', async ({ app, 
     const video = page.getByTestId('watch-stage').locator('video');
     await expect.poll(() => video.evaluate((value: HTMLVideoElement) => value.currentTime > 1),
       { timeout: 30_000 }).toBe(true);
-    const start = await fetch(origin + '/__e2e/last-playback');
-    expect(start.status).toBe(200);
-    const request = await start.json();
+    // A loaded runner can stall a decoder, and Vela then restarts with what it measured. Only the
+    // first start is cold.
+    const [request, ...later] = starts;
+    expect(request).toHaveProperty('titleId', 'title-1-2');
+    expect(later.every(start => String(start.idempotencyKey).startsWith('recover-'))).toBe(true);
     expect(request).not.toHaveProperty('abr');
     expect(request).toHaveProperty('directStallRecovery', true);
     expect(request).not.toHaveProperty('client.measuresDirectDelivery');
