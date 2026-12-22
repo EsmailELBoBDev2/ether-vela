@@ -1,0 +1,176 @@
+# Release installers for Windows, without a Windows build machine.
+#
+# 1. Run with no inputs to recover libmpv-2.dll from the last release's installers. Its
+#    publisher deletes builds after about two weeks, so the pinned download is gone.
+# 2. The release host assembles each payload and signs Vela.exe (apps/vela-windows/SIGNING.md),
+#    then attaches vela-windows-<arch>.tar.gz to a draft release.
+# 3. Run with the version, draft asset ids and digests to compile and smoke test the
+#    installers. The release host signs the two installers it downloads from this run.
+name: Windows release installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version x.y.z. Leave empty to recover the libraries only
+        type: string
+      x64_asset:
+        description: Draft release asset id of vela-windows-x64.tar.gz
+        type: string
+      x64_sha256:
+        type: string
+      arm64_asset:
+        description: Draft release asset id of vela-windows-arm64.tar.gz
+        type: string
+      arm64_sha256:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  libraries:
+    name: Recover libmpv (${{ matrix.architecture }})
+    if: inputs.version == ''
+    strategy:
+      matrix:
+        include:
+          - architecture: x64
+            runner: windows-2025
+            installer: 477a6af12c7c7d11673e871cdb892465ce2d0ea79cb43c58737e052321e08f8b
+            library: 87318e1b7d19d344bc6202febeaca4cc48e283d45fd75c54e2897f9dfbb1a20c
+          - architecture: arm64
+            runner: windows-11-arm
+            installer: 4269407fb5ee46a2806966409eb62e2dcc6bbb5255578b9b47d61f6f1a459c76
+            library: 5f042de484d74d075b86e74c2baae36973a80390018574f9ab53780fae2537b3
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      LIBRARIES_VERSION: 0.3.21
+    steps:
+      - name: Install the release and take its libmpv
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "Vela-Setup-$env:LIBRARIES_VERSION-${{ matrix.architecture }}.exe"
+          $setup = Join-Path $env:RUNNER_TEMP $name
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:LIBRARIES_VERSION/$name" -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '${{ matrix.installer }}') { throw 'Installer digest mismatch' }
+          $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=""' -PassThru
+          if (-not $process.WaitForExit(120000)) { throw 'Setup timed out' }
+          if ($process.ExitCode -ne 0) { throw "Setup exited with $($process.ExitCode)" }
+          $library = Join-Path $env:RUNNER_TEMP 'libmpv-2.dll'
+          Copy-Item (Join-Path $env:LOCALAPPDATA 'Programs/Vela/libmpv-2.dll') $library
+          if ((Get-FileHash $library).Hash -ne '${{ matrix.library }}') { throw 'libmpv digest mismatch' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/libmpv-2.dll
+          if-no-files-found: error
+
+  payload:
+    name: Verify the signed payloads
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reading a draft's assets requires write access. This job never runs what it downloads.
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          X64_ASSET: ${{ inputs.x64_asset }}
+          X64_SHA256: ${{ inputs.x64_sha256 }}
+          ARM64_ASSET: ${{ inputs.arm64_asset }}
+          ARM64_SHA256: ${{ inputs.arm64_sha256 }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            [[ $2 =~ ^[0-9]+$ && $3 =~ ^[0-9a-f]{64}$ ]] || { echo "Expected an asset id and a SHA-256 for $1"; exit 1; }
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$2" > "$RUNNER_TEMP/$1.tar.gz"
+            echo "$3  $RUNNER_TEMP/$1.tar.gz" | sha256sum -c -
+          }
+          fetch x64 "$X64_ASSET" "$X64_SHA256"
+          fetch arm64 "$ARM64_ASSET" "$ARM64_SHA256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-payloads
+          path: |
+            ${{ runner.temp }}/x64.tar.gz
+            ${{ runner.temp }}/arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  installers:
+    name: Compile the installers
+    needs: payload
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      VELA_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-payloads
+          path: ${{ runner.temp }}
+      - name: Compile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:VELA_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected x.y.z' }
+          . ./apps/vela-windows/pe.ps1
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $output = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'installer')
+          foreach ($architecture in 'x64', 'arm64') {
+            $payload = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP "payload-$architecture")
+            tar -xzf (Join-Path $env:RUNNER_TEMP "$architecture.tar.gz") -C $payload.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Could not extract the $architecture payload" }
+            $signature = Get-AuthenticodeSignature (Join-Path $payload.FullName 'Vela.exe')
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw "Vela.exe is not signed and timestamped ($architecture)" }
+            $ui = (Get-Content -Raw (Join-Path $payload.FullName 'ui/app.version.json') | ConvertFrom-Json).version
+            if ($ui -ne $env:VELA_VERSION) { throw "The $architecture payload carries Vela $ui" }
+            Assert-VelaPayloadMachine $payload.FullName @{ x64 = 0x8664; arm64 = 0xAA64 }[$architecture]
+            $installOn = @{ x64 = 'x64compatible'; arm64 = 'arm64' }[$architecture]
+            & $iscc /Qp "/DVersion=$env:VELA_VERSION" "/DSource=$($payload.FullName)" "/DOutput=$($output.FullName)" `
+              "/DArchitecture=$architecture" "/DInstallOn=$installOn" ./apps/vela-windows/installer/vela.iss
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($architecture)" }
+          }
+          Get-FileHash "$($output.FullName)/*.exe" | Format-List Path, Hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installers
+          path: ${{ runner.temp }}/installer/*.exe
+          if-no-files-found: error
+
+  smoke:
+    name: Install and smoke test (${{ matrix.architecture }})
+    needs: installers
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+            runner: windows-2025
+          - architecture: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      VELA_VERSION: ${{ inputs.version }}
+      VELA_ARCHITECTURE: ${{ matrix.architecture }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-installers
+          path: ${{ runner.temp }}/installer
+      - name: Install and smoke test
+        shell: pwsh
+        run: ./apps/vela-windows/test/installer-smoke.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-smoke-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/windows-smoke/
+          if-no-files-found: ignore
