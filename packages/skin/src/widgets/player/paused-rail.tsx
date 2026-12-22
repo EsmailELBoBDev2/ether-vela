@@ -59,6 +59,7 @@ import {
   railScrollOffset,
   type PausedCardTabKind,
   type PausedTabKind,
+  type PausedRailLayout,
 } from './paused-rails-model';
 import { timecode, type ChapterMark, type PlayerView } from './present';
 
@@ -157,10 +158,11 @@ export function PausedAccessoryRow({
   const borderWidth = 1;
   const innerWidth = Math.max(0, availableWidth - borderWidth * 2);
   const dividerWidth = 1 + look.size(4);
+  const tabsWidth = hasTabStrip ? tabStripWidth ?? 0 : 0;
   const episodeWidth = episodeLine && episodeMeasure?.line === episodeLine ? episodeMeasure.width : 0;
   const infoLayout = activeTab === 'info'
-    ? pausedInfoLayout(innerWidth, hasTabStrip ? tabStripWidth ?? 0 : 0, episodeWidth,
-      infoInset * 2 + (hasTabStrip ? dividerWidth : 0), look.gutter * 2)
+    ? pausedInfoLayout(innerWidth, tabsWidth, episodeWidth,
+      infoInset * 2 + (hasTabStrip ? dividerWidth : 0))
     : undefined;
   const episodeFits = infoLayout?.showEpisode;
   useEffect(() => {
@@ -271,15 +273,17 @@ export function PausedAccessoryRow({
     ? look.size(PAUSED_CAST_CREDIT_MAX_WIDTH[sizeKey])
     : look.size(PAUSED_RAIL_CARD_MAX_WIDTH[sizeKey]);
 
-  // A lone card strip can hug short lists, and Info always hugs its visible contents.
-  const singleStripLayout = !hasTabStrip && activeTab !== 'info'
-    ? pausedRailStripLayout(cardItems.length, innerWidth, baseCardWidth, minCardWidth, maxCardWidth, cardGap, geom.rowPadding)
-    : null;
-  const extraWidth = infoLayout?.extraWidth ?? 0;
-  const contentWidth = infoLayout?.width ?? singleStripLayout?.stripWidth ?? innerWidth;
+  // Size the cards from the space left after the tabs, then use that same layout for the shell and scroller.
+  const showDivider = hasTabStrip && (activeTab === 'info' ? episodeFits === true : cardItems.length > 0);
+  const cardStart = tabsWidth + (showDivider ? dividerWidth : 0);
+  const leadingPadding = hasTabStrip ? look.size(2) : geom.rowPadding;
+  const cardLayout = pausedRailStripLayout(
+    cardItems.length, innerWidth - cardStart, baseCardWidth, minCardWidth, maxCardWidth,
+    cardGap, leadingPadding, geom.rowPadding,
+  );
+  const contentWidth = infoLayout?.width ?? Math.min(innerWidth, cardStart + cardLayout.stripWidth);
   const waitingForTabs = hasTabStrip && tabStripWidth === undefined;
-  const rowWidth = waitingForTabs ? availableWidth : contentWidth + borderWidth * 2;
-  const showDivider = hasTabStrip && (activeTab !== 'info' || episodeFits);
+  const rowWidth = waitingForTabs ? availableWidth : Math.min(availableWidth, contentWidth + borderWidth * 2);
 
   const content = (
     <>
@@ -334,12 +338,10 @@ export function PausedAccessoryRow({
           look={look}
           items={cardItems}
           cardHeight={cardHeight}
-          cardWidth={baseCardWidth}
-          minCardWidth={minCardWidth}
-          maxCardWidth={maxCardWidth}
+          layout={cardLayout}
           gap={cardGap}
           rowPadding={geom.rowPadding}
-          leadingPadding={hasTabStrip ? look.size(2) : geom.rowPadding}
+          leadingPadding={leadingPadding}
           cardRadius={geom.cardRadius}
           thumbRadius={geom.thumbRadius}
           cardInset={geom.cardInset}
@@ -357,12 +359,11 @@ export function PausedAccessoryRow({
 
   const shellStyle = {
     position: 'absolute' as const,
-    left: look.gutter - extraWidth / 2,
+    left: look.gutter,
     bottom,
     height,
     zIndex,
     width: rowWidth,
-    maxWidth: availableWidth + extraWidth,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     borderRadius: geom.rowRadius,
@@ -615,9 +616,7 @@ interface PausedRowCardsProps {
   look: PlayerLook;
   items: readonly PausedRowCardItem[];
   cardHeight: number;
-  cardWidth: number;
-  minCardWidth: number;
-  maxCardWidth: number;
+  layout: PausedRailLayout;
   gap: number;
   rowPadding: number;
   leadingPadding: number;
@@ -641,9 +640,7 @@ function PausedRowCards({
   look,
   items,
   cardHeight,
-  cardWidth,
-  minCardWidth,
-  maxCardWidth,
+  layout,
   gap,
   rowPadding,
   leadingPadding,
@@ -663,16 +660,6 @@ function PausedRowCards({
   const lastReported = useRef<number | undefined>(undefined);
   const [nodeVersion, setNodeVersion] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(0);
-
-  const layout = pausedRailStripLayout(
-    items.length,
-    viewportWidth > 0 ? viewportWidth : Math.max(cardWidth + rowPadding * 2, 1),
-    cardWidth,
-    minCardWidth,
-    maxCardWidth,
-    gap,
-    rowPadding,
-  );
 
   const entryIndex = pausedRailEntryIndex(kind, items.length, rememberedIndex, defaultIndex);
 
@@ -694,9 +681,9 @@ function PausedRowCards({
   useEffect(() => {
     if (initialScroll.current || viewportWidth <= 0 || !layout.scrollable || entryIndex <= 0) return;
     initialScroll.current = true;
-    const x = railScrollOffset(entryIndex, items.length, layout.cardWidth, gap, leadingPadding, viewportWidth);
+    const x = railScrollOffset(entryIndex, items.length, layout.cardWidth, gap, leadingPadding, viewportWidth, rowPadding);
     if (x > 0) scroller.current?.scrollTo({ x, animated: false });
-  }, [entryIndex, gap, items.length, layout.cardWidth, layout.scrollable, leadingPadding, viewportWidth]);
+  }, [entryIndex, gap, items.length, layout.cardWidth, layout.scrollable, leadingPadding, rowPadding, viewportWidth]);
 
   const registerCard = useCallback((index: number, ref: ComponentRef<typeof FocusPressable> | null) => {
     // Native view tags exist only where the TV focus engine reads them (findNodeHandle throws on web).
@@ -719,10 +706,10 @@ function PausedRowCards({
     onRememberIndex(index);
     onFocusActivity?.();
     if (viewportWidth > 0 && layout.scrollable) {
-      const x = railScrollOffset(index, items.length, layout.cardWidth, gap, leadingPadding, viewportWidth);
+      const x = railScrollOffset(index, items.length, layout.cardWidth, gap, leadingPadding, viewportWidth, rowPadding);
       scroller.current?.scrollTo({ x, animated: !look.still });
     }
-  }, [gap, items.length, layout.cardWidth, layout.scrollable, leadingPadding, look.still, onFocusActivity, onRememberIndex, viewportWidth]);
+  }, [gap, items.length, layout.cardWidth, layout.scrollable, leadingPadding, look.still, onFocusActivity, onRememberIndex, rowPadding, viewportWidth]);
 
   return (
     <View

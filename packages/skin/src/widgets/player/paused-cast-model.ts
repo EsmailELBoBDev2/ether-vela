@@ -148,18 +148,19 @@ export function pausedCastStripLayout(
   minCreditWidth: number,
   maxCreditWidth: number,
   gap: number,
-  padding: number,
+  leadingPadding: number,
+  trailingPadding = leadingPadding,
 ): PausedCastStripLayout {
   if (count <= 0 || !Number.isFinite(availableWidth) || availableWidth <= 0) {
     return { creditWidth: 0, minCreditWidth: 0, maxCreditWidth: 0, stripWidth: 0, contentWidth: 0, scrollable: false };
   }
   const safeGap = Math.max(0, gap);
-  const safePadding = Math.max(0, padding);
-  const innerAvailable = Math.max(0, availableWidth - safePadding * 2);
+  const horizontalPadding = Math.max(0, leadingPadding) + Math.max(0, trailingPadding);
+  const innerAvailable = Math.max(0, availableWidth - horizontalPadding);
   const clampedMax = Math.max(0, Math.min(maxCreditWidth, innerAvailable));
   const clampedMin = Math.min(Math.max(0, minCreditWidth), clampedMax);
   const clampedCredit = Math.max(clampedMin, Math.min(clampedMax, creditWidth));
-  const contentWidth = count * clampedCredit + Math.max(0, count - 1) * safeGap + safePadding * 2;
+  const contentWidth = count * clampedCredit + Math.max(0, count - 1) * safeGap + horizontalPadding;
   const stripWidth = Math.min(availableWidth, contentWidth);
   return {
     creditWidth: clampedCredit,

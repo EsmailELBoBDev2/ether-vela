@@ -5,15 +5,11 @@ export function pausedInfoLayout(
   tabsWidth: number,
   episodeWidth: number,
   episodeSpacing: number,
-  outerGutters: number,
 ) {
   const fullWidth = Math.ceil(tabsWidth + episodeWidth + episodeSpacing);
   const showEpisode = episodeWidth > 0 && fullWidth <= rowWidth;
-  // Only the tabs can borrow from the outer gutters.
-  const tabsFit = Math.min(Math.ceil(tabsWidth), rowWidth + outerGutters);
   return {
-    width: showEpisode ? fullWidth : tabsFit,
-    extraWidth: Math.max(0, tabsFit - rowWidth),
+    width: showEpisode ? fullWidth : Math.min(Math.ceil(tabsWidth), rowWidth),
     showEpisode,
   };
 }

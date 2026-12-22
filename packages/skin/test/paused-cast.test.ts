@@ -108,6 +108,17 @@ test('cast strip hugs 1 and 2 credits without spanning full width, and scrolls w
   });
 });
 
+test('cast strip width includes the distinct leading and trailing insets', () => {
+  const two = pausedCastStripLayout(2, 1200, 184, 140, 208, 6, 2, 4);
+  expect(two.stripWidth).toBe(2 + 184 + 6 + 184 + 4);
+  expect(two.scrollable).toBe(false);
+
+  const overflow = pausedCastStripLayout(2, two.stripWidth - 1, 184, 140, 208, 6, 2, 4);
+  expect(overflow.stripWidth).toBe(two.stripWidth - 1);
+  expect(overflow.contentWidth).toBe(two.stripWidth);
+  expect(overflow.scrollable).toBe(true);
+});
+
 test('cast credit width clamps to min, max, and narrow viewports', () => {
   const belowMin = pausedCastStripLayout(1, 1000, 80, 140, 208, 4, 3);
   expect(belowMin.creditWidth).toBe(140);

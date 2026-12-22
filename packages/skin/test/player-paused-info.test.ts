@@ -14,20 +14,19 @@ const movie = {
 };
 
 test('Info hugs the tabs when the episode is absent or too wide', () => {
-  expect(pausedInfoLayout(286, 204, 0, 21, 32)).toEqual({ width: 204, extraWidth: 0, showEpisode: false });
-  expect(pausedInfoLayout(286, 204, 61.1, 21, 32)).toEqual({ width: 204, extraWidth: 0, showEpisode: false });
-  expect(pausedInfoLayout(286, 204, 61, 21, 32)).toEqual({ width: 286, extraWidth: 0, showEpisode: true });
-  expect(pausedInfoLayout(286, 204, 59, 21, 32)).toEqual({ width: 284, extraWidth: 0, showEpisode: true });
+  expect(pausedInfoLayout(286, 204, 0, 21)).toEqual({ width: 204, showEpisode: false });
+  expect(pausedInfoLayout(286, 204, 61.1, 21)).toEqual({ width: 204, showEpisode: false });
+  expect(pausedInfoLayout(286, 204, 61, 21)).toEqual({ width: 286, showEpisode: true });
+  expect(pausedInfoLayout(286, 204, 59, 21)).toEqual({ width: 284, showEpisode: true });
 });
 
-test('only the tabs can borrow space from the outer gutters', () => {
-  expect(pausedInfoLayout(286, 300, 59, 21, 32)).toEqual({ width: 300, extraWidth: 14, showEpisode: false });
-  expect(pausedInfoLayout(286, 330, 59, 21, 32)).toEqual({ width: 318, extraWidth: 32, showEpisode: false });
+test('Info stays within the available width when the tabs alone exceed it', () => {
+  expect(pausedInfoLayout(286, 300, 59, 21)).toEqual({ width: 286, showEpisode: false });
 });
 
 test('Info can show an episode without a tab strip', () => {
-  expect(pausedInfoLayout(286, 0, 87.5, 16, 32)).toEqual({ width: 104, extraWidth: 0, showEpisode: true });
-  expect(pausedInfoLayout(286, 0, 0, 16, 32)).toEqual({ width: 0, extraWidth: 0, showEpisode: false });
+  expect(pausedInfoLayout(286, 0, 87.5, 16)).toEqual({ width: 104, showEpisode: true });
+  expect(pausedInfoLayout(286, 0, 0, 16)).toEqual({ width: 0, showEpisode: false });
 });
 
 test('the pause heading gives an episode its show identity and keeps the episode line', () => {
