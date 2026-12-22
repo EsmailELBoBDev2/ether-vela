@@ -8,6 +8,8 @@ export interface RouteFocus {
   primaryLaidOut(target: Focusable, titlePrimary?: boolean, attached?: () => boolean): void;
   /** Something in the route took focus. */
   focused(target?: Focusable): void;
+  /** A detail action took ownership of focus. */
+  claim(): void;
 }
 
 type Cancel = () => void;
@@ -72,7 +74,7 @@ export function firstFocus({
       if (!attached()) return;
       // A native focus guide can choose a season after Play has already taken focus.
       // Keep the primary request through that automatic handoff until the opening settles.
-      const focusChanged = titlePrimary ? focused === target : activeElement() !== openingTarget;
+      const focusChanged = activeElement() !== openingTarget || (titlePrimary && focused === target);
       if (mayRetryOpeningFocus(viewerMovedSince(opened), focusChanged)) request();
     });
   };
@@ -102,5 +104,6 @@ export function firstFocus({
         retry?.();
       }
     },
+    claim: settle,
   };
 }

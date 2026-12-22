@@ -8,12 +8,13 @@ function setup() {
   const pending = new Set<() => void>();
   let viewerMoved = false;
   let time = 0;
+  let active: Focusable | undefined;
   const focus = firstFocus({
     now: () => time,
     move: target => { moves.push(target); },
     viewerMovedSince: () => viewerMoved,
     pressedSince: () => viewerMoved,
-    activeElement: () => undefined,
+    activeElement: () => active,
     whenLaidOut: (_target, _primary, ready) => ready(),
     schedule: (_ms, callback) => {
       pending.add(callback);
@@ -25,7 +26,8 @@ function setup() {
       if (pending.delete(callback)) callback();
     }
   };
-  return { focus, moves, runTimers, advanceTo: (value: number) => { time = value; }, viewerMoves: () => { viewerMoved = true; } };
+  return { focus, moves, runTimers, advanceTo: (value: number) => { time = value; },
+    viewerMoves: () => { viewerMoved = true; }, setActive: (target: Focusable) => { active = target; } };
 }
 
 test('first layout focuses the primary action once and its focus event settles the route', () => {
@@ -118,6 +120,28 @@ test('an automatic focus handoff to a season is corrected during opening', () =>
   focus.focused({});
   runTimers();
   expect(moves).toEqual([play, play]);
+});
+
+test('a detail action taking focus cancels opening Play focus before and after layout', () => {
+  for (const playAlreadyRequested of [false, true]) {
+    const { focus, moves, runTimers } = setup();
+    const play = {};
+    if (playAlreadyRequested) focus.primaryLaidOut(play, true);
+    focus.claim();
+    focus.primaryLaidOut(play, true);
+    focus.offer(play, 'play', true);
+    runTimers();
+    expect(moves).toEqual(playAlreadyRequested ? [play] : []);
+  }
+});
+
+test('a change of active element cancels the delayed title primary request', () => {
+  const { focus, moves, runTimers, setActive } = setup();
+  const play = {};
+  focus.primaryLaidOut(play, true);
+  setActive({});
+  runTimers();
+  expect(moves).toEqual([play]);
 });
 
 test('closing the title or moving deliberately cancels its pending focus retry', () => {

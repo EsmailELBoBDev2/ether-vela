@@ -507,6 +507,10 @@ export class Home {
     return changed ? { ...home, value: { ...home.value, hero, rows } } : home;
   }
 
+  cancelLiveChannelProbe(): void {
+    this.liveProbe?.abort();
+  }
+
   private checkLiveChannels({ adapter }: Connection, offered: boolean): void {
     if (!offered) {
       this.liveProbe?.abort();

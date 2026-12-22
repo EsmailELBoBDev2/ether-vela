@@ -493,7 +493,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       if (AppState.currentState === 'active') void store.downloads.replayProgress();
     }, 30_000);
     const visible = () => { if (document.visibilityState === 'visible') active(); };
-    const pageHidden = () => store.appearance.cancelLoad();
+    const pageHidden = () => {
+      store.appearance.cancelLoad();
+      store.home.cancelLiveChannelProbe();
+    };
     const pageRestored = (event: PageTransitionEvent) => { if (event.persisted) void store.appearance.load(); };
     if (Platform.OS === 'web') {
       window.addEventListener('online', active);

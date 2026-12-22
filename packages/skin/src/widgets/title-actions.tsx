@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
 import { focusPressDoing } from '../escape';
-import { viewerPressedSince } from '../route-focus';
+import { useRouteFocusContext, viewerPressedSince } from '../route-focus';
 import { HostContext, useHost, type SkinHost } from '../host';
 import { useServerSwitch } from './auth/servers';
 import Svg, { Circle } from 'react-native-svg';
@@ -585,6 +585,7 @@ function ActionButton({ label, icon, active, testID, run, disabled, round, value
   children?: ReactNode;
 }) {
   const look = useLook();
+  const routeFocus = useRouteFocusContext();
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [pressed, setPressed] = useState(false);
@@ -601,7 +602,7 @@ function ActionButton({ label, icon, active, testID, run, disabled, round, value
       testID={testID}
       disabled={disabled} onPress={run}
       onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
-      onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+      onFocus={() => { setFocus(true); routeFocus?.claim(); }} onBlur={() => setFocus(false)}
       onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)}
       style={[
         look.box({
