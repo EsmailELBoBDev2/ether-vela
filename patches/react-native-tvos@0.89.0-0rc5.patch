@@ -463,3 +463,108 @@ diff --git a/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm b
  }
  
  - (void)animatePressIn
+@@ -1297,61 +1303,43 @@
+       [self requestFocusSelf];
+     }
+   }
++  // Vela patch: resolve destinations after the transaction (see the end of this method).
++  BOOL nextFocusChanged = NO;
+   // `nextFocusUp`
+   if (oldViewProps.nextFocusUp != newViewProps.nextFocusUp) {
+-    if (newViewProps.nextFocusUp.has_value()) {
+-      UIView *rootView = [self containingRootView];
+-      _nextFocusUp = [rootView viewWithTag:newViewProps.nextFocusUp.value()];
+-      [self enableDirectionalFocusGuides];
+-    } else {
+-      if (self.focusGuideUp != nil) {
+-        [self.focusGuideUp.owningView removeLayoutGuide:self.focusGuideUp];
+-        self.focusGuideUp = nil;
+-      }
+-      _nextFocusUp = nil;
++    if (self.focusGuideUp != nil) {
++      [self.focusGuideUp.owningView removeLayoutGuide:self.focusGuideUp];
++      self.focusGuideUp = nil;
+     }
++    _nextFocusUp = nil;
++    nextFocusChanged = YES;
+   }
+   // `nextFocusDown`
+   if (oldViewProps.nextFocusDown != newViewProps.nextFocusDown) {
+-    if (newViewProps.nextFocusDown.has_value()) {
+-      UIView *rootView = [self containingRootView];
+-      _nextFocusDown = [rootView viewWithTag:newViewProps.nextFocusDown.value()];
+-      [self enableDirectionalFocusGuides];
+-    } else {
+-      if (self.focusGuideDown != nil) {
+-        [self.focusGuideDown.owningView removeLayoutGuide:self.focusGuideDown];
+-        self.focusGuideDown = nil;
+-      }
+-      _nextFocusDown = nil;
++    if (self.focusGuideDown != nil) {
++      [self.focusGuideDown.owningView removeLayoutGuide:self.focusGuideDown];
++      self.focusGuideDown = nil;
+     }
++    _nextFocusDown = nil;
++    nextFocusChanged = YES;
+   }
+   // `nextFocusLeft`
+   if (oldViewProps.nextFocusLeft != newViewProps.nextFocusLeft) {
+-    if (newViewProps.nextFocusLeft.has_value()) {
+-      UIView *rootView = [self containingRootView];
+-      _nextFocusLeft = [rootView viewWithTag:newViewProps.nextFocusLeft.value()];
+-      [self enableDirectionalFocusGuides];
+-    } else {
+-      if (self.focusGuideLeft != nil) {
+-        [self.focusGuideLeft.owningView removeLayoutGuide:self.focusGuideLeft];
+-        self.focusGuideLeft = nil;
+-      }
+-      _nextFocusLeft = nil;
++    if (self.focusGuideLeft != nil) {
++      [self.focusGuideLeft.owningView removeLayoutGuide:self.focusGuideLeft];
++      self.focusGuideLeft = nil;
+     }
++    _nextFocusLeft = nil;
++    nextFocusChanged = YES;
+   }
+   // `nextFocusRight`
+   if (oldViewProps.nextFocusRight != newViewProps.nextFocusRight) {
+-    if (newViewProps.nextFocusRight.has_value()) {
+-      UIView *rootView = [self containingRootView];
+-      _nextFocusRight = [rootView viewWithTag:newViewProps.nextFocusRight.value()];
+-      [self enableDirectionalFocusGuides];
+-    } else {
+-      if (self.focusGuideRight != nil) {
+-        [self.focusGuideRight.owningView removeLayoutGuide:self.focusGuideRight];
+-        self.focusGuideRight = nil;
+-      }
+-      _nextFocusRight = nil;
++    if (self.focusGuideRight != nil) {
++      [self.focusGuideRight.owningView removeLayoutGuide:self.focusGuideRight];
++      self.focusGuideRight = nil;
+     }
++    _nextFocusRight = nil;
++    nextFocusChanged = YES;
+   }
+ 
+   // `autoFocus`
+@@ -1377,6 +1365,20 @@
+   _needsInvalidateLayer = _needsInvalidateLayer || needsInvalidateLayer;
+ 
+   _props = std::static_pointer_cast<const ViewProps>(props);
++
++#if TARGET_OS_TV
++  // Vela patch: Fabric applies prop updates before it inserts new views, so a destination that mounts
++  // in the same transaction (the first card of a row that replaces another) is not in the tree yet.
++  // Resolving it here found nothing and fell back to the previous destination. Mounting is
++  // synchronous on the main queue, so the next block sees the finished tree. Losing focus or an
++  // earlier focus change needs nothing here: focusing a view resolves its pending destinations.
++  if (nextFocusChanged && self.isFocused) {
++    __weak RCTViewComponentView *weakSelf = self;
++    dispatch_async(dispatch_get_main_queue(), ^{
++      [weakSelf enableDirectionalFocusGuides];
++    });
++  }
++#endif
+ }
+ 
+ - (float)getFloat:(std::optional<float>)property orDefault:(float)defaultValue
