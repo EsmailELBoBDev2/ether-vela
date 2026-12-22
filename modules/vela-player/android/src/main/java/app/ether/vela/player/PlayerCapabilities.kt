@@ -49,6 +49,7 @@ internal object PlayerCapabilities {
     val route = context?.let { runCatching { AudioRoute.probe(it) }.getOrNull() }
     val limit = context?.let { runCatching { AudioRoute.pcmLimit(it) }.getOrNull() }
     return videoDeclaration(context) + buildMap {
+      put("measuresDirectDelivery", true)
       put("features", mapOf("audioShaping" to mapOf("nightMode" to true, "dialogueBoost" to true, "loudness" to true)))
       route?.let { put("audioOutput", AvFormats.audioOutput(it.passthrough, it.maxChannels,
         listOfNotNull(it.maxSampleRate, limit?.maxSampleRate).minOrNull(), floatPcm = limit == null)) }

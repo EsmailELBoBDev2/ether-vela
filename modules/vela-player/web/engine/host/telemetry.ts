@@ -118,6 +118,7 @@ export function snapshotHost(context: HostContext): Snapshot {
     backend: context.media.backend,
     warmRung: bound ? context.media.pipeline?.warmRung : undefined,
     adaptiveBody: bound ? context.media.pipeline?.bandwidth.adaptiveBody : undefined,
+    directBody: bound && context.media.source?.delivery === 'file' ? readout?.directBody ?? nativeFileBody(context) : undefined,
     // A stream played without a ladder is no quality the plan names.
     renditionId: context.media.pipeline?.current
       ? context.media.pipeline.current.id === STREAM_RENDITION
@@ -232,6 +233,22 @@ export function snapshotHost(context: HostContext): Snapshot {
     failure: context.playback.failure,
   };
 }
+/** A media element can expose completed same-origin or timing-enabled transfers. */
+function nativeFileBody(context: HostContext) {
+  const from = context.media.nativeFileStartedAt;
+  const url = context.surface.video.currentSrc;
+  if (from === undefined || !url || !performance.getEntriesByName) return;
+  const entries = performance.getEntriesByName(url, 'resource') as PerformanceResourceTiming[];
+  const entry = entries.findLast(r => r.startTime >= from && r.initiatorType === 'video' &&
+    r.requestStart > 0 && r.responseEnd > r.requestStart && r.encodedBodySize >= 65_536 &&
+    r.transferSize >= r.encodedBodySize);
+  if (entry) return {
+    bytes: entry.encodedBodySize,
+    bps: entry.encodedBodySize * 8000 / (entry.responseEnd - entry.requestStart),
+    at: Math.floor(performance.timeOrigin + entry.responseEnd),
+  };
+}
+
 export function observationAllowed(context: HostContext) {
   // A newly authorized seek must not overwrite the broker target with the
   // previous audio clock while the replacement epoch is still opening.

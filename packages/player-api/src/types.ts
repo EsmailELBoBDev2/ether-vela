@@ -209,7 +209,10 @@ export interface DisplayRefusal {
 export type HDROutputState = 'sdr' | 'sdrRefused' | 'hdrProven' | 'hdrUnproven';
 
 /** What this device plays through the player view, for the client's negotiation request. */
-export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVersions'>;
+export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVersions'> & {
+  /** The host can measure real response-body delivery for direct files. */
+  measuresDirectDelivery?: boolean;
+};
 
 /** The imperative side every implementation exports as `VelaPlayer`. */
 export interface VelaPlayerModule {

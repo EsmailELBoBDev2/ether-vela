@@ -450,6 +450,7 @@ final class PlaybackSession {
         state.subtitleOffset = subtitleOffset
         timeline = MediaTimeline(plan: plan, path: path)
         state.loadProgress = 0
+        state.receivedMediaBytes = nil
         // Until the engine's clock arrives, the title position the item starts at (not zero).
         let startPosition = position ?? plan.positionSeconds
         if !plan.isLive { state.position = startPosition }
@@ -511,6 +512,7 @@ final class PlaybackSession {
             // A start that is still receiving bytes says so, though no property of the player moved.
             if let progress = self.player?.loadProgress, progress != self.state.loadProgress {
                 self.state.loadProgress = progress
+                self.state.receivedMediaBytes = self.player?.receivedMediaBytes
                 self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
             }
             self.report.heartbeat(self.state, seekTarget: self.reportedSeekTarget)

@@ -117,6 +117,7 @@ export class UniversalRuntime {
     }
     const network=(decode as typeof decode & {velaNetwork?:NetworkReadout})?.velaNetwork;
     return {video:this.media?videoInfo(this.media.video):null,bufferAheadSeconds:videoAhead===null||audioAhead===null?null:Math.min(videoAhead,audioAhead),
+      directBody:this.media?.hls ? undefined : network?.latestTransfer,
       throughputBps:network?.throughputBps??null,throughputHistory:network?.history??[],state: state === 'playing' || state === 'paused' || state === 'ended' ? state : state === 'seeking' ? 'buffering' : state === 'error' || state === 'fallback' ? 'failed' : 'loading',
       position: this.position, duration: telemetry?.durationMicroseconds == null ? null : microsecondsToSeconds(telemetry.durationMicroseconds),
       audioTrackId:this.media?.selectedAudioId ?? null, metadataDiscrepancies:this.media?.discrepancies ?? [], presentedFrames:this.presenter.getTelemetry().presentedFrameCount, decoderReady:!!this.controller,

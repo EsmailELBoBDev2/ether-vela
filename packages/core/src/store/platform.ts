@@ -11,7 +11,7 @@ export type MediaCapabilities = Pick<
   ClientCapabilities,
   'containers' | 'videoCodecs' | 'audioCodecs' | 'subtitleFormats' | 'hls' | 'mse' | 'hdr' | 'maxWidth' | 'maxHeight' | 'originalPlayback'
   | 'dolbyVisionProfiles' | 'dolbyVisionReshape' | 'audioOutput' | 'features' | 'imageSubtitleWindowFormats'
->;
+> & { measuresDirectDelivery?: boolean };
 
 export interface ExternalAuthWindow {
   navigate(url: string): void;

@@ -23,6 +23,7 @@ export function snapshotCore(context: CoreContext): CoreState {
     ],
     bufferAheadSeconds: run ? Math.max(0, (bufferedEnd - position) / 1e6) : null,
     throughputBps: network?.bps ?? null,
+    directBody: context.session.source?.kind === 'file' ? network?.latestTransfer : undefined,
     throughputHistory: network?.history ?? [],
     loadProgress:
       (context.session.source ? (context.session.source.kind === 'file' ? context.session.source.reader : context.session.source.segments).metrics.receivedBytes : 0) +

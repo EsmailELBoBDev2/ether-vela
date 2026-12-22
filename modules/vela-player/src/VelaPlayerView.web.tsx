@@ -96,7 +96,13 @@ const mountBrowserPlayback: Mount = (node, initial) => {
 const mountNativePlayback: Mount = (node, props) =>
   createWindowsPlayerHost(node, props, next => mountBrowserPlayback(node, next));
 const browserVideo = { mount: mountBrowserPlayback, capabilities: playerCapabilities, liveScrubSeek: true };
-const nativeVideo = { liveScrubSeek: false, mount: mountNativePlayback, capabilities: () => windowsCapabilities().catch(() => playerCapabilities()) };
+const nativeVideo = {
+  liveScrubSeek: false, mount: mountNativePlayback,
+  capabilities: () => windowsCapabilities().catch(async () => {
+    const { measuresDirectDelivery: _webOnly, ...capabilities } = await playerCapabilities();
+    return capabilities;
+  }),
+};
 const videoEngine = (surface: PlaybackSurface) => playbackEngine(surface, browserVideo, isWindowsHost() ? nativeVideo : undefined);
 export const liveScrubSeek = (props: VelaPlayerViewProps) => videoEngine(playbackSurface(props)).liveScrubSeek;
 export const sessionHandoffSupported = () => !isWindowsHost();

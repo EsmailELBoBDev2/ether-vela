@@ -23,6 +23,7 @@ struct PlayerState {
     var cacheSpeed: Int64?
     /// Grows while loading gets somewhere (PlaybackClient.loadProgress).
     var loadProgress: Int64?
+    var receivedMediaBytes: Int64?
     var droppedFrames: Int64?
     var aiUpscalingSupported = false
     var tracks: [[String: Any]] = []

@@ -62,6 +62,7 @@ export class Session {
   private activeId: string | undefined;
   private deviceValue: V.Device | undefined;
   private clientValue: V.ClientCapabilities | undefined;
+  private directDeliveryMeasurement = false;
   private streamingCap: StreamingLimit | null = null;
   private audioValue: MediaCapabilities | undefined;
   /** Settles once the player has said what it plays; negotiation and playback wait for it. */
@@ -119,6 +120,9 @@ export class Session {
     return this.deviceValue;
   }
 
+  /** The local host's ability to measure direct-file delivery. */
+  get measuresDirectDelivery(): boolean { return this.directDeliveryMeasurement; }
+
   /** What this client declares it can play; unavailable until the player has said. */
   get client(): V.ClientCapabilities {
     if (!this.clientValue) throw new Error('Media capabilities are unavailable');
@@ -135,7 +139,9 @@ export class Session {
   get audioClient(): V.ClientCapabilities {
     if (!this.clientValue) throw new Error('Media capabilities are unavailable');
     const client = this.clientValue;
-    return this.audioValue ? { device: client.device, protocolVersions: client.protocolVersions, ...this.audioValue } : client;
+    if (!this.audioValue) return client;
+    const { measuresDirectDelivery: _local, ...audio } = this.audioValue;
+    return { device: client.device, protocolVersions: client.protocolVersions, ...audio };
   }
 
   /** The viewer's streaming cap on the network in use (null: the original); later starts declare it. */
@@ -182,7 +188,7 @@ export class Session {
   /** The client declaration, once the player has said what it plays. */
   async declared(surface: 'watch' | 'embedded' = 'watch'): Promise<V.ClientCapabilities> {
     if (surface === 'embedded' && this.platform.embeddedMedia) {
-      const media = await this.platform.embeddedMedia();
+      const { measuresDirectDelivery: _local, ...media } = await this.platform.embeddedMedia();
       return this.forStreaming({ device: this.device, protocolVersions: [0], ...media });
     }
     await this.media;
@@ -439,7 +445,8 @@ export class Session {
   }
 
   /** The player declares new media capabilities: servers that tailor plans to them are told again. */
-  setMedia(media: MediaCapabilities): void {
+  setMedia({ measuresDirectDelivery, ...media }: MediaCapabilities): void {
+    this.directDeliveryMeasurement = measuresDirectDelivery === true;
     const updated = { device: this.device, protocolVersions: [0], ...media };
     const context = JSON.stringify(updated);
     if (this.clientValue && context === JSON.stringify(this.clientValue)) return;

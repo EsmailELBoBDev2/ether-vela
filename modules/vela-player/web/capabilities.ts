@@ -170,6 +170,8 @@ async function probe(signal: AbortSignal): Promise<PlayerCapabilities> {
   const mediaSource = managed ?? globalThis.MediaSource;
   return {
     ...(original ? { originalPlayback: original, audioOutput: audioOutputCapabilities(channels) } : {}),
+    measuresDirectDelivery: !!original || (typeof PerformanceResourceTiming === 'function' &&
+      typeof globalThis.performance?.getEntriesByName === 'function'),
     ...(typeof AudioContext === 'function' ? {
       features: { audioShaping: { nightMode: true, dialogueBoost: true, loudness: typeof AudioWorkletNode === 'function' } },
     } : {}),

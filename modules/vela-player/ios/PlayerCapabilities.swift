@@ -49,6 +49,7 @@ enum PlayerCapabilities {
         var out: [String: Any] = [
             // What the server's HLS may carry when an original cannot be played.
             "containers": ["mp4"],
+            "measuresDirectDelivery": true,
             "videoCodecs": video,
             "audioCodecs": ["aac", "ac3", "eac3"],
             "subtitleFormats": AppleSubtitleCapabilities.formats,

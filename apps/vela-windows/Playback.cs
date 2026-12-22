@@ -665,7 +665,12 @@ internal sealed class Playback : IDisposable
                 ApplyAudioShaping((int)Num(audio, "channel-count"), Str(audio, "channels"));
                 UpdateLocalLoudness();
             }
-            double position = Read("time-pos") + offset;
+            if (Maybe("time-pos") is not double clock)
+            {
+                ReportWaiting();
+                return;
+            }
+            double position = clock + offset;
             double? ahead = Maybe("demuxer-cache-duration");
             bool eof = mpv.Property("eof-reached") == "yes";
             bool buffering = mpv.Property("paused-for-cache") == "yes";
@@ -706,13 +711,22 @@ internal sealed class Playback : IDisposable
             // mpv estimates the current frame from timestamps and source FPS. Only deltas
             // within one continuous playback window are meaningful.
             var totalFrames = Maybe("estimated-frame-number");
+            var droppedFrames = Maybe("frame-drop-count");
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,audioShapingState=AudioShapingState,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
-                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Maybe("frame-drop-count"),totalFrames,mpv=facts,output });
+                state,audioShapingState=AudioShapingState,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,receivedMediaBytes=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames,totalFrames,mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
                 controls = controls with { Sequence = sequence };
-                emit("observation",new {sessionId=Str(plan,"sessionId"),observation=new {idempotencyKey=$"{seek}:{sequence}",sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),sequence,observedAt=observed.ToString("O"),positionSeconds=position,state,selectedPathId=Str(plan,"selectedPathId"),audioTrackId=Str(plan,"selectedAudioTrackId"),subtitleTrackId=Str(plan,"selectedSubtitleTrackId"),playableRanges=ahead is > 0 ? new[]{new {startSeconds=position,endSeconds=position+ahead.Value}} : Array.Empty<object>(),throughputBps=Read("cache-speed")*8,droppedFrames=Read("frame-drop-count")}});
+                var observation = new Dictionary<string, object?> {
+                    ["idempotencyKey"] = $"{seek}:{sequence}", ["sourceGeneration"] = Num(plan, "sourceGeneration"),
+                    ["seekGeneration"] = Num(plan, "seekGeneration"), ["sequence"] = sequence, ["observedAt"] = observed.ToString("O"),
+                    ["positionSeconds"] = position, ["state"] = state, ["selectedPathId"] = Str(plan, "selectedPathId"),
+                    ["audioTrackId"] = Str(plan, "selectedAudioTrackId"), ["subtitleTrackId"] = Str(plan, "selectedSubtitleTrackId"),
+                    ["playableRanges"] = ahead is > 0 ? new[] { new { startSeconds = position, endSeconds = position + ahead.Value } } : Array.Empty<object>(),
+                };
+                if (droppedFrames.HasValue) observation["droppedFrames"] = droppedFrames.Value;
+                emit("observation", new {sessionId=Str(plan,"sessionId"),observation});
             }
         } catch { Fail(); }
     }
@@ -734,7 +748,7 @@ internal sealed class Playback : IDisposable
 
     void Fail(string message = "Native playback failed", bool recoverable = false, double? position = null) {
         FirstFrame?.Watchdog.Finished();
-        double at = position ?? Read("time-pos") + offset;
+        double at = position ?? (Maybe("time-pos") is double clock ? clock + offset : lastPosition);
         emit("observation", new { sessionId = Str(plan, "sessionId"), observation = new {
             idempotencyKey = Guid.NewGuid().ToString(), sequence = ++sequence,
             sourceGeneration = Num(plan, "sourceGeneration"), seekGeneration = Num(plan, "seekGeneration"),

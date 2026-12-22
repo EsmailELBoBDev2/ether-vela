@@ -649,6 +649,8 @@ export interface PlayContext { kind: 'title' | 'playlist' | 'favorites'; id: str
 export type PlaybackRequest = Mutation & PlaybackTarget & { client: ClientCapabilities;
   /** Pixel bounds for HDR sources on an SDR output. Each dimension must be at least 2. */
   sdrViewport?: { maxWidth: number; maxHeight: number };
+  /** The client can restart an automatic direct-file session at a measured delivery cap after a stall. */
+  directStallRecovery?: boolean;
   /** Auto video opening. Rate includes headroom and is independent of the hard client cap. */
   abr?: { sustainableBitrateKbps: number; estimateSource: 'history' | 'seed'; networkClass: 'metered' | 'unmetered';
     viewport: { width: number; height: number } };

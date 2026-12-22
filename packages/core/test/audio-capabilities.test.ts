@@ -61,6 +61,17 @@ test('a late startup probe does not restore HDR after the display switches to SD
   expect((await session.declared()).hdr).toEqual(['hdr10']);
 });
 
+test('direct delivery measurement is local to the watch host', async () => {
+  const measured = { ...videoHost, measuresDirectDelivery: true };
+  const session = new Session({ ...platform(Promise.resolve(measured)), media: measured, embeddedMedia: async () => measured });
+  expect(await session.declared()).not.toHaveProperty('measuresDirectDelivery');
+  expect(await session.declared('embedded')).not.toHaveProperty('measuresDirectDelivery');
+  expect(session.audioClient).not.toHaveProperty('measuresDirectDelivery');
+  expect(session.measuresDirectDelivery).toBe(true);
+  session.setMedia(videoHost);
+  expect(session.measuresDirectDelivery).toBe(false);
+});
+
 test('the play request carries the declaration of the engine its target names', async () => {
   const requests: { titleId?: string; client: ClientCapabilities }[] = [];
   const plan = (titleId: string) => ({ sessionId: `s-${titleId}`, sourceGeneration: 1, seekGeneration: 1, state: 'ready', titleId, paths: [], audioTracks: [], subtitleTracks: [] }) as unknown as PlaybackPlan;

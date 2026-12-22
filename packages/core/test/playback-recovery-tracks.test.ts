@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import { VelaError } from '../src/adapter/errors';
 import { Playback, initialPlayback } from '../src/store/playback';
+import { PlayerSettings, initialPlayerSettings } from '../src/store/player-settings';
+import { cappedClient, type StreamingLimit } from '../src/streaming';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { PlaybackPlan, PlayerObservation, Track } from '../src/wire';
+import type { ClientCapabilities, PlaybackPlan, PlayerObservation, Track } from '../src/wire';
 import type { SeriesTrackPreference } from '../src/series-tracks';
 import type { SeriesTracks } from '../src/store/series-tracks';
 
@@ -14,7 +16,7 @@ const subtitle = (id: string, language: string, more: Partial<Track> = {}): Trac
 /** `ether`: track commands must name the current generations. `seekOnlyTracks`: a track reload advances just the seek generation.
  * `unavailable`: the plan shows
  * its version as `version_unavailable`. */
-interface File { web?: boolean; adaptivePathId?: string; automatic?: boolean; source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; seekOnlyTracks?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
+interface File { web?: boolean; cold?: boolean; metered?: boolean; adaptivePathId?: string; automatic?: boolean; source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; seekOnlyTracks?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
 
 const stale = (file: File) => new VelaError({ class: 'conflict', code: 'stale_generation', message: 'stale generation',
   currentGenerations: { sourceGeneration: file.generation ?? 0, seekGeneration: file.seek ?? 0 }, retry: { allowed: false } } as never, 409);
@@ -129,13 +131,22 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
           files.set(id, versions[c.versionId]!); const reply = plan(id); await switchHeld; return reply;
         } } : {}),
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p, record: { kind: queue[0]?.web ? 'ether' : undefined, id: 'server', origin: 'https://ether.test' } }), negotiate: async () => {}, key: () => 'key', client: { audioCodecs: [], mse: !!queue[0]?.web },
+    let streamingCap: StreamingLimit | null = null;
+    const client: ClientCapabilities = {
+      device: { id: 'player', name: 'Test player', platform: 'web', appVersion: '1' },
+      protocolVersions: [0], containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [],
+      hls: false, mse: !!queue[0]?.web,
+    };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p, record: { kind: queue[0]?.web ? 'ether' : undefined, id: 'server', origin: 'https://ether.test' } }), negotiate: async () => {}, key: () => 'key',
+      get client() { return cappedClient(client, streamingCap); },
+      setStreamingLimit: (limit: StreamingLimit | null) => { streamingCap = limit; },
       ...(queue[0]?.web ? { playbackScreenSize: () => ({ width: 1440, height: 900 }), features: { adaptiveHLS: { available: true } } } : {}),
       ...(series ? { tokens: async () => ({ viewer: { id: 'viewer' } }) } : {}) };
-    const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
+    const box = new StateBox({ playback: initialPlayback, playerSettings: initialPlayerSettings, auth: { phase: 'signed-in' } } as VelaState);
+    new PlayerSettings(box, session as unknown as Session).setMetered(queue[0]?.metered === true);
     const seriesTracks = series ? { get: () => series, hasForViewer: () => true, rememberAudio() {}, rememberSubtitle() {} } as unknown as SeriesTracks : undefined;
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {}, seriesTracks, undefined, undefined, true,
-      queue[0]?.web ? { get: key => key.startsWith('abr.body.') ? JSON.stringify({ bps: 391_824_000, at: Date.now() }) : null, set() {} } : undefined);
+      queue[0]?.web && !queue[0]?.cold ? { get: key => key.startsWith('abr.body.') ? JSON.stringify({ bps: 391_824_000, at: Date.now() }) : null, set() {} } : undefined);
     const run = async (ms?: number) => {
       for (const [id, timer] of [...timers]) if (timers.has(id) && (ms === undefined || timer.ms === ms)) { timers.delete(id); await timer.fire(); }
       for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -4713,6 +4724,23 @@ test.each([['consecutive reloads', false], ['later seek', true]] as const)('prog
       expect(await reported).toEqual({ accepted: true });
       expect(observations).toHaveLength(2);
       expect(observations[1]).toMatchObject({ sourceGeneration: 2, seekGeneration: 2, positionSeconds: 183, sequence: 8 });
+    }
+  });
+});
+
+test.each([false, true])('first web Auto start has no ABR hint and honors streaming settings (metered %s)', async metered => {
+  await lab([{ web: true, cold: true, metered, audioTracks: [], subtitleTracks: [] }], async ({ playback, box, starts }) => {
+    await playback.start({ kind: 'title', id: 'movie' });
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).not.toHaveProperty('abr');
+    if (metered) {
+      expect(starts[0].client).toMatchObject({ maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 });
+    } else {
+      expect(starts[0].client).not.toHaveProperty('maxWidth');
+      expect(starts[0].client).not.toHaveProperty('maxHeight');
+      expect(starts[0].client).not.toHaveProperty('maxBitrate');
+      expect(box.get().playback.plan?.selectedPathId).toBe('p');
+      expect(playback.usesWebAuto).toBe(true);
     }
   });
 });

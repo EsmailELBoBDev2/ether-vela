@@ -139,6 +139,10 @@ function hungry(mark: Mark): boolean {
 
 /** Recent received-byte rate after playback starts, while the buffer is low and bytes are arriving. */
 export function measuredThroughput(watch: DeliveryWatch, now: number): number | null {
+  return measuredDeliveryBody(watch, now)?.bps ?? null;
+}
+
+export function measuredDeliveryBody(watch: DeliveryWatch, now: number): { bytes: number; bps: number } | null {
   const latest = watch.marks.at(-1);
   if (watch.playedAt === null || !latest || !hungry(latest) || now - latest.at > MAX_SAMPLE_GAP_MS) return null;
   let bits = 0, loading = 0, lastDownload = -Infinity;
@@ -153,7 +157,7 @@ export function measuredThroughput(watch: DeliveryWatch, now: number): number | 
   }
   if (loading < MIN_DOWNLOAD_MS || now - lastDownload > MAX_SAMPLE_GAP_MS) return null;
   const bps = Math.round(bits / (loading / 1000));
-  return bps > 0 && bps <= 10_000_000_000 ? bps : null;
+  return bps > 0 && bps <= 10_000_000_000 ? { bytes: bits / 8, bps } : null;
 }
 
 export type StepDown =
