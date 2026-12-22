@@ -1,4 +1,5 @@
 import { controlHeight } from '../control-height';
+import { roundedFill } from '../rounded-fill';
 import { TextField } from '../widgets/common/text-field';
 // Self-contained rich block for B7 Playlist import (`packages/skin/src/blocks/import.tsx`).
 import { importTruncatedNote } from './import-note';
@@ -564,8 +565,8 @@ function UnmatchedTrackRow({
             paddingVertical: 10,
           },
         ]}>
-        <View style={{ width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center',
-          backgroundColor: chosenCard ? m.ui.accent : 'transparent' }}>
+        <View style={{ width: 26, height: 26, alignItems: 'center', justifyContent: 'center',
+          ...roundedFill(6, chosenCard ? m.ui.accent : undefined) }}>
           {chosenCard ? (
             <Glyph symbol="checkmark" size={15} color={m.ui.onAccent} />
           ) : (
