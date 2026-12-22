@@ -1,3 +1,4 @@
+import type { ArtworkAvailability } from './artwork-failure';
 // Contexts, style translation and shared primitives used by the node renderers.
 import type { homeFocusOwner, preferredFocusDestination } from './home-focus-owner';
 import type { Focusable } from './escape';
@@ -23,7 +24,7 @@ import { type PointerMode } from './pointer-policy';
 import { flattenShelfPaint } from './lite-shelf';
 import { liteRender } from './device-tier';
 
-export type RenderNode = ComponentType<{ node: RNode; ctx: Ctx }>;
+export type RenderNode = ComponentType<{ node: RNode; ctx: Ctx; artwork?: ArtworkAvailability }>;
 
 export const ROOT_CONTEXT: Ctx = { index: 0 };
 

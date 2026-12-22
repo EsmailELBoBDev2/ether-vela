@@ -1,3 +1,4 @@
+import type { ArtworkAvailability } from './artwork-failure';
 import { networkTile } from '@vela/protocol/network-tile';
 import { artworkFitBinding } from './artwork-fit';
 import { gutter, gutterSmall } from './resolve/vela-base/look';
@@ -56,7 +57,7 @@ export type CssT = Record<string, Template>;
 
 export interface Test { read: Accessor | ((c: Ctx, e: Env) => string); is: NonNullable<Condition['is']>; value: string; not: boolean;
   /** Screens: a `value` holding holes (`channel:{src.game.event.watch.primary.channelId}`), filled when tested. */
-  valueHole?: (c: Ctx, e: Env) => string }
+  valueHole?: (c: Ctx, e: Env) => string; imageBinding?: string }
 
 export interface Layer { style: CssT; hover?: CssT; focus?: CssT; groupHover?: CssT; groupFocus?: CssT; label?: Template }
 
@@ -107,14 +108,14 @@ export interface RPress {
 }
 
 export type RNode = Common & (
-  | { kind: 'box'; children: RNode[]; cardFrame?: true; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; focusWithin?: true; readingStop?: true; profileMenu?: true;
+  | { kind: 'box'; children: RNode[]; imageBindings?: readonly string[]; cardFrame?: true; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; focusWithin?: true; readingStop?: true; profileMenu?: true;
     /** Screens: a reading stop only while these hold (`vela:panel` with a bound `focusable`). */
     readingStopWhen?: Test[]; controlStates: boolean }
   | { kind: 'text'; text: Template; summary?: boolean; avatar?: boolean;
     titleText?: 'hero' | 'card';
     /** Renderer 20: inline runs after the text, each with its own text rows. */
     spans?: { text: Template; style: CssT; when: Test[] }[] }
-  | { kind: 'image'; src: Template; artworkFitBinding?: string; alt?: Template; fade: boolean; detailBackdrop?: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
+  | { kind: 'image'; src: Template; imageBinding?: string; artworkFitBinding?: string; alt?: Template; fade: boolean; detailBackdrop?: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
   | { kind: 'icon'; symbol?: string; paths?: string[]; viewBox?: string; fillRule?: 'nonzero' | 'evenodd' }
   | { kind: 'repeat'; over: string; limit: number; implicitLimit?: boolean; item: RNode; /** Screens: a data collection (screen/items.ts). */ items?: Items }
   | { kind: 'slot'; slot: SlotNode['slot'] | 'mediaTitleActions'; inner?: CssT;
@@ -336,6 +337,7 @@ function tests(list: Condition[] | undefined, r?: Context): Test[] {
     // A screen compares two values by writing the other as a hole in `value` (a surface's channel against an event's).
     const holed = r?.screen && /\{[^{]/.test(value) ? compileTemplate(value, r.screen.scope) : undefined;
     return { read: r?.screen ? screenRead(k.test, r.screen.scope) : read(k.test), is: k.is ?? 'set', value, not: k.not ?? false,
+      ...(!r?.screen && (k.is ?? 'set') === 'set' && (URL_KEYS.test(k.test) || artworkFitBinding(`{${k.test}}`)) ? { imageBinding: k.test } : {}),
       ...(holed !== undefined && typeof holed !== 'string' ? { valueHole: (c: Ctx, e: Env) => fill(holed, c, e) } : {}) };
   });
 }
@@ -352,9 +354,10 @@ export function conditionsHold(list: Condition[] | undefined, c: Ctx, e: Env): b
   return holds(tests(list), c, e);
 }
 
-export function holds(list: Test[] | undefined, c: Ctx, e: Env): boolean {
+export function holds(list: Test[] | undefined, c: Ctx, e: Env, artwork?: ArtworkAvailability): boolean {
   for (const k of list ?? []) {
-    const v = k.read(c, e);
+    const read = k.read(c, e);
+    const v = k.imageBinding && artwork?.missing(k.imageBinding, read) ? '' : read;
     const value = k.valueHole ? k.valueHole(c, e) : k.value;
     const num = (s: string) => Number(s) || 0;
     let ok: boolean;
@@ -515,6 +518,19 @@ const homeSentinel: Node = {
   when: [{ test: 'env.homeHasMore' }], style: { height: '1px', width: '100%' },
 };
 
+/** A placeholder may sit beside a clipping box instead of beside its images. */
+function childImageBindings(children: RNode[]): Set<string> {
+  const bindings = new Set<string>();
+  const nestedChecks = new Set(children.flatMap(child => child.when.flatMap(test =>
+    test.not && test.imageBinding ? [test.imageBinding] : [])));
+  const collect = (child: RNode, nested: boolean) => {
+    if (child.kind === 'image' && child.imageBinding && (!nested || nestedChecks.has(child.imageBinding))) bindings.add(child.imageBinding);
+    if (child.kind === 'box' && nestedChecks.size) child.children.forEach(grandchild => collect(grandchild, true));
+  };
+  children.forEach(child => collect(child, false));
+  return bindings;
+}
+
 function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean): RNode {
   if (++r.count > MAX_NODES) throw new Error(`A skin document draws at most ${MAX_NODES} nodes`);
   if (depth > MAX_DEPTH) throw new Error(`A skin document nests at most ${MAX_DEPTH} deep`);
@@ -602,7 +618,8 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
     case 'box': {
       const children = r.screen ? screenChildren(node.children ?? [], depth, r) : (node.children ?? []).map(child => convert(child, depth + 1, r, rowItem));
       if (children.some(child => child.order !== 0)) children.sort((a, b) => a.order - b.order);
-      return { ...common, kind: 'box', children, controlStates: node.controlStates !== false,
+      const imageBindings = childImageBindings(children);
+      return { ...common, kind: 'box', children, ...(imageBindings.size ? { imageBindings: [...imageBindings] } : {}), controlStates: node.controlStates !== false,
         press: node.press && pressOf(node.press, r), pager: node.pager,
         ...(node.focusWithin === true && !node.press ? { focusWithin: true as const } : {}),
         ...(cardFrame ? { cardFrame: true as const } : {}),
@@ -620,9 +637,13 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
         avatar: value === '{env.viewerInitial}',
         ...(node.spans?.length ? { spans: node.spans.map(span => ({ text: compile(span.text, r)!, style: css(span.style, r), when: tests(span.when, r) })) } : {}) };
     }
-    case 'image': return { ...common, kind: 'image', src: compile(node.src, r, true)!, artworkFitBinding: artworkFitBinding(node.src), alt: compile(node.alt, r), fade: node.fade === true,
-      detailBackdrop: !r.screen && node.src === '{detail.backdrop}' || undefined,
-      ...(node.fallback ? { fallback: convert(node.fallback, depth + 1, r) } : {}) };
+    case 'image': {
+      const binding = !r.screen && !node.fallback ? singleHole(node.src) : undefined;
+      const imageBinding = binding && common.when.some(test => test.imageBinding === binding && !test.not) ? binding : undefined;
+      return { ...common, kind: 'image', ...(imageBinding ? { imageBinding } : {}), src: compile(node.src, r, true)!, artworkFitBinding: artworkFitBinding(node.src), alt: compile(node.alt, r), fade: node.fade === true,
+        detailBackdrop: !r.screen && node.src === '{detail.backdrop}' || undefined,
+        ...(node.fallback ? { fallback: convert(node.fallback, depth + 1, r) } : {}) };
+    }
     case 'icon': return { ...common, kind: 'icon', symbol: r.screen ? screenSymbol(node.symbol, r) : node.symbol, paths: node.paths, viewBox: node.viewBox, fillRule: node.fillRule };
     case 'repeat': {
       if (r.screen) {
