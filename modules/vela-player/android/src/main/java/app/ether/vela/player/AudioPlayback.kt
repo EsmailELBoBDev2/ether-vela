@@ -28,6 +28,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -42,6 +43,7 @@ internal object AudioPlayback : SessionOwner {
 
   /** One ExoPlayer with its sound processor and media authorization (each request checks it). */
   private class Deck(val number: Int, val sound: VelaSoundProcessor) {
+    val audioDecoderFallback = AudioDecoderFallback(FfmpegLibrary::supportsFormat)
     lateinit var player: ExoPlayer
     lateinit var sink: VelaSoundSink
     val decodedPcm get() = !::sink.isInitialized || sink.decodedPcm
@@ -147,7 +149,8 @@ internal object AudioPlayback : SessionOwner {
     }
       .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
       .setMediaCodecSelector { mimeType, secure, tunneling ->
-        if (mimeType == MimeTypes.AUDIO_MPEG) emptyList() else MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+        if (mimeType == MimeTypes.AUDIO_MPEG || deck.audioDecoderFallback.excludes(mimeType, secure)) emptyList()
+        else MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
       }
       .setEnableDecoderFallback(true)
     // Only the active deck handles audio focus (a crossfade's incoming deck takes it once the outgoing one stops).
@@ -182,10 +185,18 @@ internal object AudioPlayback : SessionOwner {
       }
 
       override fun onPlayerError(error: PlaybackException) {
+        if (deck === active || deck === crossfade?.deck) {
+          deck.audioDecoderFallback.retryPosition(player, error)?.let { position ->
+            player.seekTo(position)
+            player.prepare()
+            return
+          }
+        }
         if (deck === active) failure = mediaFailureMessage((error.cause as? MediaHttpFailure)?.status ?: error.errorCode)
       }
 
       override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        deck.audioDecoderFallback.selectItem(mediaItem?.mediaId)
         if (deck === active && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) advanced(player, mediaItem)
       }
     })
@@ -219,6 +230,7 @@ internal object AudioPlayback : SessionOwner {
     }
     // Unity until JavaScript's sound arrives (it follows every load at once).
     deck.sound.reset(id, 1.0)
+    deck.audioDecoderFallback.selectItem(id.toString())
     player.setAudioAttributes(attributes(spoken), true)
     player.playWhenReady = false
     player.setMediaItem(item(id, uri), (start.coerceAtLeast(0.0) * 1000).toLong())
@@ -383,6 +395,7 @@ internal object AudioPlayback : SessionOwner {
     deck.grant = grant
     deck.sound.setEq(eq)
     deck.sound.reset(id, gain)
+    deck.audioDecoderFallback.selectItem(id.toString())
     deck.sound.setFades(listOf(Fade(id, startMs * 1000, durationUs, incoming = true)))
     deck.player.setAudioAttributes(attributes(spoken), false)
     deck.player.playWhenReady = false
