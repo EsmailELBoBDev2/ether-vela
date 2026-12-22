@@ -402,3 +402,35 @@ test('a stop the server never answers ends in the retryable stuck state instead 
     jest.useRealTimers();
   }
 });
+
+test.each(['resolve', 'reject'] as const)('a replaced automatic tune can %s without stranding the new channel', async outcome => {
+  const first = Promise.withResolvers<PlaybackPlan>();
+  const tuned: string[] = [], stopped: string[] = [];
+  let pendingSignal: AbortSignal | undefined;
+  const value = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+    tune: (id, signal) => {
+      tuned.push(id);
+      if (id !== 'one') return Promise.resolve({ ...plan(id), channelId: id });
+      pendingSignal = signal;
+      return first.promise;
+    },
+    stop: async owner => { stopped.push(owner.sessionId); },
+  }, () => {}, () => {});
+  const inputs = { open: true, order: ['one', 'two'], remembered: '', quiet: false, canPreview: true };
+  try {
+    value.update(inputs);
+    value.update({ ...inputs, remembered: 'two' });
+    expect(pendingSignal?.aborted).toBe(true);
+    expect(tuned).toEqual(['one']);
+    if (outcome === 'resolve') first.resolve(plan('late'));
+    else first.reject(new Error('Cancelled'));
+    await Bun.sleep(0);
+    expect(stopped).toEqual(outcome === 'resolve' ? ['late'] : []);
+    expect(tuned).toEqual(['one', 'two']);
+    expect(value.view()).toMatchObject({ channelId: 'two', failure: null, plan: { sessionId: 'two' } });
+  } finally {
+    value.dispose();
+  }
+});

@@ -1,28 +1,40 @@
 import { expect, test } from 'bun:test';
-import { trimSectionCache } from '../../../apps/vela/src/section-cache';
+import { recentSectionLimit, trimSectionCache } from '../../../apps/vela/src/section-cache';
 
-test('Home remains mounted for immediate search while old libraries are released', () => {
+test('the same memory budget applies to any host', () => {
+  expect(recentSectionLimit({})).toBe(3);
+  expect(recentSectionLimit({ totalMemoryMiB: 0, lowRam: false })).toBe(3);
+  expect(recentSectionLimit({ lowRam: true })).toBe(0);
+  expect(recentSectionLimit({ totalMemoryMiB: 3072, lowRam: false })).toBe(0);
+  expect(recentSectionLimit({ totalMemoryMiB: 8192, lowRam: true })).toBe(0);
+  expect(recentSectionLimit({ totalMemoryMiB: 4096 })).toBe(1);
+});
+
+test('unknown memory retains three recent scenes once the outgoing scene can be evicted', () => {
+  const cache = new Map(['home:home', 'movies', 'shows', 'calendar', 'live', 'sports'].map(key => [key, {}]));
+  const limit = recentSectionLimit({});
+  trimSectionCache(cache, 'sports', 'live', limit);
+  expect([...cache.keys()]).toEqual(['home:home', 'movies', 'shows', 'calendar', 'live', 'sports']);
+  trimSectionCache(cache, 'sports', undefined, limit);
+  expect([...cache.keys()]).toEqual(['home:home', 'shows', 'calendar', 'live', 'sports']);
+});
+
+test('a tight budget keeps Home and both transition participants until the slide ends', () => {
   const home = {};
-  const cache = new Map([['home:home', home], ['library:movies', {}], ['live:live', {}]]);
-  trimSectionCache(cache, 'live:live');
-  expect([...cache.keys()]).toEqual(['home:home', 'live:live']);
+  const cache = new Map([['home:home', home], ['movies', {}], ['shows', {}], ['live', {}]]);
+  trimSectionCache(cache, 'live', 'shows', 0);
+  expect([...cache.keys()]).toEqual(['home:home', 'shows', 'live']);
+  trimSectionCache(cache, 'live', undefined, 0);
+  expect([...cache.keys()]).toEqual(['home:home', 'live']);
   expect(cache.get('home:home')).toBe(home);
 });
 
-test('releases previously visited scenes while preserving both transition participants', () => {
-  const cache = new Map([['home', {}], ['movies', {}], ['shows', {}], ['live', {}]]);
-  const live = cache.get('live');
-  trimSectionCache(cache, 'live', 'shows');
-  expect([...cache.keys()]).toEqual(['shows', 'live']);
-  expect(cache.get('live')).toBe(live);
-  trimSectionCache(cache, 'live');
-  expect([...cache.keys()]).toEqual(['live']);
-});
-
-test('does not retain a scene solely because it was the previous outgoing scene', () => {
-  const cache = new Map([['home', 1], ['movies', 2], ['live', 3]]);
-  trimSectionCache(cache, 'home', 'movies');
-  cache.set('live', 4);
-  trimSectionCache(cache, 'live', 'home');
-  expect([...cache.keys()]).toEqual(['home', 'live']);
+test('a revisit promotes an existing scene and only the most recent extra scene survives', () => {
+  const movies = {};
+  const cache = new Map([['home:home', {}], ['movies', movies], ['shows', {}], ['live', {}]]);
+  trimSectionCache(cache, 'movies', 'live', 1);
+  expect([...cache.keys()]).toEqual(['home:home', 'shows', 'live', 'movies']);
+  trimSectionCache(cache, 'movies', undefined, 1);
+  expect([...cache.keys()]).toEqual(['home:home', 'live', 'movies']);
+  expect(cache.get('movies')).toBe(movies);
 });

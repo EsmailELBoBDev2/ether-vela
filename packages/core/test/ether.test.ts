@@ -133,7 +133,7 @@ describe('EtherAdapter', () => {
       const report: PlayerObservation = {
         sequence, idempotencyKey: `watch:${sequence}`, sourceGeneration: 1, seekGeneration: 1,
         observedAt: new Date(index * 1000).toISOString(), state: 'playing', positionSeconds: 20 + index,
-        selectedPathId: 'original', playableRanges: [], throughputBps,
+        selectedPathId: 'original', playableRanges: [], throughputBps, audioTrackId: 'audio-main',
       };
       expect(await adapter.reportObservation('watch', report)).toEqual({ accepted: true });
       const body = seen[index]!.body as PlayerObservation;
