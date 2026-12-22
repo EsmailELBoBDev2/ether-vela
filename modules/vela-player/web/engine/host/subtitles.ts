@@ -218,20 +218,34 @@ export function applyLegacySubtitle(context: HostContext) {
   const selected = context.session.current?.subtitleTracks.find(
     (track) => track.id === context.tracks.subtitle,
   );
-  if (!selected?.url) throw new Error('Selected subtitle has no WebVTT URL');
+  if (!selected) throw new Error('Selected subtitle is unavailable');
+  const url = selected.delivery?.kind === 'external' && selected.delivery.format === 'webvtt'
+    ? selected.delivery.url : selected.delivery ? undefined : selected.url;
+  if (!url) throw new Error('Selected subtitle requires the installed overlay');
   const local = context.session.current?.id.startsWith('local-');
-  if (local ? !localMediaURL(selected.url) || !selected.url.startsWith('blob:') : context.surface.mediaAccess?.authorization())
+  if (local ? !localMediaURL(url) || !url.startsWith('blob:') : context.surface.mediaAccess?.authorization())
     throw new Error('Selected subtitles require the installed overlay');
   const track = (context.tracks.nativeTrack = document.createElement('track'));
   track.kind = 'subtitles';
   track.label = selected.label;
   track.srclang = selected.language ?? 'und';
-  track.src = selected.url;
-  track.default = true;
+  track.src = url;
+  const origin = context.media.nativeOrigin;
   track.addEventListener(
     'load',
     () => {
-      if (context.tracks.nativeTrack === track) track.track.mode = 'showing';
+      if (context.tracks.nativeTrack !== track) return;
+      if (origin !== 0) {
+        for (const cue of Array.from(track.track.cues ?? [])) {
+          const end = cue.endTime - origin;
+          if (end <= 0) track.track.removeCue(cue);
+          else {
+            cue.startTime = Math.max(0, cue.startTime - origin);
+            cue.endTime = end;
+          }
+        }
+      }
+      track.track.mode = 'showing';
     },
     { once: true },
   );
@@ -247,5 +261,6 @@ export function applyLegacySubtitle(context: HostContext) {
     { once: true },
   );
   context.surface.video.append(track);
-  track.track.mode = 'showing';
+  // Load the file without displaying title-time cues on the item's clock.
+  track.track.mode = 'hidden';
 }

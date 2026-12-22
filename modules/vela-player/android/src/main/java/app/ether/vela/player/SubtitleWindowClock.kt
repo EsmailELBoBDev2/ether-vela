@@ -43,3 +43,23 @@ internal class SubtitleWindowClock(private val originUs: Long) {
     return if (previous == null || current < previous || current - previous >= 100_000) current else previous
   }
 }
+
+// A SubtitleConfiguration's ID travels to the parser factory with the item that owns it.
+// Carry the origin on that item, so a retiring extractor cannot read a replacement origin.
+private const val SIDECAR_ORIGIN_PREFIX = "vela-sidecar@"
+internal fun sidecarSubtitleFormatId(trackId: String, originUs: Long): String =
+  if (originUs > 0) "$SIDECAR_ORIGIN_PREFIX$originUs:$trackId" else trackId
+
+internal fun sidecarSubtitleOriginUs(formatId: String): Long =
+  formatId.takeIf { it.startsWith(SIDECAR_ORIGIN_PREFIX) }
+    ?.substringAfter(SIDECAR_ORIGIN_PREFIX)?.substringBefore(':')?.toLongOrNull() ?: 0
+
+internal fun sidecarSubtitleTrackId(formatId: String): String =
+  if (sidecarSubtitleOriginUs(formatId) > 0) formatId.substringAfter(':') else formatId
+
+/** Intersect a title cue with the item, preserving the end of a cue already active at item zero. */
+internal fun rebaseSubtitleCue(startUs: Long, durationUs: Long, originUs: Long): Pair<Long, Long>? {
+  val start = (startUs - originUs).coerceAtLeast(0)
+  val end = startUs + durationUs - originUs
+  return if (end > start) start to (end - start) else null
+}

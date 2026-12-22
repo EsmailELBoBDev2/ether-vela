@@ -47,7 +47,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   const fixtures = join(import.meta.dir, 'fixtures/android/report');
   try {
-    const sources = ['PlaybackPlan', 'PlayerState', 'PlayerReport', 'SubtitleLook', 'OutputPreferences', 'TimeshiftClock', 'PlaybackBuffering', 'PlayStartLog']
+    const sources = ['PlaybackPlan', 'PlayerState', 'PlayerReport', 'SubtitleWindowClock', 'SubtitleLook', 'OutputPreferences', 'TimeshiftClock', 'PlaybackBuffering', 'PlayStartLog']
       .map(file => join(source, file + '.kt'));
     const stubs = ['Clock', 'Log', 'Format', 'SourceProbe', '../Json'].map(file => join(fixtures, file + '.kt'));
     const jar = join(scratch, 'report.jar');

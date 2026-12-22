@@ -84,3 +84,25 @@ test('Playback info distinguishes active, inactive and unreported AI upscaling',
   expect(videoOutputLine({ range: 'sdr', aiUpscalingActive: true, aiUpscalingDiagnostics: 'Metal presented 120' }))
     .toBe('SDR · AI upscaling active · Metal presented 120');
 });
+
+test('burned-in subtitles hide appearance and delay until an adjustable track is selected', () => {
+  const burned = { id: 'burned', name: 'English', delivery: { kind: 'burn-in' } };
+  const downloaded = { id: 'downloaded', name: 'English', delivery: { kind: 'external', format: 'webvtt', url: '/sub.vtt' } };
+  const plan = {
+    sessionId: 's', sourceGeneration: 1, seekGeneration: 1, selectedPathId: 'hls', paths: [],
+    audioTracks: [], selectedSubtitleTrackId: burned.id, subtitleTracks: [burned, downloaded],
+  } as unknown as PlaybackPlan;
+  const snapshot = {
+    sessionId: 's', sourceGeneration: 1, seekGeneration: 1, throughputHistory: [],
+    capabilities: { pip: false, fullscreen: false, audioSwitch: false },
+    subtitleTrackId: burned.id, subtitleStyleAvailable: true, subtitleStyle: {
+      subtitleSize: 'medium', subtitleBackground: 'shadow', subtitleColor: 'white',
+      subtitlePosition: 'bottom', offsetSeconds: 1.25,
+    },
+  } as unknown as Snapshot;
+  expect(present(plan, snapshot).subtitleLook).toBeNull();
+  expect(present(plan, snapshot).subtitleOffset).toBeNull();
+  const adjustable = present(plan, { ...snapshot, subtitleTrackId: downloaded.id });
+  expect(adjustable.subtitleLook?.size).toBe('medium');
+  expect(adjustable.subtitleOffset).toBe(1.25);
+});

@@ -54,6 +54,15 @@ fun main(args: Array<String>) {
   tunneledPlaybackRecovery()
   tunneledStartupRecovery()
 
+  val sidecarOriginUs = 60_000_000L
+  val sidecarFormat = sidecarSubtitleFormatId("downloaded:en", sidecarOriginUs)
+  check(sidecarSubtitleTrackId(sidecarFormat) == "downloaded:en")
+  check(sidecarSubtitleOriginUs(sidecarFormat) == sidecarOriginUs)
+  check(sidecarSubtitleOriginUs("embedded") == 0L)
+  check(rebaseSubtitleCue(194_000_000, 4_000_000, sidecarOriginUs) == (134_000_000L to 4_000_000L))
+  check(rebaseSubtitleCue(89_000_000, 6_000_000, sidecarOriginUs) == (29_000_000L to 6_000_000L))
+  check(rebaseSubtitleCue(58_000_000, 5_000_000, sidecarOriginUs) == (0L to 3_000_000L))
+  check(rebaseSubtitleCue(58_000_000, 2_000_000, sidecarOriginUs) == null)
   val subtitle = SubtitleWindowClock(60_500_000)
   check(subtitle.fromMillis(2_500_700, null) == 63_000L)
   check(subtitle.mediaMicros(60_000_000) == -500_000L)

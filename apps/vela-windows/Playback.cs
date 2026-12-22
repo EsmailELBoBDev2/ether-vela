@@ -32,7 +32,19 @@ internal sealed class Playback : IDisposable
     string? attachmentKey;
     long lastCommand = -1;
     double offset, captionLift;
-    double subtitlePosition = 100;
+    double subtitlePosition = 100, subtitleOffset;
+    double? appliedSubtitleDelay;
+    SubtitleWindow? subtitleWindow;
+
+    sealed class SubtitleWindow(string url, long from, string seekKey)
+    {
+        internal readonly string Url = url, SeekKey = seekKey;
+        internal readonly long From = from;
+        internal DateTime NextPoll;
+        internal string? Track;
+        internal volatile bool Complete;
+        internal void MarkComplete() => Complete = true;
+    }
     long sequence;
     DateTime observed, described;
     bool disposed, fullscreen;
@@ -217,6 +229,7 @@ internal sealed class Playback : IDisposable
                 endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
                 mpv.TrySet("audio-spdif", audioShaping == null ? Spdif(settings, endpoint) : "");
                 ApplyAudioShaping(0, null);
+                subtitleWindow = null; appliedSubtitleDelay = null;
                 source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = "";
                 // The server probed the original: switch the display before the first frame. A transcode's
                 // range may differ from the original's, so it waits for the decoded stream.
@@ -317,6 +330,58 @@ internal sealed class Playback : IDisposable
         lock (display) if (!abandoned) display.Restore();
     }
 
+    void ApplySubtitles(double position, bool positioning)
+    {
+        var id = Str(plan, "selectedSubtitleTrackId");
+        var list = Get(plan, "subtitleTracks");
+        var track = id != null && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().FirstOrDefault(t => Str(t, "id") == id) : default;
+        var delivery = Get(track, "delivery");
+        var external = Str(delivery, "kind") == "external";
+        double delay = subtitleOffset - (external ? offset : 0);
+        if (appliedSubtitleDelay != delay && mpv.TrySet("sub-delay", Format(delay))) appliedSubtitleDelay = delay;
+
+        if (external && Str(delivery, "format") == "webvtt-window" && Str(delivery, "url") is string url)
+        {
+            if (positioning) return;
+            appliedSubtitle = "";
+            long stamp = (long)Math.Max(0, Math.Floor((position - subtitleOffset) * 1000));
+            var window = subtitleWindow;
+            if (window?.Url == url && window.Complete) return;
+            if (window == null || window.Url != url || window.SeekKey != seek || stamp < window.From || stamp >= window.From + 60_000)
+            {
+                RemoveSubtitleWindow();
+                subtitleWindow = window = new(url, stamp, seek);
+            }
+            var now = DateTime.UtcNow;
+            if (now < window.NextPoll || proxy == null) return;
+            window.NextPoll = now.AddSeconds(3);
+            try
+            {
+                var address = proxy.RegisterSubtitleWindow(window.Url, window.From, window.MarkComplete);
+                mpv.Command("sub-add", address.ToString(), "select");
+                var selected = mpv.Property("sid");
+                if (window.Track != null && window.Track != selected) mpv.Command("sub-remove", window.Track);
+                window.Track = selected;
+            }
+            catch (InvalidOperationException) { window.Complete = false; }
+            return;
+        }
+        RemoveSubtitleWindow();
+        ApplyTrack("subtitle", id);
+    }
+
+    void RemoveSubtitleWindow()
+    {
+        if (subtitleWindow?.Track is string id && int.TryParse(id, out _))
+        {
+            // The demuxer can discard the old track before the next host tick.
+            try { mpv.Command("sub-remove", id); }
+            catch (InvalidOperationException) { }
+        }
+        subtitleWindow = null;
+    }
+
     void ApplyTrack(string kind,string? id)
     {
         if (kind == "audio" && appliedAudio == id || kind == "subtitle" && appliedSubtitle == (id ?? "none")) return;
@@ -355,7 +420,7 @@ internal sealed class Playback : IDisposable
             case "none": mpv.TrySet("sub-border-style", "outline-and-shadow"); mpv.TrySet("sub-shadow-offset", "0"); mpv.TrySet("sub-border-size", "1.5"); break;
             default: mpv.TrySet("sub-border-style", "outline-and-shadow"); mpv.TrySet("sub-shadow-offset", "1.5"); mpv.TrySet("sub-border-size", "2.5"); break;
         }
-        if (Get(appearance, "offsetSeconds").ValueKind == JsonValueKind.Number) mpv.TrySet("sub-delay", Format(Num(appearance, "offsetSeconds")));
+        subtitleOffset = Num(appearance, "offsetSeconds");
     }
 
     double captionFontFactor = 1, captionTextScale = 1;
@@ -588,6 +653,7 @@ internal sealed class Playback : IDisposable
             if (pendingSeek is double target)
             {
                 pendingSeek = null;
+                if (subtitleWindow is { Complete: false }) RemoveSubtitleWindow();
                 try { mpv.Command("seek", Format(target), "absolute+exact"); }
                 catch (InvalidOperationException) when (vodSeekTarget != null) { MarkSeekFailed(); }
                 ReportWaiting();
@@ -599,7 +665,6 @@ internal sealed class Playback : IDisposable
                 ApplyAudioShaping((int)Num(audio, "channel-count"), Str(audio, "channels"));
                 UpdateLocalLoudness();
             }
-            ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
             double position = Read("time-pos") + offset;
             double? ahead = Maybe("demuxer-cache-duration");
             bool eof = mpv.Property("eof-reached") == "yes";
@@ -614,6 +679,7 @@ internal sealed class Playback : IDisposable
                 }
                 vodSeekTarget = null;
             }
+            ApplySubtitles(position, seeking || buffering || liveSeekTarget != null);
             lastPosition = position;
             if (eof && earliestEnd is double minimum && position < minimum)
             {

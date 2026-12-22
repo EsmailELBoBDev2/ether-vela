@@ -207,6 +207,7 @@ internal class Media3Engine(
       },
       isOriginal = { it == originalUri },
     ), extractors)
+      .setSubtitleParserFactory(SidecarSubtitleParsers())
       .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
           val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
@@ -606,7 +607,8 @@ internal class Media3Engine(
         "ass", "ssa" -> MimeTypes.TEXT_SSA
         else -> MimeTypes.TEXT_VTT
       }
-      MediaItem.SubtitleConfiguration.Builder(uri).setId(track.id).setMimeType(mime)
+      MediaItem.SubtitleConfiguration.Builder(uri)
+        .setId(sidecarSubtitleFormatId(track.id, (timeline.origin * 1_000_000).toLong())).setMimeType(mime)
         .setLanguage(track.language).setLabel(track.name).build()
     })
     player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF

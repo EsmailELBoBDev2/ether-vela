@@ -38,6 +38,7 @@ struct PlayerState {
     /// Source → output facts (Snapshot.format).
     var format: [String: Any]?
     var subtitleOffset = 0.0
+    var nativeLegibleSubtitle = false
     /// A live stream's retained window (`live-window`), on the same axis as `position`.
     var live: LiveWindowReading?
     /// The connection to a live stream was lost and is being re-established (`reconnecting`).
@@ -98,6 +99,7 @@ struct PlayerState {
         case "video-codec-name": videoCodec = value as? String
         case "audio-codec-name": audioCodec = value as? String
         case "format": format = value as? [String: Any]
+        case "native-legible-subtitle": nativeLegibleSubtitle = value as? Bool ?? false
         case "sub-delay": subtitleOffset = value as? Double ?? 0
         case "live-window": live = value as? LiveWindowReading
         case "reconnecting": reconnecting = value as? Bool ?? false

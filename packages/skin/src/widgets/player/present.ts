@@ -874,7 +874,6 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     !(p.id === path?.id && snapshot?.renditions?.some(q => q.width && q.height)));
   const state: Snapshot['state'] = snapshot?.seekTarget != null ? 'buffering' : (snapshot?.state ?? 'loading');
   const decoded = stats(snapshot);
-  const style = snapshot?.subtitleStyle;
   const rendition = snapshot?.backend === 'mse' || snapshot?.diagnostics?.implementation === 'vela-core';
   const playing = playingRelease(plan);
   const source = playbackSourceInfo(plan, path, decoded, snapshot?.renditionId ?? undefined);
@@ -911,6 +910,9 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
   }
   const audioId = snapshot?.audioTrackId ?? plan?.selectedAudioTrackId ?? plan?.audioTracks.find(track => track.default)?.id ?? '';
   const subtitleId = snapshot ? (snapshot.subtitleTrackId ?? '') : (plan?.selectedSubtitleTrackId ?? '');
+  // Server-rendered subtitles are part of the video, even on engines that style local cues.
+  const burnedIn = plan?.subtitleTracks.find(track => track.id === subtitleId)?.delivery?.kind === 'burn-in';
+  const style = burnedIn ? undefined : snapshot?.subtitleStyle;
   const subtitles = subtitleOptions(plan?.subtitleTracks ?? NO_TRACKS, snapshot?.subtitleTracks ?? NO_TRACKS);
   return {
     state,

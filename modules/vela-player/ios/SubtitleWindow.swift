@@ -18,6 +18,16 @@ struct SubtitleWindow {
         (target ?? sourceTime) - delay
     }
 
+    static func playbackCueTime(sourceTime: Double, mediaTime: Double, positioningAt target: Double?,
+                                delay: Double, titleOrigin: Double?) -> Double {
+        guard let titleOrigin else {
+            // Aether's embedded cues are in source PTS. Seek targets are item positions,
+            // so wait for the source clock instead of using the target as a cue position.
+            return target == nil ? sourceTime - delay : .nan
+        }
+        return (target ?? mediaTime) + titleOrigin - delay
+    }
+
     func cursor(mediaTime: Double) -> Int64 {
         Int64(max(0, (mediaTime + origin) * 1000).rounded(.down))
     }
@@ -96,7 +106,7 @@ struct SubtitleWindow {
 
 struct SubtitleWindowPolling {
     private static let windowLength: Int64 = 120_000
-    private var windowStart: Int64?
+    private(set) var windowStart: Int64?
     private var landingCursor: Int64?
     private var failures = 0
     private var nextPoll: TimeInterval = 0
@@ -153,6 +163,8 @@ final class WindowedSubtitles {
     private var request: ScopedMediaRequest?
     private var polling = SubtitleWindowPolling()
     var failed: Bool { polling.failed }
+    var waitingForCues: Bool { request != nil && cues.isEmpty }
+    var requestedCursor: Int64? { polling.windowStart }
     private(set) var cues: [SubtitleCue] = []
 
     init(url: URL, origin: Double, access: VelaMediaAuth?) {

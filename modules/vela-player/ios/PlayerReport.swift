@@ -247,7 +247,7 @@ final class PlayerReport {
 
     private func snapshot(_ plan: VelaPlan, _ state: PlayerState, path: VelaPlanPath?, phase: String, seekTarget: Double?, failure: String?) -> [String: Any] {
         let confirmedPath = state.loaded && failure == nil ? path : nil
-        let nativeCaption = subtitleTrackId?.hasPrefix("av-hls-cc-") == true
+        let nativeCaption = state.nativeLegibleSubtitle || subtitleTrackId?.hasPrefix("av-hls-cc-") == true
         var out: [String: Any] = [
             "sessionId": plan.sessionId,
             "sourceGeneration": plan.sourceGeneration,

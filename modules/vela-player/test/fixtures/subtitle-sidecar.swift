@@ -404,6 +404,26 @@ func publishedSeekObservations() {
     precondition(observations.last?["state"] as? String == "playing")
 }
 
+func nativeLegibleTrackUsesSystemTiming() {
+    var snapshot: [String: Any] = [:]
+    let report = PlayerReport(snapshot: { snapshot = $0 }, observation: { _ in },
+                              error: { _ in }, sessionCommand: { _ in })
+    let hls = plan(selected: "embedded")
+    report.adopt(hls, newSession: true)
+    report.bindSource(hls, path: hls.selectedPath!)
+    var state = PlayerState()
+    state.update("sub-delay", 1.25)
+    state.update("native-legible-subtitle", true)
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["subtitleStyleAvailable"] as? Bool == false)
+    precondition(snapshot["subtitleStyle"] is NSNull)
+
+    state.update("native-legible-subtitle", false)
+    report.chooseSubtitle("found")
+    report.publish(state, seekTarget: nil, force: true)
+    precondition((snapshot["subtitleStyle"] as? [String: Any])?["offsetSeconds"] as? Double == 1.25)
+}
+
 @main struct Probe {
     static func main() {
         reportedHLSDimensions()
@@ -416,6 +436,7 @@ func publishedSeekObservations() {
         audioAfterLocalPick()
         localChoicesOnServerPath()
         publishedSeekObservations()
+        nativeLegibleTrackUsesSystemTiming()
         print("subtitle sidecar passed")
     }
 }

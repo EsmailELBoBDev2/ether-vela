@@ -41,6 +41,33 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
   const savedWatch = await read(watch);
   const savedSidecar = await read(sidecar);
   const { subtitleWindowFailures } = await read(faults);
+  await page.addInitScript(() => {
+    const text = new WeakMap<HTMLCanvasElement, string[]>();
+    Object.defineProperty(window, 'velaTestCaptionText', {
+      value: (canvas: HTMLCanvasElement) => (text.get(canvas) ?? []).join(' ').replace(/\s+/g, ' ').trim(),
+    });
+    const { clearRect, fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.hasAttribute('data-vela-subtitle')) text.delete(this.canvas);
+      return clearRect.apply(this, args);
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (value, x, y, maxWidth?) {
+      if (this.canvas.hasAttribute('data-vela-subtitle')) {
+        const words = text.get(this.canvas) ?? [];
+        words.push(value);
+        text.set(this.canvas, words);
+      }
+      return maxWidth === undefined ? fillText.call(this, value, x, y) : fillText.call(this, value, x, y, maxWidth);
+    };
+  });
+  const captionText = () => browser.evaluate(() => {
+    const read = (window as Window & { velaTestCaptionText?: (canvas: HTMLCanvasElement) => string }).velaTestCaptionText;
+    for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
+      const canvas = element.shadowRoot?.querySelector<HTMLCanvasElement>('[data-vela-subtitle]');
+      if (canvas) return read?.(canvas) ?? '';
+    }
+    return '';
+  });
   const captionIsDrawn = () => browser.evaluate(() => {
     for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
       const canvas = element.shadowRoot?.querySelector<HTMLCanvasElement>('[data-vela-subtitle]');
@@ -72,11 +99,11 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
   try {
     await write(sidecar, { enabled: true, selected: true, pathId: 'remux', windowed: true });
     await openPausedAt(91);
-    await expect.poll(captionIsDrawn).toBe(true);
+    await expect.poll(captionText).toBe('Vela subtitle across a seek.');
     await seek(196);
-    await expect.poll(captionIsDrawn).toBe(true);
+    await expect.poll(captionText).toBe('Vela subtitle in a later window.');
     await seek(91);
-    await expect.poll(captionIsDrawn).toBe(true);
+    await expect.poll(captionText).toBe('Vela subtitle across a seek.');
 
     const captions = screen.getByTestId('player-cc-button');
     const choice = screen.getByRole('radio', 'sidecar, English · WebVTT', { exact: true });

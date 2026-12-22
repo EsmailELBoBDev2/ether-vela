@@ -364,9 +364,9 @@ internal class PlanTrack(
    * subtitle sources start at 1; source 0 is the original file and must not match by suffix. */
   fun matchesExternalFormat(formatId: String?): Boolean {
     if (!isExternal || formatId == null) return false
-    if (formatId == id) return true
+    if (sidecarSubtitleTrackId(formatId) == id) return true
     val child = formatId.substringBefore(':').toIntOrNull() ?: return false
-    return child > 0 && formatId.substringAfter(':') == id
+    return child > 0 && sidecarSubtitleTrackId(formatId.substringAfter(':')) == id
   }
 
   /** The model.ts Track a snapshot carries. */

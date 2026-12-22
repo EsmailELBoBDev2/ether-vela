@@ -13,7 +13,7 @@ public sealed class MediaProxy : IDisposable
     private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     private readonly CancellationTokenSource stopping = new();
     private const int MaxRoutes = 16384;
-    private sealed record Resource(Uri Uri, LiveTimeline.Startup? Startup, bool Media);
+    private sealed record Resource(Uri Uri, LiveTimeline.Startup? Startup, bool Media, Action? SubtitleComplete = null);
     private readonly MediaRoutes<Resource> resources = new(MaxRoutes);
     private readonly string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     private readonly Uri origin;
@@ -53,11 +53,20 @@ public sealed class MediaProxy : IDisposable
     internal Uri Register(string source, LiveTimeline.Startup? startup, bool media = false) =>
         Register(new Uri(origin, source), startup, media);
 
-    private Uri Register(Uri source, LiveTimeline.Startup? startup, bool media)
+    internal Uri RegisterSubtitleWindow(string source, long fromMs, Action complete)
+    {
+        var uri = new UriBuilder(new Uri(origin, source));
+        var fields = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(field => Uri.UnescapeDataString(field.Split('=', 2)[0]) != "from_ms");
+        uri.Query = string.Join("&", fields.Append(FormattableString.Invariant($"from_ms={fromMs}")));
+        return Register(uri.Uri, null, false, complete);
+    }
+
+    private Uri Register(Uri source, LiveTimeline.Startup? startup, bool media, Action? subtitleComplete = null)
     {
         if (!MediaScope.Contains(origin, pathPrefix, source))
             throw new HttpRequestException("Media is outside the session access grant.");
-        return new Uri(endpoint, resources.Register(new(source, startup, media)));
+        return new Uri(endpoint, resources.Register(new(source, startup, media, subtitleComplete)));
     }
 
     private async Task AcceptAsync()
@@ -100,6 +109,9 @@ public sealed class MediaProxy : IDisposable
                 }
                 var response = context.Response;
                 response.StatusCode = (int)upstream.StatusCode;
+                if (request.HttpMethod == "GET" && upstream.IsSuccessStatusCode &&
+                    upstream.Headers.TryGetValues("X-Ether-Subtitle-Complete", out var complete) && complete.Contains("1"))
+                    resource.SubtitleComplete?.Invoke();
                 foreach (string name in new[] { "Accept-Ranges", "Content-Range", "ETag", "Last-Modified" })
                     if (upstream.Headers.TryGetValues(name, out var values) || upstream.Content.Headers.TryGetValues(name, out values)) response.Headers[name] = string.Join(", ", values);
                 string? contentType = upstream.Content.Headers.ContentType?.ToString();

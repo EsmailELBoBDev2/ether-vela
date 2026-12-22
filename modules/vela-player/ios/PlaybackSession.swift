@@ -30,6 +30,7 @@ final class PlaybackSession {
     private var awaitingAuthorization = false
     private var mediaAuthorization: [String: Any]?
     private var state = PlayerState()
+    private var subtitleOffset = 0.0
     private lazy var report = PlayerReport(
         snapshot: { [weak self] in self?.onSnapshot($0) },
         observation: { [weak self] in self?.onObservation($0) },
@@ -446,6 +447,7 @@ final class PlaybackSession {
         authorizedGeneration = authorized == nil ? nil : VelaMediaAccessStore.activeGeneration
         recoveryPosition = nil
         state = PlayerState()
+        state.subtitleOffset = subtitleOffset
         timeline = MediaTimeline(plan: plan, path: path)
         state.loadProgress = 0
         // Until the engine's clock arrives, the title position the item starts at (not zero).
@@ -464,7 +466,7 @@ final class PlaybackSession {
                                     isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
                                     tile: tile, lowLatencySeconds: plan.lowLatencySeconds,
                                     prefersOpeningVariant: plan.prefersOpeningVariant(path),
-                                    openingHDR10FrameRate: plan.openingHDR10FrameRate(path))
+                                    openingHDR10FrameRate: plan.openingHDR10FrameRate(path), timelineOrigin: timeline.origin)
         player = client
         client.setAudioShaping(audioShaping)
         report.audioShapingFacts = { [weak client] in client?.audioShapingFacts }
@@ -487,6 +489,7 @@ final class PlaybackSession {
         client.setCaptionInsets(captionInsets)
         client.set("volume", double: report.volume * 100)
         client.set("speed", double: plan.isLive ? 1 : report.speed)
+        client.set("sub-delay", double: subtitleOffset)
         report.pip = false
         client.pictureInPicture?.onChange = { [weak self, weak client] in
             guard let self, let client, self.player === client else { return }
@@ -626,7 +629,7 @@ final class PlaybackSession {
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
         report.publish(state, seekTarget: reportedSeekTarget,
-                       force: name == "ai-upscaling-supported" || name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
+                       force: name == "ai-upscaling-supported" || name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || name == "native-legible-subtitle" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 
@@ -797,7 +800,7 @@ final class PlaybackSession {
                 player?.selectWindowedSubtitle(url, origin: timeline.origin)
                 return
             }
-            player?.command(["sub-add", url.absoluteString, "select", selected?.externalFormatHint ?? ""])
+            player?.selectSidecarSubtitle(url, format: selected?.externalFormatHint, origin: timeline.origin)
         case .clear:
             player?.set("sid", "no")
         case .keep:
@@ -967,6 +970,12 @@ final class PlaybackSession {
                 guard let seconds = Double(value.dropFirst("subtitleOffset=".count)), seconds.isFinite, abs(seconds) <= 600 else {
                     return "Subtitle delay is at most ten minutes"
                 }
+                guard !state.nativeLegibleSubtitle, report.subtitleTrackId?.hasPrefix("av-hls-cc-") != true,
+                      plan?.subtitleTrack(report.subtitleTrackId)?.delivery?.kind != "burn-in" else {
+                    return "Subtitle delay is unavailable for this track"
+                }
+                subtitleOffset = seconds
+                state.subtitleOffset = seconds
                 player?.set("sub-delay", double: seconds)
                 return nil
             }

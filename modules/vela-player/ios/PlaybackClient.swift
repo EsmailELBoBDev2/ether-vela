@@ -35,6 +35,7 @@ final class PlaybackClient {
     private let isLive: Bool
     private let lowLatencySeconds: Double?
     private let remoteHLS: Bool
+    private let timelineOrigin: Double
     private let prefersOpeningVariant: Bool
     private let openingHDR10FrameRate: Double?
     private let loops: Bool
@@ -147,6 +148,9 @@ final class PlaybackClient {
     private var subtitle: Int?
     /// The viewer's subtitle delay for this title, in seconds (positive shows cues later).
     private var subtitleOffset = 0.0
+    private var textSidecarOrigin: Double?
+    private static let logSubtitleSeeks = ProcessInfo.processInfo.environment["VELA_SUBTITLE_SEEK_DEBUG"] == "1"
+    private var subtitleSeekLogDeadline: TimeInterval?
     /// The viewer's playback speed. Pitch-preserving on every route (Aether pins TimeDomain stretching);
     /// a live stream always plays at 1×.
     private var rate: Float = 1
@@ -160,7 +164,7 @@ final class PlaybackClient {
     init(rendering: PlaybackRendering, preview: Bool = false, paused: Bool = false, muted: Bool = false,
          loops: Bool = false, aspectFill: Bool = false, isLive: Bool = false, remoteHLS: Bool = false, retainPausedPicture: Bool = false,
          tile: Int? = nil, lowLatencySeconds: Double? = nil, prefersOpeningVariant: Bool = false,
-         openingHDR10FrameRate: Double? = nil) {
+         openingHDR10FrameRate: Double? = nil, timelineOrigin: Double = 0) {
         self.prefersOpeningVariant = prefersOpeningVariant
         self.openingHDR10FrameRate = openingHDR10FrameRate
         self.lowLatencySeconds = lowLatencySeconds
@@ -172,6 +176,7 @@ final class PlaybackClient {
         self.muted = muted
         self.isLive = isLive
         self.remoteHLS = remoteHLS
+        self.timelineOrigin = timelineOrigin
         self.loops = loops
         self.aspectFill = aspectFill
         rendering.setAspectFill(aspectFill)
@@ -215,8 +220,13 @@ final class PlaybackClient {
         guard let item = captionItem, let group = captionGroup else { return }
         let option = captionChoice.flatMap { captionOptions[$0] }
         let selected = item.currentMediaSelection.selectedMediaOption(in: group)
-        if pinOff || (selected != option && (option != nil || captionOptions.values.contains { $0 == selected })) {
+        let ownsOverlay = windowedSubtitles != nil || textSidecarOrigin != nil
+        if pinOff || (selected != option && (ownsOverlay || option != nil || captionOptions.values.contains { $0 == selected })) {
             item.select(option, in: group)
+        }
+        let active = item.currentMediaSelection.selectedMediaOption(in: group) != nil
+        if active != (properties["native-legible-subtitle"] as? Bool ?? false) {
+            emit("native-legible-subtitle", active)
         }
     }
 
@@ -234,6 +244,7 @@ final class PlaybackClient {
         captionGroup = nil
         captionOptions = [:]
         emit("hls-captions", nil)
+        emit("native-legible-subtitle", false)
         guard let item, fullScreen else { return }
         captionDiscovery = Task { @MainActor [weak self, item] in
             guard let self, !Task.isCancelled, self.captionItem === item else { return }
@@ -269,7 +280,7 @@ final class PlaybackClient {
                 if let declaration { fact["captionService"] = declaration.service }
                 facts.append(fact)
             }
-            guard !Task.isCancelled, self.captionItem === item, !options.isEmpty else { return }
+            guard !Task.isCancelled, self.captionItem === item else { return }
             self.captionGroup = group
             self.captionOptions = options
             let selected = item.currentMediaSelection.selectedMediaOption(in: group)
@@ -325,6 +336,7 @@ final class PlaybackClient {
             clearHLSCaption()
             clearPgsWindow()
             clearWindowedSubtitles()
+            textSidecarOrigin = nil
             subtitle = Int(value)
             if let subtitle { engine?.selectSubtitleTrack(index: subtitle); emit("sid", Int64(subtitle)) }
             else { engine?.clearSubtitle(); emit("sid", nil) }
@@ -408,6 +420,7 @@ final class PlaybackClient {
             }
             let command = seekRequest ?? UUID()
             seekCommand = command
+            subtitleSeekLogDeadline = nil
             let exact = args.last == "absolute+exact"
             localSeek = seekRequest.map { LocalSeekLanding(request: $0, target: target, departure: departure, exact: exact) }
             resetSubtitleWindow()
@@ -425,14 +438,6 @@ final class PlaybackClient {
             resetSubtitleWindow()
             drawCaptions()
             Task { @MainActor in await engine.seekToLiveEdge(offsetSeconds: offset) }
-        case "sub-add":
-            guard args.count > 1, let url = URL(string: args[1]), let engine else { return }
-            clearHLSCaption()
-            clearWindowedSubtitles()
-            // The plan's format, for a URL that does not name it (an ASS sidecar draws through libass).
-            let hint = args.count > 3 && !args[3].isEmpty ? args[3] : nil
-            let track = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: url, formatHint: hint))
-            engine.selectSubtitleTrack(index: track.id)
         default: break
         }
     }
@@ -457,6 +462,7 @@ final class PlaybackClient {
     private func load(_ url: URL, adoptingQueuedSeek: Bool = false) {
         clearPgsWindow()
         loadPhase = .loading
+        subtitleSeekLogDeadline = nil
         resetSubtitleWindow(reload: true)
         if let opening = LocalSeekLanding.openingPosition(localSeek, at: start,
                                                           adoptingQueuedSeek: adoptingQueuedSeek,
@@ -563,6 +569,10 @@ final class PlaybackClient {
                     guard let self, let time = self.engine?.clock.currentTime else { return }
                     self.frameReadyForCurrentLoad = ready
                     self.reportVideoFrame(at: time)
+                }.store(in: &self.subscriptions)
+                engine.$subtitleCues.dropFirst().sink { [weak self] _ in
+                    // @Published delivers before assigning the new cues.
+                    Task { @MainActor [weak self] in self?.drawCaptions() }
                 }.store(in: &self.subscriptions)
                 engine.clock.$currentTime.sink { [weak self] time in
                     if let self, self.remoteHLSRetryPosition == nil, self.readRetryStarted != nil, time > self.start + 10 {
@@ -932,10 +942,23 @@ final class PlaybackClient {
         ["id": Int64(track.id), "ff-index": Int64(track.id), "type": type, "title": track.name,
          "lang": track.language ?? "und", "codec": track.codec, "external": track.isExternal]
     }
+    func selectSidecarSubtitle(_ url: URL, format: String?, origin: Double) {
+        guard let engine else { return }
+        set("sid", "no")
+        let codec = ExternalSubtitleTrack.codecName(url: url, formatHint: format)
+        // Whole text documents keep title timestamps. Aether's bitmap reader owns its source PTS.
+        if !isLive, codec != "pgssub" { textSidecarOrigin = origin }
+        applyHLSCaption()
+        let track = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: url, formatHint: format))
+        engine.selectSubtitleTrack(index: track.id)
+        drawCaptions()
+    }
+
     func selectWindowedSubtitle(_ url: URL, origin: Double) {
         clearHLSCaption()
         set("sid", "no")
         windowedSubtitles = WindowedSubtitles(url: url, origin: origin, access: VelaMediaAccessStore.snapshot)
+        applyHLSCaption()
         drawCaptions()
     }
 
@@ -990,7 +1013,14 @@ final class PlaybackClient {
     private func drawCaptions() {
         guard let engine else { return }
         let target = localSeek?.target ?? audioReload?.position ?? (engineLoaded ? nil : start)
-        let time = SubtitleWindow.cueTime(sourceTime: engine.clock.sourceTime, positioningAt: target, delay: subtitleOffset)
+        // Ether's VOD windows are already rebased to item time by SubtitleWindow.
+        // Both that coordinate and whole-file title time must follow the seek/display
+        // clock. The decoder's source PTS is reserved for Aether's own cues.
+        let origin = windowedSubtitles != nil && !isLive ? 0 : textSidecarOrigin
+        let time = windowedSubtitles != nil && isLive
+            ? SubtitleWindow.cueTime(sourceTime: engine.clock.sourceTime, positioningAt: target, delay: subtitleOffset)
+            : SubtitleWindow.playbackCueTime(sourceTime: engine.clock.sourceTime,
+            mediaTime: subtitleMediaTime(engine), positioningAt: target, delay: subtitleOffset, titleOrigin: origin)
         if let windowedSubtitles {
             windowedSubtitles.poll(mediaTime: time) { [weak self] in
                 self?.drawCaptions()
@@ -1003,6 +1033,24 @@ final class PlaybackClient {
             rendering.setWindowedSubtitleCues(target == nil && time.isFinite ? nil : [])
         }
         rendering.drawCaptions(engine: engine, time: time)
+        if let deadline = subtitleSeekLogDeadline, target == nil,
+           windowedSubtitles?.waitingForCues != true || ProcessInfo.processInfo.systemUptime >= deadline {
+            subtitleSeekLogDeadline = nil
+            let cues = windowedSubtitles?.cues ?? engine.subtitleCues
+            let active = cues.first { $0.startTime <= time && time < $0.endTime }
+            let cueStart = active.map { String($0.startTime + (windowedSubtitles != nil ? timelineOrigin : 0)) } ?? "none"
+            let from = windowedSubtitles?.requestedCursor.map { String($0) } ?? "none"
+            let item = engine.currentAVPlayer?.currentTime().seconds ?? engine.clock.currentTime
+            print("[vela-subtitle-seek] item=\(item) sourcePTS=\(engine.clock.sourceTime)"
+                  + " followsPicture=\(engine.clock.sourceTimeFollowsPicture) origin=\(timelineOrigin)"
+                  + " from_ms=\(from) cueStart=\(cueStart)")
+        }
+    }
+
+    private func subtitleMediaTime(_ engine: AetherEngine) -> Double {
+        if engine.videoRoute == .remoteBypass, let itemTime = engine.currentAVPlayer?.currentTime().seconds,
+           itemTime.isFinite { return itemTime }
+        return engine.clock.currentTime
     }
     private func supportsHLSDolbyVision(_ facts: HLSDolbyVision) -> Bool {
         #if os(iOS) || os(tvOS)
@@ -1237,6 +1285,10 @@ final class PlaybackClient {
         }
     }
 
+    private var subtitleWindowLandingTime: Double? {
+        engine.map { (isLive ? $0.clock.sourceTime : subtitleMediaTime($0)) - subtitleOffset }
+    }
+
     private func seekEvent(_ event: SeekEvent) {
         switch event.outcome {
         case .began:
@@ -1265,7 +1317,7 @@ final class PlaybackClient {
                 localSeek?.noteLanding(ticket: event.id)
                 Task { @MainActor [weak self] in self?.reportPresentation() }
             } else {
-                resetSubtitleWindow(landingAt: engine.map { $0.clock.sourceTime - subtitleOffset })
+                resetSubtitleWindow(landingAt: subtitleWindowLandingTime)
                 drawCaptions()
             }
         default:
@@ -1277,8 +1329,14 @@ final class PlaybackClient {
     private func finishLocalSeek(_ ending: LocalSeekLanding.Ending, publish: Bool = true) -> UUID? {
         guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return nil }
         seekCommand = nil
+        if Self.logSubtitleSeeks {
+            switch ending {
+            case .landed, .presented: subtitleSeekLogDeadline = ProcessInfo.processInfo.systemUptime + 2
+            default: break
+            }
+        }
         if engineLoaded || loadPhase == .correctingAudio {
-            resetSubtitleWindow(landingAt: engine.map { $0.clock.sourceTime - subtitleOffset })
+            resetSubtitleWindow(landingAt: subtitleWindowLandingTime)
             drawCaptions()
         }
         properties["time-pos"] = result.position

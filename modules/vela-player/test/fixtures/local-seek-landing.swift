@@ -3,6 +3,7 @@ import Foundation
 @main struct Probe {
     static func main() {
         subtitlesKeepAuthoredWindowPlacement()
+        subtitleClocksAfterRetainedSeek()
         exactSeekKeepsSubtitleCursorAtTarget()
         exactSeekCanSettleOutsideTarget()
         landingWhileBufferingWaitsForReadiness()
@@ -166,6 +167,33 @@ import Foundation
         precondition(LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 20, position: 90)) == nil)
         let corrected = LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 21, position: 123))
         precondition(corrected?.request == latest && corrected?.position == 123 && duringCorrection == nil)
+    }
+
+    static func subtitleClocksAfterRetainedSeek() {
+        let timeline = SubtitleWindow(origin: 60)
+        let document = Data("WEBVTT\n\n00:01:29.000 --> 00:01:35.000\nEarlier\n\n00:03:14.000 --> 00:03:18.000\nLater\n".utf8)
+        let titleCues = try! SubtitleWindow(origin: 0).cues(document)
+        let windowCues = try! timeline.cues(document)
+        for (mediaTime, oldSourceTime, expected) in [(136.0, 31.0, "Later"), (31.0, 136.0, "Earlier")] {
+            let windowTime = SubtitleWindow.playbackCueTime(sourceTime: oldSourceTime, mediaTime: mediaTime,
+                positioningAt: nil, delay: 1, titleOrigin: 0)
+            precondition(timeline.cursor(mediaTime: windowTime) == Int64((60 + mediaTime - 1) * 1000),
+                         "The subtitle request must follow the landed item clock")
+            precondition(windowCues.first { $0.start <= windowTime && windowTime < $0.end }?.text == expected)
+            let sidecarTime = SubtitleWindow.playbackCueTime(sourceTime: oldSourceTime, mediaTime: mediaTime,
+                positioningAt: nil, delay: 1, titleOrigin: 60)
+            precondition(titleCues.first { $0.start <= sidecarTime && sidecarTime < $0.end }?.text == expected)
+        }
+        // Positive delay hides a cue at its undelayed start, and negative delay brings it forward.
+        for (origin, cueStart) in [(nil as Double?, 136.0), (0, 136.0), (60, 196.0)] {
+            let delayed = SubtitleWindow.playbackCueTime(sourceTime: 136, mediaTime: 136,
+                positioningAt: nil, delay: 1, titleOrigin: origin)
+            let advanced = SubtitleWindow.playbackCueTime(sourceTime: 136, mediaTime: 136,
+                positioningAt: nil, delay: -1, titleOrigin: origin)
+            precondition(delayed < cueStart && advanced >= cueStart)
+        }
+        precondition(SubtitleWindow.playbackCueTime(sourceTime: 31, mediaTime: 31,
+            positioningAt: 136, delay: 1, titleOrigin: 60) == 195)
     }
 
     static func subtitleClockFollowsBackwardLanding() {
