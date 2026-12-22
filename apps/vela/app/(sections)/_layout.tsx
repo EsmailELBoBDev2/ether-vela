@@ -19,7 +19,8 @@ import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navi
 import { liteRender } from '@vela/skin/src/device-tier';
 import { SectionScene } from '../../src/section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../../src/section-motion';
-import { trimSectionCache } from '../../src/section-cache';
+import { appDeviceFacts } from '../../src/render-tier';
+import { recentSectionLimit, trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionReturnsHome, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, isTvFocus, systemTvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
@@ -117,7 +118,6 @@ function SectionsContent() {
   // Each retained scene registers its own guide; only the active scene's guide is the
   // SectionBodyFocus destination, so Down can never recall a target in a hidden scene.
   const guides = useRef(new Map<string, TvFocusGuideRef>());
-  const guideBinders = useRef(new Map<string, (guide: TvFocusGuideRef | null) => void>());
   const sceneFacts = useRef({ focused, key });
   sceneFacts.current = { focused, key };
   const [bodyFocus, setBodyFocus] = useState<number>();
@@ -128,17 +128,10 @@ function SectionsContent() {
     });
     setBodyFocus(guide ? findNodeHandle(guide) ?? undefined : undefined);
   }, []);
-  const bindSceneGuide = useCallback((sceneKey: string) => {
-    let binder = guideBinders.current.get(sceneKey);
-    if (!binder) {
-      binder = (guide: TvFocusGuideRef | null) => {
-        if (guide) guides.current.set(sceneKey, guide);
-        else guides.current.delete(sceneKey);
-        publishBodyFocus();
-      };
-      guideBinders.current.set(sceneKey, binder);
-    }
-    return binder;
+  const bindSceneGuide = useCallback((sceneKey: string, guide: TvFocusGuideRef | null) => {
+    if (guide) guides.current.set(sceneKey, guide);
+    else guides.current.delete(sceneKey);
+    publishBodyFocus();
   }, [publishBodyFocus]);
   useEffect(publishBodyFocus, [focused, key, session, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
@@ -171,14 +164,14 @@ function SectionsContent() {
   </PlaybackActivity>;
 }
 
-/** Keep visited sections mounted; only the active and briefly outgoing scenes are visible. */
+/** Retain a bounded set of scenes. Only the active and briefly outgoing scenes are visible. */
 function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition, guideBinder }: {
   focused: boolean;
   sectionKey: string;
   fullWidth: boolean;
   reducedMotion: boolean;
   transition: SectionTransition;
-  guideBinder: (sceneKey: string) => (guide: TvFocusGuideRef | null) => void;
+  guideBinder: (sceneKey: string, guide: TvFocusGuideRef | null) => void;
 }) {
   const { state, descriptors } = Navigator.useContext();
   const route = state.routes[state.index];
@@ -206,9 +199,10 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
     }, SECTION_SLIDE_MS);
     return () => clearTimeout(timer);
   }, [sectionKey, reducedMotion]);
-  if (last.current) retained.current.set(sectionKey, last.current);
-  if (Platform.OS === 'android' && !Platform.isTV) trimSectionCache(retained.current, sectionKey, outgoing.current?.key);
-  const scenes = [...retained.current.values()];
+  if (last.current) retained.current.set(last.current.key, last.current);
+  trimSectionCache(retained.current, sectionKey, outgoing.current?.key, recentSectionLimit(appDeviceFacts()));
+  // Keep native child order independent of LRU order so revisits do not move mounted guides.
+  const scenes = [...retained.current.keys()].sort().map(key => retained.current.get(key)!);
   const { left, right } = useVela().safeArea;
   return (
     <View style={{ flex: 1 }}>
@@ -226,19 +220,26 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
             axis={transition.axis}
             transitionKey={sectionKey}
           >
-            <FocusBoundary
-              active={sectionGuideAcceptsFocus(scene.key, { focused, activeKey: sectionKey, outgoingKey: outgoing.current?.key })}
-              guideRef={guideBinder(scene.key)}
-              style={{ flex: 1 }}
-            >
+            <SectionFocusBoundary sceneKey={scene.key} bind={guideBinder}
+              active={sectionGuideAcceptsFocus(scene.key, { focused, activeKey: sectionKey, outgoingKey: outgoing.current?.key })}>
               <SectionFocusContext.Provider value={focused && isCurrent}>
                 {!fullWidth || scene.key === 'home:home' ? scene.content
                   : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
               </SectionFocusContext.Provider>
-            </FocusBoundary>
+            </SectionFocusBoundary>
           </SectionScene>
         );
       })}
     </View>
   );
+}
+
+function SectionFocusBoundary({ sceneKey, bind, active, children }: {
+  sceneKey: string;
+  bind: (sceneKey: string, guide: TvFocusGuideRef | null) => void;
+  active: boolean;
+  children: ReactNode;
+}) {
+  const guideRef = useCallback((guide: TvFocusGuideRef | null) => bind(sceneKey, guide), [bind, sceneKey]);
+  return <FocusBoundary active={active} guideRef={guideRef} style={{ flex: 1 }}>{children}</FocusBoundary>;
 }

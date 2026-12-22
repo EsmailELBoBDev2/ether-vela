@@ -160,7 +160,15 @@ export class Tile {
 
   /** Re-decide after the controller's inputs changed: tune when wanted, release when not. */
   update(inputs: TileInputs): void {
+    const previousTarget = this.target;
     this.inputs = { ...inputs, open: inputs.open || this.fullscreen };
+    // The automatic channel can change as the lineup or remembered selection arrives.
+    // Invalidate the whole attempt so a late reply or retry cannot strand the next tune.
+    if (this.inputs.open && previousTarget && previousTarget !== this.target) {
+      this.drop();
+      this.givenUp = false;
+      this.failure = null;
+    }
     if (!this.inputs.open) {
       if (this.awaitingGuideFocus || this.cancelSelection) this.drop();
       if (this.givenUp || this.chosen || this.manual) this.forget();
