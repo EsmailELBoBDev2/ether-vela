@@ -7,6 +7,8 @@ export interface WebAppHost {
   tv: TvHostFacts;
   externalAuthPopup: boolean;
   nativeVideoCodecs: readonly string[];
+  /** Channels the system player takes and mixes for its own output, when the page's AudioContext does not describe it. */
+  mediaAudioChannels?: number;
   exit(): void;
 }
 
