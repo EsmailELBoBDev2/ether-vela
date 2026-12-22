@@ -23,6 +23,7 @@ import { FactChip, MenuAction, MenuPanel } from './menu';
 import type { Menu } from './menu-stack';
 import { AudioMenu, PreferencesMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
+import { playbackEndsAt } from './paused-info-model';
 import { scrubberReach, seekPreviewSource, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
@@ -496,7 +497,7 @@ export function BottomBar(props: BottomProps) {
   );
 }
 
-/** The timeline and the clock under it. */
+/** The VOD timeline and its time labels. */
 function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
@@ -522,10 +523,52 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
         thumbnail={state.thumbnail}
         liveScrubSeek={state.liveScrubSeek}
       />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={[look.text(12, 400, look.inkSecondary), { fontVariant: ['tabular-nums'] }]}>{view.elapsed}</Text>
-        <Text style={[look.text(12, 400, look.inkSecondary), { fontVariant: ['tabular-nums'] }]}>{view.remaining}</Text>
+      <TimelineTimes look={look} view={view} visible={visible} />
+    </View>
+  );
+}
+
+function TimelineTimes({ look, view, visible }: Pick<BottomProps, 'look' | 'view' | 'visible'>) {
+  const [, tick] = useState(0);
+  const [available, setAvailable] = useState(0);
+  const [measured, setMeasured] = useState<{ label: string; width: number }>();
+  const end = visible ? playbackEndsAt(Date.now(), view.position, view.duration, view.speed, false) : undefined;
+  const hasEnd = end !== undefined;
+  useEffect(() => {
+    if (!hasEnd) return;
+    const timer = setInterval(() => tick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [hasEnd]);
+
+  const label = end === undefined ? '' : msg('player.pause.endsAt', { time: time(end) }) + ' ·';
+  const text = { ...look.text(12, 400, look.inkSecondary), fontVariant: ['tabular-nums' as const] };
+  const gap = look.size(4);
+  const endsAtFits = measured?.label === label && measured.width + gap * 3 <= available;
+  return (
+    <View testID="player-timeline-times" style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Text testID="player-timeline-elapsed" style={text}>{view.elapsed}</Text>
+      <View
+        pointerEvents="none"
+        onLayout={event => setAvailable(event.nativeEvent.layout.width)}
+        style={{ flex: 1, minWidth: 0, alignItems: 'flex-end', justifyContent: 'center', alignSelf: 'stretch', overflow: 'hidden' }}
+      >
+        {label ? (
+          <View
+            aria-hidden
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ position: 'absolute', left: 0, top: 0, width: 10000, alignItems: 'flex-start', opacity: 0 }}
+          >
+            <Text key={label} numberOfLines={1} style={text}
+              onLayout={event => setMeasured({ label, width: event.nativeEvent.layout.width })}>{label}</Text>
+          </View>
+        ) : null}
+        {label && endsAtFits ? (
+          <Text testID="player-timeline-ends-at" numberOfLines={1}
+            style={[text, { opacity: 0.85, marginEnd: gap }]}>{label}</Text>
+        ) : null}
       </View>
+      <Text testID="player-timeline-remaining" style={text}>{view.remaining}</Text>
     </View>
   );
 }

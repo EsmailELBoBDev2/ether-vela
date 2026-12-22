@@ -20,8 +20,10 @@ import {
   Text,
   TVFocusGuideView,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { msg, type Card, type Person, type TrickplayFrame } from '@vela/core';
+import { alpha } from '../../blocks/look';
 import { FocusPressable } from '../../focus';
 import { isFocusVisible } from '../../focus-visible';
 import { initials } from '../../screen/pipes';
@@ -40,6 +42,7 @@ import {
   MAX_CHAPTER_THUMB_SHEETS,
   PAUSED_CAST_TEST_ID,
   PAUSED_CHAPTERS_TEST_ID,
+  PAUSED_INFO_TEST_ID,
   PAUSED_PLAY_QUEUE_TEST_ID,
   PAUSED_RAIL_CARD_MAX_WIDTH,
   PAUSED_RAIL_CARD_MIN_WIDTH,
@@ -87,8 +90,7 @@ export interface PausedAccessoryRowProps {
   /** Info tab data. */
   episodeLine: string;
   onEpisodeFits?(fits: boolean): void;
-  view: Pick<PlayerView, 'chapters' | 'position' | 'duration' | 'speed' | 'pausedStreams'>;
-  live: boolean;
+  view: Pick<PlayerView, 'chapters' | 'position' | 'duration'>;
   /** Chapters tab data. */
   thumbnail?: PlayerChromeState['thumbnail'];
   seekDisabled: boolean;
@@ -132,7 +134,6 @@ export function PausedAccessoryRow({
   episodeLine,
   onEpisodeFits,
   view,
-  live,
   thumbnail,
   seekDisabled,
   onSeek,
@@ -147,22 +148,25 @@ export function PausedAccessoryRow({
   const [tabToggleNode, setTabToggleNode] = useState<number | undefined>();
   const [cardEntryNode, setCardEntryNode] = useState<number | undefined>();
   const [tabStripWidth, setTabStripWidth] = useState<number>();
-  const [clockWidth, setClockWidth] = useState<number>();
-  const [lineWidths, setLineWidths] = useState<{ episode: number; stream: number }>();
+  const [episodeMeasure, setEpisodeMeasure] = useState<{ line: string; width: number }>();
   const lastReportedEntry = useRef<number | undefined>(undefined);
 
   const hasTabStrip = tabs.length > 1;
   const geom = pausedRailGeometry(look.radiusCard, look.size);
   const infoInset = hasTabStrip ? look.size(8) : geom.cardInset;
-  const tabsWidth = hasTabStrip ? tabStripWidth : 0;
-  const infoLayout = activeTab === 'info' && clockWidth !== undefined && tabsWidth !== undefined && lineWidths !== undefined
-    ? pausedInfoLayout(look, availableWidth, tabsWidth, clockWidth, infoInset, lineWidths)
+  const borderWidth = 1;
+  const innerWidth = Math.max(0, availableWidth - borderWidth * 2);
+  const dividerWidth = 1 + look.size(4);
+  const episodeWidth = episodeLine && episodeMeasure?.line === episodeLine ? episodeMeasure.width : 0;
+  const infoLayout = activeTab === 'info'
+    ? pausedInfoLayout(innerWidth, hasTabStrip ? tabStripWidth ?? 0 : 0, episodeWidth,
+      infoInset * 2 + (hasTabStrip ? dividerWidth : 0), look.gutter * 2)
     : undefined;
   const episodeFits = infoLayout?.showEpisode;
   useEffect(() => {
     if (episodeFits !== undefined) onEpisodeFits?.(episodeFits);
   }, [episodeFits, onEpisodeFits]);
-  const cardHeight = Math.max(look.size(38), height - geom.rowPadding * 2);
+  const cardHeight = Math.max(look.size(38), height - (geom.rowPadding + borderWidth) * 2);
   const currentChapter = chapterAt(view.chapters, view.position);
   const trickplayFrames = useChapterThumbnails(
     activeTab === 'chapters' ? view.chapters : EMPTY_CHAPTERS,
@@ -267,14 +271,15 @@ export function PausedAccessoryRow({
     ? look.size(PAUSED_CAST_CREDIT_MAX_WIDTH[sizeKey])
     : look.size(PAUSED_RAIL_CARD_MAX_WIDTH[sizeKey]);
 
-  // Span the full row width whenever Info or multiple tabs are shown.
-  // When Cast is the sole visible accessory (e.g., pinned stats or scrub preview), hug short cast lists.
+  // A lone card strip can hug short lists, and Info always hugs its visible contents.
   const singleStripLayout = !hasTabStrip && activeTab !== 'info'
-    ? pausedRailStripLayout(cardItems.length, availableWidth, baseCardWidth, minCardWidth, maxCardWidth, cardGap, geom.rowPadding)
+    ? pausedRailStripLayout(cardItems.length, innerWidth, baseCardWidth, minCardWidth, maxCardWidth, cardGap, geom.rowPadding)
     : null;
   const extraWidth = infoLayout?.extraWidth ?? 0;
-  const rowWidth = singleStripLayout ? singleStripLayout.stripWidth : availableWidth + extraWidth;
-  if (rowWidth <= 0) return null;
+  const contentWidth = infoLayout?.width ?? singleStripLayout?.stripWidth ?? innerWidth;
+  const waitingForTabs = hasTabStrip && tabStripWidth === undefined;
+  const rowWidth = waitingForTabs ? availableWidth : contentWidth + borderWidth * 2;
+  const showDivider = hasTabStrip && (activeTab !== 'info' || episodeFits);
 
   const content = (
     <>
@@ -298,30 +303,28 @@ export function PausedAccessoryRow({
             onCycleTab={onCycleTab}
             onFocusActivity={onFocusActivity}
           />
-          <View
-            pointerEvents="none"
-            style={{
-              width: 1,
-              height: Math.round(height * 0.52),
-              backgroundColor: look.glassEdge,
-              marginRight: look.size(4),
-              flexShrink: 0,
-            }}
-          />
         </View>
       ) : null}
+      {showDivider ? (
+        <View
+          pointerEvents="none"
+          style={{
+            width: 1,
+            height: Math.round(height * 0.52),
+            backgroundColor: look.glassEdge,
+            marginRight: look.size(4),
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
       {activeTab === 'info' ? (
-        <PausedInfoContent
+        episodeLine ? <PausedInfoContent
           look={look}
           episodeLine={episodeLine}
-          view={view}
-          live={live}
-          paddingHorizontal={infoInset}
-          showEpisode={episodeFits}
-          showStream={infoLayout?.showStream}
-          onClockWidth={setClockWidth}
-          onLineWidths={setLineWidths}
-        />
+          inset={infoInset}
+          showEpisode={episodeFits === true}
+          onEpisodeWidth={width => setEpisodeMeasure({ line: episodeLine, width })}
+        /> : null
       ) : (
         <PausedRowCards
           key={activeTab}
@@ -363,9 +366,23 @@ export function PausedAccessoryRow({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     borderRadius: geom.rowRadius,
-    backgroundColor: look.page,
+    // Keep the same dark contrast floor as the controls on a white frame, even without blur.
+    backgroundColor: contentWidth || waitingForTabs ? alpha(look.page, 0.82) : 'transparent',
+    borderWidth,
+    borderColor: contentWidth || waitingForTabs ? look.glassEdge : 'transparent',
+    backdropFilter: contentWidth || waitingForTabs ? 'blur(16px)' : undefined,
     overflow: 'hidden' as const,
-  };
+  } satisfies ViewStyle & { backdropFilter?: string };
+
+  const panel = (
+    <View
+      testID={activeTab === 'info' ? PAUSED_INFO_TEST_ID : undefined}
+      pointerEvents="box-none"
+      style={{ flex: 1, height: '100%', flexDirection: 'row', alignItems: 'center' }}
+    >
+      {content}
+    </View>
+  );
 
   if (look.tv && TVFocusGuideView) {
     return (
@@ -376,14 +393,14 @@ export function PausedAccessoryRow({
         trapFocusRight
         style={shellStyle}
       >
-        {content}
+        {panel}
       </TVFocusGuideView>
     );
   }
 
   return (
     <View testID={PAUSED_ROW_TEST_ID} pointerEvents="box-none" style={shellStyle}>
-      {content}
+      {panel}
     </View>
   );
 }

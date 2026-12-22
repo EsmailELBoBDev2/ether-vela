@@ -3,7 +3,6 @@ import type { DetailModel, EpisodeSpoilerSettings } from '@vela/core';
 import { episodeSpoilersFor } from '../../episode-spoilers';
 import type { PlayerLook } from './look';
 import { PLAYER_BUTTON_WIDTH } from './phone-layout';
-import { pausedInfoHeight } from './paused-info-model';
 
 export const PAUSED_CAST_CREDIT_WIDTH = {
   small: 158,
@@ -25,7 +24,7 @@ export const PAUSED_CAST_CREDIT_MAX_WIDTH = {
  * ~60-64px on TV/desktop (cards ~56px inside 4px vertical padding), smaller on phones.
  */
 export const PAUSED_ACCESSORY_ROW_HEIGHT = {
-  short: 48,
+  short: 52,
   compact: 54,
   regular: 64,
 } as const;
@@ -92,7 +91,7 @@ export function pausedAccessoryVisibility(
   };
 }
 
-/** Paused rails follow the same pause-only and occlusion rules as PausedInfo, and stay off live TV. */
+/** Paused rails follow the same pause-only and occlusion rules as Info, and stay off live TV. */
 export function pausedRailsEligible(
   accessoriesVisible: boolean,
   accessories: { info: boolean },
@@ -108,7 +107,7 @@ export function pausedAccessoryRowHeight(look: Pick<PlayerLook, 'small' | 'short
     : look.small
       ? PAUSED_ACCESSORY_ROW_HEIGHT.compact
       : PAUSED_ACCESSORY_ROW_HEIGHT.regular;
-  return Math.max(look.size(target), pausedInfoHeight(look));
+  return Math.max(look.size(target), Math.max(look.size(17), look.factLineHeight) + look.size(18));
 }
 
 /** Place the compact strip above the measured transport (and its optional skip button). */

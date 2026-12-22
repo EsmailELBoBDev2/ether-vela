@@ -116,7 +116,9 @@ for (const layout of [
                   box.left + box.width * x, box.top + box.height * y,
                 ))),
                 belowCast: !!cast && cast.height > 0 && cast.left <= target && target <= cast.right && cast.bottom <= box.top,
-                hasBacking: backing?.backgroundColor === 'rgb(16, 19, 24)' && parseFloat(backing.borderTopLeftRadius) > 0,
+                hasBacking: backing?.backgroundColor === 'rgba(16, 19, 24, 0.82)'
+                  && backing.borderTopWidth === '1px' && backing.backdropFilter === 'blur(16px)'
+                  && parseFloat(backing.borderTopLeftRadius) > 0,
               };
             } finally {
               bubble.style.pointerEvents = pointerEvents;
@@ -163,7 +165,16 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
     await expect(strip).toBeHidden();
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     await toggle.press('Enter');
-    await expect(screen.getByTestId('player-paused-info')).toBeVisible();
+    const info = screen.getByTestId('player-paused-info');
+    const times = screen.getByTestId('player-timeline-times');
+    await expect(info).toBeVisible();
+    await expect.poll(() => browser.evaluate(() => {
+      const panel = document.querySelector('[data-testid="player-paused-info"]');
+      const tabs = panel?.querySelector('[role="tablist"]');
+      return !!tabs && Math.abs(panel!.getBoundingClientRect().width - tabs.getBoundingClientRect().width) <= 1;
+    })).toBe(true);
+    await expect(info.getByTestId('player-timeline-ends-at')).toHaveCount(0);
+    await expect(times.getByTestId('player-timeline-ends-at')).toHaveText(/^Ends at \d{1,2}:\d{2}(?:\s*[AP]M)? ·$/i);
     await expect(strip).toBeHidden();
     await screen.getByTestId(castTab).tap();
     await expect(screen.getByTestId('player-paused-info')).toBeHidden();
@@ -389,6 +400,20 @@ test('the paused overlay keeps one row above the timeline whichever tab is shown
         expect(layout.height).toBeGreaterThan(0);
         expect(layout.height).toBeLessThanOrEqual(ONE_ROW);
         expect(layout.aboveScrub).toBe(true);
+        if (tab === 'info') await app.screenshot(`paused-info-${viewport.width}`);
+      }
+      if (viewport.width === 390) {
+        await browser.setViewport({ width: 320, height: 844 });
+        await expect(screen.getByTestId('player-timeline-remaining')).toBeVisible();
+        await expect.poll(() => browser.evaluate(() => {
+          const box = (id: string) => document.querySelector(`[data-testid="player-timeline-${id}"]`)?.getBoundingClientRect();
+          const elapsed = box('elapsed');
+          const remaining = box('remaining');
+          const endsAt = box('ends-at');
+          return !!elapsed && !!remaining && elapsed.left >= 0 && remaining.right <= window.innerWidth
+            && elapsed.right <= remaining.left
+            && (!endsAt || (elapsed.right <= endsAt.left && endsAt.right <= remaining.left));
+        })).toBe(true);
       }
       await screen.getByTestId('player-close').tap();
     }

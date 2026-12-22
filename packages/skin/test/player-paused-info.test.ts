@@ -1,9 +1,6 @@
 import { expect, test } from 'bun:test';
 import { time, withLocale } from '@vela/core';
-import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { tvControlScale } from '../src/tv-scale';
 import { pausedEpisodeLine, pausedInfoLayout, pausedTitle, playbackEndsAt } from '../src/widgets/player/paused-info-model';
-import { present } from '../src/widgets/player/present';
 
 const english = { locale: 'en', resolvedLocale: 'en', formatLocale: 'en-GB', timeZone: 'America/Toronto', utcOffset: -300 };
 
@@ -16,35 +13,21 @@ const movie = {
   logo: 'movie-logo', seasonNumberLabel: '', episodeNumberLabel: '',
 };
 
-test.each([
-  { layout: '320-point phone portrait', rowWidth: 288, scale: 1, extraWidth: 14, showEpisode: false, showStream: false },
-  { layout: '390-point phone portrait', rowWidth: 358, scale: 1, extraWidth: 0, showEpisode: false, showStream: false },
-  { layout: 'phone landscape', rowWidth: 812, scale: 1, extraWidth: 0, showEpisode: true, showStream: true },
-  { layout: 'tablet', rowWidth: 736, scale: 1, extraWidth: 0, showEpisode: true, showStream: true },
-  { layout: 'TV', rowWidth: 912, scale: tvControlScale(540), extraWidth: 0, showEpisode: true, showStream: true },
-])('paused Info allocation at $layout width', ({ rowWidth, scale, extraWidth, showEpisode, showStream }) => {
-  const look = { size: (px: number) => Math.round(px * scale), gutter: 16 };
-  expect(pausedInfoLayout(look, rowWidth, look.size(204), look.size(90), look.size(8)))
-    .toEqual({ extraWidth, showEpisode, showStream });
+test('Info hugs the tabs when the episode is absent or too wide', () => {
+  expect(pausedInfoLayout(286, 204, 0, 21, 32)).toEqual({ width: 204, extraWidth: 0, showEpisode: false });
+  expect(pausedInfoLayout(286, 204, 61.1, 21, 32)).toEqual({ width: 204, extraWidth: 0, showEpisode: false });
+  expect(pausedInfoLayout(286, 204, 61, 21, 32)).toEqual({ width: 286, extraWidth: 0, showEpisode: true });
+  expect(pausedInfoLayout(286, 204, 59, 21, 32)).toEqual({ width: 284, extraWidth: 0, showEpisode: true });
 });
 
-test('as the measured clock grows, stream detail disappears before the episode moves to the header', () => {
-  const look = { size: (px: number) => Math.round(px * tvControlScale(540)), gutter: 16 };
-  const inset = look.size(8);
-  const rowWidth = 204 + 90 + inset * 3 + look.size(48);
-  expect(pausedInfoLayout(look, rowWidth, 204, 90, inset)).toMatchObject({ showEpisode: true, showStream: true });
-  expect(pausedInfoLayout(look, rowWidth, 204, 91, inset)).toMatchObject({ showEpisode: true, showStream: false });
-  expect(pausedInfoLayout(look, rowWidth, 204, 95, inset)).toMatchObject({ showEpisode: false, showStream: false });
+test('only the tabs can borrow space from the outer gutters', () => {
+  expect(pausedInfoLayout(286, 300, 59, 21, 32)).toEqual({ width: 300, extraWidth: 14, showEpisode: false });
+  expect(pausedInfoLayout(286, 330, 59, 21, 32)).toEqual({ width: 318, extraWidth: 32, showEpisode: false });
 });
 
-test('an inline line shows only when it fits whole, so a squeezed episode moves to the header', () => {
-  const look = { size: (px: number) => px, gutter: 16 };
-  // iPhone 12 portrait as measured: 358 row, 185 tabs, 80 clock, 8 inset leaves 61 points.
-  const layout = (episode: number, stream: number) => pausedInfoLayout(look, 358, 185, 80, 8, { episode, stream });
-  expect(layout(140, 120)).toMatchObject({ showEpisode: false, showStream: false });
-  expect(layout(58, 120)).toMatchObject({ showEpisode: true, showStream: false });
-  expect(layout(58, 49.4)).toMatchObject({ showEpisode: true, showStream: true });
-  expect(layout(0, 0)).toMatchObject({ showEpisode: true, showStream: true });
+test('Info can show an episode without a tab strip', () => {
+  expect(pausedInfoLayout(286, 0, 87.5, 16, 32)).toEqual({ width: 104, extraWidth: 0, showEpisode: true });
+  expect(pausedInfoLayout(286, 0, 0, 16, 32)).toEqual({ width: 0, extraWidth: 0, showEpisode: false });
 });
 
 test('the pause heading gives an episode its show identity and keeps the episode line', () => {
@@ -85,30 +68,6 @@ test('the pause episode line uses localized number labels and omits films', () =
     expect(pausedEpisodeLine({ ...episode, seasonNumberLabel: '', episodeNumberLabel: '' })).toBe('Episode title');
     expect(pausedEpisodeLine({ ...episode, kind: 'movie' })).toBe('');
     expect(pausedEpisodeLine(undefined)).toBe('');
-  });
-});
-
-test('pause chips follow the confirmed stream selections and combine plan and engine metadata', () => {
-  const plan = {
-    sessionId: 'session', sourceGeneration: 1, seekGeneration: 1, selectedPathId: 'direct', paths: [],
-    audioTracks: [
-      { id: 'a1', language: 'en', codec: 'eac3', channels: 6 },
-      { id: 'a2', language: 'fr', codec: 'aac' },
-    ],
-    subtitleTracks: [{ id: 's1', language: 'en', codec: 'cea-608' }],
-    selectedAudioTrackId: 'a2', selectedSubtitleTrackId: 's1',
-  } as unknown as PlaybackPlan;
-  const snapshot = {
-    sessionId: 'session', sourceGeneration: 1, seekGeneration: 1, state: 'paused', capabilities: {},
-    audioTrackId: 'a1', pendingAudioTrackId: 'a2', audioTracks: [{ id: 'a1', label: 'Track 1' }],
-    subtitleTrackId: 's1', pendingSubtitleTrackId: null, subtitleTracks: [],
-  } as unknown as Snapshot;
-  withLocale(english, () => {
-    expect(present(plan, snapshot).pausedStreams).toEqual({ audio: 'English 5.1 · EAC3', subtitle: 'English CC' });
-    expect(present(plan, { ...snapshot, audioTrackId: 'a2', subtitleTrackId: null, pendingSubtitleTrackId: 's1' }).pausedStreams)
-      .toEqual({ audio: 'French · AAC', subtitle: 'Subtitles off' });
-    expect(present(plan, { ...snapshot, subtitleTrackId: 'unreported' }).pausedStreams?.subtitle).toBe('');
-    expect(present(plan, { ...snapshot, state: 'playing' }).pausedStreams).toBeUndefined();
   });
 });
 

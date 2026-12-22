@@ -1,29 +1,20 @@
 import { msg, type Card } from '@vela/core';
-import type { PlayerLook } from './look';
-
-export function pausedInfoHeight(look: Pick<PlayerLook, 'size' | 'factLineHeight'>): number {
-  return Math.max(look.size(17), look.factLineHeight) * 2 + look.size(18);
-}
 
 export function pausedInfoLayout(
-  look: Pick<PlayerLook, 'size' | 'gutter'>,
   rowWidth: number,
   tabsWidth: number,
-  clockWidth: number,
-  inset: number,
-  /** Measured single-line widths of the episode and stream lines (0 when a line is empty). */
-  lines: { episode: number; stream: number } = { episode: 0, stream: 0 },
+  episodeWidth: number,
+  episodeSpacing: number,
+  outerGutters: number,
 ) {
-  const fixedWidth = tabsWidth + clockWidth + inset;
-  const metadataWidth = rowWidth - fixedWidth - inset - look.size(8);
-  // Borrow from the outer gutters when the tab strip and clock alone need more room.
-  const extraWidth = Math.min(look.gutter * 2, Math.max(0, fixedWidth - rowWidth));
-  // A line shows inline only when it fits whole: "S2 · E1…" would name the wrong episode.
-  // The stream line drops first, then the episode moves under the show name in the header.
+  const fullWidth = Math.ceil(tabsWidth + episodeWidth + episodeSpacing);
+  const showEpisode = episodeWidth > 0 && fullWidth <= rowWidth;
+  // Only the tabs can borrow from the outer gutters.
+  const tabsFit = Math.min(Math.ceil(tabsWidth), rowWidth + outerGutters);
   return {
-    extraWidth,
-    showEpisode: metadataWidth >= Math.max(look.size(44), Math.ceil(lines.episode)),
-    showStream: metadataWidth >= Math.max(look.size(48), Math.ceil(lines.stream)),
+    width: showEpisode ? fullWidth : tabsFit,
+    extraWidth: Math.max(0, tabsFit - rowWidth),
+    showEpisode,
   };
 }
 

@@ -1318,7 +1318,6 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           episodeLine={episodeLine}
           onEpisodeFits={setPausedEpisodeFits}
           view={view}
-          live={live.live}
           thumbnail={state.thumbnail}
           seekDisabled={blocked}
           onSeek={steady.seek}
