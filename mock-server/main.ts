@@ -2510,6 +2510,9 @@ async function dispatch(req: Request): Promise<Response> {
     // Only synthetic assets: no private or remotely fetched imagery.
     const width = Math.max(120, Math.min(1920, Number(url.searchParams.get('width')) || 480));
     const kind = url.searchParams.get('kind') ?? 'poster';
+    if (art[1] === 'title-1-7' && (kind === 'poster' && faults.fixturePoster404 || kind === 'backdrop' && faults.fixtureBackdrop404)) {
+      return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
     return new Response((mediaEnabled ? renderCover(art[1]!, kind, width) : undefined) ?? renderArtwork(art[1]!, kind, width), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': url.searchParams.has('grant') ? 'private, no-store' : 'public, max-age=86400' } });
   }
   const logo = req.method === 'GET' ? sportsLogo(url.pathname) : undefined;

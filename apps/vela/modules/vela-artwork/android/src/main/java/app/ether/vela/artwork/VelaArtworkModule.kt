@@ -20,6 +20,7 @@ import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.io.File
 
@@ -41,6 +42,7 @@ class VelaArtworkModule : Module() {
     }
 
     View(VelaArtworkView::class) {
+      Events("onLoadError")
       Prop("uri") { view: VelaArtworkView, uri: String? -> view.uri = uri }
       Prop("cornerRadius") { view: VelaArtworkView, points: Double -> view.cornerRadius = (points * view.resources.displayMetrics.density).roundToInt() }
       Prop("contain") { view: VelaArtworkView, contain: Boolean -> view.contain = contain }
@@ -52,6 +54,7 @@ class VelaArtworkModule : Module() {
 // Clipping detaches a shelf without destroying its views. Release active resources
 // there so they become evictable, even when the lazy prefix retains every tile.
 class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onLoadError by EventDispatcher<Map<String, Any?>>()
   var uri: String? = null
   var contain = false
   var cornerRadius = 0
@@ -66,6 +69,12 @@ class VelaArtworkView(context: Context, appContext: AppContext) : ExpoView(conte
       bitmap = resource
       invalidate()
     }
+    override fun onLoadFailed(errorDrawable: Drawable?) {
+      bitmap = null
+      invalidate()
+      if (current != null) onLoadError(emptyMap())
+    }
+
     override fun onLoadCleared(placeholder: Drawable?) {
       bitmap = null
       invalidate()

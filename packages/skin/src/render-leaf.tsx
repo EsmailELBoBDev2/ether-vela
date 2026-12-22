@@ -1,4 +1,5 @@
 // Draw text, images, icons, slots and widgets with inherited document styles.
+import type { ArtworkAvailability } from './artwork-failure';
 import { PosterRadius } from './home-poster';
 import { paintBackground } from './background-paint';
 import { controlHeight } from './control-height';
@@ -168,12 +169,11 @@ function pick(rows: Css, keys: string[]): Css {
   return Object.fromEntries(keys.filter(k => rows[k] !== undefined).map(k => [k, rows[k]]));
 }
 
-export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'image' }>; ctx: Ctx; renderNode: RenderNode }) {
+export function ImageNode({ node, ctx, artwork: availability, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'image' }>; ctx: Ctx; artwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
   const { style, fx } = useLeafStyle(node, ctx);
   const Frame = frameFor(node);
   const labelContent = useContext(PressLabelContent);
-  const [loadState, setLoadState] = useState<{ src: string; ok: boolean } | null>(null);
   const src = fx.hidden ? '' : fill(node.src, ctx, host.env);
   const path = ctx.screen ? screenImageSrc(src) : src;
   const { image: resolveImage } = host;
@@ -181,12 +181,21 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const searchServerId = !ctx.screen && artwork && [artwork.poster, artwork.backdrop, artwork.logo, artwork.thumbnail].includes(src)
     ? ctx.searchSection?.id : undefined;
   const source = useMemo(() => src ? resolveImage(path, searchServerId) : undefined, [resolveImage, path, src, searchServerId]);
+  const request = useMemo(() => ({ key: JSON.stringify([src, searchServerId]) }), [src, searchServerId]);
+  const [stored, setLoadState] = useState<{ request: typeof request; ok?: boolean }>({ request });
+  const loadState = stored.request === request ? stored : { request };
+  if (stored !== loadState) setLoadState(loadState);
   if (fx.hidden) return null;
+  const onError = () => {
+    if (node.imageBinding && availability?.owns(node.imageBinding)) availability.fail(node.imageBinding, src);
+    else setLoadState(previous => previous.request === request ? { request, ok: false } : previous);
+  };
   // Keep the skin's image frame when swapping in text or alternative artwork. Screen fallbacks
   // own their geometry, and absolute screen fallbacks can also show during loading.
-  const state = loadState?.src === src ? loadState.ok : undefined;
+  const state = loadState.ok;
   const failed = !source || state === false;
   if (ctx.screen && node.fallback && failed) return <SkinNode node={node.fallback} ctx={ctx} />;
+  if (state === false && !node.fallback) return null;
   const replacement = !ctx.screen && failed ? node.fallback : undefined;
   const replacementContext = replacement && ctx.card?.network && src === ctx.card.logo
     ? { ...ctx, networkWordmark: true } : ctx;
@@ -206,11 +215,11 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
     && typeof source === 'object' && source.uri && /^https?:\/\//i.test(source.uri) && !source.headers) {
     const cornerRadius = use(PosterRadius);
     if (contentFit === 'cover') {
-      return <Tile cornerRadius={cornerRadius} style={style as ViewStyle} uri={source.uri} contain={false}
+      return <Tile key={src} onLoadError={onError} cornerRadius={cornerRadius} style={style as ViewStyle} uri={source.uri} contain={false}
         pointerEvents="none" importantForAccessibility="no-hide-descendants" />;
     }
     return <Frame style={style as ViewStyle} pointerEvents="none" importantForAccessibility="no-hide-descendants">
-      <Tile cornerRadius={cornerRadius} style={frame} uri={source.uri} contain={contentFit === 'contain'} />
+      <Tile key={src} onLoadError={onError} cornerRadius={cornerRadius} style={frame} uri={source.uri} contain={contentFit === 'contain'} />
     </Frame>;
   }
   const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
@@ -221,7 +230,7 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
       {replacement ? <SkinNode node={replacement} ctx={replacementContext} /> : source ? (
         <Picture
-          key={Picture === BackdropImage ? src : undefined}
+          key={request.key}
           source={source}
           style={frame}
           contentFit={contentFit}
@@ -234,11 +243,12 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
           onLoadStart={probe?.onLoadStart}
           onProgress={probe?.onProgress}
           onDisplay={probe?.onDisplay}
-          onLoad={probe || node.fallback ? event => {
+          onLoad={probe || fallback ? event => {
             probe?.onLoad(event);
-            if (node.fallback) setLoadState({ src, ok: true });
+            if (fallback) setLoadState(previous => previous.request === request && previous.ok === undefined
+              ? { request, ok: true } : previous);
           } : undefined}
-          onError={node.fallback ? () => setLoadState({ src, ok: false }) : undefined}
+          onError={onError}
         />
       ) : null}
     </Frame>

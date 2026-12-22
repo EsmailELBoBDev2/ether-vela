@@ -1,3 +1,5 @@
+import type { ArtworkAvailability } from './artwork-failure';
+import { useArtworkAvailability } from './use-artwork-failure';
 import { focusWithinTracker } from './focus-within';
 import { ImpressionClips } from './widgets/common/impression-viewport';
 import { groupLookStore } from './group-look';
@@ -391,9 +393,10 @@ const isOff = () => false;
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
-export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; renderNode: RenderNode }) {
+export function PlainBox({ node, ctx, parentArtwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
   const { env } = host;
+  const artwork = useArtworkAvailability(node.imageBindings, ctx, env, parentArtwork);
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
@@ -411,7 +414,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
   if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
-    return <Box renderNode={SkinNode} node={node} ctx={ctx} />;
+    return <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={parentArtwork} />;
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
@@ -433,7 +436,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
     ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
-    {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
+    {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} artwork={artwork} />)}
   </>;
   if (node.profileMenu) children = <ProfileMenuTextLayout>{children}</ProfileMenuTextLayout>;
   let element: ReactNode;
@@ -468,7 +471,7 @@ interface CardExpansion {
   expand(aspect: number): void;
 }
 
-export function PreviewCardBox({ node, ctx, renderNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; renderNode: RenderNode }) {
+export function PreviewCardBox({ node, ctx, parentArtwork, renderNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const [aspect, expand] = useState(0);
   const frame = useRef<HostInstance>(null);
   useLayoutEffect(() => {
@@ -494,15 +497,16 @@ export function PreviewCardBox({ node, ctx, renderNode }: { node: Extract<RNode,
     if (preview?.kind !== 'widget' || !preview.params.artHeightPerWidth) continue;
     const [width, height] = rowCardAspect(ctx.row?.card)?.split('/').map(Number) ?? [];
     const artHeightPerWidth = width && height ? height / width : Number(preview.params.artHeightPerWidth);
-    if (artHeightPerWidth > 0) return <Box renderNode={renderNode} node={node} ctx={ctx} cardExpansion={{ artwork, artHeightPerWidth, aspect, frame, expand }} />;
+    if (artHeightPerWidth > 0) return <Box renderNode={renderNode} node={node} ctx={ctx} parentArtwork={parentArtwork} cardExpansion={{ artwork, artHeightPerWidth, aspect, frame, expand }} />;
   }
-  return <Box renderNode={renderNode} node={node} ctx={ctx} />;
+  return <Box renderNode={renderNode} node={node} ctx={ctx} parentArtwork={parentArtwork} />;
 }
 
 const FocusWithin = createContext<ReturnType<typeof focusWithinTracker> | undefined>(undefined);
 
-export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; renderNode: RenderNode }) {
+export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
+  const artwork = useArtworkAvailability(node.imageBindings, ctx, host.env, parentArtwork);
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
   const labelContent = useContext(PressLabelContent);
@@ -895,9 +899,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const children = node.children.map((child, i) => {
     if (i === pinIndex) return null;
     if (overHero && headerFill(child)) return null;
-    if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} /></InHeader.Provider>;
-    if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>;
-    return <SkinNode key={i} node={child} ctx={ctx} />;
+    if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} artwork={artwork} /></InHeader.Provider>;
+    if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} artwork={artwork} /></ReadingStop.Provider>;
+    return <SkinNode key={i} node={child} ctx={ctx} artwork={artwork} />;
   });
   if (route && lead) children.unshift(<Fragment key="lead">{lead}</Fragment>);
   let content: ReactNode = children;

@@ -1,3 +1,4 @@
+import type { ArtworkAvailability } from './artwork-failure';
 import { PreferredRouteFocus } from './focus-boundary';
 // Select the renderer for each node and compose document routes and their host providers.
 import { homeFocusOwner, preferredFocusDestination } from './home-focus-owner';
@@ -383,7 +384,7 @@ function ownerAllowsPress(press: RPress | undefined, ctx: Ctx, env: Env): boolea
 
 /** Redraws its node afresh each time its onChange value changes, so the node's change motion plays
  * from the start; the first draw plays nothing. */
-function Changed({ node, ctx, route, hero }: { node: RNode; ctx: Ctx; route?: boolean; hero?: boolean }) {
+function Changed({ node, ctx, route, hero, artwork }: { node: RNode; ctx: Ctx; route?: boolean; hero?: boolean; artwork?: ArtworkAvailability }) {
   const { env } = useHost();
   const value = fill(node.onChange!.value, ctx, env);
   const last = useRef(value);
@@ -393,7 +394,7 @@ function Changed({ node, ctx, route, hero }: { node: RNode; ctx: Ctx; route?: bo
     count.current++;
   }
   return <ChangeCount.Provider value={count.current}>
-    <SkinNodeView key={count.current} node={node} ctx={ctx} route={route} hero={hero} changed />
+    <SkinNodeView key={count.current} node={node} ctx={ctx} route={route} hero={hero} artwork={artwork} changed />
   </ChangeCount.Provider>;
 }
 
@@ -411,7 +412,7 @@ function OpenLinkControl({ press, node, ctx: given, children }: { press: RPress;
   return reason === null ? children : null;
 }
 
-function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode; ctx: Ctx; route?: boolean; hero?: boolean; changed?: boolean }) {
+function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { node: RNode; ctx: Ctx; route?: boolean; hero?: boolean; changed?: boolean; artwork?: ArtworkAvailability }) {
   // Screens: this node reads records through its own reader, so a push redraws only its readers.
   const ctx = useScopedReads(given);
   useSearchRenderCommit(node.kind, !!(ctx.searchTitle || ctx.searchResult || ctx.searchSource));
@@ -435,7 +436,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
     && node.children.some(child => child.id === 'vela-library-views')) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} />
+      <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />
     </View>;
   }
   if (hiddenLibraryNav && node.id === 'vela-library-views' && (node.kind === 'box' || node.kind === 'widget')) {
@@ -490,20 +491,20 @@ function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode;
   // A menu or drawer that opens with a motion also leaves with one (not on TV, whose focus motion
   // is the only one).
   if (node.kind === 'box' && node.press?.action !== 'openLink' && node.escape?.length && node.motion && !Platform.isTV) {
-    return <MenuPresence shown={holds(node.when, ctx, env)} still={env.still}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} /></MenuPresence>;
+    return <MenuPresence shown={holds(node.when, ctx, env, artwork)} still={env.still}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} /></MenuPresence>;
   }
-  if (!holds(node.when, ctx, env)) return null;
+  if (!holds(node.when, ctx, env, artwork)) return null;
   // Screens: a node whose bound value changes plays its onChange motion (a score pops).
-  if (node.onChange && !changed && !liteRender()) return <Changed node={node} ctx={ctx} route={route} hero={hero} />;
+  if (node.onChange && !changed && !liteRender()) return <Changed node={node} ctx={ctx} route={route} hero={hero} artwork={artwork} />;
   switch (node.kind) {
     case 'box': return node.press?.action === 'openLink'
-      ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} /></OpenLinkControl>
+      ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} /></OpenLinkControl>
       : node.group && node.press && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
-        ? <PreviewCardBox renderNode={SkinNode} node={node} ctx={ctx} />
+        ? <PreviewCardBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />
       : (plainBoxes || liteRender()) && !route && !hero && plainBox(node, liteRender() && env.route === 'home' && !!ctx.row && !!ctx.card)
-      ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} /> : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} />;
+      ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} /> : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />;
     case 'text': return <TextNode node={node} ctx={ctx} />;
-    case 'image': return <ImageNode renderNode={SkinNode} node={node} ctx={ctx} />;
+    case 'image': return <ImageNode renderNode={SkinNode} node={node} ctx={ctx} artwork={artwork} />;
     case 'icon': return <Icon node={node} ctx={ctx} />;
     case 'slot': return <Slot node={node} ctx={ctx} />;
     case 'widget': return node.widget === 'cardPreview' && liteRender() ? null : <Widget node={node} ctx={ctx} />;
@@ -530,7 +531,7 @@ function usePager(rowId: string | undefined): void {
 
 // Local focus changes redraw that control/group, not every sibling in its row.
 const SkinNode = memo(SkinNodeView, (a, b) => a.node === b.node && a.route === b.route
-  && a.hero === b.hero
+  && a.hero === b.hero && a.artwork === b.artwork
   && (a.ctx === b.ctx || Object.keys(a.ctx).length === Object.keys(b.ctx).length
     && (Object.keys(a.ctx) as (keyof Ctx)[]).every(key => a.ctx[key] === b.ctx[key] || key === 'screen' && sameScreenScope(a.ctx.screen, b.ctx.screen))));
 
