@@ -393,7 +393,8 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     });
     // Simulate an Ether route ceiling below the local selector’s 540p budget.
     const opening = converted.qualities.find(q => q.height === 360);
-    if (request.abr && opening) plan.openingVariant = {
+    if (request.abr?.estimateSource === 'history' && opening &&
+      opening.bitrate <= request.abr.sustainableBitrateKbps * 1000) plan.openingVariant = {
       id: opening.id, height: opening.height, bitrateKbps: Math.ceil(opening.bitrate / 1000),
       mode: 'transcode', reason: 'Opening within the measured route limit.',
     };

@@ -37,6 +37,7 @@ export interface CoreState {
   bufferAheadSeconds: number | null;
   readAheadSeconds: number | null;
   throughputBps: number | null;
+  directBody?: { bytes: number; bps: number; at: number };
   throughputHistory: number[];
   /** Grows with every byte received, packet demuxed and frame decoded (Snapshot.loadProgress). */
   loadProgress: number;

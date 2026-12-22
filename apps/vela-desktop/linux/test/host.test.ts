@@ -94,6 +94,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     tick!();
     await new Promise(setImmediate);
     expect(snapshots.at(-1)).toMatchObject({ state: 'loading', strategy: null });
+    expect(observations).toHaveLength(0);
 
     sendMpvEvent!({ event: 'file-loaded' });
     position = 10;

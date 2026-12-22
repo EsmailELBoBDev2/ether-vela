@@ -3,7 +3,7 @@ import { hasAdaptiveRungWarming } from '../adapter/capabilities';
 import { AUDIO_SHAPING_KEYS, audioShapingDefaults, audioShapingRoutes, shapingActive, shapingFor, type AudioShapingRoutes } from '../audio/shaping';
 import type { Downloads } from './downloads';
 import { adaptiveRungs, adaptiveVod, adaptiveVodPolicy, openingHint, openingQuality, transcodeOpeningBudget } from '../adaptive-vod';
-import { adaptivePath, playerAdapts } from '../delivery';
+import { adaptivePath, deliveryWatch, heardDelivery, measuredDeliveryBody, playerAdapts } from '../delivery';
 import { discReachedEnd } from '../disc/playback-end';
 import type { SecretStore } from '../session';
 // Playback: the plan for a title, extra or channel; following the session while it plays (the
@@ -211,6 +211,8 @@ interface Intent {
   liveResume?: LiveResume;
   resumeAutomatic?: boolean;
   recoveryBitrateBps?: number;
+  /** Null records a direct stall for which this playback has no usable measurement. */
+  directRecoveryRate?: number | null;
   displayLimit?: StreamingLimit;
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
@@ -283,11 +285,18 @@ export function withoutHDR(client: V.ClientCapabilities): V.ClientCapabilities {
 
 type DeliveryRate = { bps: number; at: number };
 
+function directFile(plan: V.PlaybackPlan | null | undefined): boolean {
+  if (!plan || plan.live || plan.catchUp || plan.channelId || plan.extraId || plan.media === 'audio') return false;
+  const path = plan.paths?.find(path => path.id === plan.selectedPathId);
+  return path?.transport === 'file' && (path.kind === 'direct' || path.original === true);
+}
+
 export class Playback {
   private readonly deliveryHistory = new Map<string, DeliveryRate>();
   private opening?: {
     sessionId: string; sourceGeneration: number; seekGeneration: number; key: string; openingBudget: number; openingId?: string; openingHeight?: number;
     observed?: { bytes: number; bps: number }; savedAt?: number;
+    direct?: { watch: ReturnType<typeof deliveryWatch>; measured?: DeliveryRate; since: number; lastBodyAt?: number };
   };
 
   openingSelection(plan: V.PlaybackPlan) {
@@ -299,11 +308,15 @@ export class Playback {
   observeAdaptiveBody(sessionId: string, sourceGeneration: number, seekGeneration: number, sample: { bytes: number; bps: number }) {
     const state = this.opening;
     const plan = this.box.get().playback.plan;
-    if (!state || !plan || state.sessionId !== sessionId || state.sourceGeneration !== sourceGeneration ||
+    if (!state || !adaptiveVodPolicy(plan) || !plan || state.sessionId !== sessionId || state.sourceGeneration !== sourceGeneration ||
       state.seekGeneration !== seekGeneration || plan.sessionId !== sessionId || plan.sourceGeneration !== sourceGeneration ||
       plan.seekGeneration !== seekGeneration || !Number.isFinite(sample.bps) || sample.bps <= 0 ||
-      !Number.isFinite(sample.bytes) || sample.bytes < adaptiveVod.firstUpgradeMinBodyBytes ||
+      sample.bps > 10_000_000_000 || !Number.isFinite(sample.bytes) || sample.bytes < adaptiveVod.firstUpgradeMinBodyBytes ||
       (state.observed?.bytes === sample.bytes && state.observed.bps === sample.bps)) return;
+    this.saveDeliveryBody(state, sample);
+  }
+
+  private saveDeliveryBody(state: NonNullable<Playback['opening']>, sample: { bytes: number; bps: number }) {
     state.observed = sample;
     const previous = this.deliveryHistory.get(state.key);
     const rate = { bps: previous ? previous.bps * 0.7 + sample.bps * 0.3 : sample.bps, at: Date.now() };
@@ -752,7 +765,6 @@ export class Playback {
           const { audioShaping: _removed, ...features } = client.features;
           client = { ...client, features };
         }
-        const recoveryBitrateBps = intent.recoveryBitrateBps;
         const explicit = target.kind !== 'title' || target.audio || target.versionId || target.mediaSourceId || client.maxBitrate || this.fixedQuality;
         let displaySample = explicit || intent.displayLimit ? undefined : this.session.playbackDisplay?.();
         if (displaySample && this.session.features?.sdrViewport?.available === true) {
@@ -765,13 +777,14 @@ export class Playback {
             client = { ...withoutHDR(client), hdr: [] };
           }
         }
-        if (target.kind === 'title' && !target.audio && !this.fixedQuality && connection.record?.kind === 'ether' &&
+        const etherVideo = connection.record?.kind === 'ether' && target.kind === 'title' && !target.audio;
+        const canRecoverDirect = etherVideo && ['web', 'android', 'androidtv', 'ios', 'ipados', 'tvos', 'macos', 'windows'].includes(client?.device?.platform);
+        if (etherVideo && intent.directRecoveryRate !== null && !this.fixedQuality &&
           this.session.features?.adaptiveHLS?.available && !intent.openingHint) {
           const screen = sdrViewport ? { width: sdrViewport.maxWidth, height: sdrViewport.maxHeight } : this.session.playbackScreenSize?.();
           const metered = this.box.get().playerSettings.metered;
           const key = `abr.body.${connection.record.origin}.${metered ? 'metered' : 'unmetered'}`;
-          const hint = openingHint(client, screen, metered, this.priorDeliveryRate(key)?.bps);
-          if (hint && recoveryBitrateBps) hint.sustainableBitrateKbps = Math.min(hint.sustainableBitrateKbps, Math.max(1, Math.floor(recoveryBitrateBps / 1000)));
+          const hint = openingHint(client, screen, metered, intent.directRecoveryRate ?? this.priorDeliveryRate(key)?.bps);
           intent.openingHint = hint;
         }
         mark?.('start_request');
@@ -784,11 +797,11 @@ export class Playback {
           ...(target.kind === 'title' && target.versionId ? { versionId: target.versionId } : {}),
           ...(target.kind === 'title' && target.context && this.session.features?.playContexts?.available ? { context: target.context } : {}),
           ...(target.kind === 'title' && target.audioTrackId && !this.recovering ? { audioTrackId: target.audioTrackId } : {}),
-          // On web the last working rung limits startup only. A client cap would
-          // remove higher renditions from the replacement session permanently.
-          client: recoveryBitrateBps === undefined || (client.mse && intent.openingHint) ? client : {
-            ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, recoveryBitrateBps),
+          client: intent.directRecoveryRate == null ? client : {
+            ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity,
+              Math.max(1, Math.floor(intent.directRecoveryRate * adaptiveVod.bandwidthFraction))),
           },
+          ...(canRecoverDirect ? { directStallRecovery: true } : {}),
           ...(sdrViewport ? { sdrViewport } : {}),
           ...(intent.openingHint ? { abr: intent.openingHint } : {}),
           ...(shaping ? { audioShaping: shaping.values, subtitleTrackId: shaping.subtitleTrackId } : {}),
@@ -902,7 +915,8 @@ export class Playback {
     }
     // Resolve the viewer's fixed path (or Automatic) before publishing the replacement.
     // Ether can answer the same Auto request with a direct file or an adaptive master.
-    const webAuto = !!intent.openingHint && client.mse === true;
+    const webAuto = target.kind === 'title' && !target.audio && client?.mse === true && !this.fixedQuality &&
+      connection.record?.kind === 'ether' && this.session.features?.adaptiveHLS?.available === true;
     const heldSession = this.held.get(plan.sessionId);
     if (heldSession) heldSession.webAuto = webAuto;
     const directAuto = webAuto && plan.paths.some(path => path.id === plan.selectedPathId && path.kind === 'direct');
@@ -1066,7 +1080,8 @@ export class Playback {
     if (notice) this.liveRecoveryNotice = { sessionId: plan.sessionId, text: notice };
     this.pendingTimeshiftRecovery = timeshiftRecovery;
     this.opening = undefined;
-    if (adaptiveVodPolicy(plan)) {
+    const tracksDirectDelivery = connection.record?.kind === 'ether' && directFile(plan);
+    if (adaptiveVodPolicy(plan) || tracksDirectDelivery) {
       const key = `abr.body.${connection.record.origin}.${this.box.get().playerSettings.metered ? 'metered' : 'unmetered'}`;
       const maxHeight = Math.min(client.maxHeight ?? Infinity, display?.height || this.session.playbackScreenSize?.()?.height || Infinity,
         sdrViewport?.maxHeight ?? Infinity);
@@ -1076,7 +1091,8 @@ export class Playback {
       const openingBudget = preferred?.bitrate ?? transcodeOpeningBudget(plan, this.box.get().playerSettings.metered,
         prior?.bps, maxHeight, openingLimit);
       this.opening = { sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration,
-        seekGeneration: plan.seekGeneration, key, openingBudget, openingId: preferred?.id, openingHeight: preferred?.height };
+        seekGeneration: plan.seekGeneration, key, openingBudget, openingId: preferred?.id, openingHeight: preferred?.height,
+        ...(tracksDirectDelivery ? { direct: { watch: deliveryWatch(), since: Date.now() } } : {}) };
     }
     this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, handoffFrom, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
     this.snapshot({ sessionId: plan.sessionId, live: null, position: plan.positionSeconds ?? 0, state: 'loading' });
@@ -1525,6 +1541,16 @@ export class Playback {
     this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
     const recoveryBitrateBps = stalled && current.target.kind === 'title' && !this.fixedQuality &&
       adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
+    const direct = this.opening;
+    const rate = direct?.direct?.measured;
+    const recoveringDirect = stalled && directFile(current.plan);
+    const automaticDirect = recoveringDirect && current.target.kind === 'title' && !current.target.audio &&
+      !current.target.versionId && !current.target.mediaSourceId && !this.fixedQuality && !this.explicitQuality &&
+      !current.plan?.rememberedChoice?.active && !current.versions?.rememberedChoice?.active;
+    const currentDirectRate = automaticDirect && this.watch?.sessionPresented && this.stall?.marks?.seekTarget === null &&
+      this.seeking.size === 0 && direct?.sessionId === sessionId && direct.sourceGeneration === current.plan?.sourceGeneration &&
+      direct.seekGeneration === current.plan?.seekGeneration && rate && Date.now() - rate.at <= 60_000 ? rate.bps : null;
+    const directRecoveryRate = recoveringDirect ? currentDirectRate : undefined;
     this.frameDropLimit = dropLimit ?? this.frameDropLimit;
     this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1, presented: this.watch?.presented };
     this.bufferedRecovery = bufferedHandoff;
@@ -1573,7 +1599,7 @@ export class Playback {
     }
     const stop = (sdr || dropLimit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      recoveryBitrateBps, displayLimit: this.frameDropLimit,
+      recoveryBitrateBps, directRecoveryRate, displayLimit: this.frameDropLimit,
       resumeAutomatic: !this.frameDropLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
       atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport, stop, sampleOutput);
     return true;
@@ -2927,6 +2953,8 @@ export class Playback {
     duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null;
     backend?: string | null; droppedFrames?: number | null; totalFrames?: number | null; speed?: number; waiting?: boolean;
     video?: { width: number; height: number } | null;
+    directBody?: { bytes: number; bps: number; at: number };
+    receivedMediaBytes?: number | null;
   }, display?: { width?: number; height?: number }): boolean | undefined {
     const current = this.box.get().playback;
     if (snapshot.sessionId !== current.sessionId || (this.recovering && !this.bufferedRecovery)) return;
@@ -3071,6 +3099,31 @@ export class Playback {
         this.subtitleReported = snapshot.subtitleTrackId;
         this.subtitle = snapshot.subtitleTrackId;
         this.subtitleChoice = trackChoice(current.plan, current.plan?.subtitleTracks, this.subtitle ?? undefined);
+      }
+    }
+    const delivery = this.opening;
+    if (!stale && plan && delivery?.direct && delivery.sessionId === plan.sessionId && directFile(plan) &&
+        at.sourceGeneration === plan.sourceGeneration && at.seekGeneration === plan.seekGeneration) {
+      const now = Date.now();
+      if (delivery.sourceGeneration !== at.sourceGeneration || delivery.seekGeneration !== at.seekGeneration || snapshot.seekTarget != null) {
+        delivery.sourceGeneration = at.sourceGeneration;
+        delivery.seekGeneration = at.seekGeneration;
+        delivery.direct = { watch: deliveryWatch(), since: now };
+        delivery.observed = undefined;
+      }
+      const direct = delivery.direct;
+      direct.watch = heardDelivery(direct.watch, { ...snapshot, ...at, loadProgress: snapshot.receivedMediaBytes }, now);
+      const body = snapshot.directBody;
+      const newBody = body && body.at >= direct.since && body.at <= now && now - body.at <= 15_000 &&
+        body.at !== direct.lastBodyAt && snapshot.seekTarget == null &&
+        (snapshot.state === 'playing' || snapshot.state === 'buffering') ? body : undefined;
+      if (newBody) direct.lastBodyAt = newBody.at;
+      const sample = newBody ?? measuredDeliveryBody(direct.watch, now);
+      if (sample && sample.bytes >= adaptiveVod.firstUpgradeMinBodyBytes && Number.isFinite(sample.bps) &&
+          sample.bps > 0 && sample.bps <= 10_000_000_000 &&
+          (newBody || sample.bytes !== delivery.observed?.bytes || sample.bps !== delivery.observed.bps)) {
+        direct.measured = { bps: sample.bps, at: now };
+        this.saveDeliveryBody(delivery, sample);
       }
     }
     if (this.stall && !stale && snapshot.sessionId && current.phase === 'playing') {

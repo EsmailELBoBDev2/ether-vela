@@ -68,6 +68,7 @@ export interface HostMediaState {
   closingRuntime: Promise<void>;
   backend: Snapshot['backend'];
   nativeOrigin: number;
+  nativeFileStartedAt?: number;
   nativeDolbyVision?: boolean;
   nativeObjectURL?: string;
 }

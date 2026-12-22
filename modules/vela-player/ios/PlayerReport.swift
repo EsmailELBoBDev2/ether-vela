@@ -300,6 +300,7 @@ final class PlayerReport {
             "requiredBandwidthBps": nil,
             "bufferAheadSeconds": state.cacheAhead,
             "loadProgress": state.loadProgress,
+            "receivedMediaBytes": state.receivedMediaBytes,
             "pendingSubtitleTrackId": nil,
             "subtitleError": state.subtitleError,
             "subtitleStyle": nativeCaption ? nil : SubtitleAppearance.current.snapshot.merging(["offsetSeconds": state.subtitleOffset]) { $1 },
@@ -439,7 +440,6 @@ final class PlayerReport {
             "playableRanges": playable(state).map { ["startSeconds": $0.start, "endSeconds": $0.end] },
             "selectedPathId": path.id,
         ]
-        observation["throughputBps"] = state.cacheSpeed.map { Double($0 * 8) }
         observation["droppedFrames"] = state.droppedFrames
         if !audioClientOnly {
             observation["audioTrackId"] = audioTrackId

@@ -153,6 +153,9 @@ export interface Snapshot {
   warmRung?: { variant: number; attempt: number };
   /** Rate of a completed, unpaced media body, scoped to this load. */
   adaptiveBody?: { bytes: number; bps: number };
+  /** A completed direct-file transfer or a counter of actual response-body bytes for this load. */
+  directBody?: { bytes: number; bps: number; at: number };
+  receivedMediaBytes?: number | null;
   audioShapingState?: 'off' | 'applied' | 'unavailable';
   /** The current route can decode to PCM for shaping, even with the controls off. */
   audioShapingAvailable?: boolean;

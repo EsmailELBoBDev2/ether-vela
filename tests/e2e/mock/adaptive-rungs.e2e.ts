@@ -19,11 +19,14 @@ test('MSE opens on the sustainable encoder without warming or requesting an unsu
     })).status).toBe(200);
   };
   const requests: string[] = [];
+  const starts: unknown[] = [];
+  const deliveryKey = `vela.pref.abr.body.${origin}.unmetered`;
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path === '/vela/v0/playback') starts.push(request.postDataJSON()?.abr);
     const match = /\/v(360|540|720)\/(?:init\.mp4|seg-\d+\.m4s)$/.exec(path);
     if (match) requests.push(match[1]);
-    if (path.endsWith('/warm')) requests.push('warm');
+    if (path.endsWith('/warm') && request.postDataJSON()?.variant === 2) requests.push('warm-720');
   });
   await page.addInitScript(() => {
     Object.defineProperty(window, 'VideoDecoder', { configurable: true, value: undefined });
@@ -38,18 +41,26 @@ test('MSE opens on the sustainable encoder without warming or requesting an unsu
   });
   try {
     await write(faults, { adaptiveRungFacts: true });
-    for (let i = 0; i < 2; i++) {
+    for (const measured of [false, true]) {
+      await page.evaluate(({ key, measured }) => {
+        if (measured) localStorage.setItem(key, JSON.stringify({ bps: 1_300_000, at: Date.now() }));
+        else localStorage.removeItem(key);
+      }, { key: deliveryKey, measured });
+      starts.length = 0;
       requests.length = 0;
       await app.open('/vela/watch/title-1-2?positionSeconds=0');
       const video = page.getByTestId('watch-stage').locator('video');
-      await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
-        height: value.videoHeight, playing: value.currentTime > 1,
-      })), { timeout: 30_000 }).toEqual({ height: 360, playing: true });
-      // It opens on the sustainable 360p encoder, never warms or asks for the unsustainable 720p
-      // (speed 0.8), and may climb to the sustainable 540p once playing (fast first upgrade).
-      expect(requests[0]).toBe('360');
-      expect(requests).not.toContain('warm');
+      await expect.poll(() => video.evaluate((value: HTMLVideoElement) => value.currentTime > 1),
+        { timeout: 30_000 }).toBe(true);
+      if (measured) {
+        expect(starts[0]).toMatchObject({ estimateSource: 'history', sustainableBitrateKbps: 845 });
+        expect(requests[0]).toBe('360');
+      } else {
+        expect(starts).toEqual([undefined]);
+        expect(requests[0]).toBe('540');
+      }
       expect(requests).not.toContain('720');
+      expect(requests).not.toContain('warm-720');
       await app.open('/vela/');
     }
   } finally {
@@ -95,6 +106,34 @@ test('MSE starts on the server rendition when a fixed path lists multiple offers
   } finally {
     await app.open('/vela/');
     expect((await setFault(saved.serverOwnedRungStart)).status).toBe(200);
+    expect((await fetch(watch, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savedWatch),
+    })).status).toBe(200);
+  }
+});
+
+test('cold Auto plays the original file without an opening hint', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const watch = origin + '/__admin/download-watch/title-1-2';
+  const savedWatch = await (await fetch(watch)).json();
+  const media: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/sessions/media/')) media.push(path);
+  });
+  try {
+    await app.open('/vela/watch/title-1-2?positionSeconds=0');
+    const video = page.getByTestId('watch-stage').locator('video');
+    await expect.poll(() => video.evaluate((value: HTMLVideoElement) => value.currentTime > 1),
+      { timeout: 30_000 }).toBe(true);
+    const start = await fetch(origin + '/__e2e/last-playback');
+    expect(start.status).toBe(200);
+    expect(await start.json()).not.toHaveProperty('abr');
+    expect(media.some(path => path.endsWith('/direct.mp4'))).toBe(true);
+  } finally {
+    await app.open('/vela/');
     expect((await fetch(watch, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savedWatch),
     })).status).toBe(200);

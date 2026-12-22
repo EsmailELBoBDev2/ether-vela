@@ -256,6 +256,7 @@ internal class PlayerReport(
       "requiredBandwidthBps" to null,
       "bufferAheadSeconds" to state.cacheAhead,
       "loadProgress" to state.receivedBytes,
+      "receivedMediaBytes" to state.receivedBytes.takeIf { current },
       "pendingSubtitleTrackId" to null,
       "subtitleError" to null,
       "subtitleStyle" to if (previewing) null else subtitleLook.snapshot,
@@ -369,7 +370,6 @@ internal class PlayerReport(
         playable(state).map { mapOf("startSeconds" to it.first, "endSeconds" to it.second) },
       "selectedPathId" to pathId,
     )
-    throughput(state)?.let { observation["throughputBps"] = it }
     state.droppedFrames?.let { observation["droppedFrames"] = it }
     if (!audioClientOnly) {
       audioTrackId?.let { observation["audioTrackId"] = it }

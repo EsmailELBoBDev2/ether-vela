@@ -64,9 +64,12 @@ export class BandwidthEstimator {
   get bps(): number | null {
     return this.fast ? Math.min(this.fast, this.slow) : null;
   }
+  latestTransfer?: { bytes: number; bps: number; at: number };
   sample(bytes: number, elapsedMs: number, cached: boolean) {
     if (cached || bytes < 16384 || elapsedMs < 50) return;
     this.record(bytes, elapsedMs, elapsedMs);
+    const bps = (bytes * 8000) / elapsedMs;
+    this.latestTransfer = { bytes, bps, at: Date.now() };
   }
 
   sampleSegment(

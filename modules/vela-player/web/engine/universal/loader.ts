@@ -20,6 +20,7 @@ export interface UniversalReadout {
   format?: import('../format-info').PlaybackFormat | null;
   bufferAheadSeconds?: number | null;
   throughputBps?: number | null;
+  directBody?: { bytes: number; bps: number; at: number };
   throughputHistory?: number[];
   /** Snapshot.loadProgress, where the runtime can tell. */
   loadProgress?: number | null;

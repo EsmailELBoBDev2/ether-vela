@@ -161,15 +161,20 @@ test('a transcode opens within the network, device, viewer and encoder ceilings'
   expect(mayAbandonOpeningLoad(false, false, true)).toBe(true);
 });
 
-test('Ether opening hint sends the active viewport, cold network class and a once-discounted rate in kbps', () => {
+test('Ether opening hint sends the active viewport, network class and a once-discounted rate in kbps', () => {
   const screen = { width: 1920, height: 1080 };
   const client = { hls: true, maxWidth: 1280, maxHeight: 720 } as import('../src/wire').ClientCapabilities;
-  expect(openingHint(client, screen, true)).toEqual({ viewport: { width: 1280, height: 720 },
-    estimateSource: 'seed', networkClass: 'metered', sustainableBitrateKbps: 4000 });
+  for (const bps of [undefined, 0, -1, Infinity, NaN]) {
+    expect(openingHint(client, screen, false, bps)).toBeUndefined();
+    expect(openingHint(client, screen, true, bps)).toBeUndefined();
+  }
+  expect(openingHint({ ...client, maxBitrate: 4e6 }, screen, true, 20e6)).toEqual({
+    viewport: { width: 1280, height: 720 }, estimateSource: 'history', networkClass: 'metered', sustainableBitrateKbps: 13000,
+  });
   expect(openingHint(client, screen, false, 20e6)).toMatchObject({ sustainableBitrateKbps: 13000, estimateSource: 'history' });
-  expect(openingHint({ ...client, maxBitrate: 4e6 }, screen, false, 20e6)?.sustainableBitrateKbps).toBe(4000);
-  expect(openingHint(client, undefined, true)).toBeUndefined();
-  expect(openingHint({ ...client, hls: false }, screen, true)).toBeUndefined();
+  expect(openingHint({ ...client, maxBitrate: 4e6 }, screen, false, 20e6)?.sustainableBitrateKbps).toBe(13000);
+  expect(openingHint(client, undefined, true, 20e6)).toBeUndefined();
+  expect(openingHint({ ...client, hls: false }, screen, true, 20e6)).toBeUndefined();
 });
 
 test('only admit an exact eligible master offer and require history for a verified copy peak', () => {
@@ -189,10 +194,10 @@ test('only admit an exact eligible master offer and require history for a verifi
   expect(openingQuality({ ...plan, openingVariant: undefined }, hint)).toBeUndefined();
 });
 
-test('an Ether-selected copy beats the seed only within the declared codecs and cap', () => {
+test('an Ether-selected copy can exceed the route hint only within the declared codecs and cap', () => {
   const client = { mse: true, videoCodecs: ['hevc'], audioCodecs: ['aac'] } as import('../src/wire').ClientCapabilities;
-  const hint = openingHint(client, { width: 3840, height: 2160 }, false)!;
-  expect(hint.sustainableBitrateKbps).toBe(10000);
+  const hint = openingHint(client, { width: 3840, height: 2160 }, false, 16e6)!;
+  expect(hint.sustainableBitrateKbps).toBe(10400);
   const copy = { id: 'copy', url: '/copy', height: 2160, width: 3840, bitrate: 48_200_000, videoCodec: 'hvc1.1', audioCodec: 'mp4a.40.2' };
   const low = { ...copy, id: 'low', url: '/low', height: 720, width: 1280, bitrate: 7_400_000 };
   const plan = { selectedPathId: 'master', paths: [

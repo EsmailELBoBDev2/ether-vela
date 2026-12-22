@@ -47,22 +47,21 @@ export function openingHint(
   client: ClientCapabilities, screen: { width: number; height: number } | undefined,
   metered: boolean, previousBps?: number,
 ): PlaybackRequest['abr'] {
-  if (!screen || !(client.hls || client.mse)) return;
+  if (!screen || !(client.hls || client.mse) || previousBps === undefined ||
+    !Number.isFinite(previousBps) || previousBps <= 0) return;
   const width = Math.floor(Math.min(screen.width, client.maxWidth ?? Infinity));
   const height = Math.floor(Math.min(screen.height, client.maxHeight ?? Infinity));
   if (![width, height].every(n => Number.isFinite(n) && n >= 2 && n <= 32768)) return;
-  const measured = previousBps !== undefined && Number.isFinite(previousBps) && previousBps > 0;
-  const seed = STREAMING_LIMITS[metered ? '720p' : '1080p'];
-  const rate = Math.min(client.maxBitrate ?? Infinity, measured ? previousBps * adaptiveVod.bandwidthFraction : seed.maxBitrate);
+  const rate = previousBps * adaptiveVod.bandwidthFraction;
   return { viewport: { width, height }, networkClass: metered ? 'metered' : 'unmetered',
     sustainableBitrateKbps: Math.max(1, Math.min(10_000_000, Math.floor(rate / 1000))),
-    estimateSource: measured ? 'history' : 'seed' };
+    estimateSource: 'history' };
 }
 
 /** Validate against the selected master's offers. Never manufacture a URL from a server hint. */
 export function openingQuality(plan: PlaybackPlan, hint: PlaybackRequest['abr'], client?: ClientCapabilities) {
   const opening = plan.openingVariant;
-  if (!hint || !opening?.id || !adaptiveVodPolicy(plan)) return;
+  if (hint?.estimateSource !== 'history' || !opening?.id || !adaptiveVodPolicy(plan)) return;
   const path = plan.paths.find(p => p.id === plan.selectedPathId);
   const quality = path?.qualities?.find(q => q.id === opening.id);
   if (!quality || quality.height !== opening.height || quality.width > hint.viewport.width ||
@@ -81,7 +80,7 @@ export function openingQuality(plan: PlaybackPlan, hint: PlaybackRequest['abr'],
       quality.height > (client.maxHeight ?? Infinity) ||
       !supports(quality.codec || quality.videoCodec, client.videoCodecs) ||
       (quality.audioCodec && !supports(quality.audioCodec, client.audioCodecs))) return;
-  } else if (opening.bitrateKbps > hint.sustainableBitrateKbps || (rung.copy && hint.estimateSource !== 'history')) return;
+  } else if (opening.bitrateKbps > hint.sustainableBitrateKbps) return;
   return quality;
 }
 

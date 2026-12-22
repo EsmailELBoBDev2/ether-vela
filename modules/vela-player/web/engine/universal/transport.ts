@@ -1,6 +1,6 @@
 import { BandwidthEstimator } from '../abr';
 export interface TransferSample {bytes:number;milliseconds:number;cached:boolean}
-export interface NetworkReadout {throughputBps:number|null;history:number[]}
+export interface NetworkReadout {throughputBps:number|null;history:number[];latestTransfer?:BandwidthEstimator['latestTransfer']}
 const decoders=new WeakMap<object,{generation:number;bandwidth:BandwidthEstimator}>();
 /** Called only after the library has rejected stale worker generations. */
 export function recordDecoderTransfer(owner:object,generation:number,sample:TransferSample){
@@ -12,7 +12,7 @@ export function recordDecoderTransfer(owner:object,generation:number,sample:Tran
 }
 export function decoderNetwork(owner:object,generation:number|null):NetworkReadout{
   const state=decoders.get(owner);
-  return state&&state.generation===generation?{throughputBps:state.bandwidth.bps,history:state.bandwidth.history}: {throughputBps:null,history:[]};
+  return state&&state.generation===generation?{throughputBps:state.bandwidth.bps,history:state.bandwidth.history,latestTransfer:state.bandwidth.latestTransfer}: {throughputBps:null,history:[]};
 }
 /** Browser network timing excludes decoder-driven consumption/backpressure.
  * Never clone or intercept private media bytes; unsupported timing stays unknown. */

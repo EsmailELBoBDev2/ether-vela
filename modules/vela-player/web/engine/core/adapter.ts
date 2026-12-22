@@ -215,6 +215,7 @@ export class UniversalRuntime implements OriginalBackend {
       video: track ? videoInfo({ ...track, dvProfile: this.core.hlsDolbyVision?.dvProfile ?? (!this.media?.hls ? this.media?.video.dvProfile : undefined), colorTransfer: track.color.transfer ?? undefined }) : null,
       bufferAheadSeconds: state.bufferAheadSeconds,
       throughputBps: state.throughputBps,
+      directBody: state.directBody,
       throughputHistory: state.throughputHistory,
       loadProgress: state.loadProgress,
       state: state.state === 'idle' ? 'loading' : state.state,

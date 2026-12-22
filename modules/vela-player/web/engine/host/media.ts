@@ -42,6 +42,7 @@ export function resetMedia(context: HostContext, keepPicture = false) {
   context.watchdog.startTimer = undefined;
   releaseOriginal(context);
   context.media.nativeOrigin = 0;
+  context.media.nativeFileStartedAt = undefined;
   context.media.nativeDolbyVision = undefined;
   context.playback.terminalMedia = undefined;
   context.surface.video.pause();
@@ -234,6 +235,7 @@ export async function activateSource(
           : media.url;
       }
       cancelled(token.signal);
+      if (context.media.backend === 'file') context.media.nativeFileStartedAt = performance.now();
       context.surface.video.src = attached;
     }
     await Promise.all([metadata(context, token), initialPosition]);
