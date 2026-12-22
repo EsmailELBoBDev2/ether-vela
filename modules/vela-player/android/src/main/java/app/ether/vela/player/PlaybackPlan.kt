@@ -176,6 +176,8 @@ internal class PlaybackPlan(
   val audioOnly: Boolean = false,
   val playActionId: String? = null,
   val adaptiveVod: AdaptiveVodPolicy? = null,
+  val catchUp: Boolean = false,
+  val ladderSize: Int = ladder.size,
 ) {
   /** Start over: a live (EVENT) playlist that begins at the programme's start; it is joined at the plan position. */
   val startOver: Boolean
@@ -218,6 +220,7 @@ internal class PlaybackPlan(
         adaptiveVod = AdaptiveVodPolicy.from(value),
         live = value.text("channelId") != null || live != null,
         liveMode = live?.text("mode"),
+        catchUp = value.map("catchUp") != null,
         lowLatencySeconds = lowLatencySeconds,
         usesDefaultLiveStart = value["usesDefaultLiveStart"] == true,
         joinsLiveEdge = value["joinsLiveEdge"] == true,
@@ -230,6 +233,7 @@ internal class PlaybackPlan(
         positionSeconds = value.number("positionSeconds") ?: 0.0,
         durationSeconds = value.number("durationSeconds"),
         paths = value.objects("paths").mapNotNull(PlanPath::from),
+        ladderSize = (value["ladder"] as? List<*>)?.size ?: 0,
         ladder = (value["ladder"] as? List<*>)?.mapIndexedNotNull(PlanAdaptiveRung::from).orEmpty(),
         selectedVersionId = value.text("selectedVersionId"),
         selectedPathId = value.text("selectedPathId") ?: return null,
@@ -244,7 +248,9 @@ internal class PlaybackPlan(
   }
 }
 
-internal data class PlanAdaptiveRung(val variant: Int, val height: Int, val bandwidth: Int, val copy: Boolean, val speed: Double?) {
+internal data class PlanAdaptiveRung(
+  val variant: Int, val height: Int, val bandwidth: Int, val copy: Boolean, val speed: Double?, val videoCodec: String? = null,
+) {
   companion object {
     fun from(variant: Int, raw: Any?): PlanAdaptiveRung? {
       val value = raw as? Map<*, *> ?: return null
@@ -252,7 +258,7 @@ internal data class PlanAdaptiveRung(val variant: Int, val height: Int, val band
       val bandwidth = (value["bandwidth"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
       val copy = value["copy"] as? Boolean ?: return null
       val speed = (value["speed"] as? Number)?.toDouble()?.takeIf { !copy && it.isFinite() && it > 0 }
-      return PlanAdaptiveRung(variant, height, bandwidth, copy, speed)
+      return PlanAdaptiveRung(variant, height, bandwidth, copy, speed, videoCodec(value))
     }
   }
 }
@@ -271,6 +277,11 @@ internal class PlanPath(
   val qualityBitrate: Int? = null,
   val expectsVideo: Boolean = false,
   val timelineOriginSeconds: Double = 0.0,
+  val originalVideoCodec: String? = null,
+  val qualityVideoCodec: String? = null,
+  val qualities: List<PlanQuality> = emptyList(),
+  val adaptive: Boolean = false,
+  val initialRenditionId: String? = null,
 ) {
   /** An original file the server serves by byte range: the native engine's input. */
   val isOriginalFile: Boolean
@@ -289,12 +300,32 @@ internal class PlanPath(
         original = value["original"] == true,
         originalFrameRate = value.map("originalVideo")?.number("frameRate"),
         qualityBitrate = value.map("quality")?.number("bitrate")?.takeIf { it in 1.0..Int.MAX_VALUE.toDouble() }?.toInt(),
+        originalVideoCodec = value.map("originalVideo")?.text("codec"),
+        qualityVideoCodec = value.map("quality")?.let(::videoCodec),
+        qualities = (value["qualities"] as? List<*>)?.map { PlanQuality.from(it as? Map<*, *>) }.orEmpty(),
+        adaptive = value["adaptive"] == true,
+        initialRenditionId = value.text("initialRenditionId"),
         expectsVideo = value.map("originalVideo") != null,
         timelineOriginSeconds = value.number("timelineOriginSeconds")?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
       )
     }
   }
 }
+
+internal data class PlanQuality(val id: String?, val height: Int?, val bandwidth: Int?, val codec: String?, val url: String?) {
+  companion object {
+    fun from(value: Map<*, *>?) = PlanQuality(
+      value?.get("id") as? String,
+      (value?.get("height") as? Number)?.toInt(),
+      (value?.get("bitrate") as? Number)?.toInt(),
+      value?.let(::videoCodec),
+      value?.get("url") as? String,
+    )
+  }
+}
+
+private fun videoCodec(value: Map<*, *>): String? =
+  (value["videoCodec"] as? String)?.takeIf { it.isNotBlank() } ?: (value["codec"] as? String)
 
 /** HLS prepared after a seek starts its local clock at zero, while the UI uses title time. */
 internal class MediaTimeline(origin: Double = 0.0) {
