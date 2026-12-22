@@ -4,6 +4,10 @@ import type { runningBrowserPage } from '../muted-browser';
 
 type Page = ReturnType<typeof runningBrowserPage>;
 
+/** A restart of what is already playing, not a new tune. WebKit on Linux freezes about one file
+ * in fifty at its first frame, and Vela then restarts it. */
+export const recoveryStart = (body: { idempotencyKey?: unknown }) => String(body.idempotencyKey).startsWith('recover-');
+
 export async function tabTo(page: Page, button: ReturnType<Page['locator']>) {
   for (let step = 0; step < 32; step++) {
     if (await button.evaluate(el => document.activeElement === el)) return;

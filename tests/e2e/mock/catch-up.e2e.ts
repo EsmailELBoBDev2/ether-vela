@@ -3,7 +3,7 @@ import { describe, test } from '@e2e-dev/web';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
-import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
+import { recoveryStart, videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 const playbackRoute = /\/vela\/v0\/playback$/;
@@ -51,8 +51,8 @@ describe('Live TV catch-up release gate', () => {
     const starts: string[] = [];
     page.on('request', request => {
       if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
-      const channel = request.postDataJSON()?.channelId;
-      if (typeof channel === 'string') starts.push(channel);
+      const body = request.postDataJSON();
+      if (typeof body?.channelId === 'string' && !recoveryStart(body)) starts.push(body.channelId);
     });
     const { reset } = await guideFixture(page, false);
     try {
@@ -167,8 +167,8 @@ describe('Live TV catch-up release gate', () => {
       const starts: string[] = [];
       page.on('request', request => {
         if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
-        const channel = request.postDataJSON()?.channelId;
-        if (typeof channel === 'string') starts.push(channel);
+        const body = request.postDataJSON();
+        if (typeof body?.channelId === 'string' && !recoveryStart(body)) starts.push(body.channelId);
       });
       // Both channels need an airing programme throughout the preview and tune.
       const { programmeStart, reset } = await guideFixture(page, false, true);

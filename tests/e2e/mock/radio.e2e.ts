@@ -1,7 +1,7 @@
 import { expect, type App, type Screen } from 'e2e';
 import { test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
-import { videoState } from './player-ready';
+import { recoveryStart, videoState } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 async function radioFixture(app: App, browser: Browser, screen: Screen) {
@@ -64,8 +64,8 @@ test('radio plays in the muted guide preview and reuses its session in Watch liv
   const starts: string[] = [];
   page.on('request', request => {
     if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
-    const channel = request.postDataJSON()?.channelId;
-    if (typeof channel === 'string') starts.push(channel);
+    const body = request.postDataJSON();
+    if (typeof body?.channelId === 'string' && !recoveryStart(body)) starts.push(body.channelId);
   });
   try {
     expect(await admin('faults', { guideMidnightEpochMinute: Math.floor(Date.now() / 60_000) - 30 })).toBe(200);
