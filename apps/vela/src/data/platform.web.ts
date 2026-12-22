@@ -37,7 +37,14 @@ export const captureNativePointer = undefined;
 export const noteNativeTouch = undefined;
 setBackdropBlurSupported(globalThis.CSS?.supports('backdrop-filter', 'blur(1px)') === true);
 
-let handoff: { code?: string; consoleUrl?: string } | undefined;
+let handoff: { code?: string; consoleUrl?: string; item?: string } | undefined;
+
+/** The title a fresh tab's console link names, read once after the startup sign-in. */
+export function takeHandoffItem(): string | undefined {
+  const item = handoff?.item;
+  if (handoff) delete handoff.item;
+  return item;
+}
 function webHandoff(desktop: boolean): NonNullable<typeof handoff> {
   if (handoff) return handoff;
   const boot = globalThis as { __VELA_WEB_HANDOFF__?: string };
@@ -63,7 +70,7 @@ function readFragment(fragment: string) {
 }
 
 /** Ether can reuse an existing tab: fragment-only navigation never reruns the bundle. */
-export function listenWebHandoff(receive: (value: { code?: string; consoleUrl?: string }) => void): () => void {
+export function listenWebHandoff(receive: (value: { code?: string; consoleUrl?: string; item?: string }) => void): () => void {
   const consume = () => {
     const boot = globalThis as { __VELA_WEB_HANDOFF__?: string };
     const fragment = boot.__VELA_WEB_HANDOFF__;
