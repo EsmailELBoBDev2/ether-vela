@@ -83,7 +83,8 @@ describe('Library view memory release gate', () => {
   test('keeps Favorites across Home and clears the saved filters from the toolbar', async ({ agent, app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1440, height: 900 });
-    const movie = screen.getByTestId('title-title-1-1').first();
+    // Home stays mounted, hidden, and holds the same card.
+    const movie = screen.getByTestId('section-library:movies').getByTestId('title-title-1-1').first();
     const toolbarCount = () => browser.evaluate(() => {
       const toolbar = [...document.querySelectorAll('[data-testid="library-filters"]')].find(button =>
         button.getBoundingClientRect().width > 0 && !button.closest('[aria-hidden="true"]'));
