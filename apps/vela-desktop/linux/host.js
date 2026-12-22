@@ -288,9 +288,10 @@ async function create({ window, emit }) {
           codec: p['video-format'] ?? '', dynamicRange: null };
       }
       send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,video,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? (pendingSeek ? position : null),bufferAheadSeconds,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] ?? null,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:strategy ? facts : null,output:output()});
-      if (liveSeek?.startup || (!pendingSeek && !Number.isFinite(clock))) return;
+      // A pending resume can drive the loading UI before mpv has a clock to report.
+      if (liveSeek?.startup || !Number.isFinite(clock)) return;
       send('observation', {sessionId:plan.sessionId,observation:{idempotencyKey:`${source}:${++sequence}`,sequence,
-        sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,observedAt:new Date().toISOString(),positionSeconds:position,state:state === 'loading' ? 'buffering' : state,
+        sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,observedAt:new Date().toISOString(),positionSeconds:position,state,
         selectedPathId:plan.selectedPathId,audioTrackId:plan.selectedAudioTrackId,subtitleTrackId:plan.selectedSubtitleTrackId,
         playableRanges:bufferAheadSeconds > 0 ? [{startSeconds:position,endSeconds:position+bufferAheadSeconds}] : []}});
     }).finally(() => { ticking = false; });

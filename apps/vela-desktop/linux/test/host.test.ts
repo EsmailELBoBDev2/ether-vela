@@ -222,10 +222,12 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     returnsEntry = true;
     await host.update({ plan: { ...plan, revision: 6, sourceGeneration: 4, seekGeneration: 4 } });
     position = null;
+    const beforeFailedOpen = observations.length;
     sendMpvEvent!({ event: 'start-file', playlist_entry_id: 4 });
     tick!();
     await new Promise(setImmediate);
     expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 4, strategy: null, video: null });
+    expect(observations).toHaveLength(beforeFailedOpen);
     sendMpvEvent!({ event: 'end-file', playlist_entry_id: 4, reason: 'error' });
     await new Promise(setImmediate);
     expect(fallbacks).toHaveLength(1);
