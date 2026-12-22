@@ -133,12 +133,12 @@ describe('EtherAdapter', () => {
       const report: PlayerObservation = {
         sequence, idempotencyKey: `watch:${sequence}`, sourceGeneration: 1, seekGeneration: 1,
         observedAt: new Date(index * 1000).toISOString(), state: 'playing', positionSeconds: 20 + index,
-        selectedPathId: 'original', playableRanges: [], throughputBps, audioTrackId: 'unacknowledged', subtitleTrackId: 'sub-1',
+        selectedPathId: 'original', playableRanges: [], throughputBps, audioTrackId: 'audio-main',
       };
       expect(await adapter.reportObservation('watch', report)).toEqual({ accepted: true });
       const body = seen[index]!.body as PlayerObservation;
-      const { throughputBps: _, audioTrackId: _audio, ...progress } = report;
-      expect(body).toEqual(index === 0 || index === rates.length - 1 ? { ...progress, throughputBps } : progress);
+      const { throughputBps: _, ...progress } = report;
+      expect(body).toEqual(index === 0 || index === rates.length - 1 ? report : progress);
     }
     expect(seen).toHaveLength(rates.length);
   });

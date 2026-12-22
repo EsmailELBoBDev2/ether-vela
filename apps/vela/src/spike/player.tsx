@@ -118,8 +118,7 @@ function freshPlan(event: { sessionId: string }): Promise<PlaybackPlan> {
 }
 
 function postObservation(event: { sessionId: string; observation: PlayerObservation }) {
-  const { audioTrackId: _audioTrackId, ...observation } = event.observation;
-  void call('POST', `/sessions/${event.sessionId}/observations`, observation).catch(() => {});
+  void call('POST', `/sessions/${event.sessionId}/observations`, event.observation).catch(() => {});
 }
 
 function clock(seconds: number | null | undefined) {

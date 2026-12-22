@@ -1008,13 +1008,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {
-    // A player's selection (even in its effective plan) can be local or carried from
-    // another delivery. Only Ether knows whether it still matches its current plan.
-    const { audioTrackId: _audioTrackId, throughputBps, ...report } = observation;
+    const { throughputBps, ...report } = observation;
     // mpv reports zero while its cache is full. Ether rejects an out-of-range measurement
     // before recording progress or refreshing the session, so omit it from this sample.
     return this.http.request<V.Ack>('POST', `/sessions/${segment(sessionId)}/observations`,
-      throughputBps !== undefined && throughputBps > 0 && throughputBps <= 10_000_000_000 ? { ...report, throughputBps } : report);
+      throughputBps !== undefined && throughputBps > 0 && throughputBps <= 10_000_000_000 ? observation : report);
   }
 
   command(sessionId: string, command: TransportCommand) {
