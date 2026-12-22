@@ -194,7 +194,8 @@ export function pausedRailStripLayout(
   minCardWidth: number,
   maxCardWidth: number,
   gap: number,
-  padding: number,
+  leadingPadding: number,
+  trailingPadding = leadingPadding,
 ): PausedRailLayout {
   const strip: PausedCastStripLayout = pausedCastStripLayout(
     count,
@@ -203,7 +204,8 @@ export function pausedRailStripLayout(
     minCardWidth,
     maxCardWidth,
     gap,
-    padding,
+    leadingPadding,
+    trailingPadding,
   );
   return {
     cardWidth: strip.creditWidth,
@@ -221,15 +223,16 @@ export function railScrollOffset(
   count: number,
   cardWidth: number,
   gap: number,
-  padding: number,
+  leadingPadding: number,
   viewportWidth: number,
+  trailingPadding = leadingPadding,
 ): number {
   if (count <= 0 || cardWidth <= 0 || viewportWidth <= 0) return 0;
   const clamped = Math.max(0, Math.min(count - 1, index));
-  const contentWidth = count * cardWidth + Math.max(0, count - 1) * gap + padding * 2;
+  const contentWidth = count * cardWidth + Math.max(0, count - 1) * gap + leadingPadding + trailingPadding;
   const maxScroll = Math.max(0, contentWidth - viewportWidth);
   if (maxScroll <= 0) return 0;
-  const target = padding + clamped * (cardWidth + gap) - gap;
+  const target = leadingPadding + clamped * (cardWidth + gap) - gap;
   return Math.max(0, Math.min(maxScroll, target));
 }
 

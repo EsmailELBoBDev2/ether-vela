@@ -388,14 +388,15 @@ for (const name of ['Up', longTitle]) {
         await setLayout(page, layout);
         await expect.poll(() => labels(page)).toEqual(fullSet);
         await expect.poll(() => page.getByTestId('player-bar-facts').evaluate(row => {
-          const clock = Array.from(document.querySelectorAll('[data-testid="player-chrome"] div'))
-            .find(node => !node.childElementCount && /^-\d+:\d\d$/.test(node.textContent ?? ''));
+          const remaining = document.querySelector('[data-testid="player-timeline-remaining"]');
+          const endsAt = document.querySelector('[data-testid="player-timeline-ends-at"]');
           return {
             text: Array.from(row.querySelectorAll('[data-testid]'), chip => getComputedStyle(chip).fontSize),
-            clock: clock && getComputedStyle(clock).fontSize,
+            remaining: remaining && getComputedStyle(remaining).fontSize,
+            endsAt: endsAt && getComputedStyle(endsAt).fontSize,
             height: Math.round(row.getBoundingClientRect().height),
           };
-        })).toEqual({ text: ['14px', '14px', '14px', '14px'], clock: '12px', height: 18 });
+        })).toEqual({ text: ['14px', '14px', '14px', '14px'], remaining: '12px', endsAt: '12px', height: 18 });
         for (const dir of directions) {
           await checkPlacement(page, layout, dir, false);
           if (name === 'Up' && dir === 'ltr') await app.screenshot(`short-ten-foot${suffix}`);

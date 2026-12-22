@@ -162,6 +162,8 @@ test('pausedRailStripLayout hugs short lists and scrolls past available width', 
   expect(railScrollOffset(0, 10, 224, 8, 4, 900)).toBe(0);
   expect(railScrollOffset(3, 10, 224, 8, 4, 900)).toBe(4 + 3 * (224 + 8) - 8);
   expect(railScrollOffset(9, 10, 224, 8, 4, 900)).toBe(ten.contentWidth - 900);
+  const withTabs = pausedRailStripLayout(10, 900, 224, 184, 256, 8, 2, 4);
+  expect(railScrollOffset(9, 10, 224, 8, 2, 900, 4)).toBe(withTabs.contentWidth - 900);
 });
 
 test('chapterThumbnailOrder radiates outward from the current chapter', () => {

@@ -57,7 +57,7 @@ for (const layout of [
     const restore = await restoreWatchState(browser, [film]);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     await page.setViewportSize({ width: layout.width, height: layout.height });
-    // Fill the wide strip so each scrub position has a cast card above it.
+    // Overflowing cards exercise the full-width, scrolling rail.
     await page.route('**/vela/v0/titles/' + film, async route => {
       const response = await route.fetch();
       const title: TitleDetail = await response.json();
@@ -84,6 +84,10 @@ for (const layout of [
       const bubble = page.getByTestId('player-scrub-bubble');
       const slider = page.getByTestId('player-scrub');
       await strip.waitFor();
+      await expect.poll(() => strip.evaluate(element => {
+        const scroller = element.querySelector('[aria-label]');
+        return !!scroller && scroller.scrollWidth > scroller.clientWidth;
+      })).toBe(true);
       await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
       await slider.focus();
       expect(await slider.evaluate(element => document.activeElement === element)).toBe(true);
@@ -115,8 +119,10 @@ for (const layout of [
                 onTop: fractions.every(([x, y]) => bubble.contains(document.elementFromPoint(
                   box.left + box.width * x, box.top + box.height * y,
                 ))),
-                belowCast: !!cast && cast.height > 0 && cast.left <= target && target <= cast.right && cast.bottom <= box.top,
-                hasBacking: backing?.backgroundColor === 'rgb(16, 19, 24)' && parseFloat(backing.borderTopLeftRadius) > 0,
+                belowCast: !!cast && cast.height > 0 && cast.bottom <= box.top,
+                hasBacking: backing?.backgroundColor === 'rgba(16, 19, 24, 0.82)'
+                  && backing.borderTopWidth === '1px' && backing.backdropFilter === 'blur(16px)'
+                  && parseFloat(backing.borderTopLeftRadius) > 0,
               };
             } finally {
               bubble.style.pointerEvents = pointerEvents;
@@ -163,7 +169,16 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
     await expect(strip).toBeHidden();
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     await toggle.press('Enter');
-    await expect(screen.getByTestId('player-paused-info')).toBeVisible();
+    const info = screen.getByTestId('player-paused-info');
+    const times = screen.getByTestId('player-timeline-times');
+    await expect(info).toBeVisible();
+    await expect.poll(() => browser.evaluate(() => {
+      const panel = document.querySelector('[data-testid="player-paused-info"]');
+      const tabs = panel?.querySelector('[role="tablist"]');
+      return !!tabs && Math.abs(panel!.getBoundingClientRect().width - tabs.getBoundingClientRect().width) <= 1;
+    })).toBe(true);
+    await expect(info.getByTestId('player-timeline-ends-at')).toHaveCount(0);
+    await expect(times.getByTestId('player-timeline-ends-at')).toHaveText(/^Ends at \d{1,2}:\d{2}(?:\s*[AP]M)? ·$/i);
     await expect(strip).toBeHidden();
     await screen.getByTestId(castTab).tap();
     await expect(screen.getByTestId('player-paused-info')).toBeHidden();
@@ -175,7 +190,7 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const viewports = [
       { width: 1920, height: 1080 }, { width: 1440, height: 900 }, { width: 1024, height: 640 },
-      { width: 810, height: 600 }, { width: 760, height: 360 }, { width: 640, height: 320 },
+      { width: 844, height: 390 }, { width: 810, height: 600 }, { width: 760, height: 360 }, { width: 640, height: 320 },
       { width: 390, height: 844 }, { width: 320, height: 568 },
     ];
     for (const viewport of viewports) {
@@ -189,6 +204,16 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
           && row.bottom <= scrub.top && row.left >= 0 && row.right <= innerWidth
           && cast.top >= row.top - 1 && cast.bottom <= row.bottom + 1;
       }, ONE_ROW), { message: `One paused row at ${viewport.width}×${viewport.height}` }).toBe(true);
+      if (viewport.width === 1920) {
+        await expect.poll(() => page.getByTestId('player-paused-row').evaluate(element => {
+          const cards = element.querySelectorAll('[data-testid^="player-paused-cast-card-"]');
+          if (cards.length !== 2) return Infinity;
+          const lastCard = cards[1];
+          const inset = parseFloat(getComputedStyle(lastCard.parentElement!).paddingRight)
+            + parseFloat(getComputedStyle(element).borderRightWidth);
+          return Math.abs(element.getBoundingClientRect().right - lastCard.getBoundingClientRect().right - inset);
+        }), { message: 'The 1920×1080 shell ends at the second cast card plus its inset' }).toBeLessThanOrEqual(24);
+      }
       await expect.poll(() => page.getByTestId('player-paused-row').evaluate(element => {
         const stage = element.closest('[data-testid="watch-stage"]');
         const canvas = [...stage!.querySelectorAll('*')].map(node =>
@@ -373,6 +398,10 @@ test('the paused overlay keeps one row above the timeline whichever tab is shown
       await waitForVideoPlayback(browser, screen);
       await toggle.press('Enter');
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
+      const tabsLeft = () => browser.evaluate(() =>
+        document.querySelector('[role="tablist"]')?.getBoundingClientRect().left ?? 0);
+      await expect.poll(tabsLeft).toBeGreaterThan(0);
+      const initialTabsLeft = await tabsLeft();
       for (const [index, tab] of tabs.entries()) {
         await screen.getByTestId(`player-paused-tab-${tab}`).tap();
         await expect(screen.getByTestId(panels[index])).toBeVisible();
@@ -386,9 +415,24 @@ test('the paused overlay keeps one row above the timeline whichever tab is shown
           return { visible, height: row?.height ?? 0, aboveScrub: !!row && !!scrub && row.bottom <= scrub.top };
         }, panels);
         expect(layout.visible).toEqual([panels[index]]);
+        expect(await tabsLeft()).toBe(initialTabsLeft);
         expect(layout.height).toBeGreaterThan(0);
         expect(layout.height).toBeLessThanOrEqual(ONE_ROW);
         expect(layout.aboveScrub).toBe(true);
+        if (tab === 'info') await app.screenshot(`paused-info-${viewport.width}`);
+      }
+      if (viewport.width === 390) {
+        await browser.setViewport({ width: 320, height: 844 });
+        await expect(screen.getByTestId('player-timeline-remaining')).toBeVisible();
+        await expect.poll(() => browser.evaluate(() => {
+          const box = (id: string) => document.querySelector(`[data-testid="player-timeline-${id}"]`)?.getBoundingClientRect();
+          const elapsed = box('elapsed');
+          const remaining = box('remaining');
+          const endsAt = box('ends-at');
+          return !!elapsed && !!remaining && elapsed.left >= 0 && remaining.right <= window.innerWidth
+            && elapsed.right <= remaining.left
+            && (!endsAt || (elapsed.right <= endsAt.left && endsAt.right <= remaining.left));
+        })).toBe(true);
       }
       await screen.getByTestId('player-close').tap();
     }
