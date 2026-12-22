@@ -223,7 +223,9 @@ export function VelaProvider({ children }: { children: ReactNode }) {
     return listenWebHandoff(link => {
       setConsoleUrl(link.consoleUrl);
       if (link.code !== undefined) void store.auth.signInWithWebCode(link.code).then(signedIn => {
-        if (signedIn) router.replace((previewReturnPath() ?? '/') as never);
+        if (!signedIn) return;
+        if (link.item) router.replace({ pathname: '/title/[id]', params: { id: link.item } });
+        else router.replace((previewReturnPath() ?? '/') as never);
       });
     });
   }, [store]);
@@ -267,6 +269,8 @@ export function VelaProvider({ children }: { children: ReactNode }) {
 /** Settle the session; a development or lab build may then sign in from its configuration. */
 async function start(store: Store): Promise<void> {
   await store.start();
+  const item = store.auth.takeStartupHandoffItem();
+  if (item) router.replace({ pathname: '/title/[id]', params: { id: item } });
   const auth = store.getState().auth;
   if (config.user && config.password && auth.phase === 'signed-out' && auth.serverKind === 'ether') {
     await store.auth.signIn(config.user, config.password);

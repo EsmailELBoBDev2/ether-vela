@@ -12,11 +12,30 @@ const device = { id: 'fixture-browser-device-123', name: 'Browser', platform: 'w
 async function code(expired = false): Promise<string> {
   return (await (await fetch(`${mock.url}/__admin/web-code${expired ? '?expired=1' : ''}`, { method: 'POST' })).json()).code;
 }
-function app(secrets: MemoryStore, webCode: string) {
+function app(secrets: MemoryStore, webCode: string, webCodeItem?: string) {
   return createVela({ etherOrigin: mock.url, secrets, device, appVersion: '0.2.9', rendererVersion: 17,
     media: { containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hls: { native: false, fmp4: false, mpegTs: false }, mse: false } as never,
-    page: { origin: mock.url, webCode }, artWidth: 640 } as VelaPlatform & { rendererVersion: number });
+    page: { origin: mock.url, webCode, webCodeItem }, artWidth: 640 } as VelaPlatform & { rendererVersion: number });
 }
+
+const linkedItem = '0000000000000001000e35fde9d8b286';
+
+test('a refused startup link cannot open its title after a separate sign-in', async () => {
+  const store = app(new MemoryStore(), 'refused-code', linkedItem);
+  await store.auth.start();
+  expect(store.getState().auth.phase).toBe('signed-out');
+  await store.auth.signIn('second-viewer', 'vela');
+  expect(store.getState().auth.phase).toBe('signed-in');
+  expect(store.auth.takeStartupHandoffItem()).toBeUndefined();
+});
+
+test('a successful startup link offers its navigation target exactly once', async () => {
+  const store = app(new MemoryStore(), await code(), linkedItem);
+  await store.auth.start();
+  expect(store.auth.takeStartupHandoffItem()).toBe(linkedItem);
+  await store.auth.start();
+  expect(store.auth.takeStartupHandoffItem()).toBeUndefined();
+});
 
 test('redeems once, replaces a stored viewer, and persists a valid stable device and normal tokens', async () => {
   const secret = new MemoryStore();

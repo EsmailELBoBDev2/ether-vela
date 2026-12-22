@@ -37,7 +37,8 @@ export const captureNativePointer = undefined;
 export const noteNativeTouch = undefined;
 setBackdropBlurSupported(globalThis.CSS?.supports('backdrop-filter', 'blur(1px)') === true);
 
-let handoff: { code?: string; consoleUrl?: string } | undefined;
+let handoff: { code?: string; consoleUrl?: string; item?: string } | undefined;
+
 function webHandoff(desktop: boolean): NonNullable<typeof handoff> {
   if (handoff) return handoff;
   const boot = globalThis as { __VELA_WEB_HANDOFF__?: string };
@@ -63,7 +64,7 @@ function readFragment(fragment: string) {
 }
 
 /** Ether can reuse an existing tab: fragment-only navigation never reruns the bundle. */
-export function listenWebHandoff(receive: (value: { code?: string; consoleUrl?: string }) => void): () => void {
+export function listenWebHandoff(receive: (value: { code?: string; consoleUrl?: string; item?: string }) => void): () => void {
   const consume = () => {
     const boot = globalThis as { __VELA_WEB_HANDOFF__?: string };
     const fragment = boot.__VELA_WEB_HANDOFF__;
@@ -127,6 +128,8 @@ export function platform(): VelaPlatform {
   const desktop = desktopShell();
   const host = webAppHost();
   const link = webHandoff(!!desktop || !!host);
+  const webCodeItem = link.item;
+  delete link.item;
   return {
     // Only an http(s) page was served by an Ether server. A desktop bundle whose shell declaration
     // is missing (vela-app://app) must still reach sign-in rather than fail on its own origin.
@@ -148,7 +151,7 @@ export function platform(): VelaPlatform {
     playbackDisplay: VelaPlayer.playbackDisplay,
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
-    page: host ? undefined : { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },
+    page: host ? undefined : { origin: location.origin, webCode: link.code, webCodeItem, consoleUrl: link.consoleUrl },
     beginExternalAuth: host?.externalAuthPopup === false ? undefined : () => {
       // WebView desktop shells hand a requested window to the system browser. Ordinary browsers
       // must create the popup during the press, before the PIN request awaits the network.
