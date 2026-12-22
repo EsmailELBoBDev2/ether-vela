@@ -1,0 +1,87 @@
+# Launches release packages for Linux on Ubuntu 22.04. Attach the AppImage and .deb to a draft
+# release and pass their asset ids and digests.
+name: Linux package smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      appimage_asset:
+        required: true
+        type: string
+      appimage_sha256:
+        required: true
+        type: string
+      deb_asset:
+        required: true
+        type: string
+      deb_sha256:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Verify the packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reading a draft's assets requires write access. This job never runs what it downloads.
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          APPIMAGE_ASSET: ${{ inputs.appimage_asset }}
+          APPIMAGE_SHA256: ${{ inputs.appimage_sha256 }}
+          DEB_ASSET: ${{ inputs.deb_asset }}
+          DEB_SHA256: ${{ inputs.deb_sha256 }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            [[ $2 =~ ^[0-9]+$ && $3 =~ ^[0-9a-f]{64}$ ]] || { echo "Expected an asset id and a SHA-256 for $1"; exit 1; }
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$2" > "$RUNNER_TEMP/$1"
+            echo "$3  $RUNNER_TEMP/$1" | sha256sum -c -
+          }
+          fetch vela.AppImage "$APPIMAGE_ASSET" "$APPIMAGE_SHA256"
+          fetch vela.deb "$DEB_ASSET" "$DEB_SHA256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            ${{ runner.temp }}/vela.AppImage
+            ${{ runner.temp }}/vela.deb
+          if-no-files-found: error
+          retention-days: 3
+
+  launch:
+    name: Launch the AppImage and .deb
+    needs: packages
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: ${{ runner.temp }}
+      - name: Install the .deb and the test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xcompmgr libx11-dev libfuse2 libgl1-mesa-dri libegl1 "$RUNNER_TEMP/vela.deb"
+      - name: Launch
+        run: |
+          mkdir -p "$RUNNER_TEMP/linux-smoke"
+          chmod +x "$RUNNER_TEMP/vela.AppImage"
+          apps/vela-desktop/linux/test/launch-smoke.sh appimage "$RUNNER_TEMP/vela.AppImage" "$RUNNER_TEMP/linux-smoke"
+          test ! -e "$RUNNER_TEMP/linux-smoke/appimage-wayland.relaunched"
+          apps/vela-desktop/linux/test/launch-smoke.sh deb /opt/Vela/vela "$RUNNER_TEMP/linux-smoke"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-smoke
+          path: ${{ runner.temp }}/linux-smoke/
+          if-no-files-found: ignore
