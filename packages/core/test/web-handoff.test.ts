@@ -24,4 +24,5 @@ test('a console title link carries only a 32-hex item id', () => {
   expect(parseWebHandoff('#code=c&item=0000000000000001000E35FDE9D8B286', 'http://ether.local').item).toBe('0000000000000001000e35fde9d8b286');
   expect(parseWebHandoff('#code=c&item=../../x', 'http://ether.local').item).toBeUndefined();
   expect(parseWebHandoff('#code=c', 'http://ether.local').item).toBeUndefined();
+  expect(parseWebHandoff('#item=0000000000000001000E35FDE9D8B286', 'http://ether.local').item).toBeUndefined();
 });

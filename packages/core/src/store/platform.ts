@@ -54,6 +54,8 @@ export interface VelaPlatform {
     origin: string;
     /** A sign-in link's captured #code, redeemed once at start. */
     webCode?: string;
+    /** The title named by that startup sign-in link. */
+    webCodeItem?: string;
     /** A validated same-host HTTP(S) console URL, when the page was opened by Ether. */
     consoleUrl?: string;
   };

@@ -39,12 +39,6 @@ setBackdropBlurSupported(globalThis.CSS?.supports('backdrop-filter', 'blur(1px)'
 
 let handoff: { code?: string; consoleUrl?: string; item?: string } | undefined;
 
-/** The title a fresh tab's console link names, read once after the startup sign-in. */
-export function takeHandoffItem(): string | undefined {
-  const item = handoff?.item;
-  if (handoff) delete handoff.item;
-  return item;
-}
 function webHandoff(desktop: boolean): NonNullable<typeof handoff> {
   if (handoff) return handoff;
   const boot = globalThis as { __VELA_WEB_HANDOFF__?: string };
@@ -134,6 +128,8 @@ export function platform(): VelaPlatform {
   const desktop = desktopShell();
   const host = webAppHost();
   const link = webHandoff(!!desktop || !!host);
+  const webCodeItem = link.item;
+  delete link.item;
   return {
     // Only an http(s) page was served by an Ether server. A desktop bundle whose shell declaration
     // is missing (vela-app://app) must still reach sign-in rather than fail on its own origin.
@@ -155,7 +151,7 @@ export function platform(): VelaPlatform {
     playbackDisplay: VelaPlayer.playbackDisplay,
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
-    page: host ? undefined : { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },
+    page: host ? undefined : { origin: location.origin, webCode: link.code, webCodeItem, consoleUrl: link.consoleUrl },
     beginExternalAuth: host?.externalAuthPopup === false ? undefined : () => {
       // WebView desktop shells hand a requested window to the system browser. Ordinary browsers
       // must create the popup during the press, before the PIN request awaits the network.

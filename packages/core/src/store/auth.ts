@@ -300,6 +300,7 @@ export class Auth {
   /** Whether each directly linked Plex server's account is in a Plex Home, by server and account. */
   private readonly plexHomes = new Map<string, { offered: boolean; viewerId?: string } | Promise<void>>();
   private starting: Promise<void> | undefined;
+  private startupHandoff?: { item: string; revision: number };
   private retrying: Promise<void> | undefined;
   private resetRefresh: Promise<void> | undefined;
   private linkError = '';
@@ -345,6 +346,14 @@ export class Auth {
   /** Settle the selected server's session: redeem a sign-in link, validate what is stored. */
   start(): Promise<void> {
     return this.starting ??= this.restoreSession();
+  }
+
+  /** Read the successful startup link's title once, while its session is still active. */
+  takeStartupHandoffItem(): string | undefined {
+    const handoff = this.startupHandoff;
+    this.startupHandoff = undefined;
+    const auth = this.box.get().auth;
+    if (handoff && auth.phase === 'signed-in' && this.session.epoch === handoff.revision) return handoff.item;
   }
 
   private cancelReconnect(): void {
@@ -430,11 +439,18 @@ export class Auth {
 
   private async startSession(signal?: AbortSignal): Promise<void> {
     if (this.box.get().auth.phase !== 'offline') this.patch({ phase: 'starting', error: '' });
+    const page = this.platform.page;
+    const { webCode, webCodeItem } = page ?? {};
+    if (page) {
+      delete page.webCode;
+      delete page.webCodeItem;
+    }
     if (!this.session.hasServer()) return this.noServer();
-    const code = !this.session.servers.standalone ? this.platform.page?.webCode : undefined;
-    if (this.platform.page) delete this.platform.page.webCode;
-    if (code !== undefined) {
-      await this.signInWithWebCode(code);
+    if (webCode !== undefined && !this.session.servers.standalone) {
+      const signedIn = await this.signInWithWebCode(webCode);
+      if (signedIn && webCodeItem && !signal?.aborted) {
+        this.startupHandoff = { item: webCodeItem, revision: this.box.get().auth.revision };
+      }
       return;
     }
     const connection = this.session.selected();
