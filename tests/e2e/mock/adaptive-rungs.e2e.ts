@@ -130,7 +130,10 @@ test('cold Auto plays the original file without an opening hint', async ({ app, 
       { timeout: 30_000 }).toBe(true);
     const start = await fetch(origin + '/__e2e/last-playback');
     expect(start.status).toBe(200);
-    expect(await start.json()).not.toHaveProperty('abr');
+    const request = await start.json();
+    expect(request).not.toHaveProperty('abr');
+    expect(request).toHaveProperty('directStallRecovery', true);
+    expect(request).not.toHaveProperty('client.measuresDirectDelivery');
     expect(media.some(path => path.endsWith('/direct.mp4'))).toBe(true);
   } finally {
     await app.open('/vela/');

@@ -34,7 +34,9 @@ export function windowsCapabilities(): Promise<PlayerCapabilities> {
       // A libmpv host reports what it measured (display, audio endpoint, GPU); the lists are composed here.
       else {
         const value = message.value as PlayerCapabilities & { mpv?: MpvProbe };
-        const detected = value?.mpv ? { ...mpvCapabilities(value.mpv), features: value.features } : value;
+        const detected = value?.mpv ? {
+          ...mpvCapabilities(value.mpv), features: value.features, measuresDirectDelivery: value.measuresDirectDelivery,
+        } : value;
         nativeCapabilities = detected;
         resolve(detected);
       }

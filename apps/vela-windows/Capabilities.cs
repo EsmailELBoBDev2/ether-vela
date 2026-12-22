@@ -11,6 +11,7 @@ internal static class Capabilities
         return new
         {
             containers = new[] { "mp4" },
+            measuresDirectDelivery = true,
             videoCodecs = new[] { "h264", "hevc", "vp9", "av1" },
             audioCodecs = new[] { "aac", "ac3", "eac3" },
             subtitleFormats = new[] { "webvtt", "srt", "ass", "ssa", "pgs", "tx3g" },

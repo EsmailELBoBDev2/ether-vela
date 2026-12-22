@@ -778,15 +778,23 @@ export class Playback {
           }
         }
         const etherVideo = connection.record?.kind === 'ether' && target.kind === 'title' && !target.audio;
-        const canRecoverDirect = etherVideo && ['web', 'android', 'androidtv', 'ios', 'ipados', 'tvos', 'macos', 'windows'].includes(client?.device?.platform);
+        const canRecoverDirect = etherVideo && this.session.measuresDirectDelivery;
+        const recoveryBitrateBps = intent.recoveryBitrateBps;
         if (etherVideo && intent.directRecoveryRate !== null && !this.fixedQuality &&
           this.session.features?.adaptiveHLS?.available && !intent.openingHint) {
           const screen = sdrViewport ? { width: sdrViewport.maxWidth, height: sdrViewport.maxHeight } : this.session.playbackScreenSize?.();
           const metered = this.box.get().playerSettings.metered;
           const key = `abr.body.${connection.record.origin}.${metered ? 'metered' : 'unmetered'}`;
           const hint = openingHint(client, screen, metered, intent.directRecoveryRate ?? this.priorDeliveryRate(key)?.bps);
+          if (hint && recoveryBitrateBps) {
+            hint.sustainableBitrateKbps = Math.min(hint.sustainableBitrateKbps, Math.max(1, Math.floor(recoveryBitrateBps / 1000)));
+          }
           intent.openingHint = hint;
         }
+        // Keep higher rungs available when MSE can use the opening hint as a startup ceiling.
+        const recoveryCap = intent.directRecoveryRate != null
+          ? Math.max(1, Math.floor(intent.directRecoveryRate * adaptiveVod.bandwidthFraction))
+          : recoveryBitrateBps !== undefined && client?.mse && intent.openingHint ? undefined : recoveryBitrateBps;
         mark?.('start_request');
         const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
@@ -797,9 +805,8 @@ export class Playback {
           ...(target.kind === 'title' && target.versionId ? { versionId: target.versionId } : {}),
           ...(target.kind === 'title' && target.context && this.session.features?.playContexts?.available ? { context: target.context } : {}),
           ...(target.kind === 'title' && target.audioTrackId && !this.recovering ? { audioTrackId: target.audioTrackId } : {}),
-          client: intent.directRecoveryRate == null ? client : {
-            ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity,
-              Math.max(1, Math.floor(intent.directRecoveryRate * adaptiveVod.bandwidthFraction))),
+          client: recoveryCap === undefined ? client : {
+            ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, recoveryCap),
           },
           ...(canRecoverDirect ? { directStallRecovery: true } : {}),
           ...(sdrViewport ? { sdrViewport } : {}),
