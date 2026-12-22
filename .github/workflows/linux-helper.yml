@@ -1,0 +1,72 @@
+# Rebuilds the Linux player helper (linux/surface.c) against the audited libraries of an
+# earlier release, in the pinned Ubuntu 22.04 baseline. Use it when surface.c or build.mjs
+# changed and build-libraries.sh did not; a library change needs the full build in linux/README.md.
+name: Linux player helper
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['linux-helper/**']
+
+permissions:
+  contents: read
+
+env:
+  # The release whose libraries, notices and provenance are reused unchanged.
+  LIBRARIES_VERSION: 0.3.21
+  LIBRARIES_SHA256: 4bb20878ec6e3de4022fc6db684c17bc55afc68103fb9f1c3a32b59a50e57489
+
+jobs:
+  helper:
+    name: Build and probe vela-mpv
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Take the audited libraries from the release
+        run: |
+          set -euo pipefail
+          deb="Vela-${LIBRARIES_VERSION}-linux-amd64.deb"
+          curl -fsSL -o "$RUNNER_TEMP/$deb" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${LIBRARIES_VERSION}/$deb"
+          echo "${LIBRARIES_SHA256}  $RUNNER_TEMP/$deb" | sha256sum -c -
+          dpkg-deb -x "$RUNNER_TEMP/$deb" "$RUNNER_TEMP/deb"
+          payload="$RUNNER_TEMP/deb/opt/Vela/resources/native-linux"
+          mkdir -p "$RUNNER_TEMP/build/prefix" "$RUNNER_TEMP/build/src"
+          cp -a "$payload/lib" "$payload/notices" "$payload/provenance.json" "$RUNNER_TEMP/build/prefix/"
+          # The release ships the sources it was built from; the headers come from those.
+          tar -xf "$payload/notices/ffmpeg.tar.xz" -C "$RUNNER_TEMP/build/src"
+          tar -xf "$payload/notices/mpv.tar.gz" -C "$RUNNER_TEMP/build/src"
+
+      - name: Build the baseline image
+        run: docker build -t vela-linux-baseline -f apps/vela-desktop/linux/Dockerfile.jammy apps/vela-desktop/linux
+
+      - name: Compile, audit and probe the helper
+        run: |
+          set -euo pipefail
+          docker run --rm --name vela-linux-helper \
+            -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/build:/build" -v "$(dirname "$(dirname "$(command -v node)")"):/node:ro" \
+            -e VELA_LGPL_PREFIX=/build/prefix -e PATH=/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            -w /work/apps/vela-desktop vela-linux-baseline bash -euo pipefail -c '
+              (cd /build/src/ffmpeg-8.0.1 && ./configure --prefix=/build/prefix --disable-everything --disable-autodetect \
+                --disable-x86asm --disable-programs --disable-doc --disable-avdevice >/dev/null && make install-headers >/dev/null)
+              mkdir -p /build/prefix/include/mpv && cp /build/src/mpv/include/mpv/*.h /build/prefix/include/mpv/
+              node linux/build.mjs
+              (cd /build/prefix/lib && sha256sum *) | (cd native-linux/lib && sha256sum -c --quiet -)
+              node linux/audit-glibc.mjs --json native-linux > /build/native-abi.json
+              bash linux/test/probe.sh native-linux/vela-mpv
+            '
+          tar -C apps/vela-desktop -czf "$RUNNER_TEMP/native-linux.tar.gz" native-linux
+          sha256sum "$RUNNER_TEMP/native-linux.tar.gz" apps/vela-desktop/native-linux/vela-mpv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-linux
+          path: |
+            ${{ runner.temp }}/native-linux.tar.gz
+            ${{ runner.temp }}/build/native-abi.json
+          if-no-files-found: error
