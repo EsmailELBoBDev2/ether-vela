@@ -65,6 +65,7 @@ internal data class SessionInfo(val title: String, val artist: String, val album
 internal interface SessionOwner {
   /** The player whose state (position, playing, duration) the system shows. Main-looper ExoPlayer. */
   val sessionPlayer: Player?
+  val sessionPreparingSource: Boolean get() = false
   val sessionHasTitleTimeline: Boolean get() = false
   val sessionPositionOffsetMs: Long get() = 0
   val videoSeekSteps: SessionSeekSteps? get() = null
@@ -114,6 +115,7 @@ internal object MediaSessionHub {
   fun owns(owner: SessionOwner): Boolean = this.owner === owner
 
   internal fun command(command: String, seconds: Double?) { owner?.sessionCommand(command, seconds) }
+  internal val preparingSource: Boolean get() = owner?.sessionPreparingSource == true
   internal val hasTitleTimeline: Boolean get() = owner?.sessionHasTitleTimeline == true
   internal val positionOffsetMs: Long get() = owner?.sessionPositionOffsetMs ?: 0
   internal val style: SessionStyle get() = owner?.sessionStyle ?: SessionStyle.MUSIC
@@ -264,6 +266,10 @@ internal class SessionPlayer(val context: Context, player: Player) : ForwardingS
       .setAvailableCommands(commands.build())
       .setSeekBackIncrementMs((MediaSessionHub.seekSteps.back * 1000).toLong())
       .setSeekForwardIncrementMs((MediaSessionHub.seekSteps.forward * 1000).toLong())
+    // ExoPlayer keeps the previous item's error until prepare(), which is deferred during the scan.
+    if (state.playbackState == Player.STATE_IDLE && MediaSessionHub.preparingSource) {
+      builder.setPlayerError(null).setPlaybackState(Player.STATE_BUFFERING)
+    }
     // The notification's seek bar shares the app's title clock, even when a new HLS
     // source begins at the resume or seek point. Keep the position suppliers so the position
     // advances between events. On-demand audio, growing VOD and Start over playlists also need
@@ -347,7 +353,8 @@ class VelaAudioService : MediaSessionService() {
   private fun playbackEngaged(): Boolean {
     val player = MediaSessionHub.existingPlayer() ?: return false
     return player.playWhenReady &&
-      (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+      (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING ||
+        (MediaSessionHub.preparingSource && !player.currentTimeline.isEmpty))
   }
 
 

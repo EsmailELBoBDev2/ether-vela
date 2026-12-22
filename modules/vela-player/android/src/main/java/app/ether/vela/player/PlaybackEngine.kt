@@ -12,6 +12,7 @@ import android.util.Log
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import android.view.Surface
 import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
@@ -67,6 +68,7 @@ internal interface PlaybackEngine {
   fun releaseSoon() = release()
   /** The player the system's media session shows (MediaSessionHub), for a full-screen engine. */
   val sessionPlayer: Player? get() = null
+  val preparingSource: Boolean get() = false
   /** A position on the engine's media clock as title time (a server HLS may start mid-title). */
   fun titleSeconds(mediaSeconds: Double): Double = mediaSeconds
 }
@@ -118,8 +120,12 @@ internal class Media3Engine(
   private val subtitleDelay = SubtitleDelay()
   /** Only full-screen TV video is eligible. The codec decision is held for the loaded item. */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+  init {
+    if (tunnels) TunneledDecoders.warmLiveCodecs()
+  }
   private var loadCanTunnel = false
   private var pendingTunnelCheck: Any? = null
+  override val preparingSource: Boolean get() = pendingTunnelCheck != null
   private val tunneledStore = if (tunnels) TunneledAttemptStore(context) else null
   private var audioSink: androidx.media3.exoplayer.audio.AudioSink? = null
   private val startupSelector = tunneledStore?.let { store ->
@@ -532,7 +538,7 @@ internal class Media3Engine(
             Log.w("vela-media3", "decoder init failed decoder=${failure.codecInfo?.name ?: "none"} " +
               "mime=${failure.mimeType} tunnelingRequired=$tunneling diagnosticInfo=${failure.diagnosticInfo}")
           }
-        if (refused) return
+        if (refused || preparingSource) return
         startupSelector?.finish()
         audioDecoderFallback.retryPosition(player, error)?.let { position ->
           main.post {
@@ -673,6 +679,9 @@ internal class Media3Engine(
 
     if (required != null && required.any { it !in TunneledDecoders.support }) {
       // Keep the new item idle while scanning so it accepts seeks and play/pause without starting a decoder.
+      state.loaded = false
+      state.finished = false
+      state.failure = null
       player.stop()
       loadCanTunnel = false
       updateTunneling(player.playbackParameters.speed)
@@ -1142,6 +1151,17 @@ private object TunneledDecoders {
   private val cached = ConcurrentHashMap<String, Boolean>()
   val support: Map<String, Boolean> = cached
   val worker = Executors.newSingleThreadExecutor()
+  private val warming = AtomicBoolean()
+
+  fun warmLiveCodecs() {
+    if (!warming.compareAndSet(false, true)) return
+    worker.execute {
+      val startMs = SystemClock.elapsedRealtime()
+      val avc = query(MimeTypes.VIDEO_H264)
+      val hevc = query(MimeTypes.VIDEO_H265)
+      Log.i("vela-media3", "tunneled decoder scan elapsedMs=${SystemClock.elapsedRealtime() - startMs} avc=$avc hevc=$hevc")
+    }
+  }
 
   fun query(mime: String): Boolean = cached.getOrPut(mime) {
     try {
