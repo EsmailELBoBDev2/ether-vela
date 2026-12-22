@@ -156,6 +156,12 @@ for expected in "libVelaKeystore.so" "vela_icon_512.png" "meta-info/signature/di
   }
 done
 
+# A VPKG is a zstd tar. Without Shaka the app installs and opens but cannot play adaptive video, so look for it in the bundle.
+if [[ "$(tar -xOf "$VPKG" bundle/index.bundle | grep -acF UNABLE_TO_GUESS_MANIFEST_TYPE)" -eq 0 ]]; then
+  echo "Error: the VPKG does not contain the Shaka player" >&2
+  exit 1
+fi
+
 (
   cd "$(dirname "$VPKG")"
   sha256sum "$(basename "$VPKG")" | tee "$(basename "$VPKG").sha256"

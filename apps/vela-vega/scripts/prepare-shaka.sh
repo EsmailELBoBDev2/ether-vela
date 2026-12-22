@@ -3,7 +3,16 @@ set -euo pipefail
 
 app=$(cd "$(dirname "$0")/.." && pwd)
 target="$app/dist/shaka"
-if [[ -f "$target/runtime.js" ]]; then exit 0; fi
+# A placeholder runtime.js (typecheck and test runs write one) is not a prepared runtime.
+if [[ -s "$target/shaka-player.compiled.js" ]] && grep -q 'shaka-player.compiled' "$target/runtime.js" 2>/dev/null; then exit 0; fi
+
+# The pinned Closure Compiler is Java 21 bytecode. An older Java fails later, with
+# "Failed to strip whitespace from wrapper".
+java_major=$(java -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -n 1)
+if [[ ! "$java_major" =~ ^[0-9]+$ || "$java_major" -lt 21 ]]; then
+  echo "Building Shaka needs Java 21 or newer on PATH (found ${java_major:-none})" >&2
+  exit 1
+fi
 
 scratch="${VELA_VEGA_SCRATCH_DIR:-$HOME/.scratch/tmp/${BB_THREAD_ID:-vela-vega}}"
 mkdir -p "$scratch"
