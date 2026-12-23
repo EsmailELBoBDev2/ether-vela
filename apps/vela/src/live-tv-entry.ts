@@ -20,6 +20,8 @@ export function useLiveTvEntry() {
 }
 
 let attempts = 0;
+/** How long the guide's page may take to come on show before the channel is given up and the guide drawn. */
+const GUIDE_ON_SHOW_MS = 2500;
 
 /**
  * Open Live TV from an in-app entry that today opens the plain guide. The current screen stays
@@ -39,8 +41,19 @@ export function openLiveTv(live: LiveController | null, entry: LiveTvEntry, here
   const from = here();
   const open = (channel?: string) => {
     if (attempt !== attempts || here() !== from) return;
+    if (!channel) { guide(); return; }
+    // The guide's page is on show, still empty, before the channel covers it: closing the channel then
+    // never uncovers the page Live TV was chosen from.
+    live.holdGuide();
     guide();
-    if (channel) live.watchOverGuide(channel);
+    const until = Date.now() + GUIDE_ON_SHOW_MS;
+    const cover = () => {
+      const path = here();
+      if (attempt !== attempts || (path !== from && path !== '/live') || Date.now() > until) return;
+      if (path === '/live') requestAnimationFrame(() => { if (attempt === attempts && here() === '/live') live.watchOverGuide(channel); });
+      else requestAnimationFrame(cover);
+    };
+    requestAnimationFrame(cover);
   };
   void live.liveTvDestination(entry).then(destination => open(destination.kind === 'channel' ? destination.id : undefined), () => open());
 }

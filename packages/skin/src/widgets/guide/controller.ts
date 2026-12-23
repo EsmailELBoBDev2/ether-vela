@@ -82,6 +82,7 @@ export interface LiveOptions {
 const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
+const GUIDE_HOLD_MS = 3000;
 type GuideRange = { from: number; to: number };
 
 export class LiveController {
@@ -333,6 +334,29 @@ export class LiveController {
 
   private opensGuide = false;
 
+  private held = false;
+  private heldTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** The guide's page stays empty: a channel is about to cover it. A guide takes a second or more to draw
+   * on a TV, and the page before it would show until then once the channel closes. */
+  get guideHeld(): boolean { return this.held; }
+
+  /** Hold the guide's page empty until the channel is on show, or for a moment if it never comes. */
+  holdGuide(): void {
+    clearTimeout(this.heldTimer);
+    this.heldTimer = setTimeout(() => this.releaseGuide(), GUIDE_HOLD_MS);
+    if (this.held) return;
+    this.held = true;
+    this.emit();
+  }
+
+  private releaseGuide(): void {
+    clearTimeout(this.heldTimer);
+    if (!this.held) return;
+    this.held = false;
+    this.emit();
+  }
+
   /** Open a channel full screen over a guide the viewer has not seen yet. Leaving the channel opens
    * that guide as choosing Live TV would: at now, on the channel. */
   watchOverGuide(channelId: string): void {
@@ -379,6 +403,7 @@ export class LiveController {
 
   enterWatch(channelId: string): void {
     this.tile.enterWatch(channelId);
+    this.releaseGuide();
   }
 
   leaveWatch(channelId: string): void {
@@ -448,6 +473,7 @@ export class LiveController {
   guideInput(): void { this.clockWork.input(); }
 
   dispose(): void {
+    clearTimeout(this.heldTimer);
     this.clockWork.clear();
     this.disposed = true;
     ++this.loadGeneration;

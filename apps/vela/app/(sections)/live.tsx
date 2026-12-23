@@ -3,7 +3,7 @@
 // full watch over it or leaving releases the tile. A search hand-off (`?ch=&prog=&at=`) opens
 // the guide on that programme's day, channel and time.
 import { useLocalSearchParams } from 'expo-router';
-import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
@@ -22,14 +22,23 @@ export default function Live() {
   const host = vela.host('live', 'live');
   const active = useSectionFocus() ?? false;
   useReturnFocus(active);
-  useLiveSurface('guide', active && !!host, interactive && vela.viewerReady && host?.env.landscapePhone !== true);
+  const held = useGuideHeld();
+  useLiveSurface('guide', active && !!host && !held, interactive && vela.viewerReady && host?.env.landscapePhone !== true);
   const focus = useHandOff(ch, prog, at);
-  if (!host) return <View style={{ flex: 1 }} />;
+  if (!host || held) return <View style={{ flex: 1 }} />;
   // The page's own heading: the guide's programme titles are the headings below it.
   return <View style={{ flex: 1 }}>
     {Platform.OS === 'web' && <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={VISUALLY_HIDDEN}>{msg('ui.live')}</Text>}
     <Guide focus={focus} active={active} onGridBack={launch === '1' ? backToHome : undefined} />
   </View>;
+}
+
+/** The page stays empty while a channel is about to cover it (LiveController.holdGuide). */
+function useGuideHeld(): boolean {
+  const controller = useLiveContext()?.controller;
+  const subscribe = useCallback((changed: () => void) => controller?.subscribe(changed) ?? (() => {}), [controller]);
+  const read = () => controller?.guideHeld === true;
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 /** A hand-off's channel and minute, once its day is the one the guide shows. */
