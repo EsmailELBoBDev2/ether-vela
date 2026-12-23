@@ -107,6 +107,8 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const wakingKeys = new Set<string>();
     let pointerButton: Element | null = null;
+    /** The key that found the controls hidden: they can be drawn before it reaches onKey. */
+    let revealing: KeyboardEvent | null = null;
     const onPointerDown = (event: PointerEvent) => {
       setChannelFlip(latest.current, false);
       pointerButton = (event.target as Element | null)?.closest?.('button, [role="button"]') ?? null;
@@ -146,13 +148,15 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         return;
       }
       const key = event.code || event.key;
+      revealing = s.visible ? null : event;
       const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
       const focus = document.activeElement;
-      // While flipping, Up/Down is tuning, not an entry into the bar (onKey tunes it).
+      // Up/Down on a live channel's picture tunes, also under the bar a tune brought up (onKey).
+      const tunes = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && (s.channelFlip?.active || (!s.visible && s.liveCanZap));
       const enter = isTvFormFactor() && !s.menuOpen && !event.shiftKey && (isDirection(event.key) || event.key === 'Enter')
         && !(event.key === 'Enter' && s.liveDialled?.())
-        && !(s.channelFlip?.active && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
+        && !tunes
         && (!s.visible || !(focus instanceof HTMLElement && focus.closest('[data-vela-direction-scope]') && directionTargetEligible(focus)));
       if (enter && !event.repeat) { setChannelFlip(s, false); enterControls(); }
       if (enter || action === 'wake-and-consume' || (event.repeat && wakingKeys.has(key))) {
@@ -185,29 +189,24 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       if (s.infoOpen) return;
       s.activity?.();
-      // The keyboard shares the remote's rule: Up/Down (and Page/Channel keys) tunes,
-      // every other key ends the flip, and Left/Right/Enter enter the bar instead.
+      // The keyboard shares the remote's rule: Up/Down (and Page/Channel keys) tunes, and every
+      // other key ends the flip. A web TV's Left, Right and Enter enter the bar (onKeyCapture).
       const zapKey = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'ChannelUp', 'ChannelDown'].includes(event.key);
-      if (zapKey && (s.channelFlip?.active || !s.visible) && !s.menuOpen && s.liveKey?.(event.key)) {
+      const hidden = !s.visible || revealing === event;
+      if (zapKey && !event.shiftKey && (s.channelFlip?.active || hidden) && !s.menuOpen && s.liveKey?.(event.key)) {
         // A tuning press that brought the bar up starts the flip, as on the remote.
-        if (!s.visible && s.liveCanZap) setChannelFlip(s, true);
+        if (hidden && s.liveCanZap) setChannelFlip(s, true);
         event.preventDefault();
         return;
       }
       if (s.channelFlip?.active) {
         // Enter commits a dialled channel and Escape cancels it (liveKey takes
-        // either only while dialling): that press is the dial's, the flip stays,
-        // and the bar neither hides nor is entered.
+        // either only while dialling): that press is the dial's and the flip stays.
         if ((event.key === 'Enter' || event.key === 'Escape') && !s.menuOpen && s.liveKey?.(event.key)) {
           event.preventDefault();
           return;
         }
         setChannelFlip(s, false);
-        if (!zapKey && !s.menuOpen && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Enter')) {
-          event.preventDefault();
-          enterControls();
-          return;
-        }
       }
       if (event.key === 'Escape' && s.menuOpen) {
         event.preventDefault();
