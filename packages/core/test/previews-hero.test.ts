@@ -1,7 +1,7 @@
 // A hero trailer holds the carousel only while it plays: once it ends, fails or reaches its cap,
 // that hero is not asked for again until the carousel moves on.
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
-import { HERO_PLAY_MS, Previews, initialPreviews } from '../src/store/previews';
+import { HERO_PLAY_MS, Previews, CARD_DWELL_MS, initialPreviews } from '../src/store/previews';
 import { storedPlayerSettings } from '../src/store/player-settings';
 import { StateBox } from '../src/store/state';
 import type { Session } from '../src/store/session';
@@ -73,10 +73,15 @@ test('the next hero plays its trailer, and a hero coming round again plays again
   expect(playing()).toBe('a');
 });
 
-test('card trailers require explicit opt-in on this device', () => {
-  expect(storedPlayerSettings(null).trailerPreviews).toBe(false);
-  expect(storedPlayerSettings({ trailerPreviews: 'true' }).trailerPreviews).toBe(false);
-  expect(storedPlayerSettings({ trailerPreviews: true }).trailerPreviews).toBe(true);
+test('card trailers are on until the viewer turns them off', () => {
+  expect(storedPlayerSettings(null).trailerPreviews).toBe(true);
+  // Settings saved while trailers were off by default hold that default, not a choice.
+  expect(storedPlayerSettings({ trailerPreviews: false, seekBack: 30 }).trailerPreviews).toBe(true);
+  const off = storedPlayerSettings({ trailerPreviews: false, trailerPreviewsChosen: true });
+  expect(off.trailerPreviews).toBe(false);
+  // The choice survives being saved and read again with every other setting.
+  expect(storedPlayerSettings(JSON.parse(JSON.stringify(off))).trailerPreviews).toBe(false);
+  expect(storedPlayerSettings({ trailerPreviews: true, trailerPreviewsChosen: true }).trailerPreviews).toBe(true);
 });
 
 test('card previews require Home to allow them, the device gate, and a preview row', async () => {
@@ -84,7 +89,7 @@ test('card previews require Home to allow them, the device gate, and a preview r
   const attempt = async (allowed: boolean, cardsAllowed: boolean, row: string) => {
     previews.setContext({ allowed, cardsAllowed, heroId: '' });
     previews.intent('card', row, true);
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(CARD_DWELL_MS);
     await settle();
   };
   await attempt(false, true, 'enabled');
@@ -93,18 +98,18 @@ test('card previews require Home to allow them, the device gate, and a preview r
   expect(asked).toEqual([]);
 });
 
-test('leaving cancels the dwell and a new intent must rest for five seconds', async () => {
+test('leaving cancels the dwell and a new intent must rest for the whole dwell', async () => {
   const { previews, asked, card } = harness();
   previews.setContext({ allowed: true, cardsAllowed: true, heroId: '' });
   previews.intent('card', 'enabled', true);
-  jest.advanceTimersByTime(4_999);
+  jest.advanceTimersByTime(CARD_DWELL_MS - 1);
   previews.intent('card', 'enabled', false);
   jest.advanceTimersByTime(10_000);
   await settle();
   expect(asked).toEqual([]);
 
   previews.intent('card', 'enabled', true);
-  jest.advanceTimersByTime(4_999);
+  jest.advanceTimersByTime(CARD_DWELL_MS - 1);
   await settle();
   expect(asked).toEqual([]);
   jest.advanceTimersByTime(1);
@@ -119,7 +124,7 @@ test('disabling card trailers cancels playback and lets the hero play', async ()
   const { previews, asked, card } = harness();
   previews.setContext({ allowed: true, cardsAllowed: true, heroId: 'hero' });
   previews.intent('card', 'enabled', true);
-  jest.advanceTimersByTime(5_000);
+  jest.advanceTimersByTime(CARD_DWELL_MS);
   await settle();
   previews.setContext({ allowed: true, cardsAllowed: false, heroId: 'hero' });
   expect(card()).toEqual(initialPreviews);

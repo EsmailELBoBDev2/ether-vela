@@ -2,9 +2,10 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import type { Locator } from 'playwright-core';
 import { runningBrowserPage } from '../muted-browser';
+import { expectSeatedInRow, restingGap } from './expanded-card';
 import { signInMockViewer } from './sign-in';
 
-test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and collapse', async ({ app, browser, screen }) => {
+test('Home previews can be turned off, dwell, fade inside the poster, expand the shelf, and collapse', async ({ app, browser, screen }) => {
   await app.open('/vela/?skin=cinematic-doc');
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -50,10 +51,14 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
 
   await screen.getByTestId('profile-menu').tap();
   await expect(setting).toBeVisible();
-  expect(await page.getByTestId('trailer-previews-setting').locator('..').innerText()).toContain('Off');
+  expect(await page.getByTestId('trailer-previews-setting').locator('..').innerText()).toContain('On');
+  await setting.tap();
   await browser.keyboard.press('Escape');
+  // Off is a choice: it holds through a reload.
+  await page.reload();
+  await expect(screen.getByTestId('profile-menu')).toBeVisible();
   await hover();
-  await page.waitForTimeout(5_100);
+  await page.waitForTimeout(2_000);
   expect(requests).toEqual([]);
 
   await screen.getByTestId('profile-menu').tap();
@@ -62,7 +67,7 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   await hover();
   await page.waitForTimeout(400);
   await browser.mouse.move(5, 5);
-  await page.waitForTimeout(4_750);
+  await page.waitForTimeout(1_500);
   expect(requests).toEqual([]);
 
   const geometry = () => target.evaluate(button => {
@@ -93,7 +98,7 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
     const { width, opacity, muted } = await geometry();
     return width === baseline.width && opacity > 0.02 && opacity < 0.98 && muted;
   }, { timeout: 15_000, interval: 40 }).toBe(true);
-  expect(requests[0]! - start >= 4_990).toBe(true);
+  expect(requests[0]! - start >= 790).toBe(true);
 
   await expect.poll(async () => {
     const card = await geometry();
@@ -135,12 +140,14 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
     return { scroll: shelf.scrollLeft, width: card.offsetWidth, right: bounds.right, edge: viewport.right };
   });
   const beforeEdge = await edge();
+  const gap = await restingGap(row.getByTestId('title-title-1-7'), edgeCard);
   const edgeBounds = (await edgeCard.boundingBox())!;
   await browser.mouse.move(edgeBounds.x + edgeBounds.width / 2, edgeBounds.y + edgeBounds.height / 2);
   await expect.poll(async () => {
     const current = await edge();
     return current.width > beforeEdge.width * 2 && current.scroll > beforeEdge.scroll && current.right <= current.edge + 1;
   }, { timeout: 15_000 }).toBe(true);
+  await expectSeatedInRow(edgeCard, row.getByTestId('title-title-1-7'), row.getByTestId('title-title-1-9'), gap);
   const cropped = await picture(edgeCard);
   expect(cropped.aspect).toBeCloseTo((16 / 9) * (0.9 / 0.75));
   expect(cropped.x).toBeCloseTo(0.025);
@@ -148,8 +155,4 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   expect(cropped.width).toBeCloseTo(0.9);
   expect(cropped.height).toBeCloseTo(0.75);
   await browser.mouse.move(5, 5);
-
-  await screen.getByTestId('profile-menu').tap();
-  await setting.tap();
-  await browser.keyboard.press('Escape');
 });

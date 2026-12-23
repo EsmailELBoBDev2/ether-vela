@@ -4,13 +4,15 @@ import type { Action, Condition, Node, Style } from '../../../skin';
 export type Press = { action: Action; arg?: string; focus?: string };
 
 export const id = 'jellytwin';
-export const version = '1.0.29';
+export const version = '1.0.30';
 export const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 export const sans = '"Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 export const gradient = 'linear-gradient(90deg, $violet 0%, $accent 100%)';
 // The page gutter: 3.3% of the width, 14px on a phone.
 export const side: Style = { 'padding-left': '3.3%', 'padding-right': '3.3%' };
+// The same inset inside a scroller, whose strip is as wide as its cards: a share of that grows with the row.
+export const stripSide: Style = { 'padding-left': '3.3vw', 'padding-right': '3.3vw' };
 export const sideSmall: Style = { 'padding-left': '14px', 'padding-right': '14px' };
 export const row = (s: Style = {}): Style => ({ display: 'flex', 'flex-direction': 'row', ...s });
 export const col = (s: Style = {}): Style => ({ display: 'flex', 'flex-direction': 'column', ...s });

@@ -1,6 +1,8 @@
 import { useObservedFlag } from '../../observed-flag';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { Platform, StyleSheet, View, type HostInstance } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Platform, StyleSheet, View, type HostInstance, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useGroupState, useHost, type WidgetProps } from '../../host';
 import { GROUP_FOCUS, GROUP_HOVER } from '../../group-look';
 import { heroVisibility, type HeroVisibility } from './hero-visibility';
@@ -40,10 +42,20 @@ export function PreviewProvider({ value, children }: { value: PreviewSource; chi
 export const CARD_RESIZE_MS = 420;
 export const CARD_FADE_OUT_MS = 250;
 
+/** The film's name and the ground behind it come and go together. */
+export const titleFade = (shown: boolean) => ({ opacity: shown ? 1 : 0, transitionProperty: ['opacity'],
+  transitionTimingFunction: ['ease-out'], transitionDuration: [shown ? 300 : CARD_FADE_OUT_MS] }) as ViewStyle;
+
 export const CardPreviewLayout = createContext<{
   artworkHeight: number;
+  /** The width the card is at or on its way to. */
+  width: number;
   maxWidth: number;
   artwork: RNode;
+  /** The boxes from the card down to the trailer. */
+  path: readonly RNode[];
+  /** The card is wider than its poster now, for the trailer's picture. */
+  expanded: boolean;
   expand(aspect: number): void;
 } | null>(null);
 
@@ -98,7 +110,7 @@ export function CardPreview({ ctx }: WidgetProps) {
 
   const shown = playing || retained;
   if (!source || !shown) return null;
-  return <Playing key={shown.url} Surface={source.Surface} url={shown.url}
+  const surface = <Playing key={shown.url} Surface={source.Surface} url={shown.url}
     card={layout ? { artworkHeight: layout.artworkHeight, maxWidth: layout.maxWidth, activePicture: shown.activePicture } : undefined}
     leaving={!playing} leaveDelay={expanded.current ? CARD_RESIZE_MS : leaveDelay.current} onEnded={() => { if (playing) setEnded(playing.url); }}
     onAspectChange={aspect => {
@@ -106,7 +118,16 @@ export function CardPreview({ ctx }: WidgetProps) {
       expanded.current = aspect > 0;
       expand(aspect);
     }} />;
+  // The name's ground: over the film, and under the card's own badges and progress.
+  return <>
+    {surface}
+    {layout ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, titleFade(!!playing && layout.expanded)]}>
+      <LinearGradient pointerEvents="none" colors={['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.72)']} style={styles.ground} />
+    </Animated.View> : null}
+  </>;
 }
+
+const styles = StyleSheet.create({ ground: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '52%' } });
 
 export function HeroPreview({ ctx }: WidgetProps) {
   const host = useHost();

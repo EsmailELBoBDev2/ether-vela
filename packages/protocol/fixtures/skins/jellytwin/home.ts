@@ -7,6 +7,7 @@ import {
   gradient,
   side,
   sideSmall,
+  stripSide,
   row,
   col,
   fill,
@@ -315,7 +316,7 @@ const myMedia: Node = {
       children: [
         {
           type: 'box',
-          style: row({ gap: '16px', 'padding-top': '4px', 'padding-bottom': '6px', ...side }),
+          style: row({ gap: '16px', 'padding-top': '4px', 'padding-bottom': '6px', ...stripSide }),
           small: { gap: '10px', ...sideSmall },
           children: [
             {
