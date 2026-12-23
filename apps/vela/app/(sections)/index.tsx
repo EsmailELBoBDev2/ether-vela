@@ -2,6 +2,7 @@ import { useContext, useEffect } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { useLiveSurface } from '@vela/skin';
+import { declaredPageTop } from '@vela/skin/src/page-header';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { DocumentScreen } from '../../src/screen';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
@@ -14,6 +15,7 @@ export default function Home() {
   const focused = useSectionFocus() ?? false;
   const { store } = vela;
   const compatibilityError = useVelaState(state => state.home.code === 'unsupported_client_build' ? state.home.error : '');
+  const announcement = useVelaState(state => state.appearance.value?.announcement ?? '');
   // Focus names the surface for the next ambient lifecycle event.
   useEffect(() => focused ? store.ambient.show({ kind: 'home' }) : undefined, [focused, store]);
   // A live home (`live.home`) holds the preview tile and listings only while home is the
@@ -24,6 +26,17 @@ export default function Home() {
     const ui = resolveUi(host.doc.document.ui);
     return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: ui.page }}>
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
+    </View>;
+  } : announcement ? (content, host) => {
+    // The owner's note sits above the skin's page in the page's own colours, below a header that
+    // floats over the page; it takes no focus, so a TV remote moves straight to the rows.
+    const ui = resolveUi(host.doc.document.ui);
+    return <View style={{ flex: 1, backgroundColor: ui.page }}>
+      <View accessibilityRole="summary" style={{ marginHorizontal: 24, marginTop: declaredPageTop(host) + 12, marginBottom: 4, paddingVertical: 10, paddingHorizontal: 16,
+        borderRadius: 10, borderLeftWidth: 4, borderLeftColor: ui.accent, backgroundColor: ui.raised }}>
+        <Text style={{ color: ui.ink, fontSize: 16, lineHeight: 22 }}>{announcement}</Text>
+      </View>
+      <View style={{ flex: 1 }}>{content}</View>
     </View>;
   } : undefined} />;
 }
