@@ -31,8 +31,6 @@ export interface LiveView {
   zapping: string;
   /** The channel being dialled in live watch, before it retunes. */
   watchZap: string;
-  /** This viewer's remembered guide zoom, channel filter and named Guide (defaults filled in). */
-  guideView: GuideView;
 }
 
 interface GuideTiming {
@@ -220,11 +218,8 @@ export class LiveController {
 
   /** Remember a guide view change (zoom, filter or named Guide) for this viewer; saved when made. */
   setGuideView(change: GuideViewChoice): void {
-    const next = guideViewOf({ ...this.guideViewState, ...change });
-    const changed = next.zoom !== this.guideViewState.zoom || next.filter !== this.guideViewState.filter || next.tab !== this.guideViewState.tab;
-    this.guideViewState = next;
+    this.guideViewState = guideViewOf({ ...this.guideViewState, ...change });
     this.options.onGuideView?.(change);
-    if (changed) this.emit();
   }
 
   chooseDay(day: number): void {
@@ -746,7 +741,6 @@ export class LiveController {
       tunedId: dialled || tile.channelId,
       zapping: zapped?.number ?? '',
       watchZap: this.watchZap.target,
-      guideView: this.guideViewState,
     };
   }
 

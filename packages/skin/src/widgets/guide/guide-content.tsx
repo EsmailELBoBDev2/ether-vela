@@ -124,10 +124,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   });
   // The guide opens on this viewer's remembered zoom, filter and named Guide for this server
   // (through the live controller; defaults when they have none). A pick is saved when it is made.
-  const [filter, setFilterState] = useState<ChannelFilter>(() => view.guideView.filter as ChannelFilter);
-  const [tab, setTabState] = useState(view.guideView.tab);
+  const [filter, setFilterState] = useState<ChannelFilter>(() => controller.guideView.filter as ChannelFilter);
+  const [tab, setTabState] = useState(() => controller.guideView.tab);
   const [mode, setMode] = useState<'now' | 'guide'>('now');
-  const [zoom, setZoomState] = useState<Zoom>(() => view.guideView.zoom as Zoom);
+  const [zoom, setZoomState] = useState<Zoom>(() => controller.guideView.zoom);
   const [choiceTouched, setChoiceTouched] = useState(false);
   const heldController = useRef(controller);
   useEffect(() => {
@@ -136,7 +136,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const remembered = controller.guideView;
     setFilterState(remembered.filter as ChannelFilter);
     setTabState(remembered.tab);
-    setZoomState(remembered.zoom as Zoom);
+    setZoomState(remembered.zoom);
     setChoiceTouched(false);
   }, [controller]);
   const setFilter = useCallback((next: ChannelFilter) => {
@@ -182,12 +182,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   if (handOff) gridKey.current = `${handOff.channelId}|${handOff.minute}`;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
   // opens on All channels instead of an empty guide; the stored choice is kept as it is.
-  const fallsBack = !choiceTouched && !handOff && (filter !== 'all' || tab !== '')
-    && listingRows.length > 0 && visibleGuideRows(listingRows, filter, tabOn) === listingRows;
-  const rows = useMemo(
-    () => fallsBack ? listingRows : listingRows.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
-    [listingRows, filter, tabOn, handOff?.channelId, fallsBack],
-  );
+  const { rows, fallsBack } = useMemo(() => {
+    const kept = visibleGuideRows(listingRows, filter, tabOn);
+    const fallsBack = !choiceTouched && kept === listingRows;
+    return {
+      fallsBack,
+      rows: fallsBack ? listingRows : listingRows.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
+    };
+  }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched]);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
   const shownTab = fallsBack ? '' : tabOn;
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';

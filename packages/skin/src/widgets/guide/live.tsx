@@ -92,7 +92,6 @@ const IDLE: LiveView = {
   tunedId: '',
   watchZap: '',
   tile: { state: 'off', channelId: '', muted: true, fullscreen: false, plan: null, command: null, failure: null, retrying: null },
-  guideView: { zoom: 1, filter: 'all', tab: '' },
 };
 const none = () => () => {};
 

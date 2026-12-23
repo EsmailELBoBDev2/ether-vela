@@ -17,11 +17,11 @@ test('the controller opens on the remembered guide view and saves each change wh
     onGuideView: change => saved.push(change),
   });
   try {
-    expect(controller.view().guideView).toEqual({ zoom: 0, filter: 'favourites', tab: '' });
+    expect(controller.guideView).toEqual({ zoom: 0, filter: 'favourites', tab: '' });
     controller.setGuideView({ tab: 'sports' });
-    expect(controller.view().guideView).toEqual({ zoom: 0, filter: 'favourites', tab: 'sports' });
+    expect(controller.guideView).toEqual({ zoom: 0, filter: 'favourites', tab: 'sports' });
     controller.setGuideView({ zoom: 1, filter: 'all', tab: '' });
-    expect(controller.view().guideView).toEqual({ zoom: 1, filter: 'all', tab: '' });
+    expect(controller.guideView).toEqual({ zoom: 1, filter: 'all', tab: '' });
     expect(saved).toEqual([{ tab: 'sports' }, { zoom: 1, filter: 'all', tab: '' }]);
   } finally { controller.dispose(); }
 });
@@ -31,6 +31,6 @@ test('a controller without a remembered view opens on the defaults', () => {
     scope: 'guide-view-defaults', memory: { get: () => null, set: () => {} }, openWatch: () => {}, source,
   });
   try {
-    expect(controller.view().guideView).toEqual({ zoom: 1, filter: 'all', tab: '' });
+    expect(controller.guideView).toEqual({ zoom: 1, filter: 'all', tab: '' });
   } finally { controller.dispose(); }
 });

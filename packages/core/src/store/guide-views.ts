@@ -127,22 +127,12 @@ export class GuideViews {
     this.box.update('guideViews', current => ({ ...loaded, ...current }));
   }
 
-  /** Take the stored entries as they are now (another copy of the app wrote them). */
-  refresh(stored: unknown): void {
-    const next = storedGuideViews(stored);
-    this.box.update('guideViews', () => next);
-  }
-
-  /** Run with an entry's key before each change to it. */
-  beforeChange?: (key: string) => void;
-
   /** Keep the fields `change` names for the active viewer, leaving the others as held; a field
    * equal to the default is cleared, and an entry left with nothing is removed. */
   remember(change: GuideViewChoice): void {
     const { serverId, viewerId } = this.box.get().auth;
     if (!serverId || !viewerId) return;
     const key = guideViewKey(serverId, viewerId);
-    this.beforeChange?.(key);
     const edited = guideViewChoice(change) ?? {};
     this.box.update('guideViews', current => {
       const held = current[key];
@@ -161,12 +151,8 @@ export class GuideViews {
     });
   }
 
-  /** Run with a removed server's id, before its held entries are dropped. */
-  serverRemoved?: (serverId: string) => void;
-
   removeServer(serverId: string): void {
     if (!serverId) return;
-    this.serverRemoved?.(serverId);
     this.box.update('guideViews', current => removeServerGuideViews(current, serverId));
   }
 }
