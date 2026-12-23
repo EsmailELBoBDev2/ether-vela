@@ -10,11 +10,13 @@ export function homeFocusOwner<T, Group>() {
       previous.clear?.();
       if (previous.group !== group) previous.leave?.();
     },
-    blur(target: T) {
-      if (current?.target !== target) return;
+    /** False for a control this owner does not hold: one focused before Home came on show clears itself. */
+    blur(target: T): boolean {
+      if (current?.target !== target) return false;
       const clear = current.clear;
       current.clear = undefined;
       clear?.();
+      return true;
     },
   };
 }

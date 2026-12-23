@@ -1390,8 +1390,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
           if (!homeCard && reveal && target) reveal(target, false, !gridCell?.immediate);
         }}
         onBlur={() => {
-          if (buttonRef.current && homeOwner) homeOwner.blur(buttonRef.current);
-          else clearFocus();
+          if (!buttonRef.current || !homeOwner?.blur(buttonRef.current)) clearFocus();
           libraryCard?.blur();
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
         }}
