@@ -44,6 +44,8 @@ export const CardPreviewLayout = createContext<{
   artworkHeight: number;
   maxWidth: number;
   artwork: RNode;
+  /** The card is wider than its poster now, for the trailer's picture. */
+  expanded: boolean;
   expand(aspect: number): void;
 } | null>(null);
 

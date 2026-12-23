@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { focusStyle, hasGroupLook, insetFocusBorders, supportsGroupFocusPaint } from '../src/focus-style';
+import { focusStyle, hasGroupLook, insetFocusBorders, seatExpandedCard, supportsGroupFocusPaint } from '../src/focus-style';
 import { GROUP_FOCUS, GROUP_HOVER, groupLookStore } from '../src/group-look';
 
 test('group subscribers only receive changes to the interaction they paint', () => {
@@ -76,4 +76,11 @@ test('the inset ring uses two nested borders without changing the control layout
   expect(light).toMatchObject({ position: 'absolute', top: 0, borderTopLeftRadius: 12, borderTopRightRadius: 4, borderWidth: 3, borderColor: '#ffffff' });
   expect(dark).toMatchObject({ position: 'absolute', top: 3, borderTopLeftRadius: 9, borderTopRightRadius: 1, borderWidth: 2, borderColor: '#101216' });
   expect(insetFocusBorders({ borderBottomLeftRadius: 1 })[1].borderBottomLeftRadius).toBe(0);
+});
+
+test('a widened card drops the lift of its hover or focus and keeps the rest of its look', () => {
+  const look = { scale: '1.045', translate: '0px -6px', rotate: '-2', outline: '3px solid #fff', transition: 'scale 360ms' };
+  expect(seatExpandedCard(look)).toEqual({ ...look, scale: '1', translate: '0px 0px', rotate: '0' });
+  // A skin without a lift gains no transform.
+  expect(seatExpandedCard({ outline: 'none' })).toEqual({ outline: 'none' });
 });

@@ -41,7 +41,7 @@ import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { FocusPaintFrame, FocusPressable, GroupFocusPaint, focusPaintSignal, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
-import { focusStyle, supportsGroupFocusPaint } from './focus-style';
+import { focusStyle, seatExpandedCard, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerMovedSince } from './route-focus';
@@ -239,9 +239,10 @@ function FitCell({ id, measure, children }: FitCellProps) {
 }
 
 function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontSize: number,
-  ui: Interaction, disabled: boolean, paint: GroupPaintState): FocusPaint {
+  ui: Interaction, disabled: boolean, paint: GroupPaintState, seated: boolean): FocusPaint {
   const variant = (on: boolean): PaintStyle => {
-    const { own } = split(rowsFor(node, ctx, env, ui, { hover: paint.hover, focus: on }, disabled));
+    const rows = rowsFor(node, ctx, env, ui, { hover: paint.hover, focus: on }, disabled);
+    const { own } = split(seated ? seatExpandedCard(rows) : rows);
     const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
     return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1,
       outlineColor: style.outlineColor, outlineOffset: style.outlineOffset,
@@ -379,10 +380,16 @@ function useBoxPointer(node: Extract<RNode, { kind: 'box' }>, style: ViewStyle) 
   return { ...policy, style: { ...policy.style, zIndex: limit } };
 }
 
-function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
+/** The preview layout of the card whose artwork this box draws. */
+function usePreviewArtwork(node: Extract<RNode, { kind: 'box' }>) {
   const layout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
     ? use(CardPreviewLayout) : null;
-  return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
+  return layout?.artwork === node ? layout : null;
+}
+
+function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
+  const layout = usePreviewArtwork(node);
+  return layout ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
 }
 
 /** A route that has no letter handle: nothing to subscribe to. */
@@ -415,7 +422,9 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
     return <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />;
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
-  const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
+  const seated = !!usePreviewArtwork(node)?.expanded;
+  const groupRows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
+  const rows = seated ? seatExpandedCard(groupRows) : groupRows;
   wrapActionRow(node, rows, reflowTitle, ctx, env);
   if (labelContent === 'resume') fitHeroResumePart(node, rows);
   if (labelContent === 'title-action') fitTitleActionContent(rows);
@@ -425,7 +434,7 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
   // An absolute decoration with no content or hit target can wait until its paint becomes visible.
   if (liteRender() && !focusPaint && style.opacity === 0 && style.position === 'absolute'
     && pointer.style.pointerEvents === 'none' && !node.children.length && !node.testId && !node.id && !node.a11y && !node.role) return null;
-  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, disabled, focusPaint) : null;
+  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, disabled, focusPaint, seated) : null;
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   // A lite tile wrapper only needs the final frame of its entrance motion.
@@ -692,7 +701,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const sharedPosterFocus = !!(parentPosterOutline && groupStore && ctx.card && ctx.row && canFocusHome && paintsOwnFocus);
   const nativeCardFocus = sharedPosterFocus || !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
   const outlineHost = nativeCardFocus && !sharedPosterFocus ? nativeFocusOutline() : undefined;
-  const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
+  const cardRows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
+  const rows = cardExpansion?.aspect || usePreviewArtwork(node)?.expanded ? seatExpandedCard(cardRows) : cardRows;
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
   if (actionLabel) rows['max-width'] ??= '100%';
@@ -746,7 +756,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   }
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
-    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
+    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth,
+      expanded: cardExpansion.aspect > 0, expand: cardExpansion.expand } : null;
   if (!liteRender() && previewLayout && cardExpansion && typeof style.width === 'number') {
     const target = Math.max(style.width, Math.min(availableWidth, previewLayout.artworkHeight * cardExpansion.aspect));
     style = { ...style, width: target,

@@ -2,6 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import type { Locator } from 'playwright-core';
 import { runningBrowserPage } from '../muted-browser';
+import { expectSeatedInRow, restingGap } from './expanded-card';
 import { signInMockViewer } from './sign-in';
 
 test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and collapse', async ({ app, browser, screen }) => {
@@ -135,12 +136,14 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
     return { scroll: shelf.scrollLeft, width: card.offsetWidth, right: bounds.right, edge: viewport.right };
   });
   const beforeEdge = await edge();
+  const gap = await restingGap(row.getByTestId('title-title-1-7'), edgeCard);
   const edgeBounds = (await edgeCard.boundingBox())!;
   await browser.mouse.move(edgeBounds.x + edgeBounds.width / 2, edgeBounds.y + edgeBounds.height / 2);
   await expect.poll(async () => {
     const current = await edge();
     return current.width > beforeEdge.width * 2 && current.scroll > beforeEdge.scroll && current.right <= current.edge + 1;
   }, { timeout: 15_000 }).toBe(true);
+  await expectSeatedInRow(edgeCard, row.getByTestId('title-title-1-7'), row.getByTestId('title-title-1-9'), gap);
   const cropped = await picture(edgeCard);
   expect(cropped.aspect).toBeCloseTo((16 / 9) * (0.9 / 0.75));
   expect(cropped.x).toBeCloseTo(0.025);

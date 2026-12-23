@@ -1,6 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
+import { expectSeatedInRow, restingGap } from './expanded-card';
 import { signInMockViewer } from './sign-in';
 
 test('Ribbon keeps the billboard actions reachable when a phone rotates', async ({ app, browser, screen }) => {
@@ -75,7 +76,8 @@ test('Ribbon widens an opted-in poster for a muted trailer and restores it on ex
   await toggle.tap();
   await browser.keyboard.press('Escape');
   try {
-    const card = page.locator('[data-vela-row^="row-1~"]').getByTestId('title-title-1-2');
+    const row = page.locator('[data-vela-row^="row-1~"]');
+    const card = row.getByTestId('title-title-1-3');
     await expect.poll(async () => {
       if (await card.count() === 1) return true;
       await browser.mouse.move(700, 720);
@@ -85,9 +87,11 @@ test('Ribbon widens an opted-in poster for a muted trailer and restores it on ex
     await card.scrollIntoViewIfNeeded();
     const width = () => card.evaluate(el => el.parentElement!.offsetWidth);
     const before = await width();
+    const gap = await restingGap(row.getByTestId('title-title-1-2'), card);
     await card.hover();
     await expect.poll(async () => (await width()) > 2 * before, { timeout: 20_000 }).toBe(true);
     expect(await card.evaluate(el => el.parentElement!.querySelector('video')?.muted)).toBe(true);
+    await expectSeatedInRow(card, row.getByTestId('title-title-1-2'), row.getByTestId('title-title-1-4'), gap);
     await browser.mouse.move(5, 5);
     await expect.poll(width).toBe(before);
   } finally {
