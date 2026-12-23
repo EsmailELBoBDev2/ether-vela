@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { launchDestination, sameGuideClockDay, type LaunchSettings } from '@vela/core';
+import { guideViewOf, launchDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { advanceGuideClock, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { LiveSource } from './source';
@@ -31,6 +31,8 @@ export interface LiveView {
   zapping: string;
   /** The channel being dialled in live watch, before it retunes. */
   watchZap: string;
+  /** This viewer's remembered guide zoom, channel filter and named Guide (defaults filled in). */
+  guideView: GuideView;
 }
 
 interface GuideTiming {
@@ -64,6 +66,10 @@ export interface LiveOptions {
   previewMode?: import('@vela/protocol/types').LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
+  /** This viewer's remembered guide view on this server, if any (defaults when absent). */
+  guideView?: GuideViewChoice;
+  /** A guide view change made on screen, to be remembered for this viewer on this server. */
+  onGuideView?(change: GuideViewChoice): void;
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
   openWatch(channelId: string, replace: boolean): void;
   /** Open a programme from the channel's archive full screen (features.liveCatchUp): an ended one, or
@@ -120,6 +126,7 @@ export class LiveController {
   private visible = true;
   private quiet = false;
   private canPreview = false;
+  private guideViewState: GuideView;
   /** This viewer's recordings over the guide's window; absent where they cannot record. */
   readonly recordings: LiveRecordings | undefined;
 
@@ -148,6 +155,7 @@ export class LiveController {
       id => this.watchNow(id, true),
       () => { this.scheduleFetch(); this.emit(); },
     );
+    this.guideViewState = guideViewOf(options.guideView);
     this.current = this.compose();
   }
 
@@ -205,6 +213,18 @@ export class LiveController {
   setCanPreview(canPreview: boolean): void {
     this.canPreview = canPreview;
     this.sync();
+  }
+
+  /** The remembered guide view for this controller's server and viewer. */
+  get guideView(): GuideView { return this.guideViewState; }
+
+  /** Remember a guide view change (zoom, filter or named Guide) for this viewer; saved when made. */
+  setGuideView(change: GuideViewChoice): void {
+    const next = guideViewOf({ ...this.guideViewState, ...change });
+    const changed = next.zoom !== this.guideViewState.zoom || next.filter !== this.guideViewState.filter || next.tab !== this.guideViewState.tab;
+    this.guideViewState = next;
+    this.options.onGuideView?.(change);
+    if (changed) this.emit();
   }
 
   chooseDay(day: number): void {
@@ -726,6 +746,7 @@ export class LiveController {
       tunedId: dialled || tile.channelId,
       zapping: zapped?.number ?? '',
       watchZap: this.watchZap.target,
+      guideView: this.guideViewState,
     };
   }
 

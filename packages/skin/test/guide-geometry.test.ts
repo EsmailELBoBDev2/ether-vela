@@ -1,6 +1,21 @@
 import { expect, test } from 'bun:test';
 import type { GuideProgramme } from '@vela/core';
-import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible, visibleGuideRows } from '../src/widgets/guide/geometry';
+
+test('a remembered filter matching nothing falls back to all channels, and a matching one does not', () => {
+  const channel = (id: string, extra: object = {}) => ({ id, programmes: [], guideIds: [], favorite: false, listed: true, ...extra }) as unknown as import('@vela/core').GuideChannel;
+  const rows = [channel('a', { favorite: true, guideIds: ['sports'] }), channel('b'), channel('c', { guideIds: ['films'] })];
+  // No favourites left, a named Guide that is gone, and a group that is gone: All channels.
+  expect(visibleGuideRows([channel('x'), channel('y')], 'favourites', '')).toEqual([channel('x'), channel('y')]);
+  expect(visibleGuideRows(rows, 'all', 'gone-guide')).toBe(rows);
+  expect(visibleGuideRows(rows, 'group:Gone', '')).toBe(rows);
+  // Matches are kept as filtered.
+  expect(visibleGuideRows(rows, 'favourites', '').map(c => c.id)).toEqual(['a']);
+  expect(visibleGuideRows(rows, 'all', 'sports').map(c => c.id)).toEqual(['a']);
+  expect(visibleGuideRows(rows, 'all', '')).toEqual(rows);
+  // No channels at all stays empty.
+  expect(visibleGuideRows([], 'favourites', '')).toEqual([]);
+});
 
 test('a scroll command waits for its own rows and a superseded command cannot run', () => {
   const jump = { serial: 4, animated: false };

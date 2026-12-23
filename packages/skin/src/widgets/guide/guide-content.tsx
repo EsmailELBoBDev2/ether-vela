@@ -15,7 +15,7 @@ import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, FilterMenu, GuideTabs, IconButton, NowChip, Segments } from './controls-bar';
-import { guideBand, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } from './geometry';
+import { guideBand, gutter, keeps, programmeAt, visibleGuideRows, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { GuideTile } from './header-tile';
@@ -122,10 +122,32 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const channel = original && guideClockChannel(original, epoch);
     return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
   });
-  const [filter, setFilter] = useState<ChannelFilter>('all');
-  const [tab, setTab] = useState('');
+  // The guide opens on this viewer's remembered zoom, filter and named Guide for this server
+  // (through the live controller; defaults when they have none). A pick is saved when it is made.
+  const [filter, setFilterState] = useState<ChannelFilter>(() => view.guideView.filter as ChannelFilter);
+  const [tab, setTabState] = useState(view.guideView.tab);
   const [mode, setMode] = useState<'now' | 'guide'>('now');
-  const [zoom, setZoom] = useState<Zoom>(1);
+  const [zoom, setZoomState] = useState<Zoom>(() => view.guideView.zoom as Zoom);
+  const [choiceTouched, setChoiceTouched] = useState(false);
+  const heldController = useRef(controller);
+  useEffect(() => {
+    if (heldController.current === controller) return;
+    heldController.current = controller;
+    const remembered = controller.guideView;
+    setFilterState(remembered.filter as ChannelFilter);
+    setTabState(remembered.tab);
+    setZoomState(remembered.zoom as Zoom);
+    setChoiceTouched(false);
+  }, [controller]);
+  const setFilter = useCallback((next: ChannelFilter) => {
+    setChoiceTouched(true); setFilterState(next); controller.setGuideView({ filter: next });
+  }, [controller]);
+  const setTab = useCallback((next: string) => {
+    setChoiceTouched(true); setTabState(next); controller.setGuideView({ tab: next });
+  }, [controller]);
+  const setZoom = useCallback((next: Zoom) => {
+    setChoiceTouched(true); setZoomState(next); controller.setGuideView({ zoom: next });
+  }, [controller]);
   const [expanded, setExpanded] = useState(false);
   const [dayReveal, setDayReveal] = useState(0);
   const grid = useRef<GridHandle>(null);
@@ -158,10 +180,16 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const handOffOffset = handOff && handOff.minute >= 0 ? model.dayStarts?.[view.day] ?? (model.day === view.day ? 0 : undefined) : 0;
   const gridKey = useRef('');
   if (handOff) gridKey.current = `${handOff.channelId}|${handOff.minute}`;
+  // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
+  // opens on All channels instead of an empty guide; the stored choice is kept as it is.
+  const fallsBack = !choiceTouched && !handOff && (filter !== 'all' || tab !== '')
+    && listingRows.length > 0 && visibleGuideRows(listingRows, filter, tabOn) === listingRows;
   const rows = useMemo(
-    () => listingRows.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
-    [listingRows, filter, tabOn, handOff?.channelId],
+    () => fallsBack ? listingRows : listingRows.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
+    [listingRows, filter, tabOn, handOff?.channelId, fallsBack],
   );
+  const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
+  const shownTab = fallsBack ? '' : tabOn;
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = !small || mode === 'guide';
   useEffect(() => {
@@ -265,7 +293,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const hours = z === 0 ? '4½' : z === 1 ? '3' : '2';
     return { value: z, label: msg('live.hours', { hours }), name: msg('live.hoursAcross', { hours }) };
   });
-  const favourites = filter === 'favourites';
+  const favourites = shownFilter === 'favourites';
   const toggleFavourites = () => setFilter(favourites ? 'all' : 'favourites');
   const page = {
     flex: 1,
@@ -409,12 +437,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               color={favourites ? look.accent : look.inkSecondary}
               onPress={toggleFavourites}
             />
-            <FilterMenu look={look} filter={filter} groups={model.groups} onPick={setFilter} />
+            <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} />
           </View>
         </View>
       )}
       {model.guides.length > 0 ? (
-        <GuideTabs look={look} model={model} tab={tabOn} onPick={setTab} side={side} small={small} />
+        <GuideTabs look={look} model={model} tab={shownTab} onPick={setTab} side={side} small={small} />
       ) : null}
       </GuideToolbar>
       <View style={{ flex: 1, minHeight: 0, flexDirection: landscape ? 'row' : 'column' }}>

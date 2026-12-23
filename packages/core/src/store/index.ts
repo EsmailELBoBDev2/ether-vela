@@ -31,6 +31,7 @@ import { initialPlayerSettings, PlayerSettings, type PlayerSettingsState } from 
 import { initialSeriesTracks, SeriesTracks, type SeriesTracksState } from './series-tracks';
 import { initialLibraryOrders, LibraryOrders, type LibraryOrdersState } from './library-orders';
 import { initialLibraryViews, LibraryViews, type LibraryViewsState } from './library-views';
+import { GuideViews, initialGuideViews, type GuideViewsState } from './guide-views';
 import { PlexRelocator } from './plex-relocate';
 import { Diagnostics } from './diagnostics';
 import { Session } from './session';
@@ -81,6 +82,8 @@ export interface VelaState {
   libraryOrders: LibraryOrdersState;
   /** The tab and sort each viewer last chose in each library on this device, keyed by (server, viewer, library). */
   libraryViews: LibraryViewsState;
+  /** The zoom, filter and named Guide each viewer last chose in the Live TV guide on this device, keyed by (server, viewer). */
+  guideViews: GuideViewsState;
   /** Offline original-file downloads and their progress outbox (iPhone and iPad). */
   downloads: DownloadsState;
 }
@@ -132,6 +135,7 @@ export interface Vela {
   seriesTracks: SeriesTracks;
   libraryOrders: LibraryOrders;
   libraryViews: LibraryViews;
+  guideViews: GuideViews;
   downloads: Downloads;
 }
 
@@ -165,6 +169,7 @@ const initialState: VelaState = {
   seriesTracks: initialSeriesTracks,
   libraryOrders: initialLibraryOrders,
   libraryViews: initialLibraryViews,
+  guideViews: initialGuideViews,
   downloads: initialDownloads,
 };
 
@@ -199,6 +204,7 @@ export function createVela(options: VelaOptions): Vela {
   // Library views hear of a forgotten server first: one that cannot be reset stops the removal
   // before any other store has dropped what it holds.
   const libraryViews = new LibraryViews(box, session);
+  const guideViews = new GuideViews(box, session);
   const seriesTracks = new SeriesTracks(box, session);
   const search = new Search(box, session, width, SEARCH_INTERVAL_MS, 'search', catalogue.progressCard, () => home.blockedLibraryIds());
   const musicSearch = new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch', catalogue.progressCard, () => home.blockedLibraryIds());
@@ -292,6 +298,7 @@ export function createVela(options: VelaOptions): Vela {
     seriesTracks,
     libraryOrders: new LibraryOrders(box, session),
     libraryViews,
+    guideViews,
     downloads,
   };
   // Vela's own pages read `vela.*` sources through these same stores and the active server.

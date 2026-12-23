@@ -73,6 +73,7 @@ import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
 import { useLibraryViews } from './library-views';
+import { useGuideViews } from './guide-views';
 import { CALENDAR_DESTINATION, canManageLibraries, isLiveDestination, rowAsRead, rowLink, shownHeroes } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
@@ -289,6 +290,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useSeriesTracks(store);
   useLibraryOrders(store);
   useLibraryViews(store);
+  useGuideViews(store);
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useRouteSession(state);
