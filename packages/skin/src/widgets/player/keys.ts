@@ -12,7 +12,7 @@ import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } fro
 import { directionTargetEligible, isDirection } from '../../web-direction';
 import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_ROW_DESTINATION } from './info-access';
-import { PICTURE_TEST_ID, playerRemotePress, remotePress, routeTimelineArrow, routePressFocusEvent, type RemoteTimeline, type StepHandoff, type TimelinePress } from './remote-actions';
+import { PICTURE_TEST_ID, playerRemotePress, remotePress, routeTimelineArrow, routePressFocusEvent, setChannelFlip, type ChannelFlip, type RemoteTimeline, type StepHandoff, type TimelinePress } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import type { PlayerBackAction } from './back-action';
 import { focusPlayerButton } from './button';
@@ -61,6 +61,11 @@ export interface Shortcuts {
   liveKey?(key: string): boolean;
   /** The current watch is a live channel with channel tuning available. */
   liveCanZap?: boolean;
+  /** The informational bar state after a remote channel change (remote-actions.ts): while it
+   * is active, Up/Down keeps tuning and focus stays on the picture. */
+  channelFlip?: ChannelFlip;
+  /** The chrome's own copy of that state changed, so it can hold or release bar focus. */
+  onChannelFlipChange?(active: boolean): void;
   /** React focus on the picture for a host that delivers a remote event without a focus ID. */
   pictureFocused?(): boolean;
   /** A live channel with a rewind window: the side presses step through it as on a film. */
@@ -89,6 +94,8 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   useLayoutEffect(() => {
     if (active === false) timeline.current?.finishHold?.();
     if (active === false || !visible || menuOpen || infoOpen || stepBlocked) handoff.current = null;
+    // The flip lasts only while its informational bar stands, with nothing else open.
+    if (active === false || !visible || menuOpen || infoOpen) setChannelFlip(shortcuts, false);
   }, [active, visible, menuOpen, infoOpen, stepBlocked, timeline]);
 
   useEffect(() => {
@@ -96,8 +103,10 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const wakingKeys = new Set<string>();
     let pointerButton: Element | null = null;
     const onPointerDown = (event: PointerEvent) => {
+      setChannelFlip(latest.current, false);
       pointerButton = (event.target as Element | null)?.closest?.('button, [role="button"]') ?? null;
     };
+    const onPointerMove = () => setChannelFlip(latest.current, false);
     const onFocusOut = (event: FocusEvent) => {
       if (event.target === pointerButton) pointerButton = null;
     };
@@ -135,9 +144,11 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
       const focus = document.activeElement;
+      // While flipping, Up/Down is tuning, not an entry into the bar (onKey tunes it).
       const enter = isTvFormFactor() && !s.menuOpen && !event.shiftKey && (isDirection(event.key) || event.key === 'Enter')
+        && !(s.channelFlip?.active && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
         && (!s.visible || !(focus instanceof HTMLElement && focus.closest('[data-vela-direction-scope]') && directionTargetEligible(focus)));
-      if (enter && !event.repeat) enterControls();
+      if (enter && !event.repeat) { setChannelFlip(s, false); enterControls(); }
       if (enter || action === 'wake-and-consume' || (event.repeat && wakingKeys.has(key))) {
         wakingKeys.add(key);
         event.preventDefault();
@@ -168,6 +179,23 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       if (s.infoOpen) return;
       s.activity?.();
+      // The keyboard shares the remote's rule: Up/Down (and Page/Channel keys) tunes,
+      // every other key ends the flip, and Left/Right/Enter enter the bar instead.
+      const zapKey = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'ChannelUp', 'ChannelDown'].includes(event.key);
+      if (zapKey && (s.channelFlip?.active || !s.visible) && !s.menuOpen && s.liveKey?.(event.key)) {
+        // A tuning press that brought the bar up starts the flip, as on the remote.
+        if (!s.visible && s.liveCanZap) setChannelFlip(s, true);
+        event.preventDefault();
+        return;
+      }
+      if (s.channelFlip?.active) {
+        setChannelFlip(s, false);
+        if (!zapKey && !s.menuOpen && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Enter')) {
+          event.preventDefault();
+          enterControls();
+          return;
+        }
+      }
       if (event.key === 'Escape' && s.menuOpen) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -294,6 +322,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     window.addEventListener('keydown', onKeyCapture, true);
     window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
     window.addEventListener('focusout', onFocusOut, true);
     window.addEventListener('blur', onBlur);
     window.addEventListener('pointerdown', stopEntry, true);
@@ -302,6 +331,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       window.removeEventListener('keydown', onKeyCapture, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('focusout', onFocusOut, true);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointerdown', stopEntry, true);
@@ -318,6 +348,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     return holdBack(delivery => {
       const s = latest.current;
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction, identified: delivery.identified });
+      setChannelFlip(s, false);
       s.activity?.();
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
@@ -439,6 +470,11 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     }
     const press = playerRemotePress(event);
     if (press && fromViewer(event)) actions.activity?.();
+    // A side press that reaches a focused timeline is already in the bar: it ends
+    // the flip and keeps its usual timeline step (routeTimelineArrow below).
+    if (actions.channelFlip?.active && (event.eventType === 'left' || event.eventType === 'right') && timeline.current?.focused) {
+      setChannelFlip(actions, false);
+    }
     if (routeTimelineArrow(event, timeline.current, heldArrows.current)) return;
     if (reportsPressFocus()) {
       const now = performance.now();

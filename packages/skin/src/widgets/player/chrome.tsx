@@ -213,6 +213,17 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   /** What a hidden chrome focuses when it comes up (TV): the play toggle, or the timeline after a
    * step from the remote, so that the next side presses keep stepping. */
   const [reveal, setReveal] = useState<Reveal>('toggle');
+  /** The bar is up only because the viewer changed channel (remote-actions.ts ChannelFlip):
+   * the object is the shortcuts' copy, the state is this chrome's, so the bar can hold
+   * focus on the picture while it stands. It survives the tune itself (a new session of
+   * the same watch), and ends with any other press or with the bar. */
+  const [channelFlip] = useState(() => ({ active: false }));
+  const [flipActive, setFlipActive] = useState(false);
+  const endChannelFlip = () => {
+    if (!channelFlip.active) return;
+    channelFlip.active = false;
+    setFlipActive(false);
+  };
   /** The picture's input view kept through a timeline reveal until focus has left it (stage-input.ts). */
   const [stageKept, setStageKept] = useState(false);
   const lastStep = useRef<{ seconds: number; at: number; source: string } | null>(null);
@@ -233,6 +244,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
    * picture taps never reaches across it (picture-tap.ts). */
   const interruptedAt = useRef(Number.NEGATIVE_INFINITY);
   const interrupt = () => { interruptedAt.current = Date.now(); };
+  /** A touch on the picture, a control or an overlay ends the flip, as any press does. */
+  const touchInterrupt = () => { endChannelFlip(); interrupt(); };
   /** What the picture's pointer events have said of the press under way (picture-tap.ts). */
   const gesture = useRef<PictureGesture>(NO_GESTURE);
   const pictureDown = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'down', event.nativeEvent, Date.now()); };
@@ -321,6 +334,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     state.send(command);
   };
   const live = useLiveWatchChrome(state.plan, snapshot, state.target, sendLive, seeking ? liveSeek.seconds : undefined, seeking);
+  // A watch that stops being a zappable live channel (a film, an archive programme,
+  // multiview taking over) never holds the flip; the tune to a new channel keeps it.
+  useEffect(() => { if (!live.live || live.archive) endChannelFlip(); }, [live.live, live.archive]);
   // A channel back in the foreground goes to the live edge and plays (session.ts, returnedLive).
   const returnedLive = state.returnedLive ?? 0;
   useEffect(() => {
@@ -791,6 +807,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     hideControls: hideToPicture,
     liveKey: live.live || live.archive ? live.key : undefined,
     liveCanZap: live.live && !live.archive && live.canZap && !failed,
+    channelFlip,
+    onChannelFlipChange: active => setFlipActive(active),
     pictureFocused: () => pictureFocused.current,
     liveSteps: !!rewind,
     alertKey: takeToastKey,
@@ -829,6 +847,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
   // a second tap on the same half steps by the chosen interval (picture-tap.ts).
   const tapStage = (event: GestureResponderEvent) => {
+    endChannelFlip();
     upNext.activity();
     // Every press takes the gesture's mark, so no later click can use it.
     const finger = fingerPress(gesture.current, event.nativeEvent, { pointers: !!pointerEvents, mouse: androidMouse }, Date.now());
@@ -1145,7 +1164,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
 
   // Kept only while the timeline is still a hand-off target, rechecked each render (stage-input.ts).
   const kept = stageStillKept(stageKept, timelineFacts);
-  const stageInput = stageInputMounted({ tv: isTvFocus(), visible: idle.visible, kept: kept || hiding, upNext: showUpNext, failed: !!failed });
+  // While flipping, the picture's target stays mounted and focusable under the bar, as
+  // it does through a timeline reveal, so no host can move focus into the bar by itself.
+  const stageInput = stageInputMounted({ tv: isTvFocus(), visible: idle.visible, kept: kept || hiding || flipActive, upNext: showUpNext, failed: !!failed });
   // Kept through a reveal, the view is no destination of its own for accessibility.
   const stageHidden = isTvFocus() && idle.visible && stageInput;
   useLayoutEffect(() => {
@@ -1207,7 +1228,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         ref={pictureRef as never}
         // Laid out while the controls hide: the picture asks for focus (Back, above).
         onLayout={() => { pictureLaidOut.current = true; runHandOff({ type: 'laidOut' }); }}
-        focusable={isTvFocus() ? stageInputFocusable(idle.visible, kept || hiding) : Platform.OS === 'android'}
+        focusable={isTvFocus() ? stageInputFocusable(idle.visible, kept || hiding || flipActive) : Platform.OS === 'android'}
         // Focus has left the kept picture: it goes.
         onFocus={() => { pictureFocused.current = true; }}
         onBlur={() => {
@@ -1219,10 +1240,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         accessibilityElementsHidden={stageHidden || undefined}
         importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.
-        hasTVPreferredFocus={picturePreferredFocus(!skip && !idle.visible)}
+        // While flipping the picture also claims focus as the bar appears, so a host
+        // that moves focus by itself lands here rather than on a bar control.
+        hasTVPreferredFocus={picturePreferredFocus((!skip && !idle.visible) || (flipActive && !skip))}
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={touchInterrupt} onPointerDown={touchInterrupt}>
         <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={headerAnchor} onCorner={steady.measureCorner}
           video={belongs(state.snapshot, state.plan) ? state.snapshot.video : null} fill={state.picture?.fill ?? false} />
       </View>
@@ -1241,7 +1264,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         </View>
       ) : null}
       {/* A touch on any control or menu ends a run of picture taps. */}
-      <View style={[StyleSheet.absoluteFill, frame]} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
+      <View style={[StyleSheet.absoluteFill, frame]} pointerEvents="box-none" onTouchStart={touchInterrupt} onPointerDown={touchInterrupt}>
       {!card ? <>
       {/* Each bar holds its own edge: on a short screen they overlap at the middle rather than
           push the controls off the bottom. On TV, moving focus along a bar keeps the chrome up:
@@ -1269,6 +1292,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           view={view}
           visible={idle.visible && (!failed || opened === 'quality')}
           reveal={reveal}
+          informational={flipActive}
           stepFrom={steady.stepFrom}
           remoteTimeline={remoteTimeline}
           onTimelineFocus={steady.timelineFocus}
