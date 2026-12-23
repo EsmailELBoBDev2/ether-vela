@@ -40,7 +40,7 @@ export function openLiveTv(live: LiveController | null, entry: LiveTvEntry, here
   const open = (channel?: string) => {
     if (attempt !== attempts || here() !== from) return;
     guide();
-    if (channel) live.watch(channel);
+    if (channel) live.watchOverGuide(channel);
   };
   void live.liveTvDestination(entry).then(destination => open(destination.kind === 'channel' ? destination.id : undefined), () => open());
 }

@@ -151,6 +151,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const [expanded, setExpanded] = useState(false);
   const [dayReveal, setDayReveal] = useState(0);
   const grid = useRef<GridHandle>(null);
+  /** Counts the times the grid opens afresh in a guide that stays mounted. */
+  const [opening, setOpening] = useState(0);
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !tile.fullscreen;
   const wasVisible = useRef(visible);
@@ -159,6 +161,15 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
     if (!visible) { grid.current?.leaveGrid(); return; }
+    if (returning && controller.takeGuideOpening()) {
+      // Mounted behind the channel it was opened under, the grid has neither landed nor taken focus.
+      returnFromPlayback.current = null;
+      const tuned = controller.view().tunedId;
+      const channel = listingRows.find(c => c.id === tuned);
+      if (channel) setSelected({ channel: channel.id, programme: guideClockChannel(channel, epoch).nowId });
+      setOpening(count => count + 1);
+      return;
+    }
     // Detail routes return focus to their opener. Entering the grid here would
     // reveal a programme and change the retained guide's scroll position.
     if (!returning || !returnFromPlayback.current) return;
@@ -463,7 +474,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           still={still}
           selected={highlighted}
           landing={landing}
-          gridKey={gridKey.current}
+          gridKey={opening ? `${gridKey.current}#${opening}` : gridKey.current}
           grid={grid}
           nowList={nowList}
           onSelect={select}

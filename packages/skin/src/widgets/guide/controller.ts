@@ -331,6 +331,22 @@ export class LiveController {
     });
   }
 
+  private opensGuide = false;
+
+  /** Open a channel full screen over a guide the viewer has not seen yet. Leaving the channel opens
+   * that guide as choosing Live TV would: at now, on the channel. */
+  watchOverGuide(channelId: string): void {
+    this.opensGuide = true;
+    this.watch(channelId);
+  }
+
+  /** Whether the guide coming on show is to open afresh (answered once). */
+  takeGuideOpening(): boolean {
+    const opens = this.opensGuide;
+    this.opensGuide = false;
+    return opens;
+  }
+
   /** Show the owned live session full screen. */
   watch(channelId: string): void {
     if (!channelId) return;

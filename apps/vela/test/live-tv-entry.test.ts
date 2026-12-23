@@ -11,7 +11,7 @@ type Live = Parameters<typeof openLiveTv>[0];
 const home = () => '/';
 const fakeLive = (destination: { kind: string; id?: string }) => ({
   liveTvDestination: async () => destination,
-  watch: (id: string) => { events.push(`watch:${id}`); },
+  watchOverGuide: (id: string) => { events.push(`watch:${id}`); },
 }) as unknown as Live;
 
 test('the guide choice opens the guide at once without deciding a channel', () => {

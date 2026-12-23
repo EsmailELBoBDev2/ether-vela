@@ -154,6 +154,15 @@ test('choosing Live TV opens the last channel full screen, with the guide one Ba
     await expect.poll(path).toBe('/vela/live');
     await expect(guide).toBeVisible();
 
+    // That guide opens as choosing Live TV would: on the channel, at the programme on air.
+    const landed = () => page.evaluate(() => {
+      const cell = document.activeElement?.closest('[data-testid^="guide-programme-"]');
+      return { cell: cell?.getAttribute('data-testid') ?? '', left: cell?.getBoundingClientRect().left ?? -1 };
+    });
+    await expect.poll(async () => (await landed()).cell).toContain('channel-1');
+    expect((await landed()).left).toBeGreaterThan(0);
+    await app.screenshot('live-tv-entry-guide');
+
     // Re-choosing Live TV while the guide shows does not reopen the channel.
     await page.getByRole('link', { name: 'Live TV', exact: true }).click();
     await expect.poll(path).toBe('/vela/live');
