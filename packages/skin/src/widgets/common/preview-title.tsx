@@ -17,7 +17,7 @@ export function previewTitleLayout(artworkHeight: number, hasProgress: boolean) 
     left: inset,
     // A card's progress bar keeps the bottom edge.
     bottom: inset + (hasProgress ? Math.max(8, artworkHeight * 0.05) : 0),
-    logoHeight: artworkHeight * 0.24,
+    logoHeight: artworkHeight * 0.32,
     fontSize: Math.max(15, artworkHeight * 0.095),
   };
 }
@@ -55,7 +55,7 @@ function Title({ ctx, artworkHeight, width, shown }: { ctx: Ctx; artworkHeight: 
       {logo && failed !== logo
         ? <Image testID="card-preview-logo" source={host.image(logo)} contentFit="contain" contentPosition="left bottom"
           onError={() => setFailed(logo)} accessible={false}
-          style={{ position: 'absolute', left, bottom, height: logoHeight, width: '46%' }} />
+          style={{ position: 'absolute', left, bottom, height: logoHeight, width: '48%' }} />
         : <Text accessible={false} numberOfLines={2} style={[
           textStyle({ 'font-family': String(ui.fontDisplay), 'font-weight': '700', color: '#ffffff' }, measure(host.viewport, fontSize)).style,
           { position: 'absolute', left, bottom, right: left, fontSize, lineHeight: fontSize * 1.15 }]}>{name}</Text>}

@@ -3,6 +3,7 @@ import type { Condition, Node, Style } from '../../../skin';
 import {
   side,
   sideSmall,
+  stripSide,
   row,
   col,
   fill,
@@ -246,7 +247,7 @@ export const section = (
           'overflow-x': 'auto',
           'overflow-y': 'hidden',
           'scrollbar-width': 'none',
-          'scroll-padding-left': '3.3%',
+          'scroll-padding-left': '3.3vw',
         }),
         small: { 'scroll-padding-left': '14px' },
         children: [
@@ -257,7 +258,7 @@ export const section = (
               'align-items': 'flex-start',
               'padding-top': '4px',
               'padding-bottom': '6px',
-              ...side,
+              ...stripSide,
             }),
             small: { gap: '10px', ...sideSmall },
             children: [

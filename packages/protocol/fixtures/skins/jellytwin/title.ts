@@ -7,6 +7,7 @@ import {
   gradient,
   side,
   sideSmall,
+  stripSide,
   row,
   col,
   fill,
@@ -685,7 +686,7 @@ const hscroll = (children: Node[], role?: string): Node => ({
     {
       type: 'box',
       role,
-      style: row({ gap: '16px', ...side, 'padding-top': '6px', 'padding-bottom': '6px' }),
+      style: row({ gap: '16px', ...stripSide, 'padding-top': '6px', 'padding-bottom': '6px' }),
       small: { gap: '10px', ...sideSmall },
       children,
     },
