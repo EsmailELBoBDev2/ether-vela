@@ -298,6 +298,9 @@ interface BottomProps {
   view: PlayerView;
   visible: boolean;
   reveal: Reveal;
+  /** The bar is up only because the viewer changed channel: no control claims focus,
+   * which stays on the picture until the viewer asks for the bar (chrome.tsx). */
+  informational?: boolean;
   /** The target of a step taken a moment ago, which the engine has yet to report. */
   stepFrom(): number | null;
   remoteTimeline: React.RefObject<RemoteTimeline | null>;
@@ -500,7 +503,7 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The VOD timeline and its time labels. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, informational, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
@@ -508,7 +511,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
         look={look}
         view={view}
         source={seekPreviewSource(state.plan)}
-        preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
+        preferred={Platform.isTV && visible && !blocked && !informational && reveal === 'timeline'}
         nextFocusUp={timelineNextFocusUp}
         onScrubberNode={onTimelineNode}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
@@ -580,7 +583,7 @@ function TimelineTimes({ look, view, visible }: Pick<BottomProps, 'look' | 'view
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live, remoteTimeline, onTimelineFocus }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, informational, stepFrom, live, remoteTimeline, onTimelineFocus }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
@@ -592,7 +595,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
         look={look}
         view={relative}
         source={seekPreviewSource(state.plan)}
-        preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
+        preferred={Platform.isTV && visible && !blocked && !informational && reveal === 'timeline'}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
@@ -780,7 +783,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       key={Platform.isTV && visible && !blocked ? 'focus-ready' : 'inactive'}
       look={look}
       primary
-      preferred={Platform.isTV && visible && !blocked && (reveal === 'toggle' || (!timeline && !rewind))}
+      preferred={Platform.isTV && visible && !blocked && !props.informational && (reveal === 'toggle' || (!timeline && !rewind))}
       icon={view.playing ? 'pause' : 'play'}
       label={view.ended ? msg('ui.finished') : view.playing ? msg('ui.pause') : msg('ui.play')}
       disabled={blocked}
@@ -828,7 +831,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} nextFocusForward={props.nextTab} /> : null;
   const next = timeline ? state.nextEpisode : null;
   const nextButton = next ? <ChromeButton look={look} icon="next" label={nextButtonLabel(next)}
-    preferred={Platform.isTV && visible && view.ended} disabled={!!props.phoneNext && blocked}
+    preferred={Platform.isTV && visible && !props.informational && view.ended} disabled={!!props.phoneNext && blocked}
     testID="player-next-episode" onPress={props.phoneNext ?? next.play} /> : null;
   const row = overflow ? (
     <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap, marginBottom: -fitRow.sink }}>

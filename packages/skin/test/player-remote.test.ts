@@ -302,6 +302,174 @@ test('hosts without the press-focus capability keep React scrubber focus and key
   }
 });
 
+function flipRecorder() {
+  const calls: (string | number)[] = [];
+  const changes: boolean[] = [];
+  const dial = { dialled: false };
+  const actions = {
+    visible: false,
+    seekBack: 15,
+    seekForward: 5,
+    liveCanZap: true,
+    liveDialled: () => dial.dialled,
+    liveCommit: () => { calls.push('commit'); dial.dialled = false; },
+    liveCancel: () => { calls.push('cancel'); dial.dialled = false; },
+    channelFlip: { active: false },
+    onChannelFlipChange: (active: boolean) => changes.push(active),
+    wake: (focus?: string) => calls.push(focus ? `wake:${focus}` : 'wake'),
+    seekBy: (n: number) => calls.push(n),
+    togglePlay: () => calls.push('toggle'),
+    play: () => calls.push('play'),
+    pause: () => calls.push('pause'),
+    liveKey: (key: string) => { calls.push(key); return true; },
+  } as unknown as Shortcuts;
+  return { calls, changes, actions, dial };
+}
+
+test('flipping through channels keeps tuning while the bar it brought up stands', () => {
+  try {
+    for (const pressFocus of [false, true]) {
+      setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus });
+      const { calls, changes, actions } = flipRecorder();
+      const up = (focus: string) => pressFocus
+        ? routePressFocusEvent({ eventType: 'up', eventKeyAction: 1, focus }, actions, null, null, 0)
+        : (remotePress('up', actions, focus), undefined);
+      // The first press tunes from the hidden picture and brings the bar up.
+      expect(up(PICTURE_TEST_ID)?.owner ?? 'picture').toBe('picture');
+      (actions as { visible: boolean }).visible = true;
+      // Native focus has drifted into the bar as it appeared; tuning continues anyway,
+      // one channel per press, in the usual direction.
+      expect(up('player-toggle')?.owner ?? 'picture').toBe('picture');
+      expect(up(SCRUBBER_TEST_ID)?.owner ?? 'picture').toBe('picture');
+      if (pressFocus) {
+        expect(routePressFocusEvent({ eventType: 'down', eventKeyAction: 1, focus: 'player-toggle' }, actions, null, null, 0).owner)
+          .toBe('picture');
+      } else {
+        remotePress('down', actions, 'player-toggle');
+      }
+      expect(calls).toEqual(['ChannelUp', 'wake', 'ChannelUp', 'wake', 'ChannelUp', 'wake', 'ChannelDown', 'wake']);
+      expect(changes).toEqual([true]);
+      expect((actions as unknown as { channelFlip: { active: boolean } }).channelFlip.active).toBe(true);
+    }
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('dedicated channel keys start the flip and keep tuning as before', () => {
+  const { calls, actions } = flipRecorder();
+  remotePress('channelDown', actions);
+  (actions as { visible: boolean }).visible = true;
+  remotePress('up', actions, 'player-toggle');
+  remotePress('channelUp', actions);
+  expect(calls).toEqual(['ChannelDown', 'wake', 'ChannelUp', 'wake', 'ChannelUp', 'wake']);
+});
+
+test('waking the bar without a remote channel change does not start the flip', () => {
+  const { calls, actions } = flipRecorder();
+  (actions as { visible: boolean }).visible = true;
+  remotePress('up', actions, PICTURE_TEST_ID);
+  expect(calls).toEqual(['wake']);
+  expect((actions as unknown as { channelFlip: { active: boolean } }).channelFlip.active).toBe(false);
+});
+
+for (const key of ['left', 'right', 'select'] as const) {
+  test(`${key} ends the flip by entering the bar, without seeking or toggling play`, () => {
+    try {
+      setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+      const { calls, changes, actions } = flipRecorder();
+      (actions as unknown as { liveSteps: boolean }).liveSteps = true;
+      remotePress('up', actions, PICTURE_TEST_ID);
+      (actions as { visible: boolean }).visible = true;
+      calls.length = 0;
+      if (key === 'select') {
+        // The press-focus route leaves Select to remotePress, which enters the bar.
+        expect(routePressFocusEvent({ eventType: 'select', eventKeyAction: 1, focus: PICTURE_TEST_ID }, actions, null, null, 0).owner)
+          .toBeUndefined();
+      }
+      remotePress(key, actions, PICTURE_TEST_ID);
+      expect(calls).toEqual(['wake:toggle']);
+      expect(changes).toEqual([true, false]);
+      // The flip is over: the next Up is bar navigation, not another channel.
+      remotePress('up', actions, 'player-toggle');
+      expect(calls).toEqual(['wake:toggle', 'wake']);
+    } finally {
+      setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+    }
+  });
+}
+
+test('a side press on a press-focus host enters the bar instead of stepping', () => {
+  try {
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+    const { calls, actions } = flipRecorder();
+    remotePress('down', actions, PICTURE_TEST_ID);
+    (actions as { visible: boolean }).visible = true;
+    calls.length = 0;
+    const result = routePressFocusEvent({ eventType: 'right', eventKeyAction: 1, focus: PICTURE_TEST_ID }, actions, null, null, 0);
+    expect(result).toEqual({ owner: 'navigation', handoff: null });
+    expect(calls).toEqual(['wake:toggle']);
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('play/pause and other viewer presses end the flip and keep their usual action', () => {
+  const { calls, actions } = flipRecorder();
+  remotePress('up', actions, PICTURE_TEST_ID);
+  (actions as { visible: boolean }).visible = true;
+  remotePress('playPause', actions, PICTURE_TEST_ID);
+  remotePress('up', actions, 'player-toggle');
+  expect(calls).toEqual(['ChannelUp', 'wake', 'toggle', 'wake']);
+});
+
+for (const type of ['menu', 'swipeDown', 'longSelect']) {
+  test(`${type} ends the flip with no tuning of its own`, () => {
+    const { calls, actions } = flipRecorder();
+    remotePress('up', actions, PICTURE_TEST_ID);
+    (actions as { visible: boolean }).visible = true;
+    calls.length = 0;
+    remotePress(type, actions, PICTURE_TEST_ID);
+    remotePress('up', actions, PICTURE_TEST_ID);
+    expect(calls).toEqual(['wake']);
+  });
+}
+
+test('Select commits a dialled channel at once and keeps the flip, through the press-focus route too', () => {
+  try {
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+    const { calls, changes, actions, dial } = flipRecorder();
+    remotePress('up', actions, PICTURE_TEST_ID);
+    (actions as { visible: boolean }).visible = true;
+    dial.dialled = true;
+    calls.length = 0;
+    // The press-focus route leaves Select to remotePress, which commits the dial
+    // instead of entering the bar.
+    expect(routePressFocusEvent({ eventType: 'select', eventKeyAction: 1, focus: PICTURE_TEST_ID }, actions, null, null, 0).owner)
+      .toBeUndefined();
+    remotePress('select', actions, PICTURE_TEST_ID);
+    expect(calls).toEqual(['commit']);
+    expect(changes).toEqual([true]);
+    // Still flipping: the next Up tunes again.
+    remotePress('up', actions, PICTURE_TEST_ID);
+    expect(calls).toEqual(['commit', 'ChannelUp', 'wake']);
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('Menu does not end the flip while a channel is dialled; Back cancels the dial in keys', () => {
+  const { calls, changes, actions, dial } = flipRecorder();
+  remotePress('up', actions, PICTURE_TEST_ID);
+  (actions as { visible: boolean }).visible = true;
+  dial.dialled = true;
+  calls.length = 0;
+  remotePress('menu', actions, PICTURE_TEST_ID);
+  expect(calls).toEqual([]);
+  expect(changes).toEqual([true]);
+  expect((actions as unknown as { channelFlip: { active: boolean } }).channelFlip.active).toBe(true);
+});
+
 test('only the picture and nothing at all count as the picture', () => {
   expect(onPicture(PICTURE_TEST_ID, true)).toBe(true);
   expect(onPicture('none', false)).toBe(true);

@@ -47,14 +47,39 @@ export function onPicture(focus: string | undefined, visible: boolean): boolean 
   return focus === PICTURE_TEST_ID || (focus === 'none' && !visible);
 }
 
+/** The bar is up only because the viewer changed channel: it is informational, focus stays
+ * on the picture, and Up/Down keeps tuning. Any other viewer press, or the bar hiding, ends it. */
+export interface ChannelFlip { active: boolean }
+
+export function setChannelFlip(actions: Shortcuts, active: boolean): void {
+  const flip = actions.channelFlip;
+  if (!flip || flip.active === active) return;
+  flip.active = active;
+  actions.onChannelFlipChange?.(active);
+}
+
+export function channelFlipActive(actions: Shortcuts): boolean {
+  return actions.channelFlip?.active === true;
+}
+
 function pressChannel(key: 'ChannelUp' | 'ChannelDown', actions: Shortcuts): void {
-  actions.liveKey?.(key);
+  const tuned = actions.liveKey?.(key);
+  // Only a remote tuning press starts the informational state: on-screen channel
+  // buttons and pickers call the controller directly and never reach this path.
+  if (tuned !== false && actions.liveCanZap && actions.liveKey) setChannelFlip(actions, true);
   actions.wake();
 }
 
 /** A host without press focus can report no focus ID. The picture then supplies its own focus. */
 function pressPictureChannel(type: 'up' | 'down', actions: Shortcuts, focus?: string): boolean {
-  if (actions.visible || actions.infoOpen || actions.menuOpen || !actions.liveCanZap || !actions.liveKey) return false;
+  if (actions.infoOpen || actions.menuOpen || !actions.liveCanZap || !actions.liveKey) return false;
+  // While flipping, tuning continues even though the bar is up, and even when a host
+  // has already moved native focus into the bar as it appeared: the flip owns Up/Down.
+  if (channelFlipActive(actions)) {
+    pressChannel(type === 'up' ? 'ChannelUp' : 'ChannelDown', actions);
+    return true;
+  }
+  if (actions.visible) return false;
   const picture = onPicture(focus, false)
     || (focus === undefined && !reportsPressFocus() && actions.pictureFocused?.());
   if (!picture) return false;
@@ -62,23 +87,44 @@ function pressPictureChannel(type: 'up' | 'down', actions: Shortcuts, focus?: st
   return true;
 }
 
+/** Left, Right or Select while flipping enters the bar instead of acting on the picture:
+ * the viewer is asking for the controls, so that press must not also seek or toggle play.
+ * `wake('toggle')` plus the flip ending makes the toggle the bar's focus target. */
+function enterBarFromFlip(actions: Shortcuts): boolean {
+  if (!channelFlipActive(actions)) return false;
+  setChannelFlip(actions, false);
+  actions.wake('toggle');
+  return true;
+}
+
 /** Transport and Select shortcuts, plus directions on hosts without the press-focus capability.
  * Side presses on the picture can step, and vertical presses can tune live channels. */
 export function remotePress(type: string, actions: Shortcuts, focus?: string): void {
-  if (actions.infoOpen) return;
+  if (actions.infoOpen) { setChannelFlip(actions, false); return; }
   switch (type) {
     case 'channelUp': pressChannel('ChannelUp', actions); return;
     case 'channelDown': pressChannel('ChannelDown', actions); return;
-    case 'playPause': if (!actions.alertKey?.()) actions.togglePlay(); return;
-    case 'play': actions.play(); return;
-    case 'stop': (actions.stop ?? actions.pause)(); return;
-    case 'pause': actions.pause(); return;
-    case 'rewind': actions.seekBy(-actions.seekBack); return;
-    case 'fastForward': actions.seekBy(actions.seekForward); return;
+    case 'playPause': setChannelFlip(actions, false); if (!actions.alertKey?.()) actions.togglePlay(); return;
+    case 'play': setChannelFlip(actions, false); actions.play(); return;
+    case 'stop': setChannelFlip(actions, false); (actions.stop ?? actions.pause)(); return;
+    case 'pause': setChannelFlip(actions, false); actions.pause(); return;
+    case 'rewind': setChannelFlip(actions, false); actions.seekBy(-actions.seekBack); return;
+    case 'fastForward': setChannelFlip(actions, false); actions.seekBy(actions.seekForward); return;
   }
+  // With a channel dialled, Menu does nothing here: Back (keys.ts) cancels the dial
+  // in that same press, and this duplicate delivery must not also end the flip.
+  if (type === 'menu' && actions.liveDialled?.()) return;
+  // Any other viewer press ends the flip. Swipe, Menu and unlisted presses fall
+  // through with no action of their own here, but they still end it.
+  if (type !== 'up' && type !== 'down' && type !== 'select' && type !== 'left' && type !== 'right'
+    && type !== 'focus' && type !== 'blur') setChannelFlip(actions, false);
   const picture = onPicture(focus, actions.visible);
   switch (type) {
     case 'select':
+      // A dialled channel is committed at once and the flip stays: Select only
+      // enters the bar when nothing is dialled.
+      if (actions.liveDialled?.() && actions.liveCommit) { actions.liveCommit(); return; }
+      if (enterBarFromFlip(actions)) return;
       if (picture) {
         actions.togglePlay();
         actions.wake('toggle');
@@ -86,6 +132,7 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
       return;
     case 'left':
     case 'right':
+      if (enterBarFromFlip(actions)) return;
       // A channel plays at the live edge: nothing to step through, unless it has a rewind window.
       if (picture && (!actions.liveKey || actions.liveSteps)) {
         actions.seekBy(type === 'right' ? actions.seekForward : -actions.seekBack);
@@ -96,7 +143,7 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
       return;
     case 'up':
     case 'down':
-      if (!pressPictureChannel(type, actions, focus)) actions.wake();
+      if (!pressPictureChannel(type, actions, focus)) { setChannelFlip(actions, false); actions.wake(); }
       return;
   }
 }
@@ -197,6 +244,10 @@ export function routePressFocusEvent(
   const { eventType, focus } = event;
   const horizontal = eventType === 'left' || eventType === 'right';
   if (!horizontal && eventType !== 'up' && eventType !== 'down') {
+    // Select and every other viewer press end the flip here; remotePress then runs
+    // the press (Select enters the bar from the flip, the rest act as usual).
+    if (fromViewer(event) && pressed(event) && eventType !== 'select' && eventType !== 'channelUp' && eventType !== 'channelDown'
+      && !(eventType === 'menu' && actions.liveDialled?.())) setChannelFlip(actions, false);
     return { handoff: fromViewer(event) ? null : handoff };
   }
   if (!pressed(event)) return { handoff };
@@ -207,7 +258,14 @@ export function routePressFocusEvent(
 
   const canStep = !actions.infoOpen && !actions.menuOpen && !actions.stepBlocked;
   if (!horizontal || !canStep) {
+    setChannelFlip(actions, false);
     if (!actions.infoOpen) actions.wake();
+    return { owner: 'navigation', handoff: null };
+  }
+
+  // A side press while flipping enters the bar (the toggle takes focus as the flip
+  // ends); it does not step the picture, even on a channel with a rewind window.
+  if (enterBarFromFlip(actions)) {
     return { owner: 'navigation', handoff: null };
   }
 
