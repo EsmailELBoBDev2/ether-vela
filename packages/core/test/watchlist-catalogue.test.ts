@@ -3,7 +3,8 @@ import { Catalogue, libraryKey } from '../src/store/catalogue';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import { WATCHLIST_ID } from '../src/store/watchlist';
+import { watchlistVisible } from '../src/store/watchlist';
+import { WATCHLIST_ID } from '../src/watchlist';
 import type { LibraryContents } from '../src/wire';
 import { libraries, libraryEntries } from '@vela/protocol/fixtures/libraries';
 
@@ -76,13 +77,25 @@ test('a failed watchlist request undoes the optimistic count; a confirmed one ke
   }
 });
 
-test('externalWatchlistChange forgets held watchlist pages', async () => {
-  const box = new StateBox(baseState());
-  const key = libraryKey(WATCHLIST_ID, {});
-  box.update('library', library => ({ ...library, [key]: { load: 'ready', value: { id: WATCHLIST_ID, items: [] } } as never }));
-  const session = { epoch: 0, onReset() {}, async ready() { return { adapter: {}, images: async () => undefined }; } };
-  const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
-  catalogue.externalWatchlistChange();
-  expect(box.get().library[key]).toBeUndefined();
-  expect(box.get().watchlist).toEqual({ count: undefined, revision: 1 });
+test('without a count, removing a title keeps the tab until the list itself says it is empty', async () => {
+  for (const left of [1, 0]) {
+    const box = new StateBox({ ...baseState(), watchlist: { any: true, revision: 0 },
+      auth: { phase: 'signed-in', serverKind: 'ether' }, ownerFeatures: { watchlistAvailable: true } } as unknown as VelaState);
+    const library: LibraryContents['library'] = { ...libraries[0]!, id: WATCHLIST_ID, name: 'Watchlist', kind: 'mixed' };
+    let reads = 0;
+    const adapter = {
+      titleActions: async () => null,
+      setTitleWatch: async () => {},
+      detail: async () => { throw new Error('not read'); },
+      library: async () => { reads++; return { library, items: libraryEntries('movies').slice(0, left), sort: 'added', direction: 'desc', continuation: 'exhausted' } as LibraryContents; },
+    };
+    const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter, images: async () => ({ origin: 'https://fixture.test' }) }; } };
+    const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
+    await catalogue.setTitleWatch('film', { watchlisted: false });
+    expect(watchlistVisible(box.get())).toBe(true);
+    await catalogue.library(WATCHLIST_ID, {}, 1);
+    expect(reads).toBe(1);
+    expect(box.get().watchlist).toEqual({ count: left, any: left > 0, revision: 1 });
+    expect(watchlistVisible(box.get())).toBe(left > 0);
+  }
 });

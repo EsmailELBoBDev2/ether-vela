@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { adjustWatchlist, offersWatchlist, watchlistBootstrap, watchlistVisible, watchlistWireQuery, WATCHLIST_ID } from '../src/store/watchlist';
+import { adjustWatchlist, offersWatchlist, watchlistBootstrap, watchlistVisible, WATCHLIST_ID, watchlistWireQuery } from '../src';
+import type { ServerAdapter, ServerDescription } from '../src/adapter';
+import { advertise } from '../src/adapter/advertise';
 import { ownerFeatures } from '../src/store/owner-features';
 import { libraryKey } from '../src/store/catalogue';
 import type { VelaState } from '../src/store';
@@ -40,7 +42,8 @@ describe('watchlist offer and visibility', () => {
     expect(adjustWatchlist({ count: 1, revision: 0 }, true)).toEqual({ count: 2, any: true, revision: 0 });
     expect(adjustWatchlist({ count: 1, revision: 0 }, false)).toEqual({ count: 0, any: false, revision: 0 });
     expect(adjustWatchlist({ any: true, revision: 0 }, true)).toEqual({ any: true, revision: 0 });
-    expect(adjustWatchlist({ any: true, revision: 0 }, false)).toEqual({ any: false, revision: 0 });
+    // Whether others remain is not known without a count, so the tab stays.
+    expect(adjustWatchlist({ any: true, revision: 0 }, false)).toEqual({ any: true, revision: 0 });
   });
 
   test('query parameters follow the contract defaults', () => {
@@ -48,7 +51,15 @@ describe('watchlist offer and visibility', () => {
     expect(watchlistWireQuery({ sort: 'title', direction: 'asc', kind: 'show', availability: 'waiting', cursor: 'c', limit: 50 }))
       .toEqual({ cursor: 'c', limit: 50, sort: 'title', direction: 'asc', kind: 'show', availability: 'waiting' });
     expect(watchlistWireQuery({ sort: 'year', kind: 'episode', availability: 'soon' } as never)).toEqual({ sort: 'added', direction: 'desc' });
-    expect(WATCHLIST_ID).toBe('@vela/watchlist');
+    expect(encodeURIComponent(WATCHLIST_ID)).not.toContain('%2F');
     expect(libraryKey(WATCHLIST_ID, { availability: 'available' })).not.toBe(libraryKey(WATCHLIST_ID, {}));
   });
+});
+
+test('the offer reaches the app only through an adapter that reads the list', () => {
+  const ether = { watchlist: async () => ({ items: [] }) } as unknown as ServerAdapter;
+  const description = { features: { watchlist: { available: true } } } as ServerDescription;
+  expect(advertise(ether, description).features.watchlist).toEqual({ available: true });
+  expect(advertise({} as ServerAdapter, description).features.watchlist).toBeUndefined();
+  expect(advertise(ether, { features: {} } as ServerDescription).features.watchlist).toBeUndefined();
 });

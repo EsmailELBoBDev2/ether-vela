@@ -491,6 +491,30 @@ test('ambient Home reads are throttled per session and confirmed writes bypass t
   expect(reads).toEqual([false, true, true, true]);
 });
 
+test('Home reads follow the watchlist, and a return to the app has a held list read again', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle(), watchlist: { revision: 0 } } as unknown as VelaState);
+  let watchlist: unknown = { count: 0 };
+  const api = { home: async () => ({ ...bootstrap, watchlist }) };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640);
+  await home.ensure();
+  expect(box.get().watchlist).toEqual({ count: 0, revision: 0 });
+  // A title added on another device: the next ambient read shows the tab.
+  watchlist = { any: true };
+  const time = Date.now() + 61_000;
+  await home.refresh('ambient', time);
+  expect(box.get().watchlist).toEqual({ any: true, revision: 1 });
+  // The page's own change already told it; the read that confirms it does not ask again.
+  watchlist = { count: 2 };
+  await home.refresh('mutation', time + 1);
+  expect(box.get().watchlist).toEqual({ count: 2, revision: 1 });
+  // A server that says nothing changes nothing.
+  watchlist = undefined;
+  await home.refresh('ambient', time + 61_000);
+  expect(box.get().watchlist).toEqual({ count: 2, revision: 1 });
+});
+
 test('a failed ambient Home read holds the next one off only briefly', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   let offline = false, asked = false;

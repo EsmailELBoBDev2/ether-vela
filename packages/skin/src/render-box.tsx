@@ -672,7 +672,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     ? { action: node.press.action, arg: cardArg }
     : null;
   const libraryCard = useLibraryCard(!!cardPrimary);
-  const library = ctx.dest && env.canManageLibraries && ctx.dest.kind !== 'screen' && ctx.dest.kind !== 'calendar'
+  const library = ctx.dest && env.canManageLibraries && ctx.dest.kind !== 'screen' && ctx.dest.kind !== 'calendar' && ctx.dest.kind !== 'watchlist'
     && ((node.press?.action === 'library' && cardArg === ctx.dest.id)
       || (node.press?.action === 'live' && ctx.dest.kind === 'live')) ? ctx.dest : undefined;
   const hasContextMenu = !disabled && (!!cardPrimary || !!library);

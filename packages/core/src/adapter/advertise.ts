@@ -29,6 +29,7 @@ import {
   hasVersions,
   hasViewerCalendar,
   hasViewerPlaylists,
+  hasViewerWatchlist,
   hasWatchOrder,
 } from './capabilities';
 import { hasSubtitleSearch } from './media-actions';
@@ -87,6 +88,7 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
         ? { playlists: description.features.playlists }
         : {}),
       ...(hasViewerCalendar(adapter) && description.features.calendar ? { calendar: description.features.calendar } : {}),
+      ...(hasViewerWatchlist(adapter) && description.features.watchlist ? { watchlist: description.features.watchlist } : {}),
       ...(hasTitleManagement(adapter) && description.features.notInterested ? { notInterested: description.features.notInterested } : {}),
       ...(hasSubtitleSearch(adapter) && description.features.subtitleSearch ? { subtitleSearch: description.features.subtitleSearch } : {}),
       ...(description.features.favorites ? { favorites: description.features.favorites } : {}),

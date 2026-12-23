@@ -1,13 +1,11 @@
-import type { Feature, WatchlistBootstrap, WatchlistQuery } from '../wire';
+import type { Feature, WatchlistBootstrap } from '../wire';
 import type { VelaState } from './index';
-
-export const WATCHLIST_ID = '@vela/watchlist';
 
 export interface WatchlistState {
   /** Exact count when known; undefined with `any` until the first page or a local change says it. */
   count?: number;
   any?: boolean;
-  /** Bumps when membership may have changed elsewhere, so an open page is read again. */
+  /** Bumps when membership changed, so a held page is read again without leaving the screen. */
   revision: number;
 }
 export const initialWatchlist: WatchlistState = { revision: 0 };
@@ -40,7 +38,8 @@ export function watchlistVisible(state: Pick<VelaState, 'auth' | 'ownerFeatures'
   return w.any === true;
 }
 
-/** Apply a local add/remove at once. Returns the previous state for undo on failure. */
+/** Apply a local add or remove at once. Without a count, a removal cannot say whether others remain:
+ * the tab stays until the next page read or Home answer settles it. */
 export function adjustWatchlist(state: WatchlistState, watchlisted: boolean): WatchlistState {
   if (watchlisted) {
     return state.count !== undefined
@@ -49,19 +48,5 @@ export function adjustWatchlist(state: WatchlistState, watchlisted: boolean): Wa
   }
   return state.count !== undefined
     ? { ...state, count: Math.max(0, state.count - 1), any: state.count - 1 > 0 }
-    : { ...state, any: false };
-}
-
-/** The wire query for one page, with the contract's defaults (added, newest first). */
-export function watchlistWireQuery(query: {
-  cursor?: string; limit?: number; sort?: string; direction?: string; kind?: string; availability?: string;
-}): WatchlistQuery {
-  return {
-    ...(query.cursor ? { cursor: query.cursor } : {}),
-    ...(query.limit !== undefined ? { limit: query.limit } : {}),
-    sort: query.sort === 'title' || query.sort === 'released' ? query.sort : 'added',
-    direction: query.direction === 'asc' ? 'asc' : 'desc',
-    ...(query.kind === 'movie' || query.kind === 'show' ? { kind: query.kind } : {}),
-    ...(query.availability === 'available' || query.availability === 'waiting' ? { availability: query.availability } : {}),
-  };
+    : state;
 }

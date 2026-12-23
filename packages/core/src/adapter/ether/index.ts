@@ -58,7 +58,7 @@ import { EtherTransport } from './transport';
 import { randomId } from '../../protocol/id';
 import { readGuidePages } from '../../live/pages';
 import { localeContext, msg } from '../../i18n';
-import { WATCHLIST_ID, watchlistWireQuery } from '../../store/watchlist';
+import { WATCHLIST_ID, watchlistWireQuery } from '../../watchlist';
 import type { ScreenTarget } from '../../screens/keys';
 import { streamSearch, type ScreenStreamQuery } from '../../screens/stream';
 import { plexHomeSelection, plexTokens } from './plex';
@@ -805,7 +805,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       kind: browse.kind, availability: browse.availability,
     }));
     const library: V.Library = {
-      id: WATCHLIST_ID, name: msg('watchlist.title'), kind: 'mixed', artwork: [], dateDisplay: 'year',
+      id: WATCHLIST_ID, name: msg('watchlist.title'), kind: 'mixed', artwork: [], dateDisplay: 'year', tabs: [],
       browse: {
         sorts: [
           { id: 'added', directions: ['asc', 'desc'] },

@@ -56,8 +56,20 @@ describe('Watchlist tab', () => {
       await screen.getByRole('menuitem', 'Add to watchlist').tap();
       await expect(tab).toBeVisible();
       await tab.tap();
-      await expect.poll(() => browser.evaluate(() => new URL(location.href).pathname)).toBe('/vela/library/@vela/watchlist');
-      await expect(page.locator('a[href="/vela/title/title-1-2"]').first()).toBeVisible();
+      await expect.poll(() => browser.evaluate(() => new URL(location.href).pathname)).toBe('/vela/library/@vela-watchlist');
+      await expect.poll(() => page.locator('a[href^="/vela/title/title-1-2?library="]:visible').count()).toBe(1);
+
+      // A plain list: no recommendations or collections, and no search the list cannot answer.
+      expect(await page.getByRole('tab').filter({ visible: true }).count()).toBe(0);
+      expect(await page.getByPlaceholder('Search this library').filter({ visible: true }).count()).toBe(0);
+      await page.locator('a[href^="/vela/title/title-1-2?library="]:visible').click();
+      await expect(screen.getByTestId('detail-close')).toBeVisible();
+      await screen.getByTestId('detail-close').tap();
+      await expect.poll(() => browser.evaluate(() => new URL(location.href).pathname)).toBe('/vela/library/@vela-watchlist');
+      await expect.poll(() => page.locator('a[href^="/vela/title/title-1-2?library="]:visible').count()).toBe(1);
+      await page.reload();
+      await expect.poll(() => page.locator('a[href^="/vela/title/title-1-2?library="]:visible').count()).toBe(1);
+      expect(await browser.evaluate(() => new URL(location.href).pathname)).toBe('/vela/library/@vela-watchlist');
 
       await screen.getByTestId('library-sort').first().tap();
       await screen.getByRole('radio', 'Title').tap();
@@ -71,12 +83,12 @@ describe('Watchlist tab', () => {
       await screen.getByTestId('library-filters').first().tap();
       await screen.getByRole('radio', 'All kinds').tap();
       await screen.getByRole('button', 'Done').tap();
-      await expect(page.locator('a[href="/vela/title/title-1-2"]').first()).toBeVisible();
+      await expect.poll(() => page.locator('a[href^="/vela/title/title-1-2?library="]:visible').count()).toBe(1);
 
-      await page.locator('a[href="/vela/title/title-1-2"]').first().click({ button: 'right' });
+      await page.locator('a[href^="/vela/title/title-1-2?library="]:visible').first().click({ button: 'right' });
       await screen.getByRole('menuitem', 'Remove from watchlist').tap();
       await expect(screen.getByText('Nothing matches these filters')).toBeVisible();
-      await expect.poll(() => browser.evaluate(() => new URL(location.href).pathname)).toBe('/vela/library/@vela/watchlist');
+      await expect.poll(() => browser.evaluate(() => new URL(location.href).pathname)).toBe('/vela/library/@vela-watchlist');
       await expect(tab).toHaveCount(0);
     } finally {
       await app.open('/vela/title/title-1-2');

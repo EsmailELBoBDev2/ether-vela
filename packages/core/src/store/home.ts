@@ -419,8 +419,7 @@ export class Home {
       }
       this.published = generation;
       this.session.adoptCapabilities(bootstrap.capabilities);
-      const watchlist = watchlistBootstrap(home.watchlist);
-      if (watchlist) this.box.update('watchlist', current => ({ ...watchlist, revision: current.revision }));
+      this.adoptWatchlist(home.watchlist);
       this.session.searchCapabilities = bootstrap.capabilities;
       this.settleExperiences();
       if (model.liveAvailable && canOpenExperience(this.session.librarySupport, 'live')) this.checkLiveChannels(connection, true);
@@ -563,8 +562,8 @@ export class Home {
     const started = Date.now();
     try {
       const connection = await ticket.wait(this.session.ready());
-      const { home: fresh, capabilities } = await ticket.wait(this.readFresh(connection, controller.signal, true));
-      if (ticket.current()) this.publishRefresh(connection, controller, generation, fresh, capabilities, reason === 'ambient');
+      const { home: fresh, capabilities, watchlist } = await ticket.wait(this.readFresh(connection, controller.signal, true));
+      if (ticket.current()) this.publishRefresh(connection, controller, generation, fresh, capabilities, reason === 'ambient', watchlist);
     } catch {
       // Time the short retry floor from failure, even for a device that woke before its network.
       if (reason === 'ambient' && generation >= this.published && !controller.signal.aborted) {
@@ -593,7 +592,7 @@ export class Home {
   }
 
   private publishRefresh(connection: Connection, controller: AbortController, generation: number, fresh: HomeModel,
-    capabilities: V.ServerCapabilities, ambient: boolean) {
+    capabilities: V.ServerCapabilities, ambient: boolean, watchlist?: V.WatchlistBootstrap) {
     if (controller.signal.aborted) return;
     if (generation < this.published || !this.box.get().home.value) {
       if (this.cover(fresh.rows, generation)) this.commit(home => home);
@@ -601,6 +600,7 @@ export class Home {
     }
     this.published = generation;
     this.session.adoptCapabilities(capabilities);
+    this.adoptWatchlist(watchlist, ambient);
     this.settleExperiences();
     if (fresh.liveAvailable && canOpenExperience(this.session.librarySupport, 'live')) this.checkLiveChannels(connection, true);
     if (controller.signal.aborted) return;
@@ -627,6 +627,13 @@ export class Home {
     this.fullReads++;
     if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
     this.readOnHidden();
+  }
+
+  /** What bootstrap says of the watchlist decides its tab. An ambient read may follow a change made
+   * elsewhere, so the list on show or held reads itself again too. */
+  private adoptWatchlist(answer: V.WatchlistBootstrap | undefined, ambient = false): void {
+    const next = watchlistBootstrap(answer);
+    if (next) this.box.update('watchlist', current => ({ ...next, revision: (current?.revision ?? 0) + (ambient ? 1 : 0) }));
   }
 
   private shownObservations(shown: Row[], fresh: Row[]): Row[] {
@@ -976,7 +983,7 @@ export class Home {
    * further page that cannot be read ends the read there; its cursor is kept for the next page.
    * Returns the capabilities it brought too, which a caller adopts only if it publishes the read.
    */
-  private async readFresh(connection: Connection, signal: AbortSignal, keepDepth = false): Promise<{ home: HomeModel; capabilities: V.ServerCapabilities }> {
+  private async readFresh(connection: Connection, signal: AbortSignal, keepDepth = false): Promise<{ home: HomeModel; capabilities: V.ServerCapabilities; watchlist?: V.WatchlistBootstrap }> {
     // Ether answers 409 bootstrap_changed (retry allowed) while its feed is being rebuilt, which
     // is exactly when a re-read happens: asked again on the server's terms before giving up.
     const bootstrap = await this.readBootstrap(connection, true, signal);
@@ -994,7 +1001,7 @@ export class Home {
       if (!data || data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) break;
       fresh = { ...fresh, rows: this.membership.append(fresh.rows, this.pageRows(fresh, data.items, images)), nextCursor: data.nextCursor ?? '' };
     }
-    if (!keepDepth || signal.aborted) return { home: fresh, capabilities };
+    if (!keepDepth || signal.aborted) return { home: fresh, capabilities, watchlist: bootstrap.watchlist };
     const matched = matchRows(shown, fresh.rows);
     const featured = this.shownHeroIds(fresh);
     const rows = await Promise.all(fresh.rows.map(async row => {
@@ -1014,7 +1021,7 @@ export class Home {
       }
       return next;
     }));
-    return { home: { ...fresh, rows }, capabilities };
+    return { home: { ...fresh, rows }, capabilities, watchlist: bootstrap.watchlist };
   }
 
   /** The titles of the heroes Home shows (the first six the viewer sees), which its rows' later

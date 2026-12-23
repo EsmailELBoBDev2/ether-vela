@@ -1459,8 +1459,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (!capabilities.features.watchlist?.available) fail('not-found', 'feature_unavailable', 'Watchlist is unavailable');
     const q = url.searchParams;
     for (const key of q.keys()) if (!['cursor', 'limit', 'sort', 'direction', 'kind', 'availability'].includes(key) || q.getAll(key).length !== 1) fail('request', 'invalid_watchlist_query', 'Unsupported watchlist query');
-    const sort = q.get('sort') ?? 'added';
-    const direction = q.get('direction') ?? 'desc';
+    const sort = (q.get('sort') ?? 'added') as V.WatchlistSort;
+    const direction = (q.get('direction') ?? 'desc') as V.SortDirection;
     const kind = q.get('kind');
     const availability = q.get('availability');
     if (!['added', 'title', 'released'].includes(sort) || !['asc', 'desc'].includes(direction)

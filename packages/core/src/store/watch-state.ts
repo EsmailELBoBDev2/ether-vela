@@ -4,6 +4,7 @@ import type { WatchRequest, WatchState } from '../wire';
 import type { VelaState } from './index';
 import type { Loadable } from './state';
 import type { LikedList, MusicState } from './music';
+import { WATCHLIST_ID } from '../watchlist';
 
 export type Change = Omit<WatchRequest, 'idempotencyKey'> & {
   positionSeconds?: number;
@@ -123,7 +124,7 @@ export function optimisticWatchState(state: VelaState, id: string, change: Chang
     rows: mapRecord(state.rows, value => row(value, id, change)),
     library: mapRecord(state.library, value => {
       let items = cards(value.items, id, change);
-      if (value.id === '@vela/watchlist' && change.watchlisted === false) items = items.filter(card => card.id !== id);
+      if (value.id === WATCHLIST_ID && change.watchlisted === false) items = items.filter(card => card.id !== id);
       if (change.notInterested === true) items = items.filter(card => card.id !== id);
       if (change.played !== undefined && value.playedFilter) items = items.filter(card => !matchesWatch(card, id, change) || String(card.played) === value.playedFilter);
       if (change.favorite !== undefined && value.favoriteFilter) items = items.filter(card => card.id !== id || card.favorite === true);

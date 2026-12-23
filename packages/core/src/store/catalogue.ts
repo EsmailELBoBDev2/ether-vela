@@ -30,7 +30,8 @@ import { failed, idle, loading, ready, StateBox, type Loadable } from './state';
 import type { Home } from './home';
 import type { VelaState } from './index';
 import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
-import { adjustWatchlist, WATCHLIST_ID } from './watchlist';
+import { WATCHLIST_ID } from '../watchlist';
+import { adjustWatchlist, watchlistAvailable } from './watchlist';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
 import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, WATCH_WRITE_MS } from './home';
 
@@ -194,23 +195,13 @@ export class Catalogue {
     const api = (await this.session.ready()).adapter;
     return hasTitleManagement(api) ? api.titleActions(id) : null;
   }
-  /** A watchlist change made elsewhere: forget the held pages and mark the count unknown. */
-  externalWatchlistChange(): void {
-    this.box.update('watchlist', current => current ? { ...current, count: undefined, revision: current.revision + 1 } : current);
-    this.invalidateWatchlist();
-  }
-
-  private invalidateWatchlist(): void {
-    for (const key of [...this.librarySnapshots.keys()]) {
-      if (this.librarySnapshots.get(key)?.library === WATCHLIST_ID) this.librarySnapshots.delete(key);
+  /** The watchlist changed: a page on show reads itself again behind what it holds. Without an exact
+   * count the first page is read here, which settles whether the tab stays. */
+  private watchlistChanged(): void {
+    this.box.update('watchlist', current => ({ ...current, revision: current.revision + 1 }));
+    if (this.box.get().watchlist.count === undefined && watchlistAvailable(this.box.get())) {
+      void this.library(WATCHLIST_ID, {}, 1, true).catch(() => {});
     }
-    this.box.update('library', library => {
-      const keys = Object.keys(library).filter(key => key.startsWith(JSON.stringify([WATCHLIST_ID]).slice(0, -1)));
-      if (!keys.length) return library;
-      const next = { ...library };
-      for (const key of keys) delete next[key];
-      return next;
-    });
   }
 
   async setTitleWatch(id: string, change: Omit<V.WatchRequest, 'idempotencyKey'>, title?: Pick<Card, 'kind' | 'showId' | 'seasonNumber'>) {
@@ -286,7 +277,7 @@ export class Catalogue {
         });
         this.home?.progressed();
       }
-      if (change.watchlisted !== undefined) this.invalidateWatchlist();
+      if (change.watchlisted !== undefined) this.watchlistChanged();
       operation?.settle(false, this.box.get());
     } catch (error) {
       if (epoch === this.session.epoch) {
@@ -1061,10 +1052,11 @@ export class Catalogue {
         if (stale()) return load(undefined, true, {});
         if (epoch === this.session.epoch) this.librarySnapshots.set(key, { cursor, seen, indices, library: id, jump });
         builtFrom = jump.from;
-        if (id === WATCHLIST_ID && !browseQuery.kind && !browseQuery.availability && model.total !== undefined) {
-          this.box.update('watchlist', current => !current || current.count === model.total ? current : { ...current, count: model.total, any: model.total! > 0 });
+        if (id === WATCHLIST_ID && !browseQuery.kind && !browseQuery.availability && epoch === this.session.epoch) {
+          const count = model.total ?? (cursor ? undefined : cards.length);
+          this.box.update('watchlist', current => ({ ...current, count, any: cards.length > 0 }));
         }
-        return { ...model, items: cards, canSearch: supportsLibraryBrowse(api, result.library) };
+        return { ...model, items: cards, canSearch: id !== WATCHLIST_ID && supportsLibraryBrowse(api, result.library) };
       };
       // A server that refuses the key after all (the library no longer qualifies) loses its letters
       // for the session, and the window loads once from the top.
@@ -1292,7 +1284,7 @@ function libraryModel(
     canPlayed: !!filters.played,
     canFavorite: !!filters.favorite,
     availabilityFilter: query.availability ?? '',
-    canAvailability: result.library.id === '@vela/watchlist',
+    canAvailability: result.library.id === WATCHLIST_ID,
     items: cards,
     more: result.continuation === 'more',
     ...(Number.isSafeInteger(result.total) && result.total! >= 0 ? { total: result.total } : {}),
