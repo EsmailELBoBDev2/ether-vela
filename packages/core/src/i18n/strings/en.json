@@ -1,4 +1,11 @@
 {
+  "watchlist.title": "Watchlist",
+  "watchlist.empty": "Your watchlist is empty.",
+  "watchlist.emptyHint": "Add titles to your watchlist and they will appear here.",
+  "watchlist.sort.added": "Date added",
+  "watchlist.availability": "Availability",
+  "watchlist.available": "Ready to play",
+  "watchlist.waiting": "Waiting for a stream",
   "calendar.title": "Calendar",
   "calendar.month": "Month",
   "calendar.week": "Week",

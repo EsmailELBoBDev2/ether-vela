@@ -48,6 +48,7 @@ import type {
   UnloadStop,
   Versions,
   ViewerCalendar,
+  ViewerWatchlist,
   WebCodeSignIn,
 } from '../capabilities';
 import type { OfflineProgressEntry, TitleActions } from '../capabilities';
@@ -56,7 +57,8 @@ import { VelaError } from '../errors';
 import { EtherTransport } from './transport';
 import { randomId } from '../../protocol/id';
 import { readGuidePages } from '../../live/pages';
-import { localeContext } from '../../i18n';
+import { localeContext, msg } from '../../i18n';
+import { WATCHLIST_ID, watchlistWireQuery } from '../../store/watchlist';
 import type { ScreenTarget } from '../../screens/keys';
 import { streamSearch, type ScreenStreamQuery } from '../../screens/stream';
 import { plexHomeSelection, plexTokens } from './plex';
@@ -98,7 +100,7 @@ const DESCRIBE_REUSE_MS = 5000;
 export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
   AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, LibraryJumpIndex, LibraryJumpKeys, EventStream, Appearance, Versions,
-  Multiview, TileReplan, LiveRecordings, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
+  Multiview, TileReplan, LiveRecordings, SubtitleSearch, ViewerCalendar, ViewerWatchlist, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   sendDiagnostics(report: V.DiagnosticReport): Promise<V.DiagnosticReceipt> {
     return this.http.request('POST', '/diagnostics', report);
   }
@@ -674,6 +676,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async library(id: string, browse: V.LibraryBrowseQuery, { fresh = false, snapshot = false } = {}) {
+    if (id === WATCHLIST_ID) return this.watchlistLibrary(browse);
     const range = yearRange(browse.facets?.[yearRangeFacet.id]);
     if (range && !this.declaredLibraries.has(id)) await this.libraryGenres(id);
     const known = this.declaredLibraries.get(id);
@@ -789,6 +792,32 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   calendar(window: V.CalendarQuery, signal?: AbortSignal): Promise<V.CalendarResponse> {
     return this.http.request('GET', `/calendar${query(window)}`, undefined, { ...CACHED, signal });
+  }
+
+  watchlist(watchlistQuery: V.WatchlistQuery, signal?: AbortSignal): Promise<V.WatchlistContents> {
+    return this.http.request('GET', `/watchlist${query(watchlistWireQuery(watchlistQuery))}`, undefined, { ...CACHED, signal });
+  }
+
+  /** The watchlist read as a synthetic library, so the library store and grid serve it. */
+  private async watchlistLibrary(browse: V.LibraryBrowseQuery): Promise<V.LibraryContents> {
+    const page = await this.watchlist(watchlistWireQuery({
+      cursor: browse.cursor, limit: browse.limit, sort: browse.sort, direction: browse.direction,
+      kind: browse.kind, availability: browse.availability,
+    }));
+    const library: V.Library = {
+      id: WATCHLIST_ID, name: msg('watchlist.title'), kind: 'mixed', artwork: [], dateDisplay: 'year',
+      browse: {
+        sorts: [
+          { id: 'added', directions: ['asc', 'desc'] },
+          { id: 'title', directions: ['asc', 'desc'] },
+          { id: 'released', directions: ['asc', 'desc'] },
+        ],
+        defaultSort: 'added', defaultDirection: 'desc',
+        filters: { kind: ['movie', 'show'] },
+      },
+    };
+    return { library, items: page.items, nextCursor: page.nextCursor, continuation: page.continuation,
+      sort: page.sort ?? 'added', direction: page.direction ?? 'desc', ...(page.total !== undefined ? { total: page.total } : {}) };
   }
 
   playlists(cursor?: string, limit?: number) {

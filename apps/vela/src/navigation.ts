@@ -1,7 +1,7 @@
 // The shell's navigation (env.navigation): the server's libraries in the viewer's order without
 // the ones they hid, with plugin screens in their library's slot or after Live TV. Guide-only servers get a Live TV
 // destination in the same ordered list. Home leaves out the titles of the libraries they hid.
-import { arrangeLibraries, homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, msg, shownHeroCards, viewerLibraryOrder, withoutHiddenLibraries, type Card, type Destination, type HomeModel, type Row, type VelaState } from '@vela/core';
+import { arrangeLibraries, homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, msg, shownHeroCards, viewerLibraryOrder, withoutHiddenLibraries, WATCHLIST_ID, watchlistVisible, type Card, type Destination, type HomeModel, type Row, type VelaState } from '@vela/core';
 import { calendarOffered } from '@vela/core';
 import { withScreens } from './plugin-screens';
 
@@ -13,17 +13,22 @@ export function canManageLibraries(auth: Pick<VelaState['auth'], 'phase' | 'view
 }
 
 export const CALENDAR_DESTINATION = '@vela/calendar';
+export const WATCHLIST_DESTINATION = WATCHLIST_ID;
 
 export function navigationOf(state: VelaState): Destination[] {
   const libraries = manageableLibraries(state);
   const navigation = arrangeLibraries(libraries, viewerLibraryOrder(state));
   const screens = state.home.value?.screens;
-  if (!calendarOffered(state)) return withScreens(navigation, screens, libraries);
   const after = Math.min(2, navigation.length);
-  const destination: Destination = {
-    id: CALENDAR_DESTINATION, kind: 'calendar', name: msg('calendar.title'), dateDisplay: 'date', backdrop: '',
-  };
-  return withScreens([...navigation.slice(0, after), destination, ...navigation.slice(after)], screens, libraries);
+  const inserted: Destination[] = [];
+  if (calendarOffered(state)) {
+    inserted.push({ id: CALENDAR_DESTINATION, kind: 'calendar', name: msg('calendar.title'), dateDisplay: 'date', backdrop: '' });
+  }
+  if (watchlistVisible(state)) {
+    inserted.push({ id: WATCHLIST_DESTINATION, kind: 'watchlist', name: msg('watchlist.title'), dateDisplay: 'year', backdrop: '' });
+  }
+  if (!inserted.length) return withScreens(navigation, screens, libraries);
+  return withScreens([...navigation.slice(0, after), ...inserted, ...navigation.slice(after)], screens, libraries);
 }
 
 export function isLiveDestination(libraries: Destination[] | undefined, id: string): boolean {

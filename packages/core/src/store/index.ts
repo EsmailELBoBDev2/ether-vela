@@ -35,6 +35,7 @@ import { PlexRelocator } from './plex-relocate';
 import { Diagnostics } from './diagnostics';
 import { Session } from './session';
 import { ownerFeatures, type OwnerFeatures } from './owner-features';
+import { initialWatchlist, type WatchlistState } from './watchlist';
 import { idle, StateBox, type Loadable } from './state';
 
 export interface VelaState {
@@ -57,6 +58,7 @@ export interface VelaState {
   children: Record<string, Loadable<ChildrenModel>>;
   playlists: PlaylistsState;
   calendar: CalendarState;
+  watchlist: WatchlistState;
   music: MusicState;
   search: SearchState;
   /** The audio app's search, kept to its library: apart from the app's search and its query. */
@@ -148,6 +150,7 @@ const initialState: VelaState = {
   children: {},
   playlists: initialPlaylists,
   calendar: initialCalendar,
+  watchlist: initialWatchlist,
   music: initialMusic,
   search: initialSearch,
   musicSearch: initialSearch,
@@ -174,7 +177,7 @@ export function createVela(options: VelaOptions): Vela {
   const box = new StateBox<VelaState>(initialState);
   const session = new Session(options, next => box.update('ownerFeatures', current =>
     next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
-      && next.calendarAvailable === current.calendarAvailable
+      && next.calendarAvailable === current.calendarAvailable && next.watchlistAvailable === current.watchlistAvailable
       && next.clientDiagnostics?.available === current.clientDiagnostics?.available
       && next.clientDiagnostics?.maxBytes === current.clientDiagnostics?.maxBytes
       && next.clientDiagnostics?.minIntervalSeconds === current.clientDiagnostics?.minIntervalSeconds ? current : next));

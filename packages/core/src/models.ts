@@ -75,6 +75,8 @@ export interface Card {
   interactive?: true;
   /** The library the title is in, when the server names it; absent otherwise. */
   libraryId?: string;
+  /** Watchlist entries only: ready to play, or waiting for a stream. */
+  availability?: string;
 }
 
 /** A row of cards, in the server's order. */
@@ -317,6 +319,9 @@ export interface LibraryModel {
   canYear: boolean;
   canPlayed: boolean;
   canFavorite: boolean;
+  /** Watchlist only: the availability filter in force ('' for either) and whether it is offered. */
+  availabilityFilter?: string;
+  canAvailability?: boolean;
   items: Card[];
   more: boolean;
   /** Titles matching the whole view when the server counts them. */

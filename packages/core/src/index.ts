@@ -112,6 +112,8 @@ export { discReachedEnd, discTerminalReport, discTitleDuration } from './disc/pl
 
 export { CALENDAR_FILTERS, calendarFirstDay, calendarToday, calendarWindow, parseDay, stepCalendar, type CalendarView } from './calendar';
 export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } from './store/calendar';
+export { WATCHLIST_ID, adjustWatchlist, offersWatchlist, watchlistAvailable, watchlistBootstrap, watchlistVisible, watchlistWireQuery, type WatchlistState } from './store/watchlist';
+export { hasViewerWatchlist, type ViewerWatchlist } from './adapter/capabilities';
 
 export { clientLaunchOrigin, clientLaunchRetryRequest } from './client-launch';
 export type { ClientLaunch, ClientLaunchAction } from './wire';

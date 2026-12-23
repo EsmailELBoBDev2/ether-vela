@@ -150,6 +150,11 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
         <Button role="radio" label={msg('library.allKinds')} selected={!model.kindFilter} onPress={() => filter('kind|')} />
         {model.kinds.map(kind => <Button key={kind.id} role="radio" label={kind.label} selected={model.kindFilter === kind.id} onPress={() => filter(`kind|${kind.id}`)} />)}
       </Section>}
+      {model.canAvailability && <Section title={msg('watchlist.availability')}>
+        <Button role="radio" label={msg('library.filter.all')} selected={!model.availabilityFilter} onPress={() => filter('availability|')} />
+        <Button role="radio" label={msg('watchlist.available')} selected={model.availabilityFilter === 'available'} onPress={() => filter('availability|available')} />
+        <Button role="radio" label={msg('watchlist.waiting')} selected={model.availabilityFilter === 'waiting'} onPress={() => filter('availability|waiting')} />
+      </Section>}
       {(canPlayed || canFavorite) && <Section title={msg('library.watched')}>
         {canPlayed && <>
           <Button role="radio" label={msg('library.filter.all')} selected={!model.playedFilter} onPress={() => filter('played|')} />

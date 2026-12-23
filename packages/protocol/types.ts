@@ -107,6 +107,8 @@ export interface ServerCapabilities {
     favorites?: Feature;
     /** Missing on servers without the viewer calendar endpoint. */
     calendar?: Feature;
+    /** GET /watchlist: the viewer's watchlist as a synthetic library. Missing or false: no watchlist. */
+    watchlist?: Feature;
     /** GET /libraries/:id/jump and `from` on a title-ascending /libraries/:id/items (A–Z jump).
      * Older servers omit it and answer /jump with 404. */
     libraryJump?: Feature;
@@ -405,7 +407,16 @@ export interface HeroAction { kind: 'resume' | 'play' | 'details'; titleId: ID; 
 export interface Hero { title: Title; receiptToken: string; reason: HeroReason; action: HeroAction;
   /** Short supporting/reason text, not the primary action button label. */
   label?: string; previewOnFocus?: boolean; trailer?: Extra }
+/** Bootstrap's watchlist summary: an exact count, or only whether any title is on it. */
+export type WatchlistBootstrap = { count: number } | { any: boolean };
+export type WatchlistSort = 'added' | 'title' | 'released';
+export type WatchlistAvailability = 'available' | 'waiting';
+export interface WatchlistQuery { cursor?: Cursor; limit?: number; sort?: WatchlistSort; direction?: SortDirection; kind?: 'movie' | 'show'; availability?: WatchlistAvailability }
+export type WatchlistEntry = RowEntry & { availability: WatchlistAvailability };
+export interface WatchlistContents extends Page<WatchlistEntry> { sort: WatchlistSort; direction: SortDirection; total?: number }
 export interface Bootstrap { viewer: Viewer; capabilities: ServerCapabilities; defaultSkinId: ID; heroes?: Hero[];
+  /** Present only when features.watchlist is available. */
+  watchlist?: WatchlistBootstrap;
   /** Feed rows, and `surface` rows (a plugin's homeRow surface) in page order. */ rows: (Row | SurfaceRow)[]; nextCursor?: Cursor;
   /** Plugin screens the viewer may open, as top-level sections after Live TV. An entry without a
    * `document` is not drawn. */ navigation?: ScreenNavigationEntry[];
@@ -899,6 +910,8 @@ export interface LibrariesQuery { cursor?: Cursor; limit?: number }
 export interface LibraryBrowseQuery extends LibrariesQuery {
   tab?: string; query?: string; facets?: Record<string, string[]>;
   sort?: LibrarySort; direction?: SortDirection; kind?: TitleKind; genre?: string; year?: number; played?: boolean; favorite?: boolean; collectionId?: ID;
+  /** Watchlist synthetic library only: ready to play, or waiting for a stream. */
+  availability?: WatchlistAvailability;
   /** A LibraryJumpEntry key (features.libraryJump): start an unfiltered title-ascending listing at that
    * bucket. Send it again with each nextCursor. `total` then counts from the bucket's start. */
   from?: string;

@@ -12,7 +12,7 @@ function pagePart(pathname: string, query: URLSearchParams, state: Titles): stri
   const searching = state.search?.query.trim() || query.get('q') || '';
   switch (first) {
     case '': return '';
-    case 'library': return state.libraries.value?.find(library => library.id === id)?.name ?? '';
+    case 'library': return id === '@vela/watchlist' ? msg('watchlist.title') : state.libraries.value?.find(library => library.id === id)?.name ?? '';
     case 'title':
     case 'disc': {
       const card = state.titles[id]?.value?.title[0];

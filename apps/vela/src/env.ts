@@ -114,7 +114,7 @@ export function createEnvironmentReader() {
         .find(card => card.showId === entry && card.kind === 'episode' && card.progressSeconds > 0 && !card.played)
       : undefined;
     const season = inlineSeason(title?.value);
-    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, route === 'home' ? '' : state.search.query,
+    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.watchlist, state.home, state.libraries.value, route === 'home' ? '' : state.search.query,
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'search' ? state.search : undefined, title, state.titles[season],
       resume, view.flags, view.heroIndex, view.heldHero, view.still,

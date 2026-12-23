@@ -22,6 +22,7 @@ import type { VelaState } from './index';
 import { withReadRetry, type ReadRetryOptions } from './read-retry';
 import { shownHeroCards, withNamedLibraries, withoutHiddenLibraries } from '../library-order';
 import { homeHiddenLibraries } from './library-orders';
+import { watchlistBootstrap } from './watchlist';
 
 export interface HomeState extends Loadable<HomeModel> {
   /** Ether can advertise Live TV with no channels. Unknown after an unsuccessful probe. */
@@ -418,6 +419,8 @@ export class Home {
       }
       this.published = generation;
       this.session.adoptCapabilities(bootstrap.capabilities);
+      const watchlist = watchlistBootstrap(home.watchlist);
+      if (watchlist) this.box.update('watchlist', current => ({ ...watchlist, revision: current.revision }));
       this.session.searchCapabilities = bootstrap.capabilities;
       this.settleExperiences();
       if (model.liveAvailable && canOpenExperience(this.session.librarySupport, 'live')) this.checkLiveChannels(connection, true);

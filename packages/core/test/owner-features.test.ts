@@ -6,12 +6,12 @@ import type { VelaPlatform } from '../src/store/platform';
 import { MemoryStore } from './helpers';
 
 test('owner switches preserve each feature’s legacy default', () => {
-  expect(ownerFeatures()).toEqual({ favoritesAllowed: true, playlistsAvailable: undefined, calendarAvailable: false });
+  expect(ownerFeatures()).toEqual({ favoritesAllowed: true, playlistsAvailable: undefined, calendarAvailable: false, watchlistAvailable: false });
   expect(ownerFeatures({ favoritesList: { available: false } }).favoritesAllowed).toBe(true);
   expect(ownerFeatures({ favorites: { available: true }, playlists: { available: true }, calendar: { available: true } }))
-    .toEqual({ favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true });
+    .toEqual({ favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true, watchlistAvailable: false });
   expect(ownerFeatures({ favorites: { available: false }, playlists: { available: false } }))
-    .toEqual({ favoritesAllowed: false, playlistsAvailable: false, calendarAvailable: false });
+    .toEqual({ favoritesAllowed: false, playlistsAvailable: false, calendarAvailable: false, watchlistAvailable: false });
 });
 
 test('the same session applies new capability revisions and ignores stale answers', () => {
@@ -28,8 +28,8 @@ test('the same session applies new capability revisions and ignores stale answer
   session.adoptCapabilities(capabilities(1, true));
   session.adoptCapabilities(capabilities(3, true), true);
   expect(updates).toEqual([
-    { favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true },
-    { favoritesAllowed: false, playlistsAvailable: false, calendarAvailable: false },
-    { favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true },
+    { favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true, watchlistAvailable: false },
+    { favoritesAllowed: false, playlistsAvailable: false, calendarAvailable: false, watchlistAvailable: false },
+    { favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true, watchlistAvailable: false },
   ]);
 });
