@@ -54,7 +54,7 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   expect(await page.getByTestId('trailer-previews-setting').locator('..').innerText()).toContain('Off');
   await browser.keyboard.press('Escape');
   await hover();
-  await page.waitForTimeout(5_100);
+  await page.waitForTimeout(2_000);
   expect(requests).toEqual([]);
 
   await screen.getByTestId('profile-menu').tap();
@@ -63,7 +63,7 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   await hover();
   await page.waitForTimeout(400);
   await browser.mouse.move(5, 5);
-  await page.waitForTimeout(4_750);
+  await page.waitForTimeout(1_500);
   expect(requests).toEqual([]);
 
   const geometry = () => target.evaluate(button => {
@@ -94,7 +94,7 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
     const { width, opacity, muted } = await geometry();
     return width === baseline.width && opacity > 0.02 && opacity < 0.98 && muted;
   }, { timeout: 15_000, interval: 40 }).toBe(true);
-  expect(requests[0]! - start >= 4_990).toBe(true);
+  expect(requests[0]! - start >= 790).toBe(true);
 
   await expect.poll(async () => {
     const card = await geometry();

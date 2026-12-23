@@ -25,6 +25,7 @@ import { guidedTvFocus, libraryPressScope, systemTvFocus, usesStaticDocumentMoti
 import { TitleVersionsScope } from './widgets/title-actions';
 import { Arrive, MOTION } from './presence';
 import { fill, holds, type RNode, type RPress } from './resolve';
+import { trailerCard } from './resolve/trailer-card';
 import { type Ctx, type Env } from './vocabulary';
 import { itemKey, items } from './screen/items';
 import { BlockView } from './screen/block-view';
@@ -515,7 +516,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (node.onChange && !changed && !liteRender()) return <Changed node={node} ctx={ctx} route={route} hero={hero} artwork={artwork} />;
   switch (node.kind) {
     case 'box': {
-      const box = node.group && node.press && node.press.action !== 'openLink' && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
+      const box = node.press?.action !== 'openLink' && env.route === 'home' && ctx.card && ctx.row?.previewOnFocus && !liteRender() && trailerCard(node)
         ? <PreviewCardBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />
         : node.press?.action !== 'openLink' && (plainBoxes || liteRender()) && !route && !hero && plainBox(node, liteRender() && env.route === 'home' && !!ctx.row && !!ctx.card)
           ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />

@@ -11,6 +11,7 @@ import { withRowLinks } from './resolve/row-links';
 import { isRowCardFrame, rowCardAspect } from './resolve/row-presentation';
 import { withLibraryPresentation } from './resolve/library-presentation';
 import { withHeroArtwork } from './resolve/hero-artwork';
+import { withTrailerCards } from './resolve/trailer-card';
 import { inlineMediaTitleTree, mediaTitleTree, pluginPageTree } from './resolve/media-title';
 // A skin document resolved for the React renderer: inherited over the Vela base, templates
 // inlined, viewport variants applied for the current width class, tokens substituted, client
@@ -517,6 +518,8 @@ const homeSentinel: Node = {
   type: 'widget', widget: 'sentinel', params: { on: 'home' },
   when: [{ test: 'env.homeHasMore' }], style: { height: '1px', width: '100%' },
 };
+
+const overCard: Style = { position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', 'pointer-events': 'none' };
 
 /** A placeholder may sit beside a clipping box instead of beside its images. */
 function childImageBindings(children: RNode[]): Set<string> {
@@ -1145,8 +1148,15 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
         const previous = resolvedHome.get(resolved);
         if (previous) return previous;
         // Skins that omit a Home sentinel still need to reach later server shelves.
-        const withContinuation = hasSentinel(resolved, 'home') ? resolved : {
-          ...resolved, children: [...resolved.children, convert(homeSentinel, 1, scope)],
+        const cards = withTrailerCards(resolved, {
+          preview: artHeightPerWidth => convert({ type: 'widget', widget: 'cardPreview', when: [{ test: 'row.previewOnFocus' }],
+            params: { artHeightPerWidth }, style: overCard }, 1, scope),
+          title: convert({ type: 'widget', widget: 'cardPreviewTitle', when: [{ test: 'row.previewOnFocus' }], style: overCard }, 1, scope),
+          resting: tests([{ test: 'card.previewing', is: 'eq', value: 'true', not: true }], scope),
+        });
+        if (cards.kind !== 'box') throw new Error('Expected a Home box');
+        const withContinuation = hasSentinel(cards, 'home') ? cards : {
+          ...cards, children: [...cards.children, convert(homeSentinel, 1, scope)],
         };
         resolvedHome.set(resolved, withContinuation);
         return withContinuation;

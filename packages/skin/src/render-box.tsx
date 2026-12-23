@@ -10,6 +10,7 @@ import { episodeSpoilerCard } from './episode-spoilers';
 import { KeyboardScrollRegion } from './keyboard-viewport';
 import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
 import { rowCardAspect } from './resolve/row-presentation';
+import { onTrailerCard, trailerCard } from './resolve/trailer-card';
 import { paintBackground } from './background-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
@@ -26,7 +27,7 @@ import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { pageViewport, usePageTopForRows } from './page-header';
-import { clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
+import { clearFilledLabel, clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import { HERO_OFFSCREEN, HERO_RAIL_FOCUSED } from './hero-rotation';
@@ -380,16 +381,23 @@ function useBoxPointer(node: Extract<RNode, { kind: 'box' }>, style: ViewStyle) 
   return { ...policy, style: { ...policy.style, zIndex: limit } };
 }
 
-/** The preview layout of the card whose artwork this box draws. */
-function usePreviewArtwork(node: Extract<RNode, { kind: 'box' }>) {
-  const layout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
-    ? use(CardPreviewLayout) : null;
-  return layout?.artwork === node ? layout : null;
+const colorAlpha = (color: string) => {
+  const value = processColor(color);
+  return typeof value === 'number' ? (value >>> 24) / 255 : 0;
+};
+
+/** The layout of the widening card this box is part of. */
+const useTrailerLayout = (node: RNode) => onTrailerCard(node) ? use(CardPreviewLayout) : null;
+
+/** Whether this box is part of a card that is wide now, so it keeps the card's place in the row. */
+function useSeated(node: RNode): boolean {
+  const layout = useTrailerLayout(node);
+  return !!layout?.expanded && layout.path.includes(node);
 }
 
-function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
-  const layout = usePreviewArtwork(node);
-  return layout ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
+function usePreviewArtworkStyle<T extends ViewStyle>(node: RNode, style: T): T {
+  const layout = useTrailerLayout(node);
+  return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
 }
 
 /** A route that has no letter handle: nothing to subscribe to. */
@@ -422,9 +430,10 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
     return <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />;
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
-  const seated = !!usePreviewArtwork(node)?.expanded;
+  const seated = useSeated(node);
   const groupRows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
   const rows = seated ? seatExpandedCard(groupRows) : groupRows;
+  if ((rows['background-color'] || rows['background-image']) && use(InHeader)) clearFilledLabel(rows, colorAlpha);
   wrapActionRow(node, rows, reflowTitle, ctx, env);
   if (labelContent === 'resume') fitHeroResumePart(node, rows);
   if (labelContent === 'title-action') fitTitleActionContent(rows);
@@ -472,6 +481,7 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
 
 interface CardExpansion {
   artwork: RNode;
+  path: readonly RNode[];
   artHeightPerWidth: number;
   aspect: number;
   frame: React.RefObject<HostInstance | null>;
@@ -498,13 +508,12 @@ export function PreviewCardBox({ node, ctx, parentArtwork, renderNode }: { node:
     reveal();
     return () => observer.disconnect();
   }, [aspect]);
-  for (const artwork of node.children) {
-    if (artwork.kind !== 'box') continue;
-    const preview = artwork.children.find(child => child.kind === 'widget' && child.widget === 'cardPreview');
-    if (preview?.kind !== 'widget' || !preview.params.artHeightPerWidth) continue;
-    const [width, height] = rowCardAspect(ctx.row?.card)?.split('/').map(Number) ?? [];
-    const artHeightPerWidth = width && height ? height / width : Number(preview.params.artHeightPerWidth);
-    if (artHeightPerWidth > 0) return <Box renderNode={renderNode} node={node} ctx={ctx} parentArtwork={parentArtwork} cardExpansion={{ artwork, artHeightPerWidth, aspect, frame, expand }} />;
+  const card = trailerCard(node);
+  if (card) {
+    const [width, height] = (rowCardAspect(ctx.card?.cardShape) ?? rowCardAspect(ctx.row?.card))?.split('/').map(Number) ?? [];
+    const artHeightPerWidth = width && height ? height / width : card.artHeightPerWidth;
+    return <Box renderNode={renderNode} node={node} ctx={ctx} parentArtwork={parentArtwork}
+      cardExpansion={{ artwork: card.artwork, path: card.path, artHeightPerWidth, aspect, frame, expand }} />;
   }
   return <Box renderNode={renderNode} node={node} ctx={ctx} parentArtwork={parentArtwork} />;
 }
@@ -702,7 +711,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const nativeCardFocus = sharedPosterFocus || !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
   const outlineHost = nativeCardFocus && !sharedPosterFocus ? nativeFocusOutline() : undefined;
   const cardRows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
-  const rows = cardExpansion?.aspect || usePreviewArtwork(node)?.expanded ? seatExpandedCard(cardRows) : cardRows;
+  const rows = cardExpansion?.aspect || useSeated(node) ? seatExpandedCard(cardRows) : cardRows;
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
   if (actionLabel) rows['max-width'] ??= '100%';
@@ -745,6 +754,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     rows['min-width'] = `max(${minimum}, ${rows['min-width'] ?? '0px'})`;
     rows['min-height'] = `max(${minimum}, ${rows['min-height'] ?? '0px'})`;
   }
+  if (inHeader) clearFilledLabel(rows, colorAlpha);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const { own, text, fx, style: baseStyle, parentDirection, posterRadius } = useBoxLayout(node, rows, host, ctx, headerTop);
   let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
@@ -755,11 +765,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       paddingTop: Math.max(6, Number(style.paddingTop) || 0), paddingBottom: Math.max(6, Number(style.paddingBottom) || 0) };
   }
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
-  const previewLayout = cardExpansion && typeof style.width === 'number'
-    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth,
+  const cardWidth = cardExpansion && typeof style.width === 'number' ? style.width : 0;
+  const artworkHeight = cardExpansion ? cardWidth * cardExpansion.artHeightPerWidth : 0;
+  const target = cardExpansion ? Math.max(cardWidth, Math.min(availableWidth, artworkHeight * cardExpansion.aspect)) : 0;
+  const previewLayout = cardExpansion && cardWidth
+    ? { artwork: cardExpansion.artwork, path: cardExpansion.path, artworkHeight, width: target, maxWidth: availableWidth,
       expanded: cardExpansion.aspect > 0, expand: cardExpansion.expand } : null;
-  if (!liteRender() && previewLayout && cardExpansion && typeof style.width === 'number') {
-    const target = Math.max(style.width, Math.min(availableWidth, previewLayout.artworkHeight * cardExpansion.aspect));
+  if (!liteRender() && previewLayout) {
     style = { ...style, width: target,
       transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
       transitionTimingFunction: ['ease-in-out'] };

@@ -25,7 +25,9 @@ export function seatExpandedCard<T extends Record<string, string>>(rows: T): T {
   return { ...rows,
     ...(rows.scale === undefined ? {} : { scale: '1' }),
     ...(rows.translate === undefined ? {} : { translate: '0px 0px' }),
-    ...(rows.rotate === undefined ? {} : { rotate: '0' }) };
+    ...(rows.rotate === undefined ? {} : { rotate: '0' }),
+    // A skin that dims a hovered poster must not dim the film.
+    ...(rows.filter === undefined ? {} : { filter: 'none' }) };
 }
 
 export function hasGroupLook(node: Pick<RNode, 'base' | 'states'>): boolean {

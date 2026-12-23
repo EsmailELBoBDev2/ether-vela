@@ -1,16 +1,24 @@
 import { expect } from 'e2e';
 import type { Locator } from 'playwright-core';
 
-const art = (tile: Locator) => tile.evaluate(button => {
-  const root = button.parentElement!;
-  const picture = [...root.children].find(child => child !== button && child.querySelector('img, video'))!;
-  const { left, right, top, bottom } = picture.getBoundingClientRect();
+/** What a card's picture paints: its image inside every frame that clips it. */
+export const paintedPicture = (tile: Locator) => tile.evaluate(button => {
+  let root: Element = button;
+  while (root.parentElement!.querySelectorAll('[data-testid^="title-title-"]').length < 2) root = root.parentElement!;
+  const image = [...root.querySelectorAll('img')].find(img => img.getBoundingClientRect().width > 40)!;
+  let { left, right, top, bottom } = image.getBoundingClientRect();
+  for (let box = image.parentElement!; box !== root.parentElement; box = box.parentElement!) {
+    if (getComputedStyle(box).overflowX !== 'hidden') continue;
+    const clip = box.getBoundingClientRect();
+    left = Math.max(left, clip.left); right = Math.min(right, clip.right);
+    top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom);
+  }
   return { left, right, top, bottom };
 });
 
 /** The gap between two resting cards, read before either is hovered. */
 export async function restingGap(left: Locator, right: Locator) {
-  const gap = (await art(right)).left - (await art(left)).right;
+  const gap = (await paintedPicture(right)).left - (await paintedPicture(left)).right;
   expect(gap).toBeGreaterThan(0);
   return gap;
 }
@@ -19,7 +27,7 @@ export async function restingGap(left: Locator, right: Locator) {
  * own gap on both sides. Painted bounds, so a skin's hover lift counts (offset sizes leave it out). */
 export async function expectSeatedInRow(card: Locator, left: Locator, right: Locator, gap: number) {
   await expect.poll(async () => {
-    const [before, wide, after] = [await art(left), await art(card), await art(right)];
+    const [before, wide, after] = [await paintedPicture(left), await paintedPicture(card), await paintedPicture(right)];
     const off = [wide.top - before.top, wide.bottom - before.bottom, wide.top - after.top, wide.bottom - after.bottom,
       wide.left - before.right - gap, after.left - wide.right - gap];
     return off.map(value => Math.round(Math.abs(value)));
