@@ -12,6 +12,7 @@ export default function Home() {
   const focused = useSectionFocus() ?? false;
   const { store } = vela;
   const compatibilityError = useVelaState(state => state.home.code === 'unsupported_client_build' ? state.home.error : '');
+  const announcement = useVelaState(state => state.appearance.value?.announcement ?? '');
   useEffect(() => {
     if (focused) void store.home.refresh('ambient');
   }, [focused, store]);
@@ -23,6 +24,17 @@ export default function Home() {
     const ui = resolveUi(host.doc.document.ui);
     return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: ui.page }}>
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
+    </View>;
+  } : announcement ? (content, host) => {
+    // The owner's note sits above the skin's page in the page's own colours; it takes no focus,
+    // so a TV remote moves straight to the rows.
+    const ui = resolveUi(host.doc.document.ui);
+    return <View style={{ flex: 1, backgroundColor: ui.page }}>
+      <View accessibilityRole="summary" style={{ marginHorizontal: 24, marginTop: 12, marginBottom: 4, paddingVertical: 10, paddingHorizontal: 16,
+        borderRadius: 10, borderLeftWidth: 4, borderLeftColor: ui.accent, backgroundColor: ui.raised }}>
+        <Text style={{ color: ui.ink, fontSize: 16, lineHeight: 22 }}>{announcement}</Text>
+      </View>
+      <View style={{ flex: 1 }}>{content}</View>
     </View>;
   } : undefined} />;
 }
