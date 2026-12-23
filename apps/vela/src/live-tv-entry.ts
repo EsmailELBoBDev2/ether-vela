@@ -19,20 +19,28 @@ export function useLiveTvEntry() {
   }), [value]);
 }
 
+let attempts = 0;
+
 /**
  * Open Live TV from an in-app entry that today opens the plain guide. The current screen stays
  * on show while the channel is decided (within the core bound); then the channel opens full
  * screen through the controller, so a preview session hands over instead of tuning twice.
  * The guide is pushed underneath it, so Back/Menu from the channel shows the guide and Back
  * from there behaves as it does today. Without a usable channel the guide opens as today.
- * Entries that name a target never come through here.
+ * Entries that name a target never come through here, nor does a channel row's See all.
+ *
+ * `here` is the path on show: a viewer who went elsewhere, or chose Live TV again, while the
+ * channel was being decided is not taken to it.
  */
-export function openLiveTv(live: LiveController | null, entry: LiveTvEntry): void {
+export function openLiveTv(live: LiveController | null, entry: LiveTvEntry, here: () => string): void {
   const guide = () => switchSection(options => router.push('/live', options));
+  const attempt = ++attempts;
   if (!live || entry !== 'last-channel') { guide(); return; }
-  void live.liveTvDestination(entry).then(destination => {
-    if (destination.kind !== 'channel') { guide(); return; }
+  const from = here();
+  const open = (channel?: string) => {
+    if (attempt !== attempts || here() !== from) return;
     guide();
-    live.watch(destination.id);
-  }, guide);
+    if (channel) live.watch(channel);
+  };
+  void live.liveTvDestination(entry).then(destination => open(destination.kind === 'channel' ? destination.id : undefined), () => open());
 }

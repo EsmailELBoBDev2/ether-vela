@@ -448,9 +448,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const [watchReady, setWatchReady] = useState(false);
   const launchSettings = useLaunchSettings();
   const liveTvEntry = useLiveTvEntry();
-  // The first host's openRow is kept for the app's life; it reads the latest entry choice through this.
-  const liveTvOpen = useRef(() => {});
-  liveTvOpen.current = () => openLiveTv(live, liveTvEntry.value);
+  const pathOnShow = useRef(pathname);
+  pathOnShow.current = pathname;
+  const chooseLiveTv = useCallback(() => openLiveTv(live, liveTvEntry.value, () => pathOnShow.current), [live, liveTvEntry]);
   const fontsReady = fontRevision > 0;
   const nativeFontRevision = Platform.OS === 'web' ? undefined : fontRevision;
   const origin = state.servers.list.find(s => s.selected)?.origin ?? '';
@@ -732,7 +732,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   };
   // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
   useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, closeForSearch);
-  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null, liveTvEntry: liveTvEntry.value });
+  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null, chooseLiveTv });
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
   const viewport: Viewport = useMemo(
@@ -856,7 +856,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       image,
       tileArtwork: env.lite ? tileArtwork : undefined,
       openRow: previous?.host.openRow ?? (row => {
-        if (row.items.some(item => item.kind === 'channel')) { liveTvOpen.current(); return; }
+        if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
         store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'), route === 'home');
         router.push(rowLink(row.id, route === 'home'));
       }),

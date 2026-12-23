@@ -160,7 +160,7 @@ test('choosing Live TV opens the last channel full screen, with the guide one Ba
     await expect(screen.getByTestId('player-stage-input')).toHaveCount(0);
 
     // Back from the guide then behaves as it does today, and the plain address shows the guide.
-    await page.keyboard.press('Escape');
+    await page.goBack();
     await expect.poll(path).toBe('/vela/');
     await app.open('/vela/live');
     await expect(guide).toBeVisible();
