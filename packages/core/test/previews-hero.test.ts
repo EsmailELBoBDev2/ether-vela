@@ -73,10 +73,15 @@ test('the next hero plays its trailer, and a hero coming round again plays again
   expect(playing()).toBe('a');
 });
 
-test('card trailers require explicit opt-in on this device', () => {
-  expect(storedPlayerSettings(null).trailerPreviews).toBe(false);
-  expect(storedPlayerSettings({ trailerPreviews: 'true' }).trailerPreviews).toBe(false);
-  expect(storedPlayerSettings({ trailerPreviews: true }).trailerPreviews).toBe(true);
+test('card trailers are on until the viewer turns them off', () => {
+  expect(storedPlayerSettings(null).trailerPreviews).toBe(true);
+  // Settings saved while trailers were off by default hold that default, not a choice.
+  expect(storedPlayerSettings({ trailerPreviews: false, seekBack: 30 }).trailerPreviews).toBe(true);
+  const off = storedPlayerSettings({ trailerPreviews: false, trailerPreviewsChosen: true });
+  expect(off.trailerPreviews).toBe(false);
+  // The choice survives being saved and read again with every other setting.
+  expect(storedPlayerSettings(JSON.parse(JSON.stringify(off))).trailerPreviews).toBe(false);
+  expect(storedPlayerSettings({ trailerPreviews: true, trailerPreviewsChosen: true }).trailerPreviews).toBe(true);
 });
 
 test('card previews require Home to allow them, the device gate, and a preview row', async () => {

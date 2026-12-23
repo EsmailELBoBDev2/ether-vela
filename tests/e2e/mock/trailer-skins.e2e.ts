@@ -16,7 +16,6 @@ for (const [id, skin] of Object.entries(SKINS)) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.reload();
     await screen.getByTestId('profile-menu').tap();
-    await screen.getByTestId('trailer-previews-setting').tap();
     await screen.getByTestId('skin-picker').tap();
     await page.getByRole('button', { name: skin, exact: true }).click();
     // The choice is kept per server and viewer, and the reload draws it.

@@ -61,7 +61,7 @@ test('Ribbon TV navigation expands for nested links and collapses on return to t
   await expect.poll(width).toBe(68);
 });
 
-test('Ribbon widens an opted-in poster for a muted trailer and restores it on exit', async ({ app, browser, screen }) => {
+test('Ribbon widens a poster for a muted trailer and restores it on exit', async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1440, height: 900 });
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -71,32 +71,22 @@ test('Ribbon widens an opted-in poster for a muted trailer and restores it on ex
   await screen.getByTestId('skin-picker').tap();
   await screen.getByRole('button', 'Ribbon').tap();
   await expect(screen.getByTestId('ribbon-billboard')).toBeVisible();
-  const toggle = screen.getByTestId('trailer-previews-setting');
-  await screen.getByTestId('profile-menu').tap();
-  await toggle.tap();
-  await browser.keyboard.press('Escape');
-  try {
-    const row = page.locator('[data-vela-row^="row-1~"]');
-    const card = row.getByTestId('title-title-1-3');
-    await expect.poll(async () => {
-      if (await card.count() === 1) return true;
-      await browser.mouse.move(700, 720);
-      await browser.mouse.wheel(0, 380);
-      return false;
-    }).toBe(true);
-    await card.scrollIntoViewIfNeeded();
-    const width = () => card.evaluate(el => el.parentElement!.offsetWidth);
-    const before = await width();
-    const gap = await restingGap(row.getByTestId('title-title-1-2'), card);
-    await card.hover();
-    await expect.poll(async () => (await width()) > 2 * before, { timeout: 20_000 }).toBe(true);
-    expect(await card.evaluate(el => el.parentElement!.querySelector('video')?.muted)).toBe(true);
-    await expectSeatedInRow(card, row.getByTestId('title-title-1-2'), row.getByTestId('title-title-1-4'), gap);
-    await browser.mouse.move(5, 5);
-    await expect.poll(width).toBe(before);
-  } finally {
-    await screen.getByTestId('profile-menu').tap();
-    await toggle.tap();
-    await browser.keyboard.press('Escape');
-  }
+  const row = page.locator('[data-vela-row^="row-1~"]');
+  const card = row.getByTestId('title-title-1-3');
+  await expect.poll(async () => {
+    if (await card.count() === 1) return true;
+    await browser.mouse.move(700, 720);
+    await browser.mouse.wheel(0, 380);
+    return false;
+  }).toBe(true);
+  await card.scrollIntoViewIfNeeded();
+  const width = () => card.evaluate(el => el.parentElement!.offsetWidth);
+  const before = await width();
+  const gap = await restingGap(row.getByTestId('title-title-1-2'), card);
+  await card.hover();
+  await expect.poll(async () => (await width()) > 2 * before, { timeout: 20_000 }).toBe(true);
+  expect(await card.evaluate(el => el.parentElement!.querySelector('video')?.muted)).toBe(true);
+  await expectSeatedInRow(card, row.getByTestId('title-title-1-2'), row.getByTestId('title-title-1-4'), gap);
+  await browser.mouse.move(5, 5);
+  await expect.poll(width).toBe(before);
 });

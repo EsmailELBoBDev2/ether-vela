@@ -5,7 +5,7 @@ import { runningBrowserPage } from '../muted-browser';
 import { expectSeatedInRow, restingGap } from './expanded-card';
 import { signInMockViewer } from './sign-in';
 
-test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and collapse', async ({ app, browser, screen }) => {
+test('Home previews can be turned off, dwell, fade inside the poster, expand the shelf, and collapse', async ({ app, browser, screen }) => {
   await app.open('/vela/?skin=cinematic-doc');
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -51,8 +51,12 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
 
   await screen.getByTestId('profile-menu').tap();
   await expect(setting).toBeVisible();
-  expect(await page.getByTestId('trailer-previews-setting').locator('..').innerText()).toContain('Off');
+  expect(await page.getByTestId('trailer-previews-setting').locator('..').innerText()).toContain('On');
+  await setting.tap();
   await browser.keyboard.press('Escape');
+  // Off is a choice: it holds through a reload.
+  await page.reload();
+  await expect(screen.getByTestId('profile-menu')).toBeVisible();
   await hover();
   await page.waitForTimeout(2_000);
   expect(requests).toEqual([]);
@@ -151,8 +155,4 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   expect(cropped.width).toBeCloseTo(0.9);
   expect(cropped.height).toBeCloseTo(0.75);
   await browser.mouse.move(5, 5);
-
-  await screen.getByTestId('profile-menu').tap();
-  await setting.tap();
-  await browser.keyboard.press('Escape');
 });
