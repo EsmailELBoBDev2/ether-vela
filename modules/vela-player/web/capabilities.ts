@@ -13,7 +13,7 @@ import {
   QUALIFIED_ORIGINAL_VIDEO,
 } from './engine/universal/qualified';
 import { playerAssetBase } from './asset-base';
-import { audioOutputCapabilities } from './audio-output';
+import { webAudioOutput } from './audio-output';
 
 /** The payload's declaration: installed decoder families and embedded subtitle formats. */
 export interface PayloadCapabilities {
@@ -147,29 +147,18 @@ async function originalPlayback(
   };
 }
 
-async function destinationChannels(): Promise<number | null> {
-  if (typeof AudioContext !== 'function') return null;
-  // A suspended context needs no user activation and reports the current output device.
-  const context = new AudioContext({ latencyHint: 'playback' });
-  try {
-    const count = context.destination.maxChannelCount;
-    return Number.isSafeInteger(count) && count > 0 ? count : null;
-  } finally {
-    void context.close().catch(() => {});
-  }
-}
-
 async function probe(signal: AbortSignal): Promise<PlayerCapabilities> {
   const payload = await payloadCapabilities(signal).catch(() => null);
   const original = await originalPlayback(payload?.originalPlayback, signal);
-  const channels = original ? await destinationChannels().catch(() => null) : null;
+  const audioOutput = await webAudioOutput(!!original);
   const video = document.createElement('video');
   const supports = (mime: string) => video.canPlayType(mime) !== '';
   const managed = (globalThis as typeof globalThis & { ManagedMediaSource?: typeof MediaSource })
     .ManagedMediaSource;
   const mediaSource = managed ?? globalThis.MediaSource;
   return {
-    ...(original ? { originalPlayback: original, audioOutput: audioOutputCapabilities(channels) } : {}),
+    ...(original ? { originalPlayback: original } : {}),
+    audioOutput,
     measuresDirectDelivery: !!original || (typeof PerformanceResourceTiming === 'function' &&
       typeof globalThis.performance?.getEntriesByName === 'function'),
     ...(typeof AudioContext === 'function' ? {
