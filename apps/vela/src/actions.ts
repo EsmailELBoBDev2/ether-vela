@@ -10,6 +10,8 @@ import { focusElement, page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '@vela/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra } from './browse/open';
+import { openLiveTv } from './live-tv-entry';
+import type { LiveTvEntry } from '@vela/core';
 import { switchSection } from './section-route';
 import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
@@ -49,6 +51,8 @@ interface Context {
   setQuery(query: string): void;
   /** Add a channel to multiview and show it; null where the server has no live TV. */
   multiview: ((channelId?: string) => void) | null;
+  /** This device's saved choice for what choosing Live TV opens. */
+  liveTvEntry: LiveTvEntry;
 }
 
 const run = (go: () => void) => go();
@@ -57,7 +61,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
+export function useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, liveTvEntry }: Context): Dispatcher {
   const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -192,11 +196,11 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
         actions.resetFlags();
         // The Live TV destination pressed again over the guide takes the guide back to the top.
         if (place.route === 'live' && requestGuideTop()) return;
-        return switchSection(options => router.push('/live', options));
+        return openLiveTv(live, liveTvEntry);
       case 'library':
         actions.resetFlags();
         if (place.route === 'live' && isLiveDestination(store.getState().libraries.value, arg) && requestGuideTop()) return;
-        return openLibrary(store, arg, place.route);
+        return openLibrary(store, arg, place.route, () => openLiveTv(live, liveTvEntry));
       case 'openDiscMenu': {
         const [id, versionId] = arg.split('|');
         if (id) router.push({ pathname: '/disc/[id]', params: { id, versionId } });
@@ -252,7 +256,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       default:
         notYet(action, arg);
     }
-  }, [store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
+  }, [store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, liveTvEntry]);
 
   return { dispatch, loadMore };
 }

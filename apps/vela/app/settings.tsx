@@ -50,7 +50,8 @@ function SettingsPage({ active }: { active: boolean }) {
     paddingTop: televisionTopClearance(safeArea.top, viewport.height),
     paddingBottom: televisionTopClearance(safeArea.bottom, viewport.height),
   } : undefined;
-  const { launchSettings, viewerPrompt: [prompt, setPrompt] } = useVela();
+  const { launchSettings, liveTvEntry, viewerPrompt: [prompt, setPrompt] } = useVela();
+  const liveAvailable = useVelaState(state => state.home.value?.liveAvailable);
   const [reportServer, setReportServer] = useState<string>();
   const serverId = useVelaState(state => state.auth.serverId);
   const offer = useVelaState(state => state.auth.phase === 'signed-in'
@@ -66,7 +67,7 @@ function SettingsPage({ active }: { active: boolean }) {
   const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
-      <SettingsScreen active={active && !reportOpen} onBack={leaveSettings} launch={launchSettings}
+      <SettingsScreen active={active && !reportOpen} onBack={leaveSettings} launch={launchSettings} liveTv={liveAvailable ? liveTvEntry : undefined}
         problemReport={offer ? { version: aboutApp().version, open: () => setReportServer(serverId) } : undefined} startupRows={[
         { id: 'viewer-ask-on-open', name: viewerOnOpenLabel, enabled: true, current: prompt.onOpen ? 'on' : 'off',
           choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],

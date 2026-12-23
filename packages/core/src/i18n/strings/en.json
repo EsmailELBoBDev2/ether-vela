@@ -268,6 +268,8 @@
   "ui.startup": "Startup",
   "ui.onLaunch": "On launch",
   "ui.resumeLastChannel": "Resume last channel",
+  "ui.whenYouOpenLiveTv": "When you open Live TV",
+  "ui.lastChannel": "Last channel",
   "ui.profileAndAppearance": "Profile and appearance",
   "ui.hideScores": "Hide scores",
   "ui.switchProfile": "Who's watching?",

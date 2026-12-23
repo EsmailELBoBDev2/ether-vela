@@ -1,7 +1,7 @@
 // Settings, from the profile menu: the viewer's playback choices that the player menus also offer,
 // one screen on every device. The host gives it its place (safe area, Back); everything drawn here
 // takes the active document's look.
-import { msg, type LaunchSettings } from '@vela/core';
+import { msg, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -15,10 +15,12 @@ import { Heading, Pill, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, startupRows, problemReport }: {
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, liveTv, startupRows, problemReport }: {
   active?: boolean;
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
+  /** What choosing Live TV opens; given only when the server offers Live TV. */
+  liveTv?: { value: LiveTvEntry; set(value: LiveTvEntry): void };
   problemReport?: { version: string; open(): void };
   startupRows?: readonly SettingRow[];
   displayMatching?: DisplayMatchingSettings;
@@ -43,6 +45,11 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
         id: 'resume-last-channel', name: msg('ui.resumeLastChannel'), current: launch.value.resumeLastChannel ? 'on' : 'off', enabled: true,
         choices: [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }],
         pick: (value: string) => launch.set({ ...launch.value, resumeLastChannel: value === 'on' }),
+      }] : []),
+      ...(liveTv ? [{
+        id: 'live-tv-entry', name: msg('ui.whenYouOpenLiveTv'), current: liveTv.value, enabled: true,
+        choices: [{ value: 'guide', label: msg('live.guide') }, { value: 'last-channel', label: msg('ui.lastChannel') }],
+        pick: (value: string) => liveTv.set(value === 'last-channel' ? 'last-channel' : 'guide'),
       }] : []),
       ...(startupRows ?? []),
     ],

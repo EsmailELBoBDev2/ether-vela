@@ -7,6 +7,7 @@ import { waitForVideoPlayback } from './player-ready';
 import { waitForLaunchDismissal } from './launch-controls';
 
 const SETTINGS = 'vela.pref.launch-settings';
+const ENTRY = 'vela.pref.live-tv-entry';
 const PROMPT = 'vela.pref.viewer-prompt';
 const CHANNEL_PREFIX = 'vela.pref.vela.live.channel.';
 
@@ -112,5 +113,77 @@ test('cold launch opens the Live TV guide or resumes a channel, with Home undern
       return null;
     }, { settings: SETTINGS, prompt: PROMPT, prefix: CHANNEL_PREFIX, saved });
     await coldLaunch();
+  }
+});
+
+test('choosing Live TV opens the last channel full screen, with the guide one Back away', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const path = async () => new URL(await browser.url()).pathname;
+  const guide = screen.getByRole('heading', 'Live TV');
+  const saved = await browser.evaluate(({ settings, entry, prompt, prefix }) => Object.fromEntries(
+    Object.keys(localStorage).filter(key => key === settings || key === entry || key === prompt || key.startsWith(prefix))
+      .map(key => [key, localStorage.getItem(key)])), { settings: SETTINGS, entry: ENTRY, prompt: PROMPT, prefix: CHANNEL_PREFIX });
+
+  try {
+    // Watch a channel first, so this device remembers it, then return Home.
+    await app.open('/vela/watch/channel-1?kind=channel');
+    await waitForVideoPlayback(browser, screen);
+    await browser.mouse.move(120, 120);
+    await screen.getByTestId('player-close').tap();
+    await expect.poll(path).toBe('/vela/');
+
+    // The new choice defaults to the guide and is independent of the startup rows above it.
+    await openSettings(screen);
+    await expect(choiceIn(screen, 'When you open Live TV', 'Guide')).toHaveAttribute('aria-checked', 'true');
+    await choiceIn(screen, 'When you open Live TV', 'Last channel').tap();
+    await expect(choiceIn(screen, 'When you open Live TV', 'Last channel')).toHaveAttribute('aria-checked', 'true');
+    await app.screenshot('live-tv-entry-settings');
+    await leaveSettings(screen);
+
+    // Choosing Live TV from the menu opens the remembered channel full screen at once.
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    await expect.poll(path).toBe('/vela/watch/channel-1');
+    await waitForVideoPlayback(browser, screen);
+    await app.screenshot('live-tv-entry-playback');
+
+    // Back from the channel shows the guide (not Home, and not the channel again).
+    await browser.mouse.move(120, 120);
+    await screen.getByTestId('player-close').tap();
+    await expect.poll(path).toBe('/vela/live');
+    await expect(guide).toBeVisible();
+
+    // Re-choosing Live TV while the guide shows does not reopen the channel.
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    await expect.poll(path).toBe('/vela/live');
+    await expect(screen.getByTestId('player-stage-input')).toHaveCount(0);
+
+    // Back from the guide then behaves as it does today, and the plain address shows the guide.
+    await page.keyboard.press('Escape');
+    await expect.poll(path).toBe('/vela/');
+    await app.open('/vela/live');
+    await expect(guide).toBeVisible();
+    await expect.poll(path).toBe('/vela/live');
+
+    // With the choice back on the guide, choosing Live TV opens the guide.
+    await page.goto(new URL('/vela/', origin).href);
+    await openSettings(screen);
+    await choiceIn(screen, 'When you open Live TV', 'Guide').tap();
+    await leaveSettings(screen);
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    await expect.poll(path).toBe('/vela/live');
+    await expect(guide).toBeVisible();
+  } finally {
+    await browser.evaluate(({ settings, entry, prompt, prefix, saved }) => {
+      for (const key of Object.keys(localStorage)) {
+        if (key === settings || key === entry || key === prompt || key.startsWith(prefix)) localStorage.removeItem(key);
+      }
+      for (const [key, value] of Object.entries(saved)) {
+        if (value !== null) localStorage.setItem(key, value);
+      }
+      return null;
+    }, { settings: SETTINGS, entry: ENTRY, prompt: PROMPT, prefix: CHANNEL_PREFIX, saved });
+    await page.goto(new URL('/vela/', origin).href);
   }
 });

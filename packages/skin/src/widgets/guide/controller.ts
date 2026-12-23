@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { guideViewOf, launchDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings } from '@vela/core';
+import { guideViewOf, launchDestination, liveTvDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { advanceGuideClock, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { LiveSource } from './source';
@@ -454,6 +454,11 @@ export class LiveController {
 
   launchDestination(settings: LaunchSettings) {
     return launchDestination(settings, this.options.source, () => this.options.memory.get(this.rememberKey));
+  }
+
+  /** Where an in-app Live TV entry goes for the saved entry choice, within a short bound. */
+  liveTvDestination(entry: LiveTvEntry) {
+    return liveTvDestination(entry, this.options.source, () => this.options.memory.get(this.rememberKey));
   }
 
   private get rememberKey(): string {

@@ -92,6 +92,7 @@ import { useMultiviewController } from './multiview';
 import { MultiviewProvider, useMultiview } from '@vela/skin/src/widgets/multiview';
 import { LaunchGate } from './launch';
 import { OpenOnLaunch, useLaunchSettings } from './open-on-launch';
+import { openLiveTv, useLiveTvEntry } from './live-tv-entry';
 import { launchReady, fontLoadRevision } from './launch-state';
 import { usePreviewActivity } from './use-preview-activity';
 import { Previews } from './previews';
@@ -120,6 +121,7 @@ export interface Vela {
   setWatchReady(ready: boolean): void;
   viewerReady: boolean;
   launchSettings: ReturnType<typeof useLaunchSettings>;
+  liveTvEntry: ReturnType<typeof useLiveTvEntry>;
   viewerPrompt: ReturnType<typeof useViewerPrompt>;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
@@ -445,6 +447,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const [fontRevision, updateFontLoad] = useReducer(fontLoadRevision, 0);
   const [watchReady, setWatchReady] = useState(false);
   const launchSettings = useLaunchSettings();
+  const liveTvEntry = useLiveTvEntry();
+  // The first host's openRow is kept for the app's life; it reads the latest entry choice through this.
+  const liveTvOpen = useRef(() => {});
+  liveTvOpen.current = () => openLiveTv(live, liveTvEntry.value);
   const fontsReady = fontRevision > 0;
   const nativeFontRevision = Platform.OS === 'web' ? undefined : fontRevision;
   const origin = state.servers.list.find(s => s.selected)?.origin ?? '';
@@ -726,7 +732,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   };
   // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
   useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, closeForSearch);
-  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
+  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null, liveTvEntry: liveTvEntry.value });
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
   const viewport: Viewport = useMemo(
@@ -850,7 +856,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       image,
       tileArtwork: env.lite ? tileArtwork : undefined,
       openRow: previous?.host.openRow ?? (row => {
-        if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
+        if (row.items.some(item => item.kind === 'channel')) { liveTvOpen.current(); return; }
         store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'), route === 'home');
         router.push(rowLink(row.id, route === 'home'));
       }),
@@ -876,8 +882,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const viewerReady = state.auth.phase === 'signed-in' && !!state.auth.viewerId
     && !viewerPickerOpen && !profiles && !state.auth.plexSwitching;
   const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings, viewerPrompt }),
-    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings, viewerPrompt],
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt }),
+    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt],
   );
   const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
   return (
