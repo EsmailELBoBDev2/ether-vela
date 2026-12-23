@@ -111,6 +111,9 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
     case 'rewind': setChannelFlip(actions, false); actions.seekBy(-actions.seekBack); return;
     case 'fastForward': setChannelFlip(actions, false); actions.seekBy(actions.seekForward); return;
   }
+  // With a channel dialled, Menu does nothing here: Back (keys.ts) cancels the dial
+  // in that same press, and this duplicate delivery must not also end the flip.
+  if (type === 'menu' && actions.liveDialled?.()) return;
   // Any other viewer press ends the flip. Swipe, Menu and unlisted presses fall
   // through with no action of their own here, but they still end it.
   if (type !== 'up' && type !== 'down' && type !== 'select' && type !== 'left' && type !== 'right'
@@ -118,6 +121,9 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
   const picture = onPicture(focus, actions.visible);
   switch (type) {
     case 'select':
+      // A dialled channel is committed at once and the flip stays: Select only
+      // enters the bar when nothing is dialled.
+      if (actions.liveDialled?.() && actions.liveCommit) { actions.liveCommit(); return; }
       if (enterBarFromFlip(actions)) return;
       if (picture) {
         actions.togglePlay();
@@ -240,7 +246,8 @@ export function routePressFocusEvent(
   if (!horizontal && eventType !== 'up' && eventType !== 'down') {
     // Select and every other viewer press end the flip here; remotePress then runs
     // the press (Select enters the bar from the flip, the rest act as usual).
-    if (fromViewer(event) && pressed(event) && eventType !== 'select' && eventType !== 'channelUp' && eventType !== 'channelDown') setChannelFlip(actions, false);
+    if (fromViewer(event) && pressed(event) && eventType !== 'select' && eventType !== 'channelUp' && eventType !== 'channelDown'
+      && !(eventType === 'menu' && actions.liveDialled?.())) setChannelFlip(actions, false);
     return { handoff: fromViewer(event) ? null : handoff };
   }
   if (!pressed(event)) return { handoff };

@@ -61,6 +61,11 @@ export interface Shortcuts {
   liveKey?(key: string): boolean;
   /** The current watch is a live channel with channel tuning available. */
   liveCanZap?: boolean;
+  /** A channel is dialled (mini guide showing): Select commits it and Back cancels it
+   * in the same press, instead of entering the bar or hiding it. */
+  liveDialled?(): boolean;
+  liveCommit?(): void;
+  liveCancel?(): void;
   /** The informational bar state after a remote channel change (remote-actions.ts): while it
    * is active, Up/Down keeps tuning and focus stays on the picture. */
   channelFlip?: ChannelFlip;
@@ -146,6 +151,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       const focus = document.activeElement;
       // While flipping, Up/Down is tuning, not an entry into the bar (onKey tunes it).
       const enter = isTvFormFactor() && !s.menuOpen && !event.shiftKey && (isDirection(event.key) || event.key === 'Enter')
+        && !(event.key === 'Enter' && s.liveDialled?.())
         && !(s.channelFlip?.active && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
         && (!s.visible || !(focus instanceof HTMLElement && focus.closest('[data-vela-direction-scope]') && directionTargetEligible(focus)));
       if (enter && !event.repeat) { setChannelFlip(s, false); enterControls(); }
@@ -189,6 +195,13 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         return;
       }
       if (s.channelFlip?.active) {
+        // Enter commits a dialled channel and Escape cancels it (liveKey takes
+        // either only while dialling): that press is the dial's, the flip stays,
+        // and the bar neither hides nor is entered.
+        if ((event.key === 'Enter' || event.key === 'Escape') && !s.menuOpen && s.liveKey?.(event.key)) {
+          event.preventDefault();
+          return;
+        }
         setChannelFlip(s, false);
         if (!zapKey && !s.menuOpen && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Enter')) {
           event.preventDefault();
@@ -348,6 +361,9 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     return holdBack(delivery => {
       const s = latest.current;
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction, identified: delivery.identified });
+      // A dialled channel takes this Back: the dial is cancelled and nothing else
+      // happens in the same press (no bar hiding, no leaving, the flip stays).
+      if (s.liveDialled?.() && s.liveCancel) { s.liveCancel(); return true; }
       setChannelFlip(s, false);
       s.activity?.();
       switch (s.backAction) {

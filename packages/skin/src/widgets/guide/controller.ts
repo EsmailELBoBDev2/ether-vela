@@ -82,7 +82,6 @@ export interface LiveOptions {
 const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
-const WATCH_ZAP_WAIT = 1100;
 type GuideRange = { from: number; to: number };
 
 export class LiveController {
@@ -146,12 +145,15 @@ export class LiveController {
       () => { this.scheduleFetch(); this.emit(); },
     );
     this.watchZap = new Zap(
-      WATCH_ZAP_WAIT,
+      // Watching tunes a single step at once, so this pause only ever applies to
+      // a dialled flick, which tunes after DIALLED_TUNE_DELAY_MS instead (zap.ts).
+      0,
       () => this.channels(),
       // The focused watch route enters the new channel after navigation commits.
       // Keep its current session alive if the navigation is delayed or dropped.
       id => this.watchNow(id, true),
       () => { this.scheduleFetch(); this.emit(); },
+      true,
     );
     this.guideViewState = guideViewOf(options.guideView);
     this.current = this.compose();

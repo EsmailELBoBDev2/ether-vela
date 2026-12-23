@@ -691,7 +691,17 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // once and the controls hide in the same step; the picture takes its preferred focus as it mounts (below),
   // as before. The decisions are hand-off.ts's; this carries them out.
   const [focusOwner] = useState(() => ({}));
+  // While flipping, the picture is claimed through the same guarded requests as a
+  // Back hand-off: a host that moves focus into the bar by itself as it appears is
+  // asked for the picture instead, and a claim declined mid-press asks again on its
+  // end. The claim is let go the moment the flip ends.
+  const [flipFocusOwner] = useState(() => ({}));
   const pictureRef = useRef<Focusable>(null);
+  useEffect(() => {
+    if (!flipActive) return;
+    remote.requests.claim(PICTURE_TEST_ID, pictureRef.current, flipFocusOwner);
+    return () => remote.requests.release(flipFocusOwner, 'flip-ended');
+  }, [flipActive, remote, flipFocusOwner]);
   const pictureLaidOut = useRef(false);
   const pictureFocused = useRef(false);
   const timelineRef = useRef<FocusTargetRef | null>(null);
@@ -807,6 +817,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     hideControls: hideToPicture,
     liveKey: live.live || live.archive ? live.key : undefined,
     liveCanZap: live.live && !live.archive && live.canZap && !failed,
+    liveDialled: () => live.dialled,
+    liveCommit: () => live.commitDial(),
+    liveCancel: () => live.cancelDial(),
     channelFlip,
     onChannelFlipChange: active => setFlipActive(active),
     pictureFocused: () => pictureFocused.current,
@@ -1240,9 +1253,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         accessibilityElementsHidden={stageHidden || undefined}
         importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.
-        // While flipping the picture also claims focus as the bar appears, so a host
-        // that moves focus by itself lands here rather than on a bar control.
-        hasTVPreferredFocus={picturePreferredFocus((!skip && !idle.visible) || (flipActive && !skip))}
+        hasTVPreferredFocus={picturePreferredFocus(!skip && !idle.visible)}
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={touchInterrupt} onPointerDown={touchInterrupt}>
