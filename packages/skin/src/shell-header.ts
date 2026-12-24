@@ -132,6 +132,15 @@ export function clearHeaderPaint(style: Css): void {
     'border', 'border-width', 'border-bottom', 'border-bottom-width']) delete style[key];
 }
 
+/** The header's scrim gives its labels a shadow, for light text over a picture. A label on a fill
+ * of its own (a selected pill's dark text) needs none, and reads as blurred with one. */
+export function clearFilledLabel(style: Css, alpha: (color: string) => number): void {
+  if (style['text-shadow'] !== undefined) return;
+  const image = style['background-image'];
+  const color = style['background-color'];
+  if (image && image !== 'none' || color && alpha(color) >= 0.5) style['text-shadow'] = 'none';
+}
+
 export function heroBehindHeader(heroEnd: number, scrollY: number, headerHeight: number): boolean {
   return heroEnd <= 0 || heroEnd - scrollY > headerHeight;
 }

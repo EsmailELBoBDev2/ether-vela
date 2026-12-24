@@ -71,6 +71,7 @@ fun main(args: Array<String>) {
   softwareVideoTrial()
   audioSinkRecovery()
   tunneledPlaybackRecovery()
+  tunneledVideoDecisions()
   tunneledStartupRecovery()
 
   val sidecarOriginUs = 60_000_000L
@@ -621,6 +622,59 @@ private fun audioSinkRecovery() {
   check(recovery.rejectEncodedOutput())
   check(recovery.decodeOnly)
   check(!recovery.rejectEncodedOutput())
+}
+
+private fun tunneledVideoDecisions() {
+  val avc = "video/avc"
+  val hevc = "video/hevc"
+  val vp9 = "video/x-vnd.on2.vp9"
+  val session = mapOf("sessionId" to "one", "revision" to 1, "sourceGeneration" to 2,
+    "seekGeneration" to 3, "selectedPathId" to "selected")
+  val path = mapOf("id" to "selected", "kind" to "direct", "transport" to "file", "readiness" to "ready",
+    "originalVideo" to mapOf("codec" to "hvc1.2.4.L153.B0"))
+  fun read(path: Map<String, Any?>, vararg facts: Pair<String, Any?>): PlaybackPlan =
+    PlaybackPlan.from(session + ("paths" to listOf(path)) + facts)!!
+  fun missing(plan: PlaybackPlan, vararg supported: String): Set<String>? =
+    TunneledVideo.requiredMimes(plan)?.let { TunneledVideo.unsupported(it) { mime -> mime in supported } }
+
+  val livePlans = listOf(
+    read(path, "channelId" to "live"),
+    read(path, "catchUp" to mapOf("channelId" to "live")),
+    read(path, "live" to mapOf("mode" to "startOver", "timeshift" to mapOf("maxMinutes" to 120))),
+  )
+  for (live in livePlans) {
+    check(missing(live, hevc) == setOf(avc))
+    check(missing(live, avc) == setOf(hevc))
+    check(missing(live, hevc, avc) == emptySet<String>())
+  }
+
+  check(missing(read(path), hevc) == emptySet<String>())
+  check(missing(read(path), avc) == setOf(hevc))
+  check(missing(read(path, "media" to "audio"), hevc) == null)
+  check(TunneledVideo.requiredMimes(null) == null)
+  check(missing(read(path + ("originalVideo" to mapOf("codec" to "unknown"))), hevc) == null)
+
+  val hd = mapOf("id" to "hd", "height" to 1080, "bitrate" to 6_000_000, "videoCodec" to "avc1.640028")
+  val uhd = mapOf("id" to "uhd", "height" to 2160, "bitrate" to 12_000_000, "videoCodec" to "", "codec" to "hevc")
+  val hls = path + mapOf("kind" to "transcode", "transport" to "hls", "qualities" to listOf(uhd, hd),
+    "initialRenditionId" to "uhd")
+  val ladder = listOf(
+    mapOf("height" to 1080, "bandwidth" to 6_000_000, "copy" to false),
+    mapOf("height" to 2160, "bandwidth" to 12_000_000, "copy" to true),
+  )
+  check(missing(read(hls), hevc) == emptySet<String>()) // A fixed rendition ignores alternate qualities.
+  check(missing(read(hls + ("qualities" to listOf(hd))), hevc, avc) == null)
+  check(missing(read(hls + ("initialRenditionId" to "hd")), hevc) == setOf(avc))
+  val adaptive = hls + ("adaptive" to true)
+  check(missing(read(adaptive, "ladder" to ladder), hevc) == setOf(avc))
+  check(missing(read(adaptive, "ladder" to ladder), hevc, avc) == emptySet<String>())
+  check(missing(read(adaptive, "ladder" to (ladder + mapOf("height" to 720, "bandwidth" to 2_000_000,
+    "copy" to false, "videoCodec" to "vp09.00.41.08"))), hevc, avc) == setOf(vp9))
+  check(missing(read(adaptive, "ladder" to (ladder + mapOf("height" to 720, "bandwidth" to 2_000_000,
+    "copy" to false))), hevc, avc) == null)
+  check(missing(read(adaptive, "ladder" to (ladder + emptyMap<String, Any?>())), hevc, avc) == null)
+  check(missing(read(adaptive + ("qualities" to listOf(uhd, hd - "videoCodec"))), hevc, avc) == null)
+  check(missing(read(hls - setOf("qualities", "initialRenditionId")), hevc, avc) == null)
 }
 
 private fun tunneledPlaybackRecovery() {

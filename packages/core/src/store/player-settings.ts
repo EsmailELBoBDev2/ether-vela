@@ -53,13 +53,16 @@ export interface PlayerSettingsState extends PlaybackChoices {
   picture: PictureFit;
   autoplayNext: boolean;
   trailerPreviews: boolean;
+  /** The viewer set `trailerPreviews`. Before it was on by default, every saved setting stored its old
+   * default beside it, so a stored `false` alone is no choice. */
+  trailerPreviewsChosen: boolean;
   stillWatchingAfter: number;
 }
 
-export const initialPlayerSettings: PlayerSettingsState = { ...defaultPlaybackChoices, episodeSpoilers: defaultEpisodeSpoilers, streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: false, stillWatchingAfter: 3 };
+export const initialPlayerSettings: PlayerSettingsState = { ...defaultPlaybackChoices, episodeSpoilers: defaultEpisodeSpoilers, streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: true, trailerPreviewsChosen: false, stillWatchingAfter: 3 };
 
 /** Playback choices saved for the active viewer. */
-export type StoredPlayerSettings = PlaybackChoices & Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'stillWatchingAfter' | 'episodeSpoilers'>;
+export type StoredPlayerSettings = PlaybackChoices & Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'trailerPreviewsChosen' | 'stillWatchingAfter' | 'episodeSpoilers'>;
 
 /** Stored settings, read defensively: anything unknown is the default. */
 export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
@@ -83,7 +86,8 @@ export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
     streaming: streamingSettings(stored.streaming),
     picture: stored.picture === 'fill' ? 'fill' : 'fit',
     autoplayNext: stored.autoplayNext !== false,
-    trailerPreviews: stored.trailerPreviews === true,
+    trailerPreviews: stored.trailerPreviewsChosen !== true || stored.trailerPreviews !== false,
+    trailerPreviewsChosen: stored.trailerPreviewsChosen === true,
     stillWatchingAfter: stored.stillWatchingAfter === 0 || stored.stillWatchingAfter === 5
       ? stored.stillWatchingAfter : 3,
   };
@@ -117,7 +121,7 @@ export class PlayerSettings {
   }
 
   setTrailerPreviews(trailerPreviews: boolean): void {
-    this.box.update('playerSettings', settings => ({ ...settings, trailerPreviews }));
+    this.box.update('playerSettings', settings => ({ ...settings, trailerPreviews, trailerPreviewsChosen: true }));
   }
 
   setStillWatchingAfter(stillWatchingAfter: 0 | 3 | 5): void {

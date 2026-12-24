@@ -264,6 +264,13 @@ export function hasViewerCalendar(adapter: ServerAdapter): adapter is ServerAdap
   return 'calendar' in adapter && typeof adapter.calendar === 'function';
 }
 
+export interface ViewerWatchlist {
+  watchlist(query: V.WatchlistQuery, signal?: AbortSignal): Promise<V.WatchlistContents>;
+}
+export function hasViewerWatchlist(adapter: ServerAdapter): adapter is ServerAdapter & ViewerWatchlist {
+  return 'watchlist' in adapter && typeof (adapter as unknown as ViewerWatchlist).watchlist === 'function';
+}
+
 export interface ViewerPlaylists {
   playlists(cursor?: string, limit?: number): Promise<V.Page<V.PlaylistCard>>;
   playlist(id: string, cursor?: string, limit?: number): Promise<V.CollectionContents>;

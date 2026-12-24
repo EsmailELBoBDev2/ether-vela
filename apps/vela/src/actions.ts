@@ -49,6 +49,8 @@ interface Context {
   setQuery(query: string): void;
   /** Add a channel to multiview and show it; null where the server has no live TV. */
   multiview: ((channelId?: string) => void) | null;
+  /** Open Live TV as this device's saved choice says: the guide, or the last channel over it. */
+  chooseLiveTv(): void;
 }
 
 const run = (go: () => void) => go();
@@ -57,7 +59,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
+export function useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv }: Context): Dispatcher {
   const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -192,11 +194,11 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
         actions.resetFlags();
         // The Live TV destination pressed again over the guide takes the guide back to the top.
         if (place.route === 'live' && requestGuideTop()) return;
-        return switchSection(options => router.push('/live', options));
+        return chooseLiveTv();
       case 'library':
         actions.resetFlags();
         if (place.route === 'live' && isLiveDestination(store.getState().libraries.value, arg) && requestGuideTop()) return;
-        return openLibrary(store, arg, place.route);
+        return openLibrary(store, arg, place.route, chooseLiveTv);
       case 'openDiscMenu': {
         const [id, versionId] = arg.split('|');
         if (id) router.push({ pathname: '/disc/[id]', params: { id, versionId } });
@@ -252,7 +254,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       default:
         notYet(action, arg);
     }
-  }, [store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
+  }, [store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv]);
 
   return { dispatch, loadMore };
 }

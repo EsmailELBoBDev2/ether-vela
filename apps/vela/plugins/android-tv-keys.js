@@ -545,6 +545,11 @@ ${focusAwareClipping}
           return true
         }
         if (event.action == android.view.KeyEvent.ACTION_DOWN && velaRestoreFocus(focused)) return true
+        // With no focus anywhere a press has nothing to move from, and Android can keep handing focus to a
+        // guide whose remembered control is on a hidden page. The press shows where focus is instead.
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && focused == null
+          && type in listOf("up", "down", "left", "right", "select")
+          && app.ether.vela.player.WindowFocus.revive(window.decorView)) return true
         // A press moves from where focus is on screen: a control focused as its row was drawn may not be
         // there yet (it is brought on screen before the next frame), and the scroll would jump past it.
         if (event.action == android.view.KeyEvent.ACTION_DOWN && (type == "up" || type == "down") && focused != null

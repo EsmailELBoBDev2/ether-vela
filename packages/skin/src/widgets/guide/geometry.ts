@@ -119,6 +119,14 @@ export function programmeAt(channel: GuideChannel, minute: number): GuideProgram
 
 export type ChannelFilter = 'all' | 'favourites' | 'listed' | `group:${string}`;
 
+/** The rows for a remembered filter and tab, falling back to All channels when none match
+ * (no favourites left, or a named Guide that is gone), so the guide never opens empty. The
+ * stored choice itself is left alone. */
+export function visibleGuideRows(channels: GuideChannel[], filter: ChannelFilter, tab: string): GuideChannel[] {
+  const filtered = channels.filter(c => keeps(c, filter, tab));
+  return filtered.length || !channels.length ? filtered : channels;
+}
+
 export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string): boolean {
   if (tab && !channel.guideIds.includes(tab)) return false;
   if (filter === 'favourites') return channel.favorite;

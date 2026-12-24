@@ -32,6 +32,10 @@ export interface LiveWatch {
   /** A key for live watch (dialling, tuning, forgetting); answers whether it was taken. */
   key(key: string): boolean;
   zap(step: -1 | 1): void;
+  /** A channel is dialled (the mini guide is showing): Select commits it, Back cancels it. */
+  dialled: boolean;
+  commitDial(): void;
+  cancelDial(): void;
   /** A programme from the channel's archive: Start over (still growing) or catch-up (ended); null on a channel. */
   archive: 'startOver' | 'catchUp' | null;
   /** The rewind window (a channel with timeshift, or Start over); null where there is none to draw. */
@@ -144,6 +148,9 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
     zap: step => {
       if (controller && channelId) controller.zapWatch(step, channelId);
     },
+    dialled: view.watchZap !== '',
+    commitDial: () => controller?.commitWatchZap(),
+    cancelDial: () => controller?.cancelWatchZap(),
     archive: archived?.kind ?? null,
     window,
     behindSeconds,

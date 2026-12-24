@@ -2,8 +2,13 @@ package app.ether.vela.player
 
 import android.view.View
 import android.view.ViewGroup
+import java.lang.ref.WeakReference
 
-internal object WindowFocus {
+/** Finds focus a place when a route or a press finds none. The app's activity calls [revive]. */
+object WindowFocus {
+  /** The route scope last entered: where a press that finds no focus looks for some. */
+  private var route: WeakReference<View>? = null
+
   private fun contains(scope: View, view: View): Boolean {
     var current: View? = view
     while (current != null) {
@@ -30,7 +35,33 @@ internal object WindowFocus {
     return false
   }
 
-  fun recover(scope: View, preferred: View?) {
+  /** The first control under [view], in drawing order, that takes focus. A focus guide lists only itself as
+   * focusable and answers for a remembered control even when that one is on a hidden page, so the views are
+   * walked here, children before the containers around them. */
+  private fun focusWithin(view: View, root: View, focused: () -> Boolean): Boolean {
+    if (view.visibility != View.VISIBLE ||
+      view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) return false
+    if (view is ViewGroup) {
+      if (view.descendantFocusability == ViewGroup.FOCUS_BLOCK_DESCENDANTS) return false
+      for (index in 0 until view.childCount) if (focusWithin(view.getChildAt(index), root, focused)) return true
+    }
+    return view.isFocusable && view.isEnabled && view.width > 0 && view.height > 0 &&
+      eligible(view, root) && view.requestFocus() && focused()
+  }
+
+  /** A press found no focus anywhere in [window]: give it to the route on show, or to the first control on
+   * screen where no route was entered yet (the start pages: sign-in, or a server that does not answer).
+   * False where there is none to give. */
+  fun revive(window: View): Boolean {
+    val root = window.rootView
+    if (!window.hasWindowFocus() || root.findFocus() != null) return false
+    route?.get()?.takeIf { it.isAttachedToWindow && it.rootView === root }?.let { recover(it, null) }
+    fun hasFocus() = root.findFocus()?.let { it.isFocusable && available(it, root) } == true
+    return hasFocus() || focusWithin(root, root, ::hasFocus)
+  }
+
+  internal fun recover(scope: View, preferred: View?) {
+    route = WeakReference(scope)
     val root = scope.rootView
     if (!scope.hasWindowFocus() || !eligible(scope, root)) return
     fun hasFocus() = root.findFocus()?.let { it.isFocusable && available(it, root) } == true
@@ -43,13 +74,13 @@ internal object WindowFocus {
     // since become hidden or detached, try the focusable controls still in the route.
     if (scope is ViewGroup) scope.requestFocus()
     if (hasFocus()) return
-    for (target in scope.getFocusables(View.FOCUS_FORWARD)) {
-      if (target !== scope && eligible(target, root) && target.requestFocus() && hasFocus()) return
+    if (scope is ViewGroup) {
+      for (index in 0 until scope.childCount) if (focusWithin(scope.getChildAt(index), root, ::hasFocus)) return
     }
   }
 
   /** Move focus outside a player that is about to remove its native picture. */
-  fun relinquish(player: View) {
+  internal fun relinquish(player: View) {
     if (!player.hasFocus() || !player.hasWindowFocus()) return
     val root = player.rootView
     val old = root.findFocus() ?: return

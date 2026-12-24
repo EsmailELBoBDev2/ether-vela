@@ -18,6 +18,18 @@ export function groupLookMask(node: Pick<RNode, 'base' | 'states'>): number {
   return mask;
 }
 
+/** A card widened for its trailer keeps its place in the row: the lift a skin gives a hovered or
+ * focused poster is a share of its size, so on the wide card it would cover the gaps beside it and
+ * stand taller than its neighbors. The rows stay set, so the skin's own transition settles them. */
+export function seatExpandedCard<T extends Record<string, string>>(rows: T): T {
+  return { ...rows,
+    ...(rows.scale === undefined ? {} : { scale: '1' }),
+    ...(rows.translate === undefined ? {} : { translate: '0px 0px' }),
+    ...(rows.rotate === undefined ? {} : { rotate: '0' }),
+    // A skin that dims a hovered poster must not dim the film.
+    ...(rows.filter === undefined ? {} : { filter: 'none' }) };
+}
+
 export function hasGroupLook(node: Pick<RNode, 'base' | 'states'>): boolean {
   return groupLookMask(node) !== 0;
 }

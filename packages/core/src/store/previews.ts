@@ -1,7 +1,7 @@
 // Trailer previews: one muted preview at a time, on a server that offers them (Ether's broker).
 // What plays is the card the viewer rests on in a preview row, else the hero on show when the
 // server marked it previewable. Each change of mind is a new generation: the previous grant's
-// session is stopped, and the new one is asked for only after a dwell (five seconds on a card, three
+// session is stopped, and the new one is asked for only after a dwell (under a second on a card, three
 // seconds on a new hero slide). A trailer the server is still preparing is asked again at its
 // delay, doubled per attempt, at most three times; a grant is dropped when it expires.
 import type * as V from '../wire';
@@ -33,7 +33,8 @@ export interface PreviewContext {
   heroId: string;
 }
 
-export const CARD_DWELL_MS = 5_000;
+/** Long enough that crossing a row asks for nothing. */
+export const CARD_DWELL_MS = 800;
 const HERO_DWELL_MS = 3000;
 const MAX_ATTEMPTS = 3;
 /** A hero trailer holds the carousel at most this long; then the hero counts as played. */

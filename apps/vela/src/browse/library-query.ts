@@ -20,6 +20,7 @@ export type LibraryParams = {
   fav?: string;
   collectionId?: string;
   start?: string;
+  availability?: string;
 };
 
 type LibraryStore = Pick<Vela, 'getState' | 'catalogue'>;
@@ -149,6 +150,7 @@ export function queryOf(params: LibraryParams): LibraryQuery {
     sort: isSort(params.sort) ? params.sort : undefined,
     direction: isDirection(params.dir) ? params.dir : undefined,
     kind: isKind(params.kind) ? params.kind : undefined,
+    availability: params.availability === 'available' || params.availability === 'waiting' ? params.availability : undefined,
     genre: params.genre || undefined,
     year: year(params.year),
     played: played(params.played),
@@ -197,7 +199,7 @@ export function libraryRouteQuery(state: Pick<VelaState, 'libraries' | 'library'
 }
 
 export function withoutLibraryFilters(query: LibraryQuery): LibraryQuery {
-  const { kind, genre, year, played, favorite, facets, ...unfiltered } = query;
+  const { kind, availability, genre, year, played, favorite, facets, ...unfiltered } = query;
   return unfiltered;
 }
 
@@ -219,6 +221,7 @@ export function paramsOf(query: LibraryQuery): Record<Exclude<keyof LibraryParam
     played: query.played === undefined ? undefined : String(query.played),
     fav: query.favorite ? 'true' : undefined,
     collectionId: query.collectionId,
+    availability: query.availability,
     start: query.start !== undefined && Number.isSafeInteger(query.start) && query.start > 0 ? String(query.start) : undefined,
   };
 }
@@ -280,6 +283,8 @@ export function filteredBy(query: LibraryQuery, arg: string): LibraryQuery {
       return { ...query, start: startOffset(value) };
     case 'query': return { ...query, query: value || undefined, start: undefined };
     case 'facets': return { ...query, facets: parseFacets(value), start: undefined };
+    case 'availability':
+      return { ...query, availability: value === 'available' || value === 'waiting' ? value : undefined, start: undefined };
     case 'kind':
       return { ...query, kind: isKind(value) ? value : undefined, start: undefined };
     case 'genre':
@@ -293,7 +298,7 @@ export function filteredBy(query: LibraryQuery, arg: string): LibraryQuery {
     // Every filter at once (the Filters panel's Clear all); the facets given are kept (an opened
     // facet collection's own). Search and sort stay.
     case 'clear':
-      return { ...query, facets: parseFacets(value), kind: undefined, genre: undefined, year: undefined, played: undefined, favorite: undefined, start: undefined };
+      return { ...query, facets: parseFacets(value), kind: undefined, availability: undefined, genre: undefined, year: undefined, played: undefined, favorite: undefined, start: undefined };
     default:
       return query;
   }
@@ -331,6 +336,7 @@ export function asQueried(model: LibraryModel, query: LibraryQuery): LibraryMode
     sort: query.sort ?? model.sort,
     direction: query.direction ?? model.direction,
     kindFilter: query.kind ?? '',
+    availabilityFilter: query.availability ?? '',
     genreFilter: query.genre ?? '',
     playedFilter: query.played === undefined ? '' : String(query.played),
     favoriteFilter: query.favorite === true,

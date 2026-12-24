@@ -206,6 +206,7 @@ export function Press(props: PressProps) {
       accessibilityLabel={label}
       accessibilityState={selected === undefined && toggled === undefined ? undefined : { selected }}
       {...(Platform.OS === 'web' && toggled !== undefined ? { 'aria-pressed': toggled } : {})}
+      {...(Platform.OS === 'web' && selected !== undefined ? { 'aria-selected': selected } : {})}
       nativeID={onDirectionQuiet ? 'vela-direction-quiet' : nativeID}
       testID={testID}
       focusable={props.focusable}

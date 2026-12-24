@@ -12,7 +12,7 @@ import { holdBack, scopedOwnedFact, useScopedBackParent, useScopedHostOpen } fro
 import { directionTargetEligible, isDirection } from '../../web-direction';
 import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_ROW_DESTINATION } from './info-access';
-import { PICTURE_TEST_ID, playerRemotePress, remotePress, routeTimelineArrow, routePressFocusEvent, type RemoteTimeline, type StepHandoff, type TimelinePress } from './remote-actions';
+import { PICTURE_TEST_ID, playerRemotePress, remotePress, routeTimelineArrow, routePressFocusEvent, setChannelFlip, type ChannelFlip, type RemoteTimeline, type StepHandoff, type TimelinePress } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import type { PlayerBackAction } from './back-action';
 import { focusPlayerButton } from './button';
@@ -61,6 +61,16 @@ export interface Shortcuts {
   liveKey?(key: string): boolean;
   /** The current watch is a live channel with channel tuning available. */
   liveCanZap?: boolean;
+  /** A channel is dialled (mini guide showing): Select commits it and Back cancels it
+   * in the same press, instead of entering the bar or hiding it. */
+  liveDialled?(): boolean;
+  liveCommit?(): void;
+  liveCancel?(): void;
+  /** The informational bar state after a remote channel change (remote-actions.ts): while it
+   * is active, Up/Down keeps tuning and focus stays on the picture. */
+  channelFlip?: ChannelFlip;
+  /** The chrome's own copy of that state changed, so it can hold or release bar focus. */
+  onChannelFlipChange?(active: boolean): void;
   /** React focus on the picture for a host that delivers a remote event without a focus ID. */
   pictureFocused?(): boolean;
   /** A live channel with a rewind window: the side presses step through it as on a film. */
@@ -89,15 +99,21 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   useLayoutEffect(() => {
     if (active === false) timeline.current?.finishHold?.();
     if (active === false || !visible || menuOpen || infoOpen || stepBlocked) handoff.current = null;
+    // The flip lasts only while its informational bar stands, with nothing else open.
+    if (active === false || !visible || menuOpen || infoOpen) setChannelFlip(shortcuts, false);
   }, [active, visible, menuOpen, infoOpen, stepBlocked, timeline]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const wakingKeys = new Set<string>();
     let pointerButton: Element | null = null;
+    /** The key that found the controls hidden: they can be drawn before it reaches onKey. */
+    let revealing: KeyboardEvent | null = null;
     const onPointerDown = (event: PointerEvent) => {
+      setChannelFlip(latest.current, false);
       pointerButton = (event.target as Element | null)?.closest?.('button, [role="button"]') ?? null;
     };
+    const onPointerMove = () => setChannelFlip(latest.current, false);
     const onFocusOut = (event: FocusEvent) => {
       if (event.target === pointerButton) pointerButton = null;
     };
@@ -132,12 +148,17 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         return;
       }
       const key = event.code || event.key;
+      revealing = s.visible ? null : event;
       const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
       const focus = document.activeElement;
+      // Up/Down on a live channel's picture tunes, also under the bar a tune brought up (onKey).
+      const tunes = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && (s.channelFlip?.active || (!s.visible && s.liveCanZap));
       const enter = isTvFormFactor() && !s.menuOpen && !event.shiftKey && (isDirection(event.key) || event.key === 'Enter')
+        && !(event.key === 'Enter' && s.liveDialled?.())
+        && !tunes
         && (!s.visible || !(focus instanceof HTMLElement && focus.closest('[data-vela-direction-scope]') && directionTargetEligible(focus)));
-      if (enter && !event.repeat) enterControls();
+      if (enter && !event.repeat) { setChannelFlip(s, false); enterControls(); }
       if (enter || action === 'wake-and-consume' || (event.repeat && wakingKeys.has(key))) {
         wakingKeys.add(key);
         event.preventDefault();
@@ -168,6 +189,25 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       if (s.infoOpen) return;
       s.activity?.();
+      // The keyboard shares the remote's rule: Up/Down (and Page/Channel keys) tunes, and every
+      // other key ends the flip. A web TV's Left, Right and Enter enter the bar (onKeyCapture).
+      const zapKey = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'ChannelUp', 'ChannelDown'].includes(event.key);
+      const hidden = !s.visible || revealing === event;
+      if (zapKey && !event.shiftKey && (s.channelFlip?.active || hidden) && !s.menuOpen && s.liveKey?.(event.key)) {
+        // A tuning press that brought the bar up starts the flip, as on the remote.
+        if (hidden && s.liveCanZap) setChannelFlip(s, true);
+        event.preventDefault();
+        return;
+      }
+      if (s.channelFlip?.active) {
+        // Enter commits a dialled channel and Escape cancels it (liveKey takes
+        // either only while dialling): that press is the dial's and the flip stays.
+        if ((event.key === 'Enter' || event.key === 'Escape') && !s.menuOpen && s.liveKey?.(event.key)) {
+          event.preventDefault();
+          return;
+        }
+        setChannelFlip(s, false);
+      }
       if (event.key === 'Escape' && s.menuOpen) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -294,6 +334,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     window.addEventListener('keydown', onKeyCapture, true);
     window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
     window.addEventListener('focusout', onFocusOut, true);
     window.addEventListener('blur', onBlur);
     window.addEventListener('pointerdown', stopEntry, true);
@@ -302,6 +343,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       window.removeEventListener('keydown', onKeyCapture, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('focusout', onFocusOut, true);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointerdown', stopEntry, true);
@@ -318,6 +360,10 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     return holdBack(delivery => {
       const s = latest.current;
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction, identified: delivery.identified });
+      // A dialled channel takes this Back: the dial is cancelled and nothing else
+      // happens in the same press (no bar hiding, no leaving, the flip stays).
+      if (s.liveDialled?.() && s.liveCancel) { s.liveCancel(); return true; }
+      setChannelFlip(s, false);
       s.activity?.();
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
@@ -439,6 +485,11 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     }
     const press = playerRemotePress(event);
     if (press && fromViewer(event)) actions.activity?.();
+    // A side press that reaches a focused timeline is already in the bar: it ends
+    // the flip and keeps its usual timeline step (routeTimelineArrow below).
+    if (actions.channelFlip?.active && (event.eventType === 'left' || event.eventType === 'right') && timeline.current?.focused) {
+      setChannelFlip(actions, false);
+    }
     if (routeTimelineArrow(event, timeline.current, heldArrows.current)) return;
     if (reportsPressFocus()) {
       const now = performance.now();

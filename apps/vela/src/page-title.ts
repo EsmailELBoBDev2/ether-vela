@@ -1,6 +1,6 @@
 // The web page's title for each route: what is on show, then the server's name, so tabs, history
 // and screen readers can tell pages apart.
-import { msg, type VelaState } from '@vela/core';
+import { msg, WATCHLIST_ID, type VelaState } from '@vela/core';
 import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
 
 type Titles = Pick<VelaState, 'libraries' | 'titles' | 'collections' | 'rows'> & { playerSettings?: Pick<VelaState['playerSettings'], 'episodeSpoilers'>; search?: { query: string }; home?: Pick<VelaState['home'], 'value'> };
@@ -12,7 +12,7 @@ function pagePart(pathname: string, query: URLSearchParams, state: Titles): stri
   const searching = state.search?.query.trim() || query.get('q') || '';
   switch (first) {
     case '': return '';
-    case 'library': return state.libraries.value?.find(library => library.id === id)?.name ?? '';
+    case 'library': return id === WATCHLIST_ID ? msg('watchlist.title') : state.libraries.value?.find(library => library.id === id)?.name ?? '';
     case 'title':
     case 'disc': {
       const card = state.titles[id]?.value?.title[0];

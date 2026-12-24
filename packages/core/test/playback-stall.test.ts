@@ -466,6 +466,32 @@ test.each(['measured Auto', 'unmeasured Auto', 'fixed quality', 'explicit versio
   },
 );
 
+test('a jump the server holds for 25 seconds stays loading and is never given up', async () => {
+  // Ether waits out a source that refuses for a moment when a film has only one copy: no bytes arrive meanwhile.
+  await withPlayback({ web: true }, async ({ playback, box, advance, stops }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    let id = 's1';
+    const session = () => id = box.get().playback.plan?.sessionId ?? id;
+    const sample = { live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, sessionId: session(), state: 'playing', position: 2468 });
+    await advance(S);
+    playback.snapshot({ ...sample, sessionId: session(), state: 'playing', position: 2469 });
+    await advance(S);
+    for (let second = 0; second < 25; second++) {
+      playback.snapshot({ ...sample, sessionId: session(), state: 'buffering', position: 3000, seekTarget: 3000 });
+      await advance(S);
+      expect(box.get().playback.phase).not.toBe('failed');
+      expect(box.get().playback.error).toBeFalsy();
+    }
+    playback.snapshot({ ...sample, sessionId: session(), state: 'playing', position: 3000 });
+    await advance(S);
+    playback.snapshot({ ...sample, sessionId: session(), state: 'playing', position: 3001 });
+    expect(box.get().playback.phase).toBe('playing');
+    expect(stops.length).toBeLessThanOrEqual(1);
+    await playback.stop();
+  });
+});
+
 test('a cold adaptive transcode can present after the ordinary quiet deadline', async () => {
   await withPlayback({ adaptive: true }, async ({ playback, advance, requests, stops }) => {
     await playback.start({ kind: 'title', id: 'allen' });

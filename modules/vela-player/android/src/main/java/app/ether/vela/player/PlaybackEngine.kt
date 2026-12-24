@@ -10,6 +10,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import android.view.Surface
 import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
@@ -20,7 +23,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
@@ -63,6 +68,7 @@ internal interface PlaybackEngine {
   fun releaseSoon() = release()
   /** The player the system's media session shows (MediaSessionHub), for a full-screen engine. */
   val sessionPlayer: Player? get() = null
+  val preparingSource: Boolean get() = false
   /** A position on the engine's media clock as title time (a server HLS may start mid-title). */
   fun titleSeconds(mediaSeconds: Double): Double = mediaSeconds
 }
@@ -112,8 +118,14 @@ internal class Media3Engine(
   private var bufferStart: Double? = null
   private val buffering = playbackBuffering(preview || shared, live, lowLatency)
   private val subtitleDelay = SubtitleDelay()
-  /** A full-screen player on a TV tunnels its video at 1× (a tunneled AudioTrack cannot change speed). */
+  /** Only full-screen TV video is eligible. The codec decision is held for the loaded item. */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+  init {
+    if (tunnels) TunneledDecoders.warmLiveCodecs()
+  }
+  private var loadCanTunnel = false
+  private var pendingTunnelCheck: Any? = null
+  override val preparingSource: Boolean get() = pendingTunnelCheck != null
   private val tunneledStore = if (tunnels) TunneledAttemptStore(context) else null
   private var audioSink: androidx.media3.exoplayer.audio.AudioSink? = null
   private val startupSelector = tunneledStore?.let { store ->
@@ -303,13 +315,18 @@ internal class Media3Engine(
     selector.parameters = selector.buildUponParameters()
       .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, preview)
       .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, preview)
-      .setTunnelingEnabled(tunneledPlayback.enabled(tunnels, 1f))
+      .setTunnelingEnabled(false)
       .build()
     // Subtitles drawn by libass follow the picture on screen, not the audio clock.
     if (ass != null) player.setVideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, _, _ ->
       framePts = presentationTimeUs
       frameRelease = releaseTimeNs
     }
+    player.addAnalyticsListener(object : AnalyticsListener {
+      override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+        Log.i("vela-media3", "video decoder released decoder=$decoderName positionMs=${eventTime.eventPlaybackPositionMs}")
+      }
+    })
     if (!preview) player.addAnalyticsListener(object : AnalyticsListener {
       override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
         trace("rendered_first_frame", "positionMs" to eventTime.eventPlaybackPositionMs, time = eventTime, atMs = renderTimeMs)
@@ -515,7 +532,13 @@ internal class Media3Engine(
         } else update()
       }
       override fun onPlayerError(error: PlaybackException) {
-        if (refused) return
+        val tunneling = player.isTunnelingEnabled
+        generateSequence(error as Throwable?) { it.cause }.filterIsInstance<DecoderInitializationException>()
+          .firstOrNull()?.let { failure ->
+            Log.w("vela-media3", "decoder init failed decoder=${failure.codecInfo?.name ?: "none"} " +
+              "mime=${failure.mimeType} tunnelingRequired=$tunneling diagnosticInfo=${failure.diagnosticInfo}")
+          }
+        if (refused || preparingSource) return
         startupSelector?.finish()
         audioDecoderFallback.retryPosition(player, error)?.let { position ->
           main.post {
@@ -526,17 +549,17 @@ internal class Media3Engine(
         val audioOutputFailed = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
           error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
         if (audioOutputFailed && audioFallbackPending) return
-        val videoDecoderFailed = player.isTunnelingEnabled && error is ExoPlaybackException &&
+        val videoDecoderFailed = tunneling && error is ExoPlaybackException &&
           error.type == ExoPlaybackException.TYPE_RENDERER &&
           (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
             error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) &&
           error.rendererIndex in 0 until player.rendererCount && player.getRendererType(error.rendererIndex) == C.TRACK_TYPE_VIDEO
         // Some TV decoders fail to reconfigure a tunneled stream when a live segment changes format.
-        if (tunneledPlayback.reject(player.isTunnelingEnabled, audioOutputFailed || videoDecoderFailed)) {
+        if (tunneledPlayback.reject(tunneling, audioOutputFailed || videoDecoderFailed)) {
           val position = player.currentPosition
           Log.w("vela-media3", "tunneled renderer failed path=${plan?.selectedPathId} code=${error.errorCodeName}; retrying without tunneling at ${position} ms")
           main.post {
-            if (!released) reprepareAt(position)
+            if (!released && player.playerError === error) reprepareAt(position)
           }
           return
         }
@@ -630,7 +653,60 @@ internal class Media3Engine(
     }
     val startMs = start?.let { (timeline.mediaTime(it) * 1000).toLong() }
     beginSubtitleSeek(startMs)
-    player.setMediaItem(builder.build(), startMs ?: C.TIME_UNSET)
+    prepareLoad(builder.build(), startMs ?: C.TIME_UNSET, plan)
+  }
+
+  private fun prepareLoad(item: MediaItem, startMs: Long, plan: PlaybackPlan?) {
+    pendingTunnelCheck = null
+    val required = if (tunnels) TunneledVideo.requiredMimes(plan) else null
+
+    fun applyDecision(unsupported: Set<String>) {
+      loadCanTunnel = required != null && unsupported.isEmpty()
+      val speed = player.playbackParameters.speed
+      val reason = when {
+        !tunnels -> "ineligible-player"
+        plan?.audioOnly == true -> "audio-only"
+        required == null -> "unknown-video-codecs"
+        unsupported.isNotEmpty() -> "no-tunneled-hardware-decoder:${unsupported.joinToString(",")}"
+        !tunneledPlayback.enabled(true, 1f) -> "renderer-rejected"
+        speed != 1f -> "non-unit-speed"
+        else -> "all-codecs-supported"
+      }
+      updateTunneling(speed)
+      Log.i("vela-media3", "load tunneling=${selector.parameters.tunnelingEnabled} reason=$reason " +
+        "required=${required?.joinToString(",") ?: "unknown"}")
+    }
+
+    if (required != null && required.any { it !in TunneledDecoders.support }) {
+      // Keep the new item idle while scanning so it accepts seeks and play/pause without starting a decoder.
+      state.loaded = false
+      state.finished = false
+      state.failure = null
+      player.stop()
+      loadCanTunnel = false
+      updateTunneling(player.playbackParameters.speed)
+      val check = Any()
+      pendingTunnelCheck = check
+      player.setMediaItem(item, startMs)
+      TunneledDecoders.worker.execute {
+        val unsupported = TunneledVideo.unsupported(required, TunneledDecoders::query)
+        main.post {
+          if (released || pendingTunnelCheck !== check) return@post
+          pendingTunnelCheck = null
+          applyDecision(unsupported)
+          player.prepare()
+        }
+      }
+      return
+    }
+
+    val unsupported = TunneledVideo.unsupported(required.orEmpty()) { TunneledDecoders.support[it] == true }
+    val enabled = required != null && unsupported.isEmpty() &&
+      tunneledPlayback.enabled(true, player.playbackParameters.speed)
+    // Stop the outgoing item before changing its selector parameters.
+    if (enabled != selector.parameters.tunnelingEnabled) player.stop()
+    applyDecision(unsupported)
+    player.setMediaItem(item, startMs)
     player.prepare()
   }
 
@@ -863,6 +939,7 @@ internal class Media3Engine(
   }
 
   override fun stopPlayback() {
+    pendingTunnelCheck = null
     adaptiveVod.item?.ladder?.reset()
     stopPlayer()
   }
@@ -875,6 +952,7 @@ internal class Media3Engine(
   }
 
   private fun reprepareAt(positionMs: Long) {
+    if (pendingTunnelCheck != null) return
     // Reopen selection on Media3's playback thread, after its queued stop and before prepare.
     val id = player.currentMediaItem?.mediaId
     val startup = startupSelector
@@ -916,7 +994,7 @@ internal class Media3Engine(
     windowed.seek()
   }
   private fun updateTunneling(speed: Float) {
-    val enabled = tunneledPlayback.enabled(tunnels, speed)
+    val enabled = tunneledPlayback.enabled(loadCanTunnel, speed)
     if (enabled != selector.parameters.tunnelingEnabled) {
       selector.parameters = selector.buildUponParameters().setTunnelingEnabled(enabled).build()
     }
@@ -1067,3 +1145,29 @@ internal class Media3Engine(
 }
 
 private const val RELEASE_AFTER_STOP_MS = 1_000L
+
+/** The codec list is process-wide. Only the worker fills missing entries, including negative results. */
+private object TunneledDecoders {
+  private val cached = ConcurrentHashMap<String, Boolean>()
+  val support: Map<String, Boolean> = cached
+  val worker = Executors.newSingleThreadExecutor()
+  private val warming = AtomicBoolean()
+
+  fun warmLiveCodecs() {
+    if (!warming.compareAndSet(false, true)) return
+    worker.execute {
+      val startMs = SystemClock.elapsedRealtime()
+      val avc = query(MimeTypes.VIDEO_H264)
+      val hevc = query(MimeTypes.VIDEO_H265)
+      Log.i("vela-media3", "tunneled decoder scan elapsedMs=${SystemClock.elapsedRealtime() - startMs} avc=$avc hevc=$hevc")
+    }
+  }
+
+  fun query(mime: String): Boolean = cached.getOrPut(mime) {
+    try {
+      MediaCodecUtil.getDecoderInfos(mime, false, true).any { it.hardwareAccelerated }
+    } catch (_: MediaCodecUtil.DecoderQueryException) {
+      false
+    }
+  }
+}

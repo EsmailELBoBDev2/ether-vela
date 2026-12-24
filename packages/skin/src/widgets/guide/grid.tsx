@@ -568,8 +568,9 @@ function SharedGuideGrid(props: GridProps) {
     const step = steps[key];
     if (step === undefined) return;
     prevent();
-    // Up from the first channel: a TV goes on to the top bar, a keyboard to the guide's toolbar.
-    if (index === 0 && step < 0) { clearDirection(); if (nativeReady) navigation?.top(); else navigation?.toolbar(); return; }
+    // Up from the first channel goes to the guide's toolbar. Past it, to the top bar, a TV could not come back:
+    // Down from there returns to the grid, the place last focused in this page.
+    if (index === 0 && step < 0) { clearDirection(); navigation?.toolbar(); return; }
     const target = Math.max(0, Math.min(rows.length - 1, index + step));
     const minute = focusMinute.current >= 0 ? focusMinute.current : Math.max(p?.at ?? landing.minute, currentX() / scale);
     focusMinute.current = minute;

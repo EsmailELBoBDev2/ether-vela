@@ -146,13 +146,32 @@ export function measuredDeliveryBody(watch: DeliveryWatch, now: number): { bytes
   const latest = watch.marks.at(-1);
   if (watch.playedAt === null || !latest || !hungry(latest) || now - latest.at > MAX_SAMPLE_GAP_MS) return null;
   let bits = 0, loading = 0, lastDownload = -Infinity;
+  // The mark the bytes last grew at. Apple's player counts them once a second under reports four times as
+  // frequent, so growth is measured from the growth before it, not from the report just before it.
+  let from: Mark | null = null;
+  let opening = true;
   for (let i = 1; i < watch.marks.length; i++) {
     const before = watch.marks[i - 1]!, mark = watch.marks[i]!;
-    const elapsed = mark.at - before.at;
-    if (before.at < watch.playedAt || now - before.at > MEASURE_MS || elapsed <= 0 || elapsed > MAX_SAMPLE_GAP_MS) continue;
-    if (!hungry(before) || !hungry(mark) || before.bytes === null || mark.bytes === null || mark.bytes <= before.bytes) continue;
-    bits += (mark.bytes - before.bytes) * 8;
-    loading += elapsed;
+    const gap = mark.at - before.at;
+    if (before.at < watch.playedAt || now - before.at > MEASURE_MS || gap < 0 || gap > MAX_SAMPLE_GAP_MS
+      || !hungry(before) || !hungry(mark) || before.bytes === null || mark.bytes === null || mark.bytes < before.bytes) {
+      from = null;
+      opening = true;
+      continue;
+    }
+    if (mark.bytes === before.bytes) {
+      opening = false;
+      continue;
+    }
+    // Growth straight after the first report is steady arrival. After a flat report the bytes may have been
+    // arriving since before the window, so that growth only marks where to measure from.
+    if (opening && gap > 0) from = before;
+    opening = false;
+    if (from && mark.at - from.at <= MAX_SAMPLE_GAP_MS) {
+      bits += (mark.bytes - from.bytes!) * 8;
+      loading += mark.at - from.at;
+    }
+    from = mark;
     lastDownload = mark.at;
   }
   if (loading < MIN_DOWNLOAD_MS || now - lastDownload > MAX_SAMPLE_GAP_MS) return null;

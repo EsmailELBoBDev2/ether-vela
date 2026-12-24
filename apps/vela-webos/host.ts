@@ -9,6 +9,9 @@ const host: WebAppHost = {
   tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false },
   externalAuthPopup: false,
   nativeVideoCodecs: ['hevc'],
+  // The TV plays video sound through its own pipeline, so the page's AudioContext does not describe it.
+  // Not measured on a TV: this keeps converted surround at 5.1 instead of folding it to stereo.
+  mediaAudioChannels: 6,
   exit() {
     if (typeof PalmSystem !== 'undefined' && typeof PalmSystem.platformBack === 'function') {
       PalmSystem.platformBack();

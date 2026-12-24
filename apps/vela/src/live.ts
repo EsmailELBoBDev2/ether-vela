@@ -3,7 +3,7 @@
 // the watch route with `kind=channel`.
 import { router } from './router';
 import { useEffect, useState } from 'react';
-import type { ArchiveRange, Vela as Store } from '@vela/core';
+import { viewerGuideView, type ArchiveRange, type Vela as Store } from '@vela/core';
 import { sampleUIFrames } from '@vela/player';
 import { LiveController, liveSource } from '@vela/skin/src/widgets/guide';
 import { preferences } from './data/preferences';
@@ -55,6 +55,8 @@ export function useLiveController(store: Store, session: number | null, offered?
           images: access.images,
           previewMode: access.previewMode,
           memory: preferences,
+          guideView: viewerGuideView(store.getState()),
+          onGuideView: change => store.guideViews.remember(change),
           openWatch,
           catchUp: access.catchUp,
           ...(access.catchUp.archive ? { openCatchUp } : {}),

@@ -11,6 +11,7 @@ import { ServerSwitcher } from './auth/server-switcher';
 import { TextInput } from './auth/text-input';
 import { HeroArtwork } from './common/hero-artwork';
 import { CardPreview, HeroPreview } from './common/preview';
+import { CardPreviewTitle } from './common/preview-title';
 import { Select } from './common/select';
 import { Observe } from './common/observe';
 import { Sentinel } from './common/sentinel';
@@ -40,6 +41,7 @@ export const WIDGETS: Record<string, ComponentType<WidgetProps>> = {
   sentinel: Sentinel,
   observe: Observe,
   cardPreview: CardPreview,
+  cardPreviewTitle: CardPreviewTitle,
   heroPreview: HeroPreview,
   heroArtwork: HeroArtwork,
   playerChrome: PlayerChrome,

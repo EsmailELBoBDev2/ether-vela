@@ -52,6 +52,7 @@ export function activeFilters(model: LibraryModel | undefined, labels: Record<st
     }
   }
   if (model.kindFilter) out.push({ key: 'kind', label: model.kinds.find(kind => kind.id === model.kindFilter)?.label ?? model.kindFilter, arg: 'kind|' });
+  if (model.availabilityFilter) out.push({ key: 'availability', label: msg(model.availabilityFilter === 'waiting' ? 'watchlist.waiting' : 'watchlist.available'), arg: 'availability|' });
   if (model.playedFilter === 'true' || model.playedFilter === 'false') {
     out.push({ key: 'played', label: msg(model.playedFilter === 'true' ? 'library.filter.watched' : 'library.filter.unwatched'), arg: 'played|' });
   }
@@ -71,7 +72,7 @@ export function clearFiltersArg(model: LibraryModel | undefined, locked?: string
 export function hasFilterControls(model: LibraryModel | undefined, locked?: string): boolean {
   if (!model) return false;
   return (model.canSearch === true && !!model.facets?.some(facet => facet.id !== locked))
-    || model.kinds.length > 1 || model.canPlayed || model.canFavorite || model.genres.length > 0 || model.canYear;
+    || model.kinds.length > 1 || model.canPlayed || model.canFavorite || model.canAvailability || model.genres.length > 0 || model.canYear;
 }
 
 /**

@@ -106,6 +106,20 @@ test('only sustained low-buffer downloads after startup can be measured', () => 
   expect(measuredThroughput(active, 80_000)).toBeNull();
 });
 
+test('a byte count that moves once a second is measured at its real speed', () => {
+  // Apple's player: a report every quarter second and one more at each state change, bytes once a second.
+  const speed = 13_700_000;
+  let watch = deliveryWatch();
+  for (let ms = 0; ms <= 45_000; ms += 250) {
+    const sample = { sessionId: 's1', sourceGeneration: 1, seekGeneration: 1, state: starved(ms / 1000), bufferAheadSeconds: 1, seekTarget: null };
+    const second = Math.floor(ms / 1000);
+    if (ms % 1000 === 0) watch = heardDelivery(watch, { ...sample, loadProgress: Math.max(0, second - 1) * speed / 8 }, ms);
+    watch = heardDelivery(watch, { ...sample, loadProgress: second * speed / 8 }, ms);
+  }
+  expect(measuredThroughput(watch, 45_000)).toBe(speed);
+  expect(stepDown(watch, plan(), 45_000)).toMatchObject({ pathId: 'quality-1080p20000k', throughputBps: speed });
+});
+
 test('a TV or desktop never steps below its floor; handhelds can use the lower rung', () => {
   const source = plan({ selectedPathId: 'quality-720p4000k', paths: [
     ...plan().paths, transcode('low', 1_500_000), transcode('lowest', 800_000),

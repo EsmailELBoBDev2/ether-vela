@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { launchDestination, sameGuideClockDay, type LaunchSettings } from '@vela/core';
+import { guideViewOf, launchDestination, liveTvDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { advanceGuideClock, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { LiveSource } from './source';
@@ -64,6 +64,10 @@ export interface LiveOptions {
   previewMode?: import('@vela/protocol/types').LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
+  /** This viewer's remembered guide view on this server, if any (defaults when absent). */
+  guideView?: GuideViewChoice;
+  /** A guide view change made on screen, to be remembered for this viewer on this server. */
+  onGuideView?(change: GuideViewChoice): void;
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
   openWatch(channelId: string, replace: boolean): void;
   /** Open a programme from the channel's archive full screen (features.liveCatchUp): an ended one, or
@@ -78,7 +82,7 @@ export interface LiveOptions {
 const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
-const WATCH_ZAP_WAIT = 1100;
+const GUIDE_HOLD_MS = 3000;
 type GuideRange = { from: number; to: number };
 
 export class LiveController {
@@ -120,6 +124,7 @@ export class LiveController {
   private visible = true;
   private quiet = false;
   private canPreview = false;
+  private guideViewState: GuideView;
   /** This viewer's recordings over the guide's window; absent where they cannot record. */
   readonly recordings: LiveRecordings | undefined;
 
@@ -141,13 +146,17 @@ export class LiveController {
       () => { this.scheduleFetch(); this.emit(); },
     );
     this.watchZap = new Zap(
-      WATCH_ZAP_WAIT,
+      // Watching tunes a single step at once, so this pause only ever applies to
+      // a dialled flick, which tunes after DIALLED_TUNE_DELAY_MS instead (zap.ts).
+      0,
       () => this.channels(),
       // The focused watch route enters the new channel after navigation commits.
       // Keep its current session alive if the navigation is delayed or dropped.
       id => this.watchNow(id, true),
       () => { this.scheduleFetch(); this.emit(); },
+      true,
     );
+    this.guideViewState = guideViewOf(options.guideView);
     this.current = this.compose();
   }
 
@@ -205,6 +214,15 @@ export class LiveController {
   setCanPreview(canPreview: boolean): void {
     this.canPreview = canPreview;
     this.sync();
+  }
+
+  /** The remembered guide view for this controller's server and viewer. */
+  get guideView(): GuideView { return this.guideViewState; }
+
+  /** Remember a guide view change (zoom, filter or named Guide) for this viewer; saved when made. */
+  setGuideView(change: GuideViewChoice): void {
+    this.guideViewState = guideViewOf({ ...this.guideViewState, ...change });
+    this.options.onGuideView?.(change);
   }
 
   chooseDay(day: number): void {
@@ -314,6 +332,45 @@ export class LiveController {
     });
   }
 
+  private opensGuide = false;
+
+  private held = false;
+  private heldTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** The guide's page stays empty: a channel is about to cover it. A guide takes a second or more to draw
+   * on a TV, and the page before it would show until then once the channel closes. */
+  get guideHeld(): boolean { return this.held; }
+
+  /** Hold the guide's page empty until the channel is on show, or for a moment if it never comes. */
+  holdGuide(): void {
+    clearTimeout(this.heldTimer);
+    this.heldTimer = setTimeout(() => this.releaseGuide(), GUIDE_HOLD_MS);
+    if (this.held) return;
+    this.held = true;
+    this.emit();
+  }
+
+  private releaseGuide(): void {
+    clearTimeout(this.heldTimer);
+    if (!this.held) return;
+    this.held = false;
+    this.emit();
+  }
+
+  /** Open a channel full screen over a guide the viewer has not seen yet. Leaving the channel opens
+   * that guide as choosing Live TV would: at now, on the channel. */
+  watchOverGuide(channelId: string): void {
+    this.opensGuide = true;
+    this.watch(channelId);
+  }
+
+  /** Whether the guide coming on show is to open afresh (answered once). */
+  takeGuideOpening(): boolean {
+    const opens = this.opensGuide;
+    this.opensGuide = false;
+    return opens;
+  }
+
   /** Show the owned live session full screen. */
   watch(channelId: string): void {
     if (!channelId) return;
@@ -346,6 +403,7 @@ export class LiveController {
 
   enterWatch(channelId: string): void {
     this.tile.enterWatch(channelId);
+    this.releaseGuide();
   }
 
   leaveWatch(channelId: string): void {
@@ -415,6 +473,7 @@ export class LiveController {
   guideInput(): void { this.clockWork.input(); }
 
   dispose(): void {
+    clearTimeout(this.heldTimer);
     this.clockWork.clear();
     this.disposed = true;
     ++this.loadGeneration;
@@ -439,6 +498,11 @@ export class LiveController {
 
   launchDestination(settings: LaunchSettings) {
     return launchDestination(settings, this.options.source, () => this.options.memory.get(this.rememberKey));
+  }
+
+  /** Where an in-app Live TV entry goes for the saved entry choice, within a short bound. */
+  liveTvDestination(entry: LiveTvEntry) {
+    return liveTvDestination(entry, this.options.source, () => this.options.memory.get(this.rememberKey));
   }
 
   private get rememberKey(): string {

@@ -236,7 +236,12 @@ function cardBackdropWidth(artWidth: number): number {
 
 export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
   const backdropWidth = cardBackdropWidth(artWidth);
-  if (item.kind === 'title') return card(item.title, item.receiptToken, images, artWidth, backdropWidth);
+  if (item.kind === 'title') {
+    const model = card(item.title, item.receiptToken, images, artWidth, backdropWidth);
+    const availability = (item as { availability?: unknown }).availability;
+    if (availability === 'available' || availability === 'waiting') model.availability = availability;
+    return model;
+  }
   if (item.kind === 'channel') {
     const { id, name, rating, artwork } = item.channel;
     const art = pictures(artwork, images, artWidth, backdropWidth);

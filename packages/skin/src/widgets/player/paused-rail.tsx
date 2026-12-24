@@ -26,6 +26,7 @@ import { msg, type Card, type Person, type TrickplayFrame } from '@vela/core';
 import { alpha } from '../../blocks/look';
 import { FocusPressable } from '../../focus';
 import { isFocusVisible } from '../../focus-visible';
+import { roundedFill } from '../../rounded-fill';
 import { initials } from '../../screen/pipes';
 import { chapterAt, chapterProgress } from './chapters';
 import type { PlayQueue, PlayerChromeState } from './context';
@@ -501,8 +502,7 @@ function PausedTabStrip({
                 style={{
                   paddingHorizontal: labelPadX,
                   paddingVertical: labelPadY,
-                  borderRadius: thumbRadius,
-                  backgroundColor: active ? (toggleFocused ? look.ink : look.controlHover) : 'transparent',
+                  ...roundedFill(thumbRadius, active ? (toggleFocused ? look.ink : look.controlHover) : undefined),
                 }}
               >
                 <Text

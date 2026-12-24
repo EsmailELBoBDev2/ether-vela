@@ -66,7 +66,7 @@ export type { PreviewContext, PreviewState } from './store/previews';
 export type { PlaylistsState } from './store/playlists';
 export type { ReceiptKind } from './store/receipts';
 export type { AppearanceModel, DocEntryModel } from './appearance';
-export { launchDestination, readLaunchSettings, saveLaunchSettings, type LaunchSettings } from './live/launch';
+export { launchDestination, liveTvDestination, LIVE_TV_ENTRY_TIMEOUT_MS, readLaunchSettings, readLiveTvEntry, saveLaunchSettings, saveLiveTvEntry, type LaunchSettings, type LiveTvEntry } from './live/launch';
 export type { GuideApi, GuideChannel, GuideModel, GuideProgramme } from './live/guide';
 export type { SecretStore } from './session';
 export { cachedSecretStore } from './session/cached-store';
@@ -93,6 +93,7 @@ export type { SeriesTracksState } from './store/series-tracks';
 export { arrangeLibraries, libraryQualifiers, orderLibraries, shownHeroCards, withoutHiddenLibraries, type LibraryOrder, type LibraryQualifier, type OrderedLibrary } from './library-order';
 export { homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, type LibraryOrdersState } from './store/library-orders';
 export { libraryFilters, libraryViewKey, viewerLibraryView, type LibraryFilters, type LibraryViewChoice } from './store/library-views';
+export { DEFAULT_GUIDE_VIEW, guideViewChoice, guideViewKey, guideViewOf, storedGuideViews, viewerGuideView, type GuideView, type GuideViewChoice, type GuideViewsState, type GuideZoom } from './store/guide-views';
 export { autoplayNext, current as currentInQueue, queuedNext, sourceNext, upNext, type AudioQueue, type RepeatMode } from './audio/queue';
 export { albumOrder, audioCardsOf, listenFrom, playStart, resumePoint } from './audio/cards';
 export { audioKey, isLiked, likedTitleIds, nextRate, playingItem, runAudioKey, setTitleLiked, type AudioKeyCommand, type AudioKeyInput } from './audio/keys';
@@ -112,6 +113,9 @@ export { discReachedEnd, discTerminalReport, discTitleDuration } from './disc/pl
 
 export { CALENDAR_FILTERS, calendarFirstDay, calendarToday, calendarWindow, parseDay, stepCalendar, type CalendarView } from './calendar';
 export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } from './store/calendar';
+export { adjustWatchlist, offersWatchlist, watchlistAvailable, watchlistBootstrap, watchlistVisible, type WatchlistState } from './store/watchlist';
+export { WATCHLIST_ID, watchlistWireQuery } from './watchlist';
+export { hasViewerWatchlist, type ViewerWatchlist } from './adapter/capabilities';
 
 export { clientLaunchOrigin, clientLaunchRetryRequest } from './client-launch';
 export type { ClientLaunch, ClientLaunchAction } from './wire';

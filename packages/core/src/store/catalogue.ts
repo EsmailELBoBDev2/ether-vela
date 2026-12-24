@@ -30,6 +30,8 @@ import { failed, idle, loading, ready, StateBox, type Loadable } from './state';
 import type { Home } from './home';
 import type { VelaState } from './index';
 import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
+import { WATCHLIST_ID } from '../watchlist';
+import { adjustWatchlist, watchlistAvailable } from './watchlist';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
 import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, WATCH_WRITE_MS } from './home';
 
@@ -42,6 +44,7 @@ export interface LibraryQuery {
   sort?: V.LibrarySort;
   direction?: V.SortDirection;
   kind?: V.TitleKind;
+  availability?: V.WatchlistAvailability;
   genre?: string;
   year?: number;
   played?: boolean;
@@ -63,14 +66,15 @@ function normalizedStart(start: number | undefined): number | undefined {
 
 /** The key a library view is kept under in state (`state.library`). */
 export function libraryKey(id: string, query: LibraryQuery): string {
-  const { tab, sort, direction, kind, genre, year, played, favorite, collectionId, limit } = query;
+  const { tab, sort, direction, kind, availability, genre, year, played, favorite, collectionId, limit } = query;
   const start = normalizedStart(query.start);
   const facets = Object.entries(query.facets ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([field, values]) => [field, [...new Set(values)].sort()]);
-  const key = [id, tab, sort, direction, kind, genre, year, played, favorite, collectionId, query.query, facets];
+  const key: unknown[] = [id, tab, sort, direction, kind, genre, year, played, favorite, collectionId, query.query, facets];
   if (limit !== undefined || start !== undefined) key.push(limit);
   if (start !== undefined) key.push(start);
+  if (availability !== undefined) key.push(availability);
   return JSON.stringify(key);
 }
 
@@ -191,8 +195,28 @@ export class Catalogue {
     const api = (await this.session.ready()).adapter;
     return hasTitleManagement(api) ? api.titleActions(id) : null;
   }
+  /** The watchlist changed: a page on show reads itself again behind what it holds. Without an exact
+   * count the first page is read here, which settles whether the tab stays. */
+  private watchlistChanged(): void {
+    this.box.update('watchlist', current => ({ ...current, revision: current.revision + 1 }));
+    if (this.box.get().watchlist.count === undefined && watchlistAvailable(this.box.get())) {
+      void this.library(WATCHLIST_ID, {}, 1, true).catch(() => {});
+    }
+  }
+
   async setTitleWatch(id: string, change: Omit<V.WatchRequest, 'idempotencyKey'>, title?: Pick<Card, 'kind' | 'showId' | 'seasonNumber'>) {
     const epoch = this.session.epoch;
+    const watchlistBefore = change.watchlisted !== undefined ? this.box.get().watchlist : undefined;
+    let watchlistAfter: ReturnType<typeof adjustWatchlist> | undefined;
+    if (watchlistBefore && change.watchlisted !== undefined) {
+      const known = [...Object.values(this.box.get().titles).flatMap(k => k.value?.title ?? []),
+        ...(this.box.get().home.value?.hero ?? []),
+        ...Object.values(this.box.get().library).flatMap(k => k.value?.items ?? [])].find(card => card.id === id);
+      if (known?.watchlisted !== change.watchlisted) {
+        watchlistAfter = adjustWatchlist(watchlistBefore, change.watchlisted);
+        this.box.update('watchlist', () => watchlistAfter!);
+      }
+    }
     const api = (await this.session.ready()).adapter;
     this.session.check?.(epoch, 'watch action');
     if (change.favorite !== undefined && this.box.get().ownerFeatures?.favoritesAllowed === false) throw new Error(msg('cardMenu.actionFailed'));
@@ -253,9 +277,11 @@ export class Catalogue {
         });
         this.home?.progressed();
       }
+      if (change.watchlisted !== undefined) this.watchlistChanged();
       operation?.settle(false, this.box.get());
     } catch (error) {
       if (epoch === this.session.epoch) {
+        if (watchlistBefore && watchlistAfter) this.box.update('watchlist', current => current === watchlistAfter ? watchlistBefore : current);
         if (operation) operation.settle(true, rollback(this.box.get()), error === expired);
         else this.box.updateState(rollback);
       }
@@ -1026,7 +1052,11 @@ export class Catalogue {
         if (stale()) return load(undefined, true, {});
         if (epoch === this.session.epoch) this.librarySnapshots.set(key, { cursor, seen, indices, library: id, jump });
         builtFrom = jump.from;
-        return { ...model, items: cards, canSearch: supportsLibraryBrowse(api, result.library) };
+        if (id === WATCHLIST_ID && !browseQuery.kind && !browseQuery.availability && epoch === this.session.epoch) {
+          const count = model.total ?? (cursor ? undefined : cards.length);
+          this.box.update('watchlist', current => ({ ...current, count, any: cards.length > 0 }));
+        }
+        return { ...model, items: cards, canSearch: id !== WATCHLIST_ID && supportsLibraryBrowse(api, result.library) };
       };
       // A server that refuses the key after all (the library no longer qualifies) loses its letters
       // for the session, and the window loads once from the top.
@@ -1239,7 +1269,7 @@ function libraryModel(
     kind: library.kind,
     dateDisplay: library.dateDisplay ?? 'year',
     backdrop: image ? artworkURL(image, artWidth, Math.ceil(artWidth * 9 / 16), images) ?? '' : '',
-    sorts: library.browse.sorts.map(s => ({ id: s.id, label: msg(media === 'photo' && s.id === 'released' ? 'gallery.dateTaken' : `library.sort.${s.id}`), directions: s.directions })),
+    sorts: library.browse.sorts.map(s => ({ id: s.id, label: msg(library.id === WATCHLIST_ID && s.id === 'added' ? 'watchlist.sort.added' : media === 'photo' && s.id === 'released' ? 'gallery.dateTaken' : `library.sort.${s.id}`), directions: s.directions })),
     sort: result.sort,
     direction: result.direction,
     kinds: (filters.kind ?? []).map(k => ({ id: k, label: msg(`library.kind.${k}`) })),
@@ -1253,6 +1283,8 @@ function libraryModel(
     canCollectionId: !!filters.collectionId,
     canPlayed: !!filters.played,
     canFavorite: !!filters.favorite,
+    availabilityFilter: query.availability ?? '',
+    canAvailability: result.library.id === WATCHLIST_ID,
     items: cards,
     more: result.continuation === 'more',
     ...(Number.isSafeInteger(result.total) && result.total! >= 0 ? { total: result.total } : {}),

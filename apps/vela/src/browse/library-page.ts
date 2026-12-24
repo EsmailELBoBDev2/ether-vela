@@ -2,7 +2,7 @@
 // held yet, what the page shows meanwhile, and its next page. Each view is kept in the store for
 // the session, so a revisited view shows at once and paging continues where it stopped.
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, refreshCards, refreshRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
+import { WATCHLIST_ID, libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, refreshCards, refreshRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
 import { letterStripBuckets } from '@vela/skin/src/widgets/library/jump-model';
@@ -42,12 +42,14 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   const progressRevision = useVelaState(state => state.home.progressRevision);
   const revision = useVelaState(state => state.auth.revision);
   const feedback = useVelaState(state => state.titleFeedback);
+  // Changes that can alter which titles a held view lists: feedback everywhere, membership on the watchlist.
+  const changes = useVelaState(state => state.titleFeedback.revision + (id === WATCHLIST_ID ? state.watchlist.revision : 0));
   const focused = useSectionFocus() ?? true;
   const initialKey = libraryKey(id, query);
   const initial = useVelaState(state => state.library[initialKey]);
   const earlier = useMemo(() => Object.values(store.getState().library)
     .find(view => view.value?.id === id)?.value, [store, id, initial]);
-  const tabs = libraryTabs((initial?.value ?? earlier)?.tabs ?? (remembered ? declaredTabs : undefined))?.filter(tab => tab.kind !== 'live' || liveAvailable);
+  const tabs = libraryTabs((initial?.value ?? earlier)?.tabs ?? (id === WATCHLIST_ID ? [] : remembered ? declaredTabs : undefined))?.filter(tab => tab.kind !== 'live' || liveAvailable);
   const selectedTab = tabs?.find(tab => tab.id === requestedView) ?? tabs?.[0];
   const collectionTab = (selectedTab?.kind === 'collections' || selectedTab?.kind === 'people') ? selectedTab.id : undefined;
   const liveTab = selectedTab?.kind === 'live' ? selectedTab.id : undefined;
@@ -180,7 +182,9 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     return () => { active = false; leave.abort(); };
   }, [store, id, kind, rowsKey, rowsTab, needRows, progressRevision, focused, rowsAttempt]);
 
-  // Focus names the surface for the next ambient lifecycle event.
+  // Focus names the surface for the next ambient lifecycle event. The watchlist follows Home's read, which says
+  // whether its tab stays and has the page on show read itself again.
+  useEffect(() => id === WATCHLIST_ID && focused ? store.ambient.show({ kind: 'home' }) : undefined, [store, id, focused]);
   useEffect(() => id && kind && focused && needRows
     ? store.ambient.show({ kind: 'library', id, library: kind, tab: rowsTab }) : undefined, [store, id, kind, focused, needRows, rowsTab]);
   const heldRows = useSyncExternalStore(store.catalogue.subscribeParts,
@@ -294,21 +298,25 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     return () => leave.abort();
   }, [store, id, revision, jumpEligible, focused, answerKey, topRequest]);
 
+  // The changes the last read of a view began after; `read` marks one, and a view behind it is read again.
+  const feedbackRead = useRef('');
+  const read = `${revision}|${key}|${changes}`;
   useEffect(() => {
-    if (id && focused && !current?.value && current?.load !== 'loading' && current?.load !== 'failed') void store.catalogue.library(id, browseQuery, current?.value?.pages ?? 1, !!current?.value);
+    if (!id || !focused || current?.value || current?.load === 'loading' || current?.load === 'failed') return;
+    feedbackRead.current = read;
+    void store.catalogue.library(id, browseQuery);
     // The key names the query; a session change empties the store, which reads it again.
   }, [store, id, key, missing, focused, browseQuery]);
 
-  const feedbackRead = useRef('');
+  const loaded = !!current?.value;
   useEffect(() => {
-    const read = `${revision}|${key}|${feedback.revision}`;
-    if (!focused || !feedback.revision || feedbackRead.current === read) return;
+    if (!focused || !changes || feedbackRead.current === read) return;
     if (usableView !== 'library' && usableView !== 'view') return;
     const held = store.getState().library[key]?.value;
     if (!held) return;
     feedbackRead.current = read;
     void store.catalogue.library(id, browseQuery, held.pages, true);
-  }, [store, id, browseQuery, key, revision, focused, feedback.revision, usableView]);
+  }, [store, id, browseQuery, key, read, loaded, focused, changes, usableView]);
 
   const page = useMemo<LibraryPage>(() => {
     const held = current?.value;

@@ -14,7 +14,7 @@ export const COLLECTION_KINDS = ['collection', 'directory', 'playlist'];
 
 /** A library from the shell or home, on the viewer's saved tab and sort. Moving between libraries
  * replaces the page, so Back is home. */
-export function openLibrary(store: Store, id: string, fromRoute: string): void {
+export function openLibrary(store: Store, id: string, fromRoute: string, openLive?: () => void): void {
   if (id === CALENDAR_DESTINATION) {
     if (fromRoute !== 'calendar' && calendarOffered(store.getState())) switchSection(options => router.push('/calendar', options));
     return;
@@ -27,7 +27,9 @@ export function openLibrary(store: Store, id: string, fromRoute: string): void {
     return;
   }
   if (isLiveDestination(store.getState().libraries.value, id)) {
-    switchSection(options => router.push('/live', options));
+    // A Live library is an in-app Live TV entry; without a caller-supplied entry it opens the guide.
+    if (openLive) openLive();
+    else switchSection(options => router.push('/live', options));
     return;
   }
   const target = { pathname: '/library/[id]' as const, params: { id, ...libraryOpenParams(store, id) } };

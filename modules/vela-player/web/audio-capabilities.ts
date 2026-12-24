@@ -4,6 +4,7 @@
 // audio request declares their union, never the desktop's native video host's list: a FLAC album
 // declared as AAC-only is transcoded live by the server instead of played losslessly.
 import type { PlayerCapabilities } from '@vela/player-api';
+import { webAudioOutput } from './audio-output';
 
 /** One audio codec: the <audio> element's MIME probe, and the containers it arrives in. */
 interface AudioFormat { codec: string; mime: string; containers: string[] }
@@ -76,7 +77,10 @@ export function audioCapabilities(): Promise<PlayerCapabilities> {
   probed ??= (async () => {
     const element = document.createElement('audio');
     const playable = (mime: string) => element.canPlayType(mime) !== '';
-    return audioEngineCapabilities(playable, await webCodecsAudio(), playable('application/vnd.apple.mpegurl'));
+    return {
+      ...audioEngineCapabilities(playable, await webCodecsAudio(), playable('application/vnd.apple.mpegurl')),
+      audioOutput: await webAudioOutput(false),
+    };
   })().catch(error => {
     probed = undefined;
     throw error;

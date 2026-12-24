@@ -158,7 +158,7 @@ const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds:
     if (!ownerSwitches.playlists) return disabledByOwner;
     if (process.env.VELA_MOCK_OLD !== '1') return { available: true, maxEntries: 5000 };
   },
-  get typeAheadSearch() { return faults.typeAheadSearch ? typeAheadFeature : undefined; }, passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, libraryJump: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
+  get typeAheadSearch() { return faults.typeAheadSearch ? typeAheadFeature : undefined; }, passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, libraryJump: yes, watchlist: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
 if (discMenusEnabled) {
   capabilities.features.discMenus = discMenusFeature;
   allTitles.push(...discTitles);
@@ -686,6 +686,10 @@ function collectionItems(items: TitleEntry[], sort: V.LibrarySort, direction: st
   });
 }
 
+/** A watchlist title is waiting when its release is still in the future, ready otherwise. */
+export function watchlistAvailability(title: V.Title, now = Date.now()): V.WatchlistAvailability {
+  return title.airDate && Date.parse(title.airDate) > now ? 'waiting' : 'available';
+}
 function watchlistRows(): V.Row[] {
   const items = allTitles.filter(title => title.watch?.watchlisted)
     .sort((a, b) => (watchlistedAt.get(b.id) ?? 0) - (watchlistedAt.get(a.id) ?? 0))
@@ -1451,6 +1455,31 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   }
   if (method === 'GET' && path === '/events') return serverEvents(req, () => !g.revoked && g.expires > Date.now());
   if (method === 'POST' && path === '/auth/revoke') { if (body.refreshToken !== g.refresh) fail('auth', 'invalid_refresh', 'Refresh does not belong to this grant'); revoke(g); return json({ accepted: true }); }
+  if (method === 'GET' && path === '/watchlist') {
+    if (!capabilities.features.watchlist?.available) fail('not-found', 'feature_unavailable', 'Watchlist is unavailable');
+    const q = url.searchParams;
+    for (const key of q.keys()) if (!['cursor', 'limit', 'sort', 'direction', 'kind', 'availability'].includes(key) || q.getAll(key).length !== 1) fail('request', 'invalid_watchlist_query', 'Unsupported watchlist query');
+    const sort = (q.get('sort') ?? 'added') as V.WatchlistSort;
+    const direction = (q.get('direction') ?? 'desc') as V.SortDirection;
+    const kind = q.get('kind');
+    const availability = q.get('availability');
+    if (!['added', 'title', 'released'].includes(sort) || !['asc', 'desc'].includes(direction)
+      || (kind !== null && !['movie', 'show'].includes(kind)) || (availability !== null && !['available', 'waiting'].includes(availability))) {
+      fail('request', 'invalid_watchlist_query', 'Unsupported watchlist query');
+    }
+    let items = allTitles.filter(title => title.watch?.watchlisted && (!kind || title.kind === kind))
+      .map(title => ({ title, availability: watchlistAvailability(title) }))
+      .filter(item => !availability || item.availability === availability);
+    items.sort((a, b) => {
+      const order = sort === 'title' ? a.title.name.localeCompare(b.title.name)
+        : sort === 'released' ? (a.title.airDate ?? String(a.title.year ?? '')).localeCompare(b.title.airDate ?? String(b.title.year ?? ''))
+        : (watchlistedAt.get(a.title.id) ?? 0) - (watchlistedAt.get(b.title.id) ?? 0);
+      return (order || a.title.id.localeCompare(b.title.id)) * (direction === 'asc' ? 1 : -1);
+    });
+    const entries = items.map(item => ({ id: item.title.id, kind: 'title' as const, title: present(g, item.title), receiptToken: '', availability: item.availability }));
+    const scope = `watchlist:${viewer.policyRevision}:${mac(JSON.stringify([sort, direction, kind, availability, entries.map(e => e.id)]))}`;
+    return json({ ...page(entries, url, g, scope, 100), sort, direction, total: entries.length } satisfies V.WatchlistContents);
+  }
   if (method === 'GET' && path === '/bootstrap') {
     if (faults.bootstrapChangedReads > 0) {
       faults.bootstrapChangedReads--;
@@ -1472,7 +1501,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (remintObservation) remintObservation.staleReads++;
     }
     const home = homeRows(g, firstPage, surfaceRows, snapshot);
-    const bootstrap = { viewer: { ...viewer, ...g.viewer }, capabilities, defaultSkinId: capabilities.defaultSkinId, heroes, rows: home.items, ...(home.nextCursor ? { nextCursor: home.nextCursor } : {}), ...(navigation ? { navigation } : {}), ...(surfaces ? { surfaces } : {}) } satisfies V.Bootstrap;
+    const bootstrap = { viewer: { ...viewer, ...g.viewer }, capabilities, defaultSkinId: capabilities.defaultSkinId, heroes, rows: home.items, ...(capabilities.features.watchlist?.available ? { watchlist: { count: allTitles.filter(title => title.watch?.watchlisted).length } } : {}), ...(home.nextCursor ? { nextCursor: home.nextCursor } : {}), ...(navigation ? { navigation } : {}), ...(surfaces ? { surfaces } : {}) } satisfies V.Bootstrap;
     if (faults.bootstrapEmpty) return json({ ...bootstrap, heroes: [], rows: [], nextCursor: undefined });
     return stale ? json(bootstrap) : cached(req, bootstrap, `${g.id}:${req.headers.get('x-vela-screen-renderer') ?? ''}:${req.headers.get('x-vela-screen-preview') ?? ''}`);
   }

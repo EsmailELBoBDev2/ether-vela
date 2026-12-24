@@ -8,13 +8,13 @@ import { libraryHostBuilder } from './page-host';
 /** Shared library view model and actions for experiences using the library scenes. A Watch or
  * Read library keeps the tab, sort and filters its viewer picks, weighed against the library's opening. */
 export function useLibraryRoutePage(id: string, params: LibraryParams) {
-  const { sort, dir, kind, genre, year, played, fav, collectionId, query: search, facets, start, savedFilters, view, facetTitle } = params;
+  const { sort, dir, kind, availability, genre, year, played, fav, collectionId, query: search, facets, start, savedFilters, view, facetTitle } = params;
   const store = useVela();
   const destination = useVelaState(state => state.libraries.value?.find(item => item.id === id));
   const favoritesAllowed = useVelaState(state => state.ownerFeatures.favoritesAllowed);
   const { query, remembered } = useMemo(() => libraryRouteQuery(store.getState(), id,
-    { sort, dir, kind, genre, year, played, fav, collectionId, query: search, facets, start, savedFilters, view, facetTitle }),
-  [store, id, destination, favoritesAllowed, sort, dir, kind, genre, year, played, fav, collectionId, search, facets, start, savedFilters, view, facetTitle]);
+    { sort, dir, kind, availability, genre, year, played, fav, collectionId, query: search, facets, start, savedFilters, view, facetTitle }),
+  [store, id, destination, favoritesAllowed, sort, dir, kind, availability, genre, year, played, fav, collectionId, search, facets, start, savedFilters, view, facetTitle]);
   const library = useLibraryPage(id, query, view, facetTitle, remembered);
   const remember = useMemo(() => libraryRemember(store, id, destination), [store, id, destination]);
   const [build] = useState(libraryHostBuilder);
