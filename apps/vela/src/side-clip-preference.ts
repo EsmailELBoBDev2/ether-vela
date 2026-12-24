@@ -1,4 +1,4 @@
-// The side clip choice (Settings → Side video): kept on this device for each viewer of each server,
+// The side clip choice (Settings → Brain rot mode): kept on this device for each viewer of each server,
 // so one person's gameplay clip never follows another profile. Phones, tablets, desktop and the web
 // can show it; TV apps cannot draw a second video beside the player.
 import { platformEmbedsTrailers, sideClipSettings, type SideClipSettings } from '@vela/core';

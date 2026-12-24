@@ -273,7 +273,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     : target.kind === 'extra'
       ? extraTitle || session.view.plan?.title || msg('ui.nowPlaying')
       : heading(skin?.env.detail);
-  // Settings → Side video: a muted clip beside or over the picture, chosen per viewer on this device.
+  // Settings → Brain rot mode: a muted clip beside or over the picture, chosen per viewer on this device.
   const sideClip = useSideClip();
   // Now Playing (the system's controls): the heading the chrome shows, and the title's poster.
   const poster = target.kind === 'title' ? skin?.env.detail?.title[0]?.poster : undefined;
