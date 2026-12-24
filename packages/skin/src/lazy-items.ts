@@ -91,6 +91,21 @@ export function lazyReach(axis: 'x' | 'y', moving: boolean, tv: boolean, lite = 
   return axis === 'y' ? 2 : 1.5;
 }
 
+/** A row this many screen heights past the reach that draws it lets its cards go: far enough that
+ * a row cannot be let go and drawn again by one press up and down. */
+const SHED_SLACK = 0.5;
+
+/** The visible page keeps every row it has drawn, but a row's cards (a dozen native views each) only
+ * near the screen. `rect` is the row's cards in the window; `covered` is a page behind another one,
+ * which keeps what it shows on return and the row next to it, for a press made at once. */
+export function lazyShed(shed: boolean, rect: { y: number; height: number }, screenHeight: number, covered: boolean, tv: boolean): boolean {
+  if (!screenHeight) return shed;
+  const away = Math.max(-(rect.y + rect.height), rect.y - screenHeight, 0) / screenHeight;
+  if (covered) return shed || away > SHED_SLACK;
+  const reach = lazyReach('y', false, tv);
+  return away > (shed ? reach : reach + SHED_SLACK);
+}
+
 /** Items added at once: while still, one at a time for the page's rows (each is a row of cards)
  * and half a batch for a row's cards, so a touch arriving meanwhile waits on little. */
 export function lazyBatch(axis: 'x' | 'y', batch: number, moving: boolean, lite = false): number {

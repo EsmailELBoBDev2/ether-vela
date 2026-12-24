@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
+import { shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, lazyShed, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
@@ -180,4 +180,39 @@ test('focus without scrolling wakes only the page and next mounted rail once', (
   stop();
   page.focus(1);
   expect(calls).toEqual(['page', 'one', 'two']);
+});
+
+describe('cards of rows far from the screen', () => {
+  const at = (screens: number) => ({ y: screens * 1000, height: 300 });
+
+  test('a row lets its cards go only past the reach that draws them again', () => {
+    expect(lazyShed(false, at(0.5), 1000, false, true)).toBe(false);
+    expect(lazyShed(false, at(2.4), 1000, false, true)).toBe(false);
+    expect(lazyShed(false, at(2.6), 1000, false, true)).toBe(true);
+    // Coming back, it draws before it is reached, so one press up and down never flips it.
+    expect(lazyShed(true, at(2.1), 1000, false, true)).toBe(true);
+    expect(lazyShed(true, at(1.9), 1000, false, true)).toBe(false);
+  });
+
+  test('rows above the screen count the same as rows below it', () => {
+    expect(lazyShed(false, at(-1.7), 1000, false, true)).toBe(false);
+    expect(lazyShed(false, at(-1.9), 1000, false, true)).toBe(true);
+  });
+
+  test('a phone, which draws further ahead, also keeps rows further away', () => {
+    expect(lazyShed(false, at(3.2), 1000, false, false)).toBe(false);
+    expect(lazyShed(false, at(3.6), 1000, false, false)).toBe(true);
+  });
+
+  test('a covered page keeps what is on screen and beside it, and draws nothing', () => {
+    expect(lazyShed(false, at(0.4), 1000, true, true)).toBe(false);
+    expect(lazyShed(false, at(1.4), 1000, true, true)).toBe(false);
+    expect(lazyShed(false, at(1.6), 1000, true, true)).toBe(true);
+    expect(lazyShed(true, at(0.4), 1000, true, true)).toBe(true);
+  });
+
+  test('an unknown screen changes nothing', () => {
+    expect(lazyShed(false, at(9), 0, false, true)).toBe(false);
+    expect(lazyShed(true, at(0), 0, true, true)).toBe(true);
+  });
 });

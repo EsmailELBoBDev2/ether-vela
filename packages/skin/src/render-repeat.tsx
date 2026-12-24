@@ -1,7 +1,7 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, lazyShed, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -11,6 +11,7 @@ import { guidedTvFocus, systemTvFocus } from './tv-focus';
 import { type Effects } from './translate';
 import { liteRender } from './device-tier';
 import { RouteLayout, RowScroll } from './render-shared';
+import { ScreenActive } from './screen-active';
 import { viewerPressedSince } from './route-focus';
 
 /** Android TV grids drawn a batch at a time (GridTrack), and the remote's presses they keep: one
@@ -128,12 +129,71 @@ function lazyQuiet(homeSettled: boolean) {
 
 export const HomeShelf = createContext<{ cursor: ReturnType<typeof shelfLookahead>; slot: number } | null>(null);
 
+/** A covered page keeps its cards this long, so flipping between two sections redraws nothing. */
+const SHED_COVERED_MS = 3000;
+const SHED_RETRY_MS = 50;
+
+/** Let the cards of a row far from the screen go, and draw them again as it comes back into reach.
+ * The row itself stays, at its size and its own scroll offset, held by the spacer it was drawn with:
+ * a row that never had one (its cards all fit the first draw) is small and keeps its cards. The
+ * lite render draws so few cards that it has nothing to let go. */
+function useShedCards(enabled: boolean, spacer: React.RefObject<HostInstance | null>, extent: React.RefObject<number>) {
+  const [shed, setShed] = useState(false);
+  const route = useContext(RouteLayout);
+  const active = useContext(ScreenActive);
+  const facts = useRef({ shed, active, y: 0, known: false, measuring: null as HostInstance | null });
+  facts.current.shed = shed;
+  facts.current.active = active;
+  const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const decide = useCallback(() => {
+    const now = facts.current;
+    if (!now.known || !extent.current) return;
+    const next = lazyShed(now.shed, { y: now.y, height: extent.current }, Dimensions.get('window').height, !now.active, Platform.isTV);
+    if (next !== now.shed) startTransition(() => setShed(next));
+  }, [extent]);
+  const check = useCallback(() => {
+    const view = spacer.current;
+    const now = facts.current;
+    if (!view || now.measuring === view) return;
+    now.measuring = view;
+    view.measureInWindow((_x, y, w, h) => {
+      if (now.measuring === view) now.measuring = null;
+      if (view !== spacer.current) return;
+      // A hidden page has no size: it is judged by where its rows were when it was last shown.
+      if (!w && !h) {
+        // A page just shown again may not be laid out yet.
+        if (now.shed && now.active) again.current = setTimeout(check, SHED_RETRY_MS);
+        return;
+      }
+      now.y = y;
+      now.known = true;
+      decide();
+    });
+  }, [spacer, decide]);
+  useEffect(() => {
+    if (!enabled || !route) return;
+    if (!active) {
+      const timer = setTimeout(decide, SHED_COVERED_MS);
+      return () => clearTimeout(timer);
+    }
+    let timer = setTimeout(check, facts.current.shed ? 0 : LAZY_STILL_MS);
+    const stop = route.onScroll(() => {
+      // Cards come back while the page moves; they only leave once it is still.
+      if (facts.current.shed) check();
+      clearTimeout(timer);
+      timer = setTimeout(check, LAZY_STILL_MS * 2);
+    });
+    return () => { clearTimeout(timer); clearTimeout(again.current); stop(); };
+  }, [enabled, route, active, check, decide]);
+  return enabled && shed;
+}
+
 type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean };
 
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
- * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
- * row scrolls. */
+ * A page's rows never leave once drawn; a row's cards leave while it is far away (useShedCards).
+ * Growth is checked after each draw, as the route scrolls and as the row scrolls. */
 export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false }: LazyRepeatBudget & {
   items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
 }) {
@@ -144,12 +204,19 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const counted = useRef(count);
   const budget = quietAfterScroll ? count : Math.max(count, wanted);
   counted.current = budget;
+  const letGo = useRef(false);
   const total = useRef(length);
   total.current = length;
   const route = useContext(RouteLayout);
   const row = useContext(RowScroll);
-  const shown = Math.min(budget, length);
-  const complete = shown >= length;
+  const pitchRef = useRef(0);
+  const cardsHeight = useRef(0);
+  const noteHeight = useCallback((height: number) => { cardsHeight.current = height; }, []);
+  const shed = useShedCards(axis === 'x' && !!row && !liteRender(), spacer, cardsHeight);
+  letGo.current = shed;
+  const drawable = Math.min(budget, length);
+  const shown = shed ? 0 : drawable;
+  const complete = drawable >= length;
   const shelf = useContext(HomeShelf);
   const page = useMemo(() => viewportOnly && axis === 'y' ? shelfLookahead() : undefined, [viewportOnly, axis]);
   const cursor = page ?? (viewportOnly ? shelf?.cursor : undefined);
@@ -161,7 +228,6 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const heldAt = useRef<{ count: number; epoch: number } | undefined>(undefined);
   const aheadRef = useRef<(held?: boolean) => void>(() => {});
   const checkHome = useCallback(() => aheadRef.current(), []);
-  const pitchRef = useRef(0);
   const notePitch = useCallback((pitch: number) => { pitchRef.current = pitch; }, []);
   const cancelIdle = useCallback(() => {
     if (idle.current === undefined) return;
@@ -184,7 +250,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const ahead = useCallback((held?: boolean) => {
     const view = spacer.current;
     const at = counted.current;
-    if (!view || at >= total.current) return;
+    if (letGo.current || !view || at >= total.current) return;
     // Guided focus asks once per blocked control. Keep that request across any scroll retries.
     if (quietAfterScroll && held) heldAt.current = { count: at, epoch: homeHeldEpoch };
     if (deferForScroll()) return;
@@ -303,28 +369,34 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   return (
     <>
       {drawn}
-      {complete ? null : <LazySpacer key="lazy-rest" axis={axis} shown={shown} length={length}
-        guided={guidedTV} spacer={spacer} notePitch={notePitch} ahead={ahead} />}
+      {complete && !shed ? cardsHeight.current ? <View key="lazy-place" ref={spacer} collapsable={false} pointerEvents="none" style={LAZY_PLACE} /> : null
+        : <LazySpacer key="lazy-rest" axis={axis} shown={shown} length={length} known={pitchRef.current} height={shed ? cardsHeight.current : undefined}
+          guided={guidedTV} spacer={spacer} notePitch={notePitch} noteHeight={noteHeight} ahead={ahead} />}
     </>
   );
 }
 
+/** Marks where a fully drawn row stands, outside its flow. */
+const LAZY_PLACE = { position: 'absolute', width: 1, height: 1 } as const;
+
 /** Changing an estimated spacer size does not render the repeat or its mounted items again. */
-const LazySpacer = memo(function LazySpacer({ axis, shown, length, guided, spacer, notePitch, ahead }: {
-  axis: 'x' | 'y'; shown: number; length: number; guided: boolean;
-  spacer: React.RefObject<HostInstance | null>; notePitch(pitch: number): void; ahead(): void;
+const LazySpacer = memo(function LazySpacer({ axis, shown, length, known, height, guided, spacer, notePitch, noteHeight, ahead }: {
+  axis: 'x' | 'y'; shown: number; length: number; known: number; height?: number; guided: boolean;
+  spacer: React.RefObject<HostInstance | null>; notePitch(pitch: number): void; noteHeight(height: number): void; ahead(): void;
 }) {
-  const [pitch, setPitch] = useState(0);
+  const [pitch, setPitch] = useState(known);
   const sample = useRef<LazySample | null>(null);
   const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
   const extent = lazyExtent(length - shown, pitch, guess);
   return <View ref={spacer} nativeID={guided ? `vela-lazy-rest-${axis}:${shown}` : undefined}
     pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}
+    style={axis === 'x' ? { width: extent, height, alignSelf: 'stretch' } : { height: extent }}
     onLayout={event => {
       const at = axis === 'x' ? event.nativeEvent.layout.x : event.nativeEvent.layout.y;
       const next = lazyPitch(sample.current, shown, at, axis);
       sample.current = { count: shown, at };
+      // Beside drawn cards the spacer is as tall as they are.
+      if (axis === 'x' && shown > 0) noteHeight(event.nativeEvent.layout.height);
       if (next !== undefined) {
         notePitch(next);
         setPitch(next);
