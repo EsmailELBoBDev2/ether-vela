@@ -71,10 +71,13 @@ export function sideClipVideoId(link: string): string | null {
   return id && isYoutubeVideoId(id) ? id : null;
 }
 
-/** The muted, looping, control-free YouTube player for the fallback. */
+/** How much of a clip plays: the first three minutes, matching what the server keeps. */
+export const SIDE_CLIP_MAX_SECONDS = 180;
+
+/** The muted, control-free YouTube player for the fallback, looping the first SIDE_CLIP_MAX_SECONDS. */
 export function sideClipEmbedUrl(videoId: string, parentOrigin: string, embedOrigin = 'https://www.youtube-nocookie.com'): string {
   if (!isYoutubeVideoId(videoId)) throw new Error('Invalid YouTube video id');
-  const params = new URLSearchParams({ autoplay: '1', mute: '1', loop: '1', playlist: videoId, controls: '0', disablekb: '1', rel: '0', playsinline: '1', modestbranding: '1', iv_load_policy: '3', origin: parentOrigin });
+  const params = new URLSearchParams({ autoplay: '1', mute: '1', loop: '1', playlist: videoId, end: String(SIDE_CLIP_MAX_SECONDS), controls: '0', disablekb: '1', rel: '0', playsinline: '1', modestbranding: '1', iv_load_policy: '3', origin: parentOrigin });
   return `${embedOrigin}/embed/${videoId}?${params}`;
 }
 
