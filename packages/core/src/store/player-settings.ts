@@ -1,6 +1,8 @@
 // The player's settings follow the active viewer. The network in use is reported by the host,
 // and the cap for that network is declared with every playback start.
 import { DEFAULT_STREAMING, streamingLimit, streamingSettings, type StreamingSettings } from '../streaming';
+import { hasAppSettings } from '../adapter/capabilities';
+import type { AppSettings, ServerAppSettings } from '../app-settings';
 import type { Session } from './session';
 import type { StateBox } from './state';
 import type { VelaState } from './index';
@@ -136,6 +138,18 @@ export class PlayerSettings {
     this.box.update('playerSettings', settings => ({
       ...settings, episodeSpoilers: { ...settings.episodeSpoilers, [key]: value },
     }));
+  }
+
+  /** The viewer's app settings on the server; null when it keeps none (an older Ether, Plex, Jellyfin). */
+  async serverAppSettings(): Promise<ServerAppSettings | null> {
+    const connection = await this.session.ready();
+    return hasAppSettings(connection.adapter) ? connection.adapter.appSettings() : null;
+  }
+
+  /** Saves the viewer's app settings on the server; null when it keeps none. */
+  async saveServerAppSettings(settings: AppSettings): Promise<ServerAppSettings | null> {
+    const connection = await this.session.ready();
+    return hasAppSettings(connection.adapter) ? connection.adapter.saveAppSettings(settings) : null;
   }
 
   private patch(change: Partial<PlayerSettingsState>): void {

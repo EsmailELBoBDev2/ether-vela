@@ -127,4 +127,5 @@ export { AdaptiveWarmGate, adaptiveVod, adaptiveVodPolicy, adaptiveRungs, canCha
 export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingDSP, shapingActive, shapingFor, type AudioShapingRoutes } from './audio/shaping';
 
 export { diagnosticOffer, type DiagnosticHostFacts } from './diagnostics';
+export { APP_SETTINGS_SAVE_DELAY_MS, AppSettingsSync, appSettingsFrom, appSettingsParts, sameAppSettings, serverAppSettings, type AppPlayerSettings, type AppSettings, type AppSettingsSyncHost, type AppSettingsSyncMode, type AppSettingsSyncState, type ServerAppSettings } from './app-settings';
 export { DEFAULT_SIDE_CLIP, DEFAULT_SIDE_CLIP_LINK, SIDE_CLIP_LINK_MAX, SIDE_CLIP_QUALITIES, sideClipEmbedUrl, sideClipHeight, sideClipLayout, sideClipSettings, sideClipVideoId, type SideClipCorner, type SideClipMode, type SideClipQuality, type SideClipSettings, type SideClipSide, type SideClipSize } from './side-clip';
