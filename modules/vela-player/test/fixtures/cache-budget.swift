@@ -31,6 +31,11 @@ enum CacheBudgetProbe {
         check(quarter.hardLimit == 100 * mb && quarter.freeReserve == 250 * mb, "shrink 0.25 near full: \(quarter)")
         check(PlaybackCacheBudget.plan(freeBytes: -5).hardLimit == 320 * mb, "negative free")
 
+        // Read-ahead on a Mac: four minutes with the full budget, scaled down with it, never under ten.
+        check(PlaybackCacheBudget.aheadSegments(hardLimit: 2 * gb) == 60, "ahead with the full budget")
+        check(PlaybackCacheBudget.aheadSegments(hardLimit: gb) == 30, "ahead with half the budget")
+        check(PlaybackCacheBudget.aheadSegments(hardLimit: 100 * mb) == 10, "ahead on a nearly full disk")
+
         // The sweep removes orphaned sessions and keeps one whose lock is held.
         let base = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("aether-segments")
         let live = base.appendingPathComponent("live"), dead = base.appendingPathComponent("dead"), bare = base.appendingPathComponent("bare")

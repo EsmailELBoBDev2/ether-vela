@@ -19,7 +19,7 @@ import type { PlayerLook } from './look';
 import { bubbleLeft, scrubPreviewClearance, scrubberReach, seekPreviewOnSource, timecode, type PlayerView } from './present';
 import { SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
-import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
+import { measureScrubTrack, scrubFraction, scrubPosition, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { playbackTimeline, scrubStep, type PlaybackTimeline } from './timeline';
 import { useTimelineFocus } from './player-focus';
 
@@ -82,6 +82,13 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
+  /** Where a mouse rests on the timeline: previewed as a drag is, without moving anything. */
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [previewFrame, setPreviewFrame] = useState<{
+    source: NonNullable<Props['thumbnail']>;
+    seconds: number;
+    frame: TrickplayFrame | null;
+  } | null>(null);
   const [released, setHeld] = useState<{ seconds: number; at: number; source: string } | null>(null);
   const held = seekPreviewOnSource(released, source);
   const [focused, setFocused] = useState(false);
@@ -153,6 +160,7 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     const press: ScrubGesture = { pageX: event.nativeEvent.pageX, released: false };
     gesture.current = press;
     setTarget(null);
+    setHovered(null);
     onActive(true);
     measureScrubTrack(track, bounds => {
       if (gesture.current !== press) return;
@@ -169,6 +177,19 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     press.released = released;
     updateGesture(press);
   };
+
+  /** A mouse over the timeline on the web. Touch has no hover, and a ten-foot page has its focus. */
+  const hover = Platform.OS === 'web' && !look.tv
+    ? {
+        onPointerMove: (event: { nativeEvent: object }) => {
+          const { pointerType, pageX } = event.nativeEvent as { pointerType?: string; pageX: number };
+          const track = box.current;
+          if (pointerType !== 'mouse' || !track || gesture.current) return;
+          measureScrubTrack(track, bounds => setHovered(scrubPosition(pageX, bounds, duration)));
+        },
+        onPointerLeave: () => { setHovered(null); setPreviewFrame(null); },
+      }
+    : {};
 
   /** Web keys on the focused timeline; the arrows are the chrome's own shortcuts. */
   const keys =
@@ -245,14 +266,9 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     transform: [{ translateX: thumbX.value }, { scale: thumbScale }],
   }));
   // The bubble: the drag or step target, and on TV where a step landed until the engine is there.
-  const preview = disabled ? null : boundedTarget ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : null);
+  const preview = disabled ? null : boundedTarget ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : hovered);
   // Keep the time label immediate. Wait for the preview to settle before asking
   // for a large sprite sheet, so a click or a held step can keep moving the clock.
-  const [previewFrame, setPreviewFrame] = useState<{
-    source: NonNullable<Props['thumbnail']>;
-    seconds: number;
-    frame: TrickplayFrame | null;
-  } | null>(null);
   useEffect(() => {
     if (preview === null || !thumbnail) return;
     let unsubscribe: (() => void) | undefined;
@@ -274,7 +290,9 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
   // all, over the clock row below). Its bottom margin and its wrapper's top margin (in bars.tsx)
   // keep the layout as it was, and the wrapper contains the whole target.
   const reach = scrubberReach(look.tv, look.touch);
-  const still = previewFrame?.source === thumbnail && previewFrame?.seconds === preview ? previewFrame.frame : null;
+  // Under a moving mouse the last frame stays until the next one settles, so the bubble does not flicker.
+  const still = previewFrame?.source === thumbnail && (previewFrame?.seconds === preview || (target === null && hovered !== null))
+    ? previewFrame!.frame : null;
   // The last frame drawn stays mounted (unseen) between previews, so its sheet, a large image, is
   // decoded once rather than each time the bubble comes up.
   const lastStill = useRef<TrickplayFrame | null>(null);
@@ -304,6 +322,7 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
         ...(reach.above || reach.below ? { marginBottom: -reach.below, zIndex: 1 } : {}),
       }}
       {...focus.trackProps}
+      {...hover}
       onStartShouldSetResponderCapture={() => !remoteFocus && !remoteDisabled}
       onMoveShouldSetResponderCapture={() => !remoteFocus && !remoteDisabled}
       onResponderTerminationRequest={() => false}

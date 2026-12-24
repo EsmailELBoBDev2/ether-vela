@@ -2,6 +2,7 @@
 import { View } from 'react-native';
 import { msg } from '@vela/core';
 import { APressable, Glyph, NO_RING, overlaid, useInteraction, Words } from '../../common/controls';
+import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
 import type { ServerOption } from './model';
 
@@ -19,12 +20,15 @@ export function ServerRow({
   server,
   busy,
   removable = !server.selected,
+  preferred,
   onSelect,
   onRemove,
 }: {
   server: ServerOption;
   busy: boolean;
   removable?: boolean;
+  /** Takes the remote's focus as the list opens. */
+  preferred?: boolean;
   onSelect(id: string): void;
   onRemove(id: string): void;
 }) {
@@ -59,6 +63,7 @@ export function ServerRow({
     busy,
   );
   const disabled = busy && !server.selected;
+  const claim = useFocusClaim(preferred && !disabled);
   return (
     <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
       <APressable
@@ -66,6 +71,7 @@ export function ServerRow({
           onSelect(server.id);
         }}
         disabled={disabled}
+        hasTVPreferredFocus={claim}
         accessibilityRole="button"
         accessibilityState={{ selected: server.selected, disabled }}
         testID={`server-${server.id}`}

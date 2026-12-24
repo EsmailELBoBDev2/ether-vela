@@ -40,6 +40,14 @@ struct PlaybackCacheBudget: Equatable {
         return PlaybackCacheBudget(byteBudget: hardLimit, hardLimit: hardLimit, freeReserve: reserve)
     }
 
+    /// How many segments (about 4 s each) a film may be read ahead on a Mac: four minutes with the full
+    /// budget, less on a nearly full disk, never under the engine's own ten. They are on disk, so memory
+    /// stays the same, and the hard limit still holds: a film too large for it keeps what fits. Other Apple
+    /// devices keep the engine's ten: their free space and flash wear have not been measured.
+    static func aheadSegments(hardLimit: Int) -> Int {
+        max(10, min(60, hardLimit / (ceiling / 60)))
+    }
+
     /// Bytes free for the app on the temporary directory's volume (purgeable space included on iOS).
     static func freeBytes(at directory: URL = URL(fileURLWithPath: NSTemporaryDirectory())) -> Int64? {
         // tvOS has no important-usage figure; there purgeable space does not count, which errs small.

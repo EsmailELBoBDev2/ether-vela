@@ -131,6 +131,13 @@ for Dolby Digital and Dolby Digital Plus. Hardware AV1 (Apple TV 4K third genera
 software, so AV1 is not claimed to servers). Gapless album playback: AetherEngine has no queued
 next-item path; a gap between tracks remains.
 
+**Read-ahead on a Mac (2026-12-24).** A film on a Mac is read up to 60 segments (about four minutes)
+ahead instead of the engine's ten (`PlaybackCacheBudget.aheadSegments`), scaled down with the disk budget
+below. Measured with the Mac player library on an M5 Max, server silent for two minutes, 26 Mbit/s 1080p:
+ten segments paused for 80 s, sixty did not pause. Memory was the same (about 200 MB; 515 and 527 MB with an
+82 Mbit/s 4K film), because segments are on disk. The 4K film filled the 2 GB limit without a rejected write
+or a pause, and jumps landed in 0.4 to 1.6 s. Not measured on other Apple devices, which keep ten.
+
 **Segment cache sizing (2026-11-22).** A 4K TrueHD Atmos remux on the Basement Apple TV filled the
 volume (`storageExhausted`, ENOSPC) and the killed sessions left 2.7 GB in `tmp/aether-segments`, so not
 even the production build could be reinstalled (0 bytes free). Every load now sets

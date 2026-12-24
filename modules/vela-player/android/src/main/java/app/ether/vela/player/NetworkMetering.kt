@@ -9,6 +9,9 @@ import android.net.NetworkCapabilities
 
 object NetworkMetering {
   @Volatile private var meteredValue = false
+  /** What carries the traffic (`cable`, `wifi`, `cellular`, `other`), for problem reports. Known once [metered] was asked. */
+  @Volatile var connection: String? = null
+    private set
   private var registered = false
   /** Hears every change, once the app listens. */
   @Volatile var changed: ((Boolean) -> Unit)? = null
@@ -18,11 +21,19 @@ object NetworkMetering {
     val connectivity = context?.getSystemService(ConnectivityManager::class.java) ?: return false
     if (!registered) {
       registered = true
-      meteredValue = metered(connectivity.getNetworkCapabilities(connectivity.activeNetwork))
+      val active = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+      meteredValue = metered(active)
+      connection = kind(active)
       try {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-          override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = update(metered(capabilities))
-          override fun onLost(network: Network) = update(false)
+          override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            connection = kind(capabilities)
+            update(metered(capabilities))
+          }
+          override fun onLost(network: Network) {
+            connection = null
+            update(false)
+          }
         })
       } catch (_: SecurityException) {
         // Without the network-state permission: the path as it stood, never updated.
@@ -35,6 +46,14 @@ object NetworkMetering {
     if (next == meteredValue) return
     meteredValue = next
     changed?.invoke(next)
+  }
+
+  private fun kind(capabilities: NetworkCapabilities?): String? = when {
+    capabilities == null -> null
+    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "cable"
+    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+    else -> "other"
   }
 
   private fun metered(capabilities: NetworkCapabilities?): Boolean =

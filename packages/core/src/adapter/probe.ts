@@ -45,7 +45,7 @@ function candidates(input: string): string[] {
  */
 export async function probeServer(input: string, device: PlexDevice, pageSecure: boolean, ether = false): Promise<Probe> {
   const tried = candidates(input);
-  let parsed = false, blocked = '';
+  let parsed = false, blocked = '', answered = '';
   for (const candidate of tried) {
     let address: { origin: string; basePath: string };
     try { address = serverAddress(candidate, 'jellyfin'); } catch { continue; }
@@ -72,9 +72,11 @@ export async function probeServer(input: string, device: PlexDevice, pageSecure:
     const identity = plex?.MediaContainer as Record<string, unknown> | undefined;
     const machine = plexMachine(identity?.machineIdentifier);
     if (machine) return { state: 'found', kind: 'plex', name: '', version: text(identity?.version, 40), url: address.origin, machineIdentifier: machine };
-    // Any readable answer (even an error page) means the address is reachable but not a media server.
-    if (await fetch(base, { method: 'HEAD', redirect: 'manual', credentials: 'same-origin', signal: timeoutSignal(PROBE_MS) }).then(() => true, () => false)) return { state: 'unsupported', kind: '', name: '', version: '', url: base };
+    // Any readable answer (even an error page) means the address is reachable but not a media server. An address
+    // typed without a scheme can still be one over plain HTTP, so that is asked before saying so.
+    if (!answered && await fetch(base, { method: 'HEAD', redirect: 'manual', credentials: 'same-origin', signal: timeoutSignal(PROBE_MS) }).then(() => true, () => false)) answered = base;
   }
+  if (answered) return { state: 'unsupported', kind: '', name: '', version: '', url: answered };
   if (blocked) return { state: 'insecure', kind: '', name: '', version: '', url: blocked };
   return { state: parsed ? 'unreachable' : 'invalid', kind: '', name: '', version: '', url: '' };
 }

@@ -1,6 +1,7 @@
 // The contract's events in modules/vela-player/web/engine/model.ts shapes: snapshots (at most four a second, and on
 // every state change), observations (at most one a second, at least one every ten), errors and command results.
 import Foundation
+import Network
 
 final class PlayerReport {
     struct DiscoveredSubtitle: Equatable {
@@ -274,7 +275,8 @@ final class PlayerReport {
             "diagnostics": [
                 "implementation": "vela-aether",
                 "metadataDiscrepancies": [String](),
-            ],
+                "connection": ConnectionKind.shared.value ?? NSNull(),
+            ] as [String: Any],
             "waiting": phase == "loading" || phase == "buffering",
             "volume": volume,
             "muted": muted,
@@ -521,5 +523,31 @@ struct SidecarSubtitle {
     /// sidecar on any path, which only the player draws: asking the server would only start a new source.
     static func offIsLocal(playsOriginal: Bool, current: VelaPlanTrack?) -> Bool {
         playsOriginal || current?.isExternal == true
+    }
+}
+
+/// What carries the traffic (`cable`, `wifi`, `cellular`, `other`), for problem reports: a kind, never a name.
+final class ConnectionKind: @unchecked Sendable {
+    static let shared = ConnectionKind()
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var kind: String?
+    var value: String? { lock.withLock { kind } }
+
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            // The interfaces are listed in the order the system prefers them.
+            let next: String?
+            switch path.status == .satisfied ? path.availableInterfaces.first?.type : nil {
+            case nil: next = nil
+            case .wiredEthernet: next = "cable"
+            case .wifi: next = "wifi"
+            case .cellular: next = "cellular"
+            default: next = "other"
+            }
+            guard let self else { return }
+            self.lock.withLock { self.kind = next }
+        }
+        monitor.start(queue: DispatchQueue(label: "app.ether.vela.connection", qos: .utility))
     }
 }
