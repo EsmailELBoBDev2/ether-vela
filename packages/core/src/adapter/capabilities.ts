@@ -5,6 +5,7 @@ import type { EventHandler } from '../protocol/sse';
 import type { ServerAdapter, ServerDescription } from './index';
 import type { ScreenTarget } from '../screens/keys';
 import type { ScreenStreamQuery } from '../screens/stream';
+import type { AppSettings, ServerAppSettings } from '../app-settings';
 
 export interface MediaVersion { id: string; name: string; audioTrackId?: string }
 export interface TitleActions {
@@ -696,4 +697,13 @@ export interface SideClips {
 }
 export function hasSideClips(adapter: ServerAdapter): adapter is ServerAdapter & SideClips {
   return 'sideClip' in adapter && typeof (adapter as unknown as SideClips).sideClip === 'function';
+}
+
+/** The viewer's app settings kept by the server (Ether's /app-settings); null when this server keeps none. */
+export interface AppSettingsStore {
+  appSettings(): Promise<ServerAppSettings | null>;
+  saveAppSettings(settings: AppSettings): Promise<ServerAppSettings | null>;
+}
+export function hasAppSettings(adapter: ServerAdapter): adapter is ServerAdapter & AppSettingsStore {
+  return 'appSettings' in adapter && typeof (adapter as unknown as AppSettingsStore).appSettings === 'function';
 }
