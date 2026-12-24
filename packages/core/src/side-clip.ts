@@ -9,8 +9,8 @@ export type SideClipMode = 'off' | 'corner' | 'split';
 export type SideClipCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type SideClipSide = 'left' | 'right' | 'top' | 'bottom';
 export type SideClipSize = 'small' | 'medium' | 'large';
-/** The tallest copy the server keeps; 'auto' lets it pick (up to 1080p). */
-export type SideClipQuality = 'auto' | '480' | '720' | '1080';
+/** The tallest copy the server keeps, rounding down when YouTube lacks that height; 'auto' lets it pick (up to 1080p). */
+export type SideClipQuality = 'auto' | '144' | '240' | '360' | '480' | '720' | '1080';
 
 export interface SideClipSettings {
   mode: SideClipMode;
@@ -31,7 +31,7 @@ const MODES: readonly SideClipMode[] = ['off', 'corner', 'split'];
 const CORNERS: readonly SideClipCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const SIDES: readonly SideClipSide[] = ['left', 'right', 'top', 'bottom'];
 const SIZES: readonly SideClipSize[] = ['small', 'medium', 'large'];
-const QUALITIES: readonly SideClipQuality[] = ['auto', '480', '720', '1080'];
+export const SIDE_CLIP_QUALITIES: readonly SideClipQuality[] = ['auto', '1080', '720', '480', '360', '240', '144'];
 export const SIDE_CLIP_LINK_MAX = 300;
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -48,7 +48,7 @@ export function sideClipSettings(stored: string | null | undefined): SideClipSet
     corner: pick(raw.corner, CORNERS, DEFAULT_SIDE_CLIP.corner),
     side: pick(raw.side, SIDES, DEFAULT_SIDE_CLIP.side),
     size: pick(raw.size, SIZES, DEFAULT_SIDE_CLIP.size),
-    quality: pick(raw.quality, QUALITIES, DEFAULT_SIDE_CLIP.quality),
+    quality: pick(raw.quality, SIDE_CLIP_QUALITIES, DEFAULT_SIDE_CLIP.quality),
     link,
   };
 }
