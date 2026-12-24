@@ -83,7 +83,7 @@ function sideClipGroup(settings: SideClipSettings, set: (next: SideClipSettings)
   const link = settings.link.trim();
   return {
     id: 'side-clip', title: 'Brain rot mode', rows,
-    note: 'Plays muted and on repeat while you watch, on this device and for this profile only. Your server downloads the clip once and keeps it, so YouTube is not asked every time. Clip quality applies to that saved copy and rounds down when YouTube lacks that height; YouTube's own player picks its quality by itself. Hover the clip while it plays to change it there.',
+    note: 'Plays muted and on repeat while you watch, on this device and for this profile only. Your server downloads the clip once and keeps it, so YouTube is not asked every time. Clip quality applies to that saved copy and rounds down when YouTube lacks that height; the YouTube player picks its quality by itself. Hover the clip while it plays to change it there.',
     field: {
       label: 'YouTube link', value: settings.link, placeholder: DEFAULT_SIDE_CLIP_LINK,
       hint: 'Paste a YouTube link (youtube.com, youtu.be or Shorts). Tall and wide videos both fit. Empty uses Subway Surfers gameplay.',
