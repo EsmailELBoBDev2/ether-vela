@@ -1,11 +1,20 @@
 // The player's settings follow the active viewer. The network in use is reported by the host,
 // and the cap for that network is declared with every playback start.
 import { DEFAULT_STREAMING, streamingLimit, streamingSettings, type StreamingSettings } from '../streaming';
-import { hasAppSettings } from '../adapter/capabilities';
+import type { ServerAdapter } from '../adapter/capabilities';
 import type { AppSettings, ServerAppSettings } from '../app-settings';
 import type { Session } from './session';
 import type { StateBox } from './state';
 import type { VelaState } from './index';
+
+/** The viewer's app settings kept by the server (Ether's /app-settings); null when this server keeps none. */
+export interface AppSettingsStore {
+  appSettings(): Promise<ServerAppSettings | null>;
+  saveAppSettings(settings: AppSettings): Promise<ServerAppSettings | null>;
+}
+export function hasAppSettings(adapter: ServerAdapter): adapter is ServerAdapter & AppSettingsStore {
+  return 'appSettings' in adapter && typeof (adapter as unknown as AppSettingsStore).appSettings === 'function';
+}
 
 /** Fit shows the whole picture (bars where the shapes differ); fill covers the screen, cropping. */
 export type PictureFit = 'fit' | 'fill';
