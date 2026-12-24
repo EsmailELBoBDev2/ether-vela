@@ -77,7 +77,12 @@ final class PlaybackClient {
     /// Aether's source bytes (`demuxerBytesFetched`, once a second): those of earlier loads, and this one's.
     private var fetchedBefore: Int64 = 0
     private var fetched: Int64 = 0
-    var receivedMediaBytes: Int64? { headers.isEmpty ? nil : received.total }
+    /// Media bytes alone, for measuring the connection: Ether's links carry no headers, so Aether reads them
+    /// itself and only its own count knows them.
+    var receivedMediaBytes: Int64? {
+        let bytes = received.total + fetchedBefore + fetched
+        return bytes > 0 ? bytes : nil
+    }
     var loadProgress: Int64 { received.total + fetchedBefore + fetched + startupReached }
     /// The newest video frame the engine decoded, and whether the picture moves with the clock
     /// (PresentationProgress): `paused-for-cache` and `time-pos` report what is on screen.
