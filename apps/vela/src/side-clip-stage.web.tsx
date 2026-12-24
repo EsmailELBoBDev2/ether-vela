@@ -59,7 +59,7 @@ export function SideClipStage({ settings, children }: { settings: SideClipSettin
   };
   const clip = !layout || source.kind === 'waiting' ? null : source.kind === 'file'
     ? createElement('video', {
-      src: source.url, autoPlay: true, muted: true, loop: true, playsInline: true, disablePictureInPicture: true, 'aria-label': 'Side video',
+      src: source.url, autoPlay: true, muted: true, loop: true, playsInline: true, disablePictureInPicture: true, 'aria-label': 'Brain rot clip',
       'data-testid': 'side-clip',
       onLoadedMetadata: (event: { currentTarget: HTMLVideoElement }) => {
         const { videoWidth, videoHeight } = event.currentTarget;
@@ -68,7 +68,7 @@ export function SideClipStage({ settings, children }: { settings: SideClipSettin
       style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block', background: '#000' },
     })
     : <VelaEmbedView playerUrl={embedUrl} handshake={EMBED_LISTENING} page="" pageOrigin=""
-      onMessage={() => {}} onFailure={() => setSource({ kind: 'waiting' })} accessibilityLabel="Side video" testID="side-clip" style={StyleSheet.absoluteFill} />;
+      onMessage={() => {}} onFailure={() => setSource({ kind: 'waiting' })} accessibilityLabel="Brain rot clip" testID="side-clip" style={StyleSheet.absoluteFill} />;
   return (
     <View style={StyleSheet.absoluteFill} onLayout={onLayout} pointerEvents="box-none">
       <View style={layout ? { position: 'absolute', ...layout.main } : StyleSheet.absoluteFill} pointerEvents="box-none">{children}</View>

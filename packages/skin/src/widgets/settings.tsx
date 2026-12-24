@@ -16,7 +16,7 @@ import { useLook } from './common/look';
 import { TextField } from './common/text-field';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-/** A group of choices with one text field under them (Side video: the clip's link). */
+/** A group of choices with one text field under them (Brain rot mode: the clip's link). */
 export interface SettingsTextGroup {
   id: string;
   title: string;

@@ -94,7 +94,7 @@ function SettingsPage({ active }: { active: boolean }) {
 
 const off = { value: 'off', label: 'Off' };
 
-/** Settings → Side video: a muted, looping clip beside whatever plays, in a corner or a split. */
+/** Settings → Brain rot mode: a muted, looping clip beside whatever plays, in a corner or a split. */
 function sideClipGroup(settings: SideClipSettings, set: (next: SideClipSettings) => void): SettingsTextGroup {
   const rows: SettingsTextGroup['rows'] = [
     { id: 'side-clip-mode', name: 'Show', enabled: true, current: settings.mode,
@@ -116,7 +116,7 @@ function sideClipGroup(settings: SideClipSettings, set: (next: SideClipSettings)
   );
   const link = settings.link.trim();
   return {
-    id: 'side-clip', title: 'Side video', rows,
+    id: 'side-clip', title: 'Brain rot mode', rows,
     note: 'Plays muted and on repeat while you watch, on this device and for this profile only. Your server downloads the clip once and keeps it, so YouTube is not asked every time.',
     field: {
       label: 'YouTube link', value: settings.link, placeholder: DEFAULT_SIDE_CLIP_LINK,

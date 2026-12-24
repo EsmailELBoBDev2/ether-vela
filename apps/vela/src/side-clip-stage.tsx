@@ -1,4 +1,4 @@
-// The side clip on the watch screen (Settings → Side video): the playing title in its box and a muted,
+// The side clip on the watch screen (Settings → Brain rot mode): the playing title in its box and a muted,
 // looping clip beside it or over a corner. Apps show the clip in YouTube's player; the web build
 // (side-clip-stage.web.tsx) plays the copy the server downloaded once into its clip cache.
 import { EMBED_LISTENING, nativeEmbedHostOrigin, nativeEmbedPage, sideClipEmbedUrl, sideClipLayout, type SideClipSettings } from '@vela/core';
@@ -30,7 +30,7 @@ export function SideClipStage({ settings, children }: { settings: SideClipSettin
       {layout && source ? (
         <View pointerEvents="none" style={{ position: 'absolute', ...layout.clip, overflow: 'hidden', backgroundColor: '#000', borderRadius: settings!.mode === 'corner' ? 10 : 0 }}>
           <VelaEmbedView playerUrl={source.playerUrl} handshake={EMBED_LISTENING} page={source.page} pageOrigin={source.pageOrigin}
-            onMessage={() => {}} onFailure={() => {}} accessibilityLabel="Side video" testID="side-clip" style={StyleSheet.absoluteFill} />
+            onMessage={() => {}} onFailure={() => {}} accessibilityLabel="Brain rot clip" testID="side-clip" style={StyleSheet.absoluteFill} />
         </View>
       ) : null}
     </View>
