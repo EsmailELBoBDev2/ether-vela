@@ -33,6 +33,9 @@ function cachedFile(id: string, fetchClip: (id: string, signal?: AbortSignal) =>
   return file;
 }
 
+/** Room left for the player's title (top) and controls (bottom), so a corner clip never covers them. */
+const PLAYER_STRIPS = { top: 88, bottom: 132 };
+
 export function SideClipStage({ settings, children }: { settings: SideClipSettings | null; children: ReactNode }) {
   const { store } = useVela();
   const [area, setArea] = useState({ width: 0, height: 0 });
@@ -49,7 +52,7 @@ export function SideClipStage({ settings, children }: { settings: SideClipSettin
     return () => { current = false; };
   }, [id, store]);
   const embedUrl = useMemo(() => id ? sideClipEmbedUrl(id, window.location.origin) : '', [id]);
-  const layout = settings && id ? sideClipLayout(settings, area.width, area.height, 16, aspect) : null;
+  const layout = settings && id ? sideClipLayout(settings, area.width, area.height, 16, aspect, PLAYER_STRIPS) : null;
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     setArea(current => current.width === width && current.height === height ? current : { width, height });
