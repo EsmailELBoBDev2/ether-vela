@@ -59,7 +59,7 @@ test('the device and server documents map both ways', () => {
   const doc = appSettingsFrom(player, clip);
   expect(doc).toMatchObject({ streamingQualityWifi: '1080p', streamingQualityMobile: '360p', autoplayNext: false, stillWatching: 5, skipIntro: 'automatic', skipCredits: 'off', skipRecap: 'button' });
   expect(doc.hideSpoilers).toEqual({ stills: false, summaries: false, names: true });
-  expect(doc.brainRot).toEqual({ show: 'split', corner: 'bottom-right', side: 'top', size: 'medium', quality: 'auto', url: 'https://youtu.be/i0M4ARe9v0Y' });
+  expect(doc.brainRot).toEqual({ show: 'split', corner: 'bottom-right', side: 'top', size: 'medium', quality: 'auto', delay: 0, url: 'https://youtu.be/i0M4ARe9v0Y' });
   const back = appSettingsParts(JSON.parse(JSON.stringify(doc)));
   expect(appSettingsFrom(back.player, back.clip)).toEqual(doc);
 });

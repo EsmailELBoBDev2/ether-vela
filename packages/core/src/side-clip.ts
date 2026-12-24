@@ -11,6 +11,14 @@ export type SideClipSide = 'left' | 'right' | 'top' | 'bottom';
 export type SideClipSize = 'small' | 'medium' | 'large';
 /** The tallest copy the server keeps, rounding down when YouTube lacks that height; 'auto' lets it pick (up to 1080p). */
 export type SideClipQuality = 'auto' | '144' | '240' | '360' | '480' | '720' | '1080' | '1440' | '2160';
+/** Minutes of attention span the viewer allows before the clip appears. */
+export type SideClipDelay = 0 | 1 | 2 | 5 | 10 | 15 | 20 | 30 | 45 | 60;
+export const SIDE_CLIP_DELAYS: readonly SideClipDelay[] = [0, 1, 2, 5, 10, 15, 20, 30, 45, 60];
+
+/** A stored attention span, anything else being "right away". */
+export function sideClipDelay(value: unknown): SideClipDelay {
+  return typeof value === 'number' && (SIDE_CLIP_DELAYS as readonly number[]).includes(value) ? value as SideClipDelay : 0;
+}
 
 export interface SideClipSettings {
   mode: SideClipMode;
@@ -18,6 +26,8 @@ export interface SideClipSettings {
   side: SideClipSide;
   size: SideClipSize;
   quality: SideClipQuality;
+  /** Attention span: minutes of the title before the clip appears; 0 shows it right away. */
+  delayMinutes: SideClipDelay;
   /** What the viewer pasted: a YouTube link or a bare video id. */
   link: string;
 }
@@ -25,7 +35,7 @@ export interface SideClipSettings {
 /** Subway Surfers gameplay, 16:9, published as free to use. */
 export const DEFAULT_SIDE_CLIP_LINK = 'https://www.youtube.com/watch?v=i0M4ARe9v0Y';
 
-export const DEFAULT_SIDE_CLIP: SideClipSettings = { mode: 'off', corner: 'bottom-right', side: 'right', size: 'medium', quality: 'auto', link: DEFAULT_SIDE_CLIP_LINK };
+export const DEFAULT_SIDE_CLIP: SideClipSettings = { mode: 'off', corner: 'bottom-right', side: 'right', size: 'medium', quality: 'auto', delayMinutes: 0, link: DEFAULT_SIDE_CLIP_LINK };
 
 const MODES: readonly SideClipMode[] = ['off', 'corner', 'split'];
 const CORNERS: readonly SideClipCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -49,6 +59,7 @@ export function sideClipSettings(stored: string | null | undefined): SideClipSet
     side: pick(raw.side, SIDES, DEFAULT_SIDE_CLIP.side),
     size: pick(raw.size, SIZES, DEFAULT_SIDE_CLIP.size),
     quality: pick(raw.quality, SIDE_CLIP_QUALITIES, DEFAULT_SIDE_CLIP.quality),
+    delayMinutes: sideClipDelay(raw.delayMinutes),
     link,
   };
 }
