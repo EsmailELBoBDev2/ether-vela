@@ -19,6 +19,9 @@ import { backToOrigin } from '../src/router';
 import { aboutApp, setTvKeyboardPreference } from '../src/data/platform';
 import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel } from '../src/viewer-prompt-settings';
 import { useVela } from '../src/vela';
+import { useSideClip } from '../src/side-clip-preference';
+import { DEFAULT_SIDE_CLIP_LINK, sideClipVideoId, type SideClipSettings } from '@vela/core';
+import type { SettingsTextGroup } from '@vela/skin/src/widgets/settings';
 import { ProblemReportSheet } from '../src/problem-report-sheet';
 import { televisionTopClearance } from '../src/window-clearance';
 
@@ -65,6 +68,7 @@ function SettingsPage({ active }: { active: boolean }) {
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
   const upscaling = useVideoUpscalingPreference(active);
+  const sideClip = useSideClip();
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
       <SettingsScreen active={active && !reportOpen} onBack={leaveSettings} launch={launchSettings} liveTv={liveAvailable ? liveTvEntry : undefined}
@@ -81,9 +85,44 @@ function SettingsPage({ active }: { active: boolean }) {
           setTvKeyboardPreference(enabled);
           setVelaKeyboard(enabled);
         },
-      } : undefined} />
+      } : undefined} textGroups={sideClip ? [sideClipGroup(...sideClip)] : undefined} />
       {offer && <ProblemReportSheet key={serverId} serverId={serverId} open={reportOpen}
         close={() => setReportServer(undefined)} />}
     </SafeAreaView>
   );
+}
+
+const off = { value: 'off', label: 'Off' };
+
+/** Settings → Side video: a muted, looping clip beside whatever plays, in a corner or a split. */
+function sideClipGroup(settings: SideClipSettings, set: (next: SideClipSettings) => void): SettingsTextGroup {
+  const rows: SettingsTextGroup['rows'] = [
+    { id: 'side-clip-mode', name: 'Show', enabled: true, current: settings.mode,
+      choices: [off, { value: 'corner', label: 'In a corner' }, { value: 'split', label: 'Split screen' }],
+      pick: value => set({ ...settings, mode: value === 'corner' || value === 'split' ? value : 'off' }) },
+  ];
+  if (settings.mode === 'corner') rows.push(
+    { id: 'side-clip-corner', name: 'Corner', enabled: true, current: settings.corner,
+      choices: [{ value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' }],
+      pick: value => set({ ...settings, corner: value as SideClipSettings['corner'] }) },
+    { id: 'side-clip-size', name: 'Size', enabled: true, current: settings.size,
+      choices: [{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }],
+      pick: value => set({ ...settings, size: value as SideClipSettings['size'] }) },
+  );
+  if (settings.mode === 'split') rows.push(
+    { id: 'side-clip-side', name: 'Clip side', enabled: true, current: settings.side,
+      choices: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }],
+      pick: value => set({ ...settings, side: value as SideClipSettings['side'] }) },
+  );
+  const link = settings.link.trim();
+  return {
+    id: 'side-clip', title: 'Side video', rows,
+    note: 'Plays muted and on repeat while you watch, on this device and for this profile only. Your server downloads the clip once and keeps it, so YouTube is not asked every time.',
+    field: {
+      label: 'YouTube link', value: settings.link, placeholder: DEFAULT_SIDE_CLIP_LINK,
+      hint: 'Paste a YouTube link (youtube.com, youtu.be or Shorts). Tall and wide videos both fit. Empty uses Subway Surfers gameplay.',
+      ...(link && !sideClipVideoId(link) ? { problem: "That isn't a YouTube link. Copy it from YouTube's Share button." } : {}),
+      onChange: value => set({ ...settings, link: value }),
+    },
+  };
 }
