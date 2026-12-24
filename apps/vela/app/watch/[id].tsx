@@ -367,7 +367,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
       }}>
         {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
           <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
-            <SideClipStage settings={target.kind === 'extra' ? null : sideClip?.[0] ?? null}>
+            <SideClipStage settings={target.kind === 'extra' ? null : sideClip?.[0] ?? null} onChange={sideClip?.[1]}>
               <WatchSessionHandoff {...session.view} ref={playerView} handoffFrom={stageReplacement ? handoffFrom : undefined}
                 onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} />
             </SideClipStage>
