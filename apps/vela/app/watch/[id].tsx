@@ -15,6 +15,8 @@ import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
+import { SideClipStage } from '../../src/side-clip-stage';
+import { useSideClip } from '../../src/side-clip-preference';
 import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
@@ -271,6 +273,8 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     : target.kind === 'extra'
       ? extraTitle || session.view.plan?.title || msg('ui.nowPlaying')
       : heading(skin?.env.detail);
+  // Settings → Side video: a muted clip beside or over the picture, chosen per viewer on this device.
+  const sideClip = useSideClip();
   // Now Playing (the system's controls): the heading the chrome shows, and the title's poster.
   const poster = target.kind === 'title' ? skin?.env.detail?.title[0]?.poster : undefined;
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
@@ -279,7 +283,9 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
         <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
-          <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
+          <SideClipStage settings={target.kind === 'extra' ? null : sideClip?.[0] ?? null}>
+            <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
+          </SideClipStage>
         </View>
       ) : null}
     </RouteSurface>

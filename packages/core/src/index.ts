@@ -113,3 +113,4 @@ export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } fr
 
 export { clientLaunchOrigin, clientLaunchRetryRequest } from './client-launch';
 export type { ClientLaunch, ClientLaunchAction } from './wire';
+export { DEFAULT_SIDE_CLIP, DEFAULT_SIDE_CLIP_LINK, SIDE_CLIP_LINK_MAX, sideClipEmbedUrl, sideClipLayout, sideClipSettings, sideClipVideoId, type SideClipCorner, type SideClipMode, type SideClipSettings, type SideClipSide, type SideClipSize } from './side-clip';

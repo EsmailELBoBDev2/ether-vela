@@ -10,7 +10,7 @@ import { hasSubtitleSearch, type SubtitleLanguages, type SubtitleSearchResult } 
 import { deviceLanguages, type SubtitleLanguage } from '../subtitle-languages';
 import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
-import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
+import { hasEventStream, hasLibraryLive, hasTitleManagement, hasSideClips, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
 import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
@@ -2843,6 +2843,12 @@ export class Playback {
     const connection = await this.session.ready();
     const next = await episodeAfter(episode, id => connection.adapter.detail(id));
     return next ? card(next, '', await connection.images()) : null;
+  }
+
+  /** The viewer's side clip from the current server's clip cache (see `SideClips`). */
+  async sideClip(videoId: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string } | 'preparing' | null> {
+    const connection = await this.session.ready();
+    return hasSideClips(connection.adapter) ? connection.adapter.sideClip(videoId, signal) : null;
   }
 
   /**
