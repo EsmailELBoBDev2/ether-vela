@@ -557,13 +557,17 @@ test('Escape cancels a live dial before unpinning stats', async ({ app, browser,
     await pin(page, screen);
     const channel = page.url();
     const dial = page.locator('[aria-label="Channels"] [role="button"]');
+    // One press tunes at once; a second right after it dials instead (#228).
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => page.url()).not.toBe(channel);
+    const tuned = page.url();
     await page.keyboard.press('ArrowDown');
     await dial.waitFor({ timeout: 1000 });
     await page.keyboard.press('Escape');
     await expect(screen.getByTestId('player-stats')).toBeVisible();
     await page.clock.runFor(1500);
     expect(await dial.count()).toBe(0);
-    expect(page.url()).toBe(channel);
+    expect(page.url()).toBe(tuned);
     await page.keyboard.press('Escape');
     await expect(screen.getByTestId('player-stats')).toBeHidden();
   } finally {

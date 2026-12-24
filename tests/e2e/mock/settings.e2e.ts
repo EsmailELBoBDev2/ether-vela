@@ -105,6 +105,7 @@ describe('Settings deterministic release gate', () => {
     await expect(back).toBeFocused();
     for (const [group, choice] of [
       ['On launch', 'Home'],
+      ['When you open Live TV', 'Guide'],
       ["Ask who's watching when Vela opens", 'Off'],
       ['Ask after time away', 'Off'],
     ] as const) {
