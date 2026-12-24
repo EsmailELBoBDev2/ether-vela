@@ -214,6 +214,8 @@ export interface Snapshot {
     metadataDiscrepancies: string[];
     subtitleFailures?: string[];
     recoveryHistory?: RecoveryDiagnostic[];
+    /** What carries the traffic, where the host can tell: a kind, never a network's name. */
+    connection?: 'cable' | 'wifi' | 'cellular' | 'other' | null;
   };
   live: LiveSnapshot | null;
   seekTarget: number | null;

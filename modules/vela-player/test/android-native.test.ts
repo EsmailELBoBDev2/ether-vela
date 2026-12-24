@@ -49,7 +49,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   try {
     const sources = ['PlaybackPlan', 'PlayerState', 'PlayerReport', 'SubtitleWindowClock', 'SubtitleLook', 'OutputPreferences', 'TimeshiftClock', 'PlaybackBuffering', 'PlayStartLog']
       .map(file => join(source, file + '.kt'));
-    const stubs = ['Clock', 'Log', 'Format', 'SourceProbe', '../Json'].map(file => join(fixtures, file + '.kt'));
+    const stubs = ['Clock', 'Log', 'Format', 'NetworkMetering', 'SourceProbe', '../Json'].map(file => join(fixtures, file + '.kt'));
     const jar = join(scratch, 'report.jar');
     const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', jar], { stderr: 'pipe' });
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);

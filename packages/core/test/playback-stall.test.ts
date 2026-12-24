@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { DiagnosticRing } from '../src/diagnostics';
 import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, parkedBeforeGap, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallVerdict, stallWatch, tailDeadline, type StallSample } from '../src/store/stall';
 import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
@@ -302,7 +303,7 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
 async function withPlayback(options: {
-  web?: boolean; devicePlatform?: string; measuresDirectDelivery?: boolean; historyBps?: number; echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean }, run: (h: {
+  web?: boolean; diagnostics?: DiagnosticRing; devicePlatform?: string; measuresDirectDelivery?: boolean; historyBps?: number; echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number, blocked?: boolean) => Promise<void>; now: () => number;
   requests: string[]; starts: PlaybackRequest[]; bitrateCaps: (number | undefined)[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
@@ -388,7 +389,7 @@ async function withPlayback(options: {
       playbackScreenSize: () => ({ width: 1440, height: 900 }), features: { adaptiveHLS: { available: ether } } };
     const box = new StateBox({ playback: initialPlayback, playerSettings: { metered: false }, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {}, undefined, undefined, undefined, true,
-      options.historyBps === undefined ? undefined : { get: () => JSON.stringify({ bps: options.historyBps, at: 0 }), set() {} });
+      options.historyBps === undefined ? undefined : { get: () => JSON.stringify({ bps: options.historyBps, at: 0 }), set() {} }, options.diagnostics);
     await run({ playback, box, advance, now: () => clock, requests, starts, bitrateCaps, startPositions, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
@@ -488,6 +489,19 @@ test('a jump the server holds for 25 seconds stays loading and is never given up
     playback.snapshot({ ...sample, sessionId: session(), state: 'playing', position: 3001 });
     expect(box.get().playback.phase).toBe('playing');
     expect(stops.length).toBeLessThanOrEqual(1);
+    await playback.stop();
+  });
+});
+
+test('the problem report says where the sound goes and what carries the film, once until it changes', async () => {
+  const diagnostics = new DiagnosticRing();
+  await withPlayback({ web: true, diagnostics }, async ({ playback }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    const seen = (route: string | undefined, connection: 'wifi' | 'cable' | undefined) => playback.snapshot({
+      sessionId: 's1', live: null, state: 'playing', position: 2468, format: { audioOut: { route } }, diagnostics: { connection } });
+    seen(undefined, undefined); seen('speaker', 'wifi'); seen('speaker', 'wifi'); seen('bluetooth', 'wifi');
+    const lines = diagnostics.report({ app: {}, device: {}, decoders: [], audio: {} } as never, 'skin', 'playback').log.map(line => line.message);
+    expect(lines).toEqual(['Sound output: speaker, connection: wifi', 'Sound output: bluetooth, connection: wifi']);
     await playback.stop();
   });
 });

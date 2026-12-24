@@ -2955,6 +2955,16 @@ export class Playback {
     return typeof shown.revision !== 'number' || ahead.revision > shown.revision ? { ...shown, revision: ahead.revision } : shown;
   }
 
+  private outputNoted = '';
+  /** Where the sound goes and what carries the film: once a session in the problem report's log, and at each change. */
+  private noteOutput(sessionId: string, sound: string | undefined, connection: string | null | undefined): void {
+    if (!sound && !connection) return;
+    const next = `Sound output: ${sound ?? 'unknown'}, connection: ${connection ?? 'unknown'}`;
+    if (sessionId + next === this.outputNoted) return;
+    this.outputNoted = sessionId + next;
+    this.diagnostics?.log('info', 'playback', next);
+  }
+
   /** Records playback evidence and returns true when it starts a resolution fallback. */
   snapshot(snapshot: LiveObservation & StallSample & {
     duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null;
@@ -2962,9 +2972,12 @@ export class Playback {
     video?: { width: number; height: number } | null;
     directBody?: { bytes: number; bps: number; at: number };
     receivedMediaBytes?: number | null;
+    format?: { audioOut?: { route?: string } | null } | null;
+    diagnostics?: { connection?: string | null };
   }, display?: { width?: number; height?: number }): boolean | undefined {
     const current = this.box.get().playback;
     if (snapshot.sessionId !== current.sessionId || (this.recovering && !this.bufferedRecovery)) return;
+    this.noteOutput(current.sessionId, snapshot.format?.audioOut?.route, snapshot.diagnostics?.connection);
     const presenting = snapshot.seekTarget == null && (snapshot.state === 'playing' || snapshot.state === 'paused');
     // A report is at the generations it gives, a missing one at the newest the session has. One behind those
     // (a late report from before an accepted seek or a version) is not the viewer's place; one ahead of the

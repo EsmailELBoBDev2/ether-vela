@@ -3,6 +3,9 @@
 // beyond what they say: an unknown stays out of the dictionary.
 import AetherEngine
 import AVFoundation
+#if os(macOS)
+import CoreAudio
+#endif
 import Foundation
 
 /// The display's matching state as the rendering host reads it (tvOS: AVDisplayManager).
@@ -245,7 +248,29 @@ enum PlaybackFormat {
         if #available(iOS 17.2, tvOS 17.2, *) { route.atmos = session.renderingMode == .dolbyAtmos }
         return route
         #else
-        return Route()
+        return Route(kind: outputTransport())
         #endif
     }
+    #if os(macOS)
+    /// How the Mac's default sound output is attached: a kind, never the device's name.
+    private static func outputTransport() -> String? {
+        var device = AudioDeviceID(0), size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != 0 else { return nil }
+        var transport = UInt32(0)
+        size = UInt32(MemoryLayout<UInt32>.size)
+        address.mSelector = kAudioDevicePropertyTransportType
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr else { return nil }
+        switch transport {
+        case kAudioDeviceTransportTypeBuiltIn: return "speaker"
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return "bluetooth"
+        case kAudioDeviceTransportTypeAirPlay: return "airplay"
+        case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort: return "hdmi"
+        case kAudioDeviceTransportTypeUSB: return "usb"
+        default: return "other"
+        }
+    }
+    #endif
 }
