@@ -831,6 +831,9 @@ final class PlaybackClient {
         options.sessionCacheByteBudget = budget.byteBudget
         options.sessionCacheHardLimitBytes = budget.hardLimit
         options.sessionCacheFreeReserveBytes = budget.freeReserve
+        #if os(macOS)
+        if fullScreen, !isLive { options.forwardBufferSegments = PlaybackCacheBudget.aheadSegments(hardLimit: budget.hardLimit) }
+        #endif
         print("[vela-aether-cache] budget free=\(free) swept=\(swept) limit=\(budget.hardLimit) reserve=\(budget.freeReserve) shrink=\(cacheShrink)")
     }
 
