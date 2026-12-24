@@ -35,6 +35,26 @@ test('a non-object server is not an Ether capability response', async () => {
   expect((await probeServer(`${origin}/somepath`, device, false, true)).kind).toBe('jellyfin');
 });
 
+test('an address without a scheme is asked over plain HTTP when HTTPS answers as something else', async () => {
+  const real = globalThis.fetch;
+  const answer = (http: () => Response) => {
+    globalThis.fetch = (async (input: unknown) => {
+      const url = new URL(String(input));
+      if (url.protocol === 'https:') return new Response('not here', { status: 404 });
+      return url.pathname === '/vela/v0/capabilities' ? http() : new Response('', { status: 404 });
+    }) as typeof fetch;
+  };
+  try {
+    answer(() => Response.json({ protocolVersion: 0, server: { name: 'Ether', version: '1.0' } }));
+    expect(await probeServer('10.0.0.5:7860', device, false, true)).toMatchObject({ state: 'found', kind: 'ether', url: 'http://10.0.0.5:7860' });
+    // The typed scheme is kept, and an address that is no media server either way still says so.
+    expect((await probeServer('https://10.0.0.5:7860', device, false, true)).state).toBe('unsupported');
+    expect((await probeServer('10.0.0.5:7860', device, true, true)).state).toBe('unsupported');
+    answer(() => new Response('', { status: 404 }));
+    expect((await probeServer('10.0.0.5:7860', device, false, true)).state).toBe('unsupported');
+  } finally { globalThis.fetch = real; }
+});
+
 test('detects only a public Vela JSON capabilities response', async () => {
   let mode = 'ok';
   const server = Bun.serve({ port: 0, async fetch() {
