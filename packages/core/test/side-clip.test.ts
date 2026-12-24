@@ -54,6 +54,7 @@ test('a split gives the clip and the picture each half, on the side chosen', () 
 
 test('the fallback player is muted, looping and without controls', () => {
   const url = new URL(sideClipEmbedUrl('i0M4ARe9v0Y', 'https://ether.test'));
+  expect(url.searchParams.get('end')).toBe('180');
   expect(url.origin + url.pathname).toBe('https://www.youtube-nocookie.com/embed/i0M4ARe9v0Y');
   expect(Object.fromEntries(url.searchParams)).toMatchObject({ autoplay: '1', mute: '1', loop: '1', playlist: 'i0M4ARe9v0Y', controls: '0' });
   expect(() => sideClipEmbedUrl('bad', 'https://ether.test')).toThrow();
