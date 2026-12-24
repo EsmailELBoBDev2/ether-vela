@@ -87,7 +87,7 @@ export function SideClipStage({ settings, onChange, children }: { settings: Side
                 'aria-label': 'Clip quality', value: settings!.quality,
                 onChange: (event: { currentTarget: HTMLSelectElement }) => onChange!({ ...settings!, quality: event.currentTarget.value as SideClipQuality }),
                 style: { position: 'absolute', top: 8, right: 8, padding: '4px 8px', borderRadius: 6, border: 'none', background: 'rgba(0,0,0,0.7)', color: '#fff', fontSize: 13 },
-              }, SIDE_CLIP_QUALITIES.map(value => createElement('option', { key: value, value }, value === 'auto' ? 'Auto' : `${value}p`))) : null)
+              }, SIDE_CLIP_QUALITIES.map(value => createElement('option', { key: value, value }, value === 'auto' ? 'Auto' : value === '2160' ? '4K' : `${value}p`))) : null)
             : clip}
         </View>
       ) : null}

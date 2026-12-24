@@ -116,7 +116,7 @@ function sideClipGroup(settings: SideClipSettings, set: (next: SideClipSettings)
   );
   if (settings.mode !== 'off') rows.push(
     { id: 'side-clip-quality', name: 'Clip quality', enabled: true, current: settings.quality,
-      choices: SIDE_CLIP_QUALITIES.map(value => ({ value, label: value === 'auto' ? 'Auto' : `${value}p` })),
+      choices: SIDE_CLIP_QUALITIES.map(value => ({ value, label: value === 'auto' ? 'Auto' : value === '2160' ? '4K' : `${value}p` })),
       pick: value => set({ ...settings, quality: value as SideClipSettings['quality'] }) },
   );
   const link = settings.link.trim();

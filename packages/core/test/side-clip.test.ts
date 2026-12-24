@@ -66,4 +66,5 @@ test('clip quality is kept, unknown values fall back to auto, and maps to a heig
   expect(sideClipHeight('auto')).toBe(0);
   expect(sideClipHeight('720')).toBe(720);
   expect(sideClipHeight('144')).toBe(144);
+  expect(sideClipHeight('2160')).toBe(2160);
 });
