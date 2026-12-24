@@ -2846,9 +2846,9 @@ export class Playback {
   }
 
   /** The viewer's side clip from the current server's clip cache (see `SideClips`). */
-  async sideClip(videoId: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string } | 'preparing' | null> {
+  async sideClip(videoId: string, height: number, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string } | 'preparing' | null> {
     const connection = await this.session.ready();
-    return hasSideClips(connection.adapter) ? connection.adapter.sideClip(videoId, signal) : null;
+    return hasSideClips(connection.adapter) ? connection.adapter.sideClip(videoId, height, signal) : null;
   }
 
   /**

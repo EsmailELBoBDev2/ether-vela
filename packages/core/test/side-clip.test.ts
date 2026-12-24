@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DEFAULT_SIDE_CLIP, DEFAULT_SIDE_CLIP_LINK, sideClipEmbedUrl, sideClipLayout, sideClipSettings, sideClipVideoId } from '../src/side-clip';
+import { DEFAULT_SIDE_CLIP, DEFAULT_SIDE_CLIP_LINK, sideClipEmbedUrl, sideClipHeight, sideClipLayout, sideClipSettings, sideClipVideoId } from '../src/side-clip';
 
 test('a pasted YouTube link of any common shape gives its video id', () => {
   const id = 'i0M4ARe9v0Y';
@@ -57,4 +57,12 @@ test('the fallback player is muted, looping and without controls', () => {
   expect(url.origin + url.pathname).toBe('https://www.youtube-nocookie.com/embed/i0M4ARe9v0Y');
   expect(Object.fromEntries(url.searchParams)).toMatchObject({ autoplay: '1', mute: '1', loop: '1', playlist: 'i0M4ARe9v0Y', controls: '0' });
   expect(() => sideClipEmbedUrl('bad', 'https://ether.test')).toThrow();
+});
+
+test('clip quality is kept, unknown values fall back to auto, and maps to a height cap', () => {
+  expect(sideClipSettings(JSON.stringify({ quality: '480' })).quality).toBe('480');
+  expect(sideClipSettings(JSON.stringify({ quality: '4k' })).quality).toBe('auto');
+  expect(sideClipSettings(null).quality).toBe('auto');
+  expect(sideClipHeight('auto')).toBe(0);
+  expect(sideClipHeight('720')).toBe(720);
 });

@@ -900,9 +900,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** The viewer's side clip from the server's clip cache; JSON (202) while it downloads. */
-  async sideClip(videoId: string, signal?: AbortSignal) {
-    if (!isYoutubeVideoId(videoId)) return null;
-    const result = await this.http.bytes(`/side-clip/${segment(videoId)}`, undefined, signal);
+  async sideClip(videoId: string, height: number, signal?: AbortSignal) {
+    if (!isYoutubeVideoId(videoId) || !Number.isInteger(height) || height < 0) return null;
+    const result = await this.http.bytes(`/side-clip/${segment(videoId)}${height > 0 ? `?height=${height}` : ''}`, undefined, signal);
     if (!result || result === 'unchanged') return null;
     return result.mimeType.startsWith('video/') ? { bytes: result.bytes, mimeType: result.mimeType } : 'preparing' as const;
   }

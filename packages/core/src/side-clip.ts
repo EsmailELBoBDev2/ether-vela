@@ -9,12 +9,15 @@ export type SideClipMode = 'off' | 'corner' | 'split';
 export type SideClipCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type SideClipSide = 'left' | 'right' | 'top' | 'bottom';
 export type SideClipSize = 'small' | 'medium' | 'large';
+/** The tallest copy the server keeps; 'auto' lets it pick (up to 1080p). */
+export type SideClipQuality = 'auto' | '480' | '720' | '1080';
 
 export interface SideClipSettings {
   mode: SideClipMode;
   corner: SideClipCorner;
   side: SideClipSide;
   size: SideClipSize;
+  quality: SideClipQuality;
   /** What the viewer pasted: a YouTube link or a bare video id. */
   link: string;
 }
@@ -22,12 +25,13 @@ export interface SideClipSettings {
 /** Subway Surfers gameplay, 16:9, published as free to use. */
 export const DEFAULT_SIDE_CLIP_LINK = 'https://www.youtube.com/watch?v=i0M4ARe9v0Y';
 
-export const DEFAULT_SIDE_CLIP: SideClipSettings = { mode: 'off', corner: 'bottom-right', side: 'right', size: 'medium', link: DEFAULT_SIDE_CLIP_LINK };
+export const DEFAULT_SIDE_CLIP: SideClipSettings = { mode: 'off', corner: 'bottom-right', side: 'right', size: 'medium', quality: 'auto', link: DEFAULT_SIDE_CLIP_LINK };
 
 const MODES: readonly SideClipMode[] = ['off', 'corner', 'split'];
 const CORNERS: readonly SideClipCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const SIDES: readonly SideClipSide[] = ['left', 'right', 'top', 'bottom'];
 const SIZES: readonly SideClipSize[] = ['small', 'medium', 'large'];
+const QUALITIES: readonly SideClipQuality[] = ['auto', '480', '720', '1080'];
 export const SIDE_CLIP_LINK_MAX = 300;
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -44,6 +48,7 @@ export function sideClipSettings(stored: string | null | undefined): SideClipSet
     corner: pick(raw.corner, CORNERS, DEFAULT_SIDE_CLIP.corner),
     side: pick(raw.side, SIDES, DEFAULT_SIDE_CLIP.side),
     size: pick(raw.size, SIZES, DEFAULT_SIDE_CLIP.size),
+    quality: pick(raw.quality, QUALITIES, DEFAULT_SIDE_CLIP.quality),
     link,
   };
 }
@@ -111,4 +116,9 @@ export function sideClipLayout(settings: Pick<SideClipSettings, 'mode' | 'corner
   const second: Box = across ? { left: half, top: 0, width: width - half, height } : { left: 0, top: half, width, height: height - half };
   const clipFirst = settings.side === 'left' || settings.side === 'top';
   return clipFirst ? { clip: first, main: second } : { main: first, clip: second };
+}
+
+/** The height the server caps the clip at, 0 for its own choice. */
+export function sideClipHeight(quality: SideClipQuality): number {
+  return quality === 'auto' ? 0 : Number(quality);
 }

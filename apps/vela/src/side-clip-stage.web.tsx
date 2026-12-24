@@ -2,7 +2,7 @@
 // fetch and cache code as trailers), played muted and on repeat in a <video>. The bytes are kept for
 // this tab, so going from title to title does not fetch them again. While the server is still
 // downloading the clip nothing shows; when the server cannot fetch clips, YouTube's player stands in.
-import { EMBED_LISTENING, sideClipEmbedUrl, sideClipLayout, type SideClipSettings } from '@vela/core';
+import { EMBED_LISTENING, sideClipEmbedUrl, sideClipHeight, sideClipLayout, type SideClipSettings } from '@vela/core';
 import { VelaEmbedView } from '@vela/player';
 import { createElement, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
@@ -14,21 +14,22 @@ const files = new Map<string, Promise<string | null>>();
 const PREPARING_RETRY_MS = 3000;
 const PREPARING_LIMIT_MS = 3 * 60_000;
 
-function cachedFile(id: string, fetchClip: (id: string, signal?: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string } | 'preparing' | null>): Promise<string | null> {
-  let file = files.get(id);
+function cachedFile(id: string, height: number, fetchClip: (id: string, height: number, signal?: AbortSignal) => Promise<{ bytes: Uint8Array; mimeType: string } | 'preparing' | null>): Promise<string | null> {
+  const key = `${id}@${height}`;
+  let file = files.get(key);
   if (!file) {
     file = (async () => {
       const until = Date.now() + PREPARING_LIMIT_MS;
       for (;;) {
-        const result = await fetchClip(id);
+        const result = await fetchClip(id, height);
         if (result === null) return null;
         if (result !== 'preparing') return URL.createObjectURL(new Blob([result.bytes as BlobPart], { type: result.mimeType }));
         if (Date.now() > until) return null;
         await new Promise(resolve => setTimeout(resolve, PREPARING_RETRY_MS));
       }
     })().catch(() => null);
-    file.then(url => { if (!url) files.delete(id); });
-    files.set(id, file);
+    file.then(url => { if (!url) files.delete(key); });
+    files.set(key, file);
   }
   return file;
 }
@@ -42,15 +43,16 @@ export function SideClipStage({ settings, children }: { settings: SideClipSettin
   const [aspect, setAspect] = useState(16 / 9);
   const [source, setSource] = useState<Source>({ kind: 'waiting' });
   const id = settings ? sideClipIdOf(settings) : null;
+  const height = settings ? sideClipHeight(settings.quality) : 0;
   useEffect(() => {
     if (!id) return;
     let current = true;
     setSource({ kind: 'waiting' });
-    void cachedFile(id, (clip, signal) => store.playback.sideClip(clip, signal)).then(url => {
+    void cachedFile(id, height, (clip, tall, signal) => store.playback.sideClip(clip, tall, signal)).then(url => {
       if (current) setSource(url ? { kind: 'file', url } : { kind: 'embed' });
     });
     return () => { current = false; };
-  }, [id, store]);
+  }, [id, height, store]);
   const embedUrl = useMemo(() => id ? sideClipEmbedUrl(id, window.location.origin) : '', [id]);
   const layout = settings && id ? sideClipLayout(settings, area.width, area.height, 16, aspect, PLAYER_STRIPS) : null;
   const onLayout = (event: LayoutChangeEvent) => {
