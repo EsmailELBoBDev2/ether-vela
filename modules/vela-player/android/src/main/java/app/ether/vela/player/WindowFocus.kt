@@ -49,12 +49,15 @@ object WindowFocus {
       eligible(view, root) && view.requestFocus() && focused()
   }
 
-  /** A press found no focus anywhere: give it to the route on show. False where there is none to give. */
-  fun revive(): Boolean {
-    val scope = route?.get() ?: return false
-    if (!scope.isAttachedToWindow || scope.rootView.findFocus() != null) return false
-    recover(scope, null)
-    return scope.rootView.findFocus() != null
+  /** A press found no focus anywhere in [window]: give it to the route on show, or to the first control on
+   * screen where no route was entered yet (the start pages: sign-in, or a server that does not answer).
+   * False where there is none to give. */
+  fun revive(window: View): Boolean {
+    val root = window.rootView
+    if (!window.hasWindowFocus() || root.findFocus() != null) return false
+    route?.get()?.takeIf { it.isAttachedToWindow && it.rootView === root }?.let { recover(it, null) }
+    fun hasFocus() = root.findFocus()?.let { it.isFocusable && available(it, root) } == true
+    return hasFocus() || focusWithin(root, root, ::hasFocus)
   }
 
   internal fun recover(scope: View, preferred: View?) {
