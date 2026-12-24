@@ -57,7 +57,6 @@ import type { SubtitleSearch } from '../media-actions';
 import { VelaError } from '../errors';
 import { EtherTransport } from './transport';
 import { randomId } from '../../protocol/id';
-import { serverAppSettings, type AppSettings, type ServerAppSettings } from '../../app-settings';
 import { readGuidePages } from '../../live/pages';
 import { localeContext, msg } from '../../i18n';
 import { WATCHLIST_ID, watchlistWireQuery } from '../../watchlist';
@@ -1081,9 +1080,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** The viewer's app settings, the same on every device; null when this server keeps none (an older Ether). */
-  async appSettings(): Promise<ServerAppSettings | null> {
+  async appSettings(): Promise<unknown> {
     try {
-      return serverAppSettings(await this.http.request<unknown>('GET', '/app-settings', undefined, FRESH));
+      return await this.http.request<unknown>('GET', '/app-settings', undefined, FRESH);
     } catch (error) {
       if (error instanceof VelaError && (error.status === 404 || error.status === 405)) return null;
       throw error;
@@ -1091,9 +1090,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** Saves the viewer's app settings; the server answers what it kept (a Kids account never gets brain rot mode). */
-  async saveAppSettings(settings: AppSettings): Promise<ServerAppSettings | null> {
+  async saveAppSettings(settings: object): Promise<unknown> {
     try {
-      return serverAppSettings(await this.http.request<unknown>('PUT', '/app-settings', { settings, idempotencyKey: randomId() }));
+      return await this.http.request<unknown>('PUT', '/app-settings', { settings, idempotencyKey: randomId() });
     } catch (error) {
       if (error instanceof VelaError && (error.status === 404 || error.status === 405)) return null;
       throw error;
