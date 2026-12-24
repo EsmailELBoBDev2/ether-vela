@@ -146,7 +146,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     setChoiceTouched(true); setTabState(next); controller.setGuideView({ tab: next });
   }, [controller]);
   const setZoom = useCallback((next: Zoom) => {
-    setChoiceTouched(true); setZoomState(next); controller.setGuideView({ zoom: next });
+    // Zoom leaves the fallback to All channels (below) as it is.
+    setZoomState(next); controller.setGuideView({ zoom: next });
   }, [controller]);
   const [expanded, setExpanded] = useState(false);
   const [dayReveal, setDayReveal] = useState(0);
