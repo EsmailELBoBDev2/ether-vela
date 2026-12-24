@@ -84,7 +84,7 @@ const CORNER_WIDTH: Record<SideClipSize, number> = { small: 0.22, medium: 0.3, l
  * stacked, where the clip fills its half (cropped, never letterboxed). Neither re-encodes anything:
  * the main picture is only drawn in a smaller box.
  */
-export function sideClipLayout(settings: Pick<SideClipSettings, 'mode' | 'corner' | 'side' | 'size'>, width: number, height: number, margin = 16, clipAspect = 16 / 9): { main: Box; clip: Box } | null {
+export function sideClipLayout(settings: Pick<SideClipSettings, 'mode' | 'corner' | 'side' | 'size'>, width: number, height: number, margin = 16, clipAspect = 16 / 9, reserve: { top: number; bottom: number } = { top: 0, bottom: 0 }): { main: Box; clip: Box } | null {
   if (settings.mode === 'off' || width <= 0 || height <= 0) return null;
   const full: Box = { left: 0, top: 0, width, height };
   if (settings.mode === 'corner') {
@@ -95,12 +95,14 @@ export function sideClipLayout(settings: Pick<SideClipSettings, 'mode' | 'corner
     let w: number, h: number;
     if (aspect >= 1) { w = Math.round(width * fraction); h = Math.round(w / aspect); }
     else { h = Math.round(height * fraction * 1.6); w = Math.round(h * aspect); }
-    const most = Math.max(0, height - margin * 2);
+    // A corner clip keeps clear of the player's own title (top) and controls (bottom) strips.
+    const above = margin + Math.max(0, reserve.top), below = margin + Math.max(0, reserve.bottom);
+    const most = Math.max(0, height - above - below);
     if (h > most) { h = most; w = Math.round(h * aspect); }
     const wide = Math.max(0, width - margin * 2);
     if (w > wide) { w = wide; h = Math.round(w / aspect); }
     const left = settings.corner.endsWith('left') ? margin : width - w - margin;
-    const top = settings.corner.startsWith('top') ? margin : height - h - margin;
+    const top = settings.corner.startsWith('top') ? above : height - h - below;
     return { main: full, clip: { left, top, width: w, height: h } };
   }
   const across = settings.side === 'left' || settings.side === 'right';

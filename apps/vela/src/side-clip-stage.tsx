@@ -7,10 +7,13 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { sideClipIdOf } from './side-clip-id';
 
+/** Room left for the player's title (top) and controls (bottom), so a corner clip never covers them. */
+const PLAYER_STRIPS = { top: 88, bottom: 132 };
+
 export function SideClipStage({ settings, children }: { settings: SideClipSettings | null; children: ReactNode }) {
   const [area, setArea] = useState({ width: 0, height: 0 });
   const id = settings ? sideClipIdOf(settings) : null;
-  const layout = settings && id ? sideClipLayout(settings, area.width, area.height) : null;
+  const layout = settings && id ? sideClipLayout(settings, area.width, area.height, 16, 16 / 9, PLAYER_STRIPS) : null;
   const source = useMemo(() => {
     if (!id) return null;
     const pageOrigin = nativeEmbedHostOrigin();

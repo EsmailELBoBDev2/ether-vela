@@ -33,6 +33,15 @@ test('a corner clip floats over the full picture in its corner, shaped like the 
   expect(phone.clip.height).toBeLessThanOrEqual(220 - 16);
 });
 
+test('a corner clip stays clear of the player title and controls strips', () => {
+  const reserve = { top: 88, bottom: 132 };
+  const bottom = sideClipLayout({ mode: 'corner', corner: 'bottom-right', side: 'right', size: 'medium' }, 1600, 900, 16, 16 / 9, reserve)!;
+  expect(bottom.clip.top + bottom.clip.height).toBe(900 - 16 - 132);
+  const top = sideClipLayout({ mode: 'corner', corner: 'top-left', side: 'right', size: 'large' }, 1600, 900, 16, 9 / 16, reserve)!;
+  expect(top.clip.top).toBe(16 + 88);
+  expect(top.clip.top + top.clip.height).toBeLessThanOrEqual(900 - 16 - 132);
+});
+
 test('a split gives the clip and the picture each half, on the side chosen', () => {
   const right = sideClipLayout({ mode: 'split', corner: 'top-left', side: 'right', size: 'small' }, 1601, 900)!;
   expect(right.main).toEqual({ left: 0, top: 0, width: 800, height: 900 });
