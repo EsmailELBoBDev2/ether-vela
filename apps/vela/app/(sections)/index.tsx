@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { useLiveSurface } from '@vela/skin';
+import { declaredPageTop } from '@vela/skin/src/page-header';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { DocumentScreen } from '../../src/screen';
 import { useVela } from '../../src/vela';
@@ -26,11 +27,11 @@ export default function Home() {
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
     </View>;
   } : announcement ? (content, host) => {
-    // The owner's note sits above the skin's page in the page's own colours; it takes no focus,
-    // so a TV remote moves straight to the rows.
+    // The owner's note sits above the skin's page in the page's own colours, below a header that
+    // floats over the page; it takes no focus, so a TV remote moves straight to the rows.
     const ui = resolveUi(host.doc.document.ui);
     return <View style={{ flex: 1, backgroundColor: ui.page }}>
-      <View accessibilityRole="summary" style={{ marginHorizontal: 24, marginTop: 12, marginBottom: 4, paddingVertical: 10, paddingHorizontal: 16,
+      <View accessibilityRole="summary" style={{ marginHorizontal: 24, marginTop: declaredPageTop(host) + 12, marginBottom: 4, paddingVertical: 10, paddingHorizontal: 16,
         borderRadius: 10, borderLeftWidth: 4, borderLeftColor: ui.accent, backgroundColor: ui.raised }}>
         <Text style={{ color: ui.ink, fontSize: 16, lineHeight: 22 }}>{announcement}</Text>
       </View>
