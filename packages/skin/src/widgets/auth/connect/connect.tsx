@@ -13,7 +13,7 @@ import { Stage, useStage } from '../stage';
 import { Rise, StepFrame, Steps, useStepIndex } from '../step';
 import type { AuthActions, SessionAuth } from '../signed-out';
 import { AddressStep, foundName } from './address';
-import type { ServerActions, ServerProbe, ServersView } from './model';
+import { openingServer, type ServerActions, type ServerProbe, type ServersView } from './model';
 import { PlexStep } from './plex';
 import { PlexMark } from './plex-mark';
 export { PlexMark } from './plex-mark';
@@ -250,10 +250,12 @@ function WelcomeMark() {
 
 function ServerList({ servers, brandingName, canRemoveSelected, busy, onSelect, onRemove }: { servers: ServersView; brandingName?: string; canRemoveSelected: boolean; busy: boolean; onSelect(id: string): void; onRemove(id: string): void }) {
   const from = useStepIndex();
+  // Chosen once: a server that answers later must not take the focus from the viewer.
+  const [opening] = useState(() => openingServer(servers.list));
   return <View style={{ gap: 10 }}>
     {servers.list.map((server, i) => (
       <Rise key={server.id} index={from + i}>
-        <ServerRow server={server.selected && brandingName ? { ...server, name: brandingName } : server} busy={busy} removable={!server.selected || (server.id !== 'ether' && canRemoveSelected)} onSelect={onSelect} onRemove={onRemove} />
+        <ServerRow server={server.selected && brandingName ? { ...server, name: brandingName } : server} busy={busy} removable={!server.selected || (server.id !== 'ether' && canRemoveSelected)} preferred={server.id === opening} onSelect={onSelect} onRemove={onRemove} />
       </Rise>
     ))}
   </View>;

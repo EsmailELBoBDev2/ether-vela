@@ -19,6 +19,11 @@ export interface ServerOption {
   message: string;
 }
 
+/** The server a remote starts on: the first one that can be opened, or else the one last used. */
+export function openingServer(servers: readonly ServerOption[]): string | undefined {
+  return (servers.find(server => server.status === 'ready') ?? servers.find(server => server.selected) ?? servers[0])?.id;
+}
+
 export function credentialsReady(username: string, password: string, allowsEmptyPassword: boolean): boolean {
   return username.trim() !== '' && (allowsEmptyPassword || password !== '');
 }
