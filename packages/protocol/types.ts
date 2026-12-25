@@ -93,6 +93,8 @@ export interface ServerCapabilities {
     favorites?: Feature;
     /** Missing on servers without the viewer calendar endpoint. */
     calendar?: Feature;
+    /** GET and PUT /app-settings: the viewer's Settings choices kept on the server. */
+    appSettings?: Feature;
     /** A client that sets ClientCapabilities.features.adaptiveHLS gets a multi-variant master (the remux as the top
      * rung when it can, transcode rungs started on demand) on an HLS path marked `adaptive` (Ether 0.3.25). */
     adaptiveHLS?: Feature & { serverHandoff?: boolean };

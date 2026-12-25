@@ -901,6 +901,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   /** The viewer's app settings, the same on every device; null when this server keeps none (an older Ether). */
   async appSettings(): Promise<unknown> {
+    if (!(await this.describe()).features?.appSettings?.available) return null;
     try {
       return await this.http.request<unknown>('GET', '/app-settings', undefined, FRESH);
     } catch (error) {
@@ -909,8 +910,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     }
   }
 
-  /** Saves the viewer's app settings; the server answers what it kept (a Kids account never gets brain rot mode). */
+  /** Saves a change to the viewer's app settings (only the fields it names); the server answers what it kept (a Kids account never gets brain rot mode). */
   async saveAppSettings(settings: object): Promise<unknown> {
+    if (!(await this.describe()).features?.appSettings?.available) return null;
     try {
       return await this.http.request<unknown>('PUT', '/app-settings', { settings, idempotencyKey: randomId() });
     } catch (error) {

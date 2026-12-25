@@ -2,7 +2,7 @@
 // and the cap for that network is declared with every playback start.
 import { DEFAULT_STREAMING, streamingLimit, streamingSettings, type StreamingSettings } from '../streaming';
 import type { ServerAdapter } from '../adapter/index';
-import { serverAppSettings, type AppSettings, type ServerAppSettings } from '../app-settings';
+import { serverAppSettings, type AppSettingsPatch, type ServerAppSettings } from '../app-settings';
 import type { Session } from './session';
 import type { StateBox } from './state';
 import type { VelaState } from './index';
@@ -11,7 +11,8 @@ import type { VelaState } from './index';
 export interface AppSettingsStore {
   /** The server's raw reply; null when it keeps no app settings. */
   appSettings(): Promise<unknown>;
-  saveAppSettings(settings: AppSettings): Promise<unknown>;
+  /** Saves a change: only the fields it names. */
+  saveAppSettings(change: AppSettingsPatch): Promise<unknown>;
 }
 export function hasAppSettings(adapter: ServerAdapter): adapter is ServerAdapter & AppSettingsStore {
   return 'appSettings' in adapter && typeof (adapter as unknown as AppSettingsStore).appSettings === 'function';
@@ -154,11 +155,11 @@ export class PlayerSettings {
     return reply === null ? null : serverAppSettings(reply);
   }
 
-  /** Saves the viewer's app settings on the server; null when it keeps none. */
-  async saveServerAppSettings(settings: AppSettings): Promise<ServerAppSettings | null> {
+  /** Saves a change to the viewer's app settings on the server; null when it keeps none. */
+  async saveServerAppSettings(change: AppSettingsPatch): Promise<ServerAppSettings | null> {
     const connection = await this.session.ready();
     if (!hasAppSettings(connection.adapter)) return null;
-    const reply = await connection.adapter.saveAppSettings(settings);
+    const reply = await connection.adapter.saveAppSettings(change);
     return reply === null ? null : serverAppSettings(reply);
   }
 

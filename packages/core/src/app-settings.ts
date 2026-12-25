@@ -101,19 +101,73 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+/** A change to app settings: only the fields it names (and, inside the two groups, only theirs). */
+export type AppSettingsPatch = Partial<Omit<AppSettings, 'hideSpoilers' | 'brainRot'>> & {
+  hideSpoilers?: Partial<AppSettings['hideSpoilers']>;
+  brainRot?: Partial<AppSettings['brainRot']>;
+};
+
+const GROUPS = ['hideSpoilers', 'brainRot'] as const;
+type Group = typeof GROUPS[number];
+const isGroup = (key: string): key is Group => (GROUPS as readonly string[]).includes(key);
+
+/** What `now` changed from `before`, field by field. */
+export function appSettingsChanges(before: AppSettings, now: AppSettings): AppSettingsPatch {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(now) as (keyof AppSettings)[]) {
+    if (isGroup(key)) {
+      const was = before[key] as unknown as Record<string, unknown>;
+      const is = now[key] as unknown as Record<string, unknown>;
+      const changed = Object.fromEntries(Object.entries(is).filter(([field, value]) => was[field] !== value));
+      if (Object.keys(changed).length) out[key] = changed;
+    } else if (before[key] !== now[key]) {
+      out[key] = now[key];
+    }
+  }
+  return out as AppSettingsPatch;
+}
+
+/** `patch` laid over `base`, the later change winning field by field. Works for two patches as well. */
+export function mergeAppSettings<T extends AppSettings | AppSettingsPatch>(base: T, patch: AppSettingsPatch): T {
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    out[key] = isGroup(key) ? { ...(base as unknown as Record<string, object | undefined>)[key], ...(value as object) } : value;
+  }
+  return out as T;
+}
+
+const emptyPatch = (patch: AppSettingsPatch | undefined) => !patch || Object.keys(patch).length === 0;
+
+/** `patch` without the fields `sent` carried with the same value: what is still to be sent. */
+export function remainingAppSettings(patch: AppSettingsPatch, sent: AppSettingsPatch): AppSettingsPatch {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    const gone = (sent as Record<string, unknown>)[key];
+    if (isGroup(key)) {
+      const left = Object.fromEntries(Object.entries(value as object).filter(([field, v]) => (gone as Record<string, unknown> | undefined)?.[field] !== v));
+      if (Object.keys(left).length) out[key] = left;
+    } else if (gone !== value) {
+      out[key] = value;
+    }
+  }
+  return out as AppSettingsPatch;
+}
+
 /** What the sync keeps on the device for one viewer of one server. */
 export interface AppSettingsSyncState {
   /** This device already sent its own choices once (or took the server's). */
   uploaded: boolean;
-  /** A change the server has not heard of yet (made offline, or its save failed). */
-  dirty: boolean;
+  /** Changes made here that the server has not confirmed yet (made offline, or their save failed),
+   * fixed when they were made, so they go to this viewer whatever the device shows later. */
+  pending?: AppSettingsPatch;
 }
 
 export interface AppSettingsSyncHost {
   /** The server's copy; null when the server keeps none. Throws when the server cannot be reached. */
   fetch(): Promise<ServerAppSettings | null>;
-  /** Saves the whole document; null when the server keeps none. Throws when it cannot be reached. */
-  save(settings: AppSettings): Promise<ServerAppSettings | null>;
+  /** Saves a change for this viewer; null when the server keeps none. Throws when it cannot be
+   * reached, or when the device now has another viewer signed in. */
+  save(change: AppSettingsPatch): Promise<ServerAppSettings | null>;
   /** The device's current choices. */
   local(): AppSettings;
   /** Puts the server's choices on the device (its offline copy included). */
@@ -127,23 +181,33 @@ export interface AppSettingsSyncHost {
 /**
  * Where the viewer's choices live: `starting` until the server answers, `server` while it keeps
  * them, `device` when it keeps none (they stay on this device), `offline` when it could not be
- * reached (changes are sent at the next start).
+ * reached (it is asked again, and changes made meanwhile are sent once it answers).
  */
 export type AppSettingsSyncMode = 'starting' | 'server' | 'device' | 'offline';
 
 /** Waits this long after the last change before saving, so typing a link sends one request. */
 export const APP_SETTINGS_SAVE_DELAY_MS = 1000;
+/** After a failed request it tries again after these waits, the last repeating. */
+export const APP_SETTINGS_RETRY_MS = [15_000, 30_000, 60_000, 120_000, 300_000] as const;
 
-/** One viewer of one server: the server wins, the device uploads once, and older servers keep the device's choices. */
+/**
+ * One viewer of one server. The server wins, the device uploads once, and older servers keep the
+ * device's choices. A change sends only the fields it changed, so a device that has been open for a
+ * while never sends its older values for fields another device changed since.
+ */
 export class AppSettingsSync {
   mode: AppSettingsSyncMode = 'starting';
   private timer: unknown;
+  private retry: unknown;
+  private failures = 0;
   private applying = false;
   private stopped = false;
-  private last: string;
+  private sending = false;
+  /** The device's choices as last accounted for: what a new change is measured against. */
+  private shown: AppSettings;
 
   constructor(private readonly host: AppSettingsSyncHost) {
-    this.last = JSON.stringify(host.local());
+    this.shown = host.local();
   }
 
   /** Reads the server's copy and settles where the choices live. */
@@ -152,78 +216,96 @@ export class AppSettingsSync {
     try {
       reply = await this.host.fetch();
     } catch {
-      if (!this.stopped) this.mode = 'offline';
+      if (this.stopped) return;
+      this.mode = 'offline';
+      this.later(() => void this.start());
       return;
     }
     if (this.stopped) return;
+    this.failures = 0;
     if (!reply) {
       this.mode = 'device';
       return;
     }
+    this.mode = 'server';
     const state = this.host.readState();
-    if (state.dirty || (!reply.stored && !state.uploaded)) {
-      // The device's choices go up: its first sign-in here, or changes the server missed.
-      this.mode = 'server';
-      await this.send(false);
+    if (!reply.stored && !state.uploaded) {
+      // This device's first sign-in to a server that keeps none yet: all its choices go up once.
+      this.host.writeState({ uploaded: false, pending: mergeAppSettings(this.host.local(), state.pending ?? {}) });
+      await this.send();
       return;
     }
-    this.mode = 'server';
-    this.put(reply.settings);
-    this.host.writeState({ uploaded: true, dirty: false });
+    // The server's copy, with this device's unsent changes still on top until the server has them.
+    this.put(mergeAppSettings(reply.settings, state.pending ?? {}));
+    this.host.writeState({ uploaded: true, ...(emptyPatch(state.pending) ? {} : { pending: state.pending }) });
+    if (!emptyPatch(state.pending)) await this.send();
   }
 
   /** The viewer changed something on this device. */
   changed(): void {
     if (this.applying || this.stopped) return;
-    const now = JSON.stringify(this.host.local());
-    if (now === this.last) return;
-    this.last = now;
-    if (this.mode === 'device') return;
-    this.host.writeState({ ...this.host.readState(), dirty: true });
-    if (this.mode !== 'server') return;
-    this.cancel();
-    this.timer = (this.host.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => {
+    const now = this.host.local();
+    const change = appSettingsChanges(this.shown, now);
+    this.shown = now;
+    if (emptyPatch(change) || this.mode === 'device') return;
+    const state = this.host.readState();
+    this.host.writeState({ ...state, pending: mergeAppSettings(state.pending ?? {}, change) });
+    if (this.mode === 'offline') {
+      // Someone is here: ask again now rather than at the next wait.
+      this.clear('retry');
+      void this.start();
+      return;
+    }
+    if (this.mode !== 'server') return; // `starting` sends it once the server answers.
+    this.clear('timer');
+    this.timer = this.set(() => {
       this.timer = undefined;
-      void this.send(true);
+      void this.send();
     }, APP_SETTINGS_SAVE_DELAY_MS);
   }
 
-  /** The viewer or server changed: a waiting save is sent now, and nothing more is applied. */
+  /** The viewer or server changed. A waiting change is tried now; the host refuses it if another
+   * viewer is already signed in, and it stays with this viewer for their next start. */
   stop(): void {
     const pending = this.timer !== undefined;
-    this.cancel();
-    if (pending && this.mode === 'server') void this.send(false);
+    this.clear('timer');
+    this.clear('retry');
+    if (pending && this.mode === 'server') void this.send();
     this.stopped = true;
   }
 
-  private cancel(): void {
-    if (this.timer === undefined) return;
-    (this.host.clearTimer ?? (timer => clearTimeout(timer as ReturnType<typeof setTimeout>)))(this.timer);
-    this.timer = undefined;
-  }
-
-  private async send(debounced: boolean): Promise<void> {
-    const sent = this.host.local();
+  private async send(): Promise<void> {
+    if (this.sending) return;
+    const sent = this.host.readState().pending;
+    if (emptyPatch(sent)) return;
+    this.sending = true;
     let reply: ServerAppSettings | null;
     try {
-      reply = await this.host.save(sent);
+      reply = await this.host.save(sent!);
     } catch {
-      return; // Still dirty: sent at the next start.
+      // Kept with this viewer; tried again after a wait, and at the next start in any case.
+      if (!this.stopped) this.later(() => void this.send());
+      return;
+    } finally {
+      this.sending = false;
     }
+    this.failures = 0;
     if (!reply) {
       if (!this.stopped) this.mode = 'device';
       return;
     }
-    const current = this.host.readState();
-    // A change made while this save was on its way stays dirty for the next save.
-    const newer = debounced && JSON.stringify(this.host.local()) !== JSON.stringify(sent);
-    this.host.writeState({ uploaded: true, dirty: current.dirty && newer });
+    // A change made while this one was on its way is still to be sent.
+    const left = remainingAppSettings(this.host.readState().pending ?? {}, sent!);
+    this.host.writeState({ uploaded: true, ...(emptyPatch(left) ? {} : { pending: left }) });
     if (this.stopped) return;
-    // The server turns brain rot mode off for a Kids account. Nothing else is put back, so a link
-    // being typed is never replaced under the viewer's fingers.
-    if (reply.settings.brainRot.show !== sent.brainRot.show && reply.settings.brainRot.show === 'off') {
-      const local = this.host.local();
-      this.put({ ...local, brainRot: { ...local.brainRot, show: 'off' } });
+    // The server's answer holds other devices' changes and what it refused (brain rot for a Kids
+    // account). Fields still waiting here keep this device's value, so a link being typed is never
+    // replaced under the viewer's fingers.
+    const next = mergeAppSettings(reply.settings, left);
+    if (!sameAppSettings(next, this.host.local())) this.put(next);
+    if (!emptyPatch(left)) {
+      this.clear('timer');
+      this.timer = this.set(() => { this.timer = undefined; void this.send(); }, APP_SETTINGS_SAVE_DELAY_MS);
     }
   }
 
@@ -234,6 +316,24 @@ export class AppSettingsSync {
     } finally {
       this.applying = false;
     }
-    this.last = JSON.stringify(this.host.local());
+    this.shown = this.host.local();
+  }
+
+  private later(run: () => void): void {
+    this.clear('retry');
+    const wait = APP_SETTINGS_RETRY_MS[Math.min(this.failures, APP_SETTINGS_RETRY_MS.length - 1)]!;
+    this.failures += 1;
+    this.retry = this.set(() => { this.retry = undefined; run(); }, wait);
+  }
+
+  private set(run: () => void, ms: number): unknown {
+    return (this.host.setTimer ?? ((r, t) => setTimeout(r, t)))(run, ms);
+  }
+
+  private clear(which: 'timer' | 'retry'): void {
+    const timer = this[which];
+    if (timer === undefined) return;
+    (this.host.clearTimer ?? (t => clearTimeout(t as ReturnType<typeof setTimeout>)))(timer);
+    this[which] = undefined;
   }
 }

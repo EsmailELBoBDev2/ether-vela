@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { appSettingsFrom, appSettingsParts, AppSettingsSync, serverAppSettings, type AppSettings, type AppSettingsSyncHost, type AppSettingsSyncState, type ServerAppSettings } from '../src/app-settings';
+import { appSettingsChanges, appSettingsFrom, appSettingsParts, AppSettingsSync, mergeAppSettings, remainingAppSettings, serverAppSettings, type AppSettings, type AppSettingsPatch, type AppSettingsSyncHost, type AppSettingsSyncState, type ServerAppSettings } from '../src/app-settings';
 import { DEFAULT_SIDE_CLIP } from '../src/side-clip';
 import { storedPlayerSettings } from '../src/store/player-settings';
 
@@ -8,48 +8,71 @@ const defaults = (): AppSettings => {
   return appSettingsFrom(player, { ...clip, link: '' });
 };
 
-/** A device and a server, with a timer the test fires by hand. */
-function harness(server: { settings: AppSettings; stored: boolean; kid?: boolean } | null | 'unreachable', device: AppSettings, state: AppSettingsSyncState = { uploaded: false, dirty: false }) {
-  let local = structuredClone(device);
-  let saved = state;
-  const saves: AppSettings[] = [];
-  const timers: (() => void)[] = [];
-  let reachable = server !== 'unreachable';
-  let remote = server === 'unreachable' ? null : server;
+type Remote = { settings: AppSettings; stored: boolean; kid?: boolean };
+
+/** One server, shared by the devices a test makes. */
+function server(initial: Remote | null) {
+  let remote = initial ? structuredClone(initial) : null;
+  let reachable = true;
+  const saves: AppSettingsPatch[] = [];
   const reply = (): ServerAppSettings | null => remote ? { settings: structuredClone(remote.settings), stored: remote.stored, kid: remote.kid === true } : null;
-  const host: AppSettingsSyncHost = {
+  return {
+    get remote() { return remote; },
+    saves,
+    reachable: (on: boolean) => { reachable = on; },
     fetch: async () => {
       if (!reachable) throw new Error('offline');
       return reply();
     },
-    save: async settings => {
+    // As Ether's appprefs.Patch: the change is laid over what the server has.
+    save: async (change: AppSettingsPatch) => {
       if (!reachable) throw new Error('offline');
       if (!remote) return null;
-      saves.push(structuredClone(settings));
-      remote = { ...remote, stored: true, settings: { ...structuredClone(settings), brainRot: { ...settings.brainRot, show: remote.kid ? 'off' : settings.brainRot.show } } };
+      saves.push(structuredClone(change));
+      const next = mergeAppSettings(remote.settings, change);
+      if (remote.kid) next.brainRot.show = 'off';
+      remote = { ...remote, stored: true, settings: next };
       return reply();
+    },
+  };
+}
+
+/** A device signed in to `srv`, with timers the test fires by hand. */
+function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSettingsSyncState = { uploaded: false }) {
+  let local = structuredClone(start);
+  let saved = state;
+  let signedIn = true;
+  let next = 0;
+  const timers = new Map<number, () => void>();
+  const host: AppSettingsSyncHost = {
+    fetch: () => srv.fetch(),
+    save: async change => {
+      if (!signedIn) throw new Error('Another viewer is signed in.');
+      return srv.save(change);
     },
     local: () => structuredClone(local),
     apply: settings => { local = structuredClone(settings); },
     readState: () => saved,
-    writeState: next => { saved = next; },
-    setTimer: run => { timers.push(run); return timers.length; },
-    clearTimer: () => { timers.length = 0; },
+    writeState: value => { saved = value; },
+    setTimer: run => { next += 1; timers.set(next, run); return next; },
+    clearTimer: id => { timers.delete(id as number); },
   };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   return {
     host,
     get local() { return local; },
-    set local(next: AppSettings) { local = next; },
+    set local(value: AppSettings) { local = value; },
     get state() { return saved; },
-    get remote() { return remote; },
-    saves,
-    reachable: (on: boolean) => { reachable = on; },
-    async fire() {
-      const run = timers.shift();
-      run?.();
-      await new Promise(resolve => setTimeout(resolve, 0));
-    },
     timers,
+    switchViewer: () => { signedIn = false; },
+    settle,
+    async fire() {
+      const [id, run] = [...timers][0] ?? [];
+      if (id === undefined) return;
+      timers.delete(id);
+      run!();
+      await settle();
+    },
   };
 }
 
@@ -75,112 +98,215 @@ test('a server reply is read defensively', () => {
 });
 
 test('the server copy wins over the device', async () => {
-  const device = { ...defaults(), autoplayNext: false };
-  const server = { ...defaults(), skipIntro: 'automatic' as const, streamingQualityMobile: '480p' as const };
-  const h = harness({ settings: server, stored: true }, device);
-  const sync = new AppSettingsSync(h.host);
+  const srv = server({ settings: { ...defaults(), skipIntro: 'automatic', streamingQualityMobile: '480p' }, stored: true });
+  const d = device(srv, { ...defaults(), autoplayNext: false });
+  const sync = new AppSettingsSync(d.host);
   await sync.start();
   expect(sync.mode).toBe('server');
-  expect(h.local).toEqual(server);
-  expect(h.saves).toHaveLength(0);
-  expect(h.state).toEqual({ uploaded: true, dirty: false });
+  expect(d.local).toEqual(srv.remote!.settings);
+  expect(srv.saves).toHaveLength(0);
+  expect(d.state).toEqual({ uploaded: true });
 });
 
 test('the first sign-in uploads the device choices once', async () => {
-  const device = { ...defaults(), skipCredits: 'off' as const, brainRot: { ...defaults().brainRot, show: 'corner' as const } };
-  const h = harness({ settings: defaults(), stored: false }, device);
-  await new AppSettingsSync(h.host).start();
-  expect(h.saves).toEqual([device]);
-  expect(h.local).toEqual(device);
-  expect(h.state).toEqual({ uploaded: true, dirty: false });
+  const mine = { ...defaults(), skipCredits: 'off' as const, brainRot: { ...defaults().brainRot, show: 'corner' as const } };
+  const srv = server({ settings: defaults(), stored: false });
+  const d = device(srv, mine);
+  await new AppSettingsSync(d.host).start();
+  expect(srv.saves).toEqual([mine]);
+  expect(d.local).toEqual(mine);
+  expect(d.state).toEqual({ uploaded: true });
 
   // The owner clears the server's copy later: this device has uploaded once already, so it takes
   // the server's defaults rather than sending its own again.
-  const again = harness({ settings: defaults(), stored: false }, device, h.state);
+  const cleared = server({ settings: defaults(), stored: false });
+  const again = device(cleared, mine, d.state);
   await new AppSettingsSync(again.host).start();
-  expect(again.saves).toHaveLength(0);
+  expect(cleared.saves).toHaveLength(0);
   expect(again.local).toEqual(defaults());
 });
 
 test('a server without app settings leaves the choices on this device', async () => {
-  const device = { ...defaults(), autoplayNext: false };
-  const h = harness(null, device);
-  const sync = new AppSettingsSync(h.host);
+  const mine = { ...defaults(), autoplayNext: false };
+  const d = device(server(null), mine);
+  const sync = new AppSettingsSync(d.host);
   await sync.start();
   expect(sync.mode).toBe('device');
-  h.local = { ...device, skipRecap: 'off' };
+  d.local = { ...mine, skipRecap: 'off' };
   sync.changed();
-  expect(h.timers).toHaveLength(0);
-  expect(h.local).toEqual({ ...device, skipRecap: 'off' });
-  expect(h.state).toEqual({ uploaded: false, dirty: false });
+  expect(d.timers.size).toBe(0);
+  expect(d.state).toEqual({ uploaded: false });
 });
 
-test('changes are saved after a pause, once', async () => {
-  const h = harness({ settings: defaults(), stored: true }, defaults(), { uploaded: true, dirty: false });
-  const sync = new AppSettingsSync(h.host);
+test('a change is saved after a pause, once, and only the fields it changed', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
   await sync.start();
-  h.local = { ...h.local, brainRot: { ...h.local.brainRot, url: 'https://youtu.be/i0M4' } };
+  d.local = { ...d.local, brainRot: { ...d.local.brainRot, url: 'https://youtu.be/i0M4' } };
   sync.changed();
-  h.local = { ...h.local, brainRot: { ...h.local.brainRot, url: 'https://youtu.be/i0M4ARe9v0Y' } };
+  d.local = { ...d.local, brainRot: { ...d.local.brainRot, url: 'https://youtu.be/i0M4ARe9v0Y' } };
   sync.changed();
-  expect(h.state.dirty).toBe(true);
-  expect(h.timers).toHaveLength(1);
-  await h.fire();
-  expect(h.saves).toHaveLength(1);
-  expect(h.saves[0]?.brainRot.url).toBe('https://youtu.be/i0M4ARe9v0Y');
-  expect(h.state).toEqual({ uploaded: true, dirty: false });
+  expect(d.state.pending).toEqual({ brainRot: { url: 'https://youtu.be/i0M4ARe9v0Y' } });
+  expect(d.timers.size).toBe(1);
+  await d.fire();
+  expect(srv.saves).toEqual([{ brainRot: { url: 'https://youtu.be/i0M4ARe9v0Y' } }]);
+  expect(d.state).toEqual({ uploaded: true });
   // Nothing changed: nothing to send.
   sync.changed();
-  expect(h.timers).toHaveLength(0);
+  expect(d.timers.size).toBe(0);
 });
 
-test('changes made offline are sent at the next start', async () => {
-  const h = harness('unreachable', defaults(), { uploaded: true, dirty: false });
-  const sync = new AppSettingsSync(h.host);
+test('a device open since yesterday keeps the change another device made since', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const tv = device(srv, defaults(), { uploaded: true });
+  const tvSync = new AppSettingsSync(tv.host);
+  await tvSync.start();
+  // The phone turns autoplay off.
+  const phone = device(srv, defaults(), { uploaded: true });
+  const phoneSync = new AppSettingsSync(phone.host);
+  await phoneSync.start();
+  phone.local = { ...phone.local, autoplayNext: false };
+  phoneSync.changed();
+  await phone.fire();
+  // Then Skip intro changes on the TV, which still shows autoplay on.
+  tv.local = { ...tv.local, skipIntro: 'automatic' };
+  tvSync.changed();
+  await tv.fire();
+  expect(srv.saves.at(-1)).toEqual({ skipIntro: 'automatic' });
+  expect(srv.remote!.settings.autoplayNext).toBe(false);
+  expect(srv.remote!.settings.skipIntro).toBe('automatic');
+  // The TV takes the phone's change from the server's answer.
+  expect(tv.local.autoplayNext).toBe(false);
+});
+
+test('a change made offline is sent at the next start, over what the server has now', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  srv.reachable(false);
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
   await sync.start();
   expect(sync.mode).toBe('offline');
-  h.local = { ...h.local, autoplayNext: false };
+  d.local = { ...d.local, autoplayNext: false };
   sync.changed();
-  expect(h.timers).toHaveLength(0);
-  expect(h.state.dirty).toBe(true);
+  await d.settle();
+  sync.stop();
+  // Measured against what this device showed: the change alone is kept.
+  expect(d.state.pending).toEqual({ autoplayNext: false });
 
-  const later = harness({ settings: { ...defaults(), skipIntro: 'off' }, stored: true }, h.local, h.state);
+  // Meanwhile another device changed Skip intro.
+  srv.reachable(true);
+  await srv.save({ skipIntro: 'off' });
+  const later = device(srv, d.local, d.state);
   await new AppSettingsSync(later.host).start();
-  expect(later.saves).toEqual([{ ...defaults(), autoplayNext: false }]);
-  expect(later.local.autoplayNext).toBe(false);
-  expect(later.state).toEqual({ uploaded: true, dirty: false });
+  expect(srv.saves.at(-1)).toEqual({ autoplayNext: false });
+  expect(srv.remote!.settings).toEqual({ ...defaults(), skipIntro: 'off', autoplayNext: false });
+  expect(later.local).toEqual(srv.remote!.settings);
+  expect(later.state).toEqual({ uploaded: true });
 });
 
-test('a failed save stays dirty for the next start', async () => {
-  const h = harness({ settings: defaults(), stored: true }, defaults(), { uploaded: true, dirty: false });
-  const sync = new AppSettingsSync(h.host);
+test('after a failed start it asks again, and at once when the viewer changes something', async () => {
+  const srv = server({ settings: { ...defaults(), skipRecap: 'off' }, stored: true });
+  srv.reachable(false);
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
   await sync.start();
-  h.reachable(false);
-  h.local = { ...h.local, stillWatching: 0 };
+  expect(sync.mode).toBe('offline');
+  expect(d.timers.size).toBe(1);
+  // Still unreachable at the first retry: it waits again.
+  await d.fire();
+  expect(sync.mode).toBe('offline');
+  expect(d.timers.size).toBe(1);
+  // Back a minute later: the next retry finds it.
+  srv.reachable(true);
+  await d.fire();
+  expect(sync.mode).toBe('server');
+  expect(d.local.skipRecap).toBe('off');
+
+  // A change while offline asks again without waiting.
+  const srv2 = server({ settings: defaults(), stored: true });
+  srv2.reachable(false);
+  const d2 = device(srv2, defaults(), { uploaded: true });
+  const sync2 = new AppSettingsSync(d2.host);
+  await sync2.start();
+  srv2.reachable(true);
+  d2.local = { ...d2.local, stillWatching: 5 };
+  sync2.changed();
+  await d2.settle();
+  expect(sync2.mode).toBe('server');
+  expect(srv2.saves).toEqual([{ stillWatching: 5 }]);
+});
+
+test('a failed save stays pending and is tried again', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
+  await sync.start();
+  srv.reachable(false);
+  d.local = { ...d.local, stillWatching: 0 };
   sync.changed();
-  await h.fire();
-  expect(h.state.dirty).toBe(true);
+  await d.fire();
+  expect(d.state.pending).toEqual({ stillWatching: 0 });
+  expect(d.timers.size).toBe(1);
+  srv.reachable(true);
+  await d.fire();
+  expect(srv.saves).toEqual([{ stillWatching: 0 }]);
+  expect(d.state).toEqual({ uploaded: true });
 });
 
 test('a Kids account gets brain rot mode turned off', async () => {
-  const h = harness({ settings: defaults(), stored: true, kid: true }, defaults(), { uploaded: true, dirty: false });
-  const sync = new AppSettingsSync(h.host);
+  const srv = server({ settings: defaults(), stored: true, kid: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
   await sync.start();
-  h.local = { ...h.local, brainRot: { ...h.local.brainRot, show: 'corner' } };
+  d.local = { ...d.local, brainRot: { ...d.local.brainRot, show: 'corner' } };
   sync.changed();
-  await h.fire();
-  expect(h.remote?.settings.brainRot.show).toBe('off');
-  expect(h.local.brainRot.show).toBe('off');
+  await d.fire();
+  expect(srv.remote!.settings.brainRot.show).toBe('off');
+  expect(d.local.brainRot.show).toBe('off');
 });
 
-test('stopping sends a waiting change and applies nothing after', async () => {
-  const h = harness({ settings: defaults(), stored: true }, defaults(), { uploaded: true, dirty: false });
-  const sync = new AppSettingsSync(h.host);
+test('stopping sends a waiting change for the same viewer and applies nothing after', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
   await sync.start();
-  h.local = { ...h.local, skipCredits: 'automatic' };
+  d.local = { ...d.local, skipCredits: 'automatic' };
   sync.changed();
   sync.stop();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(h.saves.map(s => s.skipCredits)).toEqual(['automatic']);
-  expect(h.state.dirty).toBe(false);
+  await d.settle();
+  expect(srv.saves).toEqual([{ skipCredits: 'automatic' }]);
+  expect(d.state).toEqual({ uploaded: true });
+});
+
+test('a change made just before a profile switch stays with the viewer who made it', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  const d = device(srv, defaults(), { uploaded: true });
+  const sync = new AppSettingsSync(d.host);
+  await sync.start();
+  d.local = { ...d.local, brainRot: { ...d.local.brainRot, show: 'split' } };
+  sync.changed();
+  // Within the second, the device switches to another profile, whose choices it loads.
+  d.switchViewer();
+  d.local = { ...defaults(), autoplayNext: false };
+  sync.stop();
+  await d.settle();
+  expect(srv.saves).toHaveLength(0);
+  expect(d.state.pending).toEqual({ brainRot: { show: 'split' } });
+
+  // Back on the first profile, its change goes up, and only it.
+  const back = device(srv, defaults(), d.state);
+  await new AppSettingsSync(back.host).start();
+  expect(srv.saves).toEqual([{ brainRot: { show: 'split' } }]);
+  expect(srv.remote!.settings).toEqual({ ...defaults(), brainRot: { ...defaults().brainRot, show: 'split' } });
+});
+
+test('changes, merges and what is left are measured field by field', () => {
+  const a = defaults();
+  const b = { ...a, autoplayNext: !a.autoplayNext, hideSpoilers: { ...a.hideSpoilers, names: !a.hideSpoilers.names } };
+  expect(appSettingsChanges(a, b)).toEqual({ autoplayNext: b.autoplayNext, hideSpoilers: { names: b.hideSpoilers.names } });
+  expect(appSettingsChanges(a, a)).toEqual({});
+  expect(mergeAppSettings(a, appSettingsChanges(a, b))).toEqual(b);
+  const sent: AppSettingsPatch = { autoplayNext: false, brainRot: { url: 'a' } };
+  expect(remainingAppSettings({ autoplayNext: false, brainRot: { url: 'ab', show: 'corner' } }, sent)).toEqual({ brainRot: { url: 'ab', show: 'corner' } });
 });
