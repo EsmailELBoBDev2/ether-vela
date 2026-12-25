@@ -368,7 +368,6 @@ export function SegmentRow({ look, name, options, current, enabled, onPick }: Se
       key={option.value}
       look={look}
       label={option.label}
-      preferred={initial && option.value === current}
       largeText={largeText}
       many={many}
       on={option.value === current}
@@ -386,18 +385,8 @@ export function SegmentRow({ look, name, options, current, enabled, onPick }: Se
           : { flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: 2, padding: 3, borderRadius: look.size(11), backgroundColor: look.control }}
       >
         {many
-        {options.map(option => (
-          <Segment
-            key={option.value}
-            look={look}
-            label={option.label}
-            largeText={largeText}
-            many={many}
-            on={option.value === current}
-            enabled={enabled}
-            onPress={() => onPick(option.value)}
-          />
-        ))}
+          ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 2, padding: 3 }}>{segments}</ScrollView>
+          : segments}
       </View>
     </View>
   );
@@ -438,7 +427,6 @@ function Segment({
         ...(largeText
           ? { maxWidth: '100%', minHeight: look.size(30), paddingHorizontal: look.size(8), paddingVertical: look.size(4) }
           : many ? { minHeight: look.size(30), paddingHorizontal: look.size(10), paddingVertical: look.size(4) }
-          : many ? { flexGrow: 1, flexBasis: look.size(MANY_CELL), minHeight: look.size(30), paddingHorizontal: look.size(4), paddingVertical: look.size(4) }
           : { flex: 1, height: look.size(30) }),
         minWidth: 0,
         alignItems: 'center',
