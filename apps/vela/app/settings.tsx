@@ -20,7 +20,7 @@ import { aboutApp, setTvKeyboardPreference } from '../src/data/platform';
 import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel } from '../src/viewer-prompt-settings';
 import { useVela } from '../src/vela';
 import { useSideClip } from '../src/side-clip-preference';
-import { DEFAULT_SIDE_CLIP_LINK, SIDE_CLIP_QUALITIES, sideClipVideoId, type SideClipSettings } from '@vela/core';
+import { DEFAULT_SIDE_CLIP_LINK, SIDE_CLIP_DELAYS, SIDE_CLIP_QUALITIES, sideClipVideoId, type SideClipSettings } from '@vela/core';
 import type { SettingsTextGroup } from '@vela/skin/src/widgets/settings';
 import { ProblemReportSheet } from '../src/problem-report-sheet';
 import { televisionTopClearance } from '../src/window-clearance';
@@ -115,6 +115,9 @@ function sideClipGroup(settings: SideClipSettings, set: (next: SideClipSettings)
       pick: value => set({ ...settings, side: value as SideClipSettings['side'] }) },
   );
   if (settings.mode !== 'off') rows.push(
+    { id: 'side-clip-delay', name: 'Attention span', enabled: true, current: String(settings.delayMinutes),
+      choices: SIDE_CLIP_DELAYS.map(value => ({ value: String(value), label: value === 0 ? 'None (right away)' : value === 60 ? '1 hour' : `${value} min` })),
+      pick: value => set({ ...settings, delayMinutes: SIDE_CLIP_DELAYS.find(minutes => String(minutes) === value) ?? 0 }) },
     { id: 'side-clip-quality', name: 'Clip quality', enabled: true, current: settings.quality,
       choices: SIDE_CLIP_QUALITIES.map(value => ({ value, label: value === 'auto' ? 'Auto' : value === '2160' ? '4K' : `${value}p` })),
       pick: value => set({ ...settings, quality: value as SideClipSettings['quality'] }) },
@@ -122,7 +125,7 @@ function sideClipGroup(settings: SideClipSettings, set: (next: SideClipSettings)
   const link = settings.link.trim();
   return {
     id: 'side-clip', title: 'Brain rot mode', rows,
-    note: 'Plays muted and on repeat while you watch, on this device and for this profile only. Your server downloads the clip once and keeps it, so YouTube is not asked every time. Clip quality applies to that saved copy and rounds down when YouTube lacks that height; the YouTube player picks its quality by itself. Hover the clip while it plays to change it there.',
+    note: 'Plays muted and on repeat while you watch, on this device and for this profile only. Attention span is how many minutes you watch before it shows up. Your server downloads the clip once and keeps it, so YouTube is not asked every time. Clip quality applies to that saved copy and rounds down when YouTube lacks that height; the YouTube player picks its quality by itself. Hover the clip while it plays to change it there.',
     field: {
       label: 'YouTube link', value: settings.link, placeholder: DEFAULT_SIDE_CLIP_LINK,
       hint: 'Paste a YouTube link (youtube.com, youtu.be or Shorts). Tall and wide videos both fit. Empty uses Subway Surfers gameplay.',

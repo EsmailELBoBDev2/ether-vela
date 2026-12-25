@@ -69,3 +69,11 @@ test('clip quality is kept, unknown values fall back to auto, and maps to a heig
   expect(sideClipHeight('144')).toBe(144);
   expect(sideClipHeight('2160')).toBe(2160);
 });
+
+test('attention span keeps only the offered minutes, anything else shows the clip right away', () => {
+  expect(sideClipSettings(null).delayMinutes).toBe(0);
+  expect(sideClipSettings(JSON.stringify({ delayMinutes: 10 })).delayMinutes).toBe(10);
+  expect(sideClipSettings(JSON.stringify({ delayMinutes: 7 })).delayMinutes).toBe(0);
+  expect(sideClipSettings(JSON.stringify({ delayMinutes: '10' })).delayMinutes).toBe(0);
+  expect(sideClipSettings(JSON.stringify({ delayMinutes: -5 })).delayMinutes).toBe(0);
+});
