@@ -298,8 +298,10 @@ function authenticate(req: Request): Grant {
 }
 /** Until when session refresh fails (POST /__admin/faults refreshFailSeconds re-arms it from now). */
 let refreshFailureUntil = 0;
-/** A transient refresh failure as the lab gave one: 500 with no retry ("database is locked"), or 503 with Retry-After. */
+/** A transient refresh failure as the lab gave one: 500 with no retry ("database is locked"), or 503 with Retry-After. 401 refuses the
+ * token for good, as after the server ended the sign-in. */
 function refreshFailure(): never {
+  if (faults.refreshFailStatus === 401) fail('auth', 'invalid_refresh', 'Refresh invalid');
   const busy = faults.refreshFailStatus === 503;
   const error: V.ProtocolError = busy
     ? { class: 'transient', code: 'unavailable', message: 'Sign-in is briefly unavailable', retry: { allowed: true, afterSeconds: 2 } }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
-import type { Vela } from '@vela/core';
+import { ViewerSignInNeeded, type Vela } from '@vela/core';
 import { Alert, Field, Label, Pill } from '@vela/skin/src/widgets/common/controls';
 import { Dialog } from '@vela/skin/src/widgets/common/dialog';
 import { ProfileGrid } from '@vela/skin/src/widgets/auth/connect/profile-grid';
@@ -53,7 +53,8 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
     void store.auth.groupProfiles().then(choices => {
       if (live) setGroups({ revision, choices });
     }, e => {
-      if (live) setError(e instanceof Error ? e.message : 'Could not load profiles.');
+      // Signing out while they load is no fault to report: the saved viewers are here to choose from.
+      if (live && store.getState().auth.phase === 'signed-in') setError(e instanceof Error ? e.message : 'Could not load profiles.');
     });
     return () => { live = false; };
   }, [store, revision]);
@@ -78,8 +79,15 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
     void run(async () => {
       setPin('');
       const result = 'selection' in choice
-        ? await store.auth.activateSavedViewer(choice.serverId, choice.selection, enteredPin)
+        ? await store.auth.activateSavedViewer(choice.serverId, choice.selection, enteredPin).catch((e: unknown) => {
+          if (e instanceof ViewerSignInNeeded) return 'sign-in' as const;
+          throw e;
+        })
         : await store.auth.activateGroupProfile(choice.profile, enteredPin);
+      if (result === 'sign-in') {
+        if ('selection' in choice) await onAdd(choice.serverId);
+        return;
+      }
       if (result === 'pin') { setReturnId(choice.id); setChallenge(choice); }
       else onClose();
     });

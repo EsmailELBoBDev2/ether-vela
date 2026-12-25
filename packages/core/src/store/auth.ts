@@ -121,6 +121,11 @@ const DIRECT_SELECTION_MS = 10 * 60_000;
 /** A server without session events has its snapshot read this often while something plays. */
 const SNAPSHOT_POLL_SECONDS = 5;
 
+/** A saved viewer's sign-in has ended (they signed out, or the server refused it): only signing in opens them again. */
+export class ViewerSignInNeeded extends Error {
+  constructor() { super('Sign in to this viewer again.'); }
+}
+
 export class Auth {
   async beginAddViewer(serverId: string): Promise<void> {
     await this.session.beforeViewerChange?.();
@@ -205,16 +210,16 @@ export class Auth {
     const account = roster.accounts().find(row => row.id === selection.accountId);
     const profile = account?.profiles.find(row => row.id === selection.profileId);
     const previous = roster.session(selection);
-    if (!account || !profile) throw new Error('Sign in to this viewer again.');
+    if (!account || !profile) throw new ViewerSignInNeeded();
     const connection = this.session.viewerConnection(serverId, selection);
     const adapter = connection.adapter;
     const epoch = this.session.epoch;
     if (!previous) {
-      if (!hasPlexProfileChallenge(adapter)) throw new Error('Sign in to this viewer again.');
+      if (!hasPlexProfileChallenge(adapter)) throw new ViewerSignInNeeded();
       const sibling = account.profiles.find(row => row.id !== profile.id && roster.session({ accountId: account.id, profileId: row.id }));
-      if (!sibling) throw new Error('Sign in to this viewer again.');
+      if (!sibling) throw new ViewerSignInNeeded();
       const source = this.session.viewerConnection(serverId, { accountId: account.id, profileId: sibling.id });
-      if (!hasPlexProfileChallenge(source.adapter)) throw new Error('Sign in to this viewer again.');
+      if (!hasPlexProfileChallenge(source.adapter)) throw new ViewerSignInNeeded();
       const [challenge, advertised] = await Promise.all([
         source.adapter.startPlexProfileSwitch({ device: this.session.device, idempotencyKey: this.session.key() }),
         capabilitiesOf(source.adapter),

@@ -78,3 +78,30 @@ test('selecting the checked viewer abandons a failed add-account sign-in', async
   await expect(screen.getByRole('navigation')).toBeVisible();
   await expect(screen.getByRole('link', 'Home')).toBeVisible();
 });
+
+test('a saved viewer whose sign-in has ended opens the sign-in page', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  const faults = (change: Record<string, number>) => fetch(origin + '/__admin/faults', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
+  });
+  try {
+    expect((await faults({ refreshFailSeconds: 600, refreshFailStatus: 401 })).status).toBe(200);
+    await app.open('/vela/');
+    await screen.getByTestId('auth-viewer-picker').click();
+    const picker = screen.getByRole('dialog', "Who's watching?");
+    await expect(picker).toBeVisible();
+    expect((await faults({ refreshFailSeconds: 0, refreshFailStatus: 500 })).status).toBe(200);
+    // Loading the picker while signed out is no error to show.
+    await expect(picker.getByRole('alert')).toHaveCount(0);
+    await picker.getByRole('button', /^Demo Viewer/).press('Enter');
+    await expect(picker).not.toBeVisible();
+    await screen.getByRole('button', 'Sign in with a username instead').tap();
+    await screen.getByRole('textbox', 'Username').fill('demo');
+    await screen.getByRole('textbox', 'Password').fill('vela');
+    await screen.getByRole('button', 'Sign in').press('Enter');
+    await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 45_000 });
+  } finally {
+    expect((await faults({ refreshFailSeconds: 0, refreshFailStatus: 500 })).status).toBe(200);
+  }
+});
