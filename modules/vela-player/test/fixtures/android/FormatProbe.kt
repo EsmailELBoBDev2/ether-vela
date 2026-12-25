@@ -225,6 +225,11 @@ fun main() {
   check(PlaybackSpeed.refusal(null, live = false, passthrough = false) != null && PlaybackSpeed.refusal(Double.NaN, live = false, passthrough = false) != null)
   check(PlaybackSpeed.refusal(1.25, live = false, passthrough = true) != null && PlaybackSpeed.refusal(1.0, live = false, passthrough = true) == null)
   // The picture-in-picture window takes the video's shape within Android's 2.39:1 either way.
+  check(VideoShape.displayWidth(1920, 1f) == 1920L)
+  check(VideoShape.displayWidth(1920, 4f / 3f) == 2560L) // a 2.37:1 film stored in a 16:9 frame
+  check(VideoShape.displayWidth(720, 32f / 27f) == 853L) // an NTSC widescreen DVD, 480 lines
+  check(VideoShape.displayWidth(720, 64f / 45f) == 1024L) // a PAL widescreen DVD, 576 lines
+  check(VideoShape.displayWidth(1440, 0f) == 1440L && VideoShape.displayWidth(1440, Float.NaN) == 1440L && VideoShape.displayWidth(0, 1.2f) == 0L)
   check(PictureInPictureShape.ratio(1920, 1080) == (1920 to 1080))
   check(PictureInPictureShape.ratio(1920, 804) == (1920 to 804)) // scope, just inside
   check(PictureInPictureShape.ratio(1920, 800) == (239 to 100)) // 2.4:1, just outside
