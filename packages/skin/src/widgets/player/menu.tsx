@@ -344,6 +344,10 @@ export function MenuRule({ look }: { look: PlayerLook }) {
   );
 }
 
+/** The most choices a segment row keeps on one line, and a wrapped row's cell width. */
+const MAX_ONE_LINE = 5;
+const MANY_CELL = 56;
+
 interface Segments {
   look: PlayerLook;
   name: string;
@@ -356,13 +360,17 @@ interface Segments {
 /** One setting as a row of segments, the current one filled. */
 export function SegmentRow({ look, name, options, current, enabled, onPick }: Segments) {
   const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
+  // Up to five choices share one line. More (streaming quality's nine) wrap onto further lines in
+  // equal cells, since squeezed into one line each label broke over several and the row grew taller
+  // than the wrapped lines take (a phone in landscape lost the next row below the menu's edge).
+  const many = !largeText && options.length > MAX_ONE_LINE;
   return (
     <View style={{ gap: look.size(6), paddingHorizontal: look.size(12), paddingVertical: look.size(6) }}>
       <Text style={look.text(12, 400, look.inkQuiet)}>{name}</Text>
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={name}
-        style={{ flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: 2, padding: 3, borderRadius: look.size(11), backgroundColor: look.control }}
+        style={{ flexDirection: 'row', flexWrap: largeText || many ? 'wrap' : 'nowrap', gap: 2, padding: 3, borderRadius: look.size(11), backgroundColor: look.control }}
       >
         {options.map(option => (
           <Segment
@@ -370,6 +378,7 @@ export function SegmentRow({ look, name, options, current, enabled, onPick }: Se
             look={look}
             label={option.label}
             largeText={largeText}
+            many={many}
             on={option.value === current}
             enabled={enabled}
             onPress={() => onPick(option.value)}
@@ -384,6 +393,7 @@ function Segment({
   look,
   label,
   largeText,
+  many,
   on,
   enabled,
   onPress,
@@ -391,6 +401,7 @@ function Segment({
   look: PlayerLook;
   label: string;
   largeText: boolean;
+  many: boolean;
   on: boolean;
   enabled: boolean;
   onPress(): void;
@@ -412,6 +423,7 @@ function Segment({
       style={{
         ...(largeText
           ? { maxWidth: '100%', minHeight: look.size(30), paddingHorizontal: look.size(8), paddingVertical: look.size(4) }
+          : many ? { flexGrow: 1, flexBasis: look.size(MANY_CELL), minHeight: look.size(30), paddingHorizontal: look.size(4), paddingVertical: look.size(4) }
           : { flex: 1, height: look.size(30) }),
         minWidth: 0,
         alignItems: 'center',
