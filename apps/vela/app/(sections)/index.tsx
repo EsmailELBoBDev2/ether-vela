@@ -1,7 +1,9 @@
-import { useEffect } from 'react';
+import { useContext, useEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
-import { useLiveSurface } from '@vela/skin';
+import { useHost, useLiveSurface } from '@vela/skin';
+import { PX } from '@vela/skin/src/css';
+import { InheritedContext } from '@vela/skin/src/host';
 import { declaredPageTop } from '@vela/skin/src/page-header';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { DocumentScreen } from '../../src/screen';
@@ -14,6 +16,8 @@ export default function Home() {
   const { store } = vela;
   const compatibilityError = useVelaState(state => state.home.code === 'unsupported_client_build' ? state.home.error : '');
   const announcement = useVelaState(state => state.appearance.value?.announcement ?? '');
+  // The same element while the text is unchanged, so the route keeps its memo and its scroll.
+  const lead = useMemo(() => announcement ? <Announcement text={announcement} /> : null, [announcement]);
   useEffect(() => {
     if (focused) void store.home.refresh('ambient');
   }, [focused, store]);
@@ -26,16 +30,18 @@ export default function Home() {
     return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: ui.page }}>
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
     </View>;
-  } : announcement ? (content, host) => {
-    // The owner's note sits above the skin's page in the page's own colours, below a header that
-    // floats over the page; it takes no focus, so a TV remote moves straight to the rows.
-    const ui = resolveUi(host.doc.document.ui);
-    return <View style={{ flex: 1, backgroundColor: ui.page }}>
-      <View accessibilityRole="summary" style={{ marginHorizontal: 24, marginTop: declaredPageTop(host) + 12, marginBottom: 4, paddingVertical: 10, paddingHorizontal: 16,
-        borderRadius: 10, borderLeftWidth: 4, borderLeftColor: ui.accent, backgroundColor: ui.raised }}>
-        <Text style={{ color: ui.ink, fontSize: 16, lineHeight: 22 }}>{announcement}</Text>
-      </View>
-      <View style={{ flex: 1 }}>{content}</View>
-    </View>;
-  } : undefined} />;
+  } : undefined} lead={lead} />;
+}
+
+/** The owner's note, first in Home's own scroll so it moves away with the page. Sizes follow the
+ * page's text (and so the TV scale); the page's side insets already apply to its scroll content.
+ * It takes no focus, so a TV remote moves straight to the rows. */
+function Announcement({ text }: { text: string }) {
+  const host = useHost();
+  const size = useContext(InheritedContext).fontSize;
+  const ui = resolveUi(host.doc.document.ui);
+  return <View accessibilityRole="summary" style={{ marginHorizontal: size * 1.5, marginTop: declaredPageTop(host) + size * 0.75, marginBottom: size * 0.25,
+    paddingVertical: size * 0.625, paddingHorizontal: size, borderRadius: size * 0.625, borderLeftWidth: 4 * PX, borderLeftColor: ui.accent, backgroundColor: ui.raised }}>
+    <Text style={{ color: ui.ink, fontSize: size, lineHeight: size * 1.375 }}>{text}</Text>
+  </View>;
 }

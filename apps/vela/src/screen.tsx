@@ -41,9 +41,11 @@ interface Props {
   modalContent?: (content: ReactNode) => ReactNode;
   /** A tree drawn in place of the document's own for the route (a media title's page). */
   node?: RNode;
+  /** Drawn first in the route's own scroll, before the document's nodes. */
+  lead?: ReactNode;
 }
 
-export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, insideModal = false, modalContent }: Props) {
+export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, insideModal = false, modalContent, lead }: Props) {
   const vela = useVela();
   const modal = route === 'title' || route === 'person';
   const app = vela.host(route, entry, library);
@@ -118,7 +120,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   }
   if (!host || !contentHost || !tree) return <View style={{ flex: 1 }} />;
   const content = route === 'library' ? <LibraryScenes host={contentHost} node={tree} openingFocus={libraryOpeningFocus}
-    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} />;
+    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} lead={lead} />;
   const shell = route === 'title' || route === 'person' || sharedShell ? undefined : doc?.shell;
   const mainId = `vela-main-${route}-${library ?? 'all'}`.replace(/[^a-z0-9_-]/gi, '-');
   const main = <View nativeID={mainId} accessibilityRole={Platform.OS === 'web' ? 'main' as never : undefined} {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})} style={{ flex: 1 }}>{wrap ? wrap(content, contentHost, isCurrent) : content}</View>;
