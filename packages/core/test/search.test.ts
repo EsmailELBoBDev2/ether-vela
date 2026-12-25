@@ -172,13 +172,14 @@ describe('Search', () => {
     const calls: Request[] = [];
     const { search, state } = harness({ search: async r => { calls.push(r); return answer(r, [title('a', 'Alpha')]); } }, false);
     search.setQuery('alp');
-    expect(state()).toMatchObject({ query: 'alp', generation: 1, fast: { status: 'loading' }, descriptive: { status: 'unavailable' }, ai: { status: 'idle' } });
+    const { generation } = state();
+    expect(state()).toMatchObject({ query: 'alp', fast: { status: 'loading' }, descriptive: { status: 'unavailable' }, ai: { status: 'idle' } });
     await settle();
     expect(state().fast.status).toBe('ready');
     expect(state().fast.items.map(c => c.name)).toEqual(['Alpha']);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ query: 'alp', generation: 1 });
-    expect(calls[0]!.idempotencyKey).toMatch(/^search-.+-1$/);
+    expect(calls[0]).toMatchObject({ query: 'alp', generation });
+    expect(calls[0]!.idempotencyKey).toEndWith(`-${generation}`);
     jest.advanceTimersByTime(5000);
     await settle();
     expect(state().descriptive.status).toBe('unavailable');
@@ -191,12 +192,27 @@ describe('Search', () => {
     expect(state().descriptive.status).toBe('unavailable');
   });
 
+  test('an app opened again numbers its searches above those of its last visit', async () => {
+    // Ether answers a lower number empty while it remembers the device's last search.
+    const calls: Request[] = [];
+    const visit = () => harness({ search: async r => { calls.push(r); return answer(r, [title('a')]); } }, false).search;
+    const first = visit();
+    for (const query of ['b', 'ba', 'batman']) { first.setQuery(query); await settle(); }
+    visit().setQuery('office'); await settle();
+    const numbers = calls.map(r => r.generation);
+    expect(calls.at(-1)!.query).toBe('office');
+    expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => a - b));
+    expect(numbers[0]).toBeGreaterThanOrEqual(new Date(2026, 0).getTime());
+  });
+
   test('an empty query clears every lane but still advances the generation', async () => {
     const { search, state } = harness({ search: async r => answer(r, [title('a')]) }, false);
     search.setQuery('a');
     await settle();
+    const before = state().generation;
     search.setQuery('   ');
-    expect(state()).toEqual({ ...initialSearch, query: '   ', generation: 2 });
+    expect(state().generation).toBeGreaterThan(before);
+    expect(state()).toEqual({ ...initialSearch, query: '   ', generation: state().generation });
   });
 
   test('an answer for an older query is dropped', async () => {
@@ -208,12 +224,13 @@ describe('Search', () => {
     search.setQuery('inception');
     await settle();
     // The old adapter has yet to honor cancellation. It cannot delay or publish over the new one.
-    expect(requests.map(r => r.generation)).toEqual([1, 2]);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.generation).toBeGreaterThan(requests[0]!.generation);
     pending[1]!(answer(requests[1]!, [title('new', 'Inception')]));
     await settle();
     pending[0]!(answer(requests[0]!, [title('old', 'Interstellar')]));
     await settle();
-    expect(state().generation).toBe(2);
+    expect(state().generation).toBe(requests[1]!.generation);
     expect(state().fast.items.map(c => c.id)).toEqual(['new']);
   });
 
@@ -497,7 +514,8 @@ test('controls are capability gated, cancel old work and reset lane cursors', as
   expect(state().fast.items.map(x => x.id)).toEqual(['first', 'second']);
   search.setOptions({ sort: 'title', direction: 'desc', kind: 'movie' }); await settle();
   expect(calls[0].signal?.aborted).toBe(true);
-  expect(calls[2].r).toMatchObject({ sort: 'title', direction: 'desc', kind: 'movie', generation: 2 });
+  expect(calls[2].r).toMatchObject({ sort: 'title', direction: 'desc', kind: 'movie', generation: state().generation });
+  expect(calls[2].r.generation).toBeGreaterThan(calls[0].r.generation);
   expect(calls[2].r.cursor).toBeUndefined();
   search.setOptions({ sort: 'popularity', direction: 'asc', kind: 'show' }); await settle();
   expect(calls.at(-1)?.r.sort).toBe('title');
@@ -515,14 +533,14 @@ test('older servers never receive unsupported search controls', async () => {
 
 test('both search modes receive the same options', async () => {
   const descriptions: Request[] = [];
-  const { search } = harness({ search: async r => answer(r, []), searchByDescription: async r => {
+  const { search, state } = harness({ search: async r => answer(r, []), searchByDescription: async r => {
     descriptions.push(r); return answer(r, []);
   } }, true, { searchSorts: [{ id: 'rating', directions: ['desc'] }], searchKinds: ['show'] });
   search.setQuery('space drama');
   search.setOptions({ sort: 'rating', direction: 'asc', kind: 'show' });
   jest.advanceTimersByTime(600); await settle();
   expect(descriptions).toHaveLength(1);
-  expect(descriptions[0]).toMatchObject({ generation: 2, sort: 'rating', direction: 'desc', kind: 'show' });
+  expect(descriptions[0]).toMatchObject({ generation: state().generation, sort: 'rating', direction: 'desc', kind: 'show' });
 });
 
 
@@ -564,10 +582,10 @@ test('library changes abort old requests, reset paging and survive kind and sort
   expect(state().fast.nextCursor).toBeUndefined();
   expect(state().fast.items.map(item => item.id)).toEqual(['all']);
   await settle();
-  expect(calls.at(-1)).toMatchObject({ library: 'movies', generation: 2 });
+  expect(calls.at(-1)).toMatchObject({ library: 'movies', generation: state().generation });
   expect(calls.at(-1)!.cursor).toBeUndefined();
   search.setOptions({ kind: 'movie', direction: 'desc' }); await settle();
-  expect(calls.at(-1)).toMatchObject({ library: 'movies', kind: 'movie', direction: 'desc', generation: 3 });
+  expect(calls.at(-1)).toMatchObject({ library: 'movies', kind: 'movie', direction: 'desc', generation: state().generation });
   search.setOptions({ library: 'invisible' }); await settle();
   expect(calls.at(-1)!.library).toBeUndefined();
   search.setOptions({ library: 'shows' }); await settle();
@@ -758,8 +776,9 @@ test('reconciles a library removal that landed while offline upon reconnect', as
 test('library options are ignored without server support', async () => {
   const { search, state } = harness({ search: async r => answer(r, []) }, false);
   search.setQuery('heat'); await settle();
+  const { generation } = state();
   search.setOptions({ library: 'movies' });
-  expect(state().generation).toBe(1);
+  expect(state().generation).toBe(generation);
   expect(state().library).toBeUndefined();
 });
 
@@ -855,7 +874,7 @@ describe('a unified-search server', () => {
     jest.advanceTimersByTime(1);
     await settle();
     expect(searchList(state()).items[0]).toBe(first);
-    expect(asked.map(r => r.generation)).toEqual([1, 1]);
+    expect(asked[1]!.generation).toBe(asked[0]!.generation);
     expect(asked[1]!.idempotencyKey).not.toBe(asked[0]!.idempotencyKey);
     expect(searchList(state()).items.map(c => c.id)).toEqual(['dn', 'bk']);
     jest.advanceTimersByTime(10_000);
