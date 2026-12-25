@@ -25,6 +25,8 @@ export interface AppSettings {
     side: SideClipSettings['side'];
     size: SideClipSettings['size'];
     quality: SideClipSettings['quality'];
+    /** Attention span in minutes; 0 shows the clip right away. */
+    delay: SideClipSettings['delayMinutes'];
     url: string;
   };
 }
@@ -54,7 +56,7 @@ export function appSettingsFrom(player: AppPlayerSettings, clip: SideClipSetting
       summaries: player.episodeSpoilers.hideEpisodeSummaries,
       names: player.episodeSpoilers.hideEpisodeNames,
     },
-    brainRot: { show: clip.mode, corner: clip.corner, side: clip.side, size: clip.size, quality: clip.quality, url: clip.link },
+    brainRot: { show: clip.mode, corner: clip.corner, side: clip.side, size: clip.size, quality: clip.quality, delay: clip.delayMinutes, url: clip.link },
   };
 }
 
@@ -73,7 +75,7 @@ export function appSettingsParts(value: unknown): { player: AppPlayerSettings; c
     episodeSpoilers: { hideEpisodeStills: spoilers.stills, hideEpisodeSummaries: spoilers.summaries, hideEpisodeNames: spoilers.names },
   });
   const clip = sideClipSettings(JSON.stringify({
-    mode: rot.show, corner: rot.corner, side: rot.side, size: rot.size, quality: rot.quality,
+    mode: rot.show, corner: rot.corner, side: rot.side, size: rot.size, quality: rot.quality, delayMinutes: rot.delay,
     ...(typeof rot.url === 'string' ? { link: rot.url } : {}),
   }));
   return {
