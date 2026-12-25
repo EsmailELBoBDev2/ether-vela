@@ -203,6 +203,8 @@ export class AppSettingsSync {
   private applying = false;
   private stopped = false;
   private sending = false;
+  /** The start under way: only one asks the server at a time. */
+  private startUnderWay: Promise<void> | undefined;
   /** The device's choices as last accounted for: what a new change is measured against. */
   private shown: AppSettings;
 
@@ -210,8 +212,13 @@ export class AppSettingsSync {
     this.shown = host.local();
   }
 
-  /** Reads the server's copy and settles where the choices live. */
-  async start(): Promise<void> {
+  /** Reads the server's copy and settles where the choices live. A second call joins the one under way. */
+  start(): Promise<void> {
+    this.startUnderWay ??= this.ask().finally(() => { this.startUnderWay = undefined; });
+    return this.startUnderWay;
+  }
+
+  private async ask(): Promise<void> {
     let reply: ServerAppSettings | null;
     try {
       reply = await this.host.fetch();
@@ -250,17 +257,17 @@ export class AppSettingsSync {
     if (emptyPatch(change) || this.mode === 'device') return;
     const state = this.host.readState();
     this.host.writeState({ ...state, pending: mergeAppSettings(state.pending ?? {}, change) });
-    if (this.mode === 'offline') {
-      // Someone is here: ask again now rather than at the next wait.
-      this.clear('retry');
-      void this.start();
-      return;
-    }
-    if (this.mode !== 'server') return; // `starting` sends it once the server answers.
+    if (this.mode === 'starting') return; // Sent once the server answers.
     this.clear('timer');
     this.timer = this.set(() => {
       this.timer = undefined;
-      void this.send();
+      if (this.mode === 'offline') {
+        // Someone is here: ask again now rather than at the next wait.
+        this.clear('retry');
+        void this.start();
+      } else {
+        void this.send();
+      }
     }, APP_SETTINGS_SAVE_DELAY_MS);
   }
 

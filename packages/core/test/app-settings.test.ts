@@ -43,7 +43,7 @@ function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSe
   let saved = state;
   let signedIn = true;
   let next = 0;
-  const timers = new Map<number, () => void>();
+  const timers = new Map<number, { run: () => void; ms: number }>();
   const host: AppSettingsSyncHost = {
     fetch: () => srv.fetch(),
     save: async change => {
@@ -54,7 +54,7 @@ function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSe
     apply: settings => { local = structuredClone(settings); },
     readState: () => saved,
     writeState: value => { saved = value; },
-    setTimer: run => { next += 1; timers.set(next, run); return next; },
+    setTimer: (run, ms) => { next += 1; timers.set(next, { run, ms }); return next; },
     clearTimer: id => { timers.delete(id as number); },
   };
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -66,11 +66,12 @@ function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSe
     timers,
     switchViewer: () => { signedIn = false; },
     settle,
+    /** Fires the timer that is due first. */
     async fire() {
-      const [id, run] = [...timers][0] ?? [];
+      const [id, timer] = [...timers].sort((a, b) => a[1].ms - b[1].ms)[0] ?? [];
       if (id === undefined) return;
       timers.delete(id);
-      run!();
+      timer!.run();
       await settle();
     },
   };
@@ -205,7 +206,7 @@ test('a change made offline is sent at the next start, over what the server has 
   expect(later.state).toEqual({ uploaded: true });
 });
 
-test('after a failed start it asks again, and at once when the viewer changes something', async () => {
+test('after a failed start it asks again, and soon after the viewer changes something', async () => {
   const srv = server({ settings: { ...defaults(), skipRecap: 'off' }, stored: true });
   srv.reachable(false);
   const d = device(srv, defaults(), { uploaded: true });
@@ -223,7 +224,7 @@ test('after a failed start it asks again, and at once when the viewer changes so
   expect(sync.mode).toBe('server');
   expect(d.local.skipRecap).toBe('off');
 
-  // A change while offline asks again without waiting.
+  // A change while offline asks again after the usual pause, not at the next long wait.
   const srv2 = server({ settings: defaults(), stored: true });
   srv2.reachable(false);
   const d2 = device(srv2, defaults(), { uploaded: true });
@@ -232,9 +233,46 @@ test('after a failed start it asks again, and at once when the viewer changes so
   srv2.reachable(true);
   d2.local = { ...d2.local, stillWatching: 5 };
   sync2.changed();
-  await d2.settle();
+  await d2.fire();
   expect(sync2.mode).toBe('server');
   expect(srv2.saves).toEqual([{ stillWatching: 5 }]);
+  expect(d2.timers.size).toBe(0);
+});
+
+test('typing while the server cannot be reached asks it once, after the last letter', async () => {
+  const srv = server({ settings: defaults(), stored: true });
+  srv.reachable(false);
+  const d = device(srv, defaults(), { uploaded: true });
+  let asked = 0;
+  let answer: (() => void) | undefined;
+  const fetch = d.host.fetch;
+  d.host.fetch = async () => {
+    asked += 1;
+    if (asked > 1) await new Promise<void>(resolve => { answer = resolve; });
+    return fetch();
+  };
+  const sync = new AppSettingsSync(d.host);
+  await sync.start();
+  expect(asked).toBe(1);
+  const type = (url: string) => {
+    d.local = { ...d.local, brainRot: { ...d.local.brainRot, url } };
+    sync.changed();
+  };
+  for (const url of ['h', 'ht', 'htt', 'http']) type(url);
+  await d.settle();
+  expect(asked).toBe(1);
+  await d.fire();
+  expect(asked).toBe(2);
+  // More letters while that request is still out join it instead of sending another.
+  type('https');
+  await d.fire();
+  expect(asked).toBe(2);
+  srv.reachable(true);
+  answer!();
+  await d.settle();
+  expect(sync.mode).toBe('server');
+  expect(srv.saves).toEqual([{ brainRot: { url: 'https' } }]);
+  expect(d.timers.size).toBe(0);
 });
 
 test('a failed save stays pending and is tried again', async () => {
