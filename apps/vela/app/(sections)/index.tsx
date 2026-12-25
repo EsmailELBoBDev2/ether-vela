@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { useHost, useLiveSurface } from '@vela/skin';
 import { PX } from '@vela/skin/src/css';
-import { InheritedContext } from '@vela/skin/src/host';
+import { InheritedContext, useInheritedText } from '@vela/skin/src/host';
 import { declaredPageTop } from '@vela/skin/src/page-header';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { DocumentScreen } from '../../src/screen';
@@ -36,13 +36,15 @@ export default function Home() {
 
 /** The owner's note, first in Home's own scroll so it moves away with the page. Sizes follow the
  * page's text (and so the TV scale); the page's side insets already apply to its scroll content.
- * It takes no focus, so a TV remote moves straight to the rows. */
+ * It takes no focus, so a TV remote moves straight to the rows. A skin's hero may draw its artwork
+ * as a layer over the top of the page, so the note is raised above it. */
 function Announcement({ text }: { text: string }) {
   const host = useHost();
   const size = useContext(InheritedContext).fontSize;
+  const { fontFamily } = useInheritedText().style;
   const ui = resolveUi(host.doc.document.ui);
-  return <View accessibilityRole="summary" style={{ marginHorizontal: size * 1.5, marginTop: declaredPageTop(host) + size * 0.75, marginBottom: size * 0.25,
+  return <View accessibilityRole="summary" style={{ zIndex: 1, marginHorizontal: size * 1.5, marginTop: declaredPageTop(host) + size * 0.75, marginBottom: size * 0.25,
     paddingVertical: size * 0.625, paddingHorizontal: size, borderRadius: size * 0.625, borderLeftWidth: 4 * PX, borderLeftColor: ui.accent, backgroundColor: ui.raised }}>
-    <Text style={{ color: ui.ink, fontSize: size, lineHeight: size * 1.375 }}>{text}</Text>
+    <Text style={{ color: ui.ink, fontFamily, fontSize: size, lineHeight: size * 1.375 }}>{text}</Text>
   </View>;
 }
