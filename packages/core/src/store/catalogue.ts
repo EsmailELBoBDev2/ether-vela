@@ -191,9 +191,9 @@ export class Catalogue {
     if (!hasVersions(api)) throw new Error('Versions are unavailable');
     return api.clearVersionChoice(id, { scope, idempotencyKey: this.session.key() });
   }
-  async titleActions(id: string) {
+  async titleActions(id: string, opening = false) {
     const api = (await this.session.ready()).adapter;
-    return hasTitleManagement(api) ? api.titleActions(id) : null;
+    return hasTitleManagement(api) ? api.titleActions(id, opening) : null;
   }
   /** The watchlist changed: a page on show reads itself again behind what it holds. Without an exact
    * count the first page is read here, which settles whether the tab stays. */

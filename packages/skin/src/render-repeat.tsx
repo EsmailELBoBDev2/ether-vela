@@ -40,6 +40,8 @@ export const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batc
   'home.rows': { axis: 'y', first: 3, batch: 2 },
   'library.rows': { axis: 'y', first: 3, batch: 2 },
   'detail.episodes': { axis: 'y', first: 3, batch: 3 },
+  // The shelves below a title. Drawn all at once they kept its page away for seconds on a TV.
+  'detail.related': { axis: 'y', first: 1, batch: 1 },
   'row.items': { axis: 'x', first: 8, batch: 6 },
 };
 

@@ -21,7 +21,8 @@ export interface TitleActions {
 }
 /** Viewer-specific title mutations. Each independently advertised boolean hides unsupported UI. */
 export interface TitleManagement {
-  titleActions(id: string): Promise<TitleActions>;
+  /** `opening`: the page is reading the same title right now, and that one answer serves both. */
+  titleActions(id: string, opening?: boolean): Promise<TitleActions>;
   setTitleWatch(id: string, request: V.WatchRequest): Promise<V.WatchResponse | void>;
 }
 export function hasTitleManagement(api: ServerAdapter): api is ServerAdapter & TitleManagement {

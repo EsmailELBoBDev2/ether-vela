@@ -410,8 +410,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<SkinDocument>('GET', path, undefined, { cacheable: true, auth: !!(await this.credentials.get()) });
   }
 
-  async titleActions(id: string): Promise<TitleActions> {
-    const [detail, capabilities] = await Promise.all([this.detail(id, true), this.describe()]);
+  async titleActions(id: string, opening = false): Promise<TitleActions> {
+    const [detail, capabilities] = await Promise.all([this.detail(id, !opening), this.describe()]);
     const feedback = capabilities.features.notInterested;
     const actions = viewerActions(detail.title);
     const allows = (action: V.TitleViewerAction) => !actions || actions.includes(action);
@@ -908,7 +908,20 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return { ...next, summary: next.summary ?? '', artwork: next.artwork ?? [], genres: next.genres ?? [] };
   }
 
-  async detail(id: string, fresh = false) {
+  private readonly detailReads = new Map<string, Promise<V.TitleDetail>>();
+
+  /** One title. Reads of it that overlap share an answer, which carries its shelves and is large; a `fresh` one, asked
+   * after a change, is always its own. */
+  detail(id: string, fresh = false): Promise<V.TitleDetail> {
+    if (fresh) return this.readDetail(id, true);
+    const running = this.detailReads.get(id);
+    if (running) return running;
+    const read = this.readDetail(id, false).finally(() => { if (this.detailReads.get(id) === read) this.detailReads.delete(id); });
+    this.detailReads.set(id, read);
+    return read;
+  }
+
+  private async readDetail(id: string, fresh: boolean): Promise<V.TitleDetail> {
     // The server writes an event's description in the viewer's zone, as it does the calendar.
     let data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}${query({ timezone: localeContext().timeZone })}`, undefined, { ...CACHED, fresh });
     // The detail endpoint can include only the first 50 episodes.
