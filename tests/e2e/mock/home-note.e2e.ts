@@ -16,7 +16,7 @@ test('Home draws the owner note above the hero artwork, and it scrolls away with
   await app.open('/vela/?skin=cinematic-doc');
   await expect(screen.getByTestId('hero-primary').first()).toBeVisible();
   const note = page.getByText(NOTE, { exact: true }).filter({ visible: true }).first();
-  await expect(note).toBeVisible();
+  await note.waitFor({ state: 'visible' });
 
   // The artwork layers let presses through, so ask what is painted on top with that turned off.
   const onTop = () => note.evaluate(element => {
