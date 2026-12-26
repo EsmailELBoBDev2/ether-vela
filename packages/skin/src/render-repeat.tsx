@@ -254,7 +254,8 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
           const current = quietAfterScroll ? n : Math.max(n, wanted);
           return current === at && at < total.current ? next : n;
         });
-        if (quietAfterScroll) mount();
+        // A press on the remote waits for these: they come before anything drawn ahead.
+        if (quietAfterScroll || requested) mount();
         else startTransition(mount);
       };
       const warming = !requested && (viewportOnly || (lite && !moving && !lazyNear(axis, rect, screen, 0)));
