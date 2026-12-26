@@ -74,6 +74,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
     if (receipt) void store.receipts.record(receipt, 'selected');
     const library = place.route === 'library' ? place.entry : place.library ?? '';
     const openTitle = (target: string, parent = '') => {
+      store.catalogue.opening(target);
       router.push({ pathname: '/title/[id]', params: { id: target, library, titleKind: kind, ...(parent ? { parent } : {}) } });
     };
     if (kind === 'season' && id) {

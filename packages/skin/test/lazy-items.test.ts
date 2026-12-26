@@ -121,6 +121,10 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(lazyReach('y', false, false)).toBe(2);
     expect(lazyReach('x', false, false)).toBe(1.5);
     expect(lazyReach('y', false, true)).toBe(1);
+    // A page the viewer stays on draws on at rest, never while it scrolls or on the lightweight tier.
+    expect(lazyReach('y', false, true, false, false, 20)).toBe(20);
+    expect(lazyReach('y', true, true, false, false, 20)).toBe(1);
+    expect(lazyReach('y', false, true, true, false, 20)).toBe(1);
     // The lightweight tier preloads outside the viewport when settled.
     expect(lazyReach('y', false, true, true)).toBe(1);
     expect(lazyReach('x', true, true, true)).toBe(0);

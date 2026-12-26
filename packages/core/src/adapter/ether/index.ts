@@ -921,6 +921,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return read;
   }
 
+  titleOpening(id: string): void {
+    this.detail(id).catch(() => { /* The page asks for itself and shows what went wrong. */ });
+  }
+
   private async readDetail(id: string, fresh: boolean): Promise<V.TitleDetail> {
     // The server writes an event's description in the viewer's zone, as it does the calendar.
     let data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}${query({ timezone: localeContext().timeZone })}`, undefined, { ...CACHED, fresh });

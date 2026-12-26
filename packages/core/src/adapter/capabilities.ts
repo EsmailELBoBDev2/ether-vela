@@ -19,6 +19,12 @@ export interface TitleActions {
   hasEpisodeProgress?: boolean;
   versions: MediaVersion[];
 }
+/** An adapter whose overlapping reads of a title share one answer: it can be asked for as the page opens. */
+export interface TitleOpening { titleOpening(id: string): void }
+export function hasTitleOpening(api: ServerAdapter): api is ServerAdapter & TitleOpening {
+  return 'titleOpening' in api && typeof api.titleOpening === 'function';
+}
+
 /** Viewer-specific title mutations. Each independently advertised boolean hides unsupported UI. */
 export interface TitleManagement {
   /** `opening`: the page is reading the same title right now, and that one answer serves both. */

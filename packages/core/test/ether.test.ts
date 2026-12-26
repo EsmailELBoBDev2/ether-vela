@@ -121,6 +121,9 @@ describe('EtherAdapter', () => {
     expect(reads()).toBe(3);
     await adapter.detail('film');
     expect(reads()).toBe(4);
+    adapter.titleOpening('film');
+    await Promise.all([adapter.detail('film'), adapter.titleActions('film', true)]);
+    expect(reads()).toBe(5);
   });
 
   test('a declared library level supplies child rows independently of the projected media role', async () => {
