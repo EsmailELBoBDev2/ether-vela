@@ -65,7 +65,7 @@ import {
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
 import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, primaryInput, rootBackLeavesApp, screenArtWidth, subscribePrimaryInput } from './data/platform';
 import { documentPixelScale } from './document-viewport';
-import { tvInterfaceMultiplier, type TvInterfaceSize } from '@vela/skin/src/tv-pixel-scale';
+import { tvInterfaceMultiplier, type TvInterfaceSize, responsiveWidth } from '@vela/skin/src/tv-pixel-scale';
 import { readInterfaceSize, saveInterfaceSize } from './interface-size';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { resolveSearchArtwork } from './asset-source';
@@ -830,7 +830,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       route,
       entry,
       library,
-      width: modalViewport?.width ?? routeViewport.width,
+      // The same width the document's own breakpoints are resolved at.
+      width: responsiveWidth(documentViewport.width, documentViewport.tvInterfaceSize !== undefined),
       height: documentViewport.height,
       titleFrameRoom: route === 'title' || route === 'person'
         ? titleFrameRoom(documentViewport.height, documentScale(documentViewport)) : undefined,
