@@ -20,6 +20,8 @@ export interface ListRow {
   label?: string;
   testID?: string;
   accessory?: string;
+  album?: string;
+  favoriteAction?: string;
 }
 
 export interface ListLook {
@@ -90,6 +92,7 @@ export interface NativeListProps extends ViewProps {
   onPick(event: ListEvent): void;
   onRowFocus?(event: ListEvent): void;
   onRowMenu?(event: ListEvent): void;
+  onRowAction?(event: ListEvent & { action: 'album' | 'favorite' }): void;
   onClose?(): void;
   onWindow?(window: ListWindow): void;
 }

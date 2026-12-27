@@ -424,12 +424,13 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
 }
 
 const menuSymbols: Record<MenuAction['icon'], string> = {
-    play: 'play-fill', restart: 'restart', info: 'info', checked: 'check-circle', unchecked: 'circle',
-    external: 'external', copy: 'copy', 'thumbs-up': 'thumbs-up', 'thumbs-down': 'thumbs-down',
-    heart: 'heart', 'heart-filled': 'heart-fill', bookmark: 'bookmark', 'bookmark-filled': 'bookmark-fill',
-    remove: 'remove', hide: 'eye-off', show: 'layers', season: 'list', 'playlist-add': 'playlist-add', multiview: 'multiview',
-    up: 'arrow-up', down: 'arrow-down', 'play-next': 'play-next', queue: 'queue', artist: 'artist', album: 'album',
-  };
+  play: 'play-fill', restart: 'restart', info: 'info', checked: 'check-circle', unchecked: 'circle',
+  external: 'external', copy: 'copy', 'thumbs-up': 'thumbs-up', 'thumbs-down': 'thumbs-down',
+  heart: 'heart', 'heart-filled': 'heart-fill', bookmark: 'bookmark', 'bookmark-filled': 'bookmark-fill',
+  remove: 'remove', hide: 'eye-off', show: 'layers', season: 'list', 'playlist-add': 'playlist-add', multiview: 'multiview',
+  up: 'arrow-up', down: 'arrow-down', 'play-next': 'play-next', queue: 'queue', artist: 'artist', album: 'album',
+};
+
 const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   action: MenuAction;
   disabled: boolean;

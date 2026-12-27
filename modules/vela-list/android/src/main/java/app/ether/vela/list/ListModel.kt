@@ -4,7 +4,7 @@ internal data class Row(
   val id: String, val title: String, val kind: String,
   val detail: String, val extra: String, val leading: String, val trailing: String,
   val image: String, val checked: Boolean, val marked: Boolean, val disabled: Boolean,
-  val icon: RowIcon?, val progress: Float, val label: String, val testId: String, val warning: Boolean, val pending: Boolean, val accessory: String,
+  val icon: RowIcon?, val progress: Float, val label: String, val testId: String, val warning: Boolean, val pending: Boolean, val accessory: String, val album: String, val favoriteAction: String,
 ) {
   val canSelect get() = kind != "heading" && !disabled
 }

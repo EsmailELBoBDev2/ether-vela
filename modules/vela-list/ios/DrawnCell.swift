@@ -17,7 +17,7 @@ struct ListPalette {
                                   blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255).cgColor
         }
     }
-    func size(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { (raw[key] as? NSNumber)?.doubleValue ?? fallback }
+    func size(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { CGFloat((raw[key] as? NSNumber)?.doubleValue ?? Double(fallback)) }
     func colour(_ key: String) -> CGColor? { colours[key] }
     var centred: Bool { raw["centred"] as? Bool == true }
     var height: CGFloat { size("height", 44) }
@@ -30,12 +30,13 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private let fill = CALayer(), imageSurface = CALayer(), picture = CALayer()
     private let iconSurface = CALayer(), iconMask = CALayer()
     private let progress = CALayer(), elapsed = CALayer(), separator = CALayer()
-    private let labels = (0..<9).map { _ in CATextLayer() }
-    private var inks: [CGColor?] = Array(repeating: nil, count: 9)
+    private let labels = (0..<11).map { _ in CATextLayer() }
+    private var inks: [CGColor?] = Array(repeating: nil, count: 11)
     private var count = 0
     private var row: ListRow?
-    private var accessoryRect = CGRect.null
-    var openAccessory: (() -> Void)?
+    enum Accessory: String, CaseIterable { case menu, album, favorite }
+    private var accessories: [Accessory: CGRect] = [:]
+    var activateAccessory: ((Accessory) -> Void)?
     #if os(iOS)
     private lazy var accessoryTap = UITapGestureRecognizer(target: self, action: #selector(tapAccessory))
     #endif
@@ -114,21 +115,33 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         accessibilityTraits = row.kind == "heading" ? .header : .button
         if row.disabled == true { accessibilityTraits.insert(.notEnabled) }
         if selected || row.checked == true { accessibilityTraits.insert(.selected) }
-        accessibilityCustomActions = row.accessory.map { label in
-            [UIAccessibilityCustomAction(name: label) { [weak self] _ in
-                self?.openAccessory?()
+        accessibilityCustomActions = Accessory.allCases.compactMap { action in
+            let label: String?
+            switch action {
+            case .menu: label = row.accessory
+            case .album: label = row.album
+            case .favorite: label = row.favoriteAction
+            }
+            guard let label, !label.isEmpty else { return nil }
+            return UIAccessibilityCustomAction(name: label) { [weak self] _ in
+                self?.activateAccessory?(action)
                 return self != nil
-            }]
+            }
         }
         pendingLayout = true
         setNeedsLayout()
     }
 
     #if os(iOS)
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        accessoryRect.contains(touch.location(in: self))
+    private func accessory(at point: CGPoint) -> Accessory? {
+        accessories.first { $0.value.contains(point) }?.key
     }
-    @objc private func tapAccessory() { openAccessory?() }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        accessory(at: touch.location(in: self)) != nil
+    }
+    @objc private func tapAccessory() {
+        if let action = accessory(at: accessoryTap.location(in: self)) { activateAccessory?(action) }
+    }
     #endif
 
     private func font(size: CGFloat, weight: String) -> Face {
@@ -186,10 +199,10 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             count += 1
         }
 
-        accessoryRect = .null
+        accessories.removeAll(keepingCapacity: true)
         if row.accessory != nil {
             end -= 36
-            accessoryRect = CGRect(x: x(end, 36), y: 0, width: 36, height: height)
+            accessories[.menu] = CGRect(x: x(end, 36), y: 0, width: 36, height: height)
             text("⋯", end + 9, 27, height / 2, titleFont, "secondary")
             end -= gap
         }
@@ -200,7 +213,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         }
         let tail: String? = !palette.checkLeading && row.pending == true ? "◌"
             : chosen && !palette.checkLeading && row.kind != "track" ? "✓" : row.trailing ?? (row.marked == true ? "★" : nil)
-        if row.marked == true, row.trailing != nil {
+        if row.marked == true, row.trailing != nil, row.favoriteAction == nil {
             end -= 14
             text(row.kind == "track" ? "♥" : "★", end, 14, height / 2, detailFont, "accent")
             end -= gap
@@ -209,6 +222,19 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             let w = row.trailing == nil ? max(16, titleSize) : 54
             end -= w
             text(tail, end, w, height / 2, detailFont, row.trailing == nil ? "accent" : "secondary")
+            end -= gap
+        }
+        if row.favoriteAction != nil {
+            end -= 32
+            accessories[.favorite] = CGRect(x: x(end, 32), y: 0, width: 32, height: height)
+            text(row.marked == true ? "♥" : "♡", end + 8, 24, height / 2, titleFont, row.marked == true ? "accent" : "secondary")
+            end -= gap
+        }
+        if let album = row.album, !album.isEmpty {
+            let w = max(0, (end - start) * 0.34)
+            end -= w
+            accessories[.album] = CGRect(x: x(end, w), y: 0, width: w, height: height)
+            text(album, end, w, height / 2, detailFont, "secondary")
             end -= gap
         }
         if let icon = row.icon, !icon.paths.isEmpty {

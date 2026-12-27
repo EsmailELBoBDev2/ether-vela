@@ -51,8 +51,11 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private companion object {
     val textCache = LruCache<TextKey, StaticLayout>(384)
     val iconCache = LruCache<RowIcon, List<Path>>(64)
-    val menuAction = View.generateViewId()
+    val actions = Accessory.entries
     val words = Regex("""\s+""")
+  }
+  enum class Accessory(val wireName: String, val accessibilityId: Int = View.generateViewId()) {
+    MENU("menu"), ALBUM("album"), FAVORITE("favorite")
   }
   private data class Label(val layout: StaticLayout, val x: Float, val y: Float, val ink: Int, val contrast: Boolean)
   private var row: Row? = null
@@ -64,11 +67,12 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private var iconX = 0f
   private val imageBox = RectF()
   private val pictureBox = RectF()
+  private val imageMask = Path()
   private var image: BitmapDrawable? = null
   private var target: CustomTarget<Drawable>? = null
-  private val accessoryBox = RectF()
-  internal var openAccessory: (() -> Unit)? = null
-  private var touchAccessory = false
+  private val accessories = Array(Accessory.entries.size) { RectF() }
+  internal var activateAccessory: ((Accessory) -> Unit)? = null
+  private var touchAccessory: Accessory? = null
   private var imageKey: String? = null
 
   fun bind(value: Row, focused: Boolean) {
@@ -95,7 +99,11 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
     super.onInitializeAccessibilityNodeInfo(info)
     val value = row ?: return
-    if (value.accessory.isNotEmpty()) info.addAction(AccessibilityNodeInfo.AccessibilityAction(menuAction, value.accessory))
+    if (value.testId.isNotEmpty()) info.viewIdResourceName = value.testId
+    for (action in actions) {
+      val label = accessoryLabel(value, action)
+      if (label.isNotEmpty()) info.addAction(AccessibilityNodeInfo.AccessibilityAction(action.accessibilityId, label))
+    }
     if (value.kind == "heading" && android.os.Build.VERSION.SDK_INT >= 28) info.isHeading = true
     if (value.kind == "choice") {
       info.className = android.widget.CheckedTextView::class.java.name
@@ -104,22 +112,32 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
     } else if (value.canSelect) info.className = android.widget.Button::class.java.name
   }
 
+  private fun accessoryLabel(value: Row, action: Accessory): String = when (action) {
+    Accessory.MENU -> value.accessory
+    Accessory.ALBUM -> value.album
+    Accessory.FAVORITE -> value.favoriteAction
+  }
+
   override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
-    if (action == menuAction && row?.accessory?.isNotEmpty() == true) {
-      openAccessory?.invoke()
+    val accessory = actions.firstOrNull { it.accessibilityId == action }
+    val value = row
+    if (accessory != null && value != null && accessoryLabel(value, accessory).isNotEmpty()) {
+      activateAccessory?.invoke(accessory)
       return true
     }
     return super.performAccessibilityAction(action, arguments)
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
-    if (event.actionMasked == MotionEvent.ACTION_DOWN) touchAccessory = accessoryBox.contains(event.x, event.y)
-    if (!touchAccessory) return super.onTouchEvent(event)
-    if (event.actionMasked == MotionEvent.ACTION_UP) {
-      touchAccessory = false
-      if (accessoryBox.contains(event.x, event.y)) openAccessory?.invoke()
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      touchAccessory = actions.firstOrNull { accessories[it.ordinal].contains(event.x, event.y) }
     }
-    if (event.actionMasked == MotionEvent.ACTION_CANCEL) touchAccessory = false
+    val pressed = touchAccessory ?: return super.onTouchEvent(event)
+    if (event.actionMasked == MotionEvent.ACTION_UP) {
+      touchAccessory = null
+      if (accessories[pressed.ordinal].contains(event.x, event.y)) activateAccessory?.invoke(pressed)
+    }
+    if (event.actionMasked == MotionEvent.ACTION_CANCEL) touchAccessory = null
     return true
   }
 
@@ -171,12 +189,12 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       output.add(Label(layout, start(x, w), y - layout.height / 2f, color, true))
     }
 
-    accessoryBox.setEmpty()
+    for (bounds in accessories) bounds.setEmpty()
     if (value.accessory.isNotEmpty()) {
       val w = owner.px(36f)
       right -= w
       val x = start(right, w)
-      accessoryBox.set(x, 0f, x + w, rowHeight)
+      accessories[Accessory.MENU.ordinal].set(x, 0f, x + w, rowHeight)
       text("⋯", right + w * .25f, w * .75f, rowHeight / 2, titleSize, p.secondary, 600)
       right -= gap
     }
@@ -192,7 +210,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       value.marked -> "★"
       else -> ""
     }
-    if (value.marked && value.trailing.isNotEmpty()) {
+    if (value.marked && value.trailing.isNotEmpty() && value.favoriteAction.isEmpty()) {
       val w = owner.px(14f)
       right -= w
       text(if (value.kind == "track") "♥" else "★", right, w, rowHeight / 2, detailSize, p.accent)
@@ -202,6 +220,23 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       val w = owner.px(if (value.trailing.isNotEmpty()) 54f else maxOf(16f, p.titleSize))
       right -= w
       text(tail, right, w, rowHeight / 2, detailSize, if (value.trailing.isNotEmpty()) p.secondary else p.accent)
+      right -= gap
+    }
+    if (value.favoriteAction.isNotEmpty()) {
+      val w = owner.px(32f)
+      right -= w
+      val x = start(right, w)
+      accessories[Accessory.FAVORITE.ordinal].set(x, 0f, x + w, rowHeight)
+      text(if (value.marked) "♥" else "♡", right + w * .25f, w * .75f, rowHeight / 2, titleSize,
+        if (value.marked) p.accent else p.secondary)
+      right -= gap
+    }
+    if (value.album.isNotEmpty()) {
+      val w = (right - left) * .34f
+      right -= w
+      val x = start(right, w)
+      accessories[Accessory.ALBUM.ordinal].set(x, 0f, x + w, rowHeight)
+      text(value.album, right, w, rowHeight / 2, detailSize, p.secondary)
       right -= gap
     }
     val icon = value.icon
@@ -219,11 +254,14 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       left += w + gap
     }
     imageBox.setEmpty()
+    imageMask.rewind()
     if (p.imageWidth > 0 && (value.kind == "channel" || value.image.isNotEmpty())) {
       val w = owner.px(p.imageWidth)
       val h = minOf(rowHeight, owner.px(p.imageHeight))
       val x = start(left, w)
       imageBox.set(x, (rowHeight - h) / 2, x + w, (rowHeight + h) / 2)
+      val radius = owner.px(p.imageRadius)
+      imageMask.addRoundRect(imageBox, radius, radius, Path.Direction.CW)
       if (image == null) {
         val fallback = value.title.trim().split(words, limit = 3).take(2).mapNotNull { it.firstOrNull()?.uppercase() }.joinToString("")
         text(fallback, left + w * .27f, w * .7f, rowHeight / 2, detailSize, p.secondary, 600)
@@ -311,7 +349,12 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       val imageRadius = owner.px(p.imageRadius)
       canvas.drawRoundRect(imageBox, imageRadius, imageRadius, brush)
       brush.alpha = 255
-      image?.bitmap?.let { canvas.drawBitmap(it, null, pictureBox, brush) }
+      image?.bitmap?.let {
+        canvas.save()
+        canvas.clipPath(imageMask)
+        canvas.drawBitmap(it, null, pictureBox, brush)
+        canvas.restore()
+      }
     }
     if (iconPaths.isNotEmpty()) {
       val size = owner.px(18f)
@@ -332,7 +375,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
     for (index in labels.indices) {
       val text = labels[index]
       text.layout.paint.color = if (lit && text.contrast) p.focusInk ?: text.ink else text.ink
-      text.layout.paint.alpha = if (value.disabled) 135 else 255
+      if (value.disabled) text.layout.paint.alpha = text.layout.paint.alpha * 135 / 255
       canvas.save()
       canvas.translate(text.x, text.y)
       text.layout.draw(canvas)

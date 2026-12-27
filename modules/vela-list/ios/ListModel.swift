@@ -19,6 +19,8 @@ struct ListRow: Decodable, Equatable {
     let label: String?
     let testID: String?
     let accessory: String?
+    let album: String?
+    let favoriteAction: String?
 
     var selectable: Bool { kind != "heading" && disabled != true }
 }

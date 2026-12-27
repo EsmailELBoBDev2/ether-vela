@@ -7,7 +7,7 @@ class VelaListModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VelaList")
     View(VelaListView::class) {
-      Events("onPick", "onRowFocus", "onRowMenu", "onClose", "onWindow")
+      Events("onPick", "onRowFocus", "onRowMenu", "onRowAction", "onClose", "onWindow")
       Prop("data") { view: VelaListView, json: String -> view.receive(json) }
       Prop("updates") { view: VelaListView, json: String -> view.receivePatch(json) }
       Prop("palette") { view: VelaListView, json: String -> view.setPalette(json) }
@@ -23,6 +23,8 @@ class VelaListModule : Module() {
       Prop("bottomPadding") { view: VelaListView, value: Double -> view.bottomPadding = value.toFloat() }
       Prop("toTop") { view: VelaListView, value: Int -> view.toTop(value) }
       Prop("diagnostics") { view: VelaListView, value: Boolean -> view.diagnostics = value }
+      Prop("observeFocus") { view: VelaListView, value: Boolean -> view.observeFocus = value }
+      Prop("observeWindow") { view: VelaListView, value: Boolean -> view.observeWindow = value }
       Prop("dismissible") { view: VelaListView, value: Boolean -> view.dismissible = value }
       Prop("hasRowMenu") { view: VelaListView, value: Boolean -> view.hasRowMenu = value }
       OnViewDidUpdateProps { view: VelaListView -> view.applyProps() }

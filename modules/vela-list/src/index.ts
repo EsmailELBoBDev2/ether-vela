@@ -23,10 +23,13 @@ interface WireProps extends ViewProps {
   toTop: number;
   diagnostics: boolean;
   dismissible: boolean;
+  observeFocus: boolean;
+  observeWindow: boolean;
   hasRowMenu: boolean;
   onPick: ViewEvent<ListEvent>;
   onRowFocus?: ViewEvent<ListEvent>;
   onRowMenu?: ViewEvent<ListEvent>;
+  onRowAction?: ViewEvent<ListEvent & { action: 'album' | 'favorite' }>;
   onClose?: ViewEvent<unknown>;
   onWindow?: ViewEvent<ListWindow>;
 }
@@ -39,7 +42,7 @@ let generation = 0;
 
 export const NativeList: ComponentType<NativeListProps> | undefined = Surface ? memo(function List({
   rows, updates, look, selected = '', initialFocus = selected, autoFocus = false, trap = autoFocus, columns = 1, active = true, still = false,
-  bottomPadding = 0, statusBarTop = false, toTop = 0, onPick, onRowMenu, onRowFocus, onClose, onWindow, ...view
+  bottomPadding = 0, statusBarTop = false, toTop = 0, onPick, onRowMenu, onRowAction, onRowFocus, onClose, onWindow, ...view
 }: NativeListProps) {
   const { fontScale } = useWindowDimensions();
   const lineup = useMemo(() => {
@@ -54,9 +57,10 @@ export const NativeList: ComponentType<NativeListProps> | undefined = Surface ? 
   }, [look]);
   return createElement(Surface, {
     ...view, data: lineup.data, updates: patch, palette, selected, initialFocus, trap, columns, active, still, autoFocus, bottomPadding, statusBarTop, toTop,
-    rtl: I18nManager.isRTL, fontScale, diagnostics, dismissible: !!onClose, hasRowMenu: !!onRowMenu,
+    rtl: I18nManager.isRTL, fontScale, diagnostics, dismissible: !!onClose, observeFocus: !!onRowFocus, observeWindow: !!onWindow, hasRowMenu: !!onRowMenu,
     onPick: event => onPick(event.nativeEvent),
     onRowMenu: onRowMenu && (event => onRowMenu(event.nativeEvent)),
+    onRowAction: onRowAction && (event => onRowAction(event.nativeEvent)),
     onRowFocus: onRowFocus && (event => onRowFocus(event.nativeEvent)),
     onClose,
     onWindow: onWindow && (event => onWindow(event.nativeEvent)),

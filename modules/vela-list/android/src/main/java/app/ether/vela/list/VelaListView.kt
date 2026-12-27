@@ -19,6 +19,7 @@ import expo.modules.kotlin.viewevent.EventDispatcher
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 class VelaListView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private companion object {
@@ -28,6 +29,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   private val onPick by EventDispatcher<Map<String, Any>>()
   private val onRowFocus by EventDispatcher<Map<String, Any>>()
   private val onRowMenu by EventDispatcher<Map<String, Any>>()
+  private val onRowAction by EventDispatcher<Map<String, Any>>()
   private val onClose by EventDispatcher<Map<String, Any>>()
   private val onWindow by EventDispatcher<Map<String, Any>>()
   private val density = resources.displayMetrics.density
@@ -67,11 +69,15 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   internal var rtl = false
   internal var diagnostics = false
   internal var dismissible = false
+  internal var observeFocus = false
+  internal var observeWindow = false
   internal var hasRowMenu = false
   internal var bottomPadding = 0f
   private var rows = Rows(-1, emptyList(), emptyMap(), IntArray(0))
   private var overrides = emptyMap<Int, Row>()
   private var waitingPatch: RowPatch? = null
+  private val requestedData = AtomicLong()
+  private val requestedPatch = AtomicLong()
   private var patchGeneration = -1L
   private fun rowAt(index: Int) = overrides[index] ?: rows.values.getOrNull(index)
   private var appliedSelection = ""
@@ -102,7 +108,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   private var worstFrame = 0L
   private val frame = object : Choreographer.FrameCallback {
     override fun doFrame(now: Long) {
-      if (!diagnostics || !isAttachedToWindow) return
+      if (!diagnostics || !active || !isAttachedToWindow) return
       if (lastFrame != 0L) worstFrame = maxOf(worstFrame, now - lastFrame)
       if (frameStart == 0L) frameStart = now
       lastFrame = now
@@ -124,7 +130,11 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
       val row = DrawnRow(this@VelaListView)
       val holder = Holder(row)
-      row.openAccessory = { emitRow(holder.bindingAdapterPosition, menu = true) }
+      row.activateAccessory = { action ->
+        val at = holder.bindingAdapterPosition
+        if (action == DrawnRow.Accessory.MENU) emitRow(at, menu = true)
+        else fact(at)?.let { onRowAction(it + ("action" to action.wireName)) }
+      }
       row.setOnClickListener { emitRow(holder.bindingAdapterPosition) }
       row.setOnLongClickListener {
         if (!hasRowMenu) false else {
@@ -156,6 +166,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     recycler.overScrollMode = View.OVER_SCROLL_NEVER
     recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
       override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+        if (!observeWindow) return
         removeCallbacks(visible)
         val now = SystemClock.uptimeMillis()
         postDelayed(visible, (100 - (now - lastWindow)).coerceAtLeast(0))
@@ -170,7 +181,10 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   internal fun receive(json: String) {
     // Use the view only when committing the decoded result on its UI thread.
     val target = WeakReference(this)
+    val latest = requestedData
+    val ticket = latest.incrementAndGet()
     decoder.execute {
+      if (ticket != latest.get()) return@execute
       val result = runCatching {
         val data = JSONObject(json)
         val array = data.getJSONArray("rows")
@@ -187,7 +201,9 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
         }
         Rows(data.getLong("generation"), items, index, selectable.copyOf(selectableCount))
       }.getOrNull() ?: return@execute
-      android.os.Handler(android.os.Looper.getMainLooper()).post { target.get()?.applyRows(result) }
+      android.os.Handler(android.os.Looper.getMainLooper()).post {
+        if (ticket == latest.get()) target.get()?.applyRows(result)
+      }
     }
   }
 
@@ -199,11 +215,15 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
       icon.optJSONArray("paths")?.let { paths -> RowIcon(List(paths.length()) { paths.getString(it) }, icon.optBoolean("stroke")) }
     }, value.optDouble("progress", -1.0).toFloat(), value.optString("label"),
     value.optString("testID"), value.optBoolean("warning"), value.optBoolean("pending"), value.optString("accessory"),
+    value.optString("album"), value.optString("favoriteAction"),
   )
 
   internal fun receivePatch(json: String) {
     val target = WeakReference(this)
+    val latest = requestedPatch
+    val ticket = latest.incrementAndGet()
     decoder.execute {
+      if (ticket != latest.get()) return@execute
       val patch = runCatching {
         val raw = JSONObject(json)
         val list = raw.getJSONArray("updates")
@@ -214,7 +234,9 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
         }
         RowPatch(raw.getLong("base"), raw.getLong("generation"), updates)
       }.getOrNull() ?: return@execute
-      android.os.Handler(android.os.Looper.getMainLooper()).post { target.get()?.applyPatch(patch) }
+      android.os.Handler(android.os.Looper.getMainLooper()).post {
+        if (ticket == latest.get()) target.get()?.applyPatch(patch)
+      }
     }
   }
 
@@ -254,7 +276,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     cursor = id?.let { rows.indices[it] }?.takeIf { rows.values[it].canSelect } ?: initial()
     listAdapter.notifyDataSetChanged()
     if (first && initialFocus.isNotEmpty()) reveal(cursor)
-    post(visible)
+    if (observeWindow) post(visible)
     takeFocus()
   }
 
@@ -287,14 +309,15 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
       repaint(rows.indices[selectedId] ?: -1)
       appliedSelection = selectedId
     }
-    if (diagnostics != measuring) {
-      measuring = diagnostics
+    val wantsFrames = diagnostics && active && isAttachedToWindow
+    if (wantsFrames != measuring) {
+      measuring = wantsFrames
       lastFrame = 0
       frameStart = 0
       frames = 0
       worstFrame = 0
       val choreographer = Choreographer.getInstance()
-      if (diagnostics && isAttachedToWindow) choreographer.postFrameCallback(frame) else choreographer.removeFrameCallback(frame)
+      if (wantsFrames) choreographer.postFrameCallback(frame) else choreographer.removeFrameCallback(frame)
     }
     if (!active) {
       if (recycler.hasFocus() || claimedFocus) giveFocusBack()
@@ -305,8 +328,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    if (diagnostics) Choreographer.getInstance().postFrameCallback(frame)
-    post { takeFocus() }
+    applyProps()
   }
 
   override fun onDetachedFromWindow() {
@@ -315,6 +337,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     removeCallbacks(contextPress)
     selectDown = false
     Choreographer.getInstance().removeFrameCallback(frame)
+    measuring = false
     if (restore) giveFocusBack()
     claimedFocus = false
     super.onDetachedFromWindow()
@@ -450,7 +473,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 
   private fun reportFocus(rest: Boolean) {
-    if (!recycler.hasFocus()) return
+    if (!observeFocus || !recycler.hasFocus()) return
     val now = SystemClock.uptimeMillis()
     if (!rest && now - lastFocus < 100) return
     val value = fact(cursor) ?: return
@@ -459,6 +482,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 
   private fun reportWindow() {
+    if (!observeWindow) return
     val first = manager.findFirstVisibleItemPosition()
     val last = manager.findLastVisibleItemPosition()
     if (first < 0 || last < 0) return

@@ -37,9 +37,27 @@ private final class ListLayout: UICollectionViewLayout {
     }
 }
 
+private final class DecodeRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest = 0
+
+    func begin() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        latest += 1
+        return latest
+    }
+
+    func isCurrent(_ ticket: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return latest == ticket
+    }
+}
+
 final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate {
     let onPick = EventDispatcher(), onRowFocus = EventDispatcher(), onRowMenu = EventDispatcher()
-    let onClose = EventDispatcher(), onWindow = EventDispatcher()
+    let onClose = EventDispatcher(), onWindow = EventDispatcher(), onRowAction = EventDispatcher()
     private let listLayout = ListLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: listLayout)
     private static let decoder = DispatchQueue(label: "app.ether.vela.list.decode", qos: .userInitiated)
@@ -48,6 +66,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private var overrides: [Int: ListRow] = [:]
     private var pendingPatch: ListPatch?
     private var patchGeneration = -1
+    private let requestedData = DecodeRequest()
+    private let requestedPatch = DecodeRequest()
     private func row(at index: Int) -> ListRow { overrides[index] ?? rows[index] }
     private var indices: [String: Int] = [:]
     private var palette = ListPalette([:])
@@ -85,6 +105,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     var statusBarTop = false
     var diagnostics = false
     var dismissible = false
+    var observeFocus = false
+    var observeWindow = false
     var hasRowMenu = false
 
     required init(appContext: AppContext? = nil) {
@@ -134,20 +156,28 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     func receive(_ json: String) {
+        let request = requestedData
+        let ticket = request.begin()
         Self.decoder.async { [weak self] in
-            guard let snapshot = try? JSONDecoder().decode(ListSnapshot.self, from: Data(json.utf8)) else { return }
+            guard request.isCurrent(ticket), let snapshot = try? JSONDecoder().decode(ListSnapshot.self, from: Data(json.utf8)) else { return }
             var index = [String: Int](minimumCapacity: snapshot.rows.count)
             for (position, row) in snapshot.rows.enumerated() { index[row.id] = position }
             let indices = index
             let first = snapshot.rows.firstIndex(where: \.selectable)
-            DispatchQueue.main.async { self?.apply(snapshot, indices, first: first) }
+            DispatchQueue.main.async {
+                if request.isCurrent(ticket) { self?.apply(snapshot, indices, first: first) }
+            }
         }
     }
 
     func receivePatch(_ json: String) {
+        let request = requestedPatch
+        let ticket = request.begin()
         Self.decoder.async { [weak self] in
-            guard let patch = try? JSONDecoder().decode(ListPatch.self, from: Data(json.utf8)) else { return }
-            DispatchQueue.main.async { self?.applyPatch(patch) }
+            guard request.isCurrent(ticket), let patch = try? JSONDecoder().decode(ListPatch.self, from: Data(json.utf8)) else { return }
+            DispatchQueue.main.async {
+                if request.isCurrent(ticket) { self?.applyPatch(patch) }
+            }
         }
     }
 
@@ -311,9 +341,14 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private func configure(_ cell: DrawnCell, _ path: IndexPath) {
         let row = row(at: path.item)
         cell.bind(row: row, palette: palette, selected: selected == row.id, rtl: rtl, fontScale: fontScale)
-        cell.openAccessory = { [weak self, weak cell] in
-            guard let self, let cell, let index = self.collection.indexPath(for: cell), let event = self.fact(index) else { return }
-            self.onRowMenu(event)
+        cell.activateAccessory = { [weak self, weak cell] action in
+            guard let self, let cell, let index = self.collection.indexPath(for: cell), var event = self.fact(index) else { return }
+            if action == .menu {
+                self.onRowMenu(event)
+            } else {
+                event["action"] = action.rawValue
+                self.onRowAction(event)
+            }
         }
     }
 
@@ -343,6 +378,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         guard let path = lastFocused else { focusWork?.cancel(); return }
         preferred = path
         (context.nextFocusedView as? DrawnCell)?.highlight(true)
+        guard observeFocus else { return }
         let now = CACurrentMediaTime()
         if now - lastFocus >= 0.1 { reportFocus(path, now) }
         focusWork?.cancel()
@@ -408,7 +444,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     private func requestWindow() {
-        guard windowWork == nil, !rows.isEmpty else { return }
+        guard observeWindow, windowWork == nil, !rows.isEmpty else { return }
         let work = DispatchWorkItem { [weak self] in self?.reportWindow() }
         windowWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 0.1 - (CACurrentMediaTime() - lastWindow)), execute: work)
@@ -416,7 +452,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     private func reportWindow() {
         windowWork = nil
-        guard !rows.isEmpty, collection.bounds.height > 0 else { return }
+        guard observeWindow, !rows.isEmpty, collection.bounds.height > 0 else { return }
         let y = max(0, collection.contentOffset.y)
         let first = min(rows.count - 1, Int(y / listLayout.rowHeight) * columns)
         let last = max(first, min(rows.count - 1, Int((y + collection.bounds.height) / listLayout.rowHeight) * columns + columns - 1))
@@ -428,12 +464,12 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     private func updateDiagnostics() {
-        if diagnostics, displayLink == nil, window != nil {
+        if diagnostics, active, displayLink == nil, window != nil {
             lastFrame = 0; started = 0; frameCount = 0; worstFrame = 0
             let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
             displayLink = link
             link.add(to: .main, forMode: .common)
-        } else if !diagnostics {
+        } else if !diagnostics || !active {
             displayLink?.invalidate()
             displayLink = nil
         }

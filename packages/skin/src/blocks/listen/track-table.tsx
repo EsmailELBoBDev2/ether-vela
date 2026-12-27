@@ -97,20 +97,24 @@ function NativeTrackList({ tracks, options = defaultOptions, Surface }: TrackLis
         const image = covers && track.poster ? images(track.poster) : undefined;
         const artist = track.media?.byline;
         const albumName = album && m.width >= 1100 && !tv ? track.media?.parents.find(parent => parent.role === 'album')?.name : undefined;
+        const marked = favoritesAllowed && liked(track.id);
         const explicit = track.media?.facts.some(fact => fact.label === 'Explicit' && fact.value !== 'false');
         rows.push({ id, kind: 'track', title: track.name, testID: `music-track-${track.id}`,
           leading: number(position || !track.media?.index ? index + 1 : track.media.index),
-          detail: [explicit ? 'E' : undefined, artist, albumName].filter(Boolean).join(' · '),
+          detail: [explicit ? 'E' : undefined, artist].filter(Boolean).join(' · '),
+          album: albumName,
           extra: release || (unreleased ? msg('release.notOutYet') : undefined),
           trailing: track.media?.clockLabel || (track.durationSeconds ? clock(track.durationSeconds) : undefined),
-          image: typeof image === 'object' ? image.uri : undefined, marked: favoritesAllowed && liked(track.id),
+          image: typeof image === 'object' ? image.uri : undefined, marked,
+          favoriteAction: favoritesAllowed && !m.small && !tv
+            ? msg(marked ? 'cardMenu.unlikeSong' : 'cardMenu.likeSong') : undefined,
           label: [track.name, artist, release || (unreleased ? msg('release.notOutYet') : track.media?.clockLabel)].filter(Boolean).join(', '),
           accessory: !tv ? msg('cardMenu.actionsFor', { title: track.name }) : undefined,
         });
       }
     }
     return { rows, entries, first, playable, audio };
-  }, [tracks, playlist, covers, discs, position, album, albumAirDate, images, liked, m.width, tv, favoritesAllowed]);
+  }, [tracks, playlist, covers, discs, position, album, albumAirDate, images, liked, m.width, m.small, tv, favoritesAllowed]);
   const selected = active ? data.first.get(active) : undefined;
   const openMenu = ({ id, x, y, width, height }: ListEvent) => {
     const index = data.entries.get(id);
@@ -133,6 +137,16 @@ function NativeTrackList({ tracks, options = defaultOptions, Surface }: TrackLis
       <View style={{ width: sheet(32) }} />
     </View>}
     <Surface rows={data.rows} selected={selected} still={m.look.still} onRowMenu={openMenu}
+      onRowAction={({ id, action }) => {
+        const index = data.entries.get(id);
+        const track = index === undefined ? undefined : tracks[index];
+        if (!track) return;
+        if (action === 'favorite') app.like(track, !app.liked(track.id));
+        else {
+          const album = track.media?.parents.find(parent => parent.role === 'album');
+          if (album) app.go({ kind: 'title', id: album.id });
+        }
+      }}
       onPick={({ id }) => {
         const index = data.playable.get(id);
         if (index !== undefined) app.play(data.audio, index, source, false, undefined, true);
