@@ -6,7 +6,9 @@ async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>): Promis
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
+    const started = performance.now();
     const page = await read(cursor);
+    if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') console.info('Vela guide model', 'page', page.items.length, Math.round(performance.now() - started));
     items.push(...page.items);
     if (page.continuation === 'exhausted') break;
     if (page.continuation === 'unknown') throw new Error('Guide pagination is incomplete');
