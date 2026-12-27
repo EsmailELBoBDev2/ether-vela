@@ -152,15 +152,26 @@ describe('loadGuide pagination failures', () => {
     await expect(loadGuide(missing, 0, NOW, scope())).rejects.toThrow('Invalid guide continuation');
   });
 
-  test('an expired cursor restarts from the first page once', async () => {
+  test('an expired cursor restarts from the first page, also when the listings change again', async () => {
     let calls = 0;
     const api = guideWith(cursor => {
       calls++;
-      if (calls === 2) throw new VelaError({ class: 'conflict', code: 'cursor_expired', message: 'expired', retry: { allowed: false } }, 409);
+      if (calls === 2 || calls === 4) throw new VelaError({ class: 'conflict', code: 'cursor_expired', message: 'expired', retry: { allowed: false } }, 409);
       return cursor ? { ...envelope, continuation: 'exhausted' } : { ...envelope, continuation: 'more', nextCursor: 'p2' };
     });
     await loadGuide(api, 0, NOW, scope());
-    expect(calls).toBe(4);
+    expect(calls).toBe(6);
+  });
+
+  test('listings that never hold still for one read end in an error, not a loop', async () => {
+    let calls = 0;
+    const api = guideWith(cursor => {
+      calls++;
+      if (cursor) throw new VelaError({ class: 'conflict', code: 'cursor_expired', message: 'expired', retry: { allowed: false } }, 409);
+      return { ...envelope, continuation: 'more', nextCursor: 'p2' };
+    });
+    await expect(loadGuide(api, 0, NOW, scope())).rejects.toThrow('expired');
+    expect(calls).toBe(8);
   });
 
   test('a failed window is not cached', async () => {

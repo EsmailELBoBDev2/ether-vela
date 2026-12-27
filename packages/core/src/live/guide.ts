@@ -4,7 +4,7 @@ import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
-import { readGuidePages } from './pages';
+import { guidePagesExpired, readGuidePages } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { localeContext, minute, msg, number, time, withLocale, type LocaleContext } from '../i18n';
 import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme } from '../wire';
@@ -217,7 +217,7 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
     return entry.last;
   }, error => {
     if (channelCache.get(scope) === entry) {
-      if (hit?.last && guideRetryable(error)) channelCache.set(scope, { at: now - FRESH, value: Promise.resolve(hit.last), last: hit.last, dirty: true });
+      if (hit?.last && (guideRetryable(error) || guidePagesExpired(error))) channelCache.set(scope, { at: now - FRESH, value: Promise.resolve(hit.last), last: hit.last, dirty: true });
       else channelCache.delete(scope);
     }
     throw error;

@@ -17,10 +17,17 @@ async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>): Promis
   return items;
 }
 
+/** The listings changed on the server between two pages. */
+export function guidePagesExpired(error: unknown): boolean {
+  return error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired';
+}
+
+/** A busy server can change its listings again during the second read, so start over a few times. */
+const RESTARTS = 3;
+
 export async function readGuidePages<T>(read: (cursor?: string) => Promise<Page<T>>): Promise<T[]> {
-  try { return await readPages(read); }
-  catch (error) {
-    if (error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired') return readPages(read);
-    throw error;
+  for (let restart = 0; ; restart++) {
+    try { return await readPages(read); }
+    catch (error) { if (restart === RESTARTS || !guidePagesExpired(error)) throw error; }
   }
 }
