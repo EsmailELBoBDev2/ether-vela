@@ -74,10 +74,19 @@ function mockBus(reply = 1) {
   const objects = new Map<string, any>();
   const claims: unknown[] = [];
   let disconnects = 0;
+  // The library's own shape: members land on the prototype, and every instance hides them behind undefined fields.
   class Interface {
+    $properties?: Record<string, unknown> = undefined;
+    $methods?: Record<string, unknown> = undefined;
+    $signals?: Record<string, unknown> = undefined;
     constructor(readonly name: string) {}
-    static configureMembers() {}
-    static emitPropertiesChanged(_: unknown, properties: Record<string, unknown>) { changes.push(properties); }
+    static configureMembers({ properties, methods = {}, signals = {} }: Record<string, Record<string, unknown>>) {
+      Object.assign(this.prototype, { $properties: properties, $methods: methods, $signals: signals });
+    }
+    static emitPropertiesChanged(target: Interface, properties: Record<string, unknown>) {
+      for (const name of Object.keys(properties)) if (!target.$properties?.[name]) throw new Error('unknown property: ' + name);
+      changes.push(properties);
+    }
   }
   class Variant {
     constructor(readonly signature: string, readonly value: unknown) {}
@@ -103,6 +112,7 @@ test('uses a single service for music and video and publishes only locally owned
   try {
     await Promise.resolve();
     const player = fixture.player();
+    expect(Object.keys(player.$methods)).toContain('PlayPause');
     expect(fixture.claims).toEqual([['org.mpris.MediaPlayer2.vela', 4]]);
     host.receive('audio', { ...video, id: 3, title: 'Music', artist: 'Artist', status: 'paused' });
     expect(player.Metadata['xesam:artist'].value).toEqual(['Artist']);
@@ -144,7 +154,7 @@ test('missing and occupied session buses log once and leave transport detached',
   broken.bus.emit('error', new Error('ECONNREFUSED'));
   broken.bus.emit('error', new Error('late error'));
   disconnected.close();
-  expect(broken.log).toEqual(['MPRIS unavailable: session bus connection failed']);
+  expect(broken.log).toEqual(['MPRIS unavailable: session bus connection failed (ECONNREFUSED)']);
   expect(broken.disconnects()).toBe(1);
 
   const occupied = mockBus(3);

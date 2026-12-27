@@ -71,7 +71,7 @@ jobs:
       - name: Install the .deb and the test tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xcompmgr libx11-dev libfuse2 libgl1-mesa-dri libegl1 "$RUNNER_TEMP/vela.deb"
+          sudo apt-get install -y --no-install-recommends xvfb xcompmgr libx11-dev libfuse2 libgl1-mesa-dri libegl1 dbus libglib2.0-bin "$RUNNER_TEMP/vela.deb"
       - name: Check that any account can run the installed player
         run: |
           set -euo pipefail
@@ -83,9 +83,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/linux-smoke"
           chmod +x "$RUNNER_TEMP/vela.AppImage"
-          apps/vela-desktop/linux/test/launch-smoke.sh appimage "$RUNNER_TEMP/vela.AppImage" "$RUNNER_TEMP/linux-smoke"
+          dbus-run-session -- apps/vela-desktop/linux/test/launch-smoke.sh appimage "$RUNNER_TEMP/vela.AppImage" "$RUNNER_TEMP/linux-smoke"
           test ! -e "$RUNNER_TEMP/linux-smoke/appimage-wayland.relaunched"
-          apps/vela-desktop/linux/test/launch-smoke.sh deb /opt/Vela/vela "$RUNNER_TEMP/linux-smoke"
+          dbus-run-session -- apps/vela-desktop/linux/test/launch-smoke.sh deb /opt/Vela/vela "$RUNNER_TEMP/linux-smoke"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

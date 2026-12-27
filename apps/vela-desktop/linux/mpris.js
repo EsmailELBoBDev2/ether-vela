@@ -66,8 +66,14 @@ function exportPlayer(dbus, bus, state, send, raise) {
     properties[key] = key === 'Volume' || key === 'Rate' ? { signature, access: 'readwrite' } : readonly(signature);
   }
   Player.configureMembers({ properties, methods, signals: { Seeked: { signature: 'x' } } });
-  const player = new Player(PLAYER);
-  bus.export(PATH, new Root(ROOT));
+  // dbus-next 0.11.4 sets these to undefined on every instance, hiding what configureMembers put on the prototype.
+  const create = (Type, name) => {
+    const instance = new Type(name);
+    for (const members of ['$properties', '$methods', '$signals']) if (instance[members] === undefined) delete instance[members];
+    return instance;
+  };
+  const player = create(Player, PLAYER);
+  bus.export(PATH, create(Root, ROOT));
   bus.export(PATH, player);
 
   return (previous, seeked) => {
@@ -105,6 +111,8 @@ function startMpris({ log, send, raise, env = process.env, load = () => require(
     log('MPRIS unavailable: ' + reason);
   }
 
+  const lost = error => fail('session bus connection failed (' + (error?.message ?? error) + ')');
+
   async function connect() {
     const address = env.DBUS_SESSION_BUS_ADDRESS ||
       (env.XDG_RUNTIME_DIR && 'unix:path=' + join(env.XDG_RUNTIME_DIR, 'bus'));
@@ -112,7 +120,7 @@ function startMpris({ log, send, raise, env = process.env, load = () => require(
     try {
       const dbus = load();
       bus = dbus.sessionBus({ busAddress: address });
-      bus.on('error', () => fail('session bus connection failed'));
+      bus.on('error', lost);
       timer = setTimeout(() => fail('session bus timed out'), 3000);
       timer.unref();
       // Export first so a desktop reacting to NameOwnerChanged can immediately read the object.
@@ -121,12 +129,12 @@ function startMpris({ log, send, raise, env = process.env, load = () => require(
       if (reply !== dbus.RequestNameReply.PRIMARY_OWNER) fail('Vela player name is already taken');
       else if (!closed) publish = emit;
       clearTimeout(timer);
-    } catch { fail('session bus connection failed'); }
+    } catch (error) { lost(error); }
   }
   void connect();
 
   function changed(previous, seeked) {
-    try { publish?.(previous, seeked); } catch { fail('session bus connection failed'); }
+    try { publish?.(previous, seeked); } catch (error) { lost(error); }
   }
 
   return {

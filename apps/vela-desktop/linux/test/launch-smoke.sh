@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Launches a packaged Vela the way desktops do and checks the window that opens.
-# Needs Xvfb, xcompmgr, cc, libx11-dev and Node 22+. Usage: launch-smoke.sh <label> <Vela command> <evidence folder>
+# Needs Xvfb, xcompmgr, cc, libx11-dev, gdbus, a session bus (dbus-run-session) and Node 22+. Usage: launch-smoke.sh <label> <Vela command> <evidence folder>
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 label=$1 app=$(realpath "$2") evidence=$(realpath "$3")
@@ -48,6 +48,10 @@ run() {
   browser=$(ps -p "$(browser_pid)" -o args=)
   if [[ $browser == *--ozone-platform=x11* ]]; then found=yes; fi
   [[ $found = "$flag" ]] || { echo "$label $name: X11 flag $found, want $flag: $browser" >&2; exit 1; }
+  # The package carries its D-Bus library, and the desktop can read Vela's media player.
+  gdbus call --session -d org.mpris.MediaPlayer2.vela -o /org/mpris/MediaPlayer2 \
+    -m org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2 Identity | grep -q "'Vela'" ||
+    { echo "$label $name: no media player on the session bus" >&2; tail -40 "$log"; exit 1; }
   if grep -q 'restarting under X11' "$log"; then echo "relaunched itself" >"$evidence/$label-$name.relaunched"; fi
   echo "$label $name: ok (native $native, X11 flag $found)"
   stop_vela

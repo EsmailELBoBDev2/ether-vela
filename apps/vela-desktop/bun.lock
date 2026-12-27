@@ -5,7 +5,7 @@
     "": {
       "name": "vela-desktop",
       "dependencies": {
-        "@jellybrick/dbus-next": "0.11.3",
+        "@jellybrick/dbus-next": "0.11.4",
       },
       "devDependencies": {
         "electron": "45.3.3",
@@ -34,7 +34,7 @@
 
     "@isaacs/fs-minipass": ["@isaacs/fs-minipass@4.0.1", "", { "dependencies": { "minipass": "^7.0.4" } }, "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w=="],
 
-    "@jellybrick/dbus-next": ["@jellybrick/dbus-next@0.11.3", "", { "dependencies": { "fast-xml-builder": "^1.3.0", "fast-xml-parser": "^5.10.1" } }, "sha512-XaLIXFuG6YWmqmucY0/amh3VQpHXCOJ9mJMnwvvEOPdFFE6hQ3ZjdvkaWQuDWrN1qIfOoR9xTAGqFc3iWRpYbg=="],
+    "@jellybrick/dbus-next": ["@jellybrick/dbus-next@0.11.4", "", { "dependencies": { "fast-xml-builder": "^1.3.1", "fast-xml-parser": "^5.11.1" } }, "sha512-Anordy8AB71YZE4wCvKlQoZKnnHwbyhbXhGmHxn5pxlPDt9NBxow5jSiQGy5v6CEtfizDcIXuW3knvJBdW0ijw=="],
 
     "@malept/cross-spawn-promise": ["@malept/cross-spawn-promise@2.0.0", "", { "dependencies": { "cross-spawn": "^7.0.1" } }, "sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg=="],
 
