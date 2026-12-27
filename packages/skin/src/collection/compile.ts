@@ -16,7 +16,16 @@ type Options = {
 type Bind = (out: DrawingCommand[], parent: number, text: InheritedText, focused: boolean,
   group: boolean, c: Ctx, env: Env, options: Options) => void;
 
-const omit = new Set(['animation', 'transition', 'pointerEvents']);
+const omit = new Set(['animation', 'transition', 'transitionProperty', 'transitionDuration',
+  'transitionTimingFunction', 'transitionDelay', 'pointerEvents']);
+
+export function drawingStyle(style: object): DrawingStyle {
+  const output: Record<string, DrawingStyle[string]> = {};
+  for (const [key, value] of Object.entries(style)) {
+    if (!omit.has(key) && (typeof value === 'number' || typeof value === 'string' || Array.isArray(value))) output[key] = value;
+  }
+  return output;
+}
 const cacheLimit = 64;
 
 function styleBinder(source: CssT | undefined) {
@@ -108,8 +117,7 @@ export function compileCollectionCard(root: RNode): CardCompilation {
         const lettering = node.kind === 'box' || node.kind === 'image' ? undefined : textStyle(text.rows, measure);
         const output = { ...style, ...lettering?.style };
         if (lettering) output.fontSize = text.fontSize;
-        paint = { style: Object.fromEntries(Object.entries(output).filter(([prop, value]) =>
-          !omit.has(prop) && (typeof value === 'number' || typeof value === 'string' || Array.isArray(value)))),
+        paint = { style: drawingStyle(output),
           text, hidden: fx.hidden, fit: fx.contentFit, lines: lettering?.numberOfLines };
         if (styles.size >= cacheLimit) styles.clear();
         styles.set(key, paint);

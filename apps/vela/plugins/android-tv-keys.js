@@ -537,6 +537,12 @@ ${focusAwareClipping}
         android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> "channelDown"
         else -> null
       }
+      // A native collection owns D-pad and select while one of its cards has focus.
+      // Media keys and Back keep their existing dispatch paths.
+      if (currentFocus?.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-native-collection-card" &&
+        (type == "up" || type == "down" || type == "left" || type == "right" || type == "select" || type == "discMenu")) {
+        return super.dispatchKeyEvent(event)
+      }
       if (!isVelaTelevision()) {
         when (type) {
           "up", "down", "left", "right", "select" ->

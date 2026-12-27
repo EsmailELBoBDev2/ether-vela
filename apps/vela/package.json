@@ -12,6 +12,7 @@
   "dependencies": {
     "@vela/protocol": "workspace:*",
     "@react-native-masked-view/masked-view": "0.3.2",
+    "@vela/collection-native": "workspace:*",
     "@vela/core": "workspace:*",
     "@vela/fold": "workspace:*",
     "@vela/guide-native": "workspace:*",

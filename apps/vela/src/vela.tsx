@@ -2,6 +2,7 @@ import { ConfirmActionContext, ConfirmDialog, useConfirmationRequests } from '@v
 import { documentScale } from '@vela/skin/src/css';
 import { titleFrameRoom } from '@vela/skin/src/resolve/vela-base/title-layout';
 import type { DiagnosticPlayback } from '@vela/protocol/types';
+import { nativeCollections } from '@vela/collection-native';
 import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
@@ -875,6 +876,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       } : undefined,
       image,
       tileArtwork: env.lite ? tileArtwork : undefined,
+      nativeCollections,
+      collectionDiagnostics: process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1',
       openRow: previous?.host.openRow ?? (row => {
         if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
         store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'), route === 'home');

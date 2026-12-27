@@ -44,6 +44,8 @@ export interface CollectionLane {
 export interface CollectionLayout {
   generation: number;
   mode: 'grid' | 'rows';
+  /** One horizontal shelf inside a surrounding native React ScrollView. */
+  horizontal?: boolean;
   lanes: CollectionLane[];
   placeholder: DrawingStyle;
   rtl: boolean;
@@ -77,6 +79,7 @@ export interface CollectionSelection {
   lane: string;
   index: number;
   id: string;
+  rect?: { left: number; top: number; right: number; bottom: number };
 }
 
 export interface CollectionCommand {
@@ -101,6 +104,7 @@ export interface NativeCollectionProps extends ViewProps {
   onApplied?: Event<{ generation: number; sequence: number }>;
   onRange?: Event<CollectionRange>;
   onItemFocus?: Event<CollectionSelection>;
+  onItemBlur?: Event<{ generation: number }>;
   onItemPress?: Event<CollectionSelection>;
   onItemLongPress?: Event<CollectionSelection>;
   onReachEdge?: Event<CollectionSelection & { direction: 'up' | 'down' | 'left' | 'right' }>;
