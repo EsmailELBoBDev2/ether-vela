@@ -240,11 +240,12 @@ export function menuRoom(wanted: number, screenBottom: number, top: number): num
   return Math.max(120, Math.min(wanted, Math.floor(screenBottom - top - 12)));
 }
 
-/** Where the chosen programme's times stand in the ruler: right of the clock, left of it when the
- * right has no room, or at the start when the clock is out of view (null). */
-export function rulerTimesOffset(clock: number | null, clockWidth: number, width: number, viewport: number): number {
+/** Where the chosen programme's times stand in the ruler: right of the clock, or left of it when the
+ * right has no room. With the clock out of view (null) they have no place: the half hours say what
+ * the timeline shows. */
+export function rulerTimesOffset(clock: number | null, clockWidth: number, width: number, viewport: number): number | null {
   'worklet';
-  if (clock === null) return 4;
+  if (clock === null) return null;
   const right = clock + clockWidth;
   if (right + width <= viewport) return right;
   return clock - width >= 0 ? clock - width : Math.max(0, viewport - width);

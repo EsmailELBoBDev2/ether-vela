@@ -19,7 +19,7 @@ interface RulerProps {
   small: boolean;
   scrollX: SharedValue<number>;
   window: GuidePaintWindow;
-  /** An upright phone: the chosen programme's times, beside the clock while the timeline rests. */
+  /** An upright phone: the chosen programme's times, beside the clock while that is in view and the timeline rests. */
   times?: string;
 }
 
@@ -128,8 +128,8 @@ function ChosenTimes({ look, times, now, scale, viewportWidth, scrollX, rested, 
   const beside = useAnimatedStyle(() => {
     const pill = now * scale - scrollX.value;
     const clock = now >= 0 && pill >= 0 && pill <= viewportWidth ? nowPillOffset(pill, viewportWidth, PILL_WIDTH) : null;
-    return { opacity: width.value > 0 ? rested.value : 0,
-      transform: [{ translateX: rulerTimesOffset(clock, PILL_WIDTH, width.value, viewportWidth) }] };
+    const at = rulerTimesOffset(clock, PILL_WIDTH, width.value, viewportWidth);
+    return { opacity: at !== null && width.value > 0 ? rested.value : 0, transform: [{ translateX: at ?? 0 }] };
   });
   return <Animated.View testID="guide-ruler-times" onLayout={event => { width.value = event.nativeEvent.layout.width; }}
     style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 6 }, beside]}>
@@ -149,8 +149,8 @@ function TickLabel({ look, label, hour, tick, now, scale, viewportWidth, scrollX
     const clock = now >= 0 && nowPosition >= 0 && nowPosition <= viewportWidth
       ? nowPillOffset(nowPosition, viewportWidth, PILL_WIDTH) : null;
     // The chosen programme's times take a label's place only while the timeline rests.
-    const free = timesWidth.value <= 0 ||
-      rulerLabelVisible(labelLeft, labelWidth, rulerTimesOffset(clock, PILL_WIDTH, timesWidth.value, viewportWidth), timesWidth.value);
+    const times = timesWidth.value > 0 ? rulerTimesOffset(clock, PILL_WIDTH, timesWidth.value, viewportWidth) : null;
+    const free = times === null || rulerLabelVisible(labelLeft, labelWidth, times, timesWidth.value);
     const open = free ? 1 : 1 - rested.value;
     if (now < 0) return { opacity: open };
     const pillLeft = nowPillOffset(nowPosition, viewportWidth, PILL_WIDTH);
