@@ -20,6 +20,7 @@ import { SectionScene, sectionSlide } from './section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from './section-motion';
 import { msg } from '@vela/core';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
+import { holdForDrawing } from '@vela/skin/src/launch-signal';
 import { ModalRouteFrame } from './modal-route';
 
 export { DetailSystemBars } from './modal-route';
@@ -151,6 +152,8 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
 
 /** First frame of a section that has no retained view yet. */
 function SectionSkeleton({ host }: { host: SkinHost | null }) {
+  // Under the launch ident this stand-in is never the first thing seen.
+  useLayoutEffect(() => holdForDrawing(), []);
   const ui = resolveUi(host?.doc.document.ui);
   const bone = { backgroundColor: ui.skeleton, borderRadius: 8 };
   return <View testID="section-skeleton" pointerEvents="none" accessible accessibilityRole="progressbar"

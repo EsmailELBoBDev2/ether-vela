@@ -7,6 +7,8 @@ export function advanceLaunch(stage: LaunchStage, event: 'ready' | 'finish'): La
   if (stage === 'exit' && event === 'finish') return 'done';
   return stage;
 }
+/** The longest the cover waits for a ready page to be drawn. */
+export const LAUNCH_DRAW_LIMIT_MS = 4000;
 export { searchlightGeometry } from '@vela/skin/src/widgets/common/searchlight-geometry';
 export function launchReady(phase: string, load: string, fonts: boolean, authRoute: boolean, docError: boolean, homeSlow = false, searching = false, routeReady = false): boolean {
   return fonts && (docError || ((phase === 'signed-out' || phase === 'offline') && authRoute) ||

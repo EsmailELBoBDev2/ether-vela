@@ -5,8 +5,8 @@ import { Image } from 'expo-image';
 import Animated, { useReducedMotion, type CSSAnimationProperties } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { LaunchArt } from './launch-art';
-import { advanceLaunch, type LaunchStage } from './launch-state';
-import { holdLaunch, LaunchInteractive, settleLaunch } from '@vela/skin/src/launch-signal';
+import { advanceLaunch, LAUNCH_DRAW_LIMIT_MS, type LaunchStage } from './launch-state';
+import { holdLaunch, LaunchInteractive, pageDrawn, settleLaunch, usePageDrawn } from '@vela/skin/src/launch-signal';
 
 const fadeIn = { from: { opacity: 0 }, to: { opacity: 1 } };
 const fadeOut = { from: { opacity: 1 }, to: { opacity: 0 } };
@@ -23,7 +23,14 @@ export function LaunchGate({ ready, brandingReady, branding, scale, children }: 
   });
   const visible = stage !== 'done';
   const duration = still ? 160 : 420;
-  useEffect(() => { if (ready) advance('ready'); }, [ready]);
+  const drawn = usePageDrawn();
+  useEffect(() => {
+    if (!ready) return;
+    // Read now, not from this render: a page can start waiting in the commit that made the app ready.
+    if (pageDrawn()) { advance('ready'); return; }
+    const timer = setTimeout(() => advance('ready'), LAUNCH_DRAW_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [ready, drawn]);
   useEffect(() => {
     if (stage !== 'exit') return;
     settleLaunch();
