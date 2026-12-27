@@ -13,10 +13,7 @@ public final class VelaGuideModule: Module {
         View(VelaGuideCollectionView.self) {
             Events("onWindow", "onProgramme", "onExit")
             // Keep the large, stable lineup opaque to Expo's recursive per-update prop conversion.
-            Prop("lineup") { (view: VelaGuideCollectionView, json: String) in
-                guard let data = json.data(using: .utf8), let channels = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
-                view.setChannels(channels)
-            }
+            Prop("lineup") { (view: VelaGuideCollectionView, json: String) in view.setLineupJSON(json) }
             Prop("data") { (view: VelaGuideCollectionView, json: String) in view.setDataJSON(json) }
             Prop("command") { (view: VelaGuideCollectionView, command: [String: Any]) in view.navigate(command) }
             Prop("diagnostics") { (view: VelaGuideCollectionView, enabled: Bool) in view.diagnostics = enabled }
@@ -52,7 +49,7 @@ let guideInitialBackground = UIColor(red: 9 / 255, green: 11 / 255, blue: 14 / 2
 let guideInitialSurface = UIColor(red: 21 / 255, green: 25 / 255, blue: 30 / 255, alpha: 1)
 
 private let fonts = NSCache<NSString, UIFont>()
-private func face(_ family: String?, size: NSNumber, weight: String) -> UIFont {
+func guideFont(_ family: String?, size: NSNumber, weight: String) -> UIFont {
     let key = "\(family ?? "")|\(size)|\(weight)" as NSString
     if let cached = fonts.object(forKey: key) { return cached }
     let font = RCTFont.update(nil, withFamily: family, size: size, weight: weight, style: nil, variant: nil, scaleMultiplier: 1)
@@ -227,9 +224,9 @@ final class VelaGuideRowView: ExpoView {
         let nextCells = (raw["cells"] as? [[String: Any]] ?? []).map { Cell($0, height: height) }
         let titleSize = (raw["titleSize"] as? NSNumber) ?? 18.2
         let detailSize = (raw["detailSize"] as? NSNumber) ?? 15.6
-        let titleFont = face(raw["font"] as? String, size: titleSize, weight: "600")
-        let boldFont = face(raw["boldFont"] as? String, size: titleSize, weight: "700")
-        let detailFont = face(raw["font"] as? String, size: detailSize, weight: "400")
+        let titleFont = guideFont(raw["font"] as? String, size: titleSize, weight: "600")
+        let boldFont = guideFont(raw["boldFont"] as? String, size: titleSize, weight: "700")
+        let detailFont = guideFont(raw["font"] as? String, size: detailSize, weight: "400")
         let displayScale = window?.screen.scale ?? 2
         CATransaction.begin(); CATransaction.setDisableActions(true)
         backgroundColor = colors["background"] ?? guideInitialBackground

@@ -1,0 +1,50 @@
+import UIKit
+
+final class GuideNativeDiagnostics {
+    private let surface: String
+    private var link: CADisplayLink?
+    private var keys: [TimeInterval] = []
+    private var deadline: CFTimeInterval = 0, start: CFTimeInterval = 0, previous: CFTimeInterval = 0
+    private var frames = 0, worst: CFTimeInterval = 0
+    private lazy var target = Target(self)
+
+    private final class Target: NSObject {
+        weak var probe: GuideNativeDiagnostics?
+        init(_ probe: GuideNativeDiagnostics) { self.probe = probe }
+        @objc func frame(_ link: CADisplayLink) { probe?.frame(link) }
+    }
+
+    init(surface: String) { self.surface = surface }
+    deinit { link?.invalidate() }
+
+    func key(_ timestamp: TimeInterval) {
+        keys.append(timestamp)
+        sample()
+    }
+    func sample() {
+        let time = CACurrentMediaTime()
+        deadline = time + 1.1
+        guard link == nil else { return }
+        start = time; previous = 0; frames = 0; worst = 0
+        let display = CADisplayLink(target: target, selector: #selector(Target.frame(_:)))
+        display.add(to: .main, forMode: .common)
+        link = display
+    }
+    func stop() {
+        link?.invalidate(); link = nil
+        keys.removeAll(keepingCapacity: true)
+    }
+    private func frame(_ display: CADisplayLink) {
+        let time = display.timestamp
+        for key in keys { print("Vela native \(surface) key \(key * 1000) drawn \(time * 1000)") }
+        keys.removeAll(keepingCapacity: true)
+        frames += 1
+        if previous > 0 { worst = max(worst, time - previous) }
+        previous = time
+        if time - start >= 1 {
+            print("Vela native \(surface) frames \(frames) worst \(worst * 1000)ms")
+            start = time; frames = 0; worst = 0
+        }
+        if time >= deadline { stop() }
+    }
+}

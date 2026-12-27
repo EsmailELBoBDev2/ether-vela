@@ -4,6 +4,8 @@ import React
 import SDWebImage
 import SDWebImageSVGCoder
 
+#if os(tvOS)
+
 private struct GuideItem {
     let id: String
     let minute: CGFloat
@@ -53,17 +55,21 @@ private final class GuideLayout: UICollectionViewLayout {
         queries = 0; itemQueries = 0; maxRows = 0; maxQueryMS = 0
         return value
     }
-    var rows: [GuideItems] = []
-    var row: CGFloat = 96, scale: CGFloat = 6, minutes: CGFloat = 1440
-    override var collectionViewContentSize: CGSize { CGSize(width: minutes * scale, height: CGFloat(rows.count) * row) }
+    var rows: [Int: GuideItems] = [:]
+    var rowCount = 0
+    private var gaps = GuideItems([], minutes: 1440)
+    func entries(in row: Int) -> GuideItems { rows[row] ?? gaps }
+    func contains(_ row: Int) -> Bool { row >= 0 && row < rowCount }
+    var row: CGFloat = 96, scale: CGFloat = 6, minutes: CGFloat = 1440 { didSet { if minutes != oldValue { gaps = GuideItems([], minutes: minutes) } } }
+    override var collectionViewContentSize: CGSize { CGSize(width: minutes * scale, height: CGFloat(rowCount) * row) }
     var focusRow = 0, focusColumn = 0
     func metadata(at path: IndexPath) -> GuideItem {
-        let minute = CGFloat(path.item), entries = rows[path.section]
+        let minute = CGFloat(path.item), entries = entries(in: path.section)
         if let i = entries.overlapping(minute, minute + 0.001).first { return entries[i] }
         return GuideItem(id: "", minute: minute, span: 1)
     }
     func isAnchor(_ path: IndexPath) -> Bool {
-        guard rows.indices.contains(path.section), path.item >= 0, path.item < Int(ceil(minutes)) else { return false }
+        guard contains(path.section), path.item >= 0, path.item < Int(ceil(minutes)) else { return false }
         if path.item == focusColumn { return true }
         guard path.section == focusRow else { return false }
         let item = metadata(at: path)
@@ -72,7 +78,7 @@ private final class GuideLayout: UICollectionViewLayout {
     }
     override func layoutAttributesForItem(at path: IndexPath) -> UICollectionViewLayoutAttributes? {
         if diagnostics { itemQueries += 1 }
-        guard rows.indices.contains(path.section), path.item >= 0, path.item < Int(ceil(minutes)) else { return nil }
+        guard contains(path.section), path.item >= 0, path.item < Int(ceil(minutes)) else { return nil }
         let a = UICollectionViewLayoutAttributes(forCellWith: path)
         // Focus uses a stable time anchor, independent of programme duration. This keeps
         // vertical neighbours aligned; a single edge click cannot skip shorter programmes.
@@ -82,14 +88,14 @@ private final class GuideLayout: UICollectionViewLayout {
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         let began = diagnostics ? CACurrentMediaTime() : 0
         defer { if diagnostics { maxQueryMS = max(maxQueryMS, (CACurrentMediaTime() - began) * 1000) } }
-        guard !rows.isEmpty else { return [] }
-        let first = max(0, Int(floor(rect.minY / row))), last = min(rows.count - 1, Int(floor(rect.maxY / row)))
+        guard rowCount > 0 else { return [] }
+        let first = max(0, Int(floor(rect.minY / row))), last = min(rowCount - 1, Int(floor(rect.maxY / row)))
         guard first <= last else { return [] }
         if diagnostics { queries += 1; maxRows = max(maxRows, last - first + 1) }
         return (first...last).flatMap { section -> [UICollectionViewLayoutAttributes] in
             var columns = Set([focusColumn])
             if section == focusRow {
-                let entries = rows[section]
+                let entries = entries(in: section)
                 for i in entries.overlapping(rect.minX / scale, rect.maxX / scale) { columns.insert(Int(ceil(entries[i].minute))) }
             }
             return columns.sorted().compactMap { column in
@@ -194,14 +200,14 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private let layout = GuideLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private var channels: [[String: Any]] = []
-    private var previousIDs: [String] = []
+    private lazy var bridge = GuideBridge(lineup: { [weak self] in self?.setChannels($0) },
+        data: { [weak self] in self?.setData($0) })
     private var emptyLabel = ""
     private var chrome: [String: Any] = [:]
     private var previousCells: [String: NSArray] = [:]
     private var channelIndices: [String: Int] = [:]
     private var cacheOrder: [String] = []
     private var latestData: [String: Any]?
-    private var dataGeneration = 0
     private var drawings: [String: [String: Any]] = [:]
     private var programmeDrawings: [String: [String: [String: Any]]] = [:]
     private var rails: [GuideRail] = [], ticks: [UILabel] = []
@@ -318,30 +324,19 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if let command = pendingCommand, bounds.width > 0 { pendingCommand = nil; navigate(command) }
         updateChrome(); reportWindow(); fulfillFocus()
     }
-    func setChannels(_ next: [[String: Any]]) {
-        let ids = next.map { $0["id"] as? String ?? "" }
-        let changed = ids != previousIDs
-        channels = next; previousIDs = ids
-        channelIndices = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { _, b in b })
-        if changed {
-            previousCells.removeAll(); cacheOrder.removeAll(); target = nil
-            layout.rows = Array(repeating: GuideItems([], minutes: layout.minutes), count: channels.count)
-            collection.reloadData(); layout.invalidateLayout()
-        }
-        if let data = latestData { setData(data) }
-        setNeedsLayout()
-    }
+    func setLineupJSON(_ json: String) { bridge.setLineup(json) }
+    func setDataJSON(_ json: String) { bridge.setData(json) }
 
-    func setDataJSON(_ json: String) {
-        dataGeneration += 1
-        let token = dataGeneration
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let bytes = json.data(using: .utf8), let data = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.dataGeneration == token else { return }
-                self.setData(data)
-            }
-        }
+    private func setChannels(_ lineup: GuideLineup) {
+        let id = target.flatMap { channels.indices.contains($0.section) ? channels[$0.section]["id"] as? String : nil }
+        channels = lineup.channels; channelIndices = lineup.indices
+        latestData = nil; dataWork?.cancel(); dataWork = nil
+        previousCells.removeAll(); cacheOrder.removeAll(); availability.removeAll()
+        layout.rows.removeAll(); layout.rowCount = channels.count
+        target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
+        if let target { layout.focusRow = target.section; layout.focusColumn = target.item }
+        collection.reloadData(); layout.invalidateLayout()
+        setNeedsLayout()
     }
 
     func setData(_ data: [String: Any]) {
@@ -395,7 +390,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         var reset = false
         if oldMinutes != layout.minutes || oldStart != startsAt && oldStart > 0 {
             previousCells.removeAll(); cacheOrder.removeAll()
-            layout.rows = Array(repeating: GuideItems([], minutes: layout.minutes), count: channels.count)
+            layout.rows.removeAll(keepingCapacity: true)
             reset = true
         }
         for row in data["rows"] as? [[String: Any]] ?? [] {
@@ -413,7 +408,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         while cacheOrder.count > 256 {
             let id = cacheOrder.removeFirst(); previousCells.removeValue(forKey: id); availability.removeValue(forKey: id)
-            if let index = channelIndices[id] { layout.rows[index] = GuideItems([], minutes: layout.minutes); changed.insert(index) }
+            if let index = channelIndices[id] { layout.rows.removeValue(forKey: index); changed.insert(index) }
         }
         if let focused, let oldItem {
             focusMinute = (focusMinute >= 0 ? focusMinute : oldItem.minute) + (oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0)
@@ -441,12 +436,12 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         IndexPath(item: max(0, min(Int(ceil(layout.minutes)) - 1, Int(floor(minute)))), section: section)
     }
     func navigate(_ command: [String: Any]) {
-        guard bounds.width > 0, !channels.isEmpty else { pendingCommand = command; return }
+        guard bounds.width > 0, !channels.isEmpty, startsAt != 0 else { pendingCommand = command; return }
         if diagnostics { print("[vela-guide] navigate rows=\(channels.count) focus=\(command["focus"] as? Bool ?? false) bounds=\(bounds.size)") }
         let next = (command["serial"] as? NSNumber)?.intValue ?? 0
         guard serial != next else { return }; serial = next
         let id = command["channel"] as? String ?? ""
-        let section = channels.firstIndex { $0["id"] as? String == id } ?? 0
+        let section = channelIndices[id] ?? 0
         let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0)
         focusMinute = minute
         target = path(section: section, minute: minute)
@@ -610,3 +605,5 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         nowLine.isHidden = now < 0; collection.bringSubviewToFront(nowLine)
     }
 }
+
+#endif

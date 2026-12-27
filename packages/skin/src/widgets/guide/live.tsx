@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import type { LiveController, LiveView, Surface } from './controller';
-import type { NativeGuideProps } from './native-grid';
+import type { NativeGuideSurface } from './native-grid';
 import type { GuideRowDrawingProps } from './drawing';
 
 interface LiveContextValue {
@@ -23,7 +23,7 @@ interface LiveContextValue {
   /** Draws a session's picture; absent until the app has a player view, and then the tile stays off. */
   Player?: ComponentType<VelaPlayerViewProps>;
   GuideRow?: ComponentType<GuideRowDrawingProps>;
-  GuideSurface?: ComponentType<NativeGuideProps>;
+  GuideSurface?: NativeGuideSurface;
 }
 
 const LiveContext = createContext<LiveContextValue | null>(null);
@@ -43,7 +43,7 @@ interface ProviderProps {
   pending?: boolean;
   Player?: ComponentType<VelaPlayerViewProps>;
   GuideRow?: ComponentType<GuideRowDrawingProps>;
-  GuideSurface?: ComponentType<NativeGuideProps>;
+  GuideSurface?: NativeGuideSurface;
   children: ReactNode;
 }
 

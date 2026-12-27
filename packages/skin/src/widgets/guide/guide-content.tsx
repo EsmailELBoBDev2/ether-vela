@@ -1,3 +1,4 @@
+import { NativeGuideGrid } from './native-grid';
 import { documentScale } from '../../css';
 import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
@@ -617,11 +618,13 @@ interface BodyProps {
 
 function GuideBody(props: BodyProps) {
   const { look, model, rows, small } = props;
+  const Surface = useLiveContext()?.GuideSurface;
   if (!guideClockRows(model).length) return <GuideStatus look={look} text={msg('live.noChannels')} />;
   if (rows.length === 0)
     return (
       <GuideStatus look={look} text={msg('live.noMatches')} action={msg('live.allChannels')} onRetry={props.onAll} />
     );
+  if (!props.showGrid && Surface?.touch) return <NativeGuideGrid {...props} Surface={Surface} handle={null} nowHandle={props.nowList} nowList />;
   if (!props.showGrid) return <NowList handle={props.nowList} look={look} rows={rows}
     onWatch={props.onWatch} onVisible={props.onVisible} phone={props.phone} still={props.still} />;
   return (

@@ -21,15 +21,21 @@ const AppleRow = memo(function AppleRow(props: GuideRowDrawingProps) {
 /** Drawing only. The host keeps all guide data, navigation and focus in shared TypeScript. */
 export const GuideRowDrawing: ComponentType<GuideRowDrawingProps> | undefined = Native ? AppleRow : undefined;
 
-import type { NativeGuideProps } from '@vela/skin/src/widgets/guide/native-grid';
-const NativeSurface = Platform.OS === 'ios' && Platform.isTV
+import type { NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
+const NativeSurface = Platform.OS === 'ios'
   ? requireNativeViewManager<Omit<NativeGuideProps, 'channels' | 'data'> & { lineup: string; data: string }>('VelaGuide', 'VelaGuideCollectionView') : undefined;
-export const GuideSurface: ComponentType<NativeGuideProps> | undefined = NativeSurface ? memo(function AppleGuide(props: NativeGuideProps) {
-  const lineup = useMemo(() => JSON.stringify(props.channels), [props.channels]);
-  const data = useMemo(() => JSON.stringify({ ...props.data, chrome: Object.fromEntries(Object.entries(props.data.chrome).map(([key, value]) => [key, processColor(value)])), drawings: props.data.drawings.map(drawing => ({ ...drawing,
+let nextLineup = 0;
+let nextData = 0;
+export const GuideSurface: NativeGuideSurface | undefined = NativeSurface ? Object.assign(memo(function AppleGuide(props: NativeGuideProps) {
+  const lineup = useMemo(() => {
+    const generation = ++nextLineup;
+    return { generation, json: JSON.stringify({ generation, channels: props.channels }) };
+  }, [props.channels]);
+  const data = useMemo(() => JSON.stringify({ ...props.data, generation: ++nextData, lineup: lineup.generation,
+    touch: props.data.touch && { ...props.data.touch, colours: Object.fromEntries(Object.entries(props.data.touch.colours).map(([key, value]) => [key, processColor(value)])) }, chrome: Object.fromEntries(Object.entries(props.data.chrome).map(([key, value]) => [key, processColor(value)])), drawings: props.data.drawings.map(drawing => ({ ...drawing,
     colours: Object.fromEntries(Object.entries(drawing.colours).map(([key, value]) => [key, processColor(value)])),
     cells: drawing.cells.map(cell => ({ ...cell, tone: processColor(cell.tone || 'transparent') })),
-  })) }), [props.data]);
+  })) }), [props.data, lineup.generation]);
   const { channels: _channels, ...surface } = props;
-  return createElement(NativeSurface, { ...surface, lineup, data });
-}) : undefined;
+  return createElement(NativeSurface, { ...surface, lineup: lineup.json, data });
+}), { touch: !Platform.isTV }) : undefined;
