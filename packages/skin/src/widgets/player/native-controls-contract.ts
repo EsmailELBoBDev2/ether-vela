@@ -38,7 +38,7 @@ export interface NativePlayerControlsProps extends ViewProps {
   nextUp?: number;
   preview?: string;
   onCommit(event: { nativeEvent: { seconds: number; session: string; source: number; handled: boolean } }): void;
-  onPreview(event: { nativeEvent: { request: number; seconds?: number } }): void;
+  onPreview(event: { nativeEvent: { request: number; session?: string; source?: number; seconds?: number } }): void;
   onTimelineFocus(event: { nativeEvent: { focused: boolean } }): void;
 }
 
@@ -56,6 +56,8 @@ export interface ControlsButtonLook {
   tv: boolean;
   still: boolean;
   label: string;
+  id: string;
+  toggle?: { session: string; source: number };
 }
 
 export interface NativeControlsButtonProps extends ViewProps {
@@ -64,13 +66,14 @@ export interface NativeControlsButtonProps extends ViewProps {
   nextForward?: number;
   diagnostics: boolean;
   onControlFocus(event: { nativeEvent: { focused: boolean } }): void;
-  onControlPress(event: { nativeEvent: { id: string } }): void;
+  onControlPress(event: { nativeEvent: { id: string; paused?: boolean } }): void;
 }
 
 export type ControlsButtonView = React.ComponentType<NativeControlsButtonProps &
   React.RefAttributes<React.ComponentRef<typeof View> & { focusControl(): void }>>;
 
 export interface NativeControlsLayerProps extends ViewProps {
+  onControlMove?(event: { nativeEvent: { id?: string; previous?: string } }): void;
   shown: boolean;
   armed: boolean;
   still: boolean;

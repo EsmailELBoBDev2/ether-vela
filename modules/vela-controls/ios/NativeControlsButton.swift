@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import UIKit
+import VelaPlayer
 
 final class NativeControlsButton: ExpoView {
     let onControlFocus = EventDispatcher()
@@ -9,11 +10,19 @@ final class NativeControlsButton: ExpoView {
     private var generation = -1
     private var model: Model?
     private var preferred = false
+    private var preferredPending = false
     private let face = CALayer()
     private let outline = CALayer()
     var diagnostics = false
 
     private struct Model: Decodable {
+        struct Toggle: Decodable {
+            let session: String
+            let source: Int
+        }
+
+        let id: String
+        let toggle: Toggle?
         let label: String
         let ink: UInt32
         let accent: UInt32
@@ -51,12 +60,13 @@ final class NativeControlsButton: ExpoView {
                 guard let self, self.request == submitted, envelope.generation > self.generation else { return }
                 self.generation = envelope.generation
                 self.model = next
+                self.accessibilityIdentifier = next.id
                 self.accessibilityLabel = next.label
                 self.accessibilityTraits = [.button, next.disabled ? .notEnabled : [], next.selected ? .selected : []]
                 self.isUserInteractionEnabled = !next.disabled
                 self.alpha = next.disabled ? 0.35 : 1
                 self.paintFocus()
-                if self.preferred { self.focusControl() }
+                self.claimPreferred()
             }
         }
     }
@@ -64,12 +74,19 @@ final class NativeControlsButton: ExpoView {
     func prefer(_ value: Bool) {
         guard preferred != value else { return }
         preferred = value
-        if value { focusControl() }
+        preferredPending = value
+        claimPreferred()
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if preferred { focusControl() }
+        claimPreferred()
+    }
+
+    private func claimPreferred() {
+        guard preferredPending else { return }
+        focusControl()
+        if isFocused { preferredPending = false }
     }
 
     override func layoutSubviews() {
@@ -100,8 +117,13 @@ final class NativeControlsButton: ExpoView {
     }
 
     @objc private func activate() {
-        guard model?.disabled == false, let id = accessibilityIdentifier else { return }
-        onControlPress(["id": id])
+        guard let model, !model.disabled else { return }
+        if let toggle = model.toggle, let clock = PlaybackControls.read(session: toggle.session, source: toggle.source),
+           PlaybackControls.perform(session: toggle.session, source: toggle.source, action: clock.running ? "pause" : "play") {
+            onControlPress(["id": model.id, "paused": clock.running])
+            return
+        }
+        onControlPress(["id": model.id])
     }
 
     override func accessibilityActivate() -> Bool {
@@ -121,9 +143,17 @@ final class NativeControlsButton: ExpoView {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        if context.nextFocusedView === self { onControlFocus(["focused": true]) }
-        else if context.previouslyFocusedView === self { onControlFocus(["focused": false]) }
+        if context.nextFocusedView === self {
+            preferredPending = false
+            reportFocus(true)
+        }
+        else if context.previouslyFocusedView === self { reportFocus(false) }
         paintFocus()
+    }
+
+    private func reportFocus(_ focused: Bool) {
+        if let id = model?.id, let layer = NativeControlsLayer.containing(self) { layer.moved(id, focused: focused) }
+        else { onControlFocus(["focused": focused]) }
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

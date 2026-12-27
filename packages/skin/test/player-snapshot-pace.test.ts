@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
-import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
+import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, nativeClockMoved, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
 import { present } from '../src/widgets/player/present';
 import { UP_NEXT_LEAD_MAX_SECONDS } from '../src/widgets/player/up-next-model';
 import { pictureProgress } from '../src/widgets/player/picture-progress';
@@ -206,4 +206,32 @@ test('a different session or an outstanding seek cannot provide startup progress
   expect(pictureProgress(previous, { ...presented, seekGeneration: 2 }, 1000, 1250)).toBe(-Infinity);
   expect(pictureProgress({ ...previous, seekTarget: 15 }, presented, 1000, 1250)).toBe(-Infinity);
   expect(pictureProgress(previous, { ...presented, seekTarget: 15 }, 1000, 1250)).toBe(-Infinity);
+});
+
+describe('native transport clock ownership', () => {
+  test('playback progress stays native while transport facts stay equal', () => {
+    const first = snapshot({ position: 4, duration: 80 });
+    expect(nativeClockMoved(first, snapshot({ position: 5, duration: 80, playable: [{ start: 0, end: 18 }] }), undefined)).toBe(false);
+    expect(nativeClockMoved(first, snapshot({ position: 5, duration: 81 }), undefined)).toBe(true);
+  });
+
+  test('React updates when a skip action enters or leaves its range', () => {
+    const markers = [{ kind: 'intro' as const, startSeconds: 10, endSeconds: 20 }];
+    expect(nativeClockMoved(snapshot({ position: 9 }), snapshot({ position: 10 }), markers)).toBe(true);
+    expect(nativeClockMoved(snapshot({ position: 10 }), snapshot({ position: 15 }), markers)).toBe(false);
+    expect(nativeClockMoved(snapshot({ position: 15 }), snapshot({ position: 20 }), markers)).toBe(true);
+  });
+
+  test('React can still update an accessory after a paused seek', () => {
+    const paused = snapshot({ state: 'paused', position: 15 });
+    expect(nativeClockMoved(paused, { ...paused, position: 30 }, undefined)).toBe(true);
+    expect(nativeClockMoved(paused, paused, undefined)).toBe(false);
+  });
+
+  test('Up Next still appears when playback crosses the fallback threshold', () => {
+    const shown = snapshot({ duration: 180, position: 169.5 });
+    const next = { ...shown, position: 170 };
+    const options = { plan: { sessionId: 's', durationSeconds: 180 }, shown, countdownSeconds: 10 };
+    expect(nativeClockMoved(shown, next, undefined, options)).toBe(true);
+  });
 });

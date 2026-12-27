@@ -190,6 +190,16 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     pauseIntent.current = pause;
     setHeldPaused(pause === true);
   }, []);
+  const nativePlayIntent = useCallback((pause: boolean) => {
+    viewerPaused.current = pause;
+    intend(pause);
+    setRefused('');
+  }, [intend]);
+  const nativeSeekIntent = useCallback(() => {
+    presented.current = false;
+    committedSeek.current = null;
+    setRefused('');
+  }, []);
   const reported = useRef<Snapshot | null>(null);
   const { kind, id } = target;
   const ownerRef = useRef(owner);
@@ -922,7 +932,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const drawn = paceSnapshot(seekLanded ? null : paced.current, next, Date.now(), redraw, upNext);
       const same = !!drawn && drawn.facts === paced.current?.facts;
       // A report due only for the clock, with the clock where it was (a paused title), draws nothing new.
-      if (drawn && same && !(nativeControls && !statsPinned && plan && !plan.live && !plan.catchUp && !upNext?.shown?.live
+      if (drawn && same && !(nativeControls && !statsPinned && plan && !plan.live && !plan.catchUp
         ? nativeClockMoved(shownSnapshot.current, next, plan.markers, upNext)
         : clockMoved(shownSnapshot.current, next))) paced.current = drawn;
       else if (drawn) {
@@ -1127,6 +1137,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       chromeQuiet,
       latestSnapshot,
       landedSeeks: upNextSeek.current?.landed,
+      nativePlayIntent,
+      nativeSeekIntent,
       statsPinned,
       pinStats,
       send,

@@ -12,6 +12,7 @@ public final class VelaControlsModule: Module {
             Prop("diagnostics") { (view: NativePlayerControls, value: Bool) in view.diagnostics = value }
         }
         View(NativeControlsLayer.self) {
+            Events("onControlMove")
             Prop("shown") { (view: NativeControlsLayer, value: Bool) in view.show(value) }
             Prop("armed") { (view: NativeControlsLayer, value: Bool) in view.armed = value }
             Prop("still") { (view: NativeControlsLayer, value: Bool) in view.still = value }

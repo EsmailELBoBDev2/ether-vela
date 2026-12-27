@@ -2,7 +2,40 @@ import ExpoModulesCore
 import UIKit
 
 final class NativeControlsLayer: ExpoView {
+    let onControlMove = EventDispatcher()
+    private var currentFocus: String?
+    private var reportedFocus: String?
+    private var reportedAt = -0.1
+    private var pendingFocus: DispatchWorkItem?
     private var shown = false
+
+    func moved(_ id: String, focused: Bool) {
+        if focused { currentFocus = id }
+        else if currentFocus == id { currentFocus = nil }
+        else { return }
+        pendingFocus?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.currentFocus != self.reportedFocus else { return }
+            var payload: [String: Any] = [:]
+            if let old = self.reportedFocus { payload["previous"] = old }
+            if let next = self.currentFocus { payload["id"] = next }
+            self.reportedFocus = self.currentFocus
+            self.reportedAt = ProcessInfo.processInfo.systemUptime
+            self.onControlMove(payload)
+        }
+        pendingFocus = work
+        let delay = max(0, reportedAt + 0.1 - ProcessInfo.processInfo.systemUptime)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    static func containing(_ view: UIView) -> NativeControlsLayer? {
+        var node = view.superview
+        while let parent = node {
+            if let layer = parent as? NativeControlsLayer { return layer }
+            node = parent.superview
+        }
+        return nil
+    }
     var armed = false
     var still = false
     var diagnostics = false
@@ -28,6 +61,11 @@ final class NativeControlsLayer: ExpoView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil {
+            pendingFocus?.cancel()
+            currentFocus = nil
+            reportedFocus = nil
+        }
         #if os(tvOS)
         if let view = listener.view { view.removeGestureRecognizer(listener) }
         window?.addGestureRecognizer(listener)
@@ -38,6 +76,11 @@ final class NativeControlsLayer: ExpoView {
         #if os(tvOS)
         MainActor.assumeIsolated { listener.view?.removeGestureRecognizer(listener) }
         #endif
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
     }
 
     func show(_ value: Bool) {

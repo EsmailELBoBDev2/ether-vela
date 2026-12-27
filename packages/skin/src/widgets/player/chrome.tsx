@@ -1155,6 +1155,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
     onNextIntent: idle.stir,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
+    nativeActivity: () => idle.stir(),
+    nativeSeek: (seconds: number) => {
+      state.nativeSeekIntent?.(seconds);
+      lastStep.current = { seconds, at: Date.now(), source: seekSource };
+      upNext.activity();
+    },
     timelineFocus: (focused: boolean) => { if (focused) setStageKept(false); },
     onTimelineNode: (tag: number | undefined) => setTimelineNode(previous => (previous === tag ? previous : tag)),
     onPausedRowNode: (tag: number | undefined) => setPausedRowNode(previous => (previous === tag ? previous : tag)),
@@ -1303,7 +1309,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened !== null && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
-        <BottomBar infoOpen={info} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+        <BottomBar infoOpen={info} onInputActivity={steady.nativeActivity} noteNativeSeek={steady.nativeSeek} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}

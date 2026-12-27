@@ -118,6 +118,8 @@ export interface PlayerChromeState {
    * the next episode, cleared when the watch is left. */
   statsPinned?: boolean;
   pinStats?(pinned: boolean): void;
+  nativePlayIntent?(paused: boolean): void;
+  nativeSeekIntent?(seconds: number): void;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;

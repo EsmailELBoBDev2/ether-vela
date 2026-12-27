@@ -73,8 +73,9 @@ function shownStyle(look: PlayerLook, visible: boolean): ViewStyle {
 
 /** Hidden controls leave the focus tree. Native TV removes its focus guides as well so
  * they cannot retain a destination in the hidden row. */
-function FocusZone({ visible, style, backdrop, children, Layer, armed, still }: {
+function FocusZone({ visible, style, backdrop, children, Layer, armed, still, onControlMove }: {
   Layer?: PlayerChromeState['NativeControlsLayer'];
+  onControlMove?: import('./native-controls-contract').NativeControlsLayerProps['onControlMove'];
   armed?: boolean;
   still?: boolean;
   visible: boolean;
@@ -82,7 +83,7 @@ function FocusZone({ visible, style, backdrop, children, Layer, armed, still }: 
   backdrop: ReactNode;
   children: ReactNode;
 }) {
-  if (Layer) return <Layer shown={visible} armed={!!armed} still={!!still}
+  if (Layer) return <Layer shown={visible} armed={!!armed} still={!!still} onControlMove={onControlMove}
     diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}>
     {backdrop}{children}
   </Layer>;
@@ -298,6 +299,8 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
 
 interface BottomProps {
   infoOpen?: boolean;
+  onInputActivity?(): void;
+  noteNativeSeek?(seconds: number): void;
   closeButton: React.RefObject<Focusable | null>;
   rowInfoAvailable: boolean;
   nextTab?: number;
@@ -422,6 +425,7 @@ export function BottomBar(props: BottomProps) {
   useLayoutEffect(() => {
     if (nativeEntry) sendHandoff({ type: 'availability', origin: rowOrigin.current?.id });
   }, [nativeEntry, props.rowInfoAvailable, rowOrigin, sendHandoff]);
+  const activity = props.onInputActivity;
   const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
     if (event === 'attach') {
       rowControls.current.add(id);
@@ -429,13 +433,14 @@ export function BottomBar(props: BottomProps) {
     }
     if (event === 'detach') rowControls.current.delete(id);
     if (event === 'focus') {
+      activity?.();
       rowOrigin.current = { id };
       if (nativeEntry) sendHandoff({ type: 'row focus', id });
     } else if (rowOrigin.current?.id === id) {
       rowOrigin.current = undefined;
       if (nativeEntry) sendHandoff({ type: 'opener blur', id, at: performance.now() });
     }
-  }, [nativeEntry, rowControls, rowOrigin, sendHandoff]);
+  }, [nativeEntry, rowControls, rowOrigin, sendHandoff, activity]);
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, look.touch);
@@ -444,7 +449,17 @@ export function BottomBar(props: BottomProps) {
   const { sink } = phoneRowFit(phoneRow, padding);
   const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
-    <FocusZone visible={visible} Layer={state.NativeControlsLayer} armed={state.routeFocused !== false && !blocked && !opened && !props.infoOpen} still={look.still || look.tv} style={shown} backdrop={
+    <FocusZone visible={visible} Layer={state.NativeControlsLayer} armed={state.routeFocused !== false && !blocked && !opened && !props.infoOpen}
+      still={look.still || look.tv} style={shown}
+      onControlMove={({ nativeEvent: { id, previous } }) => {
+        if (previous === SCRUBBER_TEST_ID) props.onTimelineFocus?.(false);
+        else if (previous) noteRowFocus(previous, 'blur');
+        if (id === SCRUBBER_TEST_ID) {
+          activity?.();
+          props.onTimelineFocus?.(true);
+        } else if (id) noteRowFocus(id, 'focus');
+      }}
+      backdrop={
       <LinearGradient
         colors={[clear(look.scrim), look.scrim, look.scrim]}
         locations={[0, 0.45, 1]}
@@ -461,6 +476,7 @@ export function BottomBar(props: BottomProps) {
       >
         {/* The controls alone, without the fade above them or the padding under them, are what the
             chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
+        <NativeButtons.Provider value={state.NativeControlsButton}>
         <View style={{ gap: look.size(phoneRow ? 8 : look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height + sink)}>
         {state.actionError && !state.failure ? (
           <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
@@ -499,10 +515,11 @@ export function BottomBar(props: BottomProps) {
         ) : (
           <Timeline {...props} />
         )}
-        <NativeButtons.Provider value={state.NativeControlsButton}><RowFocus.Provider value={noteRowFocus}>
+        <RowFocus.Provider value={noteRowFocus}>
           <SteadyControls {...props} nextTab={nextTab ?? undefined} phoneNext={phoneNext ? pressNext : undefined} />
-        </RowFocus.Provider></NativeButtons.Provider>
+        </RowFocus.Provider>
         </View>
+        </NativeButtons.Provider>
         {nativeEntry && rowArmed && props.rowInfoAvailable ? (
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
@@ -522,7 +539,7 @@ function Timeline(props: BottomProps) {
     : <ReactTimeline {...props} />;
 }
 
-function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, informational, onTimelineFocus, timelineNextFocusUp, onTimelineNode, live, onActive, seek }: BottomProps) {
+function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, informational, onTimelineFocus, timelineNextFocusUp, onTimelineNode, live, onActive, seek, noteNativeSeek, onInputActivity }: BottomProps) {
   const Surface = state.NativePlayerControls!;
   const plan = state.plan!;
   const ref = useRef<ComponentRef<typeof View>>(null);
@@ -538,11 +555,13 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
   const [preview, setPreview] = useState('');
   const pending = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => pending.current?.(), [state.thumbnail, plan.sessionId, plan.sourceGeneration]);
-  const showPreview = ({ nativeEvent: { request, seconds } }: Parameters<import('./native-controls-contract').NativePlayerControlsProps['onPreview']>[0]) => {
+  const showPreview = ({ nativeEvent: { request, session, source, seconds } }: Parameters<import('./native-controls-contract').NativePlayerControlsProps['onPreview']>[0]) => {
+    if (session !== undefined && (session !== plan.sessionId || source !== plan.sourceGeneration)) return;
     pending.current?.();
     pending.current = undefined;
     onActive(seconds !== undefined);
-    if (seconds === undefined || !state.thumbnail || live.live) return;
+    if (seconds === undefined) { setPreview(''); return; }
+    if (!state.thumbnail || live.live) return;
     const thumbnail = state.thumbnail;
     const refresh = () => {
       const frame = thumbnail.frame(seconds);
@@ -570,10 +589,16 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
     diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}
     nextUp={timelineNextFocusUp} preview={preview} onPreview={showPreview}
     onCommit={({ nativeEvent: event }) => {
-      if (event.session === plan.sessionId && event.source === plan.sourceGeneration && !event.handled) seek(event.seconds);
+      if (event.session !== plan.sessionId || event.source !== plan.sourceGeneration) return;
+      if (event.handled) noteNativeSeek?.(event.seconds);
+      else seek(event.seconds);
+      onInputActivity?.();
       onActive(false);
     }}
-    onTimelineFocus={event => onTimelineFocus?.(event.nativeEvent.focused)} />;
+    onTimelineFocus={({ nativeEvent: { focused } }) => {
+      if (focused) onInputActivity?.();
+      onTimelineFocus?.(focused);
+    }} />;
 }
 
 function ReactTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, informational, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
@@ -855,7 +880,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   // Each TV button is a native focus destination. The play toggle claims focus once on reveal.
   const play = (
     <ChromeButton
-      key={Platform.isTV && visible && !blocked ? 'focus-ready' : 'inactive'}
+      key={!state.NativeControlsButton && Platform.isTV && visible && !blocked ? 'focus-ready' : 'inactive'}
       look={look}
       primary
       preferred={Platform.isTV && visible && !blocked && !props.informational && (reveal === 'toggle' || (!timeline && !rewind))}
@@ -865,6 +890,9 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       size={phoneRow ? PLAYER_BUTTON_WIDTH : overflow ? PHONE_PLAY_WIDTH : 52}
       face={phoneRow ? PHONE_PLAY_FACE : undefined}
       testID="player-toggle"
+      nativeToggle={state.plan && !state.plan.live && !state.disc && state.nativePlayIntent
+        ? { session: state.plan.sessionId, source: state.plan.sourceGeneration } : undefined}
+      onNativeToggle={state.nativePlayIntent}
       buttonRef={toggleRef}
       onPress={() => { if (view.running) live.leftLive(); send({ type: view.running ? 'pause' : 'play' }); }}
     />

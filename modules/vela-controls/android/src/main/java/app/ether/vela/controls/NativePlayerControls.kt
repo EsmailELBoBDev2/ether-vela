@@ -3,6 +3,7 @@ package app.ether.vela.controls
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.Rect
 import android.graphics.RectF
@@ -17,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import app.ether.vela.player.PlaybackControls
+import com.facebook.react.common.assets.ReactFontManager
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -29,6 +31,12 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private val onTimelineFocus by EventDispatcher<Map<String, Boolean>>()
   private val main = Handler(Looper.getMainLooper())
   private val clock = PlaybackControls.Clock()
+  private val chapterPath = Path()
+  private var segmentPaths: Array<Pair<Int, Path>> = emptyArray()
+  private var marksWidth = -1
+  private var marksStart = Double.NaN
+  private var marksEnd = Double.NaN
+  private var marksHalf = Float.NaN
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val text = Paint(Paint.ANTI_ALIAS_FLAG)
   private val density = resources.displayMetrics.density
@@ -36,11 +44,13 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private var request = 0
   private var active = false
   private var preferred = false
+  private var preferredPending = false
   private var available = false
   private var target = Double.NaN
   private var grabbed = false
   private var dragging = false
   private var lastStep = 0L
+  private var steeringKey = false
   private var lastPositionSecond = -1L
   private var lastDurationSecond = -1L
   private var positionText = ""
@@ -56,9 +66,10 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private val spriteSource = Rect()
   private val spriteTarget = RectF()
   private val previewLater = Runnable {
+    val data = model ?: return@Runnable
     if (!target.isFinite()) return@Runnable
     soughtPreview = true
-    onPreview(mapOf("request" to previewRequest, "seconds" to target))
+    onPreview(mapOf("request" to previewRequest, "seconds" to target, "session" to data.session, "source" to data.source))
   }
 
   private val start: Double get() = if (model?.live == true) clock.liveStart else 0.0
@@ -71,6 +82,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private var worstFrame = 0L
   private var lastFrame = 0L
   var diagnostics = false
+    set(value) { field = value; scheduleDiagnostics() }
 
   private val tick = object : Runnable {
     override fun run() {
@@ -97,9 +109,10 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
         if (previous?.session != next.session || previous.source != next.source) cancel()
         model = next
         contentDescription = next.label
-        text.typeface = if (next.font.isEmpty()) Typeface.DEFAULT else Typeface.create(next.font, Typeface.NORMAL)
+        text.typeface = if (next.font.isEmpty()) Typeface.DEFAULT else ReactFontManager.getInstance().getTypeface(next.font, Typeface.NORMAL, context.assets)
         text.textSize = next.fontSize * resources.displayMetrics.scaledDensity
         baseline = -text.ascent()
+        marksWidth = -1
         lastDurationSecond = Long.MIN_VALUE
         lastPositionSecond = Long.MIN_VALUE
         refresh()
@@ -117,27 +130,31 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       clearFocus()
     }
     schedule()
+    scheduleDiagnostics()
     claimFocus()
   }
 
   fun preferTimeline(value: Boolean) {
     if (preferred == value) return
     preferred = value
+    preferredPending = value
     claimFocus()
   }
 
   private fun claimFocus() {
-    if (active && preferred && model != null && isAttachedToWindow) requestFocus()
+    if (active && preferredPending && model != null && isAttachedToWindow && requestFocus()) preferredPending = false
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     schedule()
+    scheduleDiagnostics()
     claimFocus()
   }
 
   override fun onDetachedFromWindow() {
     main.removeCallbacks(tick)
+    android.view.Choreographer.getInstance().removeFrameCallback(frames)
     cancel()
     super.onDetachedFromWindow()
   }
@@ -168,7 +185,14 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     preview.clear()
     previewText = label(seconds, model?.live == true)
     previewTextWidth = text.measureText(previewText)
-    if (model?.live == false) main.postDelayed(previewLater, 120)
+    schedulePreview()
+  }
+
+  private fun schedulePreview() {
+    if (model?.live == false && !steeringKey && target.isFinite()) {
+      main.removeCallbacks(previewLater)
+      main.postDelayed(previewLater, 120)
+    }
   }
 
   private fun label(seconds: Double, live: Boolean): String =
@@ -189,6 +213,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       durationText = if (data.live) "${label(end, true)} · ${data.liveLabel}" else if (end > 0) "-${time(remaining)}" else ""
       durationWidth = text.measureText(durationText)
     }
+    prepareMarks()
     invalidate()
   }
 
@@ -199,12 +224,50 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     return (width * if (layoutDirection == LAYOUT_DIRECTION_RTL) 1.0 - fraction else fraction).toFloat()
   }
 
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    prepareMarks()
+  }
+
+  override fun onRtlPropertiesChanged(layoutDirection: Int) {
+    super.onRtlPropertiesChanged(layoutDirection)
+    marksWidth = -1
+    prepareMarks()
+  }
+
+  private fun trackHalf(data: ControlsModel): Float =
+    (if (isFocused || target.isFinite()) data.focusThickness else data.barThickness) * density / 2
+
+  private fun prepareMarks() {
+    val data = model ?: return
+    val half = trackHalf(data)
+    if (marksWidth == width && marksStart == start && marksEnd == end && marksHalf == half) return
+    marksWidth = width
+    marksStart = start
+    marksEnd = end
+    marksHalf = half
+    val center = data.trackHeight * density / 2
+    chapterPath.rewind()
+    for (mark in data.marks) {
+      val x = endpoint(mark)
+      chapterPath.addRect(x, center - half, x + density, center + half, Path.Direction.CW)
+    }
+    val lanes = LinkedHashMap<Int, Path>()
+    for (segment in data.segments) {
+      val left = endpoint(segment.start)
+      val right = endpoint(segment.end)
+      lanes.getOrPut(segment.color) { Path() }.addRect(minOf(left, right), center + half,
+        maxOf(left, right), center + half + density, Path.Direction.CW)
+    }
+    segmentPaths = lanes.map { (color, path) -> color to path }.toTypedArray()
+  }
+
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     val data = model ?: return
     if (!active || !available) return
     val center = data.trackHeight * density / 2
-    val half = (if (isFocused || target.isFinite()) data.focusThickness else data.barThickness) * density / 2
+    val half = trackHalf(data)
     paint.color = data.track
     canvas.drawRoundRect(0f, center - half, width.toFloat(), center + half, half, half, paint)
     paint.color = data.strong
@@ -215,17 +278,12 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     val origin = endpoint(this.start)
     val head = endpoint(shown())
     canvas.drawRect(minOf(origin, head), center - half, maxOf(origin, head), center + half, paint)
-    for (segment in data.segments) {
-      val left = endpoint(segment.start)
-      val right = endpoint(segment.end)
-      paint.color = segment.color
-      canvas.drawRect(minOf(left, right), center + half, maxOf(left, right), center + half + density, paint)
+    for (lane in segmentPaths) {
+      paint.color = lane.first
+      canvas.drawPath(lane.second, paint)
     }
     paint.color = data.page
-    for (mark in data.marks) {
-      val x = endpoint(mark)
-      canvas.drawRect(x, center - half, x + density, center + half, paint)
-    }
+    canvas.drawPath(chapterPath, paint)
     if (data.live) {
       paint.color = data.liveColor
       canvas.drawCircle(endpoint(this.end), center, data.thumbRadius * density * 0.6f, paint)
@@ -252,7 +310,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       canvas.drawText(previewText, bubbleX - previewTextWidth / 2, upper + baseline, text)
       preview.draw(canvas, head, upper, width.toFloat(), spriteSource, spriteTarget, paint)
     }
-    if (diagnostics) recordFrame()
+    if (diagnostics) recordDraw()
   }
 
   override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
@@ -260,7 +318,10 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     if (!focused) {
       if (grabbed) cancel() else if (target.isFinite()) commit()
     }
-    onTimelineFocus(mapOf("focused" to focused))
+    val layer = NativeControlsLayer.containing(this)
+    if (layer != null) layer.moved("player-scrub", focused)
+    else onTimelineFocus(mapOf("focused" to focused))
+    prepareMarks()
     invalidate()
   }
 
@@ -272,8 +333,14 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       else -> 0
     }
     if (direction != 0) {
+      if (event.action == KeyEvent.ACTION_UP) {
+        steeringKey = false
+        if (!event.isCanceled) schedulePreview()
+        return true
+      }
       if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled &&
         (event.repeatCount == 0 || event.eventTime - lastStep >= 150)) {
+        steeringKey = true
         lastStep = event.eventTime
         if (diagnostics) firstKey = event.eventTime
         step(if (layoutDirection == LAYOUT_DIRECTION_RTL) -direction else direction, event.eventTime - event.downTime)
@@ -363,29 +430,47 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     main.removeCallbacks(previewLater)
     if (soughtPreview) {
       soughtPreview = false
-      onPreview(mapOf("request" to ++previewRequest))
+      val data = model
+      if (data != null) onPreview(mapOf("request" to ++previewRequest, "session" to data.session, "source" to data.source))
     }
     grabbed = false
     dragging = false
+    steeringKey = false
     main.removeCallbacks(rest)
   }
 
-  private fun recordFrame() {
-    val now = SystemClock.uptimeMillis()
-    if (firstKey >= 0) {
-      Log.i("VelaControls", "Vela native controls key ${firstKey} drawn ${now}")
-      firstKey = -1
+  private fun recordDraw() {
+    if (firstKey < 0) return
+    Log.i("VelaControls", "Vela native controls key $firstKey drawn ${SystemClock.uptimeMillis()}")
+    firstKey = -1
+  }
+
+  private val frames = object : android.view.Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) {
+      if (!diagnostics || !isAttachedToWindow || !active) return
+      val now = frameTimeNanos / 1_000_000
+      if (frameStart == 0L) frameStart = now
+      if (lastFrame != 0L) worstFrame = maxOf(worstFrame, now - lastFrame)
+      lastFrame = now
+      frameCount++
+      if (now - frameStart >= 1000) {
+        Log.i("VelaControls", "Vela native controls frames $frameCount worst ${worstFrame}ms")
+        frameStart = now
+        frameCount = 0
+        worstFrame = 0
+      }
+      android.view.Choreographer.getInstance().postFrameCallback(this)
     }
-    if (frameStart == 0L) frameStart = now
-    if (lastFrame != 0L) worstFrame = maxOf(worstFrame, now - lastFrame)
-    lastFrame = now
-    frameCount++
-    if (now - frameStart >= 1000) {
-      Log.i("VelaControls", "Vela native controls frames ${frameCount} worst ${worstFrame}ms")
-      frameStart = now
-      frameCount = 0
-      worstFrame = 0
-    }
+  }
+
+  private fun scheduleDiagnostics() {
+    val choreographer = android.view.Choreographer.getInstance()
+    choreographer.removeFrameCallback(frames)
+    frameStart = 0L
+    lastFrame = 0L
+    frameCount = 0
+    worstFrame = 0L
+    if (diagnostics && isAttachedToWindow && active) choreographer.postFrameCallback(frames)
   }
 
   companion object {

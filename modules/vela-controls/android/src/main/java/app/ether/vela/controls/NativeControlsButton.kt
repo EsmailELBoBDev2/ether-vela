@@ -21,14 +21,16 @@ import java.util.concurrent.Executors
 internal class NativeControlsButton(context: Context, appContext: AppContext) :
   ExpoView(context, appContext), PlaybackControls.KeyOwner {
   private val onControlFocus by EventDispatcher<Map<String, Boolean>>()
-  private val onControlPress by EventDispatcher<Map<String, String>>()
+  private val onControlPress by EventDispatcher<Map<String, Any>>()
   private val main = Handler(Looper.getMainLooper())
+  private val clock = PlaybackControls.Clock()
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val density = resources.displayMetrics.density
   private var generation = -1
   private var request = 0
   private var model: ButtonModel? = null
   private var preferred = false
+  private var preferredPending = false
   private var focusLog = false
   private var selectDown = -1L
   var diagnostics = false
@@ -56,7 +58,7 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
         alpha = if (next.disabled) 0.35f else 1f
         if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = next.label
         paintFocus()
-        if (preferred) focusControl()
+        claimPreferred()
       }
     }
   }
@@ -64,7 +66,12 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   fun prefer(value: Boolean) {
     if (preferred == value) return
     preferred = value
-    if (value) focusControl()
+    preferredPending = value
+    claimPreferred()
+  }
+
+  private fun claimPreferred() {
+    if (preferredPending && isAttachedToWindow && isEnabled && requestFocus()) preferredPending = false
   }
 
   fun focusControl() {
@@ -73,7 +80,7 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    if (preferred) focusControl()
+    claimPreferred()
   }
 
   override fun onViewAdded(child: View) {
@@ -84,7 +91,10 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
     super.onFocusChanged(focused, direction, previouslyFocusedRect)
     paintFocus()
-    onControlFocus(mapOf("focused" to focused))
+    val layer = NativeControlsLayer.containing(this)
+    val id = model?.id
+    if (layer != null && id != null) layer.moved(id, focused)
+    else onControlFocus(mapOf("focused" to focused))
     focusLog = focused
   }
 
@@ -150,8 +160,16 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   override fun performClick(): Boolean {
     super.performClick()
     if (!isEnabled) return false
-    val id = getTag(com.facebook.react.R.id.react_test_id) as? String ?: return false
-    onControlPress(mapOf("id" to id))
+    val data = model ?: return false
+    val controls = data.toggle
+    if (controls != null && PlaybackControls.read(controls.session, controls.source, clock)) {
+      val pause = clock.running
+      if (PlaybackControls.perform(controls.session, controls.source, if (pause) "pause" else "play")) {
+        onControlPress(mapOf("id" to data.id, "paused" to pause))
+        return true
+      }
+    }
+    onControlPress(mapOf("id" to data.id))
     return true
   }
 
@@ -161,15 +179,18 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   }
 
   private data class ButtonModel(
-    val generation: Int, val label: String, val ink: Int, val accent: Int, val hover: Int,
+    val generation: Int, val id: String, val label: String, val toggle: Toggle?, val ink: Int, val accent: Int, val hover: Int,
     val radius: Float, val face: Float, val outlineWidth: Float, val outlineOffset: Float,
     val filled: Boolean, val selected: Boolean, val disabled: Boolean, val tv: Boolean, val still: Boolean,
   ) {
+    data class Toggle(val session: String, val source: Int)
+
     companion object {
       fun decode(payload: String): ButtonModel {
         val envelope = JSONObject(payload)
         val body = JSONObject(envelope.getString("body"))
-        return ButtonModel(envelope.getInt("generation"), body.getString("label"), body.getLong("ink").toInt(),
+        val toggle = body.optJSONObject("toggle")?.let { Toggle(it.getString("session"), it.getInt("source")) }
+        return ButtonModel(envelope.getInt("generation"), body.getString("id"), body.getString("label"), toggle, body.getLong("ink").toInt(),
           body.getLong("accent").toInt(), body.getLong("hover").toInt(), body.getDouble("radius").toFloat(),
           body.getDouble("face").toFloat(), body.getDouble("outlineWidth").toFloat(),
           body.getDouble("outlineOffset").toFloat(), body.getBoolean("filled"), body.getBoolean("selected"),

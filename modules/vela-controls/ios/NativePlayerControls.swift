@@ -90,10 +90,20 @@ final class NativePlayerControls: ExpoView {
     private var normalInk: CGColor?
     private let elapsed = UILabel()
     private let duration = UILabel()
+    private struct MarkLayout: Equatable {
+        let width: CGFloat
+        let start: Double
+        let end: Double
+        let height: CGFloat
+        let rtl: Bool
+    }
+
+    private var markLayout: MarkLayout?
     private var lastElapsed = -1
     private var lastDuration = -1
     private var active = false
     private var preferred = false
+    private var preferredPending = false
     private var target: Double?
     private var grabbed = false
     private var timer: Timer?
@@ -168,6 +178,7 @@ final class NativePlayerControls: ExpoView {
             lane.backgroundColor = ControlsModel.color(segment.color).cgColor
             segmentLayer.addSublayer(lane)
         }
+        markLayout = nil
         markers.sublayers?.forEach { $0.removeFromSuperlayer() }
         for _ in next.marks {
             let mark = CALayer()
@@ -191,6 +202,7 @@ final class NativePlayerControls: ExpoView {
     func preferTimeline(_ value: Bool) {
         guard preferred != value else { return }
         preferred = value
+        preferredPending = value
         claimFocus()
     }
 
@@ -259,17 +271,22 @@ final class NativePlayerControls: ExpoView {
         buffered.frame = CGRect(x: min(start, end), y: track.frame.minY, width: abs(end - start), height: bar)
         played.frame = CGRect(x: min(origin, head), y: track.frame.minY, width: abs(head - origin), height: bar)
         played.backgroundColor = selected || model.live ? activeInk : normalInk
-        if let lanes = segmentLayer.sublayers {
-            for (index, lane) in lanes.enumerated() {
-                let segment = model.segments[index]
-                let left = endpoint(segment.start)
-                let right = endpoint(segment.end)
-                lane.frame = CGRect(x: min(left, right), y: track.frame.maxY, width: abs(right - left), height: 1)
+        let geometry = MarkLayout(width: bounds.width, start: self.start, end: self.end, height: bar,
+                                  rtl: effectiveUserInterfaceLayoutDirection == .rightToLeft)
+        if geometry != markLayout {
+            markLayout = geometry
+            if let lanes = segmentLayer.sublayers {
+                for (index, lane) in lanes.enumerated() {
+                    let segment = model.segments[index]
+                    let left = endpoint(segment.start)
+                    let right = endpoint(segment.end)
+                    lane.frame = CGRect(x: min(left, right), y: track.frame.maxY, width: abs(right - left), height: 1)
+                }
             }
-        }
-        if let layers = markers.sublayers {
-            for (index, mark) in layers.enumerated() {
-                mark.frame = CGRect(x: endpoint(model.marks[index]), y: track.frame.minY, width: 1, height: bar)
+            if let layers = markers.sublayers {
+                for (index, mark) in layers.enumerated() {
+                    mark.frame = CGRect(x: endpoint(model.marks[index]), y: track.frame.minY, width: 1, height: bar)
+                }
             }
         }
         let radius = model.thumbRadius
@@ -333,12 +350,20 @@ final class NativePlayerControls: ExpoView {
         preview.clear()
         previewDelay?.cancel()
         previewRequest += 1
-        guard model?.live == false else { return }
+        schedulePreview()
+    }
+
+    private func schedulePreview() {
+        #if os(tvOS)
+        guard hold == nil else { return }
+        #endif
+        guard let model, !model.live, let seconds = target else { return }
+        previewDelay?.cancel()
         let request = previewRequest
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.target != nil, self.previewRequest == request else { return }
             self.requestedPreview = true
-            self.onPreview(["request": request, "seconds": seconds])
+            self.onPreview(["request": request, "seconds": seconds, "session": model.session, "source": model.source])
         }
         previewDelay = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
@@ -371,7 +396,9 @@ final class NativePlayerControls: ExpoView {
         if requestedPreview {
             requestedPreview = false
             previewRequest += 1
-            onPreview(["request": previewRequest])
+            if let model {
+                onPreview(["request": previewRequest, "session": model.session, "source": model.source])
+            }
         }
         #if os(tvOS)
         hold?.invalidate()
@@ -387,7 +414,7 @@ final class NativePlayerControls: ExpoView {
     override var canBecomeFocused: Bool { active && model != nil }
 
     private func claimFocus() {
-        guard active, preferred, model != nil, window != nil else { return }
+        guard active, preferredPending, model != nil, window != nil else { return }
         UIFocusSystem(for: self)?.requestFocusUpdate(to: self)
         UIFocusSystem(for: self)?.updateFocusIfNeeded()
     }
@@ -395,12 +422,18 @@ final class NativePlayerControls: ExpoView {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         if context.nextFocusedView === self {
-            onTimelineFocus(["focused": true])
+            preferredPending = false
+            reportFocus(true)
         } else if context.previouslyFocusedView === self {
             if grabbed { cancel() } else if target != nil { commit() }
-            onTimelineFocus(["focused": false])
+            reportFocus(false)
         }
         refresh()
+    }
+
+    private func reportFocus(_ focused: Bool) {
+        if let layer = NativeControlsLayer.containing(self) { layer.moved("player-scrub", focused: focused) }
+        else { onTimelineFocus(["focused": focused]) }
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
@@ -415,11 +448,11 @@ final class NativePlayerControls: ExpoView {
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let side = rtl ? -direction : direction
         pendingKey = stamp
-        step(side)
         let update = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.step(side, held: ProcessInfo.processInfo.systemUptime - stamp) }
         }
         hold = update
+        step(side)
         RunLoop.main.add(update, forMode: .common)
     }
 
@@ -435,7 +468,10 @@ final class NativePlayerControls: ExpoView {
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         switch presses.first?.type {
-        case .leftArrow, .rightArrow: hold?.invalidate(); hold = nil
+        case .leftArrow, .rightArrow:
+            hold?.invalidate()
+            hold = nil
+            schedulePreview()
         case .select:
             pendingKey = presses.first?.timestamp
             if target != nil { commit() }
@@ -477,7 +513,7 @@ final class NativePlayerControls: ExpoView {
     }
 
     @objc private func diagnosticFrame(_ link: CADisplayLink) {
-        let now = link.timestamp
+        let now = CACurrentMediaTime()
         if let pendingKey {
             print("Vela native controls key \(Int(pendingKey * 1000)) drawn \(Int(now * 1000))")
             self.pendingKey = nil

@@ -34,6 +34,8 @@ interface Props {
   /** A word drawn beside the icon: the button widens to fit it, with the same face and focus. */
   text?: string;
   onPress?(): void;
+  nativeToggle?: { session: string; source: number };
+  onNativeToggle?(paused: boolean): void;
   onActivate?(event: GestureResponderEvent): void;
   /** The play toggle: filled with the ink. */
   primary?: boolean;
@@ -63,6 +65,7 @@ export function ChromeButton(props: Props) {
 function NativeChromeButton({
   Surface, look, icon, leading, stepSeconds, roomy, label, text, onPress, onActivate, primary, disabled,
   selected, compact, size, face: faceSize, preferred, testID, onFocusChange, nextFocusForward, buttonRef,
+  nativeToggle, onNativeToggle,
 }: Props & { Surface: NonNullable<React.ContextType<typeof NativeButtons>> }) {
   const rowFocus = useContext(RowFocus);
   const inside = useContext(OutlineInside);
@@ -73,9 +76,9 @@ function NativeChromeButton({
   const ref = useCallback((target: React.ComponentRef<typeof View> & { focusControl(): void } | null) => {
     release.current?.();
     if (testID && !disabled) rowFocus?.(testID, target ? 'attach' : 'detach');
-    const handle = target as (React.ComponentRef<typeof View> & { focusControl(): void }) | null;
+    const handle = target && Object.assign(target, { requestTVFocus: () => target.focusControl() });
     if (buttonRef) buttonRef.current = disabled ? null : handle;
-    release.current = !handle || disabled ? undefined : focusTarget(testID)({ requestTVFocus: () => handle.focusControl() });
+    release.current = !handle || disabled ? undefined : focusTarget(testID)(handle);
   }, [buttonRef, disabled, rowFocus, testID]);
   const contents = (ink: string) => (
     <>
@@ -84,10 +87,10 @@ function NativeChromeButton({
     </>
   );
   const model = useMemo(() => ({
-    ink: look.ink, accent: look.accent, hover: look.controlHover, label, radius: look.radiusControl,
+    ink: look.ink, accent: look.accent, hover: look.controlHover, label, id: testID ?? '', toggle: nativeToggle, radius: look.radiusControl,
     face, outlineWidth: outline.width, outlineOffset: outline.offset, filled: !!primary,
     selected: !!selected, disabled: !!disabled, tv: look.tv, still: look.still,
-  }), [look, label, face, outline.width, outline.offset, primary, selected, disabled]);
+  }), [look, label, testID, nativeToggle, face, outline.width, outline.offset, primary, selected, disabled]);
   return (
     <Surface ref={ref} testID={testID} preferred={!!preferred} nextForward={nextFocusForward}
       diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} model={model}
@@ -98,7 +101,8 @@ function NativeChromeButton({
       }}
       onControlPress={event => {
         if (event.nativeEvent.id !== testID) return;
-        if (onActivate) onActivate(event as unknown as GestureResponderEvent);
+        if (event.nativeEvent.paused !== undefined && onNativeToggle) onNativeToggle(event.nativeEvent.paused);
+        else if (onActivate) onActivate(event as unknown as GestureResponderEvent);
         else onPress?.();
       }}>
       <View collapsable={false} pointerEvents="none" aria-hidden style={{

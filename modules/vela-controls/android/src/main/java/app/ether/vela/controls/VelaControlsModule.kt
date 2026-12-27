@@ -16,6 +16,7 @@ class VelaControlsModule : Module() {
       Prop("nextUp") { view: NativePlayerControls, value: Int? -> view.nextFocusUpId = value ?: -1 }
     }
     View(NativeControlsLayer::class) {
+      Events("onControlMove")
       Prop("shown") { view: NativeControlsLayer, value: Boolean -> view.show(value) }
       Prop("armed") { view: NativeControlsLayer, value: Boolean -> view.arm(value) }
       Prop("still") { view: NativeControlsLayer, value: Boolean -> view.still = value }

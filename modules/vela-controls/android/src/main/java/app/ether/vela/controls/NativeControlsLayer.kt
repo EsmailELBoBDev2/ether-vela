@@ -3,6 +3,8 @@ package app.ether.vela.controls
 import android.content.Context
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -10,14 +12,46 @@ import android.view.View
 import app.ether.vela.player.PlaybackControls
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
+import expo.modules.kotlin.viewevent.EventDispatcher
 
 internal class NativeControlsLayer(context: Context, appContext: AppContext) :
   ExpoView(context, appContext), PlaybackControls.KeyObserver {
+  private val onControlMove by EventDispatcher<Map<String, String>>()
+  private val main = Handler(Looper.getMainLooper())
+  private var currentFocus: String? = null
+  private var reportedFocus: String? = null
+  private var reportedAt = -100L
+  private val flushFocus = Runnable {
+    val previous = reportedFocus
+    val current = currentFocus
+    if (previous != current) {
+      val event = HashMap<String, String>(2)
+      if (previous != null) event["previous"] = previous
+      if (current != null) event["id"] = current
+      reportedFocus = current
+      reportedAt = SystemClock.uptimeMillis()
+      onControlMove(event)
+    }
+  }
+
+  fun moved(id: String, focused: Boolean) {
+    if (focused) currentFocus = id
+    else if (currentFocus == id) currentFocus = null
+    else return
+    main.removeCallbacks(flushFocus)
+    main.postAtTime(flushFocus, maxOf(reportedAt + 100, SystemClock.uptimeMillis()))
+  }
+
   private var shown = false
   private var armed = false
   private var keyTime = -1L
   var still = false
   var diagnostics = false
+
+  init {
+    clipChildren = false
+    clipToPadding = false
+  }
 
   fun show(value: Boolean) {
     shown = value
@@ -35,6 +69,9 @@ internal class NativeControlsLayer(context: Context, appContext: AppContext) :
   override fun onDetachedFromWindow() {
     PlaybackControls.removeKeyObserver(this)
     animate().cancel()
+    main.removeCallbacks(flushFocus)
+    currentFocus = null
+    reportedFocus = null
     super.onDetachedFromWindow()
   }
 
@@ -63,6 +100,17 @@ internal class NativeControlsLayer(context: Context, appContext: AppContext) :
       visibility = if (value) VISIBLE else INVISIBLE
     } else {
       animate().alpha(0f).setDuration(420).withEndAction { if (!shown) visibility = INVISIBLE }.start()
+    }
+  }
+
+  companion object {
+    fun containing(view: View): NativeControlsLayer? {
+      var node = view.parent
+      while (node is View) {
+        if (node is NativeControlsLayer) return node
+        node = node.parent
+      }
+      return null
     }
   }
 
