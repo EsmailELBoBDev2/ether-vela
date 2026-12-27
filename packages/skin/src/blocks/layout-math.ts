@@ -72,7 +72,8 @@ export function parseItemWidth(
 ): ParsedItemWidth {
   if (!raw || !raw.trim() || raw.trim().toLowerCase() === 'auto') return { kind: 'auto' };
   const text = raw.trim();
-  const fitMatch = /^fit\s+([^\s.]+)\s*\.\.\s*([^\s]+)$/i.exec(text);
+  // Either bound may carry decimals: a TV's scale rarely leaves whole points.
+  const fitMatch = /^fit\s+(\S+?)\s*\.\.\s*(\S+)$/i.exec(text);
   if (fitMatch) {
     const min = parseCssLength(fitMatch[1]!, px, availableWidth, viewportWidth) ?? px(320);
     const max = parseCssLength(fitMatch[2]!, px, availableWidth, viewportWidth) ?? px(640);
