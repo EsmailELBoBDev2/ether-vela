@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { sheetScale } from '../src/tv-scale';
 import { tvPixelScale } from '../src/tv-pixel-scale';
 import { tvCanvasScale } from '../src/tv-scale';
 
@@ -31,4 +32,11 @@ test('each interface size scales both TV canvases, keeping Small at the shipped 
   }
   expect(tvPixelScale(1920, 1080)).toBe(tvPixelScale(1920, 1080, 'small'));
   expect(tvPixelScale(960, 540)).toBe(tvPixelScale(960, 540, 'small'));
+});
+
+test('a page in phone points takes the same share of an Android TV and an Apple TV screen', () => {
+  for (const size of ['small', 'normal', 'large'] as const)
+    expect(sheetScale(540, size) / 540).toBeCloseTo(sheetScale(1080, size) / 1080);
+  expect(sheetScale(1080, 'large')).toBeGreaterThan(sheetScale(1080, 'normal'));
+  expect(sheetScale(844)).toBe(1);
 });

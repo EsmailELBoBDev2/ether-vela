@@ -16,7 +16,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { holdBack } from '../../menu-key';
 import type { Focusable } from '../../escape';
 import { useOptionalHost } from '../../host';
-import { tvInterfaceMultiplier } from '../../tv-pixel-scale';
+import { sheetScale } from '../../tv-scale';
 import { useGuideLook, type GuideLook, alpha } from '../guide/look';
 import { Line, LogoTile, Press } from '../guide/parts';
 import { PlayerIcon } from '../player/icons';
@@ -61,7 +61,8 @@ type MultiviewLook = GuideLook & { px(length: number): number };
 export function MultiviewScreen({ controller, Player, channels, onLeave }: MultiviewScreenProps) {
   const view = useMultiviewView(controller);
   const guide = useGuideLook();
-  const scale = tvInterfaceMultiplier(useOptionalHost()?.viewport.tvInterfaceSize);
+  const viewport = useOptionalHost()?.viewport;
+  const scale = viewport ? sheetScale(viewport.height, viewport.tvInterfaceSize) : 1;
   const look = useMemo(() => ({ ...guide, px: (length: number) => length * scale }), [guide, scale]);
   const still = useStill();
   const screen = useWindowDimensions();

@@ -9,12 +9,12 @@ import { useVela } from '../vela';
 import { openCollection } from '../browse/open';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Arrive } from '@vela/skin/src/presence';
-import { tvInterfaceMultiplier } from '@vela/skin/src/tv-pixel-scale';
+import { sheetScale } from '@vela/skin/src/tv-scale';
 import { playlistsLayout } from './layout';
 
 export function PlaylistsScreen() {
   const { store, viewport } = useVela();
-  const scale = tvInterfaceMultiplier(viewport.tvInterfaceSize);
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   const styles = useMemo(() => playlistStyles(scale), [scale]);
   const list = useVelaState(state => state.playlists.list);
   const available = useVelaState(state => state.ownerFeatures.playlistsAvailable);

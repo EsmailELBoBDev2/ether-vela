@@ -6,7 +6,7 @@ import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { DismissScope } from '@vela/skin/src/escape';
 import { BottomSheet, SheetModal, useSheetEntryFocus } from '@vela/skin/src/widgets/common/sheet-modal';
 import { lastInput } from '@vela/skin/src/tv-focus';
-import { tvInterfaceMultiplier } from '@vela/skin/src/tv-pixel-scale';
+import { sheetScale } from '@vela/skin/src/tv-scale';
 import type { Viewport } from '@vela/skin/src/css';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Arrive } from '@vela/skin/src/presence';
@@ -17,7 +17,7 @@ import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
 export function AddToPlaylist({ titleId, titleKind, open, close, viewport }: { titleId: string; titleKind?: string; viewport: Viewport; open: boolean; close(): void }) {
   useRefreshOwnerFeaturesOnOpen(open ? titleId : undefined);
   const tv = viewport.tvInterfaceSize !== undefined;
-  const scale = tvInterfaceMultiplier(viewport.tvInterfaceSize);
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   const styles = useMemo(() => playlistSheetStyles(scale), [scale]);
   const store = useVela();
   const memberships = useVelaState(state => state.playlists.memberships[titleId]);

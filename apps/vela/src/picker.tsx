@@ -16,7 +16,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { Viewport } from '@vela/skin/src/css';
-import { tvInterfaceMultiplier } from '@vela/skin/src/tv-pixel-scale';
+import { sheetScale } from '@vela/skin/src/tv-scale';
 import type { SkinDocument } from '@vela/protocol/skin';
 import { msg } from '@vela/core';
 import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
@@ -37,7 +37,7 @@ interface Props {
 }
 
 export function AppearancePicker({ documents, current, locked, image, branding, viewport, onPick, onClose }: Props) {
-  const scale = tvInterfaceMultiplier(viewport.tvInterfaceSize);
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   const styles = useMemo(() => pickerStyles(scale), [scale]);
   // Over the whole window (outside the screens, which pad by the safe area): clear of it too.
   const insets = useSafeAreaInsets();

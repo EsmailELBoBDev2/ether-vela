@@ -19,3 +19,9 @@ export function tvCanvasPx(n: number, height: number, isTv: boolean, size?: TvIn
 export function tvControlScale(height: number, size?: TvInterfaceSize): number {
   return 1.4 * tvCanvasScale(height) * tvInterfaceMultiplier(size);
 }
+
+/** Points per unit for a sheet or page authored in phone and desktop points: the ten-foot allowance on
+ * a TV, whose own points differ (Android TV has 540 lines, Apple TV 1080), and 1 elsewhere. */
+export function sheetScale(height: number, size?: TvInterfaceSize): number {
+  return size === undefined ? 1 : tvControlScale(height, size);
+}
