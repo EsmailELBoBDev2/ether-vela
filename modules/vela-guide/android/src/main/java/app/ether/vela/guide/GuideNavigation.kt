@@ -1,0 +1,133 @@
+package app.ether.vela.guide
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
+
+internal interface GuideInterval {
+  val start: Double
+  val end: Double
+}
+
+/** Sorted starts and prefix ends support both overlaps and seeking to the first visible cell. */
+internal class GuideIntervals<T : GuideInterval>(val cells: List<T>) {
+  private val ends = DoubleArray(cells.size)
+  init {
+    var end = Double.NEGATIVE_INFINITY
+    for (index in cells.indices) {
+      end = maxOf(end, cells[index].end)
+      ends[index] = end
+    }
+  }
+
+  fun firstEndingAfter(minute: Double): Int {
+    var low = 0
+    var high = ends.size
+    while (low < high) {
+      val mid = (low + high) ushr 1
+      if (ends[mid] <= minute) low = mid + 1 else high = mid
+    }
+    return low
+  }
+
+  fun at(minute: Double): Int {
+    var index = firstEndingAfter(minute)
+    while (index < cells.size) {
+      val cell = cells[index]
+      if (cell.start > minute) break
+      if (cell.end > minute) return index
+      index++
+    }
+    return -1
+  }
+}
+
+internal fun programmeMinute(cell: GuideInterval, minute: Double): Double =
+  minute.coerceIn(cell.start, cell.end - minOf(0.01, (cell.end - cell.start) / 2))
+
+internal fun guideTimeStep(intervals: GuideIntervals<*>?, minute: Double, direction: Int): Double {
+  val selected = intervals?.at(minute) ?: -1
+  if (selected < 0 || intervals == null) return minute + direction * 60
+  val cell = intervals.cells[selected]
+  val next = intervals.cells.getOrNull(selected + direction)
+  if (next != null) {
+    val target = if (direction > 0) next.start else programmeMinute(next, next.end)
+    if ((target - minute) * direction > 0) return target
+  }
+  return if (direction > 0) cell.end else cell.start - 0.01
+}
+
+internal fun bandOffset(position: Double, size: Double, offset: Double, viewport: Double, total: Double): Double {
+  val margin = minOf(maxOf(size, viewport * 0.18), viewport / 4)
+  val extent = minOf(size, viewport - 2 * margin)
+  val next = when {
+    position < offset + margin -> position - margin
+    position + extent > offset + viewport - margin -> position + extent - viewport + margin
+    else -> offset
+  }
+  return next.coerceIn(0.0, maxOf(0.0, total - viewport))
+}
+
+/** Exact critically damped spring step, independent of frame interval. */
+internal class GuideScroll {
+  var position = 0.0
+    private set
+  var target = 0.0
+    private set
+  private var velocity = 0.0
+  val moving get() = position != target
+
+  fun snap(to: Double) {
+    target = to
+    position = to
+    velocity = 0.0
+  }
+
+  fun follow(at: Double, size: Double, viewport: Double, total: Double) {
+    val next = bandOffset(at, size, target, viewport, total)
+    val limit = maxOf(0.0, total - viewport)
+    if (position < 0 || position > limit || at < position || at + size > position + viewport) {
+      // A page turn or a long programme can jump past the spring's viewport.
+      // Put the selection on screen before easing into the band.
+      snap(position.coerceIn(maxOf(0.0, minOf(limit, at + size - viewport)), minOf(limit, at)))
+    }
+    target = next
+  }
+
+  fun advance(seconds: Double) {
+    if (!moving) return
+    val displacement = position - target
+    val slope = velocity + 36 * displacement
+    val decay = exp(-36 * seconds)
+    val remaining = (displacement + slope * seconds) * decay
+    if (abs(remaining) < 0.35 || remaining * displacement <= 0) {
+      snap(target)
+    } else {
+      velocity = (velocity - 36 * slope * seconds) * decay
+      position = target + remaining
+    }
+  }
+}
+
+internal data class GuideWindow(val first: Int, val last: Int, val from: Int, val to: Int)
+
+internal fun windowBucket(y: Double, height: Double, row: Float, count: Int, left: Double, right: Double): GuideWindow {
+  val first = floor(y / row / 4).toInt() * 4
+  val last = ceil((y + height) / row / 4).toInt() * 4
+  return GuideWindow(first, minOf(count, last), floor(left / 30).toInt() * 30, ceil(right / 30).toInt() * 30)
+}
+
+internal class GuideEventGate(private val interval: Long) {
+  private var last = -interval
+
+  fun take(now: Long, trailing: Boolean = false): Boolean {
+    if (!trailing && now - last < interval) return false
+    last = now
+    return true
+  }
+
+  fun reset() {
+    last = -interval
+  }
+}

@@ -22,14 +22,18 @@ const AppleRow = memo(function AppleRow(props: GuideRowDrawingProps) {
 export const GuideRowDrawing: ComponentType<GuideRowDrawingProps> | undefined = Native ? AppleRow : undefined;
 
 import type { NativeGuideProps } from '@vela/skin/src/widgets/guide/native-grid';
-const NativeSurface = Platform.OS === 'ios' && Platform.isTV
+const NativeSurface = Platform.OS === 'android' && Platform.isTV
+  ? requireNativeViewManager<Omit<NativeGuideProps, 'channels' | 'data'> & { lineup: string; data: string }>('VelaGuide')
+  : Platform.OS === 'ios' && Platform.isTV
   ? requireNativeViewManager<Omit<NativeGuideProps, 'channels' | 'data'> & { lineup: string; data: string }>('VelaGuide', 'VelaGuideCollectionView') : undefined;
-export const GuideSurface: ComponentType<NativeGuideProps> | undefined = NativeSurface ? memo(function AppleGuide(props: NativeGuideProps) {
+export const GuideSurface: ComponentType<NativeGuideProps> | undefined = NativeSurface ? memo(function NativeGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => JSON.stringify(props.channels), [props.channels]);
   const data = useMemo(() => JSON.stringify({ ...props.data, chrome: Object.fromEntries(Object.entries(props.data.chrome).map(([key, value]) => [key, processColor(value)])), drawings: props.data.drawings.map(drawing => ({ ...drawing,
     colours: Object.fromEntries(Object.entries(drawing.colours).map(([key, value]) => [key, processColor(value)])),
     cells: drawing.cells.map(cell => ({ ...cell, tone: processColor(cell.tone || 'transparent') })),
-  })) }), [props.data]);
+  })), android: props.data.android && { ...props.data.android,
+    colours: Object.fromEntries(Object.entries(props.data.android.colours).map(([key, value]) => [key, processColor(value)])),
+  } }), [props.data]);
   const { channels: _channels, ...surface } = props;
   return createElement(NativeSurface, { ...surface, lineup, data });
 }) : undefined;
