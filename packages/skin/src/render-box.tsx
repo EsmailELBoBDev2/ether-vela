@@ -28,7 +28,7 @@ import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { pageViewport, usePageTopForRows } from './page-header';
 import { clearFilledLabel, clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
-import { isHeroControl, isHeroSegment } from './hero-pager';
+import { isHeroControl, isHeroSegment, isPointerRow } from './hero-pager';
 import { holdHero } from './hero-hold';
 import { HERO_OFFSCREEN, HERO_RAIL_FOCUSED } from './hero-rotation';
 import { sameOpaqueFill } from './fill-policy';
@@ -1058,7 +1058,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       contentStyle.marginLeft = homeSides.left;
       contentStyle.marginRight = homeSides.right;
     }
-    const guided = scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
+    const pointerRow = Platform.isTV && horizontal && isPointerRow(node);
+    const guided = pointerRow ? undefined : scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
     const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (i !== pinIndex && child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i > pinIndex && pinIndex >= 0 ? i - 1 : i] : []));
@@ -1138,7 +1139,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
     const letterHandle = route && handleOn;
     const scroller = (
-      <AScroll ref={scrollRef as never} horizontal={horizontal} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
+      <AScroll ref={scrollRef as never} horizontal={horizontal} scrollEnabled={!pointerRow} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         // Let the search clear button receive taps while the keyboard is open.
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
