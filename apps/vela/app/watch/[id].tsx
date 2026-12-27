@@ -34,6 +34,7 @@ import { useSideClip } from '../../src/side-clip-preference';
 import { useVela } from '../../src/vela';
 import { extraWatchTitle, watchExtra } from '../../src/watch-extra';
 import { WatchSessionHandoff } from '../../src/watch-session-handoff';
+import { desktopMediaSession, useDesktopPreviousEpisode, useDesktopVideo } from '../../src/media/desktop-session';
 
 /** "S1 · E2 · Name" for an episode, the name otherwise. */
 function heading(title: Card | undefined, fallback: string): string {
@@ -360,6 +361,14 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   // Now Playing (the system's controls): the heading the chrome shows, and the title's poster.
   const poster = target.kind === 'title' ? playingCard?.poster : undefined;
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
+  const desktopVideo = focused && interactive && !!skin && !closing;
+  const previousEpisode = useDesktopPreviousEpisode(store, detailTitle?.kind === 'episode' ? detailTitle : undefined,
+    desktopVideo && lookUpNext && !!desktopMediaSession());
+  useDesktopVideo({
+    state: session.chrome, title, artwork: poster, active: desktopVideo, close,
+    next: nextEpisode ? () => nextEpisode.play(false) : undefined,
+    previous: previousEpisode ? () => startNextTitle(previousEpisode) : undefined,
+  });
   if (!skin) return <View style={styles.stage} />;
   return (
     <ScopedBackProvider value={scopedHost}>

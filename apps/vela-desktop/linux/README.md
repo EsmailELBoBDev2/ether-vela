@@ -4,12 +4,19 @@
 API in a host-owned EGL/X11 window beneath Electron. It does **not** use mpv's
 built-in X11 VO: mpv 0.41 gates that backend on GPL. XWayland is supported via
 Electron's X11 platform. A compositing window manager is required for transparent
-Electron content; no compositor means the browser fallback must be used. xwayland-satellite
-uses the browser player by default because it can place the native video surface
-above Vela's controls. Set `VELA_LINUX_NATIVE=force` to override that detection
-while keeping the compositor and payload checks, or `VELA_LINUX_NATIVE=off`
-to always use the browser player. With an older helper, `VELA_LINUX_NATIVE=off`
-is the workaround on xwayland-satellite.
+Electron content. Hyprland and xwayland-satellite use the browser player by default
+because they can draw the native video surface above Vela's controls. The probe reads the
+compositor selection owner's name as either X11 STRING or UTF8_STRING. Set
+`VELA_LINUX_NATIVE=force` to override the stacking verdict, or `VELA_LINUX_NATIVE=off`
+to always use the browser player.
+
+On Wayland with XWayland available, Vela launches through X11 even with native
+playback off. With no X server or an explicit `--ozone-platform=wayland` launch,
+Vela uses the browser player and drops Chromium's Vulkan feature. If WebGPU is
+unavailable, original-file playback falls back to the available browser/server
+routes (such as MSE or a server transcode). The music visualizer uses hardware
+WebGL2 independently. If its GPU checks fail, Now Playing keeps its normal artwork.
+
 
 Rendering uses mpv's **gpu-next** renderer (libplacebo) through the render API. That renderer
 reached the render API after mpv 0.42.0, so the payload pins mpv master at commit
@@ -54,9 +61,38 @@ mpv options or events. Live playback stays at rate 1; no catch-up is issued on i
 own. The viewer's pause, rewind and Back to live work inside mpv's bounded cache
 (`../NATIVE_PLAYER.md`, live timeshift).
 
+## Desktop media controls
+
+Electron publishes one session-bus player, `org.mpris.MediaPlayer2.vela`. Its
+source is the focused video watch (native or browser), otherwise the music
+queue. The shell disables Chromium's separate `HardwareMediaKeyHandling`
+publisher on Linux. The desktop bridge sends transport state and downscaled
+PNG bytes. Only the shell's temporary local file URL appears in MPRIS artwork
+metadata. Live playback omits length and advertises seeking only with a rewind
+window. A missing session bus or occupied name is logged once in `launch.log`.
+
+With a packaged build, start music, switch to an episode, and repeat with
+`VELA_LINUX_NATIVE=off`. Use `playerctl -l` and `playerctl -p vela metadata`
+to confirm that Vela has one entry with the expected title, length (on-demand)
+and local artwork when available. Exercise `play`, `pause`, `play-pause`,
+`position 30`, `position 10+`, `next`, `previous` and `stop` through
+`playerctl -p vela`, and try the desktop media keys with Vela unfocused. In Live
+TV, check that metadata omits `mpris:length` and that only a rewindable stream
+accepts seeks, inside its window.
+
+To verify graceful degradation, close Vela and launch it with
+`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent`. Try playback and check for
+one MPRIS diagnostic. To check the name collision, run this from
+`apps/vela-desktop` with its dependencies installed, then launch Vela in the same
+session and repeat the playback and log check. Stop the name holder with Ctrl-C.
+
+```sh
+node -e 'const d = require("@jellybrick/dbus-next"); const bus = d.sessionBus(); bus.requestName("org.mpris.MediaPlayer2.vela", d.NameFlag.DO_NOT_QUEUE).then(console.log)'
+```
+
 ## Packaging
 
-`surface.c` implements the xwayland-satellite verdict (`--probe` exit code 12)
+`surface.c` implements the incompatible stacking verdict (`--probe` exit code 12)
 and forwards verbose libmpv messages to stderr when `VELA_MPV_LOG` is set.
 Both changes require a rebuilt `vela-mpv` payload. Reuse an audited payload
 from an earlier release only when `surface.c` is unchanged.

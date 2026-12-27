@@ -157,6 +157,24 @@ ${focusAwareClipping}
     return null
   }
 
+  // At the end of a row Android looks for any control further that way, however high: Right after the last
+  // card went to a page's close button. Sideways, a row is left only for something beside it.
+  private fun velaLeavesRow(view: android.view.View, direction: Int): Boolean {
+    val row = velaScrollAround(view, android.view.View.FOCUS_RIGHT) ?: return false
+    val next = view.focusSearch(direction)
+    if (next == null || next === view) return false
+    var parent = next.parent
+    while (parent is android.view.View) {
+      if (parent === row) return false
+      parent = parent.parent
+    }
+    val from = IntArray(2)
+    val to = IntArray(2)
+    row.getLocationInWindow(from)
+    next.getLocationInWindow(to)
+    return to[1] >= from[1] + row.height || to[1] + next.height <= from[1]
+  }
+
   // The start (top, or left) of each shown spacer in the scroll, in its coordinates.
   private fun velaSpacers(scroll: android.view.ViewGroup, prefix: String, view: android.view.View, y: Boolean,
     out: MutableList<Pair<Int, android.view.View>>) {
@@ -645,6 +663,7 @@ ${focusAwareClipping}
           }
           velaHeldPresses = 0
         }
+        if (keyDown && focused != null && heroDirection != null && velaLeavesRow(focused, heroDirection)) return true
         if (directional && keyDown && focused != null) velaArmFocusMove(focused, type)
       }
     }

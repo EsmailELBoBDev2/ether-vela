@@ -95,7 +95,7 @@ test('Gallery actions share the close row without changing other media frames', 
 });
 
 test('plugin pages inherit the active detail geometry and close controls and own their scrolling', () => {
-  for (const [name, doc] of documents) for (const width of [390, 1440]) {
+  for (const [name, doc] of documents) for (const width of [390, 1440, 1920]) {
     const resolved = resolveDocument(doc, width);
     const plugin = resolved.pluginPage;
     const title = resolved.routes.title!;
@@ -106,11 +106,34 @@ test('plugin pages inherit the active detail geometry and close controls and own
     }
     const closes = (tree: RNode) => find(tree, node => testId(node) === 'detail-close' || testId(node) === 'detail-back');
     expect(closes(plugin).map(testId), name).toEqual(closes(title).map(testId));
-    expect(closes(plugin).every(control => control.base.style.position !== 'absolute'), name).toBe(true);
+    for (const { base: { style } } of closes(plugin)) {
+      expect(['top', 'left', 'right'].filter(edge => edge in style), name).toEqual([]);
+      expect(style.position === 'absolute', name).toBe(false);
+    }
     const outlets = find(plugin, node => node.kind === 'slot' && node.slot === 'children');
     expect(outlets, name).toHaveLength(1);
     expect(outlets[0].base.style.flex, name).toBe('1');
     expect(find(plugin, node => node.kind === 'widget' && node.widget === 'titleActions'), name).toEqual([]);
+  }
+});
+
+test('every box around a plugin page passes the height of the screen down to it', () => {
+  const toOutlet = (node: RNode, path: RNode[] = []): RNode[] | undefined => {
+    if (node.kind === 'slot' && node.slot === 'children') return path;
+    if (node.kind !== 'box') return undefined;
+    for (const child of node.children) {
+      const found = toOutlet(child, [...path, node]);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  for (const [name, doc] of documents) for (const width of [390, 1440, 1920]) {
+    const path = toOutlet(resolveDocument(doc, width).pluginPage);
+    expect(path?.length, name).toBeGreaterThan(0);
+    for (const { base: { style } } of path!) {
+      expect(!!(style.height || style.flex || style['flex-grow'] || style.position === 'absolute'), `${name} at ${width}`).toBe(true);
+    }
+    expect(path!.at(-1)!.base.style, name).toMatchObject({ display: 'flex', 'flex-direction': 'column' });
   }
 });
 

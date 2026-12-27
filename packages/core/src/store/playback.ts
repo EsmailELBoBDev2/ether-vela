@@ -17,8 +17,8 @@ import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
 import { hasEventStream, hasLibraryLive, hasTitleManagement, hasSideClips, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
 import type { ServerAdapter } from '../adapter';
-import type { TrickplayFrame } from '../protocol/trickplay';
-import { TrickplayCache } from './trickplay';
+import { sameTrickplay, type TrickplayFrame } from '../protocol/trickplay';
+import { TrickplayCache, type OwnThumbnail, type SheetRead } from './trickplay';
 import { publicationOf, publishedSeekCovers, PublishedSeekFence, retainedMediaUnchanged, sameSeekMedia, sendPublishedSeek, type SeekPublication } from './published-seek';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
@@ -37,7 +37,7 @@ import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
 import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
-import { PLAY_QUEUE_LIMIT, playbackSuccessor, upcomingEpisodes, type EpisodeRef } from '../adapter/series';
+import { PLAY_QUEUE_LIMIT, episodeBefore, playbackSuccessor, upcomingEpisodes, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
 import { atLiveEdge, liveRestart, liveRestartSeek, type LiveResume } from '../live/recovery';
 import { msg } from '../i18n';
@@ -374,7 +374,7 @@ export class Playback {
    * eligible for cleanup. An attached session is its owner's, never held.
    */
   private readonly held = new Map<string, { adapter: ServerAdapter; plan: V.PlaybackPlan; epoch: number; declaredHDR: boolean;
-    webAuto?: boolean; displayLimited?: boolean; deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
+    webAuto?: boolean; displayLimited?: boolean; stallLimited?: boolean; deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
   /** Progress of the current session (stall.ts): when it is stalled, and how many restarts it has had. */
   private stall: StallWatch | undefined;
   private retrySource?: { sessionId: string; run: () => void };
@@ -697,6 +697,7 @@ export class Playback {
     let reply: V.PlaybackPlan | V.PlaybackPreparing;
     let display: Awaited<ReturnType<Session['playbackDisplay']>>;
     let sdrViewport: V.PlaybackRequest['sdrViewport'];
+    let recoveryCap: number | undefined;
     try {
       mark?.('session_wait');
       connection = await this.session.ready(mark);
@@ -792,7 +793,7 @@ export class Playback {
           intent.openingHint = hint;
         }
         // Keep higher rungs available when MSE can use the opening hint as a startup ceiling.
-        const recoveryCap = intent.directRecoveryRate != null
+        recoveryCap = intent.directRecoveryRate != null
           ? Math.max(1, Math.floor(intent.directRecoveryRate * adaptiveVod.bandwidthFraction))
           : recoveryBitrateBps !== undefined && client?.mse && intent.openingHint ? undefined : recoveryBitrateBps;
         mark?.('start_request');
@@ -857,7 +858,8 @@ export class Playback {
       this.startedDead(intent, plan, attempt, preparation);
       return;
     }
-    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined, !!(intent.displayLimit || sdrViewport));
+    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined,
+      !!(intent.displayLimit || sdrViewport), recoveryCap !== undefined);
     const limit = display && !plan.live && displayLimit(display, plan, false);
     if (limit) {
       // The selected plan is the first reliable description of the source Auto chose. Replace
@@ -1810,6 +1812,12 @@ export class Playback {
   get usesWebAuto(): boolean { return this.held.get(this.box.get().playback.sessionId)?.webAuto === true; }
 
   hasAutomaticDisplayLimit(sessionId: string): boolean { return this.held.get(sessionId)?.displayLimited === true; }
+
+  /** The session was opened with a limit Vela worked out for the release then playing (what this display shows, or
+   * what still came through after a stall). It says nothing about another release, which starts afresh without it. */
+  hasAutomaticLimit(sessionId: string): boolean {
+    return this.hasAutomaticDisplayLimit(sessionId) || this.held.get(sessionId)?.stallLimited === true;
+  }
 
   /** Called when the quality control is used, before the host can acknowledge the choice. */
   markQualityChoice(sessionId: string): void {
@@ -3690,6 +3698,12 @@ export class Playback {
     return next ? card(next, '', await connection.images()) : null;
   }
 
+  async previousEpisode(episode: EpisodeRef): Promise<Card | null> {
+    const connection = await this.session.ready();
+    const previous = await episodeBefore(episode, id => connection.adapter.detail(id));
+    return previous ? card(previous, '', await connection.images()) : null;
+  }
+
   /**
    * Upcoming episodes after `title`, for the paused Play Queue rail.
    */
@@ -3713,17 +3727,37 @@ export class Playback {
    * is a `data:` URI; the sheet was read with the session's credentials, which never leave core.
    */
   trickplayFrame(sessionId: string, seconds: number): TrickplayFrame | null {
+    const at = this.trickplayAt(sessionId);
+    return at && this.trickplay.frame(sessionId, at.sourceGeneration, at.offer, seconds, at.read);
+  }
+
+  /** The thumbnail of the very place of `seconds`, never an earlier one: null where there is none.
+   * `read`: have its sheet read if that is needed. */
+  ownTrickplay(sessionId: string, seconds: number, read: boolean): OwnThumbnail | null {
+    const at = this.trickplayAt(sessionId);
+    return at && this.trickplay.exact(sessionId, at.sourceGeneration, at.offer, seconds, read ? at.read : null);
+  }
+
+  /** The viewer rests at title time `seconds`: a server that makes thumbnails on demand is asked for
+   * those around it when it has none of that very place. `onTrickplay` hears of them. The milliseconds after
+   * which it may be asked, if that is too early now, else 0. */
+  askTrickplay(sessionId: string, seconds: number): number {
+    const at = this.trickplayAt(sessionId);
+    return at ? this.trickplay.ask(sessionId, at.sourceGeneration, at.offer, seconds, at.read) : 0;
+  }
+
+  private trickplayAt(sessionId: string): { sourceGeneration: number; offer: V.TrickplayMetadata; read: SheetRead } | null {
     const { plan } = this.box.get().playback;
     if (!plan || sessionId.startsWith('local-') || plan.sessionId !== sessionId || plan.live || plan.channelId) return null;
     const offer = plan.trickplay ?? this.readTrickplayOffer(sessionId, plan.sourceGeneration);
     if (!offer) return null;
-    return this.trickplay.frame(sessionId, plan.sourceGeneration, offer, seconds, async (index, etag, signal) => {
+    return { sourceGeneration: plan.sourceGeneration, offer, read: async (index, etag, signal, made, slot) => {
       const connection = await this.session.ready();
-      return hasTrickplaySheets(connection.adapter) ? connection.adapter.trickplaySheet(sessionId, offer, index, etag, signal) : null;
-    });
+      return hasTrickplaySheets(connection.adapter) ? connection.adapter.trickplaySheet(sessionId, offer, index, etag, signal, made, slot) : null;
+    } };
   }
 
-  /** Hear when a scrub thumbnail sheet (or a late offer) arrives. */
+  /** Hear when a scrub thumbnail sheet arrives, or an offer with other thumbnails. */
   onTrickplay(listener: () => void): () => void {
     this.trickplayListeners.add(listener);
     return () => this.trickplayListeners.delete(listener);
@@ -3874,12 +3908,20 @@ export class Playback {
       } });
       this.diagnostics.log('error', 'playback', code ? `Playback failed (${code})` : 'Playback failed');
     }
+    const before = this.box.get().playback.plan;
     this.box.update('playback', playback => ({ ...playback, ...change }));
+    if (change.plan === undefined) return;
+    // A preview that is open follows the thumbnails as the server makes them. Those of another source
+    // go, and so do those that are no longer offered.
+    const over = before?.sessionId !== change.plan?.sessionId || before?.sourceGeneration !== change.plan?.sourceGeneration ||
+      (!!before?.trickplay && !change.plan?.trickplay);
+    if (over) this.trickplay.clear();
+    if (over || !sameTrickplay(before?.trickplay, change.plan?.trickplay)) this.trickplayChanged();
   }
 
   /** A session this client opened, held until its stop is answered (`held`). */
-  private hold(adapter: ServerAdapter, plan: V.PlaybackPlan, client: V.ClientCapabilities, owner?: { connection: Connection; viewer: string }, displayLimited?: boolean): void {
-    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: declaresHDR(client), owner, displayLimited });
+  private hold(adapter: ServerAdapter, plan: V.PlaybackPlan, client: V.ClientCapabilities, owner?: { connection: Connection; viewer: string }, displayLimited?: boolean, stallLimited?: boolean): void {
+    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: declaresHDR(client), owner, displayLimited, stallLimited });
   }
 
   private releaseDuration(plan: V.PlaybackPlan): number | undefined {

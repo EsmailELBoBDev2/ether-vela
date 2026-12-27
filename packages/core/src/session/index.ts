@@ -4,6 +4,8 @@ import type { Credentials } from '../adapter';
 /** Secrets (sessions, server tokens, the device ID): the Keychain or Keystore natively, the page's
  * storage on the web. Synchronous, so a credential read never waits on a bridge round trip. */
 export interface SecretStore {
+  /** Whether this host can keep sign-in secrets. Omitted when the host does not supply this fact. */
+  readonly canStore?: boolean;
   get(key: string): string | null;
   set(key: string, value: string): void;
 }

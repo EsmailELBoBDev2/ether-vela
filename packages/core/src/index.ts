@@ -27,6 +27,7 @@ export { createVela, type Vela, type VelaOptions, type VelaState } from './store
 export type { MediaCapabilities, VelaPlatform } from './store/platform';
 export type { Load, Loadable } from './store/state';
 export type { AuthPhase, AuthState, QuickCode } from './store/auth';
+export { ViewerSignInNeeded } from './store/auth';
 export type { PlexChoiceOption, PlexLinkView, ProbeResult, ServerOption, ServerResult, ServersState } from './store/servers';
 export type { HomeState } from './store/home';
 export { personSectionLabels, libraryKey, needsRelatedRows, type CollectionPage, type LibraryQuery, type LibraryScope } from './store/catalogue';

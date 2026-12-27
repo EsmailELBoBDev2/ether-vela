@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs `vela-mpv --probe` against real X servers: no compositor (10), an ordinary
-# compositor (0), and a compositor owner named as xwayland-satellite names itself (12).
+# compositor (0), and reported compositors that ignore the X stacking order (12).
 # Needs Xvfb, xcompmgr, cc and libx11-dev. Usage: probe.sh <path to vela-mpv>
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
@@ -39,8 +39,23 @@ xcompmgr & owner=$!
 expect 0 'ordinary compositor'
 stop_owner
 expect 10 'compositor gone'
-"$scratch/owner" some-other-compositor & owner=$!
-expect 0 'named compositor'
-stop_owner
-"$scratch/owner" xwayland-satellite & owner=$!
-expect 12 'xwayland-satellite'
+check_name() {
+  local status=$1 name=$2
+  shift 2
+  "$scratch/owner" "$name" "$@" >"$scratch/ready" & owner=$!
+  for _ in $(seq 100); do
+    [[ -s "$scratch/ready" ]] && break
+    sleep 0.1
+  done
+  [[ -s "$scratch/ready" ]] || { echo "compositor owner did not start: $name" >&2; exit 1; }
+  expect "$status" "$name ${1:-string}"
+  stop_owner
+  expect 10 'compositor gone'
+}
+check_name 0 some-other-compositor
+check_name 0 'Hyprlandish :D' utf8
+check_name 0 'xwayland-satellite extra'
+check_name 12 xwayland-satellite
+check_name 12 xwayland-satellite utf8
+check_name 12 'Hyprland :D' utf8
+check_name 12 'Hyprland nightly'

@@ -10,12 +10,16 @@ function protectedSecrets(userData, safeStorage) {
     if (typeof key !== 'string' || !/^vela\.[\w.-]{1,512}$/.test(key)) throw new Error('Invalid secret key');
     return path.join(root, createHash('sha256').update(key).digest('hex'));
   }
+  function canStore() {
+    try {
+      return safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
+    } catch { return false; }
+  }
   function requireEncryption() {
-    if (!safeStorage.isEncryptionAvailable() || safeStorage.getSelectedStorageBackend?.() === 'basic_text') {
-      throw new Error('OS credential storage is unavailable');
-    }
+    if (!canStore()) throw new Error('OS credential storage is unavailable');
   }
   return {
+    canStore,
     get(key) {
       const target = file(key);
       let bytes;

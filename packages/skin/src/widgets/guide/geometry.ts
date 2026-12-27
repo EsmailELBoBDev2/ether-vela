@@ -214,3 +214,8 @@ export function programmeFocusFrame(left: number, width: number, viewportLeft: n
   const centre = Math.max(viewportLeft + gutter + half, Math.min(viewportLeft + viewportWidth - gutter - half, (start + end) / 2));
   return { left: start, width: visibleWidth, scaleX, scaleY: scale, translateX: centre - (start + visibleWidth / 2) };
 }
+
+/** An open menu's height: what it wants, held to the room between its top and the screen's end. */
+export function menuRoom(wanted: number, screenBottom: number, top: number): number {
+  return Math.max(120, Math.min(wanted, Math.floor(screenBottom - top - 12)));
+}

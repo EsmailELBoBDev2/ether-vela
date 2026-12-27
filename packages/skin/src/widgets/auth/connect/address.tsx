@@ -3,19 +3,19 @@ import { DISPLAY_LINE_HEIGHT } from '../layout';
 // Connect's first step: an address, checked as it is typed (before any credential is sent);
 // the server it found, with its kind, name and version; and your servers, to switch or remove.
 import { useCallback, useEffect, useRef } from 'react';
-import { ScrollView, View } from 'react-native';
+import { AppState, ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import { KeyboardScrollAction } from '../../../keyboard-viewport';
 import { display, eyebrow } from '../../../resolve/vela-base/look';
 import { Alert, Field, Label, Pill, Waiting, Words } from '../../common/controls';
 import { useLook } from '../../common/look';
-import type { ServerOption, ServerProbe } from './model';
-import { useLatest } from './pending';
+import { addressComplete, type ServerOption, type ServerProbe } from './model';
+import { useServerProbe } from './pending';
 import { ServerRow } from './server-row';
 
 const PROBE_DELAY_MS = 350;
-const FAILED = new Set(['invalid', 'unreachable', 'unsupported', 'insecure']);
+const FAILED = new Set(['invalid', 'unreachable', 'unsupported', 'insecure', 'failed']);
 
 /** A Plex server has no name until it is linked; its kind stands in. */
 export const foundName = (probe: ServerProbe) => probe.name || probe.kindLabel;
@@ -49,26 +49,26 @@ export function AddressStep({
   const compact = layout?.compact ?? false;
   const latestProbe = useRef(probe);
   latestProbe.current = probe;
-  const checked = useLatest(useCallback((value: string) => latestProbe.current(value), []), PROBE_DELAY_MS);
+  const checked = useServerProbe(useCallback((value: string) => latestProbe.current(value), []), PROBE_DELAY_MS);
   const found = checked.answer?.state === 'found' ? checked.answer : null;
   const ask = checked.ask;
-  useEffect(() => {
-    const waiting: ServerProbe | null = address.trim()
-      ? {
-          url: address,
-          state: 'checking',
-          kind: '',
-          kindLabel: '',
-          name: '',
-          version: '',
-          normalizedUrl: '',
-          message: '',
-        }
-      : null;
-    ask(address, waiting);
+  const check = useCallback((submitted = false) => {
+    if (address.trim() && (submitted || addressComplete(address))) {
+      ask(address, { url: address, state: 'checking', kind: '', kindLabel: '', name: '', version: '', normalizedUrl: '', message: '' });
+    } else ask('', null);
   }, [address, ask]);
+  useEffect(() => { check(); }, [check]);
+  // Back from the system's question about the local network, or from switching Wi-Fi on: ask again.
+  const failed = checked.answer?.state === 'unreachable';
+  useEffect(() => {
+    if (!failed) return;
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => subscription.remove();
+  }, [failed, check]);
   const add = () => {
     if (found && !busy) onAdd(found);
+    // An unfinished address says so once it is sent.
+    else if (!checked.answer || checked.answer.state === 'failed') check(true);
   };
   return (
     <View style={{ gap: layout?.gap ?? 26 }}>

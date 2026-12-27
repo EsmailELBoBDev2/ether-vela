@@ -9,7 +9,7 @@ import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
 import { ClientLaunchPreparation, clientLaunchTitleAction } from '../client-launch';
 import { VelaError } from '../adapter/errors';
-import { hasTitleManagement } from '../adapter/capabilities';
+import { hasTitleManagement, hasTitleOpening } from '../adapter/capabilities';
 import { hasClientAppLaunch, hasSeasonEpisodes, hasLibraryLevels, type LibraryLevels } from '../adapter/capabilities';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
@@ -191,9 +191,15 @@ export class Catalogue {
     if (!hasVersions(api)) throw new Error('Versions are unavailable');
     return api.clearVersionChoice(id, { scope, idempotencyKey: this.session.key() });
   }
-  async titleActions(id: string) {
+  /** A title was pressed: its answer is on its way while the page is still being drawn. */
+  opening(id: string): void {
+    if (this.box.get().titles[id]?.value) return;
+    void this.session.ready().then(({ adapter }) => { if (hasTitleOpening(adapter)) adapter.titleOpening(id); }, () => {});
+  }
+
+  async titleActions(id: string, opening = false) {
     const api = (await this.session.ready()).adapter;
-    return hasTitleManagement(api) ? api.titleActions(id) : null;
+    return hasTitleManagement(api) ? api.titleActions(id, opening) : null;
   }
   /** The watchlist changed: a page on show reads itself again behind what it holds. Without an exact
    * count the first page is read here, which settles whether the tab stays. */

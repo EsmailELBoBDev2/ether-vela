@@ -207,6 +207,12 @@ describe('table-fit (textWidth, numericColumn, fitTable, normalizeTableData)', (
 });
 
 describe('layout-math (itemWidth, streaming sections, stableOrder, tabs binding, grid chunks)', () => {
+  test('a fit range keeps its bounds when a TV scale leaves decimals', () => {
+    const own = (n: number) => n;
+    expect(parseItemWidth('fit 166.67px..354.17px', own)).toEqual({ kind: 'fit', min: 166.67, max: 354.17 });
+    expect(parseItemWidth('fit .5px .. 354px', own)).toEqual({ kind: 'fit', min: 0.5, max: 354 });
+  });
+
   test('parseItemWidth and resolveShelfItemWidth handle auto, fixed, min/max/clamp, percent, and fit min..max', () => {
     expect(parseItemWidth(undefined, idPx)).toEqual({ kind: 'auto' });
     expect(parseItemWidth('auto', idPx)).toEqual({ kind: 'auto' });

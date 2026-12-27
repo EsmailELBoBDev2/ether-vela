@@ -3,6 +3,7 @@
 // relaunch), and a refused session goes to sign-in with the reason.
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { createVela } from '../src/store';
+import { ViewerSignInNeeded } from '../src/store/auth';
 import type { VelaPlatform } from '../src/store/platform';
 import { launchMock, type RunningMock } from '../../../mock-server/test/launch';
 import { MemoryStore } from './helpers';
@@ -114,4 +115,24 @@ test('a refresh the server abandoned (409 outcome unknown for its key) is asked 
   expect(again.status).toBe(409);
   expect((await again.json()).error).toMatchObject({ code: 'mutation_outcome_unknown', retry: { allowed: false } });
   store.auth.signOut();
+});
+
+test('a saved viewer whose sign-in the server ended asks for a new one, and the others still open', async () => {
+  const secrets = await signedIn();
+  const store = launch(secrets);
+  await store.auth.start();
+  const first = store.auth.savedViewers().find(server => server.id === 'ether')!.active!;
+  await store.auth.beginAddViewer('ether');
+  expect(await store.auth.signIn('second-viewer', 'vela')).toBe(true);
+  const second = store.auth.savedViewers().find(server => server.id === 'ether')!.active!;
+  await faults({ refreshFailSeconds: 600, refreshFailStatus: 401 });
+  const later = launch(secrets);
+  await later.auth.start();
+  expect(later.getState().auth.phase).toBe('signed-out');
+  await faults({ refreshFailSeconds: 0, refreshFailStatus: 500 });
+  expect(later.auth.savedViewers().find(server => server.id === 'ether')!.accounts.map(account => account.name)).toContain('Second Viewer');
+  await expect(later.auth.activateSavedViewer('ether', second)).rejects.toBeInstanceOf(ViewerSignInNeeded);
+  expect(await later.auth.activateSavedViewer('ether', first)).toBe('selected');
+  expect(later.getState().auth.viewer).toBe('Demo Viewer');
+  await later.auth.signOut();
 });

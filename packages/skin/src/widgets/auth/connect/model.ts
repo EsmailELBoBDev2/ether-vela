@@ -2,6 +2,8 @@
 // session store's (packages/core: `s.servers`, `vela.servers.*`), restated here so the skin
 // package does not depend on the data package; the app passes the store's values straight in.
 
+import { msg } from '@vela/core';
+
 /** A configured server, presentation-safe (no credentials). */
 export interface ServerOption {
   id: string;
@@ -28,7 +30,16 @@ export function credentialsReady(username: string, password: string, allowsEmpty
   return username.trim() !== '' && (allowsEmptyPassword || password !== '');
 }
 
-export type ProbeState = '' | 'checking' | 'found' | 'invalid' | 'unreachable' | 'unsupported' | 'insecure';
+/** Whether what is typed can be a whole address yet. Checking `10.77.0` asks a wrong server, and on an
+ * iPhone or iPad brings up the question about the local network in the middle of typing. */
+export function addressComplete(value: string): boolean {
+  const authority = value.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0]!;
+  if (!authority || /[.:]$/.test(authority)) return false;
+  const host = authority.replace(/:\d+$/, '');
+  return !/^[\d.]+$/.test(host) || host.split('.').length === 4;
+}
+
+export type ProbeState = '' | 'checking' | 'found' | 'invalid' | 'unreachable' | 'unsupported' | 'insecure' | 'failed';
 
 /** What an address answered before any credential was sent. */
 export interface ServerProbe {
@@ -42,6 +53,15 @@ export interface ServerProbe {
   machineIdentifier?: string;
   /** Why it cannot be added (invalid, unreachable, unsupported, insecure HTTP), or empty. */
   message: string;
+}
+
+/** A check always settles in a displayable state, including when the host throws before networking. */
+export async function checkServerAddress(probe: (url: string) => Promise<ServerProbe>, url: string): Promise<ServerProbe> {
+  try { return await probe(url); }
+  catch {
+    return { url, state: 'failed', kind: '', kindLabel: '', name: '', version: '', normalizedUrl: '',
+      message: msg('connect.checkFailed') };
+  }
 }
 
 export interface PlexChoice {

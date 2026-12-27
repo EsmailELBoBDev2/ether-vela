@@ -19,9 +19,16 @@ export interface TitleActions {
   hasEpisodeProgress?: boolean;
   versions: MediaVersion[];
 }
+/** An adapter whose overlapping reads of a title share one answer: it can be asked for as the page opens. */
+export interface TitleOpening { titleOpening(id: string): void }
+export function hasTitleOpening(api: ServerAdapter): api is ServerAdapter & TitleOpening {
+  return 'titleOpening' in api && typeof api.titleOpening === 'function';
+}
+
 /** Viewer-specific title mutations. Each independently advertised boolean hides unsupported UI. */
 export interface TitleManagement {
-  titleActions(id: string): Promise<TitleActions>;
+  /** `opening`: the page is reading the same title right now, and that one answer serves both. */
+  titleActions(id: string, opening?: boolean): Promise<TitleActions>;
   setTitleWatch(id: string, request: V.WatchRequest): Promise<V.WatchResponse | void>;
 }
 export function hasTitleManagement(api: ServerAdapter): api is ServerAdapter & TitleManagement {
@@ -410,8 +417,10 @@ export type TrickplaySheet = { bytes: Uint8Array; mimeType: string; etag?: strin
  */
 export interface TrickplaySheets {
   /** Sheet `index` of the session's offer, or null when the server has none (yet). `etag`
-   * revalidates a sheet already held. Sheets are private: read with the session's credentials. */
-  trickplaySheet(sessionId: string, offer: V.TrickplayMetadata, index: number, etag?: string, signal?: AbortSignal): Promise<TrickplaySheet | null>;
+   * revalidates a sheet already held. Sheets are private: read with the session's credentials.
+   * `made`: only the thumbnails there are; a server that makes missing ones then does not. Else
+   * `slot` is the one the viewer points at, which it makes first. */
+  trickplaySheet(sessionId: string, offer: V.TrickplayMetadata, index: number, etag?: string, signal?: AbortSignal, made?: boolean, slot?: number): Promise<TrickplaySheet | null>;
   /** The session's current offer, read again; null when it has none. */
   trickplayOffer?(sessionId: string): Promise<V.TrickplayMetadata | null>;
 }

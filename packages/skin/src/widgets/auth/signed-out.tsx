@@ -9,6 +9,7 @@ import type { ServerActions, ServersView } from './connect/model';
 /** The session's sign-in state for the selected server (packages/core, `s.auth`). */
 export interface SessionAuth {
   phase: 'starting' | 'redeeming' | 'signed-out' | 'signed-in' | 'offline';
+  secretsAvailable?: boolean;
   serverId: string;
   viewerId?: string;
   serverKind: string;

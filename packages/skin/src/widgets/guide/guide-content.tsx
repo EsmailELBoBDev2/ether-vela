@@ -293,15 +293,17 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   };
 
   const flowHeader = hasFlowHeader(doc.document.slots?.shell);
-  const top = flowHeader ? 0 : barBottom + (small ? 60 : 12);
+  const top = flowHeader ? 0 : barBottom + 12;
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
   const tileHeight = cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const headerHeight = cinematic ? band.height : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
+  const landingId = handOff?.channelId || view.tunedId || rows[0]?.id || '';
   const landing = {
     minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
-    channelId: handOff?.channelId || view.tunedId || rows[0]?.id || '',
+    channelId: landingId,
     explicit: !!handOff && handOff.minute >= 0,
+    known: !!handOff || !!landingId && landingId === view.rememberedId,
   };
   const zoomOptions = ([0, 1, 2] as Zoom[]).map(z => {
     const hours = z === 0 ? '4½' : z === 1 ? '3' : '2';
@@ -371,6 +373,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         <View style={{ zIndex: 10 }}>
           <View
             style={{
+              // The open channel filter covers the days under it.
+              zIndex: 1,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 10,
@@ -400,6 +404,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               onPress={toggleFavourites}
               compact
             />
+            <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} compact
+              maxWidth={Math.min(320, viewport.width - 2 * side - 82)} />
             {showGrid ? <NowChip look={look} still={still} onPress={jumpNow} compact /> : null}
           </View>
           {showGrid ? (
@@ -506,7 +512,7 @@ interface BodyProps {
   zoom: Zoom;
   still: boolean;
   selected: { channel: string; programme: string };
-  landing: { minute: number; channelId: string; explicit: boolean };
+  landing: { minute: number; channelId: string; explicit: boolean; known: boolean };
   gridKey: string;
   grid: React.RefObject<GridHandle | null>;
   nowList: React.RefObject<{ toTop(): void } | null>;

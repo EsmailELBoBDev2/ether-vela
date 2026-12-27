@@ -117,13 +117,14 @@ const PAUSE_MS = 600;
 /** Limit the rate of title requests during rapid input. The first request starts immediately. */
 export const SEARCH_INTERVAL_MS = 160;
 
-let lastTypeAheadGeneration = 0;
+let lastGeneration = 0;
 
-// Ether remembers the latest generation for a viewer and device after the app exits.
-// Start above earlier visits and keep advancing when edits share a timestamp.
-function nextTypeAheadGeneration(): number {
-  lastTypeAheadGeneration = Math.max(Date.now(), lastTypeAheadGeneration + 1);
-  return lastTypeAheadGeneration;
+// Ether remembers the latest generation for a viewer and device after the app exits, and answers a
+// lower one empty for some seconds. Every query, on whichever screen and lane, starts above earlier
+// visits and keeps advancing when edits share a timestamp.
+function nextGeneration(): number {
+  lastGeneration = Math.max(Date.now(), lastGeneration + 1);
+  return lastGeneration;
 }
 const MAX_SEARCH_ART_WIDTH = 2560;
 /** A unified server that keeps reporting slower lookups pending is asked again at most this often
@@ -154,9 +155,9 @@ export class Search {
   private reasks = 0;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   /**
-   * Makes each generation's idempotency keys unique to this run and session. Generations restart
-   * at 1 after a launch or sign-in, and a key the server has already seen with another query is
-   * refused as reused ("heat" collided with an earlier launch's "inception" at generation 2).
+   * Makes each generation's idempotency keys unique to this run and session: a key the server has
+   * already seen with another query is refused as reused ("heat" collided with an earlier launch's
+   * "inception" when both were generation 2).
    */
   private scope = randomId();
   /** The library every query is kept to (scopeTo), where the server can restrict search to one. */
@@ -321,7 +322,7 @@ export class Search {
       this.write(state => ({ ...state, query }));
       return;
     }
-    const generation = previous.generation + 1;
+    const generation = nextGeneration();
     const startedAt = searchStartedAt(query);
     markSearchTiming(startedAt, generation, 'store', { queryLength: text.length });
     this.stopTimers();
@@ -637,7 +638,7 @@ export class Search {
       const trace = (event: string, fields?: Record<string, number | string | boolean>) => markSearchTiming(asked.startedAt, generation, event, fields);
       if (this.typeAheadFor === generation && hasTypeAheadSearch(api)) {
         const intent = phase === 'submit' || (cursor && this.submitted) ? 'submitted' : 'typing';
-        if (phase === 'initial' && !cursor) this.typeAheadGeneration = nextTypeAheadGeneration();
+        if (phase === 'initial' && !cursor) this.typeAheadGeneration = nextGeneration();
         const wireGeneration = this.typeAheadGeneration;
         trace('send', { phase, mode: 'typeahead' });
         const result = await api.searchTypeAhead({ ...request, generation: wireGeneration, intent }, signal);

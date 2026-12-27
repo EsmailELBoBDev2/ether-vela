@@ -1,15 +1,11 @@
-/** Launch is a one-way latch, independent of routes, refreshes and later sign-ins. */
-export type LaunchStage = 'waiting' | 'armed' | 'exit' | 'done';
+/** Launch is a one-way latch, independent of routes, refreshes and later sign-ins. It leaves as
+ * soon as the app behind it is ready, however far its animation got: it covers a wait, never adds one. */
+export type LaunchStage = 'waiting' | 'exit' | 'done';
 
-export function advanceLaunch(stage: LaunchStage, event: 'ready' | 'fade' | 'finish'): LaunchStage {
-  if (stage === 'waiting' && event === 'ready') return 'armed';
-  if (stage === 'armed' && event === 'fade') return 'exit';
+export function advanceLaunch(stage: LaunchStage, event: 'ready' | 'finish'): LaunchStage {
+  if (stage === 'waiting' && event === 'ready') return 'exit';
   if (stage === 'exit' && event === 'finish') return 'done';
   return stage;
-}
-export const LAUNCH_BUILD_MS = 2260 + 260; // The final letter has finished lighting.
-export function launchDelay(elapsed: number, still: boolean): number {
-  return Math.max(0, (still ? 0 : LAUNCH_BUILD_MS) - elapsed);
 }
 export { searchlightGeometry } from '@vela/skin/src/widgets/common/searchlight-geometry';
 export function launchReady(phase: string, load: string, fonts: boolean, authRoute: boolean, docError: boolean, homeSlow = false, searching = false, routeReady = false): boolean {

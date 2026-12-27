@@ -36,10 +36,16 @@ interface GridCellValue { grid: GridFocus; index: number; immediate?: boolean }
 export const GridCell = createContext<GridCellValue | null>(null);
 
 /** Shelves mount a small prefix, then draw more as the viewer approaches the remaining items. */
-export const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batch: number } | undefined> = {
+export const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batch: number; restReach?: number } | undefined> = {
   'home.rows': { axis: 'y', first: 3, batch: 2 },
   'library.rows': { axis: 'y', first: 3, batch: 2 },
   'detail.episodes': { axis: 'y', first: 3, batch: 3 },
+  // The shelves below a title. Drawn all at once they kept its page away for seconds on a TV. While the page
+  // rests they are drawn one by one to the last, so that a quick way down finds them.
+  'detail.related': { axis: 'y', first: 1, batch: 1, restReach: 20 },
+  'detail.extras': { axis: 'x', first: 8, batch: 6 },
+  'detail.cast': { axis: 'x', first: 8, batch: 6 },
+  'detail.crewCards': { axis: 'x', first: 8, batch: 6 },
   'row.items': { axis: 'x', first: 8, batch: 6 },
 };
 
@@ -128,13 +134,13 @@ function lazyQuiet(homeSettled: boolean) {
 
 export const HomeShelf = createContext<{ cursor: ReturnType<typeof shelfLookahead>; slot: number } | null>(null);
 
-type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean };
+type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; restReach?: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean };
 
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false }: LazyRepeatBudget & {
+export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false }: LazyRepeatBudget & {
   items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
 }) {
   const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
@@ -157,6 +163,8 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const prefix = useMemo<ReactElement[]>(() => [], [items, draw]);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const measuring = useRef(false);
+  /** The viewer has moved along this row. */
+  const rowMoved = useRef(false);
   const idle = useRef<number | undefined>(undefined);
   const heldAt = useRef<{ count: number; epoch: number } | undefined>(undefined);
   const aheadRef = useRef<(held?: boolean) => void>(() => {});
@@ -210,7 +218,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       const lite = liteRender();
-      const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite);
+      const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite, !rowMoved.current, restReach);
       const visible = lazyNear(axis, rect, screen, reach);
       const nextShelf = () => cursor?.needs(slot, at, x, screen.width);
       const near = visible || nextShelf();
@@ -246,7 +254,8 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
           const current = quietAfterScroll ? n : Math.max(n, wanted);
           return current === at && at < total.current ? next : n;
         });
-        if (quietAfterScroll) mount();
+        // A press on the remote waits for these: they come before anything drawn ahead.
+        if (quietAfterScroll || requested) mount();
         else startTransition(mount);
       };
       const warming = !requested && (viewportOnly || (lite && !moving && !lazyNear(axis, rect, screen, 0)));
@@ -262,7 +271,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
         grow();
       }
     });
-  }, [axis, batch, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry, cursor, slot]);
+  }, [axis, batch, restReach, wanted, viewportOnly, quietAfterScroll, deferForScroll, retry, cursor, slot]);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
   const scrolled = useCallback((fillVisible: boolean) => {
@@ -287,7 +296,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   useLayoutEffect(() => complete ? undefined : cursor?.watch(slot, () => retry(LAZY_STILL_MS)),
     [complete, cursor, slot, retry]);
   useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(!viewportOnly && (axis === 'y' || !liteRender())))), [complete, route, scrolled, axis, viewportOnly]);
-  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(!viewportOnly))), [complete, row, scrolled, axis, viewportOnly]);
+  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => { rowMoved.current = true; scrolled(!viewportOnly); })), [complete, row, scrolled, axis, viewportOnly]);
   useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld(demand => {
     if (matchesLazyDemand(axis, findNodeHandle(spacer.current), counted.current, demand)) aheadRef.current(true);
   })), [complete, axis, guidedTV]);

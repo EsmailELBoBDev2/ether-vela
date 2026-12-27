@@ -13,6 +13,7 @@ test('protected secrets persist ciphertext and distinguish an empty value from a
   };
   try {
     const store = protectedSecrets(directory, provider);
+    expect(store.canStore()).toBe(true);
     expect(store.get('vela.session')).toBeNull();
     store.set('vela.session', 'test credential');
     const root = join(directory, 'protected-secrets');
@@ -24,6 +25,7 @@ test('protected secrets persist ciphertext and distinguish an empty value from a
     expect(readdirSync(root)).toHaveLength(1);
     expect(() => store.set('../outside', 'test')).toThrow('Invalid secret key');
     const fallback = protectedSecrets(directory, { ...provider, getSelectedStorageBackend: () => 'basic_text' });
+    expect(fallback.canStore()).toBe(false);
     expect(() => fallback.set('vela.session', 'fallback')).toThrow('OS credential storage is unavailable');
     expect(() => fallback.get('vela.session')).toThrow('OS credential storage is unavailable');
     expect(store.get('vela.session')).toBe('');
@@ -45,4 +47,24 @@ test('the secrets reply is decided before it is sent: stored values come back, f
   expect(secretsReply(true, secrets, 'set', 'vela.locked', 'x')).toEqual({ ok: false });
   expect(secretsReply(false, secrets, 'get', 'vela.token')).toEqual({ ok: false });
   expect(secretsReply(true, secrets, 'delete', 'vela.token')).toEqual({ ok: false });
+});
+
+test('the shell reports a missing or locked keyring without trying to write a credential', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'vela-secret-test-'));
+  const failure = () => { throw new Error('private provider detail'); };
+  let encryptions = 0;
+  try {
+    for (const isEncryptionAvailable of [() => false, failure]) {
+      const store = protectedSecrets(directory, {
+        isEncryptionAvailable,
+        encryptString: () => { encryptions++; return Buffer.from('fake'); },
+      });
+      expect(store.canStore()).toBe(false);
+      expect(secretsReply(true, store, 'set', 'vela.session', 'fake value')).toEqual({ ok: false });
+    }
+    expect(encryptions).toBe(0);
+    expect(readdirSync(directory)).toEqual([]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

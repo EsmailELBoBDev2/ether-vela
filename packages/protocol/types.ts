@@ -287,7 +287,12 @@ export interface Title {
   level?: string;
   presentation?: TitlePresentation;
   clientLaunch?: { version: 1; resume?: ClientLaunchResume };
+  /** A coming live event (a game, a fight): `kind` stays movie, `canPlay` is false and `year` is omitted. */
+  event?: TitleEvent;
 }
+/** `label` names the kind of title ("NFL"), in the viewer's language where it is a word. `startsAt` is UTC, or the day
+ * alone (YYYY-MM-DD) while the time is not fixed; omitted when nothing is known. */
+export interface TitleEvent { label: string; league?: string; startsAt?: Timestamp }
 /** Where an extra comes from, when the server knows: `youtube` (a TMDB trailer). Omitted otherwise. */
 export type ExtraSource = 'youtube';
 /** An extra the client may play itself, in YouTube's privacy-enhanced embed. `embedUrl` is exactly
@@ -597,10 +602,18 @@ export interface TrickplayMetadata {
   intervalMs: number;
   /** ceil(probed durationMs / intervalMs), including fallback slots; omit offer if duration unknown. */
   count: number;
-  /** Sheet grid dimensions (currently 10 by 10). */
+  /** Sheet grid dimensions (currently 5 by 2). */
   cols: number; rows: number;
   /** Highest contiguous real-frame end from title time zero, in milliseconds; islands do not advance it. */
   coverageUntilMs: number;
+  /** Every slot with a frame of its own, islands too: base64 of one bit a slot, lowest bit first, zero
+   * bytes at the end left out. Absent when there is none, and from a server that does not tell. */
+  slots?: string;
+  /** With `slots`: how long after a slot its frame may stand in for places without one, in
+   * milliseconds. Absent: less than a minute. */
+  reachMs?: number;
+  /** Reading a sheet without `?made=1` has its missing thumbnails made. */
+  onDemand?: boolean;
   /** Monotonic within the plan's sourceGeneration; changes when published sheets change. */
   revision: number;
 }

@@ -21,7 +21,7 @@ import { ownedStartFailure, startFailure, startRetrying } from './start-failure'
 import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
-import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
+import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionStillLoading, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { canSeekLocally } from './local-seek';
 import { seekBurst } from './seek-burst';
 import { watchUpNextSeek } from './up-next-model';
@@ -183,6 +183,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   /** The viewer's latest play or pause intent: an explicit Play or Pause, or the player's own report of playing or
    * paused (system remote controls reach the player without passing here). Other states say nothing about it. */
   const pauseIntent = useRef<boolean | null>(null);
+  /** The same intent for the controls, which offer Pause while a title that is meant to play still loads. */
+  const [heldPaused, setHeldPaused] = useState(false);
+  const intend = useCallback((pause: boolean | null) => {
+    pauseIntent.current = pause;
+    setHeldPaused(pause === true);
+  }, []);
   const reported = useRef<Snapshot | null>(null);
   const { kind, id } = target;
   const ownerRef = useRef(owner);
@@ -231,7 +237,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       timelineRef.current.discard();
       seeks.cancel();
       committedSeek.current = null;
-      pauseIntent.current = null;
+      intend(null);
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -416,7 +422,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setRefused('');
     if (input.type === 'pause') viewerPaused.current = true;
     else if (input.type === 'play' || input.type === 'catchUp') viewerPaused.current = false;
-    if (input.type === 'pause' || input.type === 'play') pauseIntent.current = input.type === 'pause';
+    if (input.type === 'pause' || input.type === 'play') intend(input.type === 'pause');
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') {
       const kept = committedSeek.current;
@@ -605,7 +611,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [begin, vela, restoringVersion]);
   const switchVersion = useCallback((versionId: string) => {
     if (!sessionId || versionRequest.current || restoringVersion) return;
-    if (!external && vela.playback.hasAutomaticDisplayLimit(sessionId)) {
+    // The server plans a switch within the session's own limits. One set for the release playing would shrink the picked one.
+    if (!external && vela.playback.hasAutomaticLimit(sessionId)) {
       restartVersion(versionId);
       return;
     }
@@ -660,7 +667,18 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         void vela.playback.refreshVersions(sessionId);
       }
     };
-    const timedOut = () => fail(undefined, undefined, msg('player.version.timeout'));
+    const timedOut = () => {
+      const current = vela.getState().playback.plan;
+      if (external || !current || !versionStillLoading(current, latest.current, versionId, acknowledged)) {
+        fail(undefined, undefined, msg('player.version.timeout'));
+        return;
+      }
+      // The server plays the picked version and the player is still loading it. A slow source needs longer than this, and
+      // the release the viewer left is often the one that could not keep up: the pick stays, and the viewer is offered others.
+      const cursor = latest.current?.seekTarget ?? (versionPictureReady(starting, outgoing) && outgoing ? outgoing.position : origin.position);
+      finish();
+      setRestoringVersion({ position: cursor, versionId, duration: current.durationSeconds ?? starting.durationSeconds });
+    };
     versionDeadline.current = setTimeout(timedOut, VERSION_SWITCH_LIMIT_MS);
     observeVersionSwitch.current = sample => {
       const current = vela.getState().playback.plan;
@@ -717,10 +735,18 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const refreshVersions = useCallback(() => {
     if (sessionId) void vela.playback.refreshVersions(sessionId);
   }, [vela, sessionId]);
+  // Another source has other thumbnails, and an offer can go away. Whoever holds a picture sees that
+  // by this value. An offer that comes later changes nothing.
+  const offered = useRef({ now: false, ended: 0 });
+  if (offered.current.now && !plan?.trickplay) offered.current.ended++;
+  offered.current.now = !!plan?.trickplay;
+  const offersEnded = offered.current.ended;
   const thumbnail = useMemo<PlayerChromeState['thumbnail']>(() => sessionId ? {
     frame: seconds => vela.playback.trickplayFrame(sessionId, seconds),
+    own: (seconds, read) => vela.playback.ownTrickplay(sessionId, seconds, read),
+    ask: seconds => vela.playback.askTrickplay(sessionId, seconds),
     subscribe: listener => vela.playback.onTrickplay(listener),
-  } : undefined, [vela, sessionId]);
+  } : undefined, [vela, sessionId, sourceGeneration, offersEnded]);
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
   const recoveryVersion = showVersionRecovery && kind === 'title' && !external ? {
@@ -925,7 +951,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         reported.current = next;
         if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
         paused.current = next.state === 'paused';
-        if (next.state === 'playing' || next.state === 'paused') pauseIntent.current = paused.current;
+        if (next.state === 'playing' || next.state === 'paused') intend(paused.current);
         for (const [track, pending] of [['audio', pendingAudio], ['subtitle', pendingSubtitle]] as const) {
           const chosen = pending.current;
           const settled = chosen ? settlePick(chosen, track, next, plan) : 'wait';
@@ -1087,6 +1113,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingQualityId,
       pendingVersionId,
       versionMessage: showVersionRecovery ? '' : rollbackMessage || versionMessage,
+      heldPaused,
       automaticPath: !external && vela.playback.usesWebAuto && !vela.playback.hasFixedQuality,
       restoringVersionCursor: restoringVersion,
       startVersion: recoveryVersion,

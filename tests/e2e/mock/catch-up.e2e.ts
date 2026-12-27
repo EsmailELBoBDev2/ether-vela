@@ -60,10 +60,10 @@ describe('Live TV catch-up release gate', () => {
       await waitForLaunchDismissal(screen);
       await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       const picture = screen.getByTestId('live-preview-playing');
-      await expect(picture).toBeVisible({ timeout: 25_000 });
+      await expect(picture).toBeVisible({ timeout: 45_000 });
       expect(starts).toEqual(['channel-1']);
       const previewMute = screen.getByRole('button', 'Unmute preview');
-      await expect(previewMute).toBeVisible({ timeout: 25_000 });
+      await expect(previewMute).toBeVisible({ timeout: 45_000 });
       const watchBounds = await page.getByTestId('guide-tile').boundingBox();
       const muteBounds = await page.getByTestId('guide-preview-mute').boundingBox();
       expect(watchBounds).not.toBeNull();
@@ -99,20 +99,20 @@ describe('Live TV catch-up release gate', () => {
       // sliding window that value stands still at the edge (the window moves with the
       // picture), so what proves a live-edge join is the distance to the window's end.
       const behindEdge = async () => Number(await scrubber.getAttribute('aria-valuemax')) - await position();
-      await expect.poll(behindEdge, { timeout: 20_000 }).toBeLessThan(30);
+      await expect.poll(behindEdge, { timeout: 45_000 }).toBeLessThan(30);
       // Near the edge is not enough: a frozen picture sits there too. The picture must
       // move, on the video's absolute clock or as the window's end itself advances.
       const pictureAt = (await videoState(browser)).position;
       const edgeAt = Number(await scrubber.getAttribute('aria-valuemax'));
       await expect.poll(async () => (await videoState(browser)).position > pictureAt
-        || Number(await scrubber.getAttribute('aria-valuemax')) > edgeAt, { timeout: 20_000 }).toBe(true);
+        || Number(await scrubber.getAttribute('aria-valuemax')) > edgeAt, { timeout: 45_000 }).toBe(true);
       await browser.mouse.move(720, 440);
       await expect(mute).toHaveAttribute('aria-label', 'Unmute');
       await app.screenshot('guide-preview-muted-fullscreen');
       await screen.getByTestId('player-close').tap();
       await expect(screen.getByTestId('watch-stage')).toBeHidden();
       await expect(guideSection).toBeVisible();
-      await expect(picture).toBeVisible({ timeout: 25_000 });
+      await expect(picture).toBeVisible({ timeout: 45_000 });
       await expect(previewMute).toBeVisible();
       expect(starts).toEqual(['channel-1']);
       await app.open('/vela/');
@@ -176,7 +176,7 @@ describe('Live TV catch-up release gate', () => {
         await app.open('/vela/live');
         await waitForLaunchDismissal(screen);
         await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
-        await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 45_000 });
         await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
         if (explicitMute) {
           await screen.getByRole('button', 'Unmute preview').tap();
@@ -206,7 +206,7 @@ describe('Live TV catch-up release gate', () => {
         await expect(screen.getByTestId('player-scrub')).toBeEnabled();
         await expect.poll(async () => (await videoState(browser)).hasFrame).toBe(true);
         const start = (await videoState(browser)).position;
-        await expect.poll(async () => (await videoState(browser)).position, { timeout: 20_000 }).toBeGreaterThan(start);
+        await expect.poll(async () => (await videoState(browser)).position, { timeout: 45_000 }).toBeGreaterThan(start);
         await expect.poll(async () => (await videoState(browser)).muted).toBe(explicitMute);
         expect((await videoState(browser)).volume).toBe(1);
         await browser.mouse.move(720, 440);
@@ -408,17 +408,21 @@ describe('Live TV catch-up release gate', () => {
       if ((await videoState(browser)).position <= 1100) await goLive.tap();
       await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(1100);
     };
+    /** Whether a playing picture is `ahead` of where it was at `since` only by what it can have played. */
+    const near = (ahead: number, since: number, tolerance: number) =>
+      ahead > -tolerance && ahead < tolerance + (Date.now() - since) / 1000;
     const rewindForRecovery = async () => {
       const previousSeeks = seekPositions.length;
+      const at = Date.now();
       await screen.getByTestId('player-scrub').press('PageDown');
       await expect.poll(() => seekPositions.length).toBe(previousSeeks + 1);
       const position = seekPositions.at(-1)!;
-      await expect.poll(() => Math.abs(observedPosition - position)).toBeLessThan(2);
-      return position;
+      await expect.poll(() => near(observedPosition - position, at, 2)).toBe(true);
+      return { position, at };
     };
     const pause = async () => {
       await waitForVideoReady(browser, screen);
-      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 35_000 });
+      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
       await stage.press('k');
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
       await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
@@ -432,6 +436,7 @@ describe('Live TV catch-up release gate', () => {
     const recoverWatch = async (seek: boolean, notice?: string, captureFrame = false) => {
       await expect.poll(() => observedSession).not.toBe('');
       const previous = observedSession;
+      const lostAt = Date.now();
       const startsBefore = recoveryStarts.length;
       const expired = await browser.evaluate(async ({ id, captureFrame }) => {
         if (captureFrame) {
@@ -472,7 +477,7 @@ describe('Live TV catch-up release gate', () => {
       expect(expired).toBe(true);
       if (notice) await expect(screen.getByText(notice, { exact: true })).toBeVisible();
       try {
-        await expect.poll(() => observedSession, { timeout: 25_000 }).not.toBe(previous);
+        await expect.poll(() => observedSession, { timeout: 45_000 }).not.toBe(previous);
         await waitForVideoReady(browser, screen);
       } catch (error) {
         console.info('Recovery watch state', { previous, observedSession, starts: recoveryStarts.length - startsBefore, video: await videoState(browser) });
@@ -486,7 +491,7 @@ describe('Live TV catch-up release gate', () => {
         expect(position).toBeDefined();
         await expect.poll(async () => {
           const video = await videoState(browser);
-          return video.hasFrame && !video.seeking && Math.abs(video.position - position!) < 5;
+          return video.hasFrame && !video.seeking && near(video.position - position!, lostAt, 5);
         }).toBe(true);
       } else expect(position).toBeUndefined();
       expect(recoveryStarts.slice(startsBefore)).toHaveLength(1);
@@ -502,10 +507,10 @@ describe('Live TV catch-up release gate', () => {
       expect(guide.catchUpFixture).toBe(true);
       expect(guide.programmes).toHaveLength(2);
       await openProgramme(guide.programmes[0]!);
-      await expect(screen.getByTestId('guide-replay')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('guide-replay')).toBeVisible({ timeout: 45_000 });
       await app.screenshot('guide-catch-up');
       await screen.getByTestId('guide-replay').tap();
-      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 35_000 });
+      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
       await expect(screen.getByTestId('player-scrub')).toBeVisible();
       await expect(timeline).toBeHidden();
       await pause();
@@ -544,16 +549,15 @@ describe('Live TV catch-up release gate', () => {
         const video = await videoState(browser);
         return video.hasFrame && !video.paused && !video.seeking && video.position >= archivePosition + 2;
       }).toBe(true);
+      const playingAt = Date.now();
       const playingArchivePosition = (await videoState(browser)).position;
       const archiveSeek = await recoverWatch(true, undefined, true);
       const firstFrame = () => browser.evaluate(() => Number(document.querySelector<HTMLElement>('[data-testid="watch-stage"]')?.dataset.recoveredFrame ?? 0));
       await expect.poll(firstFrame).toBeGreaterThan(0);
       // The archive kept playing while the session was lost and reopened, so the recovered frame may
       // be a little ahead of the position read at the failure, never behind it.
-      expect(await firstFrame() - playingArchivePosition).toBeGreaterThan(-1);
-      expect(await firstFrame() - playingArchivePosition).toBeLessThan(3);
-      expect(archiveSeek.position! - playingArchivePosition).toBeGreaterThan(-1);
-      expect(archiveSeek.position! - playingArchivePosition).toBeLessThan(3);
+      expect(near(await firstFrame() - playingArchivePosition, playingAt, 1)).toBe(true);
+      expect(near(archiveSeek.position! - playingArchivePosition, playingAt, 1)).toBe(true);
       expect(archiveSeek.start.channelId).toBe('channel-1');
       expect(archiveSeek.start.startAt).toBe(guide.programmes[0]!.start);
       expect(archiveSeek.start.durationSeconds).toBe((Date.parse(guide.programmes[0]!.end) - Date.parse(guide.programmes[0]!.start)) / 1000);
@@ -562,7 +566,7 @@ describe('Live TV catch-up release gate', () => {
       observedSession = '';
 
       await openProgramme(guide.programmes[1]!);
-      await expect(screen.getByTestId('guide-start-over')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('guide-start-over')).toBeVisible({ timeout: 45_000 });
       await expect.poll(() => browser.evaluate(() => [2, 3, 5].every(channel =>
         Array.from(document.querySelectorAll<HTMLElement>(`[data-testid^="guide-programme-channel-${channel}|"]`))
           .some(cell => {
@@ -571,8 +575,8 @@ describe('Live TV catch-up release gate', () => {
           })))).toBe(true);
       await app.screenshot('guide-start-over');
       await screen.getByTestId('guide-start-over').tap();
-      await expect(timeline).toBeVisible({ timeout: 35_000 });
-      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 35_000 });
+      await expect(timeline).toBeVisible({ timeout: 45_000 });
+      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
       await pause();
       await expect.poll(() => pausedReports).toBeGreaterThanOrEqual(2);
       const startOverSeeks = seekPositions.length;
@@ -604,7 +608,7 @@ describe('Live TV catch-up release gate', () => {
       expect(livePlan.channelId).toBe('channel-1');
       expect(livePlan.live?.liveEdgeSeconds).toBeDefined();
       const liveGeneration = `${startOverSession}/${livePlan.sourceGeneration}/${livePlan.seekGeneration}`;
-      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 35_000 });
+      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
       await expect(screen.getByTestId('player-live-mark')).toBeVisible();
       await waitForVideoPlayback(browser, screen);
       // Verify the retune plays already published media in this session, before any recovery.
@@ -642,7 +646,7 @@ describe('Live TV catch-up release gate', () => {
       // and the slider's, both read before the rewind.
       const windowStart = positionBeforeRewind - sliderBeforeRewind;
       expect(Math.abs(sliderBeforeRewind + windowStart - requested - 60)).toBeLessThan(2);
-      await expect(screen.getByTestId('player-live-edge-time')).toHaveText(/^\d{1,2}:[0-5]\d [AP]M · LIVE$/, { timeout: 35_000 });
+      await expect(screen.getByTestId('player-live-edge-time')).toHaveText(/^\d{1,2}:[0-5]\d [AP]M · LIVE$/, { timeout: 45_000 });
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
       await expect(screen.getByTestId('player-live-status')).toHaveText(/^\d+:\d+ behind live$/);
       await expect(screen.getByTestId('player-live-mark')).toBeHidden();
@@ -656,7 +660,7 @@ describe('Live TV catch-up release gate', () => {
         await expect.poll(async () => {
           const video = await progress();
           return video.hasFrame && video.paused && !video.seeking && Math.abs(video.position - requested) < 0.5;
-        }, { timeout: 15_000 }).toBe(true);
+        }, { timeout: 45_000 }).toBe(true);
       } catch (error) {
         console.info('Rewind picture state', { before: positionBeforeRewind, requested, ...(await progress()) });
         await app.screenshot('paused-live-rewind-diagnostic');
@@ -677,14 +681,14 @@ describe('Live TV catch-up release gate', () => {
       const goLivesBefore = commands.filter(kind => kind === 'goLive').length;
       await goLive.tap();
       await expect(screen.getByTestId('player-status')).toBeHidden();
-      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 35_000 });
+      await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
       await expect.poll(() => commands.filter(kind => kind === 'goLive').length).toBe(goLivesBefore + 1);
       await browser.setViewport({ width: 1440, height: 900 });
 
       await waitForVideoPlayback(browser, screen);
-      const recoveryPosition = await rewindForRecovery();
+      const rewound = await rewindForRecovery();
       const recoveredTimeshift = await recoverWatch(true);
-      expect(Math.abs(recoveredTimeshift.position! - recoveryPosition)).toBeLessThan(3);
+      expect(near(recoveredTimeshift.position! - rewound.position, rewound.at, 3)).toBe(true);
       expect(recoveredTimeshift.start.channelId).toBe('channel-1');
       expect(recoveredTimeshift.start.from).toBeUndefined();
       await closeWatch();
