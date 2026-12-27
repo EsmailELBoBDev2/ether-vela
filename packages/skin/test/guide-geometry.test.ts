@@ -217,3 +217,12 @@ test('a gap keeps its host until blur when the next listings reshape the row', (
   expect(guideRowGaps(earlier)).toEqual([earlier]);
   expect(guideRowGaps()).toEqual([]);
 });
+
+test('an open guide menu ends above the bottom of the screen', async () => {
+  const { menuRoom } = await import('../src/widgets/guide/geometry');
+  expect(menuRoom(320, 844, 478)).toBe(320);
+  expect(menuRoom(320, 740, 428)).toBe(300);
+  expect(menuRoom(320, 390, 121)).toBe(257);
+  // Never less than a few rows, which scroll.
+  expect(menuRoom(320, 390, 340)).toBe(120);
+});
