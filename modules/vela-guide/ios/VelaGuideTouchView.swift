@@ -509,8 +509,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         return GuideHit(row: index, minute: minute, id: "")
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === groupPan, enabled, style.groupSwipe,
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === groupPan else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        guard enabled, style.groupSwipe,
               let gesture = gestureRecognizer as? UIPanGestureRecognizer else { return false }
         let movement = gesture.translation(in: self), point = gesture.location(in: self)
         let start = CGPoint(x: point.x - movement.x, y: point.y - movement.y)
@@ -596,9 +597,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         if context.nextFocusedView === self {
             keyboardFocus = true
             becomeFirstResponder()
-            if !channels.isEmpty && (selected == nil || (selected?.row ?? 0) < firstRow) {
-                selected = programme(at: firstRow, minute: scroll.contentOffset.x / scale + timeline.bounds.width / scale / 3)
-            }
+            if !channels.isEmpty { selected = navigationHit() }
             emitFocus(rest: true)
         } else if context.previouslyFocusedView === self {
             keyboardFocus = false
@@ -614,7 +613,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         guard enabled, !channels.isEmpty, let press = presses.first, let key = press.key else {
             super.pressesBegan(presses, with: event); return
         }
-        let current = selected ?? programme(at: firstRow, minute: scroll.contentOffset.x / scale + timeline.bounds.width / scale / 3)
+        let current = navigationHit()
         switch key.keyCode {
         case .keyboardReturnOrEnter, .keypadEnter, .keyboardSpacebar:
             if current.watch || style.nowList { activate(GuideHit(row: current.row, minute: current.minute, id: "", watch: true)) }
@@ -665,7 +664,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private func move(_ key: UIKeyboardHIDUsage) -> Bool {
         guard !channels.isEmpty else { return false }
-        let current = selected ?? programme(at: firstRow, minute: scroll.contentOffset.x / scale + timeline.bounds.width / scale / 3)
+        let current = navigationHit()
         let vertical = key == .keyboardUpArrow || key == .keyboardDownArrow
         let direction = vertical ? (key == .keyboardUpArrow ? -1 : 1) : ((key == .keyboardLeftArrow) != rtl ? -1 : 1)
         let index = current.row + (vertical ? direction : 0)
@@ -677,6 +676,17 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         revealSelection()
         emitFocus(rest: false)
         return true
+    }
+
+    private func navigationHit() -> GuideHit {
+        let left = scroll.contentOffset.x / scale
+        let duration = timeline.bounds.width / scale
+        let bottom = scroll.contentOffset.y + scroll.bounds.height
+        if let selected, selected.row >= firstRow, rowTop(selected.row) < bottom,
+           style.nowList || selected.minute >= left && selected.minute < left + duration {
+            return selected
+        }
+        return programme(at: firstRow, minute: style.nowList ? 0 : left + duration / 3)
     }
 
     private func adjacentMinute(_ hit: GuideHit, direction: Int) -> CGFloat {
