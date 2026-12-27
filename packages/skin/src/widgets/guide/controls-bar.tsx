@@ -524,7 +524,8 @@ export function DayMenu({ look, model, onPick, covered }: {
   const day = model.days.find(day => day.offset === model.day);
   return (
     <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
-      <View ref={box} style={{ position: 'relative', zIndex: 20, flexShrink: 1, minWidth: 56, paddingVertical: gap }}>
+      {/* A long day name gives way before the view switch does. */}
+      <View ref={box} style={{ position: 'relative', zIndex: 20, flexShrink: 1000, minWidth: 56, paddingVertical: gap }}>
         <Press lift label={day ? `${msg('live.day')}: ${day.label} ${day.date}` : msg('live.day')}
           testID="guide-day-menu" expanded={open} onPress={toggle} hitSlop={PHONE_CONTROL.slop}
           style={({ hovered, focused }) => ({
@@ -532,7 +533,6 @@ export function DayMenu({ look, model, onPick, covered }: {
             paddingHorizontal: 7, borderWidth: 1, borderRadius: look.radiusControl, borderColor: look.edge,
             backgroundColor: hovered ? look.controlHover : look.control, boxShadow: ring(look, focused),
           })}>
-          <Glyph name="calendar" color={look.inkSecondary} size={13} />
           <Line look={look} size={12} weight={650} style={{ flexShrink: 1, minWidth: 0 }}>{day?.label ?? msg('live.day')}</Line>
         </Press>
         {open ? <GuideMenuPopover look={look} top="100%" room={room} maxWidth={200}>

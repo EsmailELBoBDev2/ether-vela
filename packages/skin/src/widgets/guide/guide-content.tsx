@@ -431,9 +431,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           gap: viewport.width < 360 ? 2 : 5,
           paddingHorizontal: viewport.width < 360 ? Math.max(8, viewport.insets.left, viewport.insets.right) : side,
         }}>
-          <Segments<'guide' | 'now'> look={look} label={msg('live.view')} value={mode} onPick={setMode} phone options={[
-            { value: 'guide', label: msg('live.guide'), name: msg('live.guide') },
+          <Segments<'now' | 'guide'> look={look} label={msg('live.view')} value={mode} onPick={setMode} phone options={[
             { value: 'now', label: msg('live.onNow'), name: msg('live.onNow') },
+            { value: 'guide', label: msg('live.guide'), name: msg('live.guide') },
           ]} />
           <View style={{ flexGrow: 1 }} />
           <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
