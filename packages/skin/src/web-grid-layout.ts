@@ -25,3 +25,14 @@ export function gridWindow(offsets: readonly number[], top: number, height: numb
     end: Math.min(rows, gridRowAt(offsets, top + height) + buffer + 1),
   };
 }
+
+/** The rows to draw, in order: those near the view, and the focused row with one on each side, so a
+ * press that comes before the scroll has caught up still finds the next row and never leaps past it. */
+export function drawnRows(range: { start: number; end: number }, focused: number, rows: number): number[] {
+  const drawn = new Set<number>();
+  for (let row = Math.max(0, range.start); row < Math.min(rows, range.end); row++) drawn.add(row);
+  if (focused >= 0 && focused < rows) {
+    for (let row = Math.max(0, focused - 1); row <= Math.min(rows - 1, focused + 1); row++) drawn.add(row);
+  }
+  return Array.from(drawn).sort((a, b) => a - b);
+}

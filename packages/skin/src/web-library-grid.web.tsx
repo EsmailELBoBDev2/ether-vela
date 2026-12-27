@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Re
 import { View, useWindowDimensions } from 'react-native';
 import type { GridLane } from './render-shared';
 import { titleGridColumns } from './title-text';
-import { gridOffsets, gridRowAt, gridWindow } from './web-grid-layout';
+import { drawnRows, gridOffsets, gridRowAt, gridWindow } from './web-grid-layout';
 
 export interface Props {
   grid: { gap: number; count?: number; min?: number };
@@ -188,9 +188,7 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleIt
     setPinned(desired);
   };
 
-  const visible = Array.from({ length: Math.max(0, Math.min(rowCount, range.end) - range.start) }, (_, i) => range.start + i);
-  if (pinned >= 0 && pinned < rowCount && !visible.includes(pinned)) visible.push(pinned);
-  visible.sort((a, b) => a - b);
+  const visible = drawnRows(range, pinned, rowCount);
   return <div ref={track} data-vela-library-grid="" data-vela-grid-items={length} data-vela-grid-letters={lane ? '' : undefined} onKeyDown={keyDown}
     onFocusCapture={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-vela-grid-row]');
