@@ -11,6 +11,7 @@ import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWin
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { segmentColors } from './segment-colors';
+import { segmentsScroll } from './segment-row';
 import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
@@ -413,9 +414,6 @@ export function MenuRule({ look }: { look: PlayerLook }) {
   );
 }
 
-/** The most choices a segment row fits across the menu; more scroll sideways. */
-const MAX_ONE_LINE = 5;
-
 interface Segments {
   initial?: boolean;
   look: PlayerLook;
@@ -432,7 +430,7 @@ export function SegmentRow({ initial, look, name, options, current, enabled, onP
   // Up to five choices share the line. More (streaming quality's nine) keep one line that scrolls
   // sideways, each choice as wide as its label: squeezed, each label broke over several lines, and
   // wrapped, the row took three; either way a phone in landscape lost the next row below the menu.
-  const many = !largeText && options.length > MAX_ONE_LINE;
+  const many = segmentsScroll(options.length, largeText);
   const segments = options.map(option => (
     <Segment
       key={option.value}
