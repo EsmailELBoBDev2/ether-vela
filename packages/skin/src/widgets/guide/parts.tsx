@@ -1,6 +1,7 @@
 // Small pieces every Live TV surface draws with: a symbol, a line of text in the guide's type, a
 // pressable that knows its hover and focus, the live badge, a progress bar and a channel logo
 // fitted on its neutral tile.
+import { isFocusVisible } from '../../focus-visible';
 import { GuideRegion, useGuideNavigation } from './focus';
 import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
@@ -132,6 +133,8 @@ export function Press(props: PressProps) {
   const id = nativeID ?? generatedId;
   const [node, setNode] = useState<number | undefined>();
   const [focused, setFocused] = useState(false);
+  // A tap keeps focus on a button without its focus frame. A programme keeps the frame: it marks the choice.
+  const [framed, setFramed] = useState(true);
   const callbacks = useRef({ onKey, onDirectionQuiet, onFocus, onBlur });
   callbacks.current = { onKey, onDirectionQuiet, onFocus, onBlur };
   const focusChanged = useCallback((focused: boolean) => {
@@ -156,7 +159,7 @@ export function Press(props: PressProps) {
   }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged]);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
-  const state = { hovered, focused, pressed };
+  const state = { hovered, focused: focused && (framed || handlesKeys), pressed };
   const still = useReducedMotion();
   const lift = useSharedValue(1);
   useEffect(() => {
@@ -197,7 +200,8 @@ export function Press(props: PressProps) {
       onHoverOut={() => setHovered(false)}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
-      onFocus={() => {
+      onFocus={event => {
+        setFramed(isFocusVisible(event.currentTarget));
         navigation?.focused(id);
         focusChanged(true);
       }}
