@@ -182,6 +182,7 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
     for (const id of entries.keys()) if (entries.size > 256 && !wanted.includes(id)) entries.delete(id);
     await Promise.all(reads);
     const answers = await Promise.all(pending);
+    const measure = guideTiming('listings');
     // Moving the viewport must not blank rows already read in this same window.
     // Reuse only completed, allowed channel entries; an explicit revalidation's
     // read identity still isolates the previous session/policy's data.
@@ -192,13 +193,15 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
         retained.set(id, { archiveDays: entry.archiveDays, programmes: entry.lastReady, ready: true, expires: entry.expires });
     }
     const retryAt = Math.min(...answers.filter(answer => !answer.ready).map(answer => answer.expires));
-    return { channels: channels.map(channel => {
+    const result = { channels: channels.map(channel => {
       const archiveDays = retained.get(channel.id)?.archiveDays;
       return archiveDays === undefined || archiveDays === channel.archiveDays ? channel : { ...channel, archiveDays };
     }), programmes: [...retained.values()].flatMap(answer => answer.programmes),
       loaded: new Set([...retained].filter(([, answer]) => answer.ready).map(([id]) => id)),
       unavailable: new Set(wanted.filter((_, index) => !answers[index]!.ready)),
       retryAt: Number.isFinite(retryAt) ? retryAt : undefined };
+    measure?.();
+    return result;
   })();
   cache.set(key, { at: now, read, value });
   value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
@@ -591,7 +594,17 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     clockModels.set(initial, { at: now, sameDay: at => calendarAt(at).today === shown.today, update });
     return initial;
   });
-  return project(now);
+  const measure = guideTiming('project');
+  const model = project(now);
+  measure?.();
+  return model;
+}
+
+/** Diagnostic builds log what one listings answer costs on the device. */
+function guideTiming(phase: string) {
+  if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
+  const started = performance.now();
+  return () => console.info('Vela guide model', phase, Math.round((performance.now() - started) * 10) / 10);
 }
 
 /**

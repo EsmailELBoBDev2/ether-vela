@@ -44,7 +44,8 @@ function duringSessionOutage(session: Session, media = false): boolean {
 }
 
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
-const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
+const scaleFixture = [1000, 10000, 15000].includes(scaleCount)
+  ? scaleGuide(scaleCount, Math.max(1, Number(process.env.VELA_MOCK_GUIDE_GROUPS) || 1)) : undefined;
 const logoFallbackChannel: V.Channel = {
   id: 'channel-logo-fallback', number: '3000', name: 'Signal Network', kind: 'tv', favorite: false,
   artwork: [{

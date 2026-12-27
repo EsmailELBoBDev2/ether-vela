@@ -671,6 +671,7 @@ export class LiveController {
     })).then(
       models => {
         if (generation !== this.loadGeneration) return;
+        const measure = navigationTiming('guide listings applied', true);
         this.now = Math.max(this.now, Math.floor(this.timing.now() / MINUTE) * MINUTE);
         for (const model of models) {
           const current = advanceGuideClock(model, this.now);
@@ -711,6 +712,7 @@ export class LiveController {
         }
         this.prefetchClock();
         this.emit();
+        measure?.();
       },
       error => {
         if (this.disposed) return;

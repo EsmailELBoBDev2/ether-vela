@@ -1,10 +1,10 @@
 import type { Channel, Programme } from '@vela/protocol/types';
 
 /** Opt-in dense lineup, generated only for the requested channels and time window. */
-export function scaleGuide(count: 1000 | 10000) {
+export function scaleGuide(count: number, groups = 1) {
   const channels: Channel[] = Array.from({ length: count }, (_, i) => ({
     id: `scale-${i}`, number: String(i + 1), name: `Scale ${String(i + 1).padStart(5, '0')}`,
-    kind: 'tv', group: 'Scale', guides: [], artwork: [], favorite: i < 6,
+    kind: 'tv', group: groups > 1 ? `Group ${String(i % groups + 1).padStart(3, '0')}` : 'Scale', guides: [], artwork: [], favorite: i < 6,
   }));
   const byId = new Map(channels.map(c => [c.id, c]));
   return { channels, guide(from: number, until: number, ids: string[]): Programme[] {
