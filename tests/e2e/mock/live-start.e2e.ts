@@ -11,9 +11,12 @@ test('a link to a live channel asks the server for it once', async ({ app, brows
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().endsWith('/playback')) asked.push(request.url());
   });
-  await app.open('/vela/watch/channel-2?kind=channel');
-  await waitForVideoPlayback(browser, screen);
-  expect(asked.length).toBe(1);
+  // The page and the live controller become ready in either order, so one load proves little.
+  for (let load = 1; load <= 6; load++) {
+    await app.open('/vela/watch/channel-2?kind=channel');
+    await waitForVideoPlayback(browser, screen);
+    expect(asked.length).toBe(load);
+  }
   await app.open('/vela/');
 });
 

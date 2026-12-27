@@ -27,6 +27,7 @@ interface LiveContextValue {
 }
 
 const LiveContext = createContext<LiveContextValue | null>(null);
+const LivePendingContext = createContext(false);
 
 /** Save-Data, where the platform reports it (the web's Network Information API). */
 function saveData(): boolean {
@@ -38,6 +39,8 @@ function saveData(): boolean {
 interface ProviderProps {
   /** The signed-in server's controller; null while signed out or where the server has no live TV. */
   controller: LiveController | null;
+  /** The controller may still come: whoever would start a channel without it waits. */
+  pending?: boolean;
   Player?: ComponentType<VelaPlayerViewProps>;
   GuideRow?: ComponentType<GuideRowDrawingProps>;
   GuideSurface?: ComponentType<NativeGuideProps>;
@@ -46,7 +49,7 @@ interface ProviderProps {
 
 /** Wraps the app (always, so the tree never remounts when a controller arrives). It follows the
  * foreground, reduced motion and Save-Data for the controller it is given. */
-export function LiveProvider({ controller, Player, GuideRow, GuideSurface, children }: ProviderProps) {
+export function LiveProvider({ controller, pending = false, Player, GuideRow, GuideSurface, children }: ProviderProps) {
   useEffect(() => {
     controller?.setCanPreview(Player !== undefined);
   }, [controller, Player]);
@@ -75,7 +78,14 @@ export function LiveProvider({ controller, Player, GuideRow, GuideSurface, child
   }, [controller]);
 
   const value = useMemo(() => (controller ? { controller, Player, GuideRow, GuideSurface } : null), [controller, Player, GuideRow, GuideSurface]);
-  return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
+  return <LivePendingContext.Provider value={pending && !controller}>
+    <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
+  </LivePendingContext.Provider>;
+}
+
+/** Whether this session's live controller is still being made. */
+export function useLivePending(): boolean {
+  return useContext(LivePendingContext);
 }
 
 /** The app's live controller and player, or null where the server has no live TV. */

@@ -293,7 +293,8 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useLibraryOrders(store);
   useLibraryViews(store);
   useGuideViews(store);
-  const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
+  const { controller: live, pending: liveSettling } = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
+  const livePending = liveSettling || auth.phase === 'starting' || auth.phase === 'redeeming';
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useRouteSession(state);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
@@ -332,7 +333,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   // The providers wrap the app whether or not they have a value: wrapping on sign-in would remount
   // every route under them (a watch route would start its session again).
   return (
-    <LiveProvider controller={live} Player={VelaPlayerView} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
+    <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
       <MultiviewProvider value={multiview}>
         <ServersProvider value={signedIn ? serverSwitch : null}>
           <AppHost store={store} state={state} live={live}>
@@ -419,7 +420,7 @@ function useRouteSession(state: VelaState): void {
 interface AppHostProps {
   store: Store;
   state: VelaState;
-  live: ReturnType<typeof useLiveController>;
+  live: ReturnType<typeof useLiveController>['controller'];
   children: ReactNode;
 }
 

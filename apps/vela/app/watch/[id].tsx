@@ -16,7 +16,7 @@ import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } 
 import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
-import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
+import { initialWatchMute, useLiveContext, useLivePending, useLiveView, useLiveWatch, type LiveController } from '@vela/skin/src/widgets/guide';
 import { episodeSpoilerCard, playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { removalIsBack } from '@vela/skin/src/back-holds';
 import { backFromNavigation, nextTitleLabel, playQueueEpisodes, ScopedBackProvider, useBackHeld, useNextEpisodes, useScopedBack, useScopedBackHost, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode, type PlayQueue } from '@vela/skin/src/widgets/player';
@@ -110,20 +110,22 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const navigation = useNavigation();
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
   const live = useLiveContext();
+  const livePending = useLivePending();
   const liveView = useLiveView(target.kind === 'channel' || target.kind === 'programme');
   // A channel's session is the live controller's: its plan, its refusal (or a retry on the
-  // server's terms) and Try again all come from the tile tuned to this channel.
+  // server's terms) and Try again all come from the tile tuned to this channel. While the controller
+  // is still being made the page waits for it: starting the channel itself would ask for it twice.
   const tile = liveView.tile.channelId === id ? liveView.tile : null;
-  const owned = target.kind === 'channel' && live ? {
+  const owned = target.kind === 'channel' && (live || livePending) ? {
     plan: tile?.plan ?? null,
     presented: tile?.presented,
     initialSound: { muted: initialWatchMute(tile) },
     defaultMuted: tile?.fullscreen ? false : undefined,
     failure: tile?.failure ?? null,
     retrying: tile?.retrying ?? null,
-    snapshot: (value: Parameters<typeof live.controller.tileSnapshot>[0]) => live.controller.tileSnapshot(value, 'watch'),
-    retry: () => live.controller.retryWatch(id),
-    updatePlan: (plan: Parameters<typeof live.controller.updateWatchPlan>[0]) => live.controller.updateWatchPlan(plan),
+    snapshot: (value: Parameters<LiveController['tileSnapshot']>[0]) => live?.controller.tileSnapshot(value, 'watch'),
+    retry: () => live?.controller.retryWatch(id),
+    updatePlan: (plan: Parameters<LiveController['updateWatchPlan']>[0]) => live?.controller.updateWatchPlan(plan),
   } : undefined;
   // Android's picture-in-picture window keeps the watch on screen while the app is in the background.
   const { width, height } = useWindowDimensions();
