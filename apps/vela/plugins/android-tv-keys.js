@@ -511,7 +511,14 @@ ${focusAwareClipping}
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
       var listOwner = currentFocus
       while (listOwner != null) {
-        if (listOwner is app.ether.vela.list.VelaListView && listOwner.handleListKey(event)) return true
+        if (listOwner is app.ether.vela.list.VelaListView) {
+          if (listOwner.handleListKey(event)) return true
+          if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return super.dispatchKeyEvent(event)
+          break
+        }
         listOwner = listOwner.parent as? android.view.View
       }
       if (dispatchVelaSearchKey(event)) return true

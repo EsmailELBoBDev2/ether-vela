@@ -8,14 +8,18 @@ export interface ListRow {
   detail?: string;
   extra?: string;
   leading?: string;
+  icon?: { paths: readonly string[]; stroke?: boolean };
   trailing?: string;
   image?: string;
   checked?: boolean;
   marked?: boolean;
+  warning?: boolean;
+  pending?: boolean;
   disabled?: boolean;
   progress?: number;
   label?: string;
   testID?: string;
+  accessory?: string;
 }
 
 export interface ListLook {
@@ -23,6 +27,7 @@ export interface ListLook {
   ink: string;
   secondary: string;
   accent: string;
+  warning?: string;
   focus: string;
   focusInk?: string;
   focusEdge?: string;
@@ -33,6 +38,7 @@ export interface ListLook {
   font?: string;
   titleSize: number;
   titleWeight?: string;
+  titleLines?: number;
   detailSize?: number;
   padding?: number;
   gap?: number;
@@ -41,7 +47,13 @@ export interface ListLook {
   imageWidth?: number;
   imageHeight?: number;
   imageRadius?: number;
+  centred?: boolean;
   check?: 'leading' | 'trailing';
+}
+
+export interface ListUpdate {
+  index: number;
+  row: ListRow;
 }
 
 export interface ListWindow {
@@ -62,13 +74,18 @@ export interface ListEvent {
 
 export interface NativeListProps extends ViewProps {
   rows: readonly ListRow[];
+  /** Overrides over the current lineup. Each window is complete, so React may skip an intermediate one. */
+  updates?: readonly ListUpdate[];
   look: ListLook;
   selected?: string;
+  initialFocus?: string;
   autoFocus?: boolean;
   trap?: boolean;
+  columns?: number;
   active?: boolean;
   still?: boolean;
   bottomPadding?: number;
+  statusBarTop?: boolean;
   toTop?: number;
   onPick(event: ListEvent): void;
   onRowFocus?(event: ListEvent): void;

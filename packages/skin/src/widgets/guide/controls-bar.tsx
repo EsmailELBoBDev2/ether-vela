@@ -1,3 +1,4 @@
+import { listItemForEvent } from '../../native-list-model';
 import { useNativeList } from '../../native-list';
 import { controlHeight } from '../../control-height';
 // The guide's controls: chips, pills and the pieces of its toolbar (days, the time stepper,
@@ -411,13 +412,13 @@ export function GuideMenuItems<T extends string | number>({ look, options, selec
 }) {
   const NativeList = useNativeList();
   const { fontScale } = useWindowDimensions();
-  const rows = useMemo(() => options.map(option => ({ id: String(option.value), title: option.label, kind: 'choice' as const })), [options]);
+  const rows = useMemo(() => options.map(option => ({ id: String(option.value), title: option.label, value: option.value, kind: 'choice' as const })), [options]);
   if (NativeList) {
-    const rowHeight = lines === undefined ? MENU_ROW : 44;
+    const rowHeight = lines === undefined ? MENU_ROW : 18 + lines * 16;
     return <NativeList rows={rows} selected={String(selected)} active={active} autoFocus onClose={onClose}
-      onPick={({ index }) => { const option = options[index]; if (option) onPick(option.value); }}
+      onPick={event => { const row = listItemForEvent(rows, event); if (row) onPick(row.value); }}
       look={{ height: rowHeight, ink: look.ink, secondary: look.inkSecondary, accent: look.accent,
-        focus: look.controlHover, font: look.font(400).fontFamily, titleSize: 14, check: 'leading' }}
+        focus: look.controlHover, font: look.font(400).fontFamily, titleSize: 14, titleLines: lines, check: 'leading' }}
       style={{ minHeight: 0, flexShrink: 1, width: maxWidth ?? 200,
         height: Math.min(room ?? MENU_HEIGHT, rows.length * rowHeight * Math.max(1, fontScale)) }} />;
   }

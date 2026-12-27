@@ -4,18 +4,22 @@ internal data class Row(
   val id: String, val title: String, val kind: String,
   val detail: String, val extra: String, val leading: String, val trailing: String,
   val image: String, val checked: Boolean, val marked: Boolean, val disabled: Boolean,
-  val progress: Float, val label: String, val testId: String,
+  val icon: RowIcon?, val progress: Float, val label: String, val testId: String, val warning: Boolean, val pending: Boolean, val accessory: String,
 ) {
   val canSelect get() = kind != "heading" && !disabled
 }
 
-internal data class Rows(val generation: Long, val values: List<Row>, val indices: Map<String, Int>)
-
-internal fun nextSelectable(rows: List<Row>, from: Int, step: Int): Int {
-  var index = from + step
-  while (index in rows.indices) {
-    if (rows[index].canSelect) return index
-    index += step
+internal data class Rows(
+  val generation: Long, val values: List<Row>, val indices: Map<String, Int>, val selectable: IntArray,
+) {
+  fun next(from: Int, step: Int): Int {
+    val match = selectable.binarySearch(from)
+    val insertion = if (match < 0) -match - 1 else match
+    val target = if (step > 0) insertion + if (match >= 0) 1 else 0 else insertion - 1
+    return selectable.getOrElse(target) { -1 }
   }
-  return -1
 }
+
+internal data class RowPatch(val base: Long, val generation: Long, val updates: Map<Int, Row>)
+
+internal data class RowIcon(val paths: List<String>, val stroke: Boolean)

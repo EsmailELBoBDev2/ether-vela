@@ -19,7 +19,7 @@ import type { LiveController, LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
-import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex } from '@vela/core';
+import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis } from '@vela/core';
 import { GuideTile } from './header-tile';
 import type { TileView } from './tile';
 import { GuideHero } from './hero';
@@ -205,11 +205,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   if (handOff) gridKey.current = `${handOff.channelId}|${handOff.minute}`;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
   // opens on All channels instead of an empty guide; the stored choice is kept as it is.
-  const { rows, fallsBack } = useMemo(() => {
+  const { rows, fallsBack, pinned } = useMemo(() => {
     const kept = keptGuideRows(listingRows, filter, tabOn);
     const fallsBack = !choiceTouched && !kept.length;
     const pinned = handOff && !fallsBack && guideRowIndex(kept, handOff.channelId) < 0 ? handOff.channelId : undefined;
     return {
+      pinned,
       fallsBack: fallsBack || kept === listingRows,
       rows: fallsBack ? listingRows : pinned ? listingRows.filter(c => keeps(c, filter, tabOn) || c.id === pinned) : kept,
     };
@@ -218,6 +219,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const shownTab = fallsBack ? '' : tabOn;
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = !small || mode === 'guide';
+  const blankLineup = guideRowsBasis(listingRows)?.base;
+  const nowLineup = useMemo(() => {
+    if (showGrid || !blankLineup || shownFilter === 'listed') return undefined;
+    return pinned
+      ? blankLineup.filter(channel => keeps(channel, shownFilter, shownTab) || channel.id === pinned)
+      : keptGuideRows(blankLineup, shownFilter, shownTab);
+  }, [showGrid, blankLineup, shownFilter, shownTab, pinned]);
   const gridInstance = opening ? `${gridKey.current}#${opening}` : gridKey.current;
   useEffect(() => {
     controller.setRecordingListTime(visible && !showGrid && model.startsAt !== undefined
@@ -556,6 +564,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           liveView={controller.view}
           model={model}
           rows={rows}
+          nowLineup={nowLineup}
+          nowPreviewHeight={previewAvailable ? previewHeight : 0}
           initialWidth={viewport.width - (landscape && preview ? previewWidth : 0) - (small ? 0 : 16)}
           small={small}
           compact={landscape}
@@ -593,6 +603,8 @@ interface BodyProps {
   look: GuideLook;
   model: GuideModel;
   rows: GuideChannel[];
+  nowLineup?: GuideChannel[];
+  nowPreviewHeight: number;
   initialWidth: number;
   small: boolean;
   compact: boolean;
@@ -623,7 +635,8 @@ function GuideBody(props: BodyProps) {
       <GuideStatus look={look} text={msg('live.noMatches')} action={msg('live.allChannels')} onRetry={props.onAll} />
     );
   if (!props.showGrid) return <NowList handle={props.nowList} look={look} rows={rows}
-    onWatch={props.onWatch} onVisible={props.onVisible} phone={props.phone} still={props.still} />;
+    onWatch={props.onWatch} onVisible={props.onVisible} phone={props.phone} still={props.still}
+    active={props.active} lineup={props.nowLineup} previewHeight={props.nowPreviewHeight} />;
   return (
     <View
       style={{

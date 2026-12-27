@@ -9,9 +9,12 @@ class VelaListModule : Module() {
     View(VelaListView::class) {
       Events("onPick", "onRowFocus", "onRowMenu", "onClose", "onWindow")
       Prop("data") { view: VelaListView, json: String -> view.receive(json) }
+      Prop("updates") { view: VelaListView, json: String -> view.receivePatch(json) }
       Prop("palette") { view: VelaListView, json: String -> view.setPalette(json) }
+      Prop("initialFocus") { view: VelaListView, value: String -> view.initialFocus = value }
       Prop("selected") { view: VelaListView, value: String -> view.selectedId = value }
       Prop("autoFocus") { view: VelaListView, value: Boolean -> view.autoFocus = value }
+      Prop("columns") { view: VelaListView, value: Int -> view.columns = value.coerceAtLeast(1) }
       Prop("trap") { view: VelaListView, value: Boolean -> view.trap = value }
       Prop("active") { view: VelaListView, value: Boolean -> view.active = value }
       Prop("still") { view: VelaListView, value: Boolean -> view.still = value }

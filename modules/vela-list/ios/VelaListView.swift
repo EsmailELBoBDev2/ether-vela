@@ -6,15 +6,18 @@ import UIKit
 private final class ListLayout: UICollectionViewLayout {
     var rowHeight: CGFloat = 44
     var bottom: CGFloat = 0
+    var columns = 1
+    var rtl = false
+    var lineCount: Int { (count + columns - 1) / columns }
     private var count: Int { collectionView?.numberOfItems(inSection: 0) ?? 0 }
 
     override var collectionViewContentSize: CGSize {
-        CGSize(width: collectionView?.bounds.width ?? 0, height: CGFloat(count) * rowHeight + bottom)
+        CGSize(width: collectionView?.bounds.width ?? 0, height: CGFloat(lineCount) * rowHeight + bottom)
     }
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-        let start = max(0, Int(floor(rect.minY / rowHeight)))
-        let end = min(count, Int(ceil(rect.maxY / rowHeight)))
+        let start = max(0, Int(floor(rect.minY / rowHeight)) * columns)
+        let end = min(count, Int(ceil(rect.maxY / rowHeight)) * columns)
         guard start < end else { return [] }
         return (start..<end).compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }
     }
@@ -22,8 +25,10 @@ private final class ListLayout: UICollectionViewLayout {
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
         guard indexPath.item >= 0, indexPath.item < count else { return nil }
         let attributes = UICollectionViewLayoutAttributes(forCellWith: indexPath)
-        attributes.frame = CGRect(x: 0, y: CGFloat(indexPath.item) * rowHeight,
-                                  width: collectionView?.bounds.width ?? 0, height: rowHeight)
+        let width = (collectionView?.bounds.width ?? 0) / CGFloat(columns)
+        let column = indexPath.item % columns
+        attributes.frame = CGRect(x: CGFloat(rtl ? columns - 1 - column : column) * width,
+                                  y: CGFloat(indexPath.item / columns) * rowHeight, width: width, height: rowHeight)
         return attributes
     }
 
@@ -40,8 +45,11 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private static let decoder = DispatchQueue(label: "app.ether.vela.list.decode", qos: .userInitiated)
     private var generation = -1
     private var rows: [ListRow] = []
+    private var overrides: [Int: ListRow] = [:]
+    private var pendingPatch: ListPatch?
+    private var patchGeneration = -1
+    private func row(at index: Int) -> ListRow { overrides[index] ?? rows[index] }
     private var indices: [String: Int] = [:]
-    private var firstSelectable: Int?
     private var palette = ListPalette([:])
     private var paletteJSON = ""
     private var stylingChanged = false
@@ -65,13 +73,16 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private lazy var longPress = UILongPressGestureRecognizer(target: self, action: #selector(openMenu(_:)))
     private var lastFocused: IndexPath?
     var selected = ""
+    var initialFocus = ""
     var active = true
     var autoFocus = false
     var trap = false
+    var columns = 1
     var still = false
     var rtl = false
     var fontScale: CGFloat = 1
     var bottomPadding: CGFloat = 0
+    var statusBarTop = false
     var diagnostics = false
     var dismissible = false
     var hasRowMenu = false
@@ -85,7 +96,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         collection.showsVerticalScrollIndicator = false
         collection.contentInsetAdjustmentBehavior = .never
         #if os(iOS)
-        collection.scrollsToTop = true
+        collection.scrollsToTop = false
         #else
         collection.remembersLastFocusedIndexPath = true
         longPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
@@ -133,6 +144,31 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         }
     }
 
+    func receivePatch(_ json: String) {
+        Self.decoder.async { [weak self] in
+            guard let patch = try? JSONDecoder().decode(ListPatch.self, from: Data(json.utf8)) else { return }
+            DispatchQueue.main.async { self?.applyPatch(patch) }
+        }
+    }
+
+    private func applyPatch(_ patch: ListPatch) {
+        if patch.base > generation {
+            if patch.generation > (pendingPatch?.generation ?? -1) { pendingPatch = patch }
+            return
+        }
+        guard patch.base == generation, patch.generation > patchGeneration else { return }
+        patchGeneration = patch.generation
+        let previous = overrides
+        overrides.removeAll(keepingCapacity: true)
+        for update in patch.updates where rows.indices.contains(update.index) && rows[update.index].id == update.row.id {
+            overrides[update.index] = update.row
+        }
+        for case let cell as DrawnCell in collection.visibleCells {
+            guard let path = collection.indexPath(for: cell), previous[path.item] != overrides[path.item] else { continue }
+            configure(cell, path)
+        }
+    }
+
     private func apply(_ snapshot: ListSnapshot, _ index: [String: Int], first: Int?) {
         guard snapshot.generation > generation else { return }
         let position = lastFocused?.item ?? preferred?.item
@@ -140,12 +176,17 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         let initial = rows.isEmpty
         generation = snapshot.generation
         rows = snapshot.rows
+        overrides.removeAll()
         indices = index
-        firstSelectable = first
-        preferred = (previous.flatMap { index[$0] } ?? index[selected] ?? first).map { IndexPath(item: $0, section: 0) }
+        let target = (previous.flatMap { index[$0] } ?? index[initialFocus]).flatMap { rows[$0].selectable ? $0 : nil } ?? first
+        preferred = target.map { IndexPath(item: $0, section: 0) }
         lastFocused = nil
         collection.reloadData()
-        if initial, let preferred, !selected.isEmpty { reveal(preferred) }
+        if let patch = pendingPatch, patch.base <= generation {
+            pendingPatch = nil
+            applyPatch(patch)
+        }
+        if initial, let preferred, !initialFocus.isEmpty { reveal(preferred) }
         requestWindow()
         if !tookFocus { acquireFocus() }
     }
@@ -160,16 +201,21 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     func applyProps() {
         let height = max(1, palette.height * max(1, fontScale))
-        if height != listLayout.rowHeight || bottomPadding != listLayout.bottom {
+        if height != listLayout.rowHeight || bottomPadding != listLayout.bottom || columns != listLayout.columns || rtl != listLayout.rtl {
             listLayout.rowHeight = height
             listLayout.bottom = bottomPadding
+            listLayout.columns = columns
+            listLayout.rtl = rtl
             listLayout.invalidateLayout()
         }
         collection.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
         longPress.isEnabled = active && hasRowMenu
+        #if os(iOS)
+        collection.scrollsToTop = active && statusBarTop
+        #endif
         for case let cell as DrawnCell in collection.visibleCells {
             guard let path = collection.indexPath(for: cell), rows.indices.contains(path.item) else { continue }
-            let row = rows[path.item]
+            let row = row(at: path.item)
             if stylingChanged || cell.selectedRow != (selected == row.id) || cell.rtl != rtl || cell.fontScale != fontScale {
                 configure(cell, path)
             }
@@ -263,8 +309,12 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     private func configure(_ cell: DrawnCell, _ path: IndexPath) {
-        let row = rows[path.item]
+        let row = row(at: path.item)
         cell.bind(row: row, palette: palette, selected: selected == row.id, rtl: rtl, fontScale: fontScale)
+        cell.openAccessory = { [weak self, weak cell] in
+            guard let self, let cell, let index = self.collection.indexPath(for: cell), let event = self.fact(index) else { return }
+            self.onRowMenu(event)
+        }
     }
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt path: IndexPath) {
@@ -368,8 +418,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         windowWork = nil
         guard !rows.isEmpty, collection.bounds.height > 0 else { return }
         let y = max(0, collection.contentOffset.y)
-        let first = min(rows.count - 1, Int(y / listLayout.rowHeight))
-        let last = max(first, min(rows.count - 1, Int((y + collection.bounds.height) / listLayout.rowHeight)))
+        let first = min(rows.count - 1, Int(y / listLayout.rowHeight) * columns)
+        let last = max(first, min(rows.count - 1, Int((y + collection.bounds.height) / listLayout.rowHeight) * columns + columns - 1))
         let value = ListWindow(first: first, last: last, offset: y, height: collection.bounds.height)
         guard visibleRange != value else { return }
         visibleRange = value
@@ -395,8 +445,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         lastFrame = frame.timestamp
         frameCount += 1
         let drawn = Int(frame.timestamp * 1000)
-        for key in keys { print("Vela native list key \(Int(key * 1000)) drawn \(drawn)") }
-        keys.removeAll(keepingCapacity: true)
+        for key in keys where key <= frame.timestamp { print("Vela native list key \(Int(key * 1000)) drawn \(drawn)") }
+        keys.removeAll { $0 <= frame.timestamp }
         if frame.timestamp - started >= 1 {
             print("Vela native list frames \(frameCount) worst \(worstFrame * 1000) ms")
             started = frame.timestamp; worstFrame = 0; frameCount = 0

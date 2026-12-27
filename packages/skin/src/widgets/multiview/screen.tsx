@@ -1,3 +1,4 @@
+import { useNativeList } from '../../native-list';
 // The multiview screen: up to four live tiles side by side (2-up, 2×2, 1 big + 3 small). Focus
 // carries the audio; a long press (Select held on the Siri Remote, a held touch, a click on the
 // focused tile on the web) takes a tile full screen and back. Select on TV, or a tile's options
@@ -529,6 +530,7 @@ function TilePanel({ look, frameWidth, still, open, panel, view, channels, byId,
   byId: Map<string, GuideChannel>; controller: MultiviewController; onClose(): void; onAdd(): void; onMode(mode: 'actions' | 'channels'): void;
 }) {
   const progress = useRef(new Animated.Value(0)).current;
+  const taken = useMemo(() => new Set(view.tiles.map(tile => tile.channelId)), [view.tiles]);
   const [shown, setShown] = useState<Panel | null>(null);
   // The press that opened the panel ends over its backdrop (a click follows pointer up on the web):
   // the backdrop closes only for a later press.
@@ -598,16 +600,37 @@ function TilePanel({ look, frameWidth, still, open, panel, view, channels, byId,
         // A sibling of the sliding panel, placed by its edges: inside the natively moved panel the
         // list collapsed to nothing on tvOS. It fades with the panel.
         <Animated.View style={{ position: 'absolute', right: gutter, width: Math.max(0, width - gutter * 2), top: look.px(TV ? 168 : 96), bottom: gutter / 2, opacity: progress }}>
-          <ChannelList look={look} channels={channels} current={tile?.channelId ?? ''} taken={new Set(view.tiles.map(t => t.channelId))} onChoose={choose} />
+          <ChannelList look={look} channels={channels} current={tile?.channelId ?? ''} taken={taken} active={open} onClose={onClose} onChoose={choose} />
         </Animated.View>
       ) : null}
     </View>
   );
 }
 
-function ChannelList({ look, channels, current, taken, onChoose }: {
+interface ChannelListProps {
   look: MultiviewLook; channels: GuideChannel[]; current: string; taken: Set<string>; onChoose(id: string): void;
-}) {
+}
+
+function ChannelList(props: ChannelListProps & { active: boolean; onClose?(): void }) {
+  const NativeList = useNativeList();
+  const { look, channels, current, taken, onChoose, onClose, active } = props;
+  const rows = useMemo(() => NativeList ? channels.map(item => ({
+    id: item.id, title: item.name, kind: 'channel' as const, leading: item.number,
+    detail: item.now, image: item.logo || undefined, checked: taken.has(item.id),
+  })) : [], [NativeList, channels, taken]);
+  if (!NativeList) return <ReactChannelList {...props} />;
+  return <NativeList rows={rows} selected={current} active={active} autoFocus onClose={onClose} onPick={({ id }) => onChoose(id)}
+    style={{ flex: 1, minHeight: 0 }} look={{
+      height: look.px(TV ? 104 : 64), inset: look.px(TV ? 6 : 3), radius: look.radiusCell,
+      padding: look.px(TV ? 14 : 10), gap: look.px(TV ? 18 : 12),
+      imageWidth: look.px(TV ? 104 : 64), imageHeight: look.px(TV ? 62 : 38), imageRadius: look.px(TV ? 10 : 6),
+      imageBackground: look.logoTile, ink: look.ink, secondary: look.inkSecondary, accent: look.accent,
+      focus: look.ink, focusInk: look.inkInverse, selected: look.live, font: look.font(700).fontFamily,
+      titleSize: look.px(TV ? 15 : 13), titleWeight: '700', detailSize: look.px(TV ? 13 : 11),
+    }} />;
+}
+
+function ReactChannelList({ look, channels, current, taken, onChoose }: ChannelListProps) {
   const row = look.px(TV ? 104 : 64);
   const start = Math.max(0, channels.findIndex(channel => channel.id === current));
   // Rows are drawn a page at a time as the list scrolls toward its end, so a long lineup costs

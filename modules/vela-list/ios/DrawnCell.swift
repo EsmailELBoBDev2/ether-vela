@@ -1,3 +1,4 @@
+import CoreText
 import React
 import SDWebImage
 import SDWebImageSVGCoder
@@ -5,31 +6,44 @@ import UIKit
 
 struct ListPalette {
     let raw: [String: Any]
-    init(_ raw: [String: Any]) { self.raw = raw }
-    func size(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { (raw[key] as? NSNumber)?.doubleValue ?? fallback }
-    func colour(_ key: String) -> CGColor? {
-        guard let number = raw[key] as? NSNumber else { return nil }
-        let n = UInt32(truncatingIfNeeded: number.int64Value)
-        return UIColor(red: CGFloat((n >> 16) & 255) / 255, green: CGFloat((n >> 8) & 255) / 255,
-                       blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255).cgColor
+    private let colours: [String: CGColor]
+    init(_ raw: [String: Any]) {
+        self.raw = raw
+        colours = ["ink", "secondary", "accent", "warning", "focus", "focusInk", "focusEdge", "selected",
+                   "background", "separator", "imageBackground"].reduce(into: [:]) { result, key in
+            guard let number = raw[key] as? NSNumber else { return }
+            let n = UInt32(truncatingIfNeeded: number.int64Value)
+            result[key] = UIColor(red: CGFloat((n >> 16) & 255) / 255, green: CGFloat((n >> 8) & 255) / 255,
+                                  blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255).cgColor
+        }
     }
+    func size(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { (raw[key] as? NSNumber)?.doubleValue ?? fallback }
+    func colour(_ key: String) -> CGColor? { colours[key] }
+    var centred: Bool { raw["centred"] as? Bool == true }
     var height: CGFloat { size("height", 44) }
     var checkLeading: Bool { raw["check"] as? String == "leading" }
 }
 
 // The cell composes Core Animation layers. Text/layout and image requests are set on binding
 // or geometry changes. The focus update paints the existing layers in place.
-final class DrawnCell: UICollectionViewCell {
+final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private let fill = CALayer(), imageSurface = CALayer(), picture = CALayer()
+    private let iconSurface = CALayer(), iconMask = CALayer()
     private let progress = CALayer(), elapsed = CALayer(), separator = CALayer()
-    private let labels = (0..<7).map { _ in CATextLayer() }
-    private var inks: [CGColor?] = Array(repeating: nil, count: 7)
+    private let labels = (0..<9).map { _ in CATextLayer() }
+    private var inks: [CGColor?] = Array(repeating: nil, count: 9)
     private var count = 0
     private var row: ListRow?
+    private var accessoryRect = CGRect.null
+    var openAccessory: (() -> Void)?
+    #if os(iOS)
+    private lazy var accessoryTap = UITapGestureRecognizer(target: self, action: #selector(tapAccessory))
+    #endif
     private var palette = ListPalette([:])
     private var loading: SDWebImageCombinedOperation?
     private var imageKey: String?
     private var pictureURL: String?
+    private var iconKey: String?
     private var visible = false
     private(set) var selectedRow = false
     private(set) var rtl = false
@@ -37,14 +51,29 @@ final class DrawnCell: UICollectionViewCell {
     private var focused = false
     private var pendingLayout = true
     private var lastSize = CGSize.zero
-    private static let fonts = NSCache<NSString, UIFont>()
+    private final class Face {
+        let ui: UIFont
+        let core: CTFont
+        init(_ font: UIFont) {
+            ui = font
+            core = CTFontCreateWithName(font.fontName as CFString, font.pointSize, nil)
+        }
+    }
+    private static let fonts = NSCache<NSString, Face>()
+    private static let icons = NSCache<NSString, CGImage>()
+    private static let iconDecoder = DispatchQueue(label: "app.ether.vela.list.icons", qos: .userInitiated)
     private static let registerSVG: Void = { SDImageCodersManager.shared.addCoder(SDImageSVGCoder.shared) }()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         _ = Self.registerSVG
-        [fill, imageSurface, separator, progress, elapsed].forEach(contentView.layer.addSublayer)
+        backgroundConfiguration = .clear()
+        automaticallyUpdatesBackgroundConfiguration = false
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+        [fill, imageSurface, iconSurface, separator, progress, elapsed].forEach(contentView.layer.addSublayer)
         imageSurface.addSublayer(picture)
+        iconSurface.mask = iconMask
         imageSurface.masksToBounds = true
         picture.contentsGravity = .resizeAspect
         for layer in labels {
@@ -53,6 +82,10 @@ final class DrawnCell: UICollectionViewCell {
             contentView.layer.addSublayer(layer)
         }
         isAccessibilityElement = true
+        #if os(iOS)
+        accessoryTap.delegate = self
+        addGestureRecognizer(accessoryTap)
+        #endif
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -61,6 +94,8 @@ final class DrawnCell: UICollectionViewCell {
         super.prepareForReuse()
         cancelImage()
         row = nil
+        iconKey = nil
+        iconMask.contents = nil
         focused = false
     }
 
@@ -79,19 +114,33 @@ final class DrawnCell: UICollectionViewCell {
         accessibilityTraits = row.kind == "heading" ? .header : .button
         if row.disabled == true { accessibilityTraits.insert(.notEnabled) }
         if selected || row.checked == true { accessibilityTraits.insert(.selected) }
+        accessibilityCustomActions = row.accessory.map { label in
+            [UIAccessibilityCustomAction(name: label) { [weak self] _ in
+                self?.openAccessory?()
+                return self != nil
+            }]
+        }
         pendingLayout = true
         setNeedsLayout()
     }
 
-    private func font(size: CGFloat, weight: String) -> UIFont {
+    #if os(iOS)
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        accessoryRect.contains(touch.location(in: self))
+    }
+    @objc private func tapAccessory() { openAccessory?() }
+    #endif
+
+    private func font(size: CGFloat, weight: String) -> Face {
         let family = palette.raw["font"] as? String
         let key = "\(family ?? "")|\(size)|\(weight)" as NSString
         if let cached = Self.fonts.object(forKey: key) { return cached }
         let value = RCTFont.update(nil, withFamily: family, size: NSNumber(value: Double(size)),
                                    weight: weight, style: nil, variant: nil, scaleMultiplier: 1) ?? .systemFont(ofSize: size)
         Self.fonts.countLimit = 48
-        Self.fonts.setObject(value, forKey: key)
-        return value
+        let face = Face(value)
+        Self.fonts.setObject(face, forKey: key)
+        return face
     }
 
     override func layoutSubviews() {
@@ -117,32 +166,59 @@ final class DrawnCell: UICollectionViewCell {
         separator.frame = CGRect(x: 0, y: height - 1, width: width, height: 1)
 
         func x(_ leading: CGFloat, _ w: CGFloat) -> CGFloat { rtl ? width - leading - w : leading }
-        func text(_ string: String?, _ start: CGFloat, _ w: CGFloat, _ mid: CGFloat, _ face: UIFont, _ ink: String) {
+        func text(_ string: String?, _ start: CGFloat, _ w: CGFloat, _ mid: CGFloat, _ face: Face, _ ink: String, lines: CGFloat = 1) {
             guard let string, !string.isEmpty, w >= 1, count < labels.count else { return }
             let label = labels[count]
             label.isHidden = false
             label.zPosition = 0
-            label.alignmentMode = rtl ? .right : .left
-            label.font = face
-            label.fontSize = face.pointSize
+            label.alignmentMode = palette.centred ? .center : rtl ? .right : .left
+            label.isWrapped = lines > 1
+            label.font = face.core
+            label.fontSize = face.ui.pointSize
             label.string = string
             inks[count] = palette.colour(ink)
-            label.frame = CGRect(x: x(start, w), y: mid - ceil(face.lineHeight) / 2, width: w, height: ceil(face.lineHeight))
+            let lineHeight = ceil(face.ui.lineHeight)
+            let textHeight = lines > 1
+                ? min(lines * lineHeight, ceil((string as NSString).boundingRect(with: CGSize(width: w, height: lines * lineHeight),
+                    options: [.usesLineFragmentOrigin], attributes: [.font: face.ui], context: nil).height))
+                : lineHeight
+            label.frame = CGRect(x: x(start, w), y: mid - textHeight / 2, width: w, height: textHeight)
             count += 1
         }
 
-        if palette.checkLeading {
+        accessoryRect = .null
+        if row.accessory != nil {
+            end -= 36
+            accessoryRect = CGRect(x: x(end, 36), y: 0, width: 36, height: height)
+            text("⋯", end + 9, 27, height / 2, titleFont, "secondary")
+            end -= gap
+        }
+        if palette.checkLeading && row.kind != "heading" {
             let w = max(14, titleSize)
-            if chosen { text("✓", start, w, height / 2, titleFont, "accent") }
+            if chosen || row.pending == true { text(row.pending == true ? "◌" : "✓", start, w, height / 2, titleFont, "accent") }
             start += w + gap
         }
-        let tail: String? = chosen && !palette.checkLeading && row.kind != "track" ? "✓" : row.trailing ?? (row.marked == true ? "★" : nil)
-        if let tail, !tail.isEmpty {
+        let tail: String? = !palette.checkLeading && row.pending == true ? "◌"
+            : chosen && !palette.checkLeading && row.kind != "track" ? "✓" : row.trailing ?? (row.marked == true ? "★" : nil)
+        if row.marked == true, row.trailing != nil {
+            end -= 14
+            text(row.kind == "track" ? "♥" : "★", end, 14, height / 2, detailFont, "accent")
+            end -= gap
+        }
+        if let tail, !tail.isEmpty, !palette.centred {
             let w = row.trailing == nil ? max(16, titleSize) : 54
             end -= w
             text(tail, end, w, height / 2, detailFont, row.trailing == nil ? "accent" : "secondary")
             end -= gap
         }
+        if let icon = row.icon, !icon.paths.isEmpty {
+            iconSurface.isHidden = false
+            let side: CGFloat = 18
+            iconSurface.frame = CGRect(x: x(start, 22) + 2, y: (height - side) / 2, width: side, height: side)
+            iconMask.frame = iconSurface.bounds
+            setIcon(icon, side: side)
+            start += 22 + gap
+        } else { iconSurface.isHidden = true }
         if let leading = row.leading, !leading.isEmpty, row.kind != "channel" {
             let w: CGFloat = row.kind == "track" ? 28 : 24
             text(leading, start, w, height / 2, detailFont, "secondary")
@@ -168,10 +244,10 @@ final class DrawnCell: UICollectionViewCell {
 
         let name = row.kind == "channel" ? row.leading.map { "\($0) · \(row.title)" } ?? row.title : row.title
         let lines = 1 + (row.detail?.isEmpty == false ? 1 : 0) + (row.extra?.isEmpty == false ? 1 : 0)
-        let step = max(titleFont.lineHeight, detailFont.lineHeight)
+        let step = max(titleFont.ui.lineHeight, detailFont.ui.lineHeight)
         let y = height / 2 - CGFloat(lines - 1) * step / 2
         let available = end - start
-        text(name, start, available, y, titleFont, row.kind == "heading" ? "secondary" : "ink")
+        text(name, start, available, y, titleFont, row.warning == true ? "warning" : row.kind == "heading" ? "secondary" : "ink", lines: palette.size("titleLines", 1))
         text(row.detail, start, available, y + step, detailFont, "secondary")
         text(row.extra, start, available, y + CGFloat(lines - 1) * step, detailFont, "secondary")
         for i in count..<labels.count { labels[i].isHidden = true }
@@ -190,6 +266,34 @@ final class DrawnCell: UICollectionViewCell {
         if visible { loadImage() }
     }
 
+    private func setIcon(_ icon: ListIcon, side: CGFloat) {
+        let pixels = side * traitCollection.displayScale
+        let key = "\(pixels)|\(icon.stroke == true)|\(icon.paths.joined(separator: "|"))"
+        guard key != iconKey else { return }
+        iconKey = key
+        if let cached = Self.icons.object(forKey: key as NSString) {
+            iconMask.contents = cached
+            return
+        }
+        iconMask.contents = nil
+        Self.iconDecoder.async { [weak self] in
+            let paint = icon.stroke == true ? "fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'" : "fill='white'"
+            let paths = icon.paths.map { "<path d='\($0)' \(paint)/>" }.joined()
+            let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>\(paths)</svg>"
+            let options: [SDImageCoderOption: Any] = [.decodeThumbnailPixelSize: NSValue(cgSize: CGSize(width: pixels, height: pixels))]
+            guard let bitmap = SDImageSVGCoder.shared.decodedImage(with: Data(svg.utf8), options: options)?.cgImage else { return }
+            Self.icons.countLimit = 64
+            Self.icons.setObject(bitmap, forKey: key as NSString)
+            DispatchQueue.main.async {
+                guard let self, self.iconKey == key else { return }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.iconMask.contents = bitmap
+                CATransaction.commit()
+            }
+        }
+    }
+
     func highlight(_ value: Bool) {
         focused = value
         CATransaction.begin()
@@ -203,6 +307,7 @@ final class DrawnCell: UICollectionViewCell {
         fill.borderWidth = focused && palette.colour("focusEdge") != nil ? 2 : 0
         fill.borderColor = palette.colour("focusEdge")
         let contrast = focused ? palette.colour("focusInk") : nil
+        iconSurface.backgroundColor = row?.warning == true ? palette.colour("warning") : contrast ?? palette.colour("ink")
         for i in 0..<count {
             labels[i].foregroundColor = contrast ?? inks[i]
             labels[i].opacity = row?.disabled == true ? 0.53 : 1
