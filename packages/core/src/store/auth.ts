@@ -59,6 +59,7 @@ export interface AuthState {
    * (groupPickerRevision). Cleared together with that offer. */
   groupPickerPending?: boolean;
   phase: AuthPhase;
+  secretsAvailable?: boolean;
   serverId: string;
   serverKind: ServerKind | '';
   serverName: string;

@@ -19,6 +19,7 @@ function start(shell) {
     };
     contextBridge.exposeInMainWorld('__VELA_SECRETS__', {
       version: 1,
+      canStore: shell.canStoreSecrets,
       get: key => call('get', key),
       set: (key, value) => call('set', key, value),
     });

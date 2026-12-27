@@ -309,7 +309,10 @@ if (x11Relaunch) {
       }
       const window = BrowserWindow.fromWebContents(event.sender);
       window?.__velaLoadGuard?.checkIn();
-      event.returnValue = { native: !!nativeAdapter, downloads: true, secrets: true, mediaControls: !!mediaControls, fullscreen: window?.isFullScreen() ?? false };
+      event.returnValue = {
+        native: !!nativeAdapter, downloads: true, secrets: true, canStoreSecrets: secrets.canStore(),
+        mediaControls: !!mediaControls, fullscreen: window?.isFullScreen() ?? false,
+      };
     });
     ipcMain.on('vela:toggle-window-fullscreen', event => {
       if (trusted(event)) BrowserWindow.fromWebContents(event.sender)?.velaFullscreen?.toggle();

@@ -179,7 +179,9 @@ const MAX_ART_WIDTH = 3840;
 const bucket = (width: number) => Math.min(MAX_ART_WIDTH, Math.max(ART_STEP, Math.ceil(width / ART_STEP) * ART_STEP));
 
 export function createVela(options: VelaOptions): Vela {
-  const box = new StateBox<VelaState>(initialState);
+  const secretsAvailable = options.secrets.canStore;
+  const box = new StateBox<VelaState>(secretsAvailable === undefined ? initialState
+    : { ...initialState, auth: { ...initialState.auth, secretsAvailable } });
   const session = new Session(options, next => box.update('ownerFeatures', current =>
     next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
       && next.calendarAvailable === current.calendarAvailable && next.watchlistAvailable === current.watchlistAvailable
@@ -256,7 +258,7 @@ export function createVela(options: VelaOptions): Vela {
     getState: box.get,
     subscribe: box.subscribe,
     async start() {
-      void servers.migrateCompatibility().catch(() => {});
+      if (secretsAvailable !== false) void servers.migrateCompatibility().catch(() => {});
       await Promise.all([auth.start(), downloads.hydrate()]);
       const serverStatus = servers.refresh().catch(() => {});
       if (box.get().auth.phase === 'offline') { await serverStatus; return; }
@@ -266,6 +268,7 @@ export function createVela(options: VelaOptions): Vela {
       setLocale(JSON.stringify(context));
     },
     setMedia(media) {
+      if (secretsAvailable === false) return;
       session.setMedia(media);
       previews.setClient(session.client);
     },

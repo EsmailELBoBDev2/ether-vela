@@ -1108,6 +1108,8 @@
   "connect.address": "Server address",
   "connect.addressHint": "plex.example.com or 192.168.1.20:8096",
   "connect.checking": "Checking…",
+  "connect.checkFailed": "Could not check the server address. Try again.",
+  "connect.storageUnavailable": "Vela can’t keep your sign-in safe because this computer has no unlocked keyring, so install or unlock one (such as GNOME Keyring, KWallet, or macOS Keychain) and restart Vela.",
   "connect.continue": "Continue",
   "connect.yours": "Your servers",
   "connect.servers": "Servers",

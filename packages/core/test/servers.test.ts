@@ -300,3 +300,16 @@ test('removing the final standalone server clears the selected session and publi
     restoreFetch();
   }
 });
+
+test('a locked host settles startup at sign-in without reading or changing saved credentials', async () => {
+  const fail = () => { throw new Error('Unexpected credential access'); };
+  const secrets = { canStore: false, get: fail, set: fail };
+  const media = { containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hdr: [],
+    maxWidth: 1920, maxHeight: 1080, hls: false, mse: false };
+  const vela = createVela({ secrets, device, appVersion: 'test', rendererVersion: 1, artWidth: 390, media });
+  await vela.start();
+  vela.setMedia(media);
+  expect(vela.getState().auth).toMatchObject({ phase: 'signed-out', secretsAvailable: false, error: '' });
+  expect(vela.getState().servers.list).toEqual([]);
+  expect(vela.auth.hasSavedViewers()).toBe(false);
+});
