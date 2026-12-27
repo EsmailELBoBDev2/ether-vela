@@ -1,5 +1,5 @@
 import { useCallback, useContext, useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 import { AppViewportContext, useOptionalHost } from './host';
 import { scaleStyleSheet, sheetScale } from './tv-scale';
 
@@ -16,8 +16,11 @@ export function useSheetLength(): (length: number) => number {
   return useCallback(length => length * scale, [scale]);
 }
 
+// Spelled out: Fire TV's React Native types have no StyleSheet.NamedStyles.
+type Sheet<T> = { [K in keyof T]: ViewStyle | TextStyle | ImageStyle };
+
 /** Keep the authored stylesheet at module scope. Recreate it only when the scale changes. */
-export function useSheetStyles<T extends StyleSheet.NamedStyles<T>>(styles: T): T {
+export function useSheetStyles<T extends Sheet<T>>(styles: T): T {
   const scale = useSheetScale();
   return useMemo(() => StyleSheet.create(scaleStyleSheet(styles, scale)), [styles, scale]);
 }
