@@ -1,9 +1,10 @@
+import { useNativeList } from '../../native-list';
 import { controlHeight } from '../../control-height';
 // The guide's controls: chips, pills and the pieces of its toolbar (days, the time stepper,
 // "Now", zoom, full guide, favourites, the channel filter and the owner's named Guides).
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Platform, ScrollView, TVFocusGuideView, View, type LayoutChangeEvent } from 'react-native';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { FlatList, Platform, ScrollView, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -405,9 +406,21 @@ function restoreFocus(node: HTMLElement | null) {
   node?.querySelector?.<HTMLElement>('[role="button"]')?.focus();
 }
 
-export function GuideMenuItems<T extends string | number>({ look, options, selected, onPick, lines }: {
-  look: GuideLook; options: { value: T; label: string }[]; selected: T; onPick(value: T): void; lines?: number;
+export function GuideMenuItems<T extends string | number>({ look, options, selected, onPick, lines, room, maxWidth, active = true, onClose }: {
+  look: GuideLook; options: { value: T; label: string }[]; selected: T; onPick(value: T): void; lines?: number; room?: number; maxWidth?: number; active?: boolean; onClose?(): void;
 }) {
+  const NativeList = useNativeList();
+  const { fontScale } = useWindowDimensions();
+  const rows = useMemo(() => options.map(option => ({ id: String(option.value), title: option.label, kind: 'choice' as const })), [options]);
+  if (NativeList) {
+    const rowHeight = lines === undefined ? MENU_ROW : 44;
+    return <NativeList rows={rows} selected={String(selected)} active={active} autoFocus onClose={onClose}
+      onPick={({ index }) => { const option = options[index]; if (option) onPick(option.value); }}
+      look={{ height: rowHeight, ink: look.ink, secondary: look.inkSecondary, accent: look.accent,
+        focus: look.controlHover, font: look.font(400).fontFamily, titleSize: 14, check: 'leading' }}
+      style={{ minHeight: 0, flexShrink: 1, width: maxWidth ?? 200,
+        height: Math.min(room ?? MENU_HEIGHT, rows.length * rowHeight * Math.max(1, fontScale)) }} />;
+  }
   const item = ({ value, label }: { value: T; label: string }) => (
         <Press
           lift
@@ -517,7 +530,7 @@ export function FilterMenu({
         </View>
       </Chip>}
       {open ? <GuideMenuPopover look={look} top={(compact ? COMPACT.size : 44) + gap} room={room} maxWidth={maxWidth}>
-        <GuideMenuItems look={look} options={channelFilterOptions(groups)} selected={filter} onPick={value => {
+        <GuideMenuItems look={look} options={channelFilterOptions(groups)} selected={filter} room={room - 14} maxWidth={maxWidth} onClose={close} onPick={value => {
           onPick(value);
           close();
         }} />
@@ -548,7 +561,7 @@ export function DayMenu({ look, model, onPick, covered }: {
         </Press>
         {open ? <GuideMenuPopover look={look} top="100%" room={room} maxWidth={200}>
           <GuideMenuItems look={look} options={model.days.map(day => ({ value: day.offset, label: `${day.label} ${day.date}` }))}
-            selected={model.day} onPick={value => {
+            selected={model.day} room={room - 14} maxWidth={200} onClose={close} onPick={value => {
               onPick(value);
               close();
               restoreFocus(box.current as unknown as HTMLElement | null);

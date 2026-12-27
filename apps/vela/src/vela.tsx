@@ -39,6 +39,8 @@ import { focusElement } from '@vela/skin/src/escape';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
+import { NativeList } from '../../../modules/vela-list/src';
+import { NativeListContext } from '@vela/skin/src/native-list';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
@@ -333,15 +335,17 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   // The providers wrap the app whether or not they have a value: wrapping on sign-in would remount
   // every route under them (a watch route would start its session again).
   return (
-    <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
-      <MultiviewProvider value={multiview}>
-        <ServersProvider value={signedIn ? serverSwitch : null}>
-          <AppHost store={store} state={state} live={live}>
-            {children}
-          </AppHost>
-        </ServersProvider>
-      </MultiviewProvider>
-    </LiveProvider>
+    <NativeListContext.Provider value={NativeList}>
+      <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
+        <MultiviewProvider value={multiview}>
+          <ServersProvider value={signedIn ? serverSwitch : null}>
+            <AppHost store={store} state={state} live={live}>
+              {children}
+            </AppHost>
+          </ServersProvider>
+        </MultiviewProvider>
+      </LiveProvider>
+    </NativeListContext.Provider>
   );
 }
 

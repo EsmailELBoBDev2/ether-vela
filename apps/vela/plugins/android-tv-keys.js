@@ -509,6 +509,11 @@ ${focusAwareClipping}
 
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
+      var listOwner = currentFocus
+      while (listOwner != null) {
+        if (listOwner is app.ether.vela.list.VelaListView && listOwner.handleListKey(event)) return true
+        listOwner = listOwner.parent as? android.view.View
+      }
       if (dispatchVelaSearchKey(event)) return true
       val type = when (event.keyCode) {
         android.view.KeyEvent.KEYCODE_DPAD_UP -> "up"
