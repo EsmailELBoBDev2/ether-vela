@@ -13,7 +13,8 @@ import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest
 /** A single bounded guide window. Times remain the server's original timestamps. */
 export interface GuideApi {
   channels(cursor?: string, limit?: number): Promise<Page<Channel>>;
-  guideLineup?(): Promise<Channel[] | null>;
+  /** The whole lineup in large pages; `first` gets the first of them while the rest are read. */
+  guideLineup?(first?: (channels: Channel[]) => void): Promise<Channel[] | null>;
   guide(query: GuideQuery): Promise<GuideResponse>;
   guideWindow?(query: GuideWindowRequest): Promise<GuideWindowResponse | null>;
 }
@@ -50,6 +51,8 @@ export interface GuideChannel {
   nowStartOver: boolean;
 }
 export interface GuideModel {
+  /** Only the first page of the lineup so far; the whole one is on its way. */
+  partialLineup?: boolean;
   /** Minutes from the start of the loaded timeline to each day. */
   dayStarts?: Record<number, number>;
   /** Completed listing coverage, in timeline minutes. */
@@ -76,9 +79,9 @@ const DAYS = 7;
 /** Legacy validity for failed coverage; ready data only revalidates on open/resume. */
 const FRESH = 5 * MINUTE;
 
-export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>): Promise<Channel[]> {
-  const batch = api.guideLineup ? await api.guideLineup() : null;
-  return batch ?? readGuidePages(cursor => api.channels(cursor, 100));
+export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>, first?: (channels: Channel[]) => void): Promise<Channel[]> {
+  const batch = api.guideLineup ? await api.guideLineup(first) : null;
+  return batch ?? readGuidePages(cursor => api.channels(cursor, 100), first);
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
@@ -112,12 +115,12 @@ function retainedListings(scope: string, id: string, from: number, until: number
   }
 }
 /** Every page of one window, shared by the minute-by-minute re-projections of that window. */
-function listings(api: GuideApi, scope: string, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false): Promise<Listings> {
-  const key = `${scope}|${from}|${until}|${ids?.join(",") ?? "*"}|${initialLineup}`;
+function listings(api: GuideApi, scope: string, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: string[]): Promise<Listings> {
+  const key = `${scope}|${from}|${until}|${ids?.join(",") ?? "*"}|${initialLineup}|${opening ? 'opening' : ''}`;
   const hit = cache.get(key);
   if (ids === undefined && hit && (!read || hit.read === read)) return hit.value;
   const value = (async () => {
-    const channels = await channelMetadata(api, scope, now, read);
+    const channels = opening ? await openingLineup(api, scope, now, opening, read) : await channelMetadata(api, scope, now, read);
     const firstRows = initialLineup || ids?.length === 0
       ? guideLineup(channels).ordered.slice(0, 30).map(c => c.id)
       : [];
@@ -208,14 +211,16 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
   return value;
 }
 
-const channelCache = new Map<string, { at: number; value: Promise<Channel[]>; last?: Channel[]; read?: object; dirty?: boolean }>();
+const channelCache = new Map<string, { at: number; value: Promise<Channel[]>; last?: Channel[]; first?: Promise<Channel[]>; read?: object; dirty?: boolean }>();
 function channelMetadata(api: GuideApi, scope: string, now: number, read?: object): Promise<Channel[]> {
   const hit = channelCache.get(scope);
   if (hit && !hit.dirty && (!read || hit.read === read)) return hit.value;
   // Ether revalidates each page with If-None-Match. An unchanged list keeps its
   // identity, and a transient revalidation failure cannot erase a usable lineup.
-  const entry = { at: now, last: hit?.last, read, value: Promise.resolve([] as Channel[]) };
-  entry.value = readLineup(api).then(channels => {
+  let first: (channels: Channel[]) => void = () => {};
+  const entry = { at: now, last: hit?.last, read, value: Promise.resolve([] as Channel[]),
+    first: hit?.last ? undefined : new Promise<Channel[]>(resolve => { first = resolve; }) };
+  entry.value = readLineup(api, channels => first(channels)).then(channels => {
     const previous = hit?.last;
     entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
     return entry.last;
@@ -228,6 +233,19 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
   });
   channelCache.set(scope, entry);
   return entry.value;
+}
+
+/** The lineup a guide opens on: its first page while the rest is read, when everything the guide must show
+ * at once (`needs`) is in it. A provider's 15,000 channels take seconds to read on a TV stick. */
+async function openingLineup(api: GuideApi, scope: string, now: number, needs: string[], read?: object): Promise<Channel[]> {
+  const whole = channelMetadata(api, scope, now, read);
+  const first = channelCache.get(scope)?.first;
+  if (!first) return whole;
+  whole.catch(() => {});
+  const channels = await Promise.race([first, whole]);
+  if (!needs.length) return channels;
+  const ids = guideLineup(channels).index;
+  return needs.every(id => ids.has(id)) ? channels : whole;
 }
 
 const midnightCache = new Map<string, number>();
@@ -350,6 +368,8 @@ export interface GuideReadOptions {
   archiveDays?: number;
   /** The first visible rows must arrive together, including when a hand-off pins one channel. */
   initialLineup?: boolean;
+  /** Open on the lineup's first page when it holds these channels; the model then says `partialLineup`. */
+  opening?: string[];
   /** A held viewport only projects its requested rows. Other rows remain in the listings cache. */
   projectRequestedChannels?: boolean;
 }
@@ -396,7 +416,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const programmesForProjection = (window: Listings) =>
     requested ? window.programmes.filter(programme => requested.has(programme.channelId)) : window.programmes;
   const windows = range ? await Promise.all(guideWindows(from, until, start, end).map(window =>
-    listings(api, scope, window.from, window.until, now, channelIds, options?.revalidate, options?.initialLineup))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), now, channelIds, options?.revalidate, options?.initialLineup)];
+    listings(api, scope, window.from, window.until, now, channelIds, options?.revalidate, options?.initialLineup, options?.opening))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), now, channelIds, options?.revalidate, options?.initialLineup, options?.opening)];
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
     archiveDays: new Map(windows.flatMap(w => [...w.archiveDays])),
     programmes: [...new Map(windows.flatMap(programmesForProjection).map(p => [guideProgrammeKey(p), p])).values()],
@@ -410,7 +430,8 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const desiredEnd = options?.currentUntil && options.currentUntil > now ? options.currentUntil : now + 2 * HOUR;
   const currentEnd = currentStart + Math.ceil((desiredEnd - currentStart) / (3 * HOUR)) * 3 * HOUR;
   const currentWindows = guideWindows(now, desiredEnd, currentStart, currentEnd);
-  const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, now, channelIds, options?.revalidate, options?.initialLineup)));
+  const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, now, channelIds, options?.revalidate, options?.initialLineup, options?.opening)));
+  const partialLineup = !!options?.opening && window.channels !== channelCache.get(scope)?.last;
   const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
   const grouped = group(window.programmes.filter(p => times(p).from < end && times(p).until > start));
@@ -581,6 +602,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     const model: GuideModel = {
       retryAt: Number.isFinite(retryAt) ? retryAt : undefined, currentUntil: coverageEnd, startsAt: start,
       loadedRanges: range ? guideWindows(from, until, start, end).map(w => ({ from: (w.from - start) / MINUTE, to: (w.until - start) / MINUTE })) : [{ from: 0, to: minutes }],
+      ...(partialLineup ? { partialLineup } : {}),
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.
       landing: Math.max(0, Math.min(minutes, (now - today) / MINUTE)),

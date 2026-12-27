@@ -507,6 +507,8 @@ ${focusAwareClipping}
   override fun onDialogKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean =
     consumesDialogKey(keyCode) || super.onDialogKeyUp(keyCode, event)
 
+  private val velaGuidePresses = android.util.SparseLongArray()
+
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
       if (dispatchVelaSearchKey(event)) return true
@@ -552,6 +554,26 @@ ${focusAwareClipping}
             return dispatchVelaMediaKey(event, type) || super.dispatchKeyEvent(event)
         }
         val focused = currentFocus
+        // The guide owns these presses on the UI thread. Even if Select or Up has
+        // moved focus, don't deliver the remainder of that press to another control.
+        when (type) {
+          "up", "down", "left", "right", "select" -> {
+            val key = event.keyCode
+            val guide = focused as? app.ether.vela.guide.VelaGuideView
+            val down = event.action == android.view.KeyEvent.ACTION_DOWN
+            if (down && event.repeatCount == 0) {
+              velaGuidePresses.delete(key)
+              if (guide?.hasGuideFocus() == true) velaGuidePresses.put(key, event.downTime)
+            }
+            val owned = velaGuidePresses.get(key, -1L) == event.downTime
+            if (!down) velaGuidePresses.delete(key)
+            if (guide?.hasGuideFocus() == true) {
+              super.dispatchKeyEvent(event)
+              return true
+            }
+            if (owned) return true
+          }
+        }
         // Keep Vela's directional navigation out of the input method's key path.
         if (type in listOf("up", "down", "left", "right", "select") && velaIsKeyboardVisible())
           return super.dispatchKeyEvent(event)

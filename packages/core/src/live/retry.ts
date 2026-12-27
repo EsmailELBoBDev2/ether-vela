@@ -49,7 +49,7 @@ export class GuideRetry {
     };
     const guarded: GuideApi = {
       channels: (cursor, limit) => request(() => api.channels(cursor, limit)),
-      ...(api.guideLineup ? { guideLineup: () => request(() => api.guideLineup!()) } : {}),
+      ...(api.guideLineup ? { guideLineup: (first?: Parameters<NonNullable<GuideApi['guideLineup']>>[0]) => request(() => api.guideLineup!(first)) } : {}),
       guide: query => request(() => api.guide(query)),
       ...(api.guideWindow ? { guideWindow: (query: Parameters<NonNullable<GuideApi['guideWindow']>>[0]) => request(() => api.guideWindow!(query)) } : {}),
     };

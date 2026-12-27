@@ -379,7 +379,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         if rest || time - lastWindowTime >= 0.1 {
             windowWork?.cancel(); windowWork = nil
             oldWindow = next; lastWindowTime = time
-            onWindow(["first": next.first, "last": next.last, "from": next.from, "to": next.to, "folded": next.folded])
+            onWindow(["first": next.first, "last": next.last, "from": next.from, "to": next.to, "folded": next.folded,
+                      "channel": channels[next.first]["id"] as? String ?? ""])
         } else if windowWork == nil {
             let work = DispatchWorkItem { [weak self] in self?.windowWork = nil; self?.reportWindow(rest: true) }
             windowWork = work

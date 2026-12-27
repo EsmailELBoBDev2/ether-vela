@@ -1,0 +1,516 @@
+package app.ether.vela.guide
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.viewevent.EventDispatcher
+import expo.modules.kotlin.views.ExpoView
+import kotlin.math.floor
+
+/** Focus, motion and painting all belong to this one Android view. Expo supplies facts and commands. */
+class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onProgramme by EventDispatcher<Map<String, Any?>>()
+  private val onWindow by EventDispatcher<Map<String, Any?>>()
+  private val onExit by EventDispatcher<Map<String, Any?>>()
+
+  private val renderer = GuideCanvas(context)
+  private val logos = GuideLogos(context, ::requestFrame)
+  private val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+  private val clock = Choreographer.getInstance()
+  private val lineupDecoder = GuideDecoder(::decodeLineup, ::applyLineup)
+  private val dataDecoder = GuideDecoder(::decodeData, ::applyData)
+  private var lineup = GuideLineup(emptyList())
+  private val rows = object : LinkedHashMap<String, GuideRow>(256, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GuideRow>?): Boolean = size > 256
+  }
+  private var data: GuideData? = null
+  private var pendingLineup: String? = null
+  private var pendingData: String? = null
+  private var active = true
+  private var selected = 0
+  private var minute = 0.0
+  private var positioned = false
+  private var requestedEdge: Double? = null
+  private var command: Command? = null
+  private var serial = Long.MIN_VALUE
+  private var pendingFocus = false
+
+  private val horizontal = GuideScroll()
+  private val vertical = GuideScroll()
+  private var scheduled = false
+  private var needsPrepare = true
+  private var lastFrame = 0L
+  private var windowAtRest = false
+  private var hasDrawing = false
+  private val frame = Choreographer.FrameCallback(::advance)
+  private val logoQuiet = Runnable(::loadVisibleLogos)
+
+  private val programmeGate = GuideEventGate(100)
+  private val windowGate = GuideEventGate(150)
+  private var lastWindow: GuideWindow? = null
+  private var heldKey = KeyEvent.KEYCODE_UNKNOWN
+  private var programmePending = false
+  private var refocusPending = false
+
+  var diagnostics = false
+  private val metrics = GuideMetrics()
+  private val density get() = resources.displayMetrics.density
+  private val panelWidth get() = width / density
+  private val panelHeight get() = height / density
+  private val ready get() = active && data != null && lineup.channels.isNotEmpty() && width > 0 && height > 0
+
+  init {
+    setWillNotDraw(false)
+    isFocusable = true
+    isFocusableInTouchMode = true
+    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
+  }
+
+  /** Called by the Activity before its React remote pipeline. Back stays with the page. */
+  fun hasGuideFocus(): Boolean = active && isFocused
+
+  fun setLineup(json: String) {
+    pendingLineup = json
+    if (active) lineupDecoder.submit(json)
+  }
+
+  fun setData(json: String) {
+    pendingData = json
+    if (active) dataDecoder.submit(json)
+  }
+
+  private fun applyLineup(value: GuideLineup) {
+    pendingLineup = null
+    val channel = lineup.channels.getOrNull(selected)?.id
+    lineup = value
+    selected = channel?.let(value.index::get) ?: selected.coerceIn(0, maxOf(0, value.channels.lastIndex))
+    lastWindow = null
+    windowAtRest = true
+    if (!applyCommand()) {
+      align()
+      if (isFocused && channel != lineup.channels.getOrNull(selected)?.id) selectionChanged()
+    }
+    requestFrame()
+  }
+
+  private fun applyData(value: GuideData) {
+    pendingData = null
+    val old = data
+    val oldLabel = selectedLabel(old)
+    data = value
+    if (old != null) {
+      val delta = (old.startsAt - value.startsAt) / 60_000.0
+      if (delta != 0.0 || value.scale != old.scale) {
+        minute += delta
+        requestedEdge = requestedEdge?.plus(delta)
+        horizontal.snap(maxOf(0.0, (horizontal.position / old.scale + delta) * value.scale))
+      }
+    }
+    for (row in value.rows) {
+      // An answer for a new window can include a pending row. Leave any last-known
+      // cells in place while the request runs. A completed answer replaces the row.
+      val previous = rows[row.id]
+      if (!row.loaded && !row.unavailable && previous?.loaded == true && row.intervals.cells.isEmpty()) {
+        rows[row.id] = previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
+      } else {
+        rows[row.id] = row
+      }
+    }
+    if (!applyCommand()) {
+      val edge = requestedEdge
+      if (edge != null && edge >= 0 && edge < value.minutes) {
+        minute = edge
+        requestedEdge = null
+        align()
+        selectionChanged()
+      } else {
+        align()
+        if (isFocused && positioned && oldLabel != selectedLabel(value)) selectionChanged()
+      }
+    }
+    requestFrame()
+  }
+
+  fun navigate(raw: Map<String, Any?>) {
+    val next = (raw["serial"] as? Number)?.toLong() ?: return
+    if (next <= serial) return
+    serial = next
+    requestedEdge = null
+    pendingFocus = false
+    command = Command(raw["channel"] as? String ?: "", (raw["minute"] as? Number)?.toDouble() ?: 0.0,
+      (raw["startsAt"] as? Number)?.toLong(), raw["focus"] as? Boolean == true)
+    applyCommand()
+  }
+
+  private fun applyCommand(): Boolean {
+    val next = command ?: return false
+    val current = data ?: return false
+    if (!ready) return false
+    val target = next.minute + ((next.startsAt ?: current.startsAt) - current.startsAt) / 60_000.0
+    selected = lineup.index[next.channel] ?: 0
+    minute = clampMinute(target, current.minutes)
+    if (target != minute && target != next.appliedMinute) {
+      // Keep an absolute command across an asynchronous prepend/append. The
+      // clamped position requests its edge without repeatedly stealing focus.
+      next.appliedMinute = target
+      command = next.copy(focus = false, appliedMinute = target)
+    } else if (target == minute) {
+      command = null
+    } else {
+      return false
+    }
+    val timelineWidth = timelineWidth(current)
+    val bodyHeight = bodyHeight(current)
+    horizontal.snap((minute * current.scale - timelineWidth / 3).coerceIn(0.0,
+      maxOf(0.0, current.minutes * current.scale - timelineWidth)))
+    vertical.snap(((selected - 1).coerceAtLeast(0) * current.row.toDouble()).coerceIn(0.0,
+      maxOf(0.0, lineup.channels.size * current.row.toDouble() - bodyHeight)))
+    positioned = true
+    val wasFocused = isFocused
+    pendingFocus = next.focus && !wasFocused
+    fulfillFocus()
+    if (wasFocused || !isFocused) selectionChanged(trailing = true)
+    windowAtRest = true
+    requestFrame()
+    return true
+  }
+
+  private fun fulfillFocus() {
+    if (active && pendingFocus && ready && isAttachedToWindow && requestFocus()) pendingFocus = false
+  }
+
+  fun setActive(value: Boolean) {
+    if (active == value) return
+    active = value
+    isFocusableInTouchMode = value
+    isFocusable = value
+    importantForAccessibility = if (value) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    if (value) {
+      programmeGate.reset()
+      windowGate.reset()
+      lastWindow = null
+      pendingLineup?.let(lineupDecoder::submit)
+      pendingData?.let(dataDecoder::submit)
+      applyCommand()
+      fulfillFocus()
+      requestFrame()
+    } else {
+      lineupDecoder.cancel()
+      dataDecoder.cancel()
+      pendingFocus = false
+      command = command?.copy(focus = false)
+      if (isFocused) clearFocus()
+      stopWork()
+      invalidate()
+    }
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    // The launch theme paints the whole window under the app's own page, on every frame.
+    appContext.currentActivity?.window?.setBackgroundDrawable(null)
+    applyCommand()
+    fulfillFocus()
+    requestFrame()
+  }
+
+  override fun onDetachedFromWindow() {
+    stopWork()
+    super.onDetachedFromWindow()
+  }
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    if (!applyCommand()) align()
+    windowAtRest = true
+    requestFrame()
+  }
+
+  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+    super.onWindowFocusChanged(hasWindowFocus)
+    if (!hasWindowFocus) {
+      endDirection()
+      removeCallbacks(logoQuiet)
+    } else {
+      fulfillFocus()
+      requestFrame()
+    }
+  }
+
+  override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+    super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+    if (!active) return
+    if (gainFocus) {
+      refocusPending = true
+      if (ready) selectionChanged(trailing = true)
+    } else {
+      if (heldKey != KeyEvent.KEYCODE_UNKNOWN || programmePending) endDirection(wasFocused = true)
+      refocusPending = false
+      onExit(mapOf("toolbar" to false))
+    }
+    requestFrame()
+  }
+
+  override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    if (!hasGuideFocus() || !isGuideKey(keyCode)) return super.onKeyDown(keyCode, event)
+    if (!ready || event.isCanceled) return true
+    if (diagnostics) metrics.key(event.eventTime)
+    when (keyCode) {
+      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+        if (event.repeatCount == 0) performClick()
+      }
+      else -> {
+        if (heldKey == KeyEvent.KEYCODE_UNKNOWN) {
+          programmeGate.reset()
+          windowGate.reset()
+        }
+        heldKey = keyCode
+        val current = data ?: return true
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0) {
+          if (event.repeatCount == 0) {
+            endDirection()
+            onExit(mapOf("toolbar" to false, "navigation" to true))
+          }
+        } else {
+          step(keyCode, current)
+        }
+      }
+    }
+    requestFrame()
+    return true
+  }
+
+  override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+    if (!isGuideKey(keyCode) || !active) return super.onKeyUp(keyCode, event)
+    if (heldKey == keyCode) endDirection()
+    return true
+  }
+
+  private fun isGuideKey(key: Int): Boolean = when (key) {
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+    KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> true
+    else -> false
+  }
+
+  private fun step(key: Int, current: GuideData) {
+    val oldRow = selected
+    val oldMinute = minute
+    command = null
+    when (key) {
+      KeyEvent.KEYCODE_DPAD_UP -> selected--
+      KeyEvent.KEYCODE_DPAD_DOWN -> selected++
+      KeyEvent.KEYCODE_PAGE_UP -> selected -= pageRows(current)
+      KeyEvent.KEYCODE_PAGE_DOWN -> selected += pageRows(current)
+      KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+        val direction = if (key == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+        val row = rows[lineup.channels[selected].id]
+        val offset = row?.originIn(current.startsAt) ?: 0.0
+        val step = guideTimeStep(row?.intervals, minute - offset, direction) + offset
+        requestedEdge = step.takeUnless { it >= 0 && it < current.minutes }
+        minute = clampMinute(step, current.minutes)
+      }
+    }
+    selected = selected.coerceIn(0, lineup.channels.lastIndex)
+    if (selected != oldRow) requestedEdge = null
+    if (selected != oldRow || minute != oldMinute) {
+      positioned = true
+      align()
+      selectionChanged()
+    }
+  }
+
+  private fun pageRows(current: GuideData) = maxOf(1, floor(bodyHeight(current) / current.row).toInt())
+
+  private fun endDirection(wasFocused: Boolean = isFocused) {
+    val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
+    heldKey = KeyEvent.KEYCODE_UNKNOWN
+    if (hadInput || programmePending) selectionChanged(trailing = true, focused = wasFocused)
+    windowAtRest = windowAtRest || hadInput
+    requestFrame()
+  }
+
+  override fun performClick(): Boolean {
+    if (!ready) return false
+    super.performClick()
+    emitProgramme(press = true, focused = isFocused)
+    return true
+  }
+
+  override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+    super.onInitializeAccessibilityNodeInfo(info)
+    if (!ready) return
+    info.className = "android.widget.Button"
+    info.isClickable = true
+    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+    info.isScrollable = true
+    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+  }
+
+  override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+    val current = data
+    if (ready && current != null) {
+      when (action) {
+        AccessibilityNodeInfo.ACTION_CLICK -> return performClick()
+        AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> {
+          step(if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, current)
+          updateAccessibility(announce = true)
+          requestFrame()
+          return true
+        }
+      }
+    }
+    return super.performAccessibilityAction(action, arguments)
+  }
+
+  private fun selectedLabel(current: GuideData?): String {
+    val channel = lineup.channels.getOrNull(selected) ?: return ""
+    val row = rows[channel.id]
+    if (row == null || current == null) return channel.name
+    val index = row.intervals.at(minute - row.originIn(current.startsAt))
+    return row.intervals.cells.getOrNull(index)?.label?.ifEmpty { channel.name } ?: channel.name
+  }
+
+  private fun updateAccessibility(announce: Boolean) {
+    val label = selectedLabel(data)
+    if (label == contentDescription) return
+    contentDescription = label
+    if (announce && accessibility.isEnabled) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED)
+  }
+
+  private fun selectionChanged(trailing: Boolean = false, focused: Boolean = isFocused) {
+    if (!ready || !isAttachedToWindow) return
+    if (heldKey == KeyEvent.KEYCODE_UNKNOWN || programmeGate.take(SystemClock.uptimeMillis(), trailing)) {
+      emitProgramme(press = false, focused = focused)
+      updateAccessibility(announce = heldKey == KeyEvent.KEYCODE_UNKNOWN)
+    } else {
+      programmePending = true
+    }
+  }
+
+  private fun emitProgramme(press: Boolean, focused: Boolean) {
+    val channel = lineup.channels.getOrNull(selected) ?: return
+    programmePending = false
+    refocusPending = false
+    onProgramme(mapOf("channel" to channel.id, "minute" to minute, "startsAt" to data?.startsAt,
+      "press" to press, "focused" to focused))
+  }
+
+  private fun align() {
+    val current = data ?: return
+    if (!ready) return
+    if (!positioned) {
+      minute = clampMinute(current.now, current.minutes)
+      positioned = true
+    } else {
+      minute = clampMinute(minute, current.minutes)
+    }
+    horizontal.follow(minute * current.scale, 1.0, timelineWidth(current), current.minutes * current.scale)
+    vertical.follow(selected * current.row.toDouble(), current.row.toDouble(), bodyHeight(current),
+      lineup.channels.size * current.row.toDouble())
+  }
+
+  private fun timelineWidth(current: GuideData) = maxOf(1.0, (panelWidth - current.rail).toDouble())
+  private fun bodyHeight(current: GuideData) = maxOf(1.0, (panelHeight - current.ruler).toDouble())
+
+  private fun requestFrame() {
+    needsPrepare = true
+    scheduleFrame()
+  }
+
+  private fun scheduleFrame() {
+    if (!active || !isAttachedToWindow || scheduled) return
+    scheduled = true
+    clock.postFrameCallback(frame)
+  }
+
+  private fun advance(frameTime: Long) {
+    scheduled = false
+    metrics.flush()
+    val current = data
+    if (!ready || current == null) {
+      hasDrawing = false
+      invalidate()
+      return
+    }
+    val movingBefore = horizontal.moving || vertical.moving
+    val elapsed = if (lastFrame == 0L) 1.0 / 60 else ((frameTime - lastFrame) / 1e9).coerceIn(0.0, 0.05)
+    lastFrame = frameTime
+    horizontal.advance(elapsed)
+    vertical.advance(elapsed)
+    if (needsPrepare || movingBefore) {
+      needsPrepare = false
+      renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
+        horizontal.position, vertical.position, selected, minute, isFocused)
+      logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
+      hasDrawing = true
+    }
+    invalidate()
+
+    val moving = horizontal.moving || vertical.moving
+    val held = heldKey != KeyEvent.KEYCODE_UNKNOWN
+    if (refocusPending && isFocused) selectionChanged(trailing = true)
+    if (programmePending && held) selectionChanged()
+    if (movingBefore && !moving) windowAtRest = true
+    reportWindow(current, windowAtRest && !moving && !held)
+    removeCallbacks(logoQuiet)
+    if (!moving && !held) postDelayed(logoQuiet, 110)
+    if (moving || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
+    else lastFrame = 0L
+  }
+
+  private fun reportWindow(current: GuideData, trailing: Boolean) {
+    // Fetch in the direction of the spring while painting its actual position.
+    val x = horizontal.target
+    val window = windowBucket(vertical.target, bodyHeight(current), current.row, lineup.channels.size,
+      x / current.scale, (x + timelineWidth(current)) / current.scale)
+    if ((window != lastWindow || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
+      windowAtRest = false
+      lastWindow = window
+      onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to))
+    }
+  }
+
+  private fun loadVisibleLogos() {
+    val current = data ?: return
+    if (!ready || !hasWindowFocus() || heldKey != KeyEvent.KEYCODE_UNKNOWN) return
+    logos.load(lineup.channels, renderer.firstRow, renderer.lastRow, density, current.style.small)
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    if (hasDrawing) renderer.draw(canvas)
+    else canvas.drawColor(0xff090b0e.toInt())
+    if (active && diagnostics && hasDrawing) {
+      metrics.drawn(SystemClock.uptimeMillis(), heldKey != KeyEvent.KEYCODE_UNKNOWN || horizontal.moving || vertical.moving)
+    }
+  }
+
+  private fun stopWork() {
+    clock.removeFrameCallback(frame)
+    scheduled = false
+    lastFrame = 0L
+    removeCallbacks(logoQuiet)
+    heldKey = KeyEvent.KEYCODE_UNKNOWN
+    programmePending = false
+    refocusPending = false
+    metrics.reset()
+    renderer.clearFocusAndLogos()
+    logos.clear()
+  }
+
+  private data class Command(val channel: String, val minute: Double, val startsAt: Long?, val focus: Boolean,
+    var appliedMinute: Double? = null)
+
+  private fun clampMinute(value: Double, minutes: Double) = value.coerceIn(0.0, minutes - 0.01)
+}

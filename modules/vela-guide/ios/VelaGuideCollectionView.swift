@@ -236,6 +236,13 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var lastWindow: Window?, serial = -1
     private var lastWindowTime: CFTimeInterval = 0
     private var windowWork: DispatchWorkItem?
+    private struct LineupAnchor {
+        let channel: String?
+        let inset: CGFloat
+        let offset: CGPoint
+        let restoreFocus: Bool
+    }
+    private var lineupAnchor: LineupAnchor?
     private var focusedWindowWork: DispatchWorkItem?
     private var lastFocusTime: CFTimeInterval = 0
     private var pendingProgramme: IndexPath?
@@ -365,7 +372,16 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     func setDataJSON(_ json: String) { bridge.setData(json) }
 
     private func setChannels(_ lineup: GuideLineup) {
-        let id = target.flatMap { channels.indices.contains($0.section) ? channels[$0.section]["id"] as? String : nil }
+        let focused = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
+        let selection = focused ?? target
+        let id = selection.flatMap { channels.indices.contains($0.section) ? channels[$0.section]["id"] as? String : nil }
+        if hasPosition {
+            let offset = collection.contentOffset
+            let first = max(0, Int(offset.y / layout.row))
+            let channel = channels.indices.contains(first) ? channels[first]["id"] as? String : nil
+            lineupAnchor = LineupAnchor(channel: channel, inset: offset.y - CGFloat(first) * layout.row,
+                offset: offset, restoreFocus: focused != nil)
+        }
         channels = lineup.channels; channelIndices = lineup.indices
         latestData = nil; dataWork?.cancel(); dataWork = nil
         lastMotion = 0; lastWindow = nil; pendingProgramme = nil
@@ -394,7 +410,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         dataWork?.cancel(); dataWork = nil
         let oldStart = startsAt, oldScale = layout.scale, oldMinutes = layout.minutes
-        let oldOffset = collection.contentOffset
+        let oldOffset = lineupAnchor?.offset ?? collection.contentOffset
         let focused = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
         let oldItem = focused.map { layout.metadata(at: $0) }
         rail = CGFloat((data["rail"] as? NSNumber)?.doubleValue ?? 320)
@@ -460,7 +476,21 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         for case let cell as GuideProgrammeCell in collection.visibleCells {
             if let p = collection.indexPath(for: cell) { configure(cell, at: p) }
         }
-        if oldStart > 0, startsAt > 0, oldStart != startsAt || oldScale != layout.scale {
+        if let anchor = lineupAnchor {
+            collection.layoutIfNeeded()
+            let index = anchor.channel.flatMap { channelIndices[$0] }
+            let y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? oldOffset.y
+            let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
+            let x = (oldOffset.x / oldScale + delta) * layout.scale
+            let extent = layout.collectionViewContentSize
+            collection.setContentOffset(CGPoint(
+                x: min(max(0, x), max(0, extent.width - collection.bounds.width)),
+                y: min(max(0, y), max(0, extent.height - collection.bounds.height))), animated: false)
+            lineupAnchor = nil
+            if anchor.restoreFocus, target != nil {
+                pendingFocus = serial; focusAttempts = 0; fulfillFocus()
+            }
+        } else if oldStart > 0, startsAt > 0, oldStart != startsAt || oldScale != layout.scale {
             let x = max(0, (oldOffset.x / oldScale + CGFloat((oldStart - startsAt) / 60000)) * layout.scale)
             collection.setContentOffset(CGPoint(x: x, y: oldOffset.y), animated: false)
         }
@@ -531,6 +561,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         return true
     }
     func collectionView(_ collectionView: UICollectionView, didUpdateFocusIn context: UICollectionViewFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        guard lineupAnchor == nil else { return }
         if let p = context.nextFocusedIndexPath {
             focusMinute = CGFloat(p.item)
             lastMotion = CACurrentMediaTime(); target = p
@@ -589,7 +620,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         settleWork = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
     private func reportWindow() {
-        guard enabled, hasPosition, window != nil, collection.bounds.width > 0 else { return }
+        guard enabled, hasPosition, lineupAnchor == nil, window != nil, collection.bounds.width > 0, !channels.isEmpty else { return }
         let first = max(0, Int(collection.contentOffset.y / layout.row / 4) * 4)
         let last = min(channels.count, first + Int(ceil(collection.bounds.height / layout.row)) + 4)
         let from = max(0, floor(collection.contentOffset.x / layout.scale / 30) * 30)
@@ -600,7 +631,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if time - lastWindowTime >= 0.1 {
             windowWork?.cancel(); windowWork = nil
             lastWindow = next; lastWindowTime = time
-            onWindow(["first": first, "last": last, "from": from, "to": to])
+            let channel = channels.indices.contains(first) ? channels[first]["id"] as? String ?? "" : ""
+            onWindow(["first": first, "last": last, "from": from, "to": to, "channel": channel])
         } else if windowWork == nil {
             let work = DispatchWorkItem { [weak self] in self?.windowWork = nil; self?.reportWindow() }
             windowWork = work

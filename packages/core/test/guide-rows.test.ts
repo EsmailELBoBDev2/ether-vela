@@ -58,3 +58,27 @@ test('a group is picked once for a lineup and still shows each new answer', asyn
   expect(again[1]).toBe(next[guideRowIndex(next, 'c105')]!);
   expect(again[1]!.listed).toBe(true);
 });
+
+test('a guide opens on the first page of its lineup while the rest is read', async () => {
+  let rest!: () => void;
+  const slow = { ...api(), guideLineup: async (first?: (page: Channel[]) => void) => {
+    first?.(channels.slice(0, 2000));
+    await new Promise<void>(resolve => { rest = resolve; });
+    return channels;
+  } };
+  const open = (scope: string, needs: string[], ids: string[] = []) => loadGuide(slow as never, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 },
+    { clock: () => NOW, initialLineup: true, opening: needs });
+  const early = await open('rows-d', ['c1500']);
+  expect(early.partialLineup).toBe(true);
+  expect(guideClockRows(early)).toHaveLength(2000);
+  expect(guideRowById(guideClockRows(early), 'c700')?.listed).toBe(true);
+  // A remembered channel on a later page waits for the whole lineup.
+  let late: Awaited<ReturnType<typeof open>> | undefined;
+  const waiting = open('rows-d', ['c9000']).then(model => { late = model; });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  expect(late).toBeUndefined();
+  rest();
+  await waiting;
+  expect(late!.partialLineup).toBeUndefined();
+  expect(guideClockRows(late!)).toHaveLength(15000);
+});

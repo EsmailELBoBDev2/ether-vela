@@ -649,6 +649,11 @@ export class LiveController {
       const start = this.guide?.dayStarts?.[day] ?? day * 1440;
       return start < this.guideRange.to && start + this.blocks.get(day)!.minutes > this.guideRange.from;
     });
+    // A guide's first opening draws the lineup's first page and reads on behind it, unless a remembered
+    // choice needs channels that may come later.
+    const view = this.guideViewState;
+    const opening = this.surfaces.has('guide') && !this.guide && view.filter === 'all' && !view.tab
+      ? [...new Set([...retained, this.options.memory.get(this.rememberKey) ?? ''])].filter(Boolean) : undefined;
     Promise.all(days.map(offset => {
       const block = this.blocks.get(offset);
       const range = this.surfaces.has('guide') && this.guideRange
@@ -661,14 +666,14 @@ export class LiveController {
         loaded = new Set(known.filter(channel => channel.listingsLoaded && !channel.listingsUnavailable).map(channel => channel.id));
         this.loadedChannels.set(block, loaded);
       }
-      if (!read && block && range.from >= 0 && (block.currentUntil ?? 0) >= this.clockUntil
+      if (!read && block && !block.partialLineup && range.from >= 0 && (block.currentUntil ?? 0) >= this.clockUntil
         && coversRange(block.loadedRanges ?? [], range.from, range.to)
         && ids.every(id => loaded?.has(id))) {
         return Promise.resolve(advanceGuideClock(block, this.now));
       }
       return loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
         { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
-          archiveDays: this.catchUpOffer.maxDays, initialLineup: this.surfaces.has('guide') && !base.length,
+          archiveDays: this.catchUpOffer.maxDays, initialLineup: this.surfaces.has('guide') && !base.length, opening,
           projectRequestedChannels: this.surfaces.has('guide') && this.guideRange?.projectRequestedChannels });
     })).then(
       models => {

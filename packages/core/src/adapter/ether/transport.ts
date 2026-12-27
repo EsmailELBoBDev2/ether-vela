@@ -148,7 +148,9 @@ export class EtherTransport {
     if (status < 200 || status >= 300) throw await this.failure(response, signal);
     // A mutation may answer with no body (favourites, multiview ends).
     if (status === 204) return undefined as T;
+    const reading = performance.now();
     const value = await response.json() as T;
+    if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' && path.startsWith('/live/')) console.info('Vela guide model', 'body', Math.round(performance.now() - reading));
     if (!options.finishResponse) signal?.throwIfAborted();
     if (!cacheable) return value;
     const headers = response.headers;

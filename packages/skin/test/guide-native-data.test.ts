@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { nativeGuideChannels, nativeGuideLineup } from '../src/widgets/guide/native-data';
+import { nativeGuideChannels, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 
 test('native and RN logo identities agree when a recycled row changes channel or URL', () => {
@@ -34,6 +34,43 @@ test('native lineup keeps its identity across programme loads and changes image 
   expect(changed[0]!.logoKey).not.toBe(first[0]!.logoKey);
 });
 
+test('a shared lineup basis restricts metadata comparisons to changed listing rows', () => {
+  const base = Array.from({ length: 15_000 }, (_, i) => ({
+    id: `channel-${i}`, name: `Channel ${i}`, number: String(i), logo: '', group: 'Local', favorite: false,
+    programmes: [],
+  })) as unknown as GuideChannel[];
+  const lineup = nativeGuideLineup(base, [], true);
+  const loaded = base.slice();
+  loaded[23] = { ...base[23]!, listingsLoaded: true };
+  let inspected = 0;
+  const tracked = new Proxy(loaded, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) inspected++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+
+  expect(nativeGuideLineup(tracked, lineup, true, base, () => new Set([23]))).toBe(lineup);
+  expect(inspected).toBe(1);
+  expect(nativeGuideIndex(lineup).get('channel-14999')).toBe(14999);
+
+  loaded[23] = { ...loaded[23]!, group: 'Sports', favorite: true };
+  const changed = nativeGuideLineup(loaded, lineup, true, base, () => new Set([23]));
+  expect(changed).not.toBe(lineup);
+  expect(changed[23]).toMatchObject({ group: 'Sports', favourite: true });
+  const filtered = loaded.slice(23, 24);
+  expect(nativeGuideIndex(nativeGuideLineup(filtered, changed, true)).get('channel-23')).toBe(0);
+});
+
+test('Android rail payload carries zero-percent live progress and distinguishes unknown progress', () => {
+  const base = { id: 'fox', name: 'Fox', group: 'Local', favorite: true, logo: '',
+    listingsLoaded: true, listed: true, nowId: 'on-air', nowProgress: 0, programmes: [] } as unknown as GuideChannel;
+  const rows = [base, { ...base, id: 'tlc', nowId: '', listingsLoaded: false }];
+  const [airing, pending] = nativeGuideChannels(rows, 0, 60, {});
+  expect(airing?.android).toEqual({ favourite: true, group: 'Local', listed: true, unavailable: false, progress: 0 });
+  expect(pending?.android?.progress).toBeNull();
+  expect(nativeGuideChannels(rows, 0, 60)[0]?.android).toBeUndefined();
+});
 
 test('a listings answer reuses a 20,000-channel native lineup without walking it', () => {
   const base = Array.from({ length: 20000 }, (_, i) => ({
@@ -52,7 +89,7 @@ test('a listings answer reuses a 20,000-channel native lineup without walking it
     },
   });
   setGuideRowsBasis(measured, { base, changed: new Set([19_997]), index });
-  expect(nativeGuideLineup(measured, first)).toBe(first);
+  expect(nativeGuideLineup(measured, first, false, base)).toBe(first);
   expect(reads).toBe(1);
 
   const filter = (row: GuideChannel) => row.group === 'odd';
@@ -61,6 +98,14 @@ test('a listings answer reuses a 20,000-channel native lineup without walking it
   expect(guideRowIndex(after, 'channel-19997')).toBe(9998);
   expect(after[9998]?.listingsLoaded).toBe(true);
   const filteredLineup = nativeGuideLineup(before);
-  expect(nativeGuideLineup(after, filteredLineup)).toBe(filteredLineup);
+  expect(nativeGuideLineup(after, filteredLineup, false, before)).toBe(filteredLineup);
   expect(keepGuideRows(base, 'odd', filter)[9998]).toBe(base[19_997]);
+});
+
+test('an expanded lineup includes the previous viewport channel at its new position', () => {
+  const window = { first: 1, channel: 'news' };
+  const complete = nativeGuideIndex([{ id: 'new-favourite' }, { id: 'sports' }, { id: 'news' }]);
+  expect(nativeGuideWindowStart(window, complete)).toBe(2);
+  expect(nativeGuideWindowStart(window, nativeGuideIndex([{ id: 'sports' }]))).toBe(1);
+  expect(nativeGuideWindowStart({ first: 1 }, complete)).toBe(1);
 });
