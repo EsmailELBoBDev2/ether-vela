@@ -357,8 +357,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     minHeight: 0,
     backgroundColor: look.page,
     paddingTop: top,
-    backgroundImage: `radial-gradient(ellipse 70% 60% at 82% 0%, ${look.aura}, transparent 70%)`,
   } as ViewStyle;
+  // The glow ends 42% down the page. A layer of just that part keeps it from being worked out for every
+  // pixel under the grid on every frame.
+  const aura = <View pointerEvents="none" style={{
+    position: 'absolute', top: 0, left: 0, right: 0, height: '42%',
+    backgroundImage: `radial-gradient(ellipse 70% 142.86% at 82% 0%, ${look.aura}, transparent 70%)`,
+  } as ViewStyle} />;
   const highlighted = picked
     ? { channel: picked.channel.id, programme: picked.programme?.id ?? '' }
     : { channel: '', programme: '' };
@@ -430,6 +435,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     <View style={{ flex: 1, minHeight: 0 }}>
     <View style={page} aria-hidden={groupPanel.open || undefined}
       importantForAccessibility={groupPanel.open ? 'no-hide-descendants' : undefined} {...{ inert: groupPanel.open }}>
+      {aura}
       {!landscape ? preview : null}
       <GuideToolbar>
       {phone ? (
@@ -617,6 +623,7 @@ interface BodyProps {
 
 function GuideBody(props: BodyProps) {
   const { look, model, rows, small } = props;
+  const ownsPanel = !!useLiveContext()?.GuideSurface && Platform.OS === 'android' && Platform.isTV;
   if (!guideClockRows(model).length) return <GuideStatus look={look} text={msg('live.noChannels')} />;
   if (rows.length === 0)
     return (
@@ -631,11 +638,11 @@ function GuideBody(props: BodyProps) {
         minHeight: 0,
         marginHorizontal: small ? 0 : 8,
         marginBottom: small || props.compact ? 0 : 8,
-        overflow: 'hidden',
-        borderRadius: small ? 0 : 8,
+        // A native guide paints its whole panel itself. A rounded clip and another full panel under it cost a
+        // TV's graphics chip more than the guide does.
+        ...(ownsPanel ? null : { overflow: 'hidden', borderRadius: small ? 0 : 8, backgroundColor: look.panel }),
         borderTopWidth: 1,
         borderColor: look.edge,
-        backgroundColor: look.panel,
       }}
     >
       <GuideGrid

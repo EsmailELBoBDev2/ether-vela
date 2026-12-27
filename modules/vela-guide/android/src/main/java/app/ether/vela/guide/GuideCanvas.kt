@@ -198,8 +198,11 @@ internal class GuideCanvas(private val context: Context) {
     val colours = style.colours
     val saved = canvas.save()
     canvas.scale(density, density)
-    canvas.drawColor(colours.background)
-    rect(canvas, rail, ruler, width, height, colours.surface)
+    // Each part of the panel is painted once, in one opaque colour: a TV's graphics chip pays for every
+    // full layer under the cells.
+    rect(canvas, 0f, 0f, width, ruler, over(colours.ruler, colours.background))
+    rect(canvas, 0f, ruler, rail, height, over(colours.rail, colours.background))
+    rect(canvas, rail, ruler, width, height, over(colours.surface, colours.background))
     val timeline = canvas.save()
     canvas.clipRect(rail, ruler, width, height)
     // Time ticks continue through the body behind the programme cells.
@@ -303,7 +306,7 @@ internal class GuideCanvas(private val context: Context) {
     val small = style.small
     val y = row.y
     val middle = y + rowHeight / 2f
-    rect(canvas, 0f, y, rail, y + rowHeight, if (row.selected) colours.railOn else colours.rail)
+    if (row.selected) rect(canvas, 0f, y, rail, y + rowHeight, colours.railOn)
     rect(canvas, 0f, y + rowHeight - 1f, rail, y + rowHeight, colours.separator)
     val tileWidth = if (small) 64f else 58f
     val tileHeight = if (small) 40f else 36f
@@ -352,7 +355,6 @@ internal class GuideCanvas(private val context: Context) {
 
   private fun drawRuler(canvas: Canvas) {
     val colours = style.colours
-    rect(canvas, 0f, 0f, width, ruler, colours.ruler)
     val saved = canvas.save()
     canvas.clipRect(rail, 0f, width, ruler)
     var i = 0
@@ -370,7 +372,7 @@ internal class GuideCanvas(private val context: Context) {
       clock.draw(canvas, pillX + 8f, (top + bottom) / 2f)
     }
     canvas.restoreToCount(saved)
-    rect(canvas, 0f, 0f, rail, ruler, colours.rail)
+    rect(canvas, 0f, 0f, rail, ruler, over(colours.rail, colours.background))
     day?.draw(canvas, if (style.small) 12f else 20f, ruler / 2f)
     rect(canvas, 0f, ruler - 1f, width, ruler, colours.edge)
     rect(canvas, rail - 1f, 0f, rail, height, colours.edge)
@@ -387,6 +389,14 @@ internal class GuideCanvas(private val context: Context) {
     arrow.lineTo(x, y - 1f)
     canvas.drawPath(arrow, paint)
     paint.style = Paint.Style.FILL
+  }
+
+  /** `colour` painted over an opaque `under`. */
+  private fun over(colour: Int, under: Int): Int {
+    val alpha = colour ushr 24
+    if (alpha == 255) return colour
+    fun mix(shift: Int) = ((colour ushr shift and 255) * alpha + (under ushr shift and 255) * (255 - alpha)) / 255 shl shift
+    return (255 shl 24) or mix(16) or mix(8) or mix(0)
   }
 
   private fun rect(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, colour: Int) {

@@ -217,6 +217,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    // The launch theme paints the whole window under the app's own page, on every frame.
+    appContext.currentActivity?.window?.setBackgroundDrawable(null)
     applyCommand()
     fulfillFocus()
     requestFrame()
