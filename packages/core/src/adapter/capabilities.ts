@@ -483,7 +483,7 @@ export interface LiveTv {
   /** Viewer-specific Live TV capabilities for a guide opened before bootstrap settles. */
   viewerLiveFeatures?(): Promise<V.ServerCapabilities['features']>;
   /** Read the complete lineup through a faster server path, or fall back to channels. */
-  guideLineup?(): Promise<V.Channel[] | null>;
+  guideLineup?(first?: (channels: V.Channel[]) => void): Promise<V.Channel[] | null>;
   channels(cursor?: string, limit?: number, signal?: AbortSignal): Promise<V.Page<V.Channel>>;
   guide(query: V.GuideQuery): Promise<V.GuideResponse>;
   guideWindow?(query: V.GuideWindowRequest): Promise<V.GuideWindowResponse | null>;
