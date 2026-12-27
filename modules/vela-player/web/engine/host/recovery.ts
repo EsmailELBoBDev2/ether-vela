@@ -250,8 +250,8 @@ function requestRecovery(context: HostContext, position: number, smaller: string
   return true;
 }
 
-function failRecovery(context: HostContext) {
-  failPlayback(context, { kind: 'unsupported', message: 'No browser-compatible source for this edition', recoverable: false });
+export function failRecovery(context: HostContext) {
+  failPlayback(context, { kind: 'unsupported', message: 'The player could not switch to a compatible playback source.', recoverable: false });
 }
 
 export function refuseRecovery(context: HostContext, result: RecoveryRefusal) {

@@ -13,7 +13,7 @@ import { publishHostState, emitHostEvent } from './events';
 import { retainedSeekPosition, seekRetainedSource } from './file-retention';
 import { mediaAttachmentKey } from '@vela/player-api';
 import { readPosition, readDuration, readFrameMetrics } from './position';
-import { advancePreparedRecovery, failPlayback } from './recovery';
+import { advancePreparedRecovery, failPlayback, failRecovery } from './recovery';
 import { requestSwitch, sendQueuedSeek } from './authorizations';
 import { applySubtitle, describeAddedSubtitles } from './subtitles';
 import { applyNativeAudio } from './platform';
@@ -217,6 +217,13 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     context.playback.status = 'recovering';
     requestSwitch(context, startupFallback, position, true);
     publishHostState(context);
+    return;
+  }
+  if (session.serverControlled && selected && !supportsSource(context, selected) && context.recovery.attempted.size) {
+    // The server kept a path this browser cannot play after being asked to leave it. Its other paths are not started.
+    context.media.source = selected;
+    resetProgress(context, position);
+    failRecovery(context);
     return;
   }
   const candidates = candidateSources(context);

@@ -188,6 +188,6 @@ test('a refused final path fails immediately when the server offers no preparati
   const pending = host.session.pendingSwitch!;
   refuseRecovery(host, { idempotencyKey: pending.idempotencyKey, sessionId: pending.sessionId,
     sourceGeneration: pending.source, seekGeneration: pending.seek, smallerPathIds: [] });
-  expect(host.playback.failure?.message).toBe('No browser-compatible source for this edition');
+  expect(host.playback.failure?.message).toBe('The player could not switch to a compatible playback source.');
   expect(events.filter(e => e.type === 'session-command' && e.recovery)).toHaveLength(1);
 });
