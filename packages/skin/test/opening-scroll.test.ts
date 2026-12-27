@@ -4,6 +4,9 @@ import { libraryAnswerKey, libraryStatusShown, librarySettled, libraryTop, opens
 test('title and plugin-screen details open at the top', () => {
   expect(opensAtTop('title')).toBe(true);
   expect(opensAtTop('screen')).toBe(true);
+  // A person opens on a film below their name: the name stays in view, and a browser takes no focus for it.
+  expect(opensAtTop('person')).toBe(true);
+  expect(opensWithFocus('person', false, 'web')).toBe(false);
   expect(opensAtTop('home')).toBe(false);
   expect(opensAtTop('collection')).toBe(false);
 });
