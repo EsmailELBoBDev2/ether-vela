@@ -1,7 +1,7 @@
 // A music, book or audiobook title opens in the document's own title page (docs/media-kinds.md):
 // the same frame, scrim, opening motion and close control as a film, with the media page drawn in
 // the frame's scroll region in place of the film's sections. Each document keeps its look.
-import type { Node } from '@vela/protocol/skin';
+import type { Node, Style } from '@vela/protocol/skin';
 import type { RNode } from '../resolve';
 
 /** The id every title page gives the region that scrolls inside its frame. */
@@ -24,7 +24,8 @@ function replaceTitleContent(title: Node | undefined, content: Node, ownsScroll:
       // The page's loading and failure states are the media page's own (it says so and retries).
       const kept = node.children.filter(child => closes(child) && !child.when?.some(condition => condition.test === 'env.load'));
       const style = ownsScroll
-        ? { ...node.style, position: 'relative', 'overflow-y': 'hidden', 'padding-bottom': '0px', gap: '0px' } as const
+        ? { ...node.style, position: 'relative', display: 'flex', 'flex-direction': 'column',
+          'overflow-y': 'hidden', 'padding-bottom': '0px', gap: '0px' } as const
         : node.style;
       return { ...node, style, children: ownsScroll ? [...kept, content] : [content, ...kept] };
     }
@@ -45,7 +46,7 @@ export function pluginPageTree(title: Node | undefined): Node | undefined {
     type: 'slot', slot: 'children', style: { flex: '1', 'min-height': '0px' }, inner: { flex: '1', 'min-height': '0px' },
   };
   const slotted = replaceTitleContent(title, outlet, true);
-  if (slotted) return flowPluginBack(slotted);
+  if (slotted) return flowPluginBack(fillToOutlet(slotted, true));
   if (title?.type !== 'box') return undefined;
   // A skin can use a bare frame without a separate scrolling region.
   const fillFrame = (root: Extract<Node, { type: 'box' }>, explicit: boolean): Node | undefined => {
@@ -62,6 +63,24 @@ export function pluginPageTree(title: Node | undefined): Node | undefined {
   return flowPluginBack(fillFrame(title, true) ?? fillFrame(title, false)!);
 }
 
+const holdsOutlet = (node: Node): boolean => (node.type === 'slot' && node.slot === 'children')
+  || (node.type === 'box' && !!node.children?.some(holdsOutlet));
+
+/** A title that grows with its own sections leaves its frame's height open. The plugin page brings
+ * its own scroller, which needs every box around it to pass the screen's height down. */
+function fillToOutlet(node: Node, root: boolean): Node {
+  if (node.type !== 'box' || !holdsOutlet(node)) return node;
+  const { style = {} } = node;
+  const sized = style.height || style.flex || style['flex-grow'] || style.position === 'absolute' || style.position === 'fixed';
+  const fill = sized ? {} : root ? { height: '100%' } as const : { flex: '1', 'min-height': '0px' } as const;
+  return { ...node, style: { ...style, ...fill }, children: node.children?.map(child => fillToOutlet(child, false)) };
+}
+
+const unpinned = ({ position, top, right, bottom, left, inset, 'z-index': zIndex, ...style }: Style): Style => style;
+const pinnedPadding = ({ top, left, right }: Style): Style => ({
+  ...(top ? { 'padding-top': top } : {}), ...(left ? { 'padding-left': left } : {}), ...(right ? { 'padding-right': right } : {}),
+});
+
 /** Reserve a header for a pinned close control before the plugin's scroll outlet. */
 function flowPluginBack(node: Node): Node {
   if (node.type !== 'box' || !node.children) return node;
@@ -72,14 +91,22 @@ function flowPluginBack(node: Node): Node {
       content.push(flowPluginBack(child));
       continue;
     }
-    const { position, top, right, bottom, left, inset, 'z-index': zIndex, ...style } = child.style;
-    back.push({
+    const { left, right } = child.style;
+    const header: Extract<Node, { type: 'box' }> = {
       type: 'box',
       style: { 'flex-shrink': '0', 'align-items': left && !right ? 'flex-start' : 'flex-end',
-        'padding-top': top ?? '16px', 'padding-left': left ?? '16px', 'padding-right': right ?? '16px',
-        'padding-bottom': '12px' },
-      children: [{ ...child, style }],
-    });
+        'padding-top': '16px', 'padding-left': '16px', 'padding-right': '16px',
+        ...pinnedPadding(child.style), 'padding-bottom': '12px' },
+    };
+    const control = { ...child, style: unpinned(child.style) };
+    // A size class can move the pin; its header moves instead, or the control leaves its own strip.
+    for (const size of ['small', 'wide', 'tv', 'fold'] as const) {
+      const layer = child[size];
+      if (!layer) continue;
+      header[size] = pinnedPadding(layer);
+      control[size] = unpinned(layer);
+    }
+    back.push({ ...header, children: [control] });
   }
   return { ...node, children: [...back, ...content] };
 }
