@@ -81,6 +81,11 @@ test('selecting the checked viewer abandons a failed add-account sign-in', async
 
 test('a saved viewer whose sign-in has ended opens the sign-in page', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
+  // The first visit to Who's watching? saves this viewer to choose from later.
+  await screen.getByRole('button', 'Profile and appearance').click();
+  await screen.getByTestId('switch-profile').first().click();
+  await expect(screen.getByRole('button', 'Demo Viewer, Current')).toBeVisible();
+  await screen.getByTestId('viewer-picker-close').click();
   const origin = new URL(await browser.url()).origin;
   const faults = (change: Record<string, number>) => fetch(origin + '/__admin/faults', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
