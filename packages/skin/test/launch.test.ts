@@ -1,18 +1,14 @@
 import { expect, test } from 'bun:test';
-import { advanceLaunch, launchReady, launchDelay, fontLoadRevision, searchlightGeometry } from '../../../apps/vela/src/launch-state';
+import { advanceLaunch, launchReady, fontLoadRevision, searchlightGeometry } from '../../../apps/vela/src/launch-state';
 
-test('readiness and late timers cannot bring back a fading or finished launch cover', () => {
-  expect(advanceLaunch('waiting', 'fade')).toBe('waiting');
-  const armed = advanceLaunch('waiting', 'ready');
-  expect(armed).toBe('armed');
-  expect(advanceLaunch(armed, 'finish')).toBe('armed');
-  const fading = advanceLaunch(armed, 'fade');
+test('the launch cover leaves the moment the app is ready and never comes back', () => {
+  expect(advanceLaunch('waiting', 'finish')).toBe('waiting');
+  const fading = advanceLaunch('waiting', 'ready');
   expect(fading).toBe('exit');
   expect(advanceLaunch(fading, 'ready')).toBe(fading);
   const finished = advanceLaunch(fading, 'finish');
   expect(finished).toBe('done');
   expect(advanceLaunch(finished, 'ready')).toBe(finished);
-  expect(advanceLaunch(finished, 'fade')).toBe(finished);
   expect(advanceLaunch(finished, 'finish')).toBe(finished);
 });
 
@@ -28,13 +24,6 @@ test('launch waits for the first rendered answer, including failures and signed-
   expect(launchReady('signed-out', 'idle', true, false, false)).toBe(false);
   expect(launchReady('signed-out', 'idle', true, true, false)).toBe(true);
   expect(launchReady('starting', 'idle', true, false, true)).toBe(true);
-});
-test('the full lock and final bulb finish before hand-off, even on a fast response', () => {
-  expect(launchDelay(0, false)).toBe(2520);
-  expect(launchDelay(1930, false)).toBe(590);
-  expect(launchDelay(2500, false)).toBe(20);
-  expect(launchDelay(6000, false)).toBe(0);
-  expect(launchDelay(0, true)).toBe(0);
 });
 test('a signed-in search can draw while the unrelated home feed is pending', () => {
   expect(launchReady('signed-in', 'loading', true, false, false, false, true)).toBe(true);

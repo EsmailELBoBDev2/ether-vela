@@ -70,3 +70,23 @@ test('a mouse over the timeline previews the time and thumbnail without seeking'
     }, saved);
   }
 });
+
+test('a mouse over a live timeline without thumbnails previews the time and keeps the player', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await app.open('/vela/watch/channel-1?kind=channel');
+  await waitForVideoPlayback(browser, screen);
+  const scrubber = page.getByTestId('player-scrub');
+  const bubble = page.getByTestId('player-scrub-bubble');
+  await page.mouse.move(720, 440);
+  await scrubber.waitFor();
+  const box = (await scrubber.boundingBox())!;
+  for (const fraction of [0.6, 0.7]) {
+    await page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2);
+    await expect.poll(() => bubble.count()).toBe(1);
+  }
+  await page.mouse.move(720, 440);
+  await expect.poll(() => bubble.count()).toBe(0);
+  expect(await scrubber.count()).toBe(1);
+});

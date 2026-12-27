@@ -293,7 +293,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   };
 
   const flowHeader = hasFlowHeader(doc.document.slots?.shell);
-  const top = flowHeader ? 0 : barBottom + (small ? 60 : 12);
+  const top = flowHeader ? 0 : barBottom + 12;
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
   const tileHeight = cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
@@ -373,6 +373,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         <View style={{ zIndex: 10 }}>
           <View
             style={{
+              // The open channel filter covers the days under it.
+              zIndex: 1,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 10,
@@ -402,6 +404,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               onPress={toggleFavourites}
               compact
             />
+            <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} compact
+              maxWidth={Math.min(320, viewport.width - 2 * side - 82)} />
             {showGrid ? <NowChip look={look} still={still} onPress={jumpNow} compact /> : null}
           </View>
           {showGrid ? (
