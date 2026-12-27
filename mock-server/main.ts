@@ -45,7 +45,7 @@ function duringSessionOutage(session: Session, media = false): boolean {
 
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = [1000, 10000, 15000].includes(scaleCount)
-  ? scaleGuide(scaleCount, Math.max(1, Number(process.env.VELA_MOCK_GUIDE_GROUPS) || 1)) : undefined;
+  ? scaleGuide(scaleCount, Math.max(1, Number(process.env.VELA_MOCK_GUIDE_GROUPS) || 1), Number(process.env.VELA_MOCK_GUIDE_SHORTEST) || 5) : undefined;
 const logoFallbackChannel: V.Channel = {
   id: 'channel-logo-fallback', number: '3000', name: 'Signal Network', kind: 'tv', favorite: false,
   artwork: [{
@@ -293,7 +293,14 @@ function issue(device: V.Device, profile: { id: string; name: string } = { id: v
 function tokens(g: Grant): V.Tokens { return { accessToken: g.access, refreshToken: g.refresh, expiresAt: new Date(g.expires).toISOString(), viewer: { ...g.viewer, policyRevision: viewer.policyRevision } }; }
 if (process.env.VELA_MOCK_TOKEN) { const t = issue({ id: 'vela-dev', name: 'Development', platform: 'web', appVersion: '0.1' }); const g = access.get(t.accessToken)!; access.delete(g.access); g.access = process.env.VELA_MOCK_TOKEN; access.set(g.access, g); }
 function authenticate(req: Request): Grant {
-  const g = access.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '');
+  const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+  const deviceId = req.headers.get('x-vela-device-id');
+  // VELA_MOCK_KEEP_SESSIONS=1: a device stays signed in when the mock restarts with other settings.
+  if (process.env.VELA_MOCK_KEEP_SESSIONS === '1' && bearer && deviceId && !access.has(bearer)) {
+    const kept = access.get(issue({ id: deviceId, name: 'Kept device', platform: 'web', appVersion: '0.1' }).accessToken)!;
+    access.delete(kept.access); kept.access = bearer; access.set(bearer, kept);
+  }
+  const g = access.get(bearer);
   if (!g || g.revoked || g.expires <= Date.now() || req.headers.get('x-vela-device-id') !== g.device.id) fail('auth', 'unauthorized', 'Valid bearer and X-Vela-Device-Id required');
   return g;
 }
@@ -1001,6 +1008,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (method === 'POST' && path === '/auth/refresh') {
     if (faults.refreshStallMs > 0) await Bun.sleep(Math.min(faults.refreshStallMs, 600_000));
     if (Date.now() < refreshFailureUntil) refreshFailure();
+    if (process.env.VELA_MOCK_KEEP_SESSIONS === '1' && body.refreshToken && body.device?.id && !refresh.has(body.refreshToken)) {
+      const kept = access.get(issue({ id: body.device.id, name: 'Kept device', platform: 'web', appVersion: '0.1' }).accessToken)!;
+      refresh.delete(kept.refresh); kept.refresh = body.refreshToken; refresh.set(kept.refresh, kept);
+    }
     const g = refresh.get(body.refreshToken); if (!g || g.revoked || g.device.id !== body.device?.id) fail('auth', 'invalid_refresh', 'Refresh invalid');
     access.delete(g.access); refresh.delete(g.refresh); g.access = crypto.randomUUID(); g.refresh = crypto.randomUUID(); g.expires = Date.now() + 3600000; access.set(g.access, g); refresh.set(g.refresh, g); return json(tokens(g));
   }
