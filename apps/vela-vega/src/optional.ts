@@ -9,3 +9,5 @@ export const GuideSurface = undefined;
 export const NativeSearchView = () => null;
 export const resultsFocus = () => {};
 export const nativeAudioBridge = () => null;
+export const NativeControlsButton = undefined;
+export const NativeControlsLayer = undefined;

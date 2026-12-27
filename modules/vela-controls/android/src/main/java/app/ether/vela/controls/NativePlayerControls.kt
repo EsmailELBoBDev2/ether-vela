@@ -4,6 +4,10 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.Rect
+import android.graphics.RectF
+import android.text.format.DateFormat
+import java.util.Date
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -20,6 +24,8 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 
 internal class NativePlayerControls(context: Context, appContext: AppContext) : ExpoView(context, appContext), PlaybackControls.KeyOwner {
+  private val onCommit by EventDispatcher<Map<String, Any>>()
+  private val onPreview by EventDispatcher<Map<String, Any>>()
   private val onTimelineFocus by EventDispatcher<Map<String, Boolean>>()
   private val main = Handler(Looper.getMainLooper())
   private val clock = PlaybackControls.Clock()
@@ -40,6 +46,24 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private var positionText = ""
   private var durationText = ""
   private var durationWidth = 0f
+  private var positionWidth = 0f
+  private var previewText = ""
+  private var previewTextWidth = 0f
+  private var previewRequest = 0
+  private var soughtPreview = false
+  private val wallClock = DateFormat.getTimeFormat(context)
+  private val preview = ControlsPreview(context) { invalidate() }
+  private val spriteSource = Rect()
+  private val spriteTarget = RectF()
+  private val previewLater = Runnable {
+    if (!target.isFinite()) return@Runnable
+    soughtPreview = true
+    onPreview(mapOf("request" to previewRequest, "seconds" to target))
+  }
+
+  private val start: Double get() = if (model?.live == true) clock.liveStart else 0.0
+  private val end: Double get() = (if (model?.live == true) clock.liveEdge else clock.duration).coerceAtLeast(start)
+  private val length: Double get() = end - start
   private var baseline = 0f
   private var frameStart = 0L
   private var firstKey = -1L
@@ -60,7 +84,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   init {
     setWillNotDraw(false)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-    setTag(com.facebook.react.R.id.react_test_id, "player-scrubber")
+    setTag(com.facebook.react.R.id.react_test_id, "player-scrub")
   }
 
   fun submit(payload: String) {
@@ -76,7 +100,8 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
         text.typeface = if (next.font.isEmpty()) Typeface.DEFAULT else Typeface.create(next.font, Typeface.NORMAL)
         text.textSize = next.fontSize * resources.displayMetrics.scaledDensity
         baseline = -text.ascent()
-        lastDurationSecond = -1
+        lastDurationSecond = Long.MIN_VALUE
+        lastPositionSecond = Long.MIN_VALUE
         refresh()
         claimFocus()
       }
@@ -122,18 +147,46 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     if (active && isAttachedToWindow) main.post(tick)
   }
 
+  fun submitPreview(payload: String) {
+    val request = previewRequest
+    val data = model ?: return
+    decoder.execute {
+      val frame = runCatching { ControlsPreview.Frame.decode(payload) }.getOrNull() ?: return@execute
+      main.post {
+        if (request == previewRequest && frame.request == request && frame.session == data.session &&
+          frame.source == data.source && target.isFinite() && isAttachedToWindow) {
+          preview.show(frame, (data.previewWidth * density).toInt())
+        }
+      }
+    }
+  }
+
+  private fun showTarget(seconds: Double) {
+    target = seconds
+    previewRequest++
+    main.removeCallbacks(previewLater)
+    preview.clear()
+    previewText = label(seconds, model?.live == true)
+    previewTextWidth = text.measureText(previewText)
+    if (model?.live == false) main.postDelayed(previewLater, 120)
+  }
+
+  private fun label(seconds: Double, live: Boolean): String =
+    if (live) wallClock.format(Date(((model?.wallOffset ?: 0.0) + seconds).toLong() * 1000)) else time(seconds.toLong())
+
   private fun refresh() {
     val data = model ?: return
     available = PlaybackControls.read(data.session, data.source, clock)
-    val position = shown().toLong()
-    val duration = clock.duration.toLong()
+    val position = (if (data.live) start else shown()).toLong()
+    val remaining = (if (data.live) end else (end - shown()).coerceAtLeast(0.0)).toLong()
     if (position != lastPositionSecond) {
       lastPositionSecond = position
-      positionText = time(position)
+      positionText = label(position.toDouble(), data.live)
+      positionWidth = text.measureText(positionText)
     }
-    if (duration != lastDurationSecond) {
-      lastDurationSecond = duration
-      durationText = time(duration)
+    if (remaining != lastDurationSecond) {
+      lastDurationSecond = remaining
+      durationText = if (data.live) "${label(end, true)} · ${data.liveLabel}" else if (end > 0) "-${time(remaining)}" else ""
       durationWidth = text.measureText(durationText)
     }
     invalidate()
@@ -142,7 +195,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private fun shown(): Double = if (target.isFinite()) target else clock.position
 
   private fun endpoint(seconds: Double): Float {
-    val fraction = if (clock.duration > 0) (seconds / clock.duration).coerceIn(0.0, 1.0) else 0.0
+    val fraction = if (length > 0) ((seconds - start) / length).coerceIn(0.0, 1.0) else 0.0
     return (width * if (layoutDirection == LAYOUT_DIRECTION_RTL) 1.0 - fraction else fraction).toFloat()
   }
 
@@ -151,29 +204,54 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     val data = model ?: return
     if (!active || !available) return
     val center = data.trackHeight * density / 2
-    val half = (if (isFocused || target.isFinite()) 3 else 2) * density
+    val half = (if (isFocused || target.isFinite()) data.focusThickness else data.barThickness) * density / 2
     paint.color = data.track
     canvas.drawRoundRect(0f, center - half, width.toFloat(), center + half, half, half, paint)
     paint.color = data.strong
     val start = endpoint(clock.bufferStart)
     val end = endpoint(clock.bufferEnd)
     canvas.drawRect(minOf(start, end), center - half, maxOf(start, end), center + half, paint)
-    paint.color = if (isFocused || target.isFinite()) data.accent else data.ink
-    val origin = endpoint(0.0)
+    paint.color = if (data.live || isFocused || target.isFinite()) data.accent else data.ink
+    val origin = endpoint(this.start)
     val head = endpoint(shown())
     canvas.drawRect(minOf(origin, head), center - half, maxOf(origin, head), center + half, paint)
+    for (segment in data.segments) {
+      val left = endpoint(segment.start)
+      val right = endpoint(segment.end)
+      paint.color = segment.color
+      canvas.drawRect(minOf(left, right), center + half, maxOf(left, right), center + half + density, paint)
+    }
     paint.color = data.page
     for (mark in data.marks) {
       val x = endpoint(mark)
       canvas.drawRect(x, center - half, x + density, center + half, paint)
+    }
+    if (data.live) {
+      paint.color = data.liveColor
+      canvas.drawCircle(endpoint(this.end), center, data.thumbRadius * density * 0.6f, paint)
+    }
+    if (isFocused || target.isFinite()) {
+      paint.color = data.halo
+      canvas.drawCircle(head, center, (data.thumbRadius + data.focusThickness) * density, paint)
     }
     paint.color = data.ink
     canvas.drawCircle(head, center, data.thumbRadius * density, paint)
     text.color = data.secondary
     val y = data.trackHeight * density + baseline
     val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
-    canvas.drawText(positionText, if (rtl) width - text.measureText(positionText) else 0f, y, text)
+    canvas.drawText(positionText, if (rtl) width - positionWidth else 0f, y, text)
     canvas.drawText(durationText, if (rtl) 0f else width - durationWidth, y, text)
+    if (target.isFinite()) {
+      val halfLabel = previewTextWidth / 2 + 6 * density
+      val bubbleX = head.coerceIn(minOf(halfLabel, width / 2f), maxOf(width - halfLabel, width / 2f))
+      paint.color = data.popover
+      val lower = center - (data.thumbRadius + 4) * density
+      val upper = lower - data.labelHeight * density
+      canvas.drawRoundRect(bubbleX - halfLabel, upper, bubbleX + halfLabel, lower, 4 * density, 4 * density, paint)
+      text.color = data.ink
+      canvas.drawText(previewText, bubbleX - previewTextWidth / 2, upper + baseline, text)
+      preview.draw(canvas, head, upper, width.toFloat(), spriteSource, spriteTarget, paint)
+    }
     if (diagnostics) recordFrame()
   }
 
@@ -208,7 +286,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
           if (diagnostics) firstKey = event.eventTime
           if (target.isFinite()) commit() else {
             grabbed = true
-            target = clock.position
+            showTarget(clock.position)
             refresh()
           }
         }
@@ -226,14 +304,15 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     val data = model ?: return
     val multiplier = minOf(10, 1 + held / 500).toDouble()
     val delta = if (direction < 0) -data.back else data.forward
-    target = (shown() + delta * multiplier).coerceIn(0.0, clock.duration)
+    if (length <= 0) return
+    showTarget((shown() + delta * multiplier).coerceIn(start, end))
     main.removeCallbacks(rest)
     if (!grabbed) main.postDelayed(rest, 650)
     refresh()
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
-    if (!active || !available || width == 0 || clock.duration <= 0) return super.onTouchEvent(event)
+    if (!active || !available || width == 0 || length <= 0) return super.onTouchEvent(event)
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         dragging = true
@@ -244,7 +323,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
       else -> return false
     }
     val ratio = (event.x / width).coerceIn(0f, 1f)
-    target = clock.duration * if (layoutDirection == LAYOUT_DIRECTION_RTL) 1f - ratio else ratio
+    showTarget(start + length * if (layoutDirection == LAYOUT_DIRECTION_RTL) 1f - ratio else ratio)
     if (event.actionMasked == MotionEvent.ACTION_UP) commit() else refresh()
     return true
   }
@@ -253,7 +332,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     super.onInitializeAccessibilityNodeInfo(info)
     info.className = "android.widget.SeekBar"
     info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,
-      0f, clock.duration.toFloat(), shown().coerceIn(0.0, clock.duration).toFloat())
+      start.toFloat(), end.toFloat(), shown().coerceIn(start, end).toFloat())
     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
   }
@@ -271,13 +350,21 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     val data = model ?: return
     val seconds = target
     cancel()
-    if (seconds.isFinite() && abs(seconds - clock.position) > 0.01)
-      PlaybackControls.perform(data.session, data.source, "seek", seconds)
+    if (seconds.isFinite() && abs(seconds - clock.position) > 0.01) {
+      val handled = !data.live && PlaybackControls.perform(data.session, data.source, "seek", seconds)
+      onCommit(mapOf("session" to data.session, "source" to data.source, "seconds" to seconds, "handled" to handled))
+    }
     refresh()
   }
 
   private fun cancel() {
     target = Double.NaN
+    preview.clear()
+    main.removeCallbacks(previewLater)
+    if (soughtPreview) {
+      soughtPreview = false
+      onPreview(mapOf("request" to ++previewRequest))
+    }
     grabbed = false
     dragging = false
     main.removeCallbacks(rest)

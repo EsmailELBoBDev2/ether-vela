@@ -1285,7 +1285,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
+        <TopBar Layer={state.NativeControlsLayer} Button={state.NativeControlsButton}
+          armed={state.routeFocused !== false && !blocked && !opened && !info}
+          menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
           channel={live.heading?.channel}
           title={pauseHeading?.name || live.heading?.programme || state.title} logo={pauseHeading?.logo}
           episode={(pausedActiveTab !== 'info' || !pausedEpisodeFits) && pauseHeading?.showName ? pauseHeading.episode : live.heading?.details}
@@ -1301,7 +1303,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened !== null && styles.menuAboveStatus,
         transportLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
-        <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+        <BottomBar infoOpen={info} rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}

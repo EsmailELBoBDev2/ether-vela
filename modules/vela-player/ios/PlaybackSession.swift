@@ -924,7 +924,7 @@ final class PlaybackSession {
     func readControls(session: String, source: Int) -> PlaybackControls.Clock? {
         guard ownsControls(session: session, source: source), let player,
               let time = player.controlsPosition, time.isFinite else { return nil }
-        let position = reportedSeekTarget ?? (plan?.isLive == true ? state.position : timeline.titleTime(time))
+        let position = reportedSeekTarget ?? timeline.titleTime(time)
         return .init(position: position, duration: plan?.durationSeconds ?? state.duration ?? 0,
                      bufferStart: state.localSeekRanges.first?.lowerBound ?? position,
                      bufferEnd: player.controlsBufferEnd.map { timeline.titleTime($0) } ?? position,

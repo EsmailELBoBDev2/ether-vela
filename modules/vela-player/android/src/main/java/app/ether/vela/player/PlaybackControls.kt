@@ -2,7 +2,25 @@ package app.ether.vela.player
 
 /** UI-thread playback access for the controls. The caller reuses its clock storage. */
 object PlaybackControls {
+  interface KeyObserver {
+    fun key(root: android.view.View, event: android.view.KeyEvent)
+  }
+
+  private val observers = LinkedHashSet<KeyObserver>()
+  fun addKeyObserver(view: KeyObserver) { observers.add(view) }
+  fun removeKeyObserver(view: KeyObserver) { observers.remove(view) }
+
+  fun observeKey(root: android.view.View, event: android.view.KeyEvent) {
+    if (observers.isEmpty()) return
+    for (observer in observers) observer.key(root, event)
+  }
+
   interface KeyOwner
+  private var keyTime: Long? = null
+
+  fun noteKey(uptime: Long) { keyTime = uptime }
+  fun takeKeyTime(): Long? = keyTime.also { keyTime = null }
+
 
   class Clock {
     var position = 0.0

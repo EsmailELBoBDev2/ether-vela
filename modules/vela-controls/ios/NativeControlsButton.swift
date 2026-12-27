@@ -1,0 +1,140 @@
+import ExpoModulesCore
+import UIKit
+
+final class NativeControlsButton: ExpoView {
+    let onControlFocus = EventDispatcher()
+    let onControlPress = EventDispatcher()
+    private static let decoder = DispatchQueue(label: "app.ether.vela.controls.button", qos: .userInitiated)
+    private var request = 0
+    private var generation = -1
+    private var model: Model?
+    private var preferred = false
+    private let face = CALayer()
+    private let outline = CALayer()
+    var diagnostics = false
+
+    private struct Model: Decodable {
+        let label: String
+        let ink: UInt32
+        let accent: UInt32
+        let hover: UInt32
+        let radius: CGFloat
+        let face: CGFloat
+        let outlineWidth: CGFloat
+        let outlineOffset: CGFloat
+        let filled: Bool
+        let selected: Bool
+        let disabled: Bool
+        let tv: Bool
+        let still: Bool
+    }
+
+    required init(appContext: AppContext? = nil) {
+        super.init(appContext: appContext)
+        layer.insertSublayer(face, at: 0)
+        layer.insertSublayer(outline, above: face)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        #if os(iOS)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(activate)))
+        #endif
+    }
+
+    func submit(_ payload: String) {
+        request += 1
+        let submitted = request
+        Self.decoder.async { [weak self] in
+            let decoder = JSONDecoder()
+            guard let envelope = try? decoder.decode(ControlsEnvelope.self, from: Data(payload.utf8)),
+                  let next = try? decoder.decode(Model.self, from: Data(envelope.body.utf8)) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.request == submitted, envelope.generation > self.generation else { return }
+                self.generation = envelope.generation
+                self.model = next
+                self.accessibilityLabel = next.label
+                self.accessibilityTraits = [.button, next.disabled ? .notEnabled : [], next.selected ? .selected : []]
+                self.isUserInteractionEnabled = !next.disabled
+                self.alpha = next.disabled ? 0.35 : 1
+                self.paintFocus()
+                if self.preferred { self.focusControl() }
+            }
+        }
+    }
+
+    func prefer(_ value: Bool) {
+        guard preferred != value else { return }
+        preferred = value
+        if value { focusControl() }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if preferred { focusControl() }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        paintFocus()
+    }
+
+    private func paintFocus() {
+        guard let model else { return }
+        let filled = model.filled || model.tv && isFocused
+        let width = bounds.width > bounds.height ? bounds.width : model.face
+        let radius = min(model.radius, model.face / 2)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        face.frame = CGRect(x: (bounds.width - width) / 2, y: (bounds.height - model.face) / 2, width: width, height: model.face)
+        face.cornerRadius = radius
+        face.backgroundColor = (filled ? ControlsModel.color(model.ink) : model.selected ? ControlsModel.color(model.hover) : .clear).cgColor
+        outline.frame = face.frame.insetBy(dx: -model.outlineOffset, dy: -model.outlineOffset)
+        outline.cornerRadius = radius
+        outline.borderWidth = isFocused ? model.outlineWidth : 0
+        outline.borderColor = ControlsModel.color(model.accent).cgColor
+        CATransaction.commit()
+        if subviews.count >= 2 {
+            subviews[0].alpha = filled ? 0 : 1
+            subviews[1].alpha = filled ? 1 : 0
+        }
+        transform = model.tv && isFocused && !model.still ? CGAffineTransform(scaleX: 1.1, y: 1.1) : .identity
+    }
+
+    @objc private func activate() {
+        guard model?.disabled == false, let id = accessibilityIdentifier else { return }
+        onControlPress(["id": id])
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard model?.disabled == false else { return false }
+        activate()
+        return true
+    }
+
+    #if os(tvOS)
+    override var canBecomeFocused: Bool { model?.disabled == false }
+
+    func focusControl() {
+        guard canBecomeFocused, window != nil else { return }
+        UIFocusSystem(for: self)?.requestFocusUpdate(to: self)
+        UIFocusSystem(for: self)?.updateFocusIfNeeded()
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if context.nextFocusedView === self { onControlFocus(["focused": true]) }
+        else if context.previouslyFocusedView === self { onControlFocus(["focused": false]) }
+        paintFocus()
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.first?.type != .select { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.first?.type == .select { activate() }
+        else { super.pressesEnded(presses, with: event) }
+    }
+    #else
+    func focusControl() {}
+    #endif
+}

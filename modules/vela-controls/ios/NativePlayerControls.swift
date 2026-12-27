@@ -2,18 +2,41 @@ import ExpoModulesCore
 import UIKit
 import VelaPlayer
 
-private struct ControlsEnvelope: Decodable {
+struct ControlsEnvelope: Decodable {
     let generation: Int
     let body: String
 }
 
-private struct ControlsModel: Decodable {
+struct ControlsModel: Decodable {
     let session: String
     let source: Int
     let label: String
     let back: Double
     let forward: Double
     let marks: [Double]
+    let segments: [Segment]
+    let live: Bool
+    let liveLabel: String
+    let liveColor: UInt32
+    let wallOffset: Double
+    let barThickness: CGFloat
+    let focusThickness: CGFloat
+    let halo: UInt32
+    let previewWidth: CGFloat
+    let popover: UInt32
+
+    struct Segment: Decodable {
+        let start: Double
+        let end: Double
+        let color: UInt32
+
+        init(from decoder: Decoder) throws {
+            var values = try decoder.unkeyedContainer()
+            start = try values.decode(Double.self)
+            end = try values.decode(Double.self)
+            color = try values.decode(UInt32.self)
+        }
+    }
     let font: String?
     let fontSize: CGFloat
     let trackHeight: CGFloat
@@ -35,6 +58,8 @@ private struct ControlsModel: Decodable {
 
 final class NativePlayerControls: ExpoView {
     let onTimelineFocus = EventDispatcher()
+    let onCommit = EventDispatcher()
+    let onPreview = EventDispatcher()
     private static let decoder = DispatchQueue(label: "app.ether.vela.controls.decode", qos: .userInitiated)
     private var request = 0
     private var generation = -1
@@ -45,6 +70,24 @@ final class NativePlayerControls: ExpoView {
     private let played = CALayer()
     private let markers = CALayer()
     private let thumb = CALayer()
+    private let halo = CALayer()
+    private let liveDot = CALayer()
+    private let segmentLayer = CALayer()
+    private let previewImage = CALayer()
+    private let previewLabel = UILabel()
+    private lazy var preview = ControlsPreview(layer: previewImage) { [weak self] in self?.placeTimeline() }
+    private var previewRequest = 0
+    private var requestedPreview = false
+    private var previewDelay: DispatchWorkItem?
+    private let wallClock: DateFormatter = {
+        let format = DateFormatter()
+        format.timeStyle = .short
+        return format
+    }()
+    private var start: Double { model?.live == true ? clock?.liveStart ?? 0 : 0 }
+    private var end: Double { max(start, model?.live == true ? clock?.liveEdge ?? 0 : clock?.duration ?? 0) }
+    private var activeInk: CGColor?
+    private var normalInk: CGColor?
     private let elapsed = UILabel()
     private let duration = UILabel()
     private var lastElapsed = -1
@@ -66,12 +109,18 @@ final class NativePlayerControls: ExpoView {
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
         backgroundColor = .clear
-        for item in [track, buffered, played, markers, thumb] { layer.addSublayer(item) }
+        for item in [track, buffered, played, markers, segmentLayer, liveDot, halo, thumb, previewImage] { layer.addSublayer(item) }
         for label in [elapsed, duration] {
             addSubview(label)
             label.isUserInteractionEnabled = false
         }
-        accessibilityIdentifier = "player-scrubber"
+        previewLabel.isUserInteractionEnabled = false
+        previewLabel.textAlignment = .center
+        previewLabel.clipsToBounds = true
+        previewLabel.layer.cornerRadius = 4
+        previewLabel.isHidden = true
+        addSubview(previewLabel)
+        accessibilityIdentifier = "player-scrub"
         isAccessibilityElement = true
         accessibilityTraits = .adjustable
     }
@@ -97,12 +146,27 @@ final class NativePlayerControls: ExpoView {
         accessibilityLabel = next.label
         track.backgroundColor = ControlsModel.color(next.track).cgColor
         buffered.backgroundColor = ControlsModel.color(next.strong).cgColor
-        thumb.backgroundColor = ControlsModel.color(next.ink).cgColor
+        normalInk = ControlsModel.color(next.ink).cgColor
+        activeInk = ControlsModel.color(next.accent).cgColor
+        thumb.backgroundColor = normalInk
+        halo.backgroundColor = ControlsModel.color(next.halo).cgColor
+        liveDot.backgroundColor = ControlsModel.color(next.liveColor).cgColor
+        previewLabel.backgroundColor = ControlsModel.color(next.popover)
+        previewLabel.textColor = ControlsModel.color(next.ink)
+        lastElapsed = -1
+        lastDuration = -1
         let font = next.font.flatMap { UIFont(name: $0, size: next.fontSize) }
             ?? UIFont.monospacedDigitSystemFont(ofSize: next.fontSize, weight: .regular)
         for label in [elapsed, duration] {
             label.font = UIFontMetrics.default.scaledFont(for: font)
             label.textColor = ControlsModel.color(next.secondary)
+        }
+        previewLabel.font = elapsed.font
+        segmentLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        for segment in next.segments {
+            let lane = CALayer()
+            lane.backgroundColor = ControlsModel.color(segment.color).cgColor
+            segmentLayer.addSublayer(lane)
         }
         markers.sublayers?.forEach { $0.removeFromSuperlayer() }
         for _ in next.marks {
@@ -154,23 +218,23 @@ final class NativePlayerControls: ExpoView {
     private func refresh() {
         guard let model else { return }
         clock = PlaybackControls.read(session: model.session, source: model.source)
-        let position = second(target ?? clock?.position ?? 0)
-        let length = second(clock?.duration ?? 0)
+        let position = second(model.live ? start : target ?? clock?.position ?? 0)
+        let length = second(model.live ? end : end - (target ?? clock?.position ?? 0))
         if position != lastElapsed {
             lastElapsed = position
-            elapsed.text = time(position)
+            elapsed.text = label(Double(position))
             accessibilityValue = elapsed.text
         }
         if length != lastDuration {
             lastDuration = length
-            duration.text = time(length)
+            duration.text = model.live ? label(end) + " · " + model.liveLabel : end > 0 ? "-" + time(length) : ""
         }
         placeTimeline()
     }
 
     private func endpoint(_ seconds: Double) -> CGFloat {
-        let length = clock?.duration ?? 0
-        let fraction = length > 0 ? min(1, max(0, seconds / length)) : 0
+        let length = end - start
+        let fraction = length > 0 ? min(1, max(0, (seconds - start) / length)) : 0
         return bounds.width * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 - fraction : fraction)
     }
 
@@ -182,19 +246,27 @@ final class NativePlayerControls: ExpoView {
     private func placeTimeline() {
         guard let model, let clock else { return }
         let selected = isFocused || target != nil
-        let bar: CGFloat = selected ? 6 : 4
+        let bar = selected ? model.focusThickness : model.barThickness
         let center = model.trackHeight / 2
         let head = endpoint(target ?? clock.position)
         let start = endpoint(clock.bufferStart)
         let end = endpoint(clock.bufferEnd)
-        let origin = endpoint(0)
+        let origin = endpoint(self.start)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         track.frame = CGRect(x: 0, y: center - bar / 2, width: bounds.width, height: bar)
         track.cornerRadius = bar / 2
         buffered.frame = CGRect(x: min(start, end), y: track.frame.minY, width: abs(end - start), height: bar)
         played.frame = CGRect(x: min(origin, head), y: track.frame.minY, width: abs(head - origin), height: bar)
-        played.backgroundColor = ControlsModel.color(selected ? model.accent : model.ink).cgColor
+        played.backgroundColor = selected || model.live ? activeInk : normalInk
+        if let lanes = segmentLayer.sublayers {
+            for (index, lane) in lanes.enumerated() {
+                let segment = model.segments[index]
+                let left = endpoint(segment.start)
+                let right = endpoint(segment.end)
+                lane.frame = CGRect(x: min(left, right), y: track.frame.maxY, width: abs(right - left), height: 1)
+            }
+        }
         if let layers = markers.sublayers {
             for (index, mark) in layers.enumerated() {
                 mark.frame = CGRect(x: endpoint(model.marks[index]), y: track.frame.minY, width: 1, height: bar)
@@ -203,6 +275,22 @@ final class NativePlayerControls: ExpoView {
         let radius = model.thumbRadius
         thumb.frame = CGRect(x: head - radius, y: center - radius, width: 2 * radius, height: 2 * radius)
         thumb.cornerRadius = radius
+        let haloRadius = radius + model.focusThickness
+        halo.frame = CGRect(x: head - haloRadius, y: center - haloRadius, width: haloRadius * 2, height: haloRadius * 2)
+        halo.cornerRadius = haloRadius
+        halo.isHidden = !selected
+        let edge = endpoint(self.end)
+        let dotRadius = radius * 0.6
+        liveDot.frame = CGRect(x: edge - dotRadius, y: center - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
+        liveDot.cornerRadius = dotRadius
+        liveDot.isHidden = !model.live
+        previewLabel.isHidden = target == nil
+        if target != nil {
+            let labelWidth = min(bounds.width, previewLabel.intrinsicContentSize.width + 12)
+            let labelX = min(max(0, head - labelWidth / 2), bounds.width - labelWidth)
+            previewLabel.frame = CGRect(x: labelX, y: center - radius - 4 - model.labelHeight, width: labelWidth, height: model.labelHeight)
+            preview.position(head: head, above: previewLabel.frame.minY, width: min(bounds.width, model.previewWidth), available: bounds.width)
+        }
         CATransaction.commit()
         elapsed.frame = CGRect(x: 0, y: model.trackHeight, width: bounds.width / 2, height: model.labelHeight)
         duration.frame = CGRect(x: bounds.width / 2, y: model.trackHeight, width: bounds.width / 2, height: model.labelHeight)
@@ -217,9 +305,9 @@ final class NativePlayerControls: ExpoView {
     }
 
     private func step(_ direction: Double, held: Double = 0) {
-        guard let model, let clock, clock.duration > 0 else { return }
+        guard let model, let clock, end > start else { return }
         let amount = direction > 0 ? model.forward : -model.back
-        target = min(clock.duration, max(0, (target ?? clock.position) + amount * min(10, 1 + floor(held / 0.5))))
+        showTarget(min(end, max(start, (target ?? clock.position) + amount * min(10, 1 + floor(held / 0.5)))))
         if !grabbed {
             settle?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.commit() }
@@ -229,11 +317,46 @@ final class NativePlayerControls: ExpoView {
         refresh()
     }
 
+    func submitPreview(_ payload: String) {
+        let request = previewRequest
+        guard let model else { return }
+        preview.decode(payload, width: model.previewWidth * (window?.screen.scale ?? 1)) { [weak self] frame in
+            guard let self, let current = self.model, self.target != nil, self.previewRequest == request,
+                  frame.request == request, frame.session == current.session, frame.source == current.source else { return false }
+            return true
+        }
+    }
+
+    private func showTarget(_ seconds: Double) {
+        target = seconds
+        previewLabel.text = label(seconds)
+        preview.clear()
+        previewDelay?.cancel()
+        previewRequest += 1
+        guard model?.live == false else { return }
+        let request = previewRequest
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.target != nil, self.previewRequest == request else { return }
+            self.requestedPreview = true
+            self.onPreview(["request": request, "seconds": seconds])
+        }
+        previewDelay = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    private func label(_ seconds: Double) -> String {
+        if let model, model.live {
+            return wallClock.string(from: Date(timeIntervalSince1970: model.wallOffset + seconds))
+        }
+        return time(second(seconds))
+    }
+
     private func commit() {
         let seconds = target
         cancel()
         if let model, let seconds, abs(seconds - (clock?.position ?? 0)) > 0.01 {
-            PlaybackControls.perform(session: model.session, source: model.source, action: "seek", seconds: seconds)
+            let handled = !model.live && PlaybackControls.perform(session: model.session, source: model.source, action: "seek", seconds: seconds)
+            onCommit(["session": model.session, "source": model.source, "seconds": seconds, "handled": handled])
         }
         refresh()
     }
@@ -242,6 +365,18 @@ final class NativePlayerControls: ExpoView {
         settle?.cancel()
         settle = nil
         target = nil
+        previewDelay?.cancel()
+        previewDelay = nil
+        preview.clear()
+        if requestedPreview {
+            requestedPreview = false
+            previewRequest += 1
+            onPreview(["request": previewRequest])
+        }
+        #if os(tvOS)
+        hold?.invalidate()
+        hold = nil
+        #endif
         grabbed = false
     }
 
@@ -304,7 +439,7 @@ final class NativePlayerControls: ExpoView {
         case .select:
             pendingKey = presses.first?.timestamp
             if target != nil { commit() }
-            else { grabbed = true; target = clock?.position; refresh() }
+            else if let clock { grabbed = true; showTarget(clock.position); refresh() }
         default: super.pressesEnded(presses, with: event)
         }
     }
@@ -319,9 +454,9 @@ final class NativePlayerControls: ExpoView {
 
     private func drag(_ touches: Set<UITouch>, finish: Bool) {
         guard active, let x = touches.first?.location(in: self).x, bounds.width > 0,
-              let clock, clock.duration > 0 else { return }
+              end > start else { return }
         let fraction = min(1, max(0, x / bounds.width))
-        target = clock.duration * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 - fraction : fraction)
+        showTarget(start + (end - start) * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 - fraction : fraction))
         if finish { commit() } else { refresh() }
     }
 

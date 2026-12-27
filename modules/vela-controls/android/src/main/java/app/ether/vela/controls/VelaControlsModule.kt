@@ -7,12 +7,27 @@ class VelaControlsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VelaControls")
     View(NativePlayerControls::class) {
-      Events("onTimelineFocus")
+      Events("onTimelineFocus", "onPreview", "onCommit")
       Prop("payload") { view: NativePlayerControls, value: String -> view.submit(value) }
       Prop("enabled") { view: NativePlayerControls, value: Boolean -> view.setControlsEnabled(value) }
       Prop("preferred") { view: NativePlayerControls, value: Boolean -> view.preferTimeline(value) }
       Prop("diagnostics") { view: NativePlayerControls, value: Boolean -> view.diagnostics = value }
+      Prop("preview") { view: NativePlayerControls, value: String -> view.submitPreview(value) }
       Prop("nextUp") { view: NativePlayerControls, value: Int? -> view.nextFocusUpId = value ?: -1 }
+    }
+    View(NativeControlsLayer::class) {
+      Prop("shown") { view: NativeControlsLayer, value: Boolean -> view.show(value) }
+      Prop("armed") { view: NativeControlsLayer, value: Boolean -> view.arm(value) }
+      Prop("still") { view: NativeControlsLayer, value: Boolean -> view.still = value }
+      Prop("diagnostics") { view: NativeControlsLayer, value: Boolean -> view.diagnostics = value }
+    }
+    View(NativeControlsButton::class) {
+      Events("onControlFocus", "onControlPress")
+      Prop("payload") { view: NativeControlsButton, value: String -> view.submit(value) }
+      Prop("preferred") { view: NativeControlsButton, value: Boolean -> view.prefer(value) }
+      Prop("diagnostics") { view: NativeControlsButton, value: Boolean -> view.diagnostics = value }
+      Prop("nextForward") { view: NativeControlsButton, value: Int? -> view.nextFocusForwardId = value ?: -1 }
+      AsyncFunction("focusControl") { view: NativeControlsButton -> view.focusControl() }
     }
   }
 }

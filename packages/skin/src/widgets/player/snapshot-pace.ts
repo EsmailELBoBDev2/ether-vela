@@ -1,3 +1,4 @@
+import { markerAt } from '@vela/core';
 import { fallbackUpNextDue, UP_NEXT_LEAD_MAX_SECONDS } from './up-next-model';
 // How often the player chrome redraws for the engine's snapshots. The engine reports four times a
 // second while it plays, and each report redrew the whole chrome (its buttons, icons and menus):
@@ -117,4 +118,14 @@ export function clockMoved(drawn: Snapshot | null, next: Snapshot): boolean {
   if (!drawn || drawn.position !== next.position || drawn.duration !== next.duration || drawn.live || next.live) return true;
   const a = drawn.playable ?? [], b = next.playable ?? [];
   return a.length !== b.length || a.some((range, i) => range.start !== b[i]!.start || range.end !== b[i]!.end);
+}
+
+/** Native transport draws the clock itself. React still needs the edges that change a card or action. */
+export function nativeClockMoved(shown: Snapshot | null, next: Snapshot,
+  markers: Parameters<typeof markerAt>[0], upNext?: UpNextPacing): boolean {
+  if (!shown || shown.duration !== next.duration) return true;
+  if (next.state !== 'playing') return clockMoved(shown, next);
+  if (markerAt(markers, shown.position) !== markerAt(markers, next.position)) return true;
+  return !!upNext && fallbackUpNextDue(upNext.plan, next, upNext.countdownSeconds) !==
+    fallbackUpNextDue(upNext.plan, shown, upNext.countdownSeconds);
 }
