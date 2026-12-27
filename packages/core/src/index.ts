@@ -12,7 +12,7 @@ export type { FailureKind } from './store/state';
 export { advanceGuideClock, guideFocus, liveIdentity, loadGuide, sameGuideClockDay } from './live/guide';
 export {
   guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,
-  guideClockRows, guideClockSnapshot, guideClockSource, placeGuideChannel, placeGuideProgramme,
+  guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, placeGuideChannel, placeGuideProgramme,
 } from './live/guide-clock';
 export { guideRetry } from './live/retry';
 export { liveSearch } from './live/search';

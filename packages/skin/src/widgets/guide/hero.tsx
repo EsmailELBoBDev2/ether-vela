@@ -11,6 +11,7 @@ import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry'
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
+import { IconButton, PHONE_CONTROL } from './controls-bar';
 import { RecordingPills } from './recording';
 
 interface HeroProps {
@@ -28,6 +29,8 @@ interface HeroProps {
   onRequiredHeight?(height: number): void;
   compact?: boolean;
   sidebar?: boolean;
+  phone?: boolean;
+  tileMarksLive?: boolean;
   onWatch(channelId: string): void;
   /** The server offers catch-up: Start over and Replay act here, and a past programme says why it cannot. */
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
@@ -35,7 +38,7 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, onRequiredHeight, compact = false, sidebar = false }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false }: HeroProps) {
   const lightweight = useGuideLightweight();
   const deferArtwork = useDeferredValue(lightweight);
   if (lightweight) return null;
@@ -43,7 +46,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;
   const bottom = small ? 12 : 8;
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <View style={phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
       {programme && !deferArtwork ? (
         <HeroArt look={look} programme={programme} small={small} still={still} />
       ) : null}
@@ -64,7 +67,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
         pointerEvents="none"
       />
       <View
-        style={{
+        style={phone ? { marginLeft: side, marginRight: inset, paddingVertical: 2 } : {
           position: 'absolute',
           left: side,
           right: inset,
@@ -80,7 +83,10 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
           accessibilityLabel={msg('live.selectedProgramme')}
           accessibilityLiveRegion="polite"
         >
-          {programme ? (
+          {phone ? (
+            <PhoneProgrammeCopy look={look} channel={channel} programme={programme} tileMarksLive={tileMarksLive}
+              onWatch={onWatch} onReplay={onReplay} recordings={recordings} />
+          ) : programme ? (
             <ProgrammeCopy height={height - top - bottom} onRequiredHeight={onRequiredHeight} look={look} channel={channel} programme={programme} small={small || compact} onWatch={onWatch} onReplay={onReplay} recordings={recordings} spacious={spacious} compact={compact} sidebar={sidebar} />
           ) : (
             <ChannelCopy look={look} channel={channel} small={small} sidebar={sidebar} onWatch={onWatch} />
@@ -90,6 +96,31 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
     </View>
   );
 });
+
+function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, onReplay, recordings }:
+  Pick<HeroProps, 'look' | 'channel' | 'programme' | 'tileMarksLive' | 'onWatch' | 'onReplay' | 'recordings'>) {
+  const kind = programme?.replay;
+  return (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+        {programme?.airing && !tileMarksLive ? <LiveBadge look={look} size={9} /> : null}
+        <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0 }}>{channel.name}</Line>
+      </View>
+      <Line look={look} size={18} heading={2} style={look.display()}>
+        {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
+      </Line>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 4, rowGap: 2 * PHONE_CONTROL.slop.top,
+        alignItems: 'center', paddingVertical: PHONE_CONTROL.slop.top }}>
+        {kind !== 'catchUp' ? <IconButton phone look={look} label={!programme || programme.airing ? msg('live.watch') : msg('ui.watchChannel', { channel: channel.name })}
+          glyph="play-fill" color={look.accent} testID="guide-watch" onPress={() => onWatch(channel.id)} /> : null}
+        {programme && kind && onReplay ? <IconButton phone look={look} glyph="replay"
+          label={msg(kind === 'startOver' ? 'catchUp.startOver' : 'catchUp.watch')}
+          testID={kind === 'startOver' ? 'guide-start-over' : 'guide-replay'} onPress={() => onReplay(channel.id, programme.id, kind)} /> : null}
+        {programme ? <RecordingPills look={look} programme={programme} recordings={recordings} note={false} phone /> : null}
+      </View>
+    </>
+  );
+}
 
 const HeroArt = memo(function HeroArt({
   look,

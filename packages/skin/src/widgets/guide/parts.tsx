@@ -111,6 +111,7 @@ interface PressProps {
   selected?: boolean;
   role?: 'button' | 'tab';
   toggled?: boolean;
+  expanded?: boolean;
   /** Web keyboard: a key pressed while this has focus. */
   onKey?: (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
   onDirectionQuiet?(sequence: number): void;
@@ -208,9 +209,11 @@ export function Press(props: PressProps) {
       onBlur={() => { navigation?.blurred(id); focusChanged(false); }}
       accessibilityRole={role === 'tab' ? 'tab' : 'button'}
       accessibilityLabel={label}
-      accessibilityState={selected === undefined && toggled === undefined ? undefined : { selected }}
+      accessibilityState={selected === undefined && toggled === undefined && props.expanded === undefined
+        ? undefined : { selected, expanded: props.expanded }}
       {...(Platform.OS === 'web' && toggled !== undefined ? { 'aria-pressed': toggled } : {})}
       {...(Platform.OS === 'web' && selected !== undefined ? { 'aria-selected': selected } : {})}
+      aria-expanded={props.expanded}
       nativeID={onDirectionQuiet ? 'vela-direction-quiet' : nativeID}
       testID={testID}
       focusable={props.focusable}
@@ -231,15 +234,15 @@ export function LiveBadge({ look, size = 12 }: { look: GuideLook; size?: number 
     <View
       style={{
         flexDirection: 'row',
-        gap: 6,
+        gap: size * 0.5,
         alignItems: 'center',
-        paddingVertical: 2,
-        paddingHorizontal: 7,
-        borderRadius: 6,
+        paddingVertical: size < 9 ? 1 : 2,
+        paddingHorizontal: size < 9 ? 4 : 7,
+        borderRadius: size < 9 ? 4 : 6,
         backgroundColor: look.now,
       }}
     >
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: look.liveInk }} />
+      <View style={{ width: size * 0.5, height: size * 0.5, borderRadius: size * 0.25, backgroundColor: look.liveInk }} />
       <Line look={look} size={size} weight={750} color={look.liveInk} style={{ letterSpacing: size * 0.14 }}>
         {msg('live.liveBadge')}
       </Line>

@@ -19,8 +19,8 @@ export function minuteWidth(small: boolean, zoom: Zoom, timelineWidth: number): 
   return (timelineWidth > 0 ? timelineWidth : 1080) / ZOOM_MINUTES[zoom];
 }
 
-export function rowHeight(small: boolean, tv = false): number {
-  return tv ? 96 : small ? 68 : 72;
+export function rowHeight(small: boolean, tv = false, phone = false): number {
+  return tv ? 96 : phone ? 58 : small ? 68 : 72;
 }
 
 export function railWidth(small: boolean, tv = false): number {
@@ -238,4 +238,14 @@ export function programmeFocusFrame(left: number, width: number, viewportLeft: n
 /** An open menu's height: what it wants, held to the room between its top and the screen's end. */
 export function menuRoom(wanted: number, screenBottom: number, top: number): number {
   return Math.max(120, Math.min(wanted, Math.floor(screenBottom - top - 12)));
+}
+
+/** Where the chosen programme's times stand in the ruler: right of the clock, left of it when the
+ * right has no room, or at the start when the clock is out of view (null). */
+export function rulerTimesOffset(clock: number | null, clockWidth: number, width: number, viewport: number): number {
+  'worklet';
+  if (clock === null) return 4;
+  const right = clock + clockWidth;
+  if (right + width <= viewport) return right;
+  return clock - width >= 0 ? clock - width : Math.max(0, viewport - width);
 }

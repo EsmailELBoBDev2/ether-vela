@@ -40,6 +40,8 @@ export interface GuideChannel {
   now: string; next: string; nowId: string; nowProgress: number; nowRemaining: string; nextLabel: string;
   /** The airing programme's still, episode line and first genre (a live home shows them without the day's grid). */
   nowArt: string; nowEpisode: string; nowGenre: string;
+  /** The airing programme's end, as clock time. */
+  nowEnds: string;
   programmes: GuideProgramme[];
   /** Days of provider archive; 0 when none. */
   archiveDays: number;
@@ -492,7 +494,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
           get nowRemaining() { return airing ? withLocale(locale, () => left(airing.until - at)) : ''; },
           get nextLabel() { return next ? withLocale(locale, () => msg('live.nextAt', { time: next.labels.startLabel, programme: next.programme.name })) : ''; },
           get nowArt() { return airing?.labels.art ?? ''; },
-          get nowEpisode() { return airing?.labels.episode ?? ''; }, nowGenre: airing?.labels.genre ?? '',
+          get nowEpisode() { return airing?.labels.episode ?? ''; }, get nowEnds() { return airing?.labels.endLabel ?? ''; }, nowGenre: airing?.labels.genre ?? '',
           nowStartOver: !!airing?.programme.id && programmeCatchUp(airing.programme, channel.archiveDays, at, offer) === 'startOver',
         };
       };
@@ -501,7 +503,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
         guideIds: [...new Set((channel.guides ?? []).map(g => g.id))],
         logo: channelLogo(channel, images), listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: !loadedIds || loadedIds.has(channel.id),
         now: '', next: '', nowId: '', nowProgress: 0, nowRemaining: '', nextLabel: '',
-        nowArt: '', nowEpisode: '', nowGenre: '', nowStartOver: false, archiveDays: channel.archiveDays ?? 0,
+        nowArt: '', nowEpisode: '', nowEnds: '', nowGenre: '', nowStartOver: false, archiveDays: channel.archiveDays ?? 0,
         programmes: entries.map(p => {
           const { from: a, until: b, labels } = facts(p);
           const clockProgramme = (at: number) => {

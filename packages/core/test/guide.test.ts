@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { setLocale } from '../src/i18n';
 import { VelaError } from '../src/adapter/errors';
 import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, sameGuideClockDay, type GuideApi } from '../src/live/guide';
-import { guideClockProgramme, guideClockRows } from '../src/live/guide-clock';
+import { guideClockProgramme, guideClockRows, guideProgrammeAt } from '../src/live/guide-clock';
 import type * as V from '../src/wire';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -424,6 +424,20 @@ test('overlapping channel windows preserve projected rows and invalidate on cloc
   expect(later.channels[0]?.programmes[0]?.ended).toBe(true);
   expect(later.channels[0]?.programmes[1]?.airing).toBe(true);
   expect(guideQueries).toHaveLength(reads); expect(channelCursors).toHaveLength(1);
+});
+
+test('a rewound picture names the programme of its own moment, never the one on air', async () => {
+  const { api } = fakeApi([channel(1)], [
+    programme('c1', 'First', NOW - 30 * MINUTE, NOW - 10 * MINUTE),
+    programme('c1', 'Second', NOW - 10 * MINUTE, NOW + 30 * MINUTE),
+  ]);
+  const guide = advanceGuideClock(await loadGuide(api, 0, NOW, scope()), NOW + MINUTE);
+  const { startLabel } = guide.channels[0]!.programmes[1]!;
+  expect(guideProgrammeAt(guide, 'c1', NOW)?.name).toBe('Second');
+  expect(guideProgrammeAt(guide, 'c1', NOW - 15 * MINUTE)).toMatchObject({ name: 'First', endLabel: startLabel });
+  expect(guideProgrammeAt(guide, 'c1', NOW - 40 * MINUTE)).toBeUndefined();
+  expect(guideProgrammeAt(guide, 'other', NOW)).toBeUndefined();
+  expect(guideProgrammeAt(null, 'c1', NOW)).toBeUndefined();
 });
 
 test('a narrower time request reuses retained complete coverage without clipping programmes', async () => {

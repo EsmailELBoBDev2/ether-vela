@@ -1,7 +1,7 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from './guide';
 
 type ProgrammeClock = Pick<GuideProgramme, 'airing' | 'ended' | 'progress' | 'remainingLabel' | 'startsLabel' | 'startsInLabel' | 'replay' | 'archiveRange'>;
-type ChannelClock = Pick<GuideChannel, 'now' | 'next' | 'nowId' | 'nowProgress' | 'nowRemaining' | 'nextLabel' | 'nowArt' | 'nowEpisode' | 'nowGenre' | 'nowStartOver'>;
+type ChannelClock = Pick<GuideChannel, 'now' | 'next' | 'nowId' | 'nowEnds' | 'nowProgress' | 'nowRemaining' | 'nextLabel' | 'nowArt' | 'nowEpisode' | 'nowGenre' | 'nowStartOver'>;
 const programmes = new WeakMap<GuideProgramme, (now: number) => ProgrammeClock>();
 const channels = new WeakMap<GuideChannel, (now: number) => ChannelClock>();
 const channelViews = new WeakMap<GuideChannel, { now: number; value: GuideChannel }>();
@@ -72,6 +72,7 @@ export function guideClockChannel(channel: GuideChannel, now: number | undefined
     get nextLabel() { return read().nextLabel; },
     get nowArt() { return read().nowArt; },
     get nowEpisode() { return read().nowEpisode; },
+    get nowEnds() { return read().nowEnds; },
     get nowGenre() { return read().nowGenre; },
     get nowStartOver() { return read().nowStartOver; },
     get programmes() { return entries ??= channel.programmes.map(programme => guideClockProgramme(programme, now)); },
@@ -95,6 +96,20 @@ export function guideClockRows(model: GuideModel): GuideChannel[] {
 export function guideClockChannelById(model: GuideModel | null | undefined, id: string): GuideChannel | undefined {
   const channel = model && guideClockRows(model).find(row => row.id === id);
   return channel ? guideClockChannel(channel, guideClockEpoch(model)) : undefined;
+}
+
+/** What a channel shows at a moment (epoch milliseconds), which a rewound picture leaves in the past.
+ * Undefined where the loaded listings do not reach: never the programme on air in its place. */
+export function guideProgrammeAt(model: GuideModel | null | undefined, id: string, at: number): { name: string; episode: string; endLabel: string } | undefined {
+  const channel = model && guideClockRows(model).find(row => row.id === id);
+  if (!channel) return undefined;
+  const airing = channels.get(channel)?.(at);
+  if (airing?.now) return { name: airing.now, episode: airing.nowEpisode, endLabel: airing.nowEnds };
+  const startsAt = guideClockSource(model).startsAt;
+  if (startsAt === undefined) return undefined;
+  const minute = (at - startsAt) / 60_000;
+  const listed = channel.programmes.find(programme => programme.at <= minute && minute < programme.at + programme.span);
+  return listed && { name: listed.name, episode: listed.episode, endLabel: listed.endLabel };
 }
 
 /** A new clock snapshot shares the listing geometry. Format only the rows a consumer reads. */

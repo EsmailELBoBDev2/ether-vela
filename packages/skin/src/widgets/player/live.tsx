@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { MOTION, Presence, useLast } from '../../presence';
-import { catchUpPictureTime, clock, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
+import { catchUpPictureTime, clock, guideProgrammeAt, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { liveBehind, liveNotices, liveWatchKey, MiniGuide, useLiveContext, useLiveView } from '../guide';
 import { ChromeButton } from './button';
@@ -18,7 +18,11 @@ import { backToLiveLeft } from './live-focus';
 import type { PlayerLook } from './look';
 import { insetMargin } from './phone-layout';
 
+export interface LiveHeading { channel: string; programme: string; details: string }
+
 export interface LiveWatch {
+  /** The channel and the programme on the picture; null without a guide entry for that moment. */
+  heading: LiveHeading | null;
   /** The session plays a channel. */
   live: boolean;
   /** The channel being watched ('' for a live library or a film). */
@@ -138,7 +142,17 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   const guideChannel = channelId ? view.guide?.channels.find(c => c.id === channelId) : undefined;
   const offer = controller?.catchUpOffer;
   const canStartOver = !archived && isLive && !window?.delayed && !seeking && !!offer?.archive && !!guideChannel?.nowStartOver && !!guideChannel.nowId;
+  // Listings start on the minute, and a second's step must not look the guide up again.
+  const pictureMinute = Math.floor(pictureAt / 60_000) * 60_000;
+  const onPicture = useMemo(() => guideProgrammeAt(view.guide, channelId, pictureMinute), [view.guide, channelId, pictureMinute]);
+  const heading = guideChannel && onPicture ? {
+    channel: [guideChannel.number, guideChannel.name].filter(Boolean).join(' · '),
+    programme: onPicture.name,
+    // The end first: a narrow bar cuts a long episode name, not the time.
+    details: [onPicture.endLabel && msg('player.pause.endsAt', { time: onPicture.endLabel }), onPicture.episode].filter(Boolean).join(' · '),
+  } : null;
   return {
+    heading,
     live: isLive,
     channelId,
     canZap: !!controller && !!channelId,

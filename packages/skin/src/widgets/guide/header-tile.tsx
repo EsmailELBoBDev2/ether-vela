@@ -23,12 +23,13 @@ interface TileProps {
   channelName: string;
   height: number;
   small: boolean;
+  phone?: boolean;
   still: boolean;
   controller: LiveController;
   onWatch(channelId: string): void;
 }
 
-export function GuideTile({ look, tile, channelName, height, small, still, controller, onWatch }: TileProps) {
+export function GuideTile({ look, tile, channelName, height, small, phone = false, still, controller, onWatch }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
   const speakerSize = small ? 26 : 30;
   const speakerInset = small ? 4 : 8;
@@ -51,12 +52,12 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
       <TilePicture />
       {tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null}
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
-        reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
+        phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
       <View
-        style={[styles.top, { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
+        style={[styles.top, phone ? { padding: 4 } : { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
         pointerEvents="none"
       >
-        <LiveBadge look={look} size={12} />
+        <LiveBadge look={look} size={phone ? 8 : 12} />
         {!small ? (
           <Line
             look={look}
@@ -84,7 +85,8 @@ function TileAction({
   controller,
   onWatch,
   reserveRight,
-}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'> & { reserveRight: number }) {
+  phone,
+}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'> & { reserveRight: number; phone: boolean }) {
   const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
   const failureMessage = previewFailureMessage(tile.state);
   if (failureMessage) {
@@ -98,12 +100,12 @@ function TileAction({
           { gap: 4, padding: 10, backgroundColor: hovered ? look.media : look.previewShade, boxShadow: inset(focused) },
         ]}
       >
-        <Line look={look} size={12} color={look.previewInk} lines={2} style={{ textAlign: 'center' }}>
-          {msg(failureMessage)}
-        </Line>
-        <Line look={look} size={12} color={look.previewInk} weight={650}>
-          {msg('ui.tryAgain')}
-        </Line>
+        {phone ? <Glyph name="replay" size={14} color={look.previewInk} /> : <>
+          <Line look={look} size={12} color={look.previewInk} lines={2} style={{ textAlign: 'center' }}>
+            {msg(failureMessage)}
+          </Line>
+          <Line look={look} size={12} color={look.previewInk} weight={650}>{msg('ui.tryAgain')}</Line>
+        </>}
       </Press>
     );
   }
@@ -124,9 +126,9 @@ function TileAction({
         ]}
       >
         <Glyph name="play-fill" size={12} color={look.previewInk} />
-        <Line look={look} size={13} color={look.previewInk} weight={650}>
+        {!phone ? <Line look={look} size={13} color={look.previewInk} weight={650}>
           {msg('live.tuneIn')}
-        </Line>
+        </Line> : null}
       </Press>
     );
   }
