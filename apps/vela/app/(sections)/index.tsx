@@ -2,8 +2,9 @@ import { useContext, useEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { useHost, useLiveSurface } from '@vela/skin';
-import { PX } from '@vela/skin/src/css';
-import { InheritedContext, useInheritedText } from '@vela/skin/src/host';
+import { useLook } from '@vela/skin/src/widgets/common/look';
+import { Glyph } from '@vela/skin/src/widgets/guide/parts';
+import Animated from 'react-native-reanimated';
 import { declaredPageTop } from '@vela/skin/src/page-header';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { DocumentScreen } from '../../src/screen';
@@ -34,17 +35,22 @@ export default function Home() {
   } : undefined} lead={lead} />;
 }
 
-/** The owner's note, first in Home's own scroll so it moves away with the page. Sizes follow the
- * page's text (and so the TV scale); the page's side insets already apply to its scroll content.
- * It takes no focus, so a TV remote moves straight to the rows. A skin's hero may draw its artwork
- * as a layer over the top of the page, so the note is raised above it. */
+/** The owner's note, first in Home's own scroll so it moves away with the page: a small glass
+ * capsule in the middle, as wide as its words, so it needs no skin's side margin and covers little
+ * of the artwork. It takes no focus, so a TV remote moves straight to the rows. A skin's hero may
+ * draw its artwork over the top of the page, so the note is raised above it. */
 function Announcement({ text }: { text: string }) {
   const host = useHost();
-  const size = useContext(InheritedContext).fontSize;
-  const { fontFamily } = useInheritedText().style;
-  const ui = resolveUi(host.doc.document.ui);
-  return <View accessibilityRole="summary" style={{ zIndex: 1, marginHorizontal: size * 1.5, marginTop: declaredPageTop(host) + size * 0.75, marginBottom: size * 0.25,
-    paddingVertical: size * 0.625, paddingHorizontal: size, borderRadius: size * 0.625, borderLeftWidth: 4 * PX, borderLeftColor: ui.accent, backgroundColor: ui.raised }}>
-    <Text style={{ color: ui.ink, fontFamily, fontSize: size, lineHeight: size * 1.375 }}>{text}</Text>
-  </View>;
+  const look = useLook();
+  const capsule = look.layer({ 'max-width': '760px', padding: '9px 20px 9px 12px', 'border-radius': '22px', 'background-color': '$ui.glass',
+    border: '1px solid $ui.glassEdge', 'backdrop-filter': 'blur(24px)', 'flex-direction': 'row', 'align-items': 'flex-start', gap: '11px' });
+  return <Animated.View accessibilityRole="summary" pointerEvents="none" style={[{ zIndex: 1, alignItems: 'center' },
+    look.box({ padding: '14px 18px 6px' }), { marginTop: declaredPageTop(host) }, look.motion('velaEnter0')]}>
+    <View style={[capsule.style, { overflow: 'hidden', flexShrink: 1 }]}>
+      <View style={look.box({ 'flex-shrink': '0', width: '26px', height: '26px', 'border-radius': '999px', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$ui.glassEdge' })}>
+        <Glyph name="bell" size={look.px(14)} color={look.ui.accent} />
+      </View>
+      <Text style={[look.text({ 'font-size': '15px', 'line-height': '1.4', 'font-weight': '500' }), look.box({ 'padding-top': '2.5px' }), { flexShrink: 1 }]}>{text}</Text>
+    </View>
+  </Animated.View>;
 }
