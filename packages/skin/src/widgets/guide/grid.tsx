@@ -398,11 +398,15 @@ function SharedGuideGrid(props: GridProps) {
       position.current.y = (focusRow - 1) * row;
       rowFocus.setOffset(position.current.y);
     }
-    if (!originShift) scrollTo(openingMinute, false);
-  }, [layout, body.width, rail, openingMinute, originShift, scrollTo]);
+    if (!originShift) {
+      scrollTo(openingMinute, false);
+      // Placed at this scale already: the next effect must not convert it from the estimated one.
+      lastScale.current = scale;
+    }
+  }, [layout, body.width, rail, scale, openingMinute, originShift, scrollTo]);
 
   // Zooming keeps the time at the panel's left edge where it was. An untouched live opening stays
-  // around now instead: its first layout can bring the new scale in the same commit as the landing.
+  // around now instead.
   useLayoutEffect(() => {
     if (lastScale.current === scale) return;
     const x = currentX();
