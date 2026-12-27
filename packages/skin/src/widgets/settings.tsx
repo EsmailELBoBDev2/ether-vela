@@ -4,7 +4,7 @@
 import { msg, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useEffect, useRef, type ComponentRef } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { Chip, FocusGroup } from '../blocks/sound/controls';
 import { RoundButton } from '../blocks/media/parts';
 import { useHost } from '../host';
@@ -68,6 +68,16 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
     });
   }
   const controls = useRef<ComponentRef<typeof View>>(null);
+  const page = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offset = useRef(0);
+  const sizeRow = useRef<{ scale: number; bottom: number }>(null);
+  // Choosing a size moves everything above the choice: scroll along, so the choice stays where it was.
+  const holdSizeRow = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const before = sizeRow.current;
+    const bottom = layout.y + layout.height;
+    sizeRow.current = { scale, bottom };
+    if (before && before.scale !== scale) page.current?.scrollTo({ y: Math.max(0, offset.current + bottom - before.bottom), animated: false });
+  };
   useEffect(() => {
     const panel = controls.current;
     // React Native also exposes HTMLElement, but its native views have no CSS selector API.
@@ -106,7 +116,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
     return () => document.removeEventListener('keydown', keyDown);
   }, [active, onBack]);
   return (
-    <ScrollView testID="settings-screen" style={{ flex: 1 }}>
+    <ScrollView ref={page} testID="settings-screen" style={{ flex: 1 }} scrollEventThrottle={16} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; }}>
       <View ref={controls} style={{ width: '100%', maxWidth: size(720), alignSelf: 'center', paddingHorizontal: size(20), paddingTop: size(16), paddingBottom: size(32), gap: size(24) }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: size(14) }}>
           <RoundButton icon="back" size={size(44)} label={msg('ui.back')} onPress={onBack} testID="settings-back" />
@@ -121,7 +131,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
           pick: value => keyboard.setEnabled(value === 'on'),
         }} />}
         {groups.map((group, index) => (
-          <View key={group.id} testID={`settings-${group.id}`} style={{ gap: size(10) }}>
+          <View key={group.id} testID={`settings-${group.id}`} onLayout={group.id === 'appearance' ? holdSizeRow : undefined} style={{ gap: size(10) }}>
             <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{group.title}</Words>
             <View style={[{ borderRadius: size(16), borderWidth: size(1), padding: size(16), gap: size(18) }, box({ 'border-color': '$ui.glassEdge', 'background-color': '$ui.control' })]}>
               {group.rows.map((row, at) => <Choices key={row.id} row={row} scale={scale} preferFocus={index === 0 && at === 0} />)}
