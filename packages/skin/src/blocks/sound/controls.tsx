@@ -77,7 +77,8 @@ export function Chip({ label, on, onPress, disabled = false, height = 32, scale 
   const m = useSoundLook();
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus && !disabled);
-  const nativeFocusPaint = useHost().nativeFocusPaint && !disabled;
+  const host = useHost();
+  const nativeFocusPaint = host.nativeFocusPaint && !disabled;
   const paint = useMemo(() => nativeFocusPaint ? focusPaintSignal() : null, [nativeFocusPaint]);
   const base = { ...controlHeight(height * scale, 5 * scale), paddingHorizontal: 14 * scale, borderRadius: height * scale / 2, justifyContent: 'center' as const,
     borderWidth: scale, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 };
@@ -92,7 +93,7 @@ export function Chip({ label, on, onPress, disabled = false, height = 32, scale 
             margin: -base.borderWidth, borderRadius: base.borderRadius,
             borderWidth: base.borderWidth, borderColor: base.borderColor,
             backgroundColor: on ? m.ui.ink : m.ui.controlHover,
-          }, tvFocusOutline(true, m.ui.ink)]}
+          }, tvFocusOutline(true, m.ui.ink, host.viewport.tvInterfaceSize)]}
           paint={{ focus: paint, idle: { opacity: 0 }, selected: { opacity: 1 }, reactFocused: false }} />
         {text}
       </PaintPressable>
@@ -104,7 +105,7 @@ export function Chip({ label, on, onPress, disabled = false, height = 32, scale 
       accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} {...(web ? { 'aria-checked': on } : {})}
       style={[NO_RING, base, { backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control },
         state.focus && !disabled ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {},
-        tvFocusOutline(state.focus && !disabled, m.ui.ink), transition('background-color', 120)]}>
+        tvFocusOutline(state.focus && !disabled, m.ui.ink, host.viewport.tvInterfaceSize), transition('background-color', 120)]}>
       {text}
     </Pressable>
   );

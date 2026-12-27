@@ -10,13 +10,15 @@ import { RoundButton } from '../blocks/media/parts';
 import { useHost } from '../host';
 import { isTvFocus, isTvFormFactor } from '../tv-focus';
 import { tvCanvasScale } from '../tv-scale';
+import { TV_INTERFACE_SCALES, tvInterfaceMultiplier, type TvInterfaceSize } from '../tv-pixel-scale';
 import { rowFocusDestination, type RowDirection } from '../web-row-navigation';
 import { Heading, Pill, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, liveTv, startupRows, problemReport }: {
+export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, launch, liveTv, startupRows, problemReport }: {
   active?: boolean;
+  interfaceSize?: { value: TvInterfaceSize; set(value: TvInterfaceSize): void };
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
   /** What choosing Live TV opens; given only when the server offers Live TV. */
@@ -31,7 +33,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
   const settings = useVelaState(state => state.playerSettings);
   const { box } = useLook();
   const { viewport } = useHost();
-  const scale = isTvFormFactor() ? tvCanvasScale(viewport.height) : 1;
+  const scale = isTvFormFactor() ? tvCanvasScale(viewport.height) * tvInterfaceMultiplier(viewport.tvInterfaceSize) : 1;
   const size = (points: number) => points * scale;
   const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching, upscaling);
   groups.unshift({
@@ -54,6 +56,17 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
       ...(startupRows ?? []),
     ],
   });
+  if (interfaceSize) {
+    const sizes = Object.keys(TV_INTERFACE_SCALES) as TvInterfaceSize[];
+    groups.splice(1, 0, {
+      id: 'appearance', title: msg('ui.appearance'),
+      rows: [{
+        id: 'interface-size', name: msg('ui.interfaceSize'), current: interfaceSize.value, enabled: true,
+        choices: sizes.map(value => ({ value, label: msg(`ui.interfaceSize.${value}`) })),
+        pick: value => { const size = sizes.find(size => size === value); if (size) interfaceSize.set(size); },
+      }],
+    });
+  }
   const controls = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => {
     const panel = controls.current;

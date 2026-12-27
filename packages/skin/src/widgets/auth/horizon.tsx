@@ -4,7 +4,7 @@
 // shrinks onto it. Ambient light is Reanimated CSS keyframes that alternate, never reset. A server
 // pack's art replaces the sky (backdrop) and the sail (wordmark or name).
 import { Image } from 'expo-image';
-import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useHost } from '../../host';
 import { animation, easing } from '../../motion';
@@ -194,5 +194,3 @@ const styles = StyleSheet.create({
   sail: { position: 'absolute', bottom: 0, transformOrigin: 'bottom' } as ViewStyle,
   reflection: { position: 'absolute', top: 1, transformOrigin: 'top' } as ViewStyle,
 });
-
-export const HORIZON_PLATFORM_SCALE = Platform.isTV ? 1.25 : 1;

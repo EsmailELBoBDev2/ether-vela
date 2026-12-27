@@ -1,3 +1,4 @@
+import { tvControlScale } from '../tv-scale';
 // One plugin surface drawn in a host slot (docs/plugin-screens.md: Surfaces): its document through
 // the screen host (ScreenView, inline rather than as a route), opened with the context Ether reads
 // and given the client-only context beside it. A surface is quiet: nothing draws until its first
@@ -37,9 +38,7 @@ export function playerDoc(doc: SkinHost['doc']): SkinHost['doc'] {
 }
 
 /** The player look's design scale on TV (widgets/player/look.ts): 1.4 on a 1080-line screen. */
-export function playerScale(height: number): number {
-  return 1.4 * Math.min(1, height / 1080);
-}
+export { tvControlScale as playerScale } from '../tv-scale';
 
 /** Drops a surface that throws while drawing: it is logged once and draws nothing from then on. */
 class Boundary extends Component<{ id: string; children: ReactNode }, { failed: boolean }> {
@@ -73,11 +72,11 @@ export function SurfaceView({ surface, context, host, active = true, overPicture
   // The document resolves once per look: the palette is derived from the skin's document, not per render.
   const doc = useMemo(() => (overPicture ? playerDoc(host.doc) : host.doc), [host.doc, overPicture]);
   // Over the picture a surface draws as the player's chrome does: the player look's scale on TV
-  // (1.4 at 1080 lines, not the pages' 1.25), and `env.tv` only on a television (a wide web window
+  // and `env.tv` only on a television (a wide web window
   // still has a pointer, so a toast keeps its Dismiss there).
   const drawn = useMemo(() => {
     if (!overPicture) return doc === host.doc ? host : { ...host, doc };
-    const viewport = Platform.isTV ? { ...host.viewport, pxScale: playerScale(host.viewport.height), pxStep: 1 } : host.viewport;
+    const viewport = Platform.isTV ? { ...host.viewport, pxScale: tvControlScale(host.viewport.height, host.viewport.tvInterfaceSize), pxStep: 1 } : host.viewport;
     return { ...host, doc, viewport, env: { ...host.env, tv: Platform.isTV } };
   }, [host, doc, overPicture]);
   const channel = context.server.channel ?? context.local?.channel;

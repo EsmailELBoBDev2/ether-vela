@@ -1,3 +1,4 @@
+import { documentScale } from '../../css';
 import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
 import { programmeSelection } from './selection';
@@ -26,7 +27,7 @@ import { useLiveContext, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
 import { GuideStatus } from './status';
-import { tvPixelScale } from '../../tv-pixel-scale';
+import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 
@@ -54,9 +55,10 @@ export function Guide({ active = true, ...props }: GuideProps) {
   const [area, setArea] = useState({ width: host.viewport.width, height: host.viewport.height });
   // The guide's authored geometry is a 1080-point TV canvas. Density-scaled TV canvases (such as
   // 540-point dp) scale the whole widget, including grid measurements and focus.
-  const scale = tvPixelScale(host.viewport.width, host.viewport.height) / 1.25;
-  if (!isTvFocus() || Math.abs(scale - 1) < 0.01) return <GuideContent {...props} active={active} />;
-  const viewport = { ...host.viewport, width: area.width / scale, height: area.height / scale };
+  const { width, height, tvInterfaceSize } = host.viewport;
+  if (tvInterfaceSize === undefined) return <GuideContent {...props} active={active} />;
+  const scale = isTvFocus() ? tenFootUnit(width, height, tvInterfaceSize) : tvInterfaceMultiplier(tvInterfaceSize);
+  const viewport = { ...host.viewport, width: area.width / scale, height: area.height / scale, pxScale: documentScale(host.viewport) / scale };
   return (
     <View style={{ flex: 1, overflow: 'hidden' }} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;

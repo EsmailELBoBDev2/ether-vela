@@ -2,13 +2,13 @@
 // written as documents write them, with `$ui.<name>` read from the active document's `ui` block,
 // translated by the same style matrix as document nodes. Every document's look reaches these
 // surfaces through its `ui` values, as it reaches the Vela base's routes.
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { Platform, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { tvCanvasPx } from '../../tv-scale';
 import { resolveUi, uiValue } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
 import { animation } from '../../motion';
-import { measure, useHost, useOptionalHost } from '../../host';
+import { AppViewportContext, measure, useHost, useOptionalHost } from '../../host';
 import { boxStyle, fontSizeOf, textStyle, type Css } from '../../translate';
 
 export interface Look {
@@ -39,9 +39,11 @@ export function useLook(): Look {
 /** Text fields on app-owned pages can open the keyboard outside a skin route. */
 export function useKeyboardLook(): Look {
   const host = useOptionalHost();
+  const appViewport = useContext(AppViewportContext);
   const { width, height } = useWindowDimensions();
   const viewport = useMemo(() => ({ width, height, insets: { top: 0, right: 0, bottom: 0, left: 0 } }), [width, height]);
-  return useLookFor(host?.doc, host?.viewport ?? viewport, host?.env.still ?? false);
+  const keyboardViewport = appViewport?.tvInterfaceSize === undefined ? viewport : appViewport;
+  return useLookFor(host?.doc, host?.viewport ?? keyboardViewport, host?.env.still ?? false);
 }
 
 function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport: ReturnType<typeof useHost>['viewport'], still: boolean): Look {
@@ -68,7 +70,7 @@ function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport
         const fontSize = fontSizeOf(filled['font-size'], ROOT_FONT, m);
         return textStyle(filled, measure(viewport, fontSize)).style;
       },
-      px: (n: number) => tvCanvasPx(n, viewport.height, Platform.isTV),
+      px: (n: number) => tvCanvasPx(n, viewport.height, Platform.isTV, viewport.tvInterfaceSize),
       motion: (name, index = 0, stagger) =>
         ((doc && animation(doc.motion[name], doc.keyframes, still, index, stagger)) ?? {}) as ViewStyle,
     };

@@ -4,7 +4,8 @@ import { Platform, ScrollView, View, type DimensionValue, type PressableProps } 
 import { focusElement } from '../../../escape';
 import { GRID_DRAWN } from '../../../grid-focus';
 import { isTvFocus } from '../../../tv-focus';
-import { tvControlScale } from '../../../tv-scale';
+import { useHost } from '../../../host';
+import { tvInterfaceMultiplier } from '../../../tv-pixel-scale';
 import { APressable, Glyph, Heading, NO_RING, overlaid, useInteraction, Words } from '../../common/controls';
 import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
@@ -28,7 +29,8 @@ export function ProfileGrid<T extends ProfileTile>({ profiles, width, height, tv
   cardPrefix?: string;
   onChoose(profile: T): void;
 }) {
-  const tvLayout = tvProfileGrid(width, height);
+  const { viewport } = useHost();
+  const tvLayout = tvProfileGrid(width, height, viewport.tvInterfaceSize);
   const columns = tv ? tvLayout.columns : profileGridColumns(width);
   const gap = tv ? tvLayout.gap : 10;
   const availableCardWidth = Math.floor((width - gap * (columns - 1)) / columns);
@@ -86,8 +88,9 @@ function ProfileCard({ profile, size, width, disabled, current, preferred, tv, s
   buttonRef?(button: ComponentRef<typeof APressable> | null): void; onKeyDown?(event: ProfileKeyEvent): void; onPress(): void;
 }) {
   const look = useLook();
+  const unit = tvInterfaceMultiplier(useHost().viewport.tvInterfaceSize);
   const { state, handlers } = useInteraction();
-  const scale = tv ? size / 104 : 1;
+  const scale = tv ? size / (104 * unit) : 1;
   const claim = useFocusClaim(preferred);
   const [failed, setFailed] = useState<string>();
   const rows = overlaid({ padding: '7px 4px', 'border-radius': '16px', 'align-items': 'center', gap: '7px' }, state, {
@@ -105,13 +108,13 @@ function ProfileCard({ profile, size, width, disabled, current, preferred, tv, s
     disabled={disabled} onPress={onPress} testID={testID} {...handlers} onFocus={event => { handlers.onFocus(event); onFocus(); }}
     {...(onKeyDown ? { onKeyDown } : {})}
     style={[look.box(rows), { width }, tv && {
-      paddingVertical: 12, gap: 8, borderWidth: 3, borderColor: state.focus ? look.ui.accent : 'transparent',
+      paddingVertical: 12 * unit, gap: 8 * unit, borderWidth: 3 * unit, borderColor: state.focus ? look.ui.accent : 'transparent',
     }, NO_RING]}>
     <View style={{ width: size, height: size }}>
       <View style={[look.box({ overflow: 'hidden', 'background-color': '$ui.controlHover', border: '2px solid $ui.glassEdgeStrong',
         'align-items': 'center', 'justify-content': 'center' }), { width: size, height: size, borderRadius: simple ? Math.round(size * .16) : size / 2 }]}>
         {profile.avatarUrl && failed !== profile.avatarUrl ? <Image source={{ uri: profile.avatarUrl }} contentFit="cover" style={{ width: size, height: size }} onError={() => setFailed(profile.avatarUrl)} accessibilityElementsHidden />
-          : <Words rows={{ 'font-size': `${Math.round(size * .33)}px`, 'font-weight': '700', color: '$ui.accent' }}>{profileInitials(profile.name)}</Words>}
+          : <Words rows={{ 'font-size': `${Math.round(size * .33 / unit)}px`, 'font-weight': '700', color: '$ui.accent' }}>{profileInitials(profile.name)}</Words>}
       </View>
       {profile.protected && (!tv || simple) ? <View style={[look.box({ position: 'absolute', right: '-2px', bottom: '-2px', width: '26px', height: '26px', 'border-radius': '13px', 'background-color': '$ui.accent', border: '2px solid $ui.page', 'align-items': 'center', 'justify-content': 'center' })]}>
         <Glyph symbol="lock" size={14} color={look.ui.onAccent} />

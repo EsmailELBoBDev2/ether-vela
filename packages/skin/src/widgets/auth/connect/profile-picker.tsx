@@ -4,7 +4,9 @@ import { Alert, APressable, Field, Heading, Label, NO_RING, overlaid, Pill, Wait
 import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
 import { useAuthLayout } from '../layout-context';
+import { useHost } from '../../../host';
 import { tvControlScale } from '../../../tv-scale';
+import { tvInterfaceMultiplier } from '../../../tv-pixel-scale';
 import { profilePinInput } from './plex-profile';
 import { ProfileGrid, type ProfileTile as Profile } from './profile-grid';
 
@@ -24,6 +26,7 @@ interface ProfilePickerProps {
 export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = false, labelled = true, textPin = false, error, backRef, onBack, onChoose }: ProfilePickerProps) {
   const { width, height } = useWindowDimensions();
   const scale = tvControlScale(height);
+  const unit = tvInterfaceMultiplier(useHost().viewport.tvInterfaceSize);
   const [stageWidth, setStageWidth] = useState(0);
   const [protectedId, setProtectedId] = useState('');
   const [returnId, setReturnId] = useState('');
@@ -92,10 +95,10 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
   </View> : chosen ? <PinPad profile={chosen} pin={pin} busy={busy} tv={tv}
     onDigit={enterDigit}
     onDelete={() => enterDigit('delete')} onBack={leavePin} /> : null;
-  if (tv) return <View onLayout={event => setStageWidth(event.nativeEvent.layout.width)} style={{ flex: 1, minHeight: 0, paddingHorizontal: 32, paddingTop: 20, paddingBottom: 16, gap: 12 }}>
+  if (tv) return <View onLayout={event => setStageWidth(event.nativeEvent.layout.width)} style={{ flex: 1, minHeight: 0, paddingHorizontal: 32 * unit, paddingTop: 20 * unit, paddingBottom: 16 * unit, gap: 12 * unit }}>
     <Pill label="Back" align="flex-start" height={Math.round(52 * scale)} labelSize={Math.round(18 * scale)} onPress={chosen ? leavePin : onBack ?? (() => {})} testID="auth-back" />
     {chosen ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 8 }}>
-      <View style={{ width: '100%', maxWidth: 420, alignSelf: 'center', gap: 12 }}>
+      <View style={{ width: '100%', maxWidth: 420 * unit, alignSelf: 'center', gap: 12 }}>
         {keypad}
         {error ? <Alert>{error}</Alert> : null}
       </View>

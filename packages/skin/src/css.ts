@@ -4,7 +4,7 @@
 // size in force. Theme token names become their colours.
 import { Platform } from 'react-native';
 import { THEME } from './theme';
-import { tvPixelScale } from './tv-pixel-scale';
+import { TV_INTERFACE_SCALES, tvInterfaceMultiplier, tvPixelScale, type TvInterfaceSize } from './tv-pixel-scale';
 
 export interface Viewport {
   width: number;
@@ -23,8 +23,10 @@ export interface Viewport {
   /** Vertical insets of the outer window when navigation has already consumed them. */
   windowInsets?: { top: number; bottom: number };
   /** Points per CSS px here, when a host draws at its own scale (a plugin overlay over the TV player
-   * draws in the player look's 1.4); else the platform's (PX, or Android TV's pixel scale). */
+   * shares the size of the player controls). */
   pxScale?: number;
+  /** The device's interface size, present only on televisions. */
+  tvInterfaceSize?: TvInterfaceSize;
   /** With pxScale: the points lengths round to (the player look rounds each size to whole points). */
   pxStep?: number;
   /** A foldable's posture (an iPhone Duo; Android foldables can report the same): `flat` unless the
@@ -48,16 +50,19 @@ export interface Measure {
   viewport: Viewport;
   fontSize: number;
   axis: 'x' | 'y';
+  /** Fluid font and card sizes follow Interface size. Layout tracks keep real viewport units. */
+  scaleViewportUnits?: boolean;
 }
 
 const ROOT_FONT = 16;
-/** Points per CSS px. A TV is read from across the room: its documents draw a quarter larger, as
- * a 1536-point-wide page filling the 1920-point screen (vw and vh still follow the screen). */
-export const PX = Platform.isTV ? 1.25 : 1;
+/** Geometry that historically used native TV points without canvas normalization. */
+export function fixedInterfaceScale(viewport: Pick<Viewport, 'tvInterfaceSize'>): number {
+  return (Platform.isTV ? TV_INTERFACE_SCALES.small : 1) * tvInterfaceMultiplier(viewport.tvInterfaceSize);
+}
 
-export function documentScale(viewport: Viewport): number {
-  return viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android'
-    ? tvPixelScale(viewport.width, viewport.height) : PX);
+export function documentScale(viewport: Pick<Viewport, 'width' | 'height' | 'pxScale' | 'tvInterfaceSize'>): number {
+  return viewport.pxScale ?? (viewport.tvInterfaceSize === undefined ? 1
+    : tvPixelScale(viewport.width, viewport.height, viewport.tvInterfaceSize));
 }
 
 /** A theme token by name, or undefined. */
@@ -96,6 +101,7 @@ export function splitTop(text: string, separator: 'space' | 'comma'): string[] {
 /** One unit's size in points. Percentages are handled by the caller. */
 function unitPoints(unit: string, m: Measure): number | undefined {
   const scale = () => documentScale(m.viewport);
+  const viewportUnit = () => m.scaleViewportUnits ? tvInterfaceMultiplier(m.viewport.tvInterfaceSize) : 1;
   switch (unit) {
     case '': return 1;
     case 'px': return scale();
@@ -103,10 +109,10 @@ function unitPoints(unit: string, m: Measure): number | undefined {
     case 'em': return m.fontSize;
     case 'ch': return m.fontSize * 0.5;
     case 'ex': return m.fontSize * 0.5;
-    case 'vw': case 'svw': case 'lvw': case 'dvw': return m.viewport.width / 100;
-    case 'vh': case 'svh': case 'lvh': case 'dvh': return m.viewport.height / 100;
-    case 'vmin': return Math.min(m.viewport.width, m.viewport.height) / 100;
-    case 'vmax': return Math.max(m.viewport.width, m.viewport.height) / 100;
+    case 'vw': case 'svw': case 'lvw': case 'dvw': return m.viewport.width / 100 * viewportUnit();
+    case 'vh': case 'svh': case 'lvh': case 'dvh': return m.viewport.height / 100 * viewportUnit();
+    case 'vmin': return Math.min(m.viewport.width, m.viewport.height) / 100 * viewportUnit();
+    case 'vmax': return Math.max(m.viewport.width, m.viewport.height) / 100 * viewportUnit();
     default: return undefined;
   }
 }
@@ -309,5 +315,5 @@ export function fontSizeOf(raw: string | undefined, parent: number, m: Measure):
   if (!raw) return parent;
   const v = raw.trim();
   if (v.endsWith('%')) return (parseFloat(v) / 100) * parent;
-  return points(v, { ...m, fontSize: parent, axis: 'x' }) ?? parent;
+  return points(v, { ...m, fontSize: parent, axis: 'x', scaleViewportUnits: true }) ?? parent;
 }

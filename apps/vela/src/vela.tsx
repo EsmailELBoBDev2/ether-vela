@@ -31,7 +31,7 @@ import { devicePlatform } from '@vela/skin/src/screen/platform';
 import { prepareDocument } from '@vela/skin/src/resolve';
 import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
-import { HostContext } from '@vela/skin/src/host';
+import { AppViewportContext, HostContext } from '@vela/skin/src/host';
 import { focusElement } from '@vela/skin/src/escape';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
@@ -62,6 +62,8 @@ import {
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
 import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, primaryInput, rootBackLeavesApp, screenArtWidth, subscribePrimaryInput } from './data/platform';
 import { documentPixelScale } from './document-viewport';
+import { tvInterfaceMultiplier, type TvInterfaceSize } from '@vela/skin/src/tv-pixel-scale';
+import { readInterfaceSize, saveInterfaceSize } from './interface-size';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { resolveSearchArtwork } from './asset-source';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
@@ -121,6 +123,8 @@ export interface Vela {
   setWatchReady(ready: boolean): void;
   viewerReady: boolean;
   launchSettings: ReturnType<typeof useLaunchSettings>;
+  interfaceSize?: { value: TvInterfaceSize; set(size: TvInterfaceSize): void };
+  viewport: Viewport;
   liveTvEntry: ReturnType<typeof useLiveTvEntry>;
   viewerPrompt: ReturnType<typeof useViewerPrompt>;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
@@ -233,12 +237,6 @@ export function VelaProvider({ children }: { children: ReactNode }) {
     });
   }, [store]);
   useEffect(() => {
-    const refresh = () => store.setArtWidth(screenArtWidth());
-    refresh();
-    const subscription = Dimensions.addEventListener('change', refresh);
-    return () => subscription.remove();
-  }, [store]);
-  useEffect(() => {
     let revision = 0;
     if (!VelaPlayer.onCapabilitiesChanged) return;
     const refresh = () => {
@@ -264,7 +262,6 @@ export function VelaProvider({ children }: { children: ReactNode }) {
   return (
     <StoreProvider vela={store}>
       <AppProvider store={store} consoleUrl={consoleUrl}>{children}</AppProvider>
-      <PreviewBadge />
     </StoreProvider>
   );
 }
@@ -586,6 +583,15 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const platform = devicePlatform();
   // A document's tv styles apply on every ten-foot host (webOS too), not only in a native TV build.
   const tenFoot = isTvFormFactor();
+  const [tvInterfaceSize, setTvInterfaceSize] = useState(() => readInterfaceSize(preferences, tenFoot));
+  const interfaceSize = useMemo(() => tvInterfaceSize === undefined ? undefined : {
+    value: tvInterfaceSize,
+    set(size: TvInterfaceSize) {
+      setTvInterfaceSize(size);
+      try { saveInterfaceSize(preferences, size); } catch { /* Keep the current session usable. */ }
+    },
+  }, [tvInterfaceSize]);
+  const interfaceMultiplier = tvInterfaceMultiplier(tvInterfaceSize);
   const prepared = useMemo(() => {
     try {
       return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin, tv: tenFoot, fold: folded, platform }), error: null };
@@ -736,8 +742,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
   const viewport: Viewport = useMemo(
-    () => ({ width, height, insets, headerTop, pxScale: documentPixelScale(width, height), sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
-    [width, height, insets, headerTop, safeArea.left, safeArea.right, fold],
+    () => ({ width, height, insets, headerTop, tvInterfaceSize, pxScale: tenFoot ? documentPixelScale(windowWidth, windowHeight) * interfaceMultiplier : undefined, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
+    [width, height, insets, headerTop, safeArea.left, safeArea.right, fold, tenFoot, tvInterfaceSize, windowWidth, windowHeight, interfaceMultiplier],
   );
   // Auth draws its backdrop across the whole window. Its stage positions the controls
   // using the physical insets because the navigator gives these routes zero padding.
@@ -757,6 +763,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     ...navigatorPadsSystemBars && { height: height - insets.bottom, windowInsets: insets },
     insets: { ...insets, top: headerTop, bottom: navigatorPadsSystemBars ? 0 : insets.bottom },
   }), [viewport, height, insets, headerTop]);
+  useLayoutEffect(() => {
+    const refresh = () => store.setArtWidth(Math.min(3840, screenArtWidth() * interfaceMultiplier));
+    refresh();
+    const subscription = Dimensions.addEventListener('change', refresh);
+    return () => subscription.remove();
+  }, [store, interfaceMultiplier]);
   useLayoutEffect(() => {
     store.search.setTileWidth(searchPosterWidth(sectionViewport, Dimensions.get('window').scale));
   }, [store, sectionViewport]);
@@ -882,17 +894,18 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const viewerReady = state.auth.phase === 'signed-in' && !!state.auth.viewerId
     && !viewerPickerOpen && !profiles && !state.auth.plexSwitching;
   const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt }),
-    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt],
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt, interfaceSize, viewport }),
+    [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt, interfaceSize, viewport],
   );
   const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
-  return (
+  const content = (
     <VelaContext.Provider value={value}>
       {Platform.OS === 'web' && <DocumentTitle pathname={pathname} />}
+      <PreviewBadge viewport={viewport} />
       <LaunchGate ready={launchReady(state.auth.phase, state.home.load, fontsReady, offlineAccess(state, pathname), !!resolved.error, state.home.slow,
         pathname === '/search',
         pathname.startsWith('/watch/') && watchReady)}
-        brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
+        brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding} scale={interfaceMultiplier}>
         <OpenOnLaunch settings={launchSettings.value} live={live} viewerReady={viewerReady} />
         {appleTv && <SystemSearchOpener store={store} phase={state.auth.phase} account={searchAccount(state.auth)} closeOverlays={closeForSearch}
           viewerSettled={viewerSettled({ viewerId: state.auth.viewerId, pickerOpen: viewerPickerOpen, profileList: !!profiles,
@@ -905,8 +918,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
           host={host('home', '')} enabled={confirmExit}
           overlayOpen={pickerOpen || viewerPickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching}
         />}
-        {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
-        {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} insets={safeArea} /> : null}
+        {pickerOpen ? <AppearancePicker viewport={viewport} documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
+        {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} viewport={authViewport} /> : null}
         {viewerPickerOpen && overlayHost ? <HostContext.Provider value={overlayHost}>
           <ViewerPicker store={store} activeServer={state.auth.serverId} revision={state.auth.revision} avatar={state.home.value?.viewerAvatar}
             canBrowse={state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'}
@@ -942,6 +955,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       </LaunchGate>
     </VelaContext.Provider>
   );
+  return <AppViewportContext value={viewport}>{content}</AppViewportContext>;
 }
 
 /** Names the web page after what is on show and the server, route by route. */

@@ -4,13 +4,14 @@ import { ViewerSignInNeeded, type Vela } from '@vela/core';
 import { Alert, Field, Label, Pill } from '@vela/skin/src/widgets/common/controls';
 import { Dialog } from '@vela/skin/src/widgets/common/dialog';
 import { ProfileGrid } from '@vela/skin/src/widgets/auth/connect/profile-grid';
+import { useHost } from '@vela/skin/src/host';
+import { tvInterfaceMultiplier } from '@vela/skin/src/tv-pixel-scale';
 import { tvControlScale } from '@vela/skin/src/tv-scale';
 import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { DismissScope, focusElement } from '@vela/skin/src/escape';
 import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel, type ViewerPromptSettings } from './viewer-prompt-settings';
 import { viewerChoices, type SavedViewerChoice, type ViewerChoice, type ViewerServer } from './viewer-choices';
 
-const sectionGap = 10;
 const manageId = 'viewer-manage';
 
 export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
@@ -41,7 +42,9 @@ export function ViewerPicker({ store, activeServer, revision, avatar, canBrowse,
   const groupChoices = groups?.revision === revision ? groups.choices : undefined;
   const { width, height } = useWindowDimensions();
   const tv = isTvFormFactor();
+  const { viewport } = useHost();
   const scale = tv ? tvControlScale(height) : 1;
+  const sectionGap = 10 * tvInterfaceMultiplier(viewport.tvInterfaceSize);
   const choices = viewerChoices(servers, activeServer, groupChoices, avatar);
   const currentId = choices.find(choice => choice.current)?.id;
   const canDismissOnActive = !prompted && !addingViewer;

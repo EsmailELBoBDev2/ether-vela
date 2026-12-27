@@ -1,3 +1,4 @@
+import { responsiveWidth, TV_INTERFACE_SCALES } from '../tv-pixel-scale';
 // A plugin screen or surface document (packages/protocol/screen.ts, docs/plugin-screens.md)
 // resolved for the React renderer, as resolveDocument resolves a skin: checked against its limits
 // and the client's renderer version (refused whole, never half-drawn), its literal colours held to
@@ -28,7 +29,7 @@ export interface ScreenViewport {
   width: number;
   /** A TV: `tv` variants and per-class values apply. */
   tv?: boolean;
-  /** Points per CSS px on this device (css.ts: 1.25 on Apple TV, tvPixelScale on Android TV). Lengths
+  /** Points per CSS px supplied by the host. Lengths
    * then land on half points, as the hard-coded screens' look.px did. Default 1 (no rounding). */
   scale?: number;
   /** The points lengths round to: half points (0.5) by default; whole points (1) where a host draws as
@@ -304,7 +305,7 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
     tokens: resolvedTokens, templates: { ...docTemplates, ...Object.fromEntries(skinTemplates.filter(([name]) => !PART_TEMPLATES.has(name))) }, motion,
   };
   const r: Context = {
-    doc: pseudo, ui: tokens, strings, width: viewport.width, tv: viewport.tv === true, fold: viewport.fold === true, platform: viewport.platform,
+    doc: pseudo, ui: tokens, strings, width: responsiveWidth(viewport.width, viewport.tv), tv: viewport.tv === true, fold: viewport.fold === true, platform: viewport.platform,
     count: 0, unsupported: new Set(),
     screen: { scope: { strings, args: {}, aliases: new Set(), page: String(tokens.page), ...(doc.owner === 'vela' ? { fallback: velaString } : {}) }, kit: kitTemplates(tokens, viewport.scale ?? 1), palette, warnings, scale: viewport.scale ?? 1, step: viewport.step ?? 0.5,
       pageTitle: doc.presentation === 'page' ? doc.title.trim() : undefined,
@@ -371,7 +372,9 @@ export function velaString(key: string): string | undefined {
 const OVERRIDE_VIEWPORTS: (ScreenViewport & { name: string })[] = [
   { name: 'desktop', width: 1440, height: 900, platform: 'web' },
   { name: 'phone', width: 390, height: 844, platform: 'ios' },
-  { name: 'tv', width: 1920, height: 1080, tv: true, scale: 1.25, platform: 'tv' },
+  ...Object.entries(TV_INTERFACE_SCALES).map(([size, scale]) => ({
+    name: `tv-${size}`, width: 1920, height: 1080, tv: true, scale, platform: 'tv' as const,
+  })),
 ];
 
 export interface OverrideFinding { level: 'error' | 'warn'; experience: string; page: string; viewport?: string; message: string }

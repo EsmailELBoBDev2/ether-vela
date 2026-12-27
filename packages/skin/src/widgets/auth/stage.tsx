@@ -60,7 +60,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const [waiting, setWaiting] = useState(false);
   const [back, setBack] = useState<{ label: string; onPress(): void } | null>(null);
   const [profileMode, setProfileMode] = useState(false);
-  const immersive = tv && profileMode;
+  const immersive = (tv || viewport.tvInterfaceSize !== undefined) && profileMode;
   const [deep, setDeep] = useState(false);
   // The mark draws once, the first time the stage has somewhere to put it.
   const [first, setFirst] = useState(true);

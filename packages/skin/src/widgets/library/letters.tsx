@@ -40,7 +40,7 @@ function Letters({ space, layout, buckets }: {
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
   // The route's one subscribed reading of the pointer, as for the mode and the grids.
   const { coarse } = useContext(LetterFacts);
-  const unit = tenFoot ? tenFootUnit(host.viewport.width, host.viewport.height) : 1;
+  const unit = tenFoot ? tenFootUnit(host.viewport.width, host.viewport.height, host.viewport.tvInterfaceSize) : 1;
   // Ten-foot lengths snap to the device pixel; other hosts keep their whole-unit sizes.
   const ratio = tenFoot ? PixelRatio.get() : 1;
   const lengths = stripLengths(unit, ratio);

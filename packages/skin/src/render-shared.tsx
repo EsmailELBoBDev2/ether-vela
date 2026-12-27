@@ -351,9 +351,9 @@ export const viewportHeight = (viewport: Viewport) => viewport.height;
 
 export const viewportHeaderTop = (viewport: Viewport) => viewport.headerTop;
 
-export function boxTranslation(rows: Css, fontSize: number, stableRadius = false) {
-  return cached(`box|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
-    () => memoizeViewportStyle(viewport => boxStyle(rows, measure(viewport, fontSize), stableRadius)));
+export function boxTranslation(rows: Css, fontSize: number, stableRadius = false, scaleViewportUnits = false) {
+  return cached(`box|${fontSize}|${stableRadius}|${scaleViewportUnits}|${JSON.stringify(rows)}`,
+    () => memoizeViewportStyle(viewport => boxStyle(rows, { ...measure(viewport, fontSize), scaleViewportUnits }, stableRadius)));
 }
 
 export function translatedBox(rows: Css, viewport: Viewport, fontSize: number, stableRadius = false) {

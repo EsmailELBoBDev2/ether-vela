@@ -15,7 +15,7 @@ function fade(out: boolean, duration: number): CSSAnimationProperties {
 }
 interface LaunchBranding { name?: string; wordmark?: { url: string; dark?: string } }
 
-export function LaunchGate({ ready, brandingReady, branding, children }: { ready: boolean; brandingReady: boolean; branding?: LaunchBranding; children: ReactNode }) {
+export function LaunchGate({ ready, brandingReady, branding, scale, children }: { ready: boolean; brandingReady: boolean; branding?: LaunchBranding; scale: number; children: ReactNode }) {
   const still = useReducedMotion();
   const [stage, advance] = useReducer(advanceLaunch, 'waiting', (): LaunchStage => {
     holdLaunch();
@@ -45,10 +45,10 @@ export function LaunchGate({ ready, brandingReady, branding, children }: { ready
       style={[styles.root, { opacity: visible ? 0 : 1 }, stage === 'exit' && fade(false, duration)]}>
       <LaunchInteractive.Provider value={!visible}>{children}</LaunchInteractive.Provider>
     </Animated.View>
-    {visible && <LaunchCover still={still} brandingReady={brandingReady} branding={branding} exiting={stage === 'exit'} duration={duration} />}
+    {visible && <LaunchCover still={still} brandingReady={brandingReady} branding={branding} scale={scale} exiting={stage === 'exit'} duration={duration} />}
   </View>;
 }
-function LaunchCover({ still, brandingReady, branding, exiting, duration }: { still: boolean; brandingReady: boolean; branding?: LaunchBranding; exiting: boolean; duration: number }) {
+function LaunchCover({ still, brandingReady, branding, scale, exiting, duration }: { still: boolean; brandingReady: boolean; branding?: LaunchBranding; scale: number; exiting: boolean; duration: number }) {
   const { width, height } = useWindowDimensions();
   const wordmark = branding?.wordmark?.dark || branding?.wordmark?.url;
   const label = branding?.name || 'Vela';
@@ -60,15 +60,15 @@ function LaunchCover({ still, brandingReady, branding, exiting, duration }: { st
       </RadialGradient></Defs><Rect width="100%" height="100%" fill="url(#launch-lift)"/>
     </Svg>}
     {!brandingReady ? null : wordmark
-      ? <Image source={{ uri: wordmark }} contentFit="contain" style={styles.wordmark} accessibilityElementsHidden />
+      ? <Image source={{ uri: wordmark }} contentFit="contain" style={[styles.wordmark, { maxWidth: 420 * scale, height: 120 * scale }]} accessibilityElementsHidden />
       : branding?.name
-        ? <Text style={styles.name} accessibilityElementsHidden>{branding.name}</Text>
-        : <LaunchArt width={width} height={height} still={still}/>}
+        ? <Text style={[styles.name, { fontSize: 38 * scale, paddingHorizontal: 24 * scale }]} accessibilityElementsHidden>{branding.name}</Text>
+        : <LaunchArt width={width} height={height} still={still} scale={scale}/>}
   </Animated.View>;
 }
 const styles = StyleSheet.create({
   root: { flex: 1 },
   cover: { ...StyleSheet.absoluteFill, zIndex: 10000, backgroundColor: '#090b0e', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  wordmark: { width: '62%', maxWidth: 420, height: 120 },
-  name: { color: '#f5f1e9', fontSize: 38, fontWeight: '700', textAlign: 'center', paddingHorizontal: 24 },
+  wordmark: { width: '62%', },
+  name: { color: '#f5f1e9', fontWeight: '700', textAlign: 'center' },
 });

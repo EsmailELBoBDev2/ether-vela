@@ -4,7 +4,7 @@
 import type { ImageSource } from 'expo-image';
 import { createContext, use, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Action } from '@vela/protocol/skin';
-import { PX, type Measure, type Viewport } from './css';
+import { fixedInterfaceScale, type Measure, type Viewport } from './css';
 import type { ResolvedDocument } from './resolve';
 import { textStyle } from './translate';
 import type { InheritedText } from './text-inheritance';
@@ -97,7 +97,10 @@ export interface GroupState {
 
 /** A route tree's host as its nodes read it (TrackedHost); any other provider gives a plain host. */
 export const HostContext = createContext<SkinHost | HostSource | null>(null);
-export const InheritedContext = createContext<InheritedText>({ rows: {}, fontSize: 16 * PX });
+/** The app's viewport is available to chrome outside a resolved skin route. */
+export const AppViewportContext = createContext<Viewport | null>(null);
+
+export const InheritedContext = createContext<InheritedText>({ rows: {}, fontSize: 16 * fixedInterfaceScale({}) });
 export const GroupContext = createContext<ReturnType<typeof groupLookStore> | null>(null);
 
 /** Subscribe only to the interaction used by a node's authored look. */

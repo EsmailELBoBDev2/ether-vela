@@ -689,7 +689,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
     look.tv ? 0 : volumeSliderWidth(look), look.size(8), tenFoot);
   const overflow = fit === 'overflow';
   const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true, volumeInMore: false }
-    : compactChromeRow(available, tenFoot, compactPlayWidth(phoneRow), !!props.phoneNext);
+    : compactChromeRow(tenFoot ? available / look.scale : available, tenFoot, compactPlayWidth(phoneRow), !!props.phoneNext);
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
@@ -767,7 +767,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   // Each cluster keeps its measured intrinsic width. Yoga/the browser can move the
   // whole cluster onto the next line, then wrap its own controls if it fills that line.
   const cluster: ViewStyle = {
-    maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
+    maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: tenFoot ? 'nowrap' : 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
     <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
@@ -839,7 +839,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
     <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap, marginBottom: -fitRow.sink }}>
       {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
       <View testID="player-phone-controls"
-        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap,
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: !tenFoot && compact.wrap ? 'wrap' : 'nowrap', gap,
           marginStart: -fitRow.start, marginEnd: -fitRow.end }}>
         <View style={cluster}>
           {play}
@@ -856,7 +856,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       {panel}
     </View>
   ) : (
-    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap, marginBottom: -fitRow.sink }}>
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: tenFoot ? 'nowrap' : 'wrap', alignItems: 'center', gap, marginBottom: -fitRow.sink }}>
       {/* As in the overflow row, the end faces meet the timeline's ends; the measured row keeps its width. */}
       <View style={[cluster, { marginStart: -fitRow.start }]}>
         {play}

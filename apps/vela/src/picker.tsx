@@ -3,7 +3,7 @@
 // this device. It is the app's own chrome, drawn the same under every document.
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { Image, type ImageSource } from 'expo-image';
-import { useCallback, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   findNodeHandle,
@@ -12,10 +12,11 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import type { Viewport } from '@vela/skin/src/css';
+import { tvInterfaceMultiplier } from '@vela/skin/src/tv-pixel-scale';
 import type { SkinDocument } from '@vela/protocol/skin';
 import { msg } from '@vela/core';
 import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
@@ -25,6 +26,7 @@ import { FocusBoundary } from './focus-boundary';
 import { pickerPreviewSource, pickerPreviewVisible, pickerRevealOffset } from './picker-scroll';
 
 interface Props {
+  viewport: Viewport;
   documents: SkinDocument[];
   current: number;
   locked?: boolean;
@@ -34,11 +36,12 @@ interface Props {
   onClose(): void;
 }
 
-export function AppearancePicker({ documents, current, locked, image, branding, onPick, onClose }: Props) {
-  const { width } = useWindowDimensions();
+export function AppearancePicker({ documents, current, locked, image, branding, viewport, onPick, onClose }: Props) {
+  const scale = tvInterfaceMultiplier(viewport.tvInterfaceSize);
+  const styles = useMemo(() => pickerStyles(scale), [scale]);
   // Over the whole window (outside the screens, which pad by the safe area): clear of it too.
   const insets = useSafeAreaInsets();
-  const small = width - insets.left - insets.right < 640;
+  const small = viewport.tvInterfaceSize === undefined && viewport.width < 640;
 
   const close = useRef<ComponentRef<typeof Pressable>>(null);
   const guided = guidedTvFocus();
@@ -53,7 +56,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
   // focuses an offscreen card without moving the grid, which would leave no focus on screen.
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const view = useRef({ y: 0, height: 0 });
-  const [viewport, setViewport] = useState(view.current);
+  const [visibleArea, setViewport] = useState(view.current);
   const cards = useRef<Record<number, { y: number; height: number }>>({});
   const [layouts, setLayouts] = useState<typeof cards.current>({});
   // Focus can arrive before layout: keep the request until both sizes are known.
@@ -63,7 +66,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
     const { y, height } = view.current;
     pending.current = !card || !height ? index : undefined;
     if (pending.current !== undefined || !card) return;
-    const offset = pickerRevealOffset(card, { y, height }, GRID_PADDING);
+    const offset = pickerRevealOffset(card, { y, height }, GRID_PADDING * scale);
     if (offset !== y) scroller.current?.scrollTo({ y: offset, animated: false });
   };
 
@@ -73,7 +76,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
         <View style={[styles.panel, small && styles.panelSmall]}>
           <View style={styles.header}>
             <Text style={styles.title} accessibilityRole="header" aria-level={2}>{msg('ui.appearance')}</Text>
-            <Choice buttonRef={close} entry={enterAtClose} nextFocusDown={firstCard}
+            <Choice styles={styles} buttonRef={close} entry={enterAtClose} nextFocusDown={firstCard}
               style={styles.close} focusedStyle={styles.closeFocused} label={msg('ui.close')} onPress={onClose}>
               <Text style={styles.closeText}>✕</Text>
             </Choice>
@@ -86,7 +89,8 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
               <DocumentCard
                 key={doc.id}
                 doc={doc}
-                loadArtwork={pickerPreviewVisible(layouts[index], viewport)}
+                styles={styles}
+                loadArtwork={pickerPreviewVisible(layouts[index], visibleArea)}
                 preview={doc.preview ? image(doc.preview) : undefined}
                 branding={branding}
                 selected={index === current}
@@ -111,6 +115,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
 }
 
 interface DocumentCardProps {
+  styles: ReturnType<typeof pickerStyles>;
   doc: SkinDocument;
   loadArtwork: boolean;
   preview: ImageSource | number | undefined;
@@ -126,11 +131,12 @@ interface DocumentCardProps {
 }
 
 /** One document: its preview, name, tagline and up to six swatches. */
-function DocumentCard({ doc, loadArtwork, preview, branding, selected, preferred, disabled, buttonRef, small, onPress, onLayout, onFocus }: DocumentCardProps) {
+function DocumentCard({ doc, loadArtwork, preview, branding, selected, preferred, disabled, buttonRef, small, onPress, onLayout, onFocus, styles }: DocumentCardProps) {
   const ownerMark = branding?.wordmark?.dark || branding?.wordmark?.url;
   const artwork = loadArtwork ? pickerPreviewSource(typeof preview === 'number' ? NativeImage.resolveAssetSource(preview) : preview) : undefined;
   return (
     <Choice
+      styles={styles}
       label={doc.name}
       selected={selected}
       disabled={disabled}
@@ -163,6 +169,7 @@ function DocumentCard({ doc, loadArtwork, preview, branding, selected, preferred
 }
 
 interface ChoiceProps {
+  styles: ReturnType<typeof pickerStyles>;
   label: string;
   selected?: boolean;
   disabled?: boolean;
@@ -181,7 +188,7 @@ interface ChoiceProps {
 }
 
 /** A focusable choice: keyboard, pointer and the TV focus engine show the same focus look. */
-function Choice({ label, selected, disabled, preferred, entry = false, buttonRef, nextFocusDown, onPress, onLayout, onFocus, style, focusedStyle, cardOutline, children }: ChoiceProps) {
+function Choice({ label, selected, disabled, preferred, entry = false, buttonRef, nextFocusDown, onPress, onLayout, onFocus, style, focusedStyle, cardOutline, children, styles }: ChoiceProps) {
   const claim = useFocusClaim(preferred);
   const { focusable, onEntryFocus } = useSheetEntryFocus(entry);
   const [focused, setFocused] = useState(false);
@@ -222,29 +229,29 @@ function Choice({ label, selected, disabled, preferred, entry = false, buttonRef
 
 const GRID_PADDING = 10;
 
-const styles = StyleSheet.create({
+const pickerStyles = (scale: number) => StyleSheet.create({
   frame: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  panel: { width: '88%', maxWidth: 1480, maxHeight: '88%', borderRadius: 28, backgroundColor: '#12151a', borderWidth: 1, borderColor: '#ffffff1f', padding: 32, gap: 24 },
-  panelSmall: { width: '94%', padding: 18, borderRadius: 22 },
+  panel: { width: '88%', maxWidth: 1480 * scale, maxHeight: '88%', borderRadius: 28 * scale, backgroundColor: '#12151a', borderWidth: scale, borderColor: '#ffffff1f', padding: 32 * scale, gap: 24 * scale },
+  panelSmall: { width: '94%', padding: 18 * scale, borderRadius: 22 * scale },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { color: '#f5f1e9', fontSize: 28, fontWeight: '600' },
-  close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff12' },
+  title: { color: '#f5f1e9', fontSize: 28 * scale, fontWeight: '600' },
+  close: { width: 44 * scale, height: 44 * scale, borderRadius: 22 * scale, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff12' },
   closeFocused: { backgroundColor: '#ffffff33' },
-  closeText: { color: '#f5f1e9', fontSize: 18 },
+  closeText: { color: '#f5f1e9', fontSize: 18 * scale },
   scroller: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, padding: GRID_PADDING },
-  card: { width: 300, borderRadius: 18, backgroundColor: '#1b1f26', overflow: 'hidden' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20 * scale, padding: GRID_PADDING * scale },
+  card: { width: 300 * scale, borderRadius: 18 * scale, backgroundColor: '#1b1f26', overflow: 'hidden' },
   cardSmall: { width: '100%' },
-  cardOutline: { ...StyleSheet.absoluteFill, zIndex: 1, borderRadius: 18, borderWidth: 2, borderColor: '#dcb998' },
-  cardFocused: { borderColor: '#f5f1e9', borderWidth: 3 },
+  cardOutline: { ...StyleSheet.absoluteFill, zIndex: 1, borderRadius: 18 * scale, borderWidth: 2 * scale, borderColor: '#dcb998' },
+  cardFocused: { borderColor: '#f5f1e9', borderWidth: 3 * scale },
   preview: { width: '100%', aspectRatio: 16 / 9, flexShrink: 0, overflow: 'hidden', backgroundColor: '#0b0d10' },
   previewImage: { width: '100%', height: '100%' },
-  previewBrand: { position: 'absolute', left: 8, top: 8, minWidth: 76, maxWidth: 150, height: 34, paddingHorizontal: 8, borderRadius: 7, backgroundColor: '#090b0ee6', alignItems: 'center', justifyContent: 'center' },
-  previewWordmark: { width: 128, height: 24 },
-  previewName: { maxWidth: 132, color: '#f5f1e9', fontSize: 13, fontWeight: '700' },
-  meta: { padding: 16, gap: 6 },
-  name: { color: '#f5f1e9', fontSize: 18, fontWeight: '600' },
-  tagline: { color: '#b6b8bb', fontSize: 14, lineHeight: 19 },
-  swatches: { flexDirection: 'row', gap: 6, marginTop: 6 },
-  swatch: { width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: '#ffffff33' },
+  previewBrand: { position: 'absolute', left: 8 * scale, top: 8 * scale, minWidth: 76 * scale, maxWidth: 150 * scale, height: 34 * scale, paddingHorizontal: 8 * scale, borderRadius: 7 * scale, backgroundColor: '#090b0ee6', alignItems: 'center', justifyContent: 'center' },
+  previewWordmark: { width: 128 * scale, height: 24 * scale },
+  previewName: { maxWidth: 132 * scale, color: '#f5f1e9', fontSize: 13 * scale, fontWeight: '700' },
+  meta: { padding: 16 * scale, gap: 6 * scale },
+  name: { color: '#f5f1e9', fontSize: 18 * scale, fontWeight: '600' },
+  tagline: { color: '#b6b8bb', fontSize: 14 * scale, lineHeight: 19 * scale },
+  swatches: { flexDirection: 'row', gap: 6 * scale, marginTop: 6 * scale },
+  swatch: { width: 16 * scale, height: 16 * scale, borderRadius: 8 * scale, borderWidth: scale, borderColor: '#ffffff33' },
 });

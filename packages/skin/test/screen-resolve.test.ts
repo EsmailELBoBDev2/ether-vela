@@ -450,3 +450,12 @@ describe('budgets', () => {
     expect(treesReport([['tree', hero.tree]]).pages[0]).toMatchObject({ perItem: 0, nodes: 32 });
   });
 });
+
+test('TV section documents retain the wide breakpoint on a logical TV canvas', () => {
+  const screen = doc({ type: 'box', style: { 'flex-direction': 'column' }, wide: { 'flex-direction': 'row' } });
+  for (const scale of [0.625, 0.75, 0.875]) {
+    const tree = resolveScreenDocument(screen, { width: 960, height: 540, tv: true, scale }, 'en', {}).tree;
+    expect(style(tree, 'flex-direction')).toBe('row');
+  }
+  expect(style(resolve(screen, 960).tree, 'flex-direction')).toBe('column');
+});

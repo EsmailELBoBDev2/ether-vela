@@ -336,7 +336,8 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
   const parentDirection = useContext(Direction);
   const pageBottom = usePageTopForRows(own, host);
-  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
+  // A shelf card's fluid size grows with its text and changes how many cards fit.
+  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node), !!ctx.row && !!ctx.card);
   const translated = selectViewport(host, 'box-style', headerTop !== undefined
     ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
     : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));

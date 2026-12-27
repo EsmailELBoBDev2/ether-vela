@@ -845,7 +845,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     skipMemory.current.ranges.add(skipChoice.key);
     seek(skipChoice.action.toSeconds, false, false);
   });
-  const skip = skipChoice?.mode === 'button' ? skipChoice.action : null;
+  // On TV the scrub preview, Skip and paused accessories share a single band.
+  const scrubPreviewUp = idle.visible && !failed && !opened && previewClearance > 0;
+  const skip = skipChoice?.mode === 'button' && !(look.tenFoot && scrubPreviewUp) ? skipChoice.action : null;
   // A plugin's bottom band stands between the bar and the bottom inset; else the inset is under it.
   const barInset = surfaces.lift ? 0 : watchFrames(viewport).chrome.bottom;
   const barPadding = bottomBarPadding(look, barInset);
@@ -974,7 +976,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     rowHeight: pausedRowHeight,
     activeTab: pausedActiveTab,
   } = pausedAccessoryBounds(
-    look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, resolvedPausedTab,
+    look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, look.tenFoot && (skip || scrubPreviewUp) ? null : resolvedPausedTab,
   );
   const activeCardCount = pausedActiveTab === 'chapters'
     ? view.chapters.length

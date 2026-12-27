@@ -1,3 +1,4 @@
+import { responsiveWidth } from './tv-pixel-scale';
 import type { ArtworkAvailability } from './artwork-failure';
 import { networkTile } from '@vela/protocol/network-tile';
 import { artworkFitBinding } from './artwork-fit';
@@ -1137,7 +1138,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
   const mediaTree = mediaTitleTree(doc.routes?.title);
   const pluginTree = pluginPageTree(doc.routes?.title) ?? pluginPageTree(velaBase.routes!.title!)!;
   const { tv, fold, platform } = options;
-  return width => resolveWidth({ doc, ui, strings, width, tv, fold, platform, count: 0, unsupported: new Set(), nodeCache, styleCache });
+  return width => resolveWidth({ doc, ui, strings, width: responsiveWidth(width, tv), tv, fold, platform, count: 0, unsupported: new Set(), nodeCache, styleCache });
 
   function resolveWidth(r: Context): ResolvedDocument {
     const { width } = r;

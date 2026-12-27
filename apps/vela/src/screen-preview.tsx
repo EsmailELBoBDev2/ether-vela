@@ -21,7 +21,7 @@ import { Platform, Text, View } from 'react-native';
 import { msg, queryString, type Vela as Store } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { setForcedMute } from '@vela/skin/src/quiet-playback';
-import { PX } from '@vela/skin/src/css';
+import { fixedInterfaceScale, type Viewport } from '@vela/skin/src/css';
 import { formFactor } from '@vela/skin/src/resolve/screen';
 import type { FormFactor, Platform as DevicePlatform, SkinDocument } from '@vela/protocol/skin';
 import type { ScreenDocument } from '@vela/protocol/screen';
@@ -282,7 +282,8 @@ export function usePreviewReload(store: Store): void {
 }
 
 /** The small badge a previewing tab shows over the shell. */
-export function PreviewBadge() {
+export function PreviewBadge({ viewport }: { viewport: Viewport }) {
+  const scale = fixedInterfaceScale(viewport);
   const preview = useVelaState(state => state.screens.preview);
   const draftSkin = usePreviewSkinDocument();
   const draftScreen = usePreviewScreenDocument();
@@ -293,18 +294,18 @@ export function PreviewBadge() {
       testID="screen-preview-badge"
       style={{
         position: 'absolute',
-        left: 12 * PX,
-        bottom: 12 * PX,
+        left: 12 * scale,
+        bottom: 12 * scale,
         zIndex: 1000,
-        paddingHorizontal: 10 * PX,
-        paddingVertical: 4 * PX,
+        paddingHorizontal: 10 * scale,
+        paddingVertical: 4 * scale,
         borderRadius: 999,
         backgroundColor: 'rgba(0, 0, 0, 0.72)',
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.35)',
       }}
     >
-      <Text style={{ color: '#ffffff', fontSize: 12 * PX, fontWeight: '700', letterSpacing: 0.6 }}>
+      <Text style={{ color: '#ffffff', fontSize: 12 * scale, fontWeight: '700', letterSpacing: 0.6 }}>
         {msg('screen.previewBadge')}
       </Text>
     </View>
