@@ -2,9 +2,9 @@ import { guideClockChannel, guideClockProgramme } from '@vela/core';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { nativeGuideChannels, nativeGuideIndex, nativeGuideLineup } from './native-data';
 import { msg } from '@vela/core';
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType } from 'react';
-import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
-import { useGuideNavigation } from './focus';
+import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType } from 'react';
+import { Platform, View, findNodeHandle, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { GuideNativeFocus, useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
 import { minuteWidth, railWidth, rowHeight, programmeOverlapping, RULER } from './geometry';
@@ -17,15 +17,16 @@ export interface NativeGuideProps {
   data: { ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: { id: string; name: string; number: string; logo: string; logoKey: string; cells: { id: string; at: number; span: number }[] }[];
     drawings: RowDrawing[];
     android?: { ruler: number; small: boolean; radius: number; logoRadius: number; font: string; mediumFont: string; boldFont: string; watch: string;
-      colours: { ruler: string; cell: string; selected: string; track: string; nowPill: string; nowInk: string; edge: string; edgeStrong: string } }; minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number };
+      colours: { ruler: string; cell: string; selected: string; track: string; hourLine: string; halfLine: string; nowLine: string; nowPill: string; nowInk: string; edge: string; edgeStrong: string } }; minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number };
   command: { serial: number; channel: string; minute: number; focus: boolean; startsAt?: number };
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number } }): void;
-  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; focused?: boolean } }): void;
+  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; focused?: boolean; startsAt?: number } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean } }): void;
   style?: StyleProp<ViewStyle>;
+  onLayout?: ViewProps['onLayout'];
 }
 
 const android = Platform.OS === 'android' && Platform.isTV;
@@ -40,12 +41,19 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const row = rowHeight(small, true), rail = railWidth(small, true);
   const scale = minuteWidth(small, zoom, (measuredWidth || props.initialWidth) - rail);
-  const previousLineup = useRef<ReturnType<typeof nativeGuideLineup>>([]);
+  const previousLineup = useRef<{ rows: typeof rows; channels: ReturnType<typeof nativeGuideLineup> } | undefined>(undefined);
   const channels = useMemo(() => {
-    const next = nativeGuideLineup(rows, previousLineup.current, android);
-    previousLineup.current = next;
+    const previous = previousLineup.current;
+    const next = nativeGuideLineup(rows, previous?.channels, android, previous?.rows);
+    previousLineup.current = { rows, channels: next };
     return next;
   }, [rows]);
+  const setFocusTarget = useContext(GuideNativeFocus)?.setTarget;
+  const onNativeLayout: NonNullable<NativeGuideProps['onLayout']> = useCallback(event => {
+    const target = event.currentTarget;
+    setFocusTarget?.(typeof target === 'number' ? target : findNodeHandle(target) ?? undefined);
+  }, [setFocusTarget]);
+  useEffect(() => android ? () => setFocusTarget?.(undefined) : undefined, [setFocusTarget]);
   const index = useMemo(() => nativeGuideIndex(channels), [channels]);
   const [viewport, setViewport] = useState(() => {
     const first = Math.max(0, (index.get(props.landing.channelId) ?? 0) - 1);
@@ -64,13 +72,14 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   }, []);
   useEffect(() => () => clearTimeout(selectionTimer.current), []);
   const time = useRef(props.landing.minute);
+  const nativeChannel = useRef(props.landing.channelId);
   const origin = useRef(model.startsAt);
   useEffect(() => {
     if (origin.current !== undefined && model.startsAt !== undefined) time.current += (origin.current - model.startsAt) / 60000;
     origin.current = model.startsAt;
   }, [model.startsAt]);
   const waiting = useRef<TimeTarget | null>(null);
-  const enter = (channel?: string, minute?: number, focus = true) => setCommand(old => ({ serial: old.serial + 1, channel: channel || latest.current.selected.channel, minute: minute ?? time.current, focus, startsAt: android ? latest.current.model.startsAt : undefined }));
+  const enter = (channel?: string, minute?: number, focus = true) => setCommand(old => ({ serial: old.serial + 1, channel: channel || (android && rowIndex.current.has(nativeChannel.current) ? nativeChannel.current : latest.current.selected.channel), minute: minute ?? time.current, focus, startsAt: android ? latest.current.model.startsAt : undefined }));
   useEffect(() => {
     navigation?.register('guide-native-grid', { target: { requestTVFocus: () => enter() }, nativeGrid: true });
     return () => navigation?.register('guide-native-grid', null);
@@ -78,7 +87,7 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   useEffect(() => props.active ? startGuideFrames() : undefined, [props.active]);
   const landing = props.landing;
   useEffect(() => {
-    if (!props.active || !landing.explicit || !landing.channelId) return;
+    if (android || !props.active || !landing.explicit || !landing.channelId) return;
     // The native view applies listing geometry asynchronously. Its first focus command can
     // arrive before a prepended day expands the native timeline and be clamped to the old end.
     const settle = setTimeout(() => {
@@ -133,11 +142,11 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
     const ticks = android ? model.ticks : model.ticks.filter(tick => tick.minute > viewport.from && tick.minute < viewport.to - 30);
     const visible = rows.slice(range.start, range.end);
     return { ticks, dayLabel: model.dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), rows: nativeGuideChannels(visible, window.from, window.to, android ? { epoch } : undefined),
-      ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: Math.min(look.radiusTile, 9),
+      ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,
         font: String(look.font(400).fontFamily ?? ''), mediumFont: String(look.font(620).fontFamily ?? ''),
         boldFont: String(look.font(680).fontFamily ?? ''), watch: msg('live.watch'),
         colours: { ruler: look.ruler, cell: look.cell, selected: look.cellHover, track: look.track,
-          nowPill: look.now, nowInk: look.liveInk, edge: look.edge, edgeStrong: look.edgeStrong } } }),
+          hourLine: look.hour, halfLine: look.half, nowLine: look.now, nowPill: look.now, nowInk: look.liveInk, edge: look.edge, edgeStrong: look.edgeStrong } } }),
       drawings: visible.map(c => rowDrawing(guideClockChannel(c, epoch),
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
         scale, row, window, now, look, small, marks, android)),
@@ -152,9 +161,12 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   }, []);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
-    time.current = e.minute;
+    const delta = e.startsAt !== undefined && p.model.startsAt !== undefined ? (e.startsAt - p.model.startsAt) / 60000 : 0;
+    time.current = e.minute + delta;
+    if (e.startsAt !== undefined) origin.current = p.model.startsAt;
     const channel = p.rows[rowIndex.current.get(e.channel) ?? -1]; if (!channel) return;
-    const programme = programmeOverlapping(channel, e.minute) ?? null;
+    nativeChannel.current = channel.id;
+    const programme = programmeOverlapping(channel, time.current) ?? null;
     if (e.focused !== false) navigation?.focused('guide-native-grid');
     p.onPreviewFocus(channel.id);
     pendingSelection.current = { channel, programme };
@@ -169,6 +181,6 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   }, [navigation, flushSelection]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
     <Surface channels={channels} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={[surfaceStyle, { backgroundColor: look.page }]} data={data} command={command} active={props.active}
-      onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
+      onLayout={android ? onNativeLayout : undefined} onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
   </View>;
 }

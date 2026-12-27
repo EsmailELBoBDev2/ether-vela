@@ -2,7 +2,7 @@
 // pressable that knows its hover and focus, the live badge, a progress bar and a channel logo
 // fitted on its neutral tile.
 import { isFocusVisible } from '../../focus-visible';
-import { GuideRegion, useGuideNavigation } from './focus';
+import { GuideNativeFocus, GuideRegion, useGuideNavigation } from './focus';
 import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
@@ -130,6 +130,7 @@ export function Press(props: PressProps) {
   const navigation = useGuideNavigation();
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const region = useContext(GuideRegion);
+  const nativeGridTag = useContext(GuideNativeFocus)?.target;
   const generatedId = useId();
   const id = nativeID ?? generatedId;
   const [node, setNode] = useState<number | undefined>();
@@ -187,10 +188,12 @@ export function Press(props: PressProps) {
           },
         }
       : {};
+  const nextDown = nativeGuide ? nativeGridTag : node;
+  const directsDown = region === 'toolbar' || (!nativeGuide && Boolean(onKey));
   return (
     <AnimatedPressable
       ref={attachTarget}
-      nextFocusDown={!nativeGuide && !props.containedFocus && navigation && (onKey || region === 'toolbar') ? node : undefined}
+      nextFocusDown={!props.containedFocus && navigation && directsDown ? nextDown : undefined}
       nextFocusUp={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusLeft={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusRight={!props.containedFocus && navigation && onKey ? node : undefined}

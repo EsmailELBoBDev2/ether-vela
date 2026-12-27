@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
@@ -36,6 +36,7 @@ interface Navigation {
 export const GuideRegion = createContext<'header' | 'toolbar'>('header');
 export function GuideToolbar({ children }: { children: ReactNode }) { return <GuideRegion.Provider value="toolbar">{children}</GuideRegion.Provider>; }
 export const GuideNavigation = createContext<Navigation | null>(null);
+export const GuideNativeFocus = createContext<{ target?: number; setTarget(target?: number): void } | null>(null);
 export const useGuideNavigation = () => useContext(GuideNavigation);
 const HeldDirection = createContext<ReturnType<typeof heldGuideDirection> | null>(null);
 export const useHeldGuideDirection = () => useContext(HeldDirection);
@@ -55,6 +56,8 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
   const held = useMemo(heldGuideDirection, []);
   useEffect(() => held.clear, [held]);
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
+  const [gridTag, setGridTag] = useState<number | undefined>();
+  const nativeFocus = useMemo(() => ({ target: active ? gridTag : undefined, setTarget: setGridTag }), [active, gridTag]);
   const enabled = useRef(active); enabled.current = active;
   const latest = useRef(enter); latest.current = enter;
   const moveSelection = useRef(moveFromSelection); moveSelection.current = moveFromSelection;
@@ -177,5 +180,7 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
     if (pressed(event) && !state.key(key) && remoteEventSource() === 'android' &&
         (!event.focus || event.focus === 'none')) moveSelection.current?.(key);
   });
-  return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>{children}</GuideNavigation.Provider></HeldDirection.Provider>;
+  return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>
+    <GuideNativeFocus.Provider value={Platform.OS === 'android' && nativeGuide ? nativeFocus : null}>{children}</GuideNativeFocus.Provider>
+  </GuideNavigation.Provider></HeldDirection.Provider>;
 }

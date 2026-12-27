@@ -5,6 +5,7 @@ import android.os.Looper
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -16,6 +17,7 @@ internal data class GuideChannel(
   val logo: String,
   val group: String,
   val favourite: Boolean,
+  val monogram: String,
 )
 
 internal class GuideLineup(val channels: List<GuideChannel>) {
@@ -39,6 +41,8 @@ internal data class GuideCell(
 internal data class GuideRow(
   val id: String,
   val startsAt: Long,
+  val from: Double,
+  val to: Double,
   val loaded: Boolean,
   val listed: Boolean,
   val unavailable: Boolean,
@@ -57,6 +61,8 @@ internal data class GuideColours(
   val surface: Int = 0xff15191e.toInt(),
   val rail: Int = background,
   val railOn: Int = surface,
+  val hourLine: Int = 0x16ffffff,
+  val halfLine: Int = 0x08ffffff,
   val separator: Int = 0x18ffffff,
   val logo: Int = 0x18ffffff,
   val ink: Int = -1,
@@ -110,13 +116,15 @@ internal data class GuideData(
 )
 
 internal fun decodeLineup(json: String): GuideLineup = GuideLineup(JSONArray(json).objects().map {
-  GuideChannel(it.getString("id"), it.text("name"), it.text("number"), it.text("logo"),
-    it.text("group"), it.optBoolean("favourite"))
+  val name = it.text("name")
+  GuideChannel(it.getString("id"), name, it.text("number"), it.text("logo"),
+    it.text("group"), it.optBoolean("favourite"), name.take(2).uppercase(Locale.getDefault()))
 })
 
 internal fun decodeData(json: String): GuideData {
   val raw = JSONObject(json)
   val startsAt = raw.getLong("startsAt")
+  val scale = raw.dp("scale", 4f).coerceAtLeast(0.01f)
   val drawings = raw.optJSONArray("drawings").objects().associateBy { it.getString("channelId") }
   val chrome = raw.child("chrome")
   val options = raw.child("android")
@@ -126,8 +134,9 @@ internal fun decodeData(json: String): GuideData {
   val colours = GuideColours(
     background = chrome.colour("background"), surface = chrome.colour("surface"),
     rail = chrome.colour("rail"), railOn = chrome.colour("railOn"), separator = chrome.colour("separator"),
+    hourLine = extra.colour("hourLine"), halfLine = extra.colour("halfLine"),
     logo = chrome.colour("logo"), ink = chrome.colour("ink"), secondary = chrome.colour("secondary"),
-    accent = chrome.colour("accent"), now = chrome.colour("now"), ruler = extra.colour("ruler"),
+    accent = chrome.colour("accent"), now = extra.colour("nowLine"), ruler = extra.colour("ruler"),
     cell = extra.colour("cell"), selected = extra.colour("selected"), track = extra.colour("track"),
     nowPill = extra.colour("nowPill"), nowInk = extra.colour("nowInk"), edge = extra.colour("edge"),
     edgeStrong = extra.colour("edgeStrong"), live = drawing.colour("live"), fill = drawing.colour("fill"),
@@ -142,7 +151,10 @@ internal fun decodeData(json: String): GuideData {
   val rows = raw.optJSONArray("rows").objects().map { row ->
     val id = row.getString("id")
     val rail = row.child("android")
-    val labels = drawings[id]?.optJSONArray("cells").objects().associateBy { it.getString("id") }
+    val drawingRow = drawings[id]
+    val from = (drawingRow?.optDouble("originX", 0.0) ?: 0.0) / scale
+    val to = from + (drawingRow?.optDouble("width", 0.0) ?: 0.0) / scale
+    val labels = drawingRow?.optJSONArray("cells").objects().associateBy { it.getString("id") }
     val cells = row.optJSONArray("cells").objects().mapNotNull { cell ->
       val at = cell.getDouble("at")
       val span = cell.getDouble("span")
@@ -155,14 +167,14 @@ internal fun decodeData(json: String): GuideData {
       GuideCell(at, at + span, flags.text("title"), label.text("detail"), flags.text("label"),
         dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"))
     }.sortedBy { it.start }
-    GuideRow(id, startsAt, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
+    GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
       rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),
       GuideIntervals(cells))
   }
   return GuideData(rows, raw.optJSONArray("ticks").objects().map {
     GuideTick(it.getDouble("minute"), it.text("label"), it.optBoolean("hour"))
-  }.sortedBy { it.minute }, raw.text("dayLabel"), raw.text("nowLabel"), startsAt,
-    raw.getDouble("minutes").coerceAtLeast(1.0), raw.dp("scale", 4f).coerceAtLeast(0.01f),
+  }.sortedBy { it.minute }, raw.text("dayLabel").uppercase(Locale.getDefault()), raw.text("nowLabel"), startsAt,
+    raw.getDouble("minutes").coerceAtLeast(1.0), scale,
     raw.dp("row", 96f).coerceAtLeast(1f), raw.dp("rail", 320f), options.dp("ruler", 44f),
     raw.optDouble("now", -1.0), style)
 }
@@ -189,6 +201,11 @@ internal class GuideDecoder<T>(private val decode: (String) -> T, private val ap
   fun submit(json: String) {
     pending.set(Input(++generation, json))
     schedule()
+  }
+
+  fun cancel() {
+    generation++
+    pending.set(null)
   }
 
   private fun schedule() {

@@ -19,17 +19,17 @@ internal class GuideMetrics {
 
   fun awaitingDraw() = keyCount != 0
 
-  fun drawn(time: Long) {
+  fun drawn(time: Long, sampling: Boolean) {
     drawnAt = time
     drawnCount = keyCount
-    if (previousFrame == 0L || time - previousFrame > 250) {
+    if (previousFrame == 0L) {
       startedAt = time
       frames = 0
       worst = 0
     } else {
       worst = maxOf(worst, time - previousFrame)
     }
-    previousFrame = time
+    previousFrame = if (sampling) time else 0L
     frames++
   }
 

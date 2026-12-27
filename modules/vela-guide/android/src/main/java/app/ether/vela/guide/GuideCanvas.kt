@@ -12,7 +12,6 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.LruCache
 import com.facebook.react.common.assets.ReactFontManager
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -112,14 +111,15 @@ internal class GuideCanvas(private val context: Context) {
       val subtitle = if (row?.loaded == true && !row.listed) data.style.emptyLabel else row?.group ?: channel.group
       frame.subtitle = if (style.small || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
       frame.bitmap = logos.bitmap(channel)
-      frame.monogram = if (channel.logo.isEmpty()) text(monogram(channel.name), fonts.monogram, 46f) else null
+      frame.monogram = if (channel.logo.isEmpty()) text(channel.monogram, fonts.monogram, 46f) else null
       frame.cellCount = 0
-      frame.empty = row != null && (row.unavailable || row.loaded && !row.listed)
+      val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
+      val previousWindow = row == null || row.to + rowOrigin <= from || row.from + rowOrigin >= to
+      frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed)
       frame.unavailable = row?.unavailable == true
-      frame.placeholder = row == null || !row.loaded && !row.unavailable
+      frame.placeholder = previousWindow || row != null && !row.loaded && !row.unavailable
       frame.gapLeft = 0f
       frame.gapRight = 0f
-      val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
       val relativeMinute = minute - rowOrigin
       val intervals = row?.intervals
       val selectedCell = if (frame.selected && focused) intervals?.at(relativeMinute) ?: -1 else -1
@@ -137,7 +137,7 @@ internal class GuideCanvas(private val context: Context) {
             item.right = minOf(width, maxOf(x(start, data.scale, scrollX) + 4f, x(end, data.scale, scrollX) - 2f))
             item.elapsed = if (cell.airing) x(data.now.coerceIn(start, end), data.scale, scrollX) else item.left
             item.airing = cell.airing
-            item.tone = if (start >= from - 0.001) cell.tone else 0
+            item.tone = cell.tone
             item.selected = position == selectedCell
             item.replay = cell.replay && cell.title.isNotEmpty()
             item.recording = if (cell.title.isEmpty()) "" else cell.recording
@@ -148,7 +148,7 @@ internal class GuideCanvas(private val context: Context) {
           }
           position++
         }
-        if (frame.selected && selectedCell == -1 && !frame.empty && row?.loaded == true) {
+        if (frame.selected && selectedCell == -1 && !frame.empty && !frame.placeholder && row?.loaded == true) {
           val next = intervals.firstEndingAfter(relativeMinute)
           val before = cells.getOrNull(next - 1)
           val after = cells.getOrNull(next)
@@ -169,7 +169,7 @@ internal class GuideCanvas(private val context: Context) {
     now = text(data.nowLabel, fonts.now, width - rail - 16f)
     pillWidth = (now?.width ?: 0f) + 16f
     pillX = (nowX - pillWidth / 2f).coerceIn(rail, maxOf(rail, width - pillWidth))
-    day = text(data.dayLabel.uppercase(Locale.getDefault()), fonts.day, rail - 40f)
+    day = text(data.dayLabel, fonts.day, rail - 40f)
     val start = data.ticks.binarySearchBy(from - 30.0) { it.minute }.let { if (it < 0) -it - 1 else it }
     tickCount = 0
     for (i in start until data.ticks.size) {
@@ -186,8 +186,12 @@ internal class GuideCanvas(private val context: Context) {
     }
   }
 
-  fun clearLogos() {
-    for (row in rows) row.bitmap = null
+  fun clearFocusAndLogos() {
+    for (row in rows) {
+      row.bitmap = null
+      row.outline = false
+      for (cell in row.cells) cell.selected = false
+    }
   }
 
   fun draw(canvas: Canvas) {
@@ -202,7 +206,7 @@ internal class GuideCanvas(private val context: Context) {
     var i = 0
     while (i < tickCount) {
       val tick = ticks[i++]
-      rect(canvas, tick.x, ruler, tick.x + 1f, height, colours.separator)
+      rect(canvas, tick.x, ruler, tick.x + 1f, height, if (tick.hour) colours.hourLine else colours.halfLine)
     }
     i = 0
     while (i < rowCount) drawTimeline(canvas, rows[i++])
@@ -283,13 +287,8 @@ internal class GuideCanvas(private val context: Context) {
         labelX += 17f
       }
       if (cell.recording.isNotEmpty()) {
-        paint.color = if (cell.recording == "conflict") colours.now else colours.nowPill
-        if (cell.recording != "recording") {
-          paint.style = Paint.Style.STROKE
-          paint.strokeWidth = 1.5f
-        }
-        canvas.drawCircle(labelX + 4f, titleY, 3.5f, paint)
-        paint.style = Paint.Style.FILL
+        paint.color = if (cell.recording == "conflict") colours.secondary else colours.now
+        canvas.drawCircle(labelX + 4f, titleY, if (style.small) 3.5f else 4f, paint)
         labelX += 13f
       }
       title.draw(canvas, labelX, titleY)
@@ -413,12 +412,6 @@ internal class GuideCanvas(private val context: Context) {
 
   private fun x(minute: Double, scale: Float, scroll: Double): Float = rail + (minute * scale - scroll).toFloat()
 
-  private fun monogram(name: String): String {
-    // Use the first two word initials, as the guide's fallback logo tile does.
-    return name.splitToSequence(' ').filter { it.isNotBlank() }.take(2)
-      .joinToString("") { it.first().uppercaseChar().toString() }
-  }
-
   private fun text(text: String, paint: TextPaint, available: Float, lines: Int = 1): Run? {
     if (text.isEmpty() || available < 8f) return null
     val width = if (lines == 1) maxOf(8, (available / 8f).toInt() * 8) else available.toInt()
@@ -460,7 +453,7 @@ internal class GuideCanvas(private val context: Context) {
     val liveTitle = face(style.boldFont, 680, style.titleSize, c.programmeInk)
     val detail = face(style.detailFont, 400, style.detailSize, c.programmeSecondary, true)
     val liveDetail = face(style.detailFont, 400, style.detailSize, c.programmeLiveInk, true)
-    val name = face(style.mediumFont, 620, 14f * 1.3f, c.ink)
+    val name = face(style.mediumFont, 620, 14f * 1.3f, c.ink, multiline = true)
     val monogram = face(style.boldFont, 750, 13f * 1.3f, c.secondary)
     val number = face(style.font, 400, 12f * 1.3f, c.secondary, true)
     val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)
@@ -471,10 +464,13 @@ internal class GuideCanvas(private val context: Context) {
     val hour = face(style.mediumFont, 650, 12f * 1.3f, c.ink, true)
     val now = face(style.boldFont, 700, 12f * 1.3f, c.nowInk, true)
 
-    private fun face(family: String, weight: Int, size: Float, ink: Int, tabular: Boolean = false): TextPaint =
+    private fun face(family: String, weight: Int, size: Float, ink: Int, tabular: Boolean = false,
+      multiline: Boolean = false): TextPaint =
       TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         color = ink
-        textSize = size * (context.resources.displayMetrics.scaledDensity / context.resources.displayMetrics.density)
+        val display = context.resources.displayMetrics
+        val fontScale = display.scaledDensity / display.density
+        textSize = size * if (multiline) fontScale else minOf(fontScale, 1.5f)
         typeface = ReactFontManager.getInstance().getTypeface(family.ifEmpty { "sans-serif" }, weight, false, context.assets)
         if (tabular) fontFeatureSettings = "tnum"
       }

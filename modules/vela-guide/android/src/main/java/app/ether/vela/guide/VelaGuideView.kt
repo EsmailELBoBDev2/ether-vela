@@ -33,6 +33,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GuideRow>?): Boolean = size > 256
   }
   private var data: GuideData? = null
+  private var pendingLineup: String? = null
+  private var pendingData: String? = null
   private var active = true
   private var selected = 0
   private var minute = 0.0
@@ -45,6 +47,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val horizontal = GuideScroll()
   private val vertical = GuideScroll()
   private var scheduled = false
+  private var needsPrepare = true
   private var lastFrame = 0L
   private var windowAtRest = false
   private var hasDrawing = false
@@ -60,7 +63,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   var diagnostics = false
   private val metrics = GuideMetrics()
-  private val density get() = resources.displayMetrics.density.coerceAtLeast(1f)
+  private val density get() = resources.displayMetrics.density
   private val panelWidth get() = width / density
   private val panelHeight get() = height / density
   private val ready get() = active && data != null && lineup.channels.isNotEmpty() && width > 0 && height > 0
@@ -76,14 +79,23 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   /** Called by the Activity before its React remote pipeline. Back stays with the page. */
   fun hasGuideFocus(): Boolean = active && isFocused
 
-  fun setLineup(json: String) = lineupDecoder.submit(json)
-  fun setData(json: String) = dataDecoder.submit(json)
+  fun setLineup(json: String) {
+    pendingLineup = json
+    if (active) lineupDecoder.submit(json)
+  }
+
+  fun setData(json: String) {
+    pendingData = json
+    if (active) dataDecoder.submit(json)
+  }
 
   private fun applyLineup(value: GuideLineup) {
+    pendingLineup = null
     val channel = lineup.channels.getOrNull(selected)?.id
     lineup = value
     selected = channel?.let(value.index::get) ?: selected.coerceIn(0, maxOf(0, value.channels.lastIndex))
     lastWindow = null
+    windowAtRest = true
     if (!applyCommand()) {
       align()
       if (isFocused && channel != lineup.channels.getOrNull(selected)?.id) selectionChanged()
@@ -92,6 +104,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun applyData(value: GuideData) {
+    pendingData = null
     val old = data
     val oldLabel = selectedLabel(old)
     data = value
@@ -186,14 +199,19 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       programmeGate.reset()
       windowGate.reset()
       lastWindow = null
+      pendingLineup?.let(lineupDecoder::submit)
+      pendingData?.let(dataDecoder::submit)
       applyCommand()
       fulfillFocus()
       requestFrame()
     } else {
+      lineupDecoder.cancel()
+      dataDecoder.cancel()
       pendingFocus = false
       command = command?.copy(focus = false)
       if (isFocused) clearFocus()
       stopWork()
+      invalidate()
     }
   }
 
@@ -383,7 +401,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val channel = lineup.channels.getOrNull(selected) ?: return
     programmePending = false
     refocusPending = false
-    onProgramme(mapOf("channel" to channel.id, "minute" to minute, "press" to press, "focused" to focused))
+    onProgramme(mapOf("channel" to channel.id, "minute" to minute, "startsAt" to data?.startsAt,
+      "press" to press, "focused" to focused))
   }
 
   private fun align() {
@@ -404,6 +423,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun bodyHeight(current: GuideData) = maxOf(1.0, (panelHeight - current.ruler).toDouble())
 
   private fun requestFrame() {
+    needsPrepare = true
+    scheduleFrame()
+  }
+
+  private fun scheduleFrame() {
     if (!active || !isAttachedToWindow || scheduled) return
     scheduled = true
     clock.postFrameCallback(frame)
@@ -423,10 +447,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     lastFrame = frameTime
     horizontal.advance(elapsed)
     vertical.advance(elapsed)
-    renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
-      horizontal.position, vertical.position, selected, minute, isFocused)
-    logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
-    hasDrawing = true
+    if (needsPrepare || movingBefore) {
+      needsPrepare = false
+      renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
+        horizontal.position, vertical.position, selected, minute, isFocused)
+      logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
+      hasDrawing = true
+    }
     invalidate()
 
     val moving = horizontal.moving || vertical.moving
@@ -435,13 +462,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (programmePending && held) selectionChanged()
     if (movingBefore && !moving) windowAtRest = true
     reportWindow(current, windowAtRest && !moving && !held)
-    if (moving || held) {
-      removeCallbacks(logoQuiet)
-    } else {
-      removeCallbacks(logoQuiet)
-      postDelayed(logoQuiet, 110)
-    }
-    if (moving || held && diagnostics || diagnostics && metrics.awaitingDraw()) requestFrame()
+    removeCallbacks(logoQuiet)
+    if (!moving && !held) postDelayed(logoQuiet, 110)
+    if (moving || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
     else lastFrame = 0L
   }
 
@@ -466,7 +489,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   override fun onDraw(canvas: Canvas) {
     if (hasDrawing) renderer.draw(canvas)
     else canvas.drawColor(0xff090b0e.toInt())
-    if (active && diagnostics && hasDrawing) metrics.drawn(SystemClock.uptimeMillis())
+    if (active && diagnostics && hasDrawing) {
+      metrics.drawn(SystemClock.uptimeMillis(), heldKey != KeyEvent.KEYCODE_UNKNOWN || horizontal.moving || vertical.moving)
+    }
   }
 
   private fun stopWork() {
@@ -478,7 +503,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     programmePending = false
     refocusPending = false
     metrics.reset()
-    renderer.clearLogos()
+    renderer.clearFocusAndLogos()
     logos.clear()
   }
 
