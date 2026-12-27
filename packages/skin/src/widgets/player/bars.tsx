@@ -505,7 +505,42 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The VOD timeline and its time labels. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, informational, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
+function Timeline(props: BottomProps) {
+  return props.state.NativePlayerControls && props.state.plan
+    ? <NativeTimeline {...props} />
+    : <ReactTimeline {...props} />;
+}
+
+function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, informational, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
+  const Surface = state.NativePlayerControls!;
+  const plan = state.plan!;
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useLayoutEffect(() => {
+    onTimelineNode?.(findNodeHandle(ref.current) ?? undefined);
+    return () => onTimelineNode?.(undefined);
+  }, [onTimelineNode]);
+  const steps = state.playbackChoices ?? defaultPlaybackChoices;
+  const font = look.text(12, 400, look.inkSecondary);
+  const reach = scrubberReach(look.tv, look.touch);
+  const trackHeight = look.size(look.tv ? 30 : 22);
+  const labelHeight = Math.max(look.size(18), reach.below);
+  const model = {
+    session: plan.sessionId, source: plan.sourceGeneration, label: msg('ui.playbackPosition'),
+    back: steps.seekBack, forward: steps.seekForward,
+    marks: view.chapters.map(chapter => chapter.at * view.duration),
+    font: font.fontFamily, fontSize: font.fontSize ?? 12, trackHeight, labelHeight, thumbRadius: look.size(7),
+    strong: look.trackStrong, track: look.track, ink: look.ink, secondary: look.inkSecondary,
+    accent: look.accent, page: look.page,
+  };
+  return <Surface ref={ref} model={model} style={{ height: trackHeight + labelHeight }}
+    enabled={visible && !blocked && !opened && state.routeFocused !== false}
+    preferred={look.tv && visible && !informational && reveal === 'timeline'}
+    diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}
+    nextUp={timelineNextFocusUp}
+    onTimelineFocus={event => onTimelineFocus?.(event.nativeEvent.focused)} />;
+}
+
+function ReactTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, informational, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>

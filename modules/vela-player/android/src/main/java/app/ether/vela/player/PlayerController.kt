@@ -679,6 +679,35 @@ internal class PlayerController(
     return awaitedSeek == null && seconds.isFinite() && seconds >= range.first && seconds < range.second
   }
 
+  private fun ownsControls(session: String, source: Int): Boolean =
+    ownsDisplay && foreground && plan?.sessionId == session && plan?.sourceGeneration == source
+
+  fun readControls(session: String, source: Int, clock: PlaybackControls.Clock): Boolean {
+    if (!ownsControls(session, source)) return false
+    val client = engine ?: return false
+    val player = client.sessionPlayer ?: return false
+    clock.position = pendingSeek ?: client.titleSeconds(player.currentPosition / 1000.0)
+    clock.duration = plan?.durationSeconds ?: state.duration ?: 0.0
+    clock.bufferStart = state.localSeekRange?.first ?: clock.position
+    clock.bufferEnd = client.titleSeconds(player.bufferedPosition / 1000.0)
+    clock.liveStart = state.live?.start ?: 0.0
+    clock.liveEdge = state.live?.edge ?: 0.0
+    clock.running = player.playWhenReady
+    return true
+  }
+
+  fun performControls(session: String, source: Int, action: String, seconds: Double): Boolean {
+    if (!ownsControls(session, source) || engine == null) return false
+    when (action) {
+      "seek" -> if (!seconds.isFinite()) return false else if (canSeekBuffered(seconds)) seek(seconds, preferSync = true) else requestSeek(seconds)
+      "toggle" -> perform(mapOf("type" to if (wantsPlay) "pause" else "play"))
+      "play", "pause" -> perform(mapOf("type" to action))
+      "live" -> catchUp()
+      else -> return false
+    }
+    return true
+  }
+
   /** Performs a command; a refusal's reason, or null when done. */
   private fun perform(command: Map<String, Any?>): String? {
     when (val type = command.text("type") ?: "") {

@@ -1,0 +1,13 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+android {
+  namespace 'app.ether.vela.controls'
+}
+
+dependencies {
+  implementation project(':vela-player')
+  implementation 'com.facebook.react:react-android'
+}

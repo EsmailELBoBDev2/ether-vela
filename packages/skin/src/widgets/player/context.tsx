@@ -59,6 +59,7 @@ export interface PlayQueue {
 }
 
 export interface PlayerChromeState {
+  NativePlayerControls?: React.ComponentType<import('./native-controls-contract').NativePlayerControlsProps & React.RefAttributes<import('react-native').View>>;
   timeline?: import('./timeline').PlaybackTimeline;
   /** The same watch is waiting for its server-shaped replacement plan. */
   audioShapingReplacing?: boolean;

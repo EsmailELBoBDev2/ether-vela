@@ -916,6 +916,35 @@ final class PlaybackSession {
         return nil
     }
 
+    private func ownsControls(session: String, source: Int) -> Bool {
+        host.attached && !ambient && !preroll && tile == nil && previewSource == nil &&
+            plan?.sessionId == session && plan?.sourceGeneration == source
+    }
+
+    func readControls(session: String, source: Int) -> PlaybackControls.Clock? {
+        guard ownsControls(session: session, source: source), let player,
+              let time = player.controlsPosition, time.isFinite else { return nil }
+        let position = reportedSeekTarget ?? (plan?.isLive == true ? state.position : timeline.titleTime(time))
+        return .init(position: position, duration: plan?.durationSeconds ?? state.duration ?? 0,
+                     bufferStart: state.localSeekRanges.first?.lowerBound ?? position,
+                     bufferEnd: player.controlsBufferEnd.map { timeline.titleTime($0) } ?? position,
+                     liveStart: state.live?.start ?? 0, liveEdge: state.live?.edge ?? 0, running: wantsPlay)
+    }
+
+    func performControls(session: String, source: Int, action: String, seconds: Double) -> Bool {
+        guard ownsControls(session: session, source: source), player != nil else { return false }
+        switch action {
+        case "seek":
+            guard seconds.isFinite else { return false }
+            _ = perform(["type": "seek", "seconds": seconds, "local": true])
+        case "toggle": _ = perform(["type": wantsPlay ? "pause" : "play"])
+        case "play", "pause": _ = perform(["type": action])
+        case "live": _ = catchUp()
+        default: return false
+        }
+        return true
+    }
+
     /// Performs a command; a refusal's reason, or nil when done.
     private func perform(_ command: [String: Any]) -> String? {
         let type = command["type"] as? String ?? ""

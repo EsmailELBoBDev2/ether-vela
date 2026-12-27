@@ -1,3 +1,4 @@
+import { NativePlayerControls } from '@vela/controls-native';
 import { fetch as fetchMedia } from 'expo/fetch';
 import { useVelaState } from '@vela/core/react';
 // The watch route: a title, a channel (`?kind=channel`) or an extra (`?kind=extra`) played full
@@ -367,7 +368,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   if (!skin) return <View style={styles.stage} />;
   return (
     <ScopedBackProvider value={scopedHost}>
-      <RouteSurface host={skin} state={{ ...chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title: holdingPicture ? oldPlan?.title || msg('ui.nowPlaying') : title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: playingCard?.kind === 'episode',
+      <RouteSurface host={skin} state={{ ...chrome, NativePlayerControls, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title: holdingPicture ? oldPlan?.title || msg('ui.nowPlaying') : title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: playingCard?.kind === 'episode',
         playingTitle: target.kind === 'title' && !holdingPicture ? {
           title: detailTitle, card: startingCard, showId: parentShowId, show: showDetail?.title[0],
         } : undefined,

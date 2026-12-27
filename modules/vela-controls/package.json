@@ -1,0 +1,9 @@
+{
+  "name": "@vela/controls-native",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.tsx",
+  "types": "src/index.tsx",
+  "dependencies": { "@vela/player": "workspace:*", "@vela/skin": "workspace:*" },
+  "peerDependencies": { "expo": "*", "expo-modules-core": "*", "react": "*", "react-native": "*" }
+}

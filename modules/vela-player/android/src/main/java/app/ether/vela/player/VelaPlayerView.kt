@@ -353,6 +353,12 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     super.onDetachedFromWindow()
   }
 
+  fun readControls(session: String, source: Int, clock: PlaybackControls.Clock): Boolean =
+    !previewMode && controller.readControls(session, source, clock)
+
+  fun performControls(session: String, source: Int, action: String, seconds: Double): Boolean =
+    !previewMode && controller.performControls(session, source, action, seconds)
+
   // PlayerHost
 
   override val surface

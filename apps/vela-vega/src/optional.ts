@@ -4,6 +4,7 @@ export const requireOptionalNativeModule = () => null;
 export const requireNativeModule = () => { throw new Error('This native module is unavailable on Vega'); };
 export const requireNativeViewManager = () => () => null;
 export const GuideRowDrawing = undefined;
+export const NativePlayerControls = undefined;
 export const GuideSurface = undefined;
 export const NativeSearchView = () => null;
 export const resultsFocus = () => {};
