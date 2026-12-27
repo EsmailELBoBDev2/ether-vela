@@ -7,7 +7,8 @@ import { join } from 'node:path';
 // Build hosts provide their existing Kotlin compiler; no test framework or Android runtime needed.
 const compiler = process.env.VELA_KOTLINC || Bun.which('kotlinc');
 // Dev machines keep scratch output on ~/.scratch; CI runners have no such folder.
-const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir(), '.scratch/tmp') : tmpdir();
+const scratchRoot = process.env.VELA_TEST_TMPDIR ??
+  (existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir(), '.scratch/tmp') : tmpdir());
 (compiler ? test : test.skip)('Android production recovery and scoped HTTP run on the JVM', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-native-'));
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');

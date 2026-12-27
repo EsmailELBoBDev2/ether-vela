@@ -28,6 +28,8 @@ export type ExtendedVideo = HTMLVideoElement & {
   webkitSetPresentationMode?: (mode: string) => void;
 };
 export interface PendingSwitch {
+  idempotencyKey: string;
+  preparing?: boolean;
   startedAt: number;
   sessionId: string;
   sourceId: string;
@@ -117,6 +119,8 @@ export interface HostRecoveryState {
   localDecoderRetries: Set<string>;
   readonly history: RecoveryHistory;
   attempted: Set<string>;
+  attemptedSession?: string;
+  prepared?: boolean;
   active: boolean;
 }
 export interface HostPlaybackState {

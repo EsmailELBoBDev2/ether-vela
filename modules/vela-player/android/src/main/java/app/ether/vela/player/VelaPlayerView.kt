@@ -65,6 +65,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private var pipStage: FrameLayout? = null
   private var pendingAmbient = false
   private var pendingTile: Int? = null
+  var pendingRecoveryRefusal: Map<String, Any?>? = null
   private var pendingCommand: Map<String, Any?>? = null
   private var pendingPreview: Map<String, Any?>? = null
   private var previewDirty = false
@@ -280,6 +281,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     pendingSound = null
     pendingCommand?.let { performCommand(it) }
     pendingCommand = null
+    if (!previewMode) pendingRecoveryRefusal?.let(controller::refuseRecovery)
+    pendingRecoveryRefusal = null
   }
 
   fun setActive(value: Boolean) = preview.setActive(value)

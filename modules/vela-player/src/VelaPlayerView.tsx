@@ -21,7 +21,6 @@ import type {
   PlayerCapabilities,
   PlayerMetadata,
   PlayerObservation,
-  SessionCommand,
   Snapshot,
   VelaPlayerModule,
   VelaPlayerViewProps,
@@ -90,6 +89,7 @@ interface NativeViewProps {
   active?: boolean;
   metadata?: PlayerMetadata;
   command?: Command;
+  recoveryRefusal?: VelaPlayerViewProps['recoveryRefusal'];
   warmAdmission?: VelaPlayerViewProps['warmAdmission'];
   audioShaping?: VelaPlayerViewProps['audioShaping'];
   sound?: VelaPlayerViewProps['sound'];
@@ -106,7 +106,7 @@ interface NativeViewProps {
   onError?: (event: NativeSyntheticEvent<Failure & { displayRefusal?: DisplayRefusal }>) => void;
   onObservation?: (event: NativeSyntheticEvent<{ sessionId: string; observation: PlayerObservation }>) => void;
   onCommand?: (event: NativeSyntheticEvent<{ id: number; ok: boolean; failure?: Failure }>) => void;
-  onSessionCommand?: (event: NativeSyntheticEvent<{ sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }>) => void;
+  onSessionCommand?: (event: NativeSyntheticEvent<Parameters<NonNullable<VelaPlayerViewProps['onSessionCommand']>>[0]>) => void;
   onSessionRefresh?: (event: NativeSyntheticEvent<{ sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }>) => void;
   onPictureInPicture?: (event: NativeSyntheticEvent<{ active: boolean; closed: boolean }>) => void;
   style?: StyleProp<ViewStyle>;
@@ -367,6 +367,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     active: props.active,
     metadata: props.metadata,
     command: sent.current,
+    recoveryRefusal: props.recoveryRefusal,
     ...(Platform.OS === 'android' ? { warmAdmission: props.warmAdmission } : {}),
     audioShaping: props.audioShaping,
     sound: props.sound,

@@ -35,6 +35,7 @@ export function sessionFromPlan(plan: PlaybackPlan & { adaptiveVod?: { openingBu
     id: plan.sessionId,
     serverState: plan.state,
     serverControlled: !local,
+    fallback: plan.fallback,
     selectedSourceId: plan.selectedPathId,
     selectedVersionId: plan.selectedVersionId ?? undefined,
     mediaId: plan.titleId ?? plan.channelId ?? plan.extraId ?? plan.liveItemId ?? '',

@@ -39,6 +39,7 @@ final class PlaybackSession {
     )
 
     private var recovery = PathRecovery()
+    private(set) var pathRecoveryExhausted = false
     private var recoveryPosition: Double?
     private var recoveryLimit: Timer?
     private var plan: VelaPlan?
@@ -167,6 +168,7 @@ final class PlaybackSession {
     }
 
     private var pendingCommand: [String: Any]?
+    var pendingRecoveryRefusal: [String: Any]?
     private var pgsWindow: PgsPlaybackWindow?
     private var pgsWindowChanged = false
 
@@ -198,6 +200,15 @@ final class PlaybackSession {
             applySidecar()
         }
         if let command = pendingCommand { pendingCommand = nil; applyCommand(command) }
+        if let refusal = pendingRecoveryRefusal {
+            pendingRecoveryRefusal = nil
+            if let plan {
+                let preparing = recovery.preparing(plan)
+                if let smaller = recovery.refuse(refusal, for: plan), preparing || !recoverPath(smaller: smaller) {
+                    failPathRecovery()
+                }
+            }
+        }
     }
 
     func setAmbient(_ value: Bool) {
@@ -319,7 +330,16 @@ final class PlaybackSession {
         }
         plan = next
         report.adopt(next, newSession: previous?.sessionId != next.sessionId)
-        if recovery.awaitsFallback(next), next.fallback?.state == "ready", recoverPath() { return }
+        if recovery.preparing(next), recovery.awaitsFallback(next) {
+            switch next.fallback?.state {
+            case "idle", "preparing": return
+            case "ready":
+                recovery.retire()
+                if !recoverPath() { failPathRecovery() }
+            default: failPathRecovery()
+            }
+            return
+        }
         guard let path = next.selectedPath else {
             return
         }
@@ -588,6 +608,8 @@ final class PlaybackSession {
         awaitingAuthorization = false
         recoveryLimit?.invalidate()
         recoveryLimit = nil
+        recovery.retire()
+        pathRecoveryExhausted = false
         heartbeat?.invalidate()
         heartbeat = nil
         endAwaitedSeek()
@@ -704,23 +726,31 @@ final class PlaybackSession {
         report.publish(state, seekTarget: reportedSeekTarget, force: true, displayRefusal: terminalRefusal)
     }
 
-    private func recoverPath(displayRefusal: [String: Any]? = nil) -> Bool {
+    private func recoverPath(displayRefusal: [String: Any]? = nil, smaller: [String] = []) -> Bool {
         guard let plan else { return false }
+        if recovery.waiting(plan) { return true }
         let position = recoveryPosition ?? (state.loaded ? state.position : plan.positionSeconds)
-        guard let command = recovery.next(plan, at: position) else { return false }
+        guard let command = recovery.next(plan, at: position, smaller: smaller) else { return false }
         recoveryPosition = position
         state.loaded = false
         state.pausedForCache = true
         state.reconnecting = true
         recoveryLimit?.invalidate()
         recoveryLimit = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.state.failure = "The server did not provide a playable replacement path"
-            self.state.failureKind = "source"
-            self.report.publish(self.state, seekTarget: nil, force: true, planFailure: true)
+            self?.failPathRecovery(kind: "source")
         }
-        report.sessionCommand(command, displayRefusal: displayRefusal)
+        report.sessionCommand(command, displayRefusal: displayRefusal, recovery: true)
         return true
+    }
+
+    private func failPathRecovery(kind: String = "decoder") {
+        recoveryLimit?.invalidate()
+        recoveryLimit = nil
+        recovery.retire()
+        pathRecoveryExhausted = kind == "decoder"
+        state.failure = "The server did not provide a playable replacement path"
+        state.failureKind = kind
+        report.publish(state, seekTarget: nil, force: true, planFailure: true)
     }
 
     /// Retire the failed load while waiting for a newer plan.

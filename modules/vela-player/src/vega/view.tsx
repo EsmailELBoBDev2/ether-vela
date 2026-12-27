@@ -1,7 +1,8 @@
 import { KeplerVideoView, VideoPlayer } from '@amazon-devices/react-native-w3cmedia';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
-import type { Command, Failure, PlaybackPlan, PlaybackSound, SessionCommand, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
+import { randomId } from '@vela/core';
+import type { Command, Failure, PlaybackPlan, PlaybackSound, RecoveryRefusal, SessionCommand, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { defaultSubtitlePreferences } from '../../web/engine/universal/subtitles/types';
 import { SeekLanding } from '../../web/engine/seek-landing';
 import { observation } from '../../web/engine/protocol';
@@ -28,10 +29,11 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const url = appActive && props.active !== false && !props.serverError && path?.readiness === 'ready' ? path.url : undefined;
   const [surface, setSurface] = useState<{ video: VideoPlayer; position(): number } | null>(null);
   const [captionSeek, setCaptionSeek] = useState(0);
-  const engine = useRef<{ command(command: Command): void; updateSound(): void } | null>(null);
+  const engine = useRef<{ command(command: Command): void; updateSound(): void; updateRecovery(result?: RecoveryRefusal): void } | null>(null);
   const commandId = useRef(-1);
   const sequence = useRef(0);
   const pauseIntent = useRef<{ session: string; paused: boolean } | null>(null);
+  const recovery = useRef({ sessionId: '', attempted: new Set<string>(), prepared: false });
   const disposal = useRef(Promise.resolve());
   const refresh = useRef<{ sessionId: string; url: string; at: number } | null>(null);
   const lostOriginal = useRef<{ sessionId: string; sourceGeneration: number } | null>(null);
@@ -51,6 +53,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   useEffect(() => {
     if (!url || !props.plan || !path) return;
     const initial = props.plan;
+    if (recovery.current.sessionId !== initial.sessionId)
+      recovery.current = { sessionId: initial.sessionId, attempted: new Set(), prepared: false };
+    const attempts = recovery.current;
     const originalRefreshPending = () => lostOriginal.current?.sessionId === initial.sessionId &&
       lostOriginal.current.sourceGeneration === initial.sourceGeneration;
     if (originalRefreshPending()) return;
@@ -109,6 +114,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let waitingAt: number | undefined;
     const landing = new SeekLanding();
     let renewing: ReturnType<typeof setTimeout> | undefined;
+    let pendingRecovery: { command: SessionCommand; sessionId: string } | undefined;
     let fileReady: (() => void) | undefined;
     let fileFailed: ((error: Error) => void) | undefined;
     const currentPlan = () => {
@@ -317,6 +323,49 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       });
     }
 
+    function requestFileRecovery(smaller: string[] = []) {
+      const onSessionCommand = latest.current.onSessionCommand;
+      if (!onSessionCommand) return false;
+      const plan = currentPlan();
+      const path = fileHlsFallback(plan, selectedPath, attempts.attempted, smaller);
+      let fields: { kind: 'switch'; pathId: string; atSeconds: number } | { kind: 'prepare-fallback'; maxBitrate: number };
+      if (path) {
+        attempts.attempted.add(path.id);
+        fields = { kind: 'switch', pathId: path.id, atSeconds: startingPosition };
+      } else if (!attempts.prepared && plan.fallback?.state === 'idle') {
+        attempts.prepared = true;
+        fields = { kind: 'prepare-fallback', maxBitrate: 20_000_000 };
+      } else return false;
+      pendingRecovery = { sessionId: plan.sessionId, command: {
+        ...fields, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration, idempotencyKey: randomId(),
+      } };
+      emit('recovering');
+      renewing = setTimeout(() => {
+        pendingRecovery = undefined;
+        fail('source', 'Vega could not switch this file to HLS');
+      }, 15_000);
+      onSessionCommand({ ...pendingRecovery, recovery: true });
+      return true;
+    }
+
+    function updateRecovery(result?: RecoveryRefusal) {
+      const pending = pendingRecovery;
+      const plan = latest.current.plan;
+      if (disposed || !pending || !plan || plan.sessionId !== pending.sessionId ||
+          plan.sourceGeneration !== pending.command.sourceGeneration || plan.seekGeneration !== pending.command.seekGeneration ||
+          plan.selectedPathId !== selectedPath.id || plan.state === 'ended') return;
+      const refused = result?.sessionId === pending.sessionId && result.idempotencyKey === pending.command.idempotencyKey &&
+        result.sourceGeneration === pending.command.sourceGeneration && result.seekGeneration === pending.command.seekGeneration;
+      const preparing = pending.command.kind === 'prepare-fallback';
+      const fallback = plan.fallback?.state;
+      if (!refused && (!preparing || fallback === 'idle' || fallback === 'preparing')) return;
+      clearTimeout(renewing);
+      renewing = undefined;
+      pendingRecovery = undefined;
+      if (refused ? !preparing && requestFileRecovery(result.smallerPathIds) : fallback === 'ready' && requestFileRecovery()) return;
+      fail('unsupported', 'Vega could not switch this file to HLS');
+    }
+
     function seek(seconds: number, id: number, preferBuffer = false) {
       if (!Number.isFinite(seconds)) throw new Error('Invalid seek position');
       const plan = currentPlan();
@@ -342,6 +391,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     }
 
     engine.current = {
+      updateRecovery,
       updateSound,
       command(command) {
         void (async () => {
@@ -473,7 +523,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         if (disposed) return;
         await player.load(source, loadStart, 'application/x-mpegurl');
       } else {
-        const fallback = reference.protocol === 'http:' && latest.current.onSessionCommand ? fileHlsFallback(initial, path) : undefined;
+        const canRecoverFile = reference.protocol === 'http:' && !!latest.current.onSessionCommand;
+        const fallback = canRecoverFile ? fileHlsFallback(initial, path, attempts.attempted) : undefined;
         const opened = await new Promise<boolean>((resolve, reject) => {
           const timeout = setTimeout(() => fileFailed?.(new Error('File metadata timed out')), fileOpenTimeout(fallback));
           fileReady = () => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; resolve(true); };
@@ -487,10 +538,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           }
         }).catch(error => {
           if (disposed) return false;
-          if (!fallback || !latest.current.onSessionCommand) throw error;
-          emit('recovering');
-          send({ kind: 'switch', pathId: fallback.id, atSeconds: startingPosition }, -1);
-          renewing = setTimeout(() => fail('source', 'Vega could not switch this file to HLS'), 15_000);
+          if (!canRecoverFile || !requestFileRecovery()) throw error;
           return false;
         });
         if (!opened) return;
@@ -543,6 +591,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     commandId.current = command.id;
     engine.current.command(command);
   }, [surface, props.command]);
+
+  useEffect(() => {
+    engine.current?.updateRecovery(props.recoveryRefusal);
+  }, [surface, props.plan, props.recoveryRefusal]);
 
   useEffect(() => {
     engine.current?.updateSound();

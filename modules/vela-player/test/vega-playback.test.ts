@@ -122,6 +122,14 @@ test('cleartext file fallback keeps the same source and timeline unless Ether na
   expect(fileHlsFallback(plan, original)).toBe(remux);
   expect(fileOpenTimeout(fileHlsFallback(plan, original))).toBeLessThan(QUIET_SECONDS[0] * 1000);
   expect(fileOpenTimeout(undefined)).toBeGreaterThan(fileOpenTimeout(remux));
+  const advertised = { ...plan, paths: [original, { ...remux, id: '4k' }, { ...remux, id: 'larger' }, remux] };
+  expect(fileHlsFallback(advertised, original)?.id).toBe('4k');
+  const attempted = new Set(['4k']);
+  expect(fileHlsFallback(advertised, original, attempted, ['other', 'remux'])?.id).toBe('remux');
+  attempted.add('remux');
+  expect(fileHlsFallback(advertised, original, attempted, ['remux'])?.id).toBe('larger');
+  attempted.add('larger');
+  expect(fileHlsFallback(advertised, original, attempted)).toBeUndefined();
   expect(fileHlsFallback({ ...plan, paths: [original, other] }, original)).toBeUndefined();
   expect(fileHlsFallback({ ...plan, fallback: { state: 'ready', pathId: other.id } }, original)).toBe(other);
 });

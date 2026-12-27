@@ -69,14 +69,14 @@ internal class PlayerReport(
 
   /** Asks the playback controller to apply a session command (packages/protocol SessionCommand) for the
    * current generations; it answers with a newer plan. */
-  fun sessionCommand(fields: Map<String, Any?>) {
+  fun sessionCommand(fields: Map<String, Any?>, recovery: Boolean = false) {
     val plan = plan ?: return
     val command = fields + mapOf(
       "sourceGeneration" to plan.sourceGeneration,
       "seekGeneration" to plan.seekGeneration,
-      "idempotencyKey" to UUID.randomUUID().toString(),
+      "idempotencyKey" to (fields["idempotencyKey"] ?: UUID.randomUUID().toString()),
     )
-    emitSessionCommand(mapOf("sessionId" to plan.sessionId, "command" to command))
+    emitSessionCommand(mapOf("sessionId" to plan.sessionId, "command" to command, "recovery" to recovery))
   }
 
   /** Asks for a fresh plan: the grant behind the media URL has expired or was revoked. */

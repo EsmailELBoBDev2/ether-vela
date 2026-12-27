@@ -40,12 +40,13 @@ export function variantForQuality(path: Path, variants: Variant[], id: string | 
 
 /** A progressive source the W3C backend can't open may have an HLS path for
  * the same release. Never switch to an unrelated source or timeline. */
-export function fileHlsFallback(plan: PlaybackPlan, direct: Path) {
-  const hls = plan.paths.filter(path => path.transport === 'hls' && path.readiness !== 'unavailable');
-  return hls.find(path => path.id === plan.fallback.pathId) ?? hls.find(path =>
-    Boolean(direct.sourceId && direct.timelineId) && path.sourceId === direct.sourceId &&
-    path.timelineId === direct.timelineId && path.edition === direct.edition,
-  );
+export function fileHlsFallback(plan: PlaybackPlan, direct: Path, attempted?: ReadonlySet<string>, smaller: string[] = []) {
+  const hls = plan.paths.filter(path => path.transport === 'hls' && path.readiness !== 'unavailable' &&
+    path.id !== direct.id && !attempted?.has(path.id) &&
+    (path.id === plan.fallback?.pathId || (direct.sourceId && direct.timelineId &&
+      path.sourceId === direct.sourceId && path.timelineId === direct.timelineId && path.edition === direct.edition)));
+  return smaller.map(id => hls.find(path => path.id === id)).find(Boolean) ??
+    hls.find(path => path.id === plan.fallback?.pathId) ?? hls[0];
 }
 
 export function fileOpenTimeout(fallback: Path | undefined) {

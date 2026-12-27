@@ -100,15 +100,16 @@ final class PlayerReport {
 
     /// Asks the playback controller to apply a session command (packages/protocol SessionCommand) for the
     /// current generations; it answers with a newer plan.
-    func sessionCommand(_ fields: [String: Any], displayRefusal: [String: Any]? = nil) {
+    func sessionCommand(_ fields: [String: Any], displayRefusal: [String: Any]? = nil, recovery: Bool = false) {
         guard let plan else {
             return
         }
         var command = fields
         command["sourceGeneration"] = plan.sourceGeneration
         command["seekGeneration"] = plan.seekGeneration
-        command["idempotencyKey"] = UUID().uuidString.lowercased()
+        command["idempotencyKey"] = fields["idempotencyKey"] ?? UUID().uuidString.lowercased()
         var event: [String: Any] = ["sessionId": plan.sessionId, "command": command]
+        if recovery { event["recovery"] = true }
         event["displayRefusal"] = displayRefusal.map { stamped($0, plan) }
         emitSessionCommand(event)
     }

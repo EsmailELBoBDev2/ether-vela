@@ -218,14 +218,12 @@ internal class PlayerController(
     }
     plan = next
     report.adopt(next, newSession = previous?.sessionId != next.sessionId)
-    if (recovering && recovery.awaitsFallback(next)) {
-      val command = recovery.next(next, state.position)
-      if (command != null) report.sessionCommand(command)
-      if (command != null || next.fallbackState in listOf("idle", "preparing")) return
-      recovering = false
-      state.failure = "No playable server path is available"
-      state.failureKind = "source"
-      report.publish(state, null, force = true, planFailure = true)
+    if (recovering && recovery.preparing(next) && recovery.awaitsFallback(next)) {
+      if (next.fallbackState in listOf("idle", "preparing")) return
+      recovery.retire()
+      val command = if (next.fallbackState == "ready") recovery.next(next, state.position) else null
+      if (command != null) report.sessionCommand(command, recovery = true)
+      else failPathRecovery()
       return
     }
     val path = next.selectedPath ?: return
@@ -485,13 +483,14 @@ internal class PlayerController(
         return
       }
     }
+    if (recovery.waiting(current)) return
     val command = recovery.next(current, state.position)
     if (command != null) {
       recovering = true
       engine?.play(false)
       state.loaded = false
       host.keepScreenOn(false)
-      report.sessionCommand(command)
+      report.sessionCommand(command, recovery = true)
     } else {
       state.failure = mediaFailureMessage(code)
       state.failureKind = "decoder"
@@ -499,7 +498,26 @@ internal class PlayerController(
     report.publish(state, pendingSeek, force = true)
   }
 
+  fun refuseRecovery(result: Map<String, Any?>) {
+    val current = plan ?: return
+    if (!recovering) return
+    val preparing = recovery.preparing(current)
+    val smaller = recovery.refuse(result, current) ?: return
+    val command = if (preparing) null else recovery.next(current, state.position, smaller)
+    if (command != null) report.sessionCommand(command, recovery = true)
+    else failPathRecovery()
+  }
+
+  private fun failPathRecovery() {
+    recovery.retire()
+    recovering = false
+    state.failure = "No playable server path is available"
+    state.failureKind = "decoder"
+    report.publish(state, null, force = true, planFailure = true)
+  }
+
   private fun stop() {
+    recovery.retire()
     trackContinuation = null
     report.clearSource()
     state = PlayerState()

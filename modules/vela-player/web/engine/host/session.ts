@@ -13,7 +13,7 @@ import { publishHostState, emitHostEvent } from './events';
 import { retainedSeekPosition, seekRetainedSource } from './file-retention';
 import { mediaAttachmentKey } from '@vela/player-api';
 import { readPosition, readDuration, readFrameMetrics } from './position';
-import { failPlayback } from './recovery';
+import { advancePreparedRecovery, failPlayback } from './recovery';
 import { requestSwitch, sendQueuedSeek } from './authorizations';
 import { applySubtitle, describeAddedSubtitles } from './subtitles';
 import { applyNativeAudio } from './platform';
@@ -110,7 +110,7 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   }
   const pending = context.session.pendingSwitch ?? context.session.droppedSwitch;
   const handoff =
-    pending &&
+    pending && !pending.preparing &&
     pending.sessionId === session.id &&
     pending.sourceId === session.selectedSourceId &&
     session.sourceGeneration !== undefined &&
@@ -189,7 +189,11 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   applyServerState(context, session.serverState, previousServerState, false);
   context.media.source = undefined;
   context.playback.failure = null;
-  context.recovery.attempted.clear();
+  if (context.recovery.attemptedSession !== session.id || !session.serverControlled) {
+    context.recovery.attemptedSession = session.id;
+    context.recovery.attempted.clear();
+    context.recovery.prepared = false;
+  }
   context.recovery.active = false;
   adaptLive(context);
   const preferred = context.tracks.audioPreference;
@@ -209,7 +213,6 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     : undefined;
   if (startupFallback) {
     context.media.source = selected;
-    context.recovery.attempted.add(startupFallback.id);
     resetProgress(context, position);
     context.playback.status = 'recovering';
     requestSwitch(context, startupFallback, position, true);
@@ -279,6 +282,10 @@ export function updateSession(context: HostContext, session: PlaybackSession) {
   }
   const previousState = context.session.current?.serverState;
   context.session.current = session;
+  if (session.serverState !== 'ended' && context.session.pendingSwitch?.preparing) {
+    advancePreparedRecovery(context);
+    return;
+  }
   describeAddedSubtitles(context, session);
   if (
     context.tracks.pendingTracks &&
@@ -382,6 +389,7 @@ export function endPlayback(context: HostContext, position?: number) {
     ...readFrameMetrics(context),
   };
   context.session.pendingSeek = undefined;
+  context.session.pendingSwitch = undefined;
   releaseOriginal(context);
   detachMedia(context);
   context.playback.status = 'ended';

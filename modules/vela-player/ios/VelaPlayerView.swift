@@ -76,6 +76,8 @@ final class VelaPlayerView: ExpoView {
     func setServerError(_ failure: [String: Any]?) { session.setServerError(failure) }
     func setAudioShaping(_ shaping: [String: Any]?) { session.setAudioShaping(shaping) }
     func setSound(_ sound: [String: Any]?) { session.setSound(sound) }
+    func setRecoveryRefusal(_ refusal: [String: Any]?) { session.pendingRecoveryRefusal = refusal }
+
     func setCommand(_ command: [String: Any]?) { session.setCommand(command) }
 }
 

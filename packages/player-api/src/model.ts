@@ -1,6 +1,6 @@
 import type { VideoInfo, DynamicRange } from './video-info';
 import type { PlaybackFormat } from './format-info';
-import type { SessionCommand, AudioRendition, OriginalVideo, Chapter } from '@vela/protocol/types';
+import type { Fallback, SessionCommand, AudioRendition, OriginalVideo, Chapter } from '@vela/protocol/types';
 import type { SubtitleDelivery, SubtitlePreferences } from './subtitles';
 /** Local engine input. protocol.ts translates the versioned server plan here. */
 export interface Track {
@@ -67,6 +67,7 @@ export interface OnDemandSource {
   original?: boolean;
 }
 export interface PlaybackSession {
+  fallback?: Fallback;
   onDemandSources?: OnDemandSource[];
   startupFallbackSources?: OnDemandSource[];
   serverState?: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended';
@@ -253,5 +254,20 @@ export type EngineEvent =
       sourceGeneration?: number;
       seekGeneration?: number;
     }
-  | { type: 'session-command'; sessionId: string; command: SessionCommand }
+  | ({ type: 'session-command' } & SessionCommandEvent)
   | { type: 'session-refresh'; sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number };
+
+/** Only recovery commands need a refusal delivered back to the engine. */
+export interface SessionCommandEvent {
+  sessionId: string;
+  command: SessionCommand;
+  recovery?: boolean;
+}
+
+export interface RecoveryRefusal {
+  sessionId: string;
+  sourceGeneration: number;
+  seekGeneration: number;
+  idempotencyKey: string;
+  smallerPathIds: string[];
+}

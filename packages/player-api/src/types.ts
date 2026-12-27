@@ -1,7 +1,7 @@
 // The player view contract (docs/architecture.md). Every implementation
 // (Apple AetherEngine, Android Media3 and the WebCodecs/WebGPU core) takes these props and emits
 // these events.
-import type { Command, Failure, PlaybackSession, Snapshot, WarmAdmission } from './model';
+import type { Command, Failure, PlaybackSession, RecoveryRefusal, SessionCommandEvent, Snapshot, WarmAdmission } from './model';
 import type {
   AudioOutputFormat,
   AudioSourceFormat,
@@ -19,7 +19,7 @@ import type {
   SessionCommand,
 } from '@vela/protocol/types';
 
-export type { Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand, WarmAdmission };
+export type { RecoveryRefusal, SessionCommandEvent, Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand, WarmAdmission };
 export type {
   AudioOutputFormat,
   AudioSourceFormat,
@@ -155,7 +155,8 @@ export interface VelaPlayerProps {
   onCommand?: (event: { id: number; ok: boolean; failure?: Failure }) => void;
   /** The engine needs the server to apply a session command (a seek, track change, path switch or
    * fallback it initiated): the controller sends it with the adapter and answers with a new plan. */
-  onSessionCommand?: (event: { sessionId: string; command: SessionCommand; displayRefusal?: DisplayRefusal }) => void;
+  recoveryRefusal?: RecoveryRefusal;
+  onSessionCommand?: (event: SessionCommandEvent & { displayRefusal?: DisplayRefusal }) => void;
   /** The engine needs a fresh authoritative plan (a stale generation, an expired grant, or a
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
    * the host can read the plan before treating the media as ended or starting a new session. */

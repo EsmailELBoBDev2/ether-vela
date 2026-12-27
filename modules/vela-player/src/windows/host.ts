@@ -62,7 +62,7 @@ function serializable(props: VelaPlayerProps, subtitles: SubtitlePreferences) {
   const plan = props.plan;
   const path = plan?.paths.find(path => path.id === plan.selectedPathId);
   return { plan: plan ? embeddedBitmapSubtitles(plan, lastNativeCapabilities()) : null, attachmentKey: mediaAttachmentKey(path), earliestEnd: earliestMediaEnd(plan?.durationSeconds),
-    command, active: props.active, metadata: props.metadata, serverError: props.serverError, subtitleAppearance: subtitles,
+    command, recoveryRefusal: props.recoveryRefusal, active: props.active, metadata: props.metadata, serverError: props.serverError, subtitleAppearance: subtitles,
     pgsWindow: props.pgsWindow, audioShaping: props.audioShaping };
 }
 export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerProps, fallback?: (props: VelaPlayerProps) => WebPlayerHost): WebPlayerHost {
@@ -179,7 +179,7 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
   return {
     update(next) {
       const captionOnly = next.captionInsets !== props.captionInsets &&
-        next.plan === props.plan && next.command === props.command &&
+        next.plan === props.plan && next.command === props.command && next.recoveryRefusal === props.recoveryRefusal &&
         next.sound === props.sound && next.audioShaping === props.audioShaping && next.active === props.active && next.serverError === props.serverError && next.metadata === props.metadata;
       props = next;
       if (browser) { browser.update(next); return; }
