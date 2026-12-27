@@ -161,9 +161,10 @@ export const sticker = (): Node => {
               position: 'absolute',
               left: '10px',
               right: '10px',
-              bottom: '10px',
-              height: '10px',
-              'border-radius': '5px',
+              // Close to the edge: servers print ratings and labels just above a poster's foot.
+              bottom: '2px',
+              height: '8px',
+              'border-radius': '4px',
               'background-color': '$card',
               border: '2px solid $ink',
               'box-sizing': 'border-box',

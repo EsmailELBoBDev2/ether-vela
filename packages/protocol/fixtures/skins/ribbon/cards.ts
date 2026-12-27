@@ -37,7 +37,8 @@ const picture = (wide: boolean): Node => {
             params: { artHeightPerWidth: wide ? '0.5625' : '1.5' }, style: { ...fill, 'pointer-events': 'none' } },
           {
             type: 'box', when: [set('card.hasProgress')],
-            style: { position: 'absolute', bottom: '6px', left: '8%', right: '8%', height: '4px', 'background-color': '#ffffff66' },
+            // A poster's bar lies on its edge: servers print ratings and labels just above its foot.
+            style: { position: 'absolute', ...(wide ? { bottom: '6px', left: '8%', right: '8%' } : { bottom: '0px', left: '0px', right: '0px' }), height: '4px', 'background-color': '#ffffff66' },
             children: [{ type: 'box', style: { width: '{card.progressPct}%', height: '4px', 'background-color': '$ui.accent' } }],
           },
         ],

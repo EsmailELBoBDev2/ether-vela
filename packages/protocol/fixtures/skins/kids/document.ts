@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.37';
+const version = '1.2.38';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -283,8 +283,9 @@ const card: Node = { type: 'box', group: true, press: { action: 'select', arg: '
           { type: 'image', when: [{ test: 'card.poster', not: true }, { test: 'card.backdrop' }], src: '{card.backdrop}', alt: '', fade: true, style: { position: 'absolute', top: '0px', left: '0px', width: '100%', height: '100%', 'object-fit': 'cover', transition: `opacity 420ms ${soft}` } },
           { type: 'box', when: [{ test: 'card.poster', not: true }, { test: 'card.backdrop', not: true }], style: { position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', display: 'flex', 'align-items': 'center', 'justify-content': 'center', padding: '16px', 'background-image': 'linear-gradient(160deg, #FFE59A 0%, #FFB3C7 100%)' }, children: [
             { type: 'text', text: '{card.name}', style: { 'font-size': '24px', 'font-weight': '800', 'text-align': 'center', 'line-clamp': '4', 'line-height': '1.05' }, small: { 'font-size': '19px' } }] },
-          { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }], style: { position: 'absolute', left: '10px', right: '10px', bottom: '10px', height: '12px', 'border-radius': '6px', 'background-color': 'rgba(255, 255, 255, 0.88)', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'box-shadow': '0px 2px 8px rgba(12, 20, 52, 0.35)' }, children: [
-            { type: 'box', style: { height: '12px', width: '{card.progressPct}%', 'border-radius': '6px', 'background-color': '$coral' } }] },
+          // Close to the edge: servers print ratings and labels just above a poster's foot.
+          { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }], style: { position: 'absolute', left: '18px', right: '18px', bottom: '2px', height: '8px', 'border-radius': '4px', 'background-color': 'rgba(255, 255, 255, 0.88)', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'box-shadow': '0px 2px 8px rgba(12, 20, 52, 0.35)' }, children: [
+            { type: 'box', style: { height: '8px', width: '{card.progressPct}%', 'border-radius': '4px', 'background-color': '$coral' } }] },
           { type: 'box', when: [{ test: 'card.played' }], style: { position: 'absolute', top: '10px', right: '10px', width: '36px', height: '36px', 'border-radius': '999px', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$mint', 'box-shadow': '0px 3px 0px #22B07E' }, children: [
             { type: 'icon', symbol: 'checkmark', style: { width: '18px', height: '18px', color: '#FFFFFF' } }] },
           { type: 'box', when: [{ test: 'row.presentation', is: 'eq', value: 'ranked' }], style: { position: 'absolute', top: '10px', left: '10px', 'min-width': '44px', height: '44px', 'box-sizing': 'border-box', padding: '0px 10px', 'border-radius': '999px', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$sun', 'box-shadow': '0px 3px 0px #E8A419', 'font-size': '22px', 'font-weight': '800', color: '$ink' }, children: [

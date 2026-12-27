@@ -33,7 +33,8 @@ function card(width: string, compact: string, wide = false): Node {
               'border-radius': '12px', 'background-color': '$ui.glass' },
             children: [{ type: 'icon', symbol: 'checkmark', style: { width: '16px', height: '16px' } }] },
           { type: 'box', when: [{ test: 'card.hasProgress' }, { test: 'card.played', not: true }],
-            style: { position: 'absolute', bottom: '6px', left: '6px', right: '6px', height: '4px', 'background-color': '#ffffff75' },
+            // A poster's bar lies on its edge: servers print ratings and labels just above its foot.
+            style: { position: 'absolute', ...(wide ? { bottom: '6px', left: '6px', right: '6px' } : { bottom: '0px', left: '0px', right: '0px' }), height: '4px', 'background-color': '#ffffff75' },
             children: [{ type: 'box', style: { height: '4px', width: '{card.progressPct}%', 'background-color': '$ui.accent' } }] },
         ],
       },
