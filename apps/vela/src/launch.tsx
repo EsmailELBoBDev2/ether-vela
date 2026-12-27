@@ -1,11 +1,11 @@
 // The first launch stands above every skin, then dissolves and unmounts for good.
-import { useEffect, useReducer, useRef, type ReactNode } from 'react';
+import { useEffect, useReducer, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { useReducedMotion, type CSSAnimationProperties } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { LaunchArt } from './launch-art';
-import { advanceLaunch, launchDelay, type LaunchStage } from './launch-state';
+import { advanceLaunch, type LaunchStage } from './launch-state';
 import { holdLaunch, LaunchInteractive, settleLaunch } from '@vela/skin/src/launch-signal';
 
 const fadeIn = { from: { opacity: 0 }, to: { opacity: 1 } };
@@ -21,16 +21,9 @@ export function LaunchGate({ ready, brandingReady, branding, children }: { ready
     holdLaunch();
     return 'waiting';
   });
-  const started = useRef(Date.now());
   const visible = stage !== 'done';
-  const shortIntro = still || !!branding;
   const duration = still ? 160 : 420;
   useEffect(() => { if (ready) advance('ready'); }, [ready]);
-  useEffect(() => {
-    if (stage !== 'armed') return;
-    const timer = setTimeout(() => advance('fade'), launchDelay(Date.now() - started.current, shortIntro));
-    return () => clearTimeout(timer);
-  }, [stage, shortIntro]);
   useEffect(() => {
     if (stage !== 'exit') return;
     settleLaunch();
