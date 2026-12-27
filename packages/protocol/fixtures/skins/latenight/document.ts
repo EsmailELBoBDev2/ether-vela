@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.38';
+const id = 'latenight', version = '1.0.39';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -481,7 +481,7 @@ const title: Node = { type: 'box', style: { display: 'flex', 'flex-direction': '
         { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'linear-gradient(90deg, $scrim-deep 0%, $scrim-mid 45%, $scrim-clear 80%), linear-gradient(0deg, $page 0%, $scrim-strong 30%, $scrim-clear 70%), linear-gradient(180deg, $scrim-top 0%, $scrim-clear 30%)' } },
         snow('tune'),
       ] },
-      { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'flex-end', gap: '44px 44px', ...gutter, 'padding-top': 'max(150px, 24vh)', 'padding-bottom': '44px' }, small: { ...gutterSmall, 'padding-top': '40vh', gap: '0px 0px', 'padding-bottom': '28px' }, children: [
+      { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'flex-end', gap: '44px 44px', ...gutter, 'padding-top': 'clamp(48px, calc(100vh - 650px), max(150px, 24vh))', 'padding-bottom': '44px' }, small: { ...gutterSmall, 'padding-top': '40vh', gap: '0px 0px', 'padding-bottom': '28px' }, children: [
         sleeve,
         { type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '14px 14px', 'max-width': '44rem', 'min-width': '0px' }, small: { gap: '12px 12px' }, children: [
           { type: 'box', motion: 'osd1', style: { display: 'flex', 'flex-direction': 'row', gap: '10px 10px' }, children: [

@@ -1,3 +1,5 @@
+import { documentScale } from '@vela/skin/src/css';
+import { titleFrameRoom } from '@vela/skin/src/resolve/vela-base/title-layout';
 import type { DiagnosticPlayback } from '@vela/protocol/types';
 import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
@@ -818,6 +820,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     const key = `${route}:${entry}:${library ?? ''}${options?.modal ? ':modal' : ''}`;
     const previous = hosts.get(key);
     const routeViewport = route === 'auth' ? authViewport : route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
+    const documentViewport = modalViewport ?? routeViewport;
     const env = readEnvironment({
       state,
       view,
@@ -826,14 +829,15 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       entry,
       library,
       width: modalViewport?.width ?? routeViewport.width,
-      height: modalViewport?.height ?? routeViewport.height,
+      height: documentViewport.height,
+      titleFrameRoom: route === 'title' || route === 'person'
+        ? titleFrameRoom(documentViewport.height, documentScale(documentViewport)) : undefined,
       skinCount: documents.length,
       skinName: resolved.doc.name,
       app: ABOUT_APP,
       canVisualize: visualizes,
       confirmExit: rootBackLeavesApp && !exitConfirmationRequired ? confirmExit : undefined,
     });
-    const documentViewport = modalViewport ?? routeViewport;
     const playerPointer = hasPlayerPointer();
     const inputs = [resolved.doc, env, documentViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer, input];
     const reportImpression = state.auth.phase === 'signed-in' && state.auth.serverKind === 'ether'

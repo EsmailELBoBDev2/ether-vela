@@ -1,6 +1,7 @@
 // Guide grid geometry in points. Zoom fits the selected duration between the channel rail and
 // the right edge of the timeline. Phones keep one scale.
 import type { GuideChannel, GuideProgramme } from '@vela/core';
+import { fittingLines } from '../../vertical-fit';
 
 export type Zoom = 0 | 1 | 2;
 
@@ -164,6 +165,25 @@ export function guideBand(width: number, height: number, top: number, side: numb
     (width - side * 2) * (stacked ? 1 : 0.46) * 9 / 16,
   ));
   return { height: bandHeight, pictureHeight, stacked, gap };
+}
+
+export const GUIDE_COPY_GAP = 10;
+const GUIDE_COPY_TOP_RATIO = 0.08;
+
+export function guideCopyTop(height: number): number {
+  return Math.min(40, height * GUIDE_COPY_TOP_RATIO);
+}
+
+/** Let wrapped controls borrow space from the grid once the synopsis has no rows left. */
+export function guideHeaderHeight(preferred: number, required: number, bottom: number): number {
+  const content = required + bottom;
+  return Math.max(preferred, Math.ceil(Math.min(content + 40, content / (1 - GUIDE_COPY_TOP_RATIO))));
+}
+
+/** Reserve the complete heading and action groups before allocating synopsis rows. */
+export function guideDescriptionLines(height: number, heading: number, actions: number, lineHeight: number): number {
+  const textPadding = 4;
+  return fittingLines(height - heading - actions - 2 * GUIDE_COPY_GAP - textPadding, lineHeight, 3);
 }
 
 /** Only cells crossing the left viewport edge need a per-frame sliding label. */

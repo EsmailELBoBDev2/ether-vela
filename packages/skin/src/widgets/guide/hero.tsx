@@ -4,9 +4,10 @@ import { artworkPresentation } from '../../artwork-fit';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
-import { memo, useDeferredValue } from 'react';
+import { memo, useDeferredValue, useLayoutEffect, useState } from 'react';
 import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme, type LiveRecordings } from '@vela/core';
 import { controlHeight } from '../../control-height';
+import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
@@ -23,6 +24,8 @@ interface HeroProps {
   side: number;
   spacious?: boolean;
   copyTop?: number;
+  height: number;
+  onRequiredHeight?(height: number): void;
   compact?: boolean;
   sidebar?: boolean;
   onWatch(channelId: string): void;
@@ -32,10 +35,13 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, compact = false, sidebar = false }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, onRequiredHeight, compact = false, sidebar = false }: HeroProps) {
   const lightweight = useGuideLightweight();
   const deferArtwork = useDeferredValue(lightweight);
   if (lightweight) return null;
+  const fitCopy = spacious && !compact && !!programme;
+  const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;
+  const bottom = small ? 12 : 8;
   return (
     <View style={StyleSheet.absoluteFill}>
       {programme && !deferArtwork ? (
@@ -62,20 +68,20 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
           position: 'absolute',
           left: side,
           right: inset,
-          top: copyTop,
+          top,
           bottom: 0,
-          justifyContent: spacious && !compact ? 'center' : compact && copyTop > 0 ? 'flex-start' : 'flex-end',
-          paddingBottom: small ? 12 : 8,
+          justifyContent: fitCopy || compact && copyTop > 0 ? 'flex-start' : spacious ? 'center' : 'flex-end',
+          paddingBottom: bottom,
         }}
       >
         <View
-          style={{ gap: spacious && !compact ? 10 : small ? 4 : 3, minWidth: 0 }}
+          style={{ gap: spacious && !compact ? GUIDE_COPY_GAP : small ? 4 : 3, minWidth: 0 }}
           accessibilityRole="summary"
           accessibilityLabel={msg('live.selectedProgramme')}
           accessibilityLiveRegion="polite"
         >
           {programme ? (
-            <ProgrammeCopy look={look} channel={channel} programme={programme} small={small || compact} onWatch={onWatch} onReplay={onReplay} recordings={recordings} spacious={spacious} compact={compact} sidebar={sidebar} />
+            <ProgrammeCopy height={height - top - bottom} onRequiredHeight={onRequiredHeight} look={look} channel={channel} programme={programme} small={small || compact} onWatch={onWatch} onReplay={onReplay} recordings={recordings} spacious={spacious} compact={compact} sidebar={sidebar} />
           ) : (
             <ChannelCopy look={look} channel={channel} small={small} sidebar={sidebar} onWatch={onWatch} />
           )}
@@ -238,7 +244,11 @@ function ProgrammeCopy({
   spacious,
   compact,
   sidebar,
+  height,
+  onRequiredHeight,
 }: {
+  height: number;
+  onRequiredHeight?(height: number): void;
   spacious: boolean;
   compact: boolean;
   sidebar: boolean;
@@ -250,7 +260,7 @@ function ProgrammeCopy({
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
   recordings?: LiveRecordings;
 }) {
-  if (spacious && !compact) return <SpaciousProgrammeCopy look={look} channel={channel} programme={programme} onWatch={onWatch} onReplay={onReplay} recordings={recordings} />;
+  if (spacious && !compact) return <SpaciousProgrammeCopy height={height} onRequiredHeight={onRequiredHeight} look={look} channel={channel} programme={programme} onWatch={onWatch} onReplay={onReplay} recordings={recordings} />;
   const times = msg('ui.startEnd', { start: programme.startLabel, end: programme.endLabel });
   const watchLabel = programme.airing ? msg('live.watch') : msg('ui.watchChannel', { channel: channel.name });
   return (
@@ -325,45 +335,51 @@ function ProgrammeCopy({
           </View>
         ) : null}
       </View>
-      {spacious && !compact && programme.summary ? (
-        <Line look={look} size={14} color={look.inkSecondary} lines={3} style={{ marginTop: 8, lineHeight: 22 }}>
-          {programme.summary}
-        </Line>
-      ) : null}
     </>
   );
 }
 
 /** Cinematic's details column: a clear reading order beside the full live picture. */
-function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay, recordings }: {
+function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay, recordings, height, onRequiredHeight }: {
   look: GuideLook;
   channel: GuideChannel;
   programme: GuideProgramme;
   onWatch(id: string): void;
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
   recordings?: LiveRecordings;
+  height: number;
+  onRequiredHeight?(height: number): void;
 }) {
+  const [headingHeight, setHeadingHeight] = useState(125);
+  const [actionsHeight, setActionsHeight] = useState(34);
+  const required = headingHeight + GUIDE_COPY_GAP + actionsHeight;
+  useLayoutEffect(() => { onRequiredHeight?.(required); }, [onRequiredHeight, required]);
+  const lineHeight = Platform.isTV ? 28 : 23;
+  const lines = guideDescriptionLines(height, headingHeight, actionsHeight, lineHeight);
   return (
     <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        {programme.airing ? <LiveBadge look={look} /> : null}
-        <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
+      <View style={{ gap: GUIDE_COPY_GAP, flexShrink: 0 }} onLayout={event => setHeadingHeight(event.nativeEvent.layout.height)}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {programme.airing ? <LiveBadge look={look} /> : null}
+          <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
+        </View>
+        <Line look={look} size={44} lines={1} heading={2} style={look.display()}>{programme.name}</Line>
+        <View style={{ gap: 8, maxWidth: 760 }}>
+          <Line look={look} size={16} weight={600} tabular>
+            {msg('ui.startEnd', { start: programme.startLabel, end: programme.endLabel })}
+            {programme.airing ? ` · ${programme.remainingLabel}` : ''}
+          </Line>
+          {programme.episode ? (
+            <Line look={look} size={15} color={look.inkSecondary} lines={2}>{programme.episode}</Line>
+          ) : null}
+        </View>
       </View>
-      <Line look={look} size={44} lines={1} heading={2} style={look.display()}>{programme.name}</Line>
-      <View style={{ gap: 8, maxWidth: 760 }}>
-        <Line look={look} size={16} weight={600} tabular>
-          {msg('ui.startEnd', { start: programme.startLabel, end: programme.endLabel })}
-          {programme.airing ? ` · ${programme.remainingLabel}` : ''}
-        </Line>
-        {programme.episode ? (
-          <Line look={look} size={15} color={look.inkSecondary} lines={2}>{programme.episode}</Line>
-        ) : null}
-        {programme.summary ? (
-          <Line look={look} size={16} color={look.inkSecondary} lines={3}
-            style={{ lineHeight: Platform.isTV ? 28 : 23 }}>{programme.summary}</Line>
-        ) : null}
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 4 }}>
+      {lines > 0 && programme.summary ? (
+        <Line look={look} size={16} color={look.inkSecondary} lines={lines}
+          style={{ maxWidth: 760, lineHeight }}>{programme.summary}</Line>
+      ) : null}
+      <View onLayout={event => setActionsHeight(event.nativeEvent.layout.height)}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingTop: 4, flexShrink: 0 }}>
         {programme.replay !== 'catchUp' ? <WatchPill look={look} label={programme.airing ? msg('live.watch') : msg('ui.watchChannel', { channel: channel.name })}
           onPress={() => onWatch(channel.id)} testID="guide-watch" /> : null}
         <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />

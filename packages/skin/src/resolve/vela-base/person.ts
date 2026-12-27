@@ -11,11 +11,15 @@ const section = (label: string, count: string, over: string): Node => ({
     { ...titleGrid, id: 'vela-person-grid', children: [{ type: 'repeat', over, item: { type: 'use', template: 'velaPersonCard' } }] } as Node,
   ],
 });
+const tight = [{ test: 'env.titleFrameRoom', is: 'lt', value: '600' },
+  { test: 'env.titleFrameRoom', is: 'gt', value: '0' }, { test: 'env.small', not: true }] as const;
 const hero: Node = {
   type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '36px', ...gutter, 'padding-top': '76px' },
   small: { ...gutterSmall, gap: '18px', 'padding-top': '110px' },
+  states: [{ when: [...tight], style: { 'padding-top': '44px' } }],
   children: [
-    { type: 'box', style: { position: 'relative', width: '240px', height: '240px', 'flex-shrink': '0', 'border-radius': '999px', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'background-image': placeholder(135), display: 'flex', 'align-items': 'center', 'justify-content': 'center' }, small: { width: '132px', height: '132px' }, children: [
+    { type: 'box', style: { position: 'relative', width: '240px', height: '240px', 'flex-shrink': '0', 'border-radius': '999px', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'background-image': placeholder(135), display: 'flex', 'align-items': 'center', 'justify-content': 'center' }, small: { width: '132px', height: '132px' },
+      states: [{ when: [...tight], style: { width: '160px', height: '160px' } }], children: [
       { type: 'text', text: '{personPage.initials}', style: { ...display, 'font-size': '70px', color: '$ui.inkSecondary' }, small: { 'font-size': '40px' } },
       { type: 'image', when: [{ test: 'personPage.portrait' }], src: '{personPage.portrait}', alt: '', style: { position: 'absolute', inset: '0px', width: '100%', height: '100%', 'object-fit': 'cover' } },
     ] },
@@ -27,7 +31,8 @@ const hero: Node = {
   ],
 };
 const content: Node[] = [hero,
-  { type: 'text', when: [{ test: 'personPage.biography' }], text: '{personPage.biography}', style: { ...gutter, 'font-size': '17px', 'line-height': '1.55', 'line-clamp': '3', color: '$ui.inkSecondary' }, small: { ...gutterSmall, 'font-size': '15px' } },
+  { type: 'text', when: [{ test: 'personPage.biography' }], text: '{personPage.biography}', style: { ...gutter, 'font-size': '17px', 'line-height': '1.55', 'line-clamp': '3', color: '$ui.inkSecondary' }, small: { ...gutterSmall, 'font-size': '15px' },
+    states: [{ when: [...tight], style: { 'line-clamp': '2' } }] },
   { type: 'box', when: [{ test: 'personPage.loading' }], style: { ...gutter }, children: [{ type: 'widget', widget: 'contentLoader', params: { inline: '{personPage.paging}' } }] },
   { type: 'text', when: [{ test: 'personPage.empty' }, { test: 'env.load', is: 'eq', value: 'ready' }], text: '{personPage.emptyText}', style: { ...gutter, color: '$ui.inkSecondary', 'font-size': '18px' } },
   section('{personPage.moviesLabel}', 'personPage.moviesCount', 'personPage.movies'),

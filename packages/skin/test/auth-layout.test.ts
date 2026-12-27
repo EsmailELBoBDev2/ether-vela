@@ -51,6 +51,16 @@ describe('auth layout', () => {
     expect(short.inlineAlternatives).toBe(true);
     expect(authLayout(viewport(1920, 1080), 1080, true).inlineAlternatives).toBe(false);
   });
+  test('sign-in tightens spacing when the controls have less room at their current scale', () => {
+    const screen = viewport(960, 540, 0, 0);
+    const roomy = authLayout({ ...screen, tvInterfaceSize: 'small' }, 540, true);
+    const tight = authLayout({ ...screen, tvInterfaceSize: 'large' }, 540, true);
+    const taller = authLayout({ ...screen, tvInterfaceSize: 'large' }, 800, true);
+    expect(roomy.tight).toBe(false);
+    expect(tight.tight).toBe(true);
+    expect(tight.gap).toBeLessThan(roomy.gap);
+    expect(taller.tight).toBe(false);
+  });
   test('the display line box holds Instrument Serif’s ascender and descender', () => {
     // hhea ascent 990 + descent 310 per 1000 units: anything shorter clips the glyph tops on iOS.
     expect(DISPLAY_LINE_HEIGHT).toBeGreaterThanOrEqual(1.3);

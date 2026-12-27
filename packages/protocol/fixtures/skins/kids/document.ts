@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.36';
+const version = '1.2.37';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -400,12 +400,12 @@ const sectionTitle = (text: string): Node => ({ type: 'box', style: { display: '
   { type: 'text', text, role: 'heading', level: 2, style: { 'font-size': '28px', 'font-weight': '800' }, small: { 'font-size': '22px' } },
 ] });
 
-const titleReady: Node = { type: 'box', when: [{ test: 'env.load', is: 'eq', value: 'ready' }], style: { position: 'relative', display: 'flex', 'flex-direction': 'column', gap: '34px', ...gutter, 'padding-top': '108px', 'padding-bottom': '72px' },
+const titleReady: Node = { type: 'box', when: [{ test: 'env.load', is: 'eq', value: 'ready' }], style: { position: 'relative', display: 'flex', 'flex-direction': 'column', gap: '34px', ...gutter, 'padding-top': 'min(108px, 12.5vh)', 'padding-bottom': '72px' },
   small: { ...gutterSmall, 'padding-top': '78px', gap: '26px' }, children: [
     { type: 'widget', widget: 'observe', params: { receipt: '{detail.receipt}' } },
     // The window onto the title, the same sticker frame as home's.
     { type: 'box', motion: 'rise', style: { position: 'relative' }, children: [
-      { type: 'box', style: { position: 'relative', height: 'clamp(300px, 50vh, 560px)', 'box-sizing': 'border-box', border: '8px solid #FFFFFF', 'border-radius': '48px', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'background-color': '$sky',
+      { type: 'box', style: { position: 'relative', height: 'min(clamp(300px, 50vh, 560px), max(185px, calc(100vh - 430px)))', 'box-sizing': 'border-box', border: '8px solid #FFFFFF', 'border-radius': '48px', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'background-color': '$sky',
         'box-shadow': '0px 12px 0px rgba(27, 37, 80, 0.07), 0px 40px 70px -28px rgba(27, 37, 80, 0.45)' }, small: { height: '300px', 'border-radius': '34px', border: '6px solid #FFFFFF' }, children: [
         { type: 'image', when: [{ test: 'detail.backdrop' }], src: '{detail.backdrop}', alt: '', fade: true, style: { position: 'absolute', top: '0px', left: '0px', width: '100%', height: '100%', 'object-fit': 'cover' } },
         { type: 'image', when: [{ test: 'detail.backdrop', not: true }, { test: 'detail.poster' }, { test: 'detail.posterFit', is: 'eq', value: 'contain', not: true }], src: '{detail.poster}', alt: '', style: { position: 'absolute', top: '-20%', left: '-20%', width: '140%', height: '140%', 'object-fit': 'cover', filter: 'blur(60px) saturate(1.5)' } },

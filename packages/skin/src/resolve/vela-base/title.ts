@@ -103,6 +103,8 @@ export const cardContext: Node = {
 
 // Leave the actions above the fold on short viewports, even at desktop widths.
 const compactTitle = { test: 'env.compactTitle' } as const;
+const tightHeader = [{ test: 'env.titleHeaderTight' }] as const;
+const tightSeasons = [...tightHeader, { test: 'detail.hasSeasons' }];
 const titleSupplement: Node[] = [
   titleRatings('$ui.ink'),
   {
@@ -143,6 +145,7 @@ const titleSupplement: Node[] = [
       'max-width': '42rem',
     },
     small: { 'font-size': '15px' },
+    states: [{ when: [...tightHeader], style: { 'line-clamp': '{env.titleHeaderLines}' } }],
   },
 ];
 
@@ -290,7 +293,8 @@ export const band: Node = {
     'overflow-y': 'hidden',
   },
   small: { 'min-height': '600px' },
-  states: [{ when: [compactTitle], style: { 'min-height': '0px' } }],
+  states: [{ when: [compactTitle], style: { 'min-height': '0px' } },
+    { when: [...tightHeader], style: { 'min-height': '0px' } }],
   children: [
     {
       type: 'box',
@@ -394,7 +398,7 @@ export const band: Node = {
       },
       small: { gap: '14px', 'padding-top': '96px', 'padding-bottom': '8px', ...sideSmall },
       states: [
-        { when: [compactTitle, { test: 'env.isTV' }], style: { gap: '8px' } },
+        { when: [...tightHeader], style: { gap: '{env.titleHeaderGap}px', 'padding-top': 'min(6vh, {env.titleHeaderTop}px)' } },
         { when: [compactTitle], style: { gap: '10px' } },
         { when: [compactTitle, { ...small, not: true }], style: { 'padding-top': '20px' } },
       ],
@@ -453,25 +457,30 @@ export const band: Node = {
                 'align-self': 'flex-start',
               },
               small: { height: '80px', 'max-width': '80%' },
-              states: [{ when: [compactTitle], style: { height: '64px' } }],
+              states: [
+                { when: [compactTitle], style: { height: '64px' } },
+                { when: [...tightHeader], style: { height: '{env.titleHeaderLogoHeight}px' } },
+              ],
             },
             {
               type: 'text',
               when: [{ test: 'detail.logo', not: true }],
               text: '{detail.name}',
+              testId: 'detail-heading',
               role: 'heading',
               level: 1,
               motion: enter(200),
               style: { ...display, 'font-size': '84px', 'line-height': '1.04', 'text-shadow': '0px 4px 40px $ui.shadow' },
               small: { 'font-size': '40px' },
               states: [
+                { when: [...tightHeader], style: { 'line-clamp': '1', 'font-size': '{env.titleHeaderSize}px' } },
                 { when: [compactTitle], style: { 'line-clamp': '2' } },
                 { when: [compactTitle, { ...small, not: true }], style: { 'font-size': '44px' } },
               ],
             },
           ],
         },
-        { type: 'use', template: 'velaEpisodeContext' },
+        { type: 'use', template: 'velaEpisodeContext', when: [{ test: 'env.titleHeaderContext' }] },
         {
           type: 'text',
           text: '{detail.factsLine}',
@@ -488,7 +497,10 @@ export const band: Node = {
           },
           // On phones Play spans the row, including Restart when present. The other actions wrap below.
           small: { 'margin-top': '6px', gap: '10px 8px' },
-          states: [{ when: [compactTitle], style: { 'margin-top': '0px' } }],
+          states: [
+            { when: [compactTitle], style: { 'margin-top': '0px' } },
+            { when: [...tightHeader], style: { 'margin-top': '{env.titleHeaderActionMargin}px' } },
+          ],
           children: [
             detailPlay,
             clientLaunchUnavailable,
@@ -725,7 +737,10 @@ const seasons: Node = {
         'padding-top': '20px', 'padding-bottom': '16px',
       },
       small: { ...sideSmall, gap: '14px' },
-      states: [{ when: [shortLandscape], style: { 'padding-top': '14px', 'padding-bottom': '8px' } }],
+      states: [
+        { when: [shortLandscape], style: { 'padding-top': '14px', 'padding-bottom': '8px' } },
+        { when: tightSeasons, style: { 'padding-top': '8px', 'padding-bottom': '8px' } },
+      ],
       children: [{ type: 'repeat', over: 'detail.seasons', item: seasonPoster }],
     },
   ],
@@ -739,7 +754,10 @@ const seasonHeader: Node = {
     gap: 'clamp(16px, 3vw, 48px)', 'padding-top': '84px',
   },
   small: { ...sideSmall, 'padding-top': 'calc(76px + env(safe-area-inset-top))' },
-  states: [{ when: [shortLandscape, { ...small, not: true }], style: { 'padding-top': '28px' } }],
+  states: [
+    { when: [shortLandscape, { ...small, not: true }], style: { 'padding-top': '28px' } },
+    { when: [...tightHeader], style: { 'padding-top': '28px' } },
+  ],
   children: [
     {
       type: 'image', when: [{ test: 'detail.poster' }], src: '{detail.poster}', alt: '',
@@ -762,6 +780,7 @@ const seasonHeader: Node = {
         {
           ...summary,
           style: { ...summary.style, color: '$ui.inkSecondary', 'font-size': '15px', 'line-height': '1.55', 'max-width': '46rem' },
+          states: [{ when: [...tightHeader], style: { 'line-clamp': '{env.titleHeaderLines}' } }],
         },
         {
           type: 'box',
@@ -1171,7 +1190,11 @@ margin: '4vh 4%',
     'padding-bottom': '72px',
   },
   small: { gap: '36px', position: 'relative' },
-  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '8px' } }],
+  states: [
+    { when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '8px' } },
+    { when: tightSeasons, style: { gap: '16px' } },
+    { when: [{ test: 'env.route', is: 'eq', value: 'person' }, ...tightHeader], style: { gap: '20px' } },
+  ],
   children: [
     titleLoading,
     failure('{env.loadMessage}'),

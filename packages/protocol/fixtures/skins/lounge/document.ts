@@ -28,7 +28,7 @@ const rise = (delay: number) => ({
 });
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/.
-const version = '1.0.36';
+const version = '1.0.37';
 
 const lounge: SkinDocument = {
   schema: 1,

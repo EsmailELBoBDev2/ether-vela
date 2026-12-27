@@ -10,6 +10,7 @@ import { hexColour, luminance, parseColour } from './screen/colour';
 import { pagerBinding, pagerState } from './pager-book';
 import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, videoRoleLabel } from '@vela/core';
 import { shouldRotateHero } from './hero-rotation';
+import { titleHeaderFit } from './resolve/vela-base/title-layout';
 import { selectEnv } from './host-source';
 import { aboutLabel, aboutLine, type About } from './about';
 import type { Destination as CoreDestination, detailModel, entry, EpisodeSpoilerSettings, GuideChannel, homeModel } from '@vela/core';
@@ -64,6 +65,7 @@ export interface Env {
   episodeSpoilers?: EpisodeSpoilerSettings;
   width: number;
   height?: number;
+  titleFrameRoom?: number;
   /** Screen documents (env.canMultiview, env.canPlay): multiview is available here; playback is (default true). */
   canMultiview?: boolean;
   canPlay?: boolean;
@@ -287,6 +289,16 @@ function detail(read: (d: DetailModel, e: Env) => string, none = ''): Accessor {
   return (_, e) => (e.detail ? read(e.detail, e) : none);
 }
 
+function compactTitle(env: Env): boolean {
+  return !env.isTV && (env.shortLandscape === true || (env.height !== undefined && env.height <= 720));
+}
+
+function fitTitleHeader(env: Env) {
+  const card = env.detail?.title[0];
+  const room = env.small || compactTitle(env) ? Infinity : env.titleFrameRoom ?? Infinity;
+  return titleHeaderFit(room, !!card?.logo, !!card?.contextParts.length);
+}
+
 const CARD_FIELDS = ['id', 'kind', 'name', 'summary', 'yearLabel', 'rating', 'progressLabel', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
 const networkSurface = (card: Card) => card.logo && card.networkLogoIsWordmark === undefined ? '' : card.accent;
 function networkInk(card: Card): string {
@@ -504,7 +516,16 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.small': (_, e) => yes(e.small),
   'env.shortLandscape': (_, e) => yes(e.shortLandscape === true),
   // A ten-foot host can report a 540dp canvas for the same screen as a 1080pt host.
-  'env.compactTitle': (_, e) => yes(!e.isTV && (e.shortLandscape === true || (e.height !== undefined && e.height <= 720))),
+  'env.titleFrameRoom': (_, e) => e.titleFrameRoom === undefined ? '' : String(e.titleFrameRoom),
+  'env.titleHeaderContext': (_, e) => yes(!fitTitleHeader(e).tight || !!e.detail?.title[0]?.contextParts.length),
+  'env.titleHeaderTight': (_, e) => yes(fitTitleHeader(e).tight),
+  'env.titleHeaderTop': (_, e) => String(fitTitleHeader(e).top),
+  'env.titleHeaderGap': (_, e) => String(fitTitleHeader(e).gap),
+  'env.titleHeaderActionMargin': (_, e) => String(fitTitleHeader(e).actionMargin),
+  'env.titleHeaderLines': (_, e) => String(fitTitleHeader(e).lines),
+  'env.titleHeaderSize': (_, e) => String(fitTitleHeader(e).titleSize),
+  'env.titleHeaderLogoHeight': (_, e) => String(fitTitleHeader(e).logoHeight),
+  'env.compactTitle': (_, e) => yes(compactTitle(e)),
   'env.tv': (_, e) => yes(e.tv),
   'env.isTV': (_, e) => yes(e.isTV === true),
   'env.lite': (_, e) => yes(e.lite === true),

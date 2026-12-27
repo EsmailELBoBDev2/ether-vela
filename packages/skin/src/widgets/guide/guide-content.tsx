@@ -16,7 +16,7 @@ import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, FilterMenu, GuideTabs, IconButton, NowChip, Segments } from './controls-bar';
-import { guideBand, gutter, keeps, programmeAt, visibleGuideRows, type ChannelFilter, type Zoom } from './geometry';
+import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, visibleGuideRows, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { GuideTile } from './header-tile';
@@ -299,7 +299,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
   const tileHeight = cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
-  const headerHeight = cinematic ? band.height : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
+  const [requiredCopy, setRequiredCopy] = useState(0);
+  const fitCopy = cinematic && !landscape && !band.stacked && !!picked?.programme;
+  const headerHeight = cinematic
+    ? fitCopy ? guideHeaderHeight(band.height, requiredCopy, small ? 12 : 8) : band.height
+    : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
   const landingId = handOff?.channelId || view.tunedId || rows[0]?.id || '';
   const landing = {
     minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
@@ -337,9 +341,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         side={landscape ? 12 : side}
         inset={landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
         spacious={cinematic && !landscape}
+        height={headerHeight}
+        onRequiredHeight={fitCopy ? setRequiredCopy : undefined}
         sidebar={landscape}
         copyTop={landscape ? 8 : cinematic && band.stacked ? tileHeight + band.gap : 0}
-        compact={landscape || cinematic && (band.stacked || band.height < 240)}
+        compact={landscape || cinematic && band.stacked}
         onWatch={watch}
         onReplay={archive ? replay : undefined}
         recordings={controller.recordings}
@@ -425,7 +431,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           }}
         >
           <View style={{ flexShrink: 1, minWidth: 0, marginLeft: -side }}>
-            <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} fadeEdges={landscape} />
+            <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} fadeEdges />
           </View>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
             <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} />

@@ -124,6 +124,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const fittedKind = menuHeading ? 'menuHeading' : ctx.networkWordmark && node.titleText === 'card' ? 'wordmark' : node.titleText;
   if (!fittedKind || avatar || actionLabel || (multilineLabel && !menuHeading) || spans?.length) return placed;
   return <FittedTitle kind={fittedKind} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
+    maxLines={node.testId === 'detail-heading' ? drawn.numberOfLines : undefined}
     height={ctx.hero && env.route === 'home' && env.small ? Math.max(60, host.viewport.height * 0.2) : undefined}
     wrap={content => <Frame style={[style as ViewStyle, parentDirection === 'column'
       ? { alignSelf: 'stretch', minWidth: 0, flexShrink: 1 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>
