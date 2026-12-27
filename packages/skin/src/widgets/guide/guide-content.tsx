@@ -250,8 +250,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const phoneTimes = phone && chosen ? msg('ui.startEnd', { start: chosen.startLabel, end: chosen.endLabel }) : '';
   const phoneGrid = useMemo<GridProps['phone']>(() => phone ? ({
     times: phoneTimes,
-    previewReserve, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
-  }) : undefined, [phone, phoneTimes, previewReserve, viewport.insets.bottom, groupPanel.gestures.rail]);
+    previewReserve, nativePreviewHeight: previewAvailable ? previewHeight : 0, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
+  }) : undefined, [phone, phoneTimes, previewReserve, previewAvailable, previewHeight, viewport.insets.bottom, groupPanel.gestures.rail]);
   const previewChannel = followsPreview ? picked?.channel.id : undefined;
   const previewFocus = useCallback((channelId: string) => {
     if (followsPreview) controller.focusGuideSelection(channelId);
@@ -317,11 +317,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   };
   // Pressing the active Live TV destination goes back to the first channel at now.
   const liveLibraries = (env.libraries ?? []).filter(library => library.kind === 'live').map(library => library.id);
-  const rewind = () => {
+  const rewind = useCallback(() => {
     if (controller.view().day !== 0) controller.chooseDay(0);
     grid.current?.toTop();
     nowList.current?.toTop();
-  };
+  }, [controller]);
+  const openGroups = useCallback(() => groupPanel.settle(true), [groupPanel.settle]);
   const toNavigation = () => { focusShellNavigation(liveLibraries); };
   const escape = onGridBack ?? toNavigation;
   useGuideTopRequest(visible, rewind);
@@ -574,6 +575,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onPreviewFocus={previewFocus}
           onPress={press}
           onWatch={watch}
+          onTop={rewind}
+          onGroups={phone ? openGroups : undefined}
           onRange={onRange}
           onVisible={onVisible}
           onAll={() => { setFilter('all'); setTab(''); }}
@@ -613,6 +616,8 @@ interface BodyProps {
   onWatch(channelId: string): void;
   onRange(from: number, to: number, near?: { from: number; to: number }): void;
   onVisible(ids: string[]): void;
+  onTop(): void;
+  onGroups?(): void;
   onAll(): void;
 }
 
@@ -661,6 +666,8 @@ function GuideBody(props: BodyProps) {
         onPreviewFocus={props.onPreviewFocus}
         onPress={props.onPress}
         onWatch={props.onWatch}
+        onTop={props.onTop}
+        onGroups={props.onGroups}
         onRange={props.onRange}
         onVisible={props.onVisible}
       />

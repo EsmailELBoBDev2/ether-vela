@@ -81,21 +81,56 @@ export function guideRowsBetween(a: readonly GuideChannel[], b: readonly GuideCh
   return first && second && first.base === second.base ? new Set([...first.changed, ...second.changed]) : undefined;
 }
 
-const kept = new WeakMap<readonly GuideChannel[], Map<string, number[]>>();
+interface KeptRows {
+  base: GuideChannel[];
+  positions: Map<number, number>;
+  index: Map<string, number>;
+  latest: GuideChannel[];
+  changed: ReadonlySet<number>;
+}
+const kept = new WeakMap<readonly GuideChannel[], Map<string, KeptRows>>();
 
 /** The rows kept by a rule that reads only a channel's own facts (group, favourite, named Guide),
- * under `key`. The rule runs once per lineup, not once per listings answer. */
+ * under `key`. Preserve the filtered lineup's index and sparse changes across listing answers. */
 export function keepGuideRows(rows: GuideChannel[], key: string, keep: (row: GuideChannel) => boolean): GuideChannel[] {
   const basis = bases.get(rows);
   if (!basis) return rows.filter(keep);
   let choices = kept.get(basis.base);
   if (!choices) { choices = new Map(); kept.set(basis.base, choices); }
-  let positions = choices.get(key);
-  if (!positions) {
-    positions = [];
-    for (let index = 0; index < basis.base.length; index++) if (keep(basis.base[index]!)) positions.push(index);
+  let choice = choices.get(key);
+  if (!choice) {
+    const base: GuideChannel[] = [], positions = new Map<number, number>(), index = new Map<string, number>();
+    for (let i = 0; i < basis.base.length; i++) {
+      const channel = basis.base[i]!;
+      if (!keep(channel)) continue;
+      positions.set(i, base.length); index.set(channel.id, base.length); base.push(channel);
+    }
+    choice = { base, positions, index, latest: base, changed: new Set() };
+    setGuideRowsBasis(base, { base, changed: choice.changed, index });
     if (choices.size > 16) choices.clear();
-    choices.set(key, positions);
+    choices.set(key, choice);
   }
-  return positions.map(index => rows[index]!);
+  const changed = new Set<number>();
+  const previous = choice.latest;
+  let latest = previous;
+  const update = (position: number, value: GuideChannel) => {
+    if (latest[position] === value) return;
+    if (latest === previous) latest = latest.slice();
+    latest[position] = value;
+  };
+  for (const original of basis.changed) {
+    const position = choice.positions.get(original);
+    if (position === undefined) continue;
+    changed.add(position);
+    update(position, rows[original]!);
+  }
+  for (const position of choice.changed) {
+    if (!changed.has(position)) update(position, choice.base[position]!);
+  }
+  if (latest !== previous) {
+    setGuideRowsBasis(latest, { base: choice.base, changed, index: choice.index });
+    choice.latest = latest;
+    choice.changed = changed;
+  }
+  return latest;
 }

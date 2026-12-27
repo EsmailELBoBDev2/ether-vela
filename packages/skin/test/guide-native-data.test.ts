@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { GuideChannel } from '@vela/core';
+import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
 import { nativeGuideChannels, nativeGuideLineup } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 
@@ -32,4 +32,35 @@ test('native lineup keeps its identity across programme loads and changes image 
   const changed = nativeGuideLineup([{ ...a[0]!, logo: '/new' }], first);
   expect(changed).not.toBe(first);
   expect(changed[0]!.logoKey).not.toBe(first[0]!.logoKey);
+});
+
+
+test('a listings answer reuses a 20,000-channel native lineup without walking it', () => {
+  const base = Array.from({ length: 20000 }, (_, i) => ({
+    id: `channel-${i}`, name: `Channel ${i}`, number: String(i), logo: '', group: i % 2 ? 'odd' : 'even', programmes: [],
+  })) as unknown as GuideChannel[];
+  const index = new Map(base.map((channel, i) => [channel.id, i]));
+  setGuideRowsBasis(base, { base, changed: new Set(), index });
+  const first = nativeGuideLineup(base);
+  const updated = base.slice();
+  updated[19_997] = { ...updated[19_997]!, listed: true, listingsLoaded: true };
+  let reads = 0;
+  const measured = new Proxy(updated, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  setGuideRowsBasis(measured, { base, changed: new Set([19_997]), index });
+  expect(nativeGuideLineup(measured, first)).toBe(first);
+  expect(reads).toBe(1);
+
+  const filter = (row: GuideChannel) => row.group === 'odd';
+  const before = keepGuideRows(base, 'odd', filter);
+  const after = keepGuideRows(measured, 'odd', filter);
+  expect(guideRowIndex(after, 'channel-19997')).toBe(9998);
+  expect(after[9998]?.listingsLoaded).toBe(true);
+  const filteredLineup = nativeGuideLineup(before);
+  expect(nativeGuideLineup(after, filteredLineup)).toBe(filteredLineup);
+  expect(keepGuideRows(base, 'odd', filter)[9998]).toBe(base[19_997]);
 });

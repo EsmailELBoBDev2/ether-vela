@@ -65,6 +65,7 @@ export interface GridProps {
   phone?: {
     times: string;
     previewReserve: SharedValue<number>;
+    nativePreviewHeight?: number;
     bottomInset: number;
     onFold(folded: boolean): void;
     railGesture: PanResponderInstance['panHandlers'];
@@ -80,6 +81,8 @@ export interface GridProps {
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
   onVisible(ids: string[]): void;
+  onTop?(): void;
+  onGroups?(): void;
   onRange(from: number, to: number, near?: { from: number; to: number }): void;
   handle: Ref<GridHandle>;
 }
@@ -98,7 +101,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch
-  && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
+  && a.onTop === b.onTop && a.onGroups === b.onGroups && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
 
 function GuideGridContent(props: GridProps) {
