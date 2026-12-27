@@ -131,7 +131,7 @@ export function GalleryGridBlock({ props, items, pageKey, directory = false }: {
               {msg(directory ? 'gallery.loadingDirectory' : 'gallery.loading')}
             </Text>
           ) : source && (pageFailed || more) ? (
-            <FocusPressable onPress={() => loadMore(true)} accessibilityRole="button" style={{ alignSelf: 'center', padding: 16 }}>
+            <FocusPressable onPress={() => loadMore(true)} accessibilityRole="button" style={{ alignSelf: 'center', padding: m.look.sheetPx(16) }}>
               <Text style={m.text({ color: '$ui.ink' })}>{msg(pageFailed ? 'ui.tryAgain' : 'library.loadMore')}</Text>
             </FocusPressable>
           ) : undefined}
@@ -207,7 +207,7 @@ function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeigh
       <View style={{ height: size, borderRadius: radius, backgroundColor: m.ui.raised, overflow: 'hidden', alignItems: 'stretch', justifyContent: 'center' }}>
         {card.poster ? <Image source={host.image(card.poster)} contentFit={artwork.contentFit} recyclingKey={card.id} style={artwork.frame} />
           : <Text numberOfLines={1} style={m.text({ 'text-align': 'center', color: '$ui.inkQuiet' })}>{card.name}</Text>}
-        {Platform.isTV && state.focus ? <View pointerEvents="none" style={{ position: 'absolute', inset: 0, borderRadius: radius, borderWidth: 3, borderColor: m.ui.ink }} /> : null}
+        {Platform.isTV && state.focus ? <View pointerEvents="none" style={{ position: 'absolute', inset: 0, borderRadius: radius, borderWidth: m.look.sheetPx(3), borderColor: m.ui.ink }} /> : null}
       </View>
       {directory ? <View style={{ height: labelHeight, alignItems: directory === 'people' ? 'center' : 'flex-start', justifyContent: 'center' }}>
         <Text numberOfLines={1} style={[m.text({ 'font-size': '16px', 'font-weight': '650', color: '$ui.ink' }), nameStyle]}>{card.name}</Text>

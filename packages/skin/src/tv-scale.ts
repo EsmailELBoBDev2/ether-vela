@@ -25,3 +25,22 @@ export function tvControlScale(height: number, size?: TvInterfaceSize): number {
 export function sheetScale(height: number, size?: TvInterfaceSize): number {
   return size === undefined ? 1 : tvControlScale(height, size);
 }
+
+/** The viewport for host-authored CSS. Both its text and its boxes use sheet units. */
+export function sheetViewport<T extends { height: number; tvInterfaceSize?: TvInterfaceSize; pxScale?: number }>(viewport: T): T {
+  if (viewport.tvInterfaceSize === undefined) return viewport;
+  return { ...viewport, pxScale: sheetScale(viewport.height, viewport.tvInterfaceSize) };
+}
+
+const LENGTH = /^(?:width|height|minWidth|minHeight|maxWidth|maxHeight|top|bottom|left|right|start|end|inset(?:Block|Inline)?(?:Start|End)?|(?:margin|padding)(?:Top|Right|Bottom|Left|Start|End|Horizontal|Vertical|Block|Inline)?|(?:rowGap|columnGap|gap|flexBasis)|border(?:Top|Bottom|Left|Right|Start|End|TopLeft|TopRight|BottomLeft|BottomRight|TopStart|TopEnd|BottomStart|BottomEnd)?(?:Width|Radius)|fontSize|lineHeight|letterSpacing|textIndent|shadowRadius|elevation|outlineWidth|outlineOffset)$/;
+
+/** Scale numeric layout lengths in a React Native stylesheet, preserving other values. */
+export function scaleStyleSheet<T extends Record<string, object>>(styles: T, scale: number): T {
+  if (scale === 1) return styles;
+  return Object.fromEntries(Object.entries(styles).map(([name, style]) => [
+    name,
+    Object.fromEntries(Object.entries(style).map(([key, value]) => [
+      key, typeof value === 'number' && LENGTH.test(key) ? value * scale : value,
+    ])),
+  ])) as T;
+}

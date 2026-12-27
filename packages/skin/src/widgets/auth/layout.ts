@@ -1,4 +1,4 @@
-import { tvInterfaceMultiplier } from '../../tv-pixel-scale';
+import { sheetScale } from '../../tv-scale';
 import type { Viewport } from '../../css';
 
 const splitPhone = ({ width, height, handsetLandscape }: Viewport, tv: boolean) =>
@@ -10,11 +10,12 @@ const COMPRESSED_HEIGHT = 540;
  * tablets, desktops and TVs keep the centred column. */
 export function authLayout(viewport: Viewport, availableHeight = viewport.height, tv = false, touch = false) {
   tv ||= viewport.tvInterfaceSize !== undefined;
-  const scale = tvInterfaceMultiplier(viewport.tvInterfaceSize);
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   const height = Math.max(0, availableHeight - viewport.insets.top - viewport.insets.bottom);
   const landscape = splitPhone(viewport, tv);
   const compact = landscape || (!tv && touch && Math.min(viewport.width, viewport.height) < 600);
-  const shortTv = tv && height / scale < 500;
+  // The existing short-stage breakpoint is authored on the 540-point TV canvas.
+  const shortTv = tv && height / scale < 500 / (viewport.tvInterfaceSize === undefined ? 1 : sheetScale(540, 'small'));
   const tight = shortTv || (!tv && height < 700);
   const short = !tv && height < 420;
   const compressed = compact && height < COMPRESSED_HEIGHT;
@@ -34,11 +35,11 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
     inlineCredentials: landscape && minimal,
     gap: gap * scale,
     /** The content column's width: a thumb's reach on phones, a reading measure elsewhere. */
-    contentWidth: Math.max(0, Math.min((tv ? 600 : 440) * scale, room - (landscape ? 36 : margin * 2))),
+    contentWidth: Math.max(0, Math.min((tv ? 600 : 440) * scale, room - (landscape ? 36 : margin * 2 * scale))),
     headingSize: shortTv ? 24 : tv ? 56 : short ? 28 : tight ? 34 : compact ? 38 : 44,
     /** Primary actions: sized for thumbs, smaller only where height is scarce. */
     controlHeight: shortTv ? 48 : tv ? 64 : short ? 46 : tight ? 52 : 56,
-    inlineAlternatives: (short || shortTv) && !compact && viewport.width >= 520,
+    inlineAlternatives: (short || shortTv) && !compact && viewport.width >= 520 * scale,
   };
 }
 

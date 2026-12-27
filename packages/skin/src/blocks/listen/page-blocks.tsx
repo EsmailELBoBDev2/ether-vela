@@ -183,7 +183,7 @@ function TileGridBlock({ props, read, press }: { props: Props; read: RecordReade
   return (
     <>
       <FocusScope.Provider value={`grid:${source}`}>
-        <FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: m.small ? -8 : -12 }}>
+        <FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: m.look.sheetPx(m.small ? -8 : -12) }}>
           {items.map((card, index) => (
             <MusicTile key={card.id} card={card} size={size} preferred={index === 0} testID={`music-albums-${card.id}`}
               subtitle={subtitle === 'yearByline' ? joinMeta([card.yearLabel, card.media?.byline]) || undefined : shelfSubtitle(card, subtitle)} />

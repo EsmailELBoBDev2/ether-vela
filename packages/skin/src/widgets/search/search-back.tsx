@@ -6,6 +6,8 @@ import { View } from 'react-native';
 import { gutter } from '../../resolve/vela-base/look';
 import { searchControlFocus } from '../../resolve/vela-base/search';
 import { APressable, Glyph, NO_RING, overlaid, useInteraction, Words } from '../common/controls';
+import { documentScale } from '../../css';
+import { useHost } from '../../host';
 import { useLook } from '../common/look';
 
 /** The testID native search reads to keep Return's focus on what was found, not on Back. */
@@ -13,6 +15,7 @@ export const SEARCH_BACK_ID = 'search-back';
 
 export function SearchBack({ onPress }: { onPress(): void }) {
   const look = useLook();
+  const scale = documentScale(useHost().viewport);
   const { state, handlers } = useInteraction();
   const rows = overlaid(
     {
@@ -44,7 +47,7 @@ export function SearchBack({ onPress }: { onPress(): void }) {
         {...handlers}
       >
         <View style={{ transform: [{ rotate: '180deg' }] }}>
-          <Glyph symbol="forward-chevron" size={16} color={look.ui.ink} />
+          <Glyph inPoints symbol="forward-chevron" size={16 * scale} color={look.ui.ink} />
         </View>
         <Words rows={{ 'font-size': '14px', 'font-weight': '600' }} lines={1}>{label}</Words>
       </APressable>

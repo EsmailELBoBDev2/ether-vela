@@ -1,3 +1,4 @@
+import { sheetScale } from '@vela/skin/src/tv-scale';
 import { useSearchReturn } from './search-return';
 import { retainedHost } from './retained-host';
 // One route drawn by the active document: the shell's tree around the route's tree. A document
@@ -5,7 +6,7 @@ import { retainedHost } from './retained-host';
 // library, a collection) adds it to the host with `page`.
 import { useIsFocused, usePathname } from 'expo-router';
 import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Platform, Text, View } from 'react-native';
+import { Animated, Platform, ScrollView, Text, View } from 'react-native';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
@@ -108,11 +109,13 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const doc = contentHost?.doc;
   const tree = node ?? (sharedTitle ? doc?.seriesTitle : doc?.routes[route]);
   if (vela.docError) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
-        <Text style={{ color: '#f5f1e9', fontSize: 18 }}>{vela.docError}</Text>
-      </View>
-    );
+    const scale = sheetScale(vela.viewport.height, vela.viewport.tvInterfaceSize);
+    const copy = <Text accessibilityRole="alert" style={{ color: '#f5f1e9', fontSize: 18 * scale }}>{vela.docError}</Text>;
+    if (vela.viewport.tvInterfaceSize !== undefined) return <ScrollView
+      contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 32 * scale }}>
+      {copy}
+    </ScrollView>;
+    return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>{copy}</View>;
   }
   if (sharedShell && (!drawn || !contentHost)) {
     return <SectionSkeleton host={host} />;

@@ -12,7 +12,7 @@ import { HostContext, useHost, type SkinHost } from '../host';
 import { useServerSwitch } from './auth/servers';
 import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
-import { confirmAction } from './common/confirm';
+import { useConfirmAction } from './common/confirm';
 import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
 import { resolutionClass } from './player/bar-facts';
 import { rate } from './player/present';
@@ -154,7 +154,7 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
             <SheetChoice label="Close" disabled={!open} run={onClose} controlRef={entryId === undefined ? entry : undefined}
               style={focused => ({ width: px(44), height: px(44), borderRadius: px(22), alignItems: 'center', justifyContent: 'center',
                 borderWidth: 2, borderColor: focused ? look.ui.accent : 'transparent', backgroundColor: focused ? look.ui.focusFill : 'transparent' })}>
-              <Glyph symbol="back" size={small ? 22 : px(26)} color={look.ui.ink} />
+              <Glyph inPoints symbol="back" size={small ? 22 : px(26)} color={look.ui.ink} />
             </SheetChoice>
             <Text accessibilityRole="header" style={look.text({ 'font-size': small ? '22px' : '30px', 'font-weight': '700' })}>Versions</Text>
           </View>
@@ -221,12 +221,12 @@ function AutoVersionCard({ version, selected, disabled, small, run, controlRef, 
             backgroundColor: look.ui.accent, paddingHorizontal: px(10), paddingVertical: px(2), borderRadius: 999, overflow: 'hidden',
           }]}>Auto</Text>
           {pick ? <Text style={look.text({ 'font-size': small ? '19px' : '24px', 'font-weight': '700' })}>{versionRowTitle(pick)}</Text> : null}
-          {selected ? <Glyph symbol="checkmark" size={small ? 16 : px(20)} color={look.ui.accent} /> : null}
+          {selected ? <Glyph inPoints symbol="checkmark" size={small ? 16 : px(20)} color={look.ui.accent} /> : null}
         </View>
         <Text style={look.text({ 'font-size': small ? '14px' : '17px', color: '$ui.inkSecondary' })} numberOfLines={2}>{unavailable ? versionAvailability(version) : detail}</Text>
       </View>
       <View style={{ width: small ? 44 : px(52), height: small ? 44 : px(52), borderRadius: px(26), backgroundColor: look.ui.accent, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ marginLeft: px(3) }}><Glyph symbol="play-fill" size={small ? 20 : px(24)} color={look.ui.onAccent} /></View>
+        <View style={{ marginLeft: px(3) }}><Glyph inPoints symbol="play-fill" size={small ? 20 : px(24)} color={look.ui.onAccent} /></View>
       </View>
     </SheetChoice>
   );
@@ -266,7 +266,7 @@ function VersionRow({ version, selected, disabled, small, run, controlRef, first
         width: small ? 34 : px(40), height: small ? 34 : px(40), borderRadius: px(20), alignItems: 'center', justifyContent: 'center',
         borderWidth: selected ? 0 : 2, borderColor: look.ui.inkSecondary, backgroundColor: selected ? look.ui.accent : 'transparent',
       }}>
-        <View style={{ marginLeft: px(2) }}><Glyph symbol={selected ? 'checkmark' : 'play-fill'} size={small ? 14 : px(16)} color={selected ? look.ui.onAccent : look.ui.inkSecondary} /></View>
+        <View style={{ marginLeft: px(2) }}><Glyph inPoints symbol={selected ? 'checkmark' : 'play-fill'} size={small ? 14 : px(16)} color={selected ? look.ui.onAccent : look.ui.inkSecondary} /></View>
       </View>}
     </SheetChoice>
   );
@@ -387,6 +387,7 @@ export function TitleActions() {
 const SAVE_FILE_NOTE = 'This browser may clear stored videos, so Vela saves the file to your downloads instead.';
 
 function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: string; name: string; onError(message: string): void; onNote(message: string): void }) {
+  const confirmAction = useConfirmAction();
   const vela = useVela();
   const host = useHost();
   const switcher = useServerSwitch();

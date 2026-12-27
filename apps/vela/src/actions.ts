@@ -20,7 +20,7 @@ import { openMediaTitle } from './media/actions';
 import { closeModal } from './modal-motion';
 import { seasonByKey } from './detail-season';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
-import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
+import type { useConfirmAction } from '@vela/skin/src/widgets/common/confirm';
 import { clientLaunchParentOrigin } from './data/platform';
 
 const TITLE_KINDS = ['', 'movie', 'show', 'season', 'episode'];
@@ -38,6 +38,7 @@ export interface Dispatcher {
 }
 
 interface Context {
+  confirmAction: ReturnType<typeof useConfirmAction>;
   store: Store;
   view: ViewState;
   live: LiveController | null;
@@ -59,7 +60,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv }: Context): Dispatcher {
+export function useDispatcher({ confirmAction, store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv }: Context): Dispatcher {
   const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -255,7 +256,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       default:
         notYet(action, arg);
     }
-  }, [store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv]);
+  }, [confirmAction, store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview, chooseLiveTv]);
 
   return { dispatch, loadMore };
 }

@@ -1,11 +1,12 @@
 import { downloadPercent, formatDownloadBytes, isPlayableDownload, type DownloadRecord, type DownloadsState } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { episodeSpoilersFor, numberedEpisode } from '@vela/skin/src/episode-spoilers';
+import { useSheetStyles } from '@vela/skin/src/sheet-styles';
 import { HostContext, useHost } from '@vela/skin/src/host';
 import { Alert as Notice, Glyph, Heading, Pill, Words } from '@vela/skin/src/widgets/common/controls';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { RoundButton } from '@vela/skin/src/widgets/media/parts';
-import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
+import { useConfirmAction } from '@vela/skin/src/widgets/common/confirm';
 import { Image } from 'expo-image';
 import { router } from '../src/router';
 import { useEffect, useState } from 'react';
@@ -26,12 +27,15 @@ export default function Downloads() {
 }
 
 function DownloadLibrary() {
+  const confirmAction = useConfirmAction();
   const store = useVela();
   const { ui } = useLook();
-  const width = useHost().viewport.width;
-  const wide = width >= 640;
+  const styles = useSheetStyles(downloadStyles);
+  const { width, tvInterfaceSize } = useHost().viewport;
+  const tv = tvInterfaceSize !== undefined;
+  const wide = tv || width >= 640;
   // A desktop window gives the list more room, so a row's actions sit on one line beside its title.
-  const roomy = width >= 1200;
+  const roomy = tv || width >= 1200;
   const { items, usedBytes, hydrated, error, traits, persisted, settings, awaitingElsewhere } = useVelaState(state => state.downloads);
   const serverName = useVelaState(state => state.auth.serverName);
   const toggleWifi = () => {
@@ -94,7 +98,7 @@ function DownloadLibrary() {
         {storageNotice(traits, persisted) ? <View testID="downloads-storage-notice">
           <Words rows={{ 'font-size': '14px', color: '$ui.inkSecondary' }}>{storageNotice(traits, persisted)}</Words>
         </View> : null}
-        {items.map((item, index) => <DownloadRow key={item.titleId} item={item} first={index === 0} online={online} wide={wide} busy={!!busy}
+        {items.map((item, index) => <DownloadRow key={item.titleId} item={item} styles={styles} first={index === 0} online={online} wide={wide} busy={!!busy}
           reveal={traits.reveal ? () => void perform(item.titleId, () => store.downloads.reveal(item.titleId)) : undefined}
           exportCopy={traits.export ? () => void perform(item.titleId, () => store.downloads.exportCopy(item.titleId)) : undefined}
           play={() => router.push({ pathname: '/watch/[id]', params: { id: item.titleId } })}
@@ -128,8 +132,8 @@ function storageNotice(traits: DownloadsState['traits'], persisted: boolean | nu
     : 'Downloads are kept in this browser\'s storage for this site. Clearing site data or uninstalling the app removes them.';
 }
 
-function DownloadRow({ item, first, online, wide, busy, play, pause, resume, remove, reveal, exportCopy }: {
-  item: DownloadRecord; first: boolean; online: boolean; wide: boolean; busy: boolean; play(): void; pause(): void; resume(): void; remove(name: string): void;
+function DownloadRow({ item, styles, first, online, wide, busy, play, pause, resume, remove, reveal, exportCopy }: {
+  item: DownloadRecord; styles: typeof downloadStyles; first: boolean; online: boolean; wide: boolean; busy: boolean; play(): void; pause(): void; resume(): void; remove(name: string): void;
   reveal?: () => void; exportCopy?: () => void;
 }) {
   const store = useVela();
@@ -205,7 +209,7 @@ function DownloadRow({ item, first, online, wide, busy, play, pause, resume, rem
   );
 }
 
-const styles = StyleSheet.create({
+const downloadStyles = StyleSheet.create({
   page: { flex: 1 },
   content: { width: '100%', maxWidth: 800, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 14 },
   wideContent: { paddingHorizontal: 40 },

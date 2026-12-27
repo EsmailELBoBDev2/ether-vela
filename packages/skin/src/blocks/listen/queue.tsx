@@ -54,15 +54,15 @@ export function QueuePanel({ onClose, options = {} }: { onClose?(): void; option
   ));
   return (
     <View style={{ flex: 1 }} testID="music-queue">
-      {options.header === false ? null : <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 16, paddingBottom: 6 }}>
+      {options.header === false ? null : <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: m.look.sheetPx(18), paddingTop: m.look.sheetPx(16), paddingBottom: m.look.sheetPx(6) }}>
         <Text accessibilityRole="header" style={[m.text({ 'font-size': '18px', 'font-weight': '750', color: '$ui.ink' }), heading]}>{msg('music.queue')}</Text>
         {onClose ? <IconButton symbol="close" label={msg('ui.close')} onPress={onClose} size={32} iconSize={16} /> : null}
       </View>}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 18 }}>
-        {now ? <><Heading label={msg('media.player.nowPlaying')} /><QueueRow card={now} section="now" index={0} position={queue?.at ?? 0} current playing={playing} /></> : <Text style={[m.text({ 'font-size': '14px', color: '$ui.inkQuiet' }), { padding: 12 }]}>{msg('media.player.nothingNext')}</Text>}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: m.look.sheetPx(8), paddingBottom: m.look.sheetPx(18) }}>
+        {now ? <><Heading label={msg('media.player.nowPlaying')} /><QueueRow card={now} section="now" index={0} position={queue?.at ?? 0} current playing={playing} /></> : <Text style={[m.text({ 'font-size': '14px', color: '$ui.inkQuiet' }), { padding: m.look.sheetPx(12) }]}>{msg('media.player.nothingNext')}</Text>}
         {mine.length ? (
           <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: m.look.sheetPx(8) }}>
               <Heading label={msg('music.nextInQueue')} />
               <Pressable onPress={() => store.audio.clearQueued()} accessibilityRole="button" style={NO_RING}><Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: '$ui.inkSecondary' })}>{msg('music.clearQueue')}</Text></Pressable>
             </View>
@@ -89,7 +89,7 @@ export function QueuePanel({ onClose, options = {} }: { onClose?(): void; option
 function Heading({ label }: { label: string }) {
   const m = useMediaLook();
   const part = usePart('queue.section');
-  return <Text style={[m.text({ 'font-size': '14px', 'font-weight': '700', color: '$ui.inkSecondary' }), { paddingHorizontal: 10, paddingTop: 16, paddingBottom: 6 }, part.box, part.text]}>{label}</Text>;
+  return <Text style={[m.text({ 'font-size': '14px', 'font-weight': '700', color: '$ui.inkSecondary' }), { paddingHorizontal: m.look.sheetPx(10), paddingTop: m.look.sheetPx(16), paddingBottom: m.look.sheetPx(6) }, part.box, part.text]}>{label}</Text>;
 }
 
 interface QueueDrag { dragging: number; over: number; start(position: number): void; enter(position: number): void; drop(position: number): void; end(): void }
@@ -136,14 +136,14 @@ function QueueRow({ card, section, index, position, drag, current = false, playi
   const marker = draggable && draggable.dragging >= 0 && draggable.over === position && draggable.dragging !== position ? (draggable.dragging < position ? 'bottom' : 'top') : '';
   const row = (
     <Surface onPress={onPlay} label={[card.name, card.media?.byline].filter(Boolean).join(', ')} selected={current}
-      style={(lit, focus) => [{ borderRadius: 8, backgroundColor: lit ? m.ui.control : current ? alpha(m.ui.accent, 0.1) : 'transparent' }, transition('background-color', 120),
+      style={(lit, focus) => [{ borderRadius: m.look.sheetPx(8), backgroundColor: lit ? m.ui.control : current ? alpha(m.ui.accent, 0.1) : 'transparent' }, transition('background-color', 120),
         rowStyle?.({ hover: lit, focus }), draggable?.dragging === position ? { opacity: 0.5 } : null]}
       contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 6 }}>
       {lit => templated ? look.template!('queue.row', card, { index, section, active: current, playing, lit }, index) : (
         <>
           <View pointerEvents="none">
-            <Cover uri={card.poster} fit={card.posterFit} shape="square" size={46} title={card.name} accent={card.accent} lift={0.2} />
-            {current && playing ? <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 4 }}><Meter color="#ffffff" /></View> : null}
+            <Cover uri={card.poster} fit={card.posterFit} shape="square" size={m.look.sheetPx(46)} title={card.name} accent={card.accent} lift={0.2} />
+            {current && playing ? <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: m.look.sheetPx(4) }}><Meter color="#ffffff" /></View> : null}
           </View>
           <View pointerEvents="none" style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[m.text({ 'font-size': '14px', 'font-weight': '600', color: current ? m.ui.accent : '$ui.ink' }), rowText, title]}>{card.name}</Text>
@@ -159,7 +159,7 @@ function QueueRow({ card, section, index, position, drag, current = false, playi
   return (
     <View ref={ref}>
       {row}
-      {marker ? <View pointerEvents="none" style={{ position: 'absolute', left: 8, right: 8, height: 2, borderRadius: 1, backgroundColor: m.ui.accent, [marker]: -1 }} /> : null}
+      {marker ? <View pointerEvents="none" style={{ position: 'absolute', left: m.look.sheetPx(8), right: m.look.sheetPx(8), height: m.look.sheetPx(2), borderRadius: m.look.sheetPx(1), backgroundColor: m.ui.accent, [marker]: -1 }} /> : null}
     </View>
   );
 }

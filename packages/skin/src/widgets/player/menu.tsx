@@ -127,7 +127,7 @@ export function MenuPanel({
         left: !native && fullWidth ? 0 : undefined,
         width: fullWidth ? (native ? anchor?.width : undefined)
           : Math.min(panelWidth, native && anchor ? anchor.width : panelWidth),
-        maxHeight: native && anchor ? Math.min(maxHeight, Math.max(44, anchor.top - look.size(24))) : maxHeight,
+        maxHeight: native && anchor ? Math.min(maxHeight, Math.max(look.size(44), anchor.top - look.size(24))) : maxHeight,
         borderRadius: Math.min(look.radiusPanel, look.size(18)),
         borderWidth: 1,
         borderColor: look.glassEdge,
@@ -432,7 +432,7 @@ export function SegmentRow({ initial, look, name, options, current, enabled, onP
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={name}
-        style={{ flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: 2, padding: 3, borderRadius: look.size(11), backgroundColor: look.control }}
+        style={{ flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: look.size(2), padding: look.size(3), borderRadius: look.size(11), backgroundColor: look.control }}
       >
         {options.map(option => (
           <Segment

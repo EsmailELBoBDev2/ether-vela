@@ -1,3 +1,4 @@
+import { useSheetStyles } from '../sheet-styles';
 import { msg } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
@@ -18,6 +19,7 @@ const FeedbackContext = createContext<{
 }>({ feedback: null, show() {}, clear() {} });
 
 export function WatchFeedbackProvider({ children, inTitle }: { children: ReactNode; inTitle: boolean }) {
+  const { overlay } = useSheetStyles(feedbackStyles);
   const session = useVelaState(state => state.auth.revision);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   useEffect(() => {
@@ -31,7 +33,7 @@ export function WatchFeedbackProvider({ children, inTitle }: { children: ReactNo
     clear: entry => setFeedback(current => current === entry ? null : current),
   }}>
     {children}
-    {!inTitle ? <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.overlay]}><WatchFeedbackToast /></View> : null}
+    {!inTitle ? <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, overlay]}><WatchFeedbackToast /></View> : null}
   </FeedbackContext.Provider>;
 }
 
@@ -40,6 +42,7 @@ export function useWatchFeedback() {
 }
 
 export function WatchFeedbackToast({ title }: { title?: string }) {
+  const styles = useSheetStyles(feedbackStyles);
   const vela = useVela();
   const { feedback, clear } = useContext(FeedbackContext);
   const [pending, setPending] = useState<Feedback | null>(null);
@@ -68,7 +71,7 @@ export function WatchFeedbackToast({ title }: { title?: string }) {
   </View>;
 }
 
-const styles = StyleSheet.create({
+const feedbackStyles = StyleSheet.create({
   overlay: { justifyContent: 'flex-end', alignItems: 'center', padding: Platform.isTV ? 48 : 24 },
   toast: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 12, maxWidth: '100%',
     marginHorizontal: 'auto', padding: 10, paddingLeft: 16, backgroundColor: '#14151a', borderColor: '#636570', borderWidth: 1, borderRadius: 12 },

@@ -62,19 +62,20 @@ export function RoundIcon({ name, label, onPress, size = 36, iconSize = 16, tv: 
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={[NO_RING, { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: lit ? m.ui.control : 'transparent',
-        transform: [{ scale: state.pressed ? 0.92 : state.focus && tv ? 1.1 : 1 }] }, state.focus && tv ? { borderWidth: 2, borderColor: m.ui.ink } : {}, transition('transform, background-color', 140)]}>
-      <SoundGlyph name={name} size={iconSize} color={lit ? m.ui.ink : m.ui.inkSecondary} />
+      style={[NO_RING, { width: m.sheetPx(size), height: m.sheetPx(size), borderRadius: m.sheetPx(size / 2), alignItems: 'center', justifyContent: 'center', backgroundColor: lit ? m.ui.control : 'transparent',
+        transform: [{ scale: state.pressed ? 0.92 : state.focus && tv ? 1.1 : 1 }] }, state.focus && tv ? { borderWidth: m.sheetPx(2), borderColor: m.ui.ink } : {}, transition('transform, background-color', 140)]}>
+      <SoundGlyph name={name} size={m.sheetPx(iconSize)} color={lit ? m.ui.ink : m.ui.inkSecondary} />
     </Pressable>
   );
 }
 
 /** One choice of several (a radio). `height` is its least height (a phone's comfortable touch target);
  * `preferFocus` gives it a TV's focus once. */
-export function Chip({ label, on, onPress, disabled = false, height = 32, scale = 1, preferFocus }: {
+export function Chip({ label, on, onPress, disabled = false, height = 32, scale: explicitScale, preferFocus }: {
   label: string; on: boolean; onPress(): void; disabled?: boolean; height?: number; scale?: number; preferFocus?: boolean;
 }) {
   const m = useSoundLook();
+  const scale = explicitScale ?? m.sheetScale;
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus && !disabled);
   const host = useHost();
@@ -119,9 +120,9 @@ export function Toggle({ on, onToggle, label, testID }: { on: boolean; onToggle(
   return (
     <Pressable {...handlers} onPress={() => onToggle(!on)} accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={label} testID={testID}
       {...(web ? { 'aria-checked': on } : {})}
-      style={[NO_RING, { width: 46, height: 28, borderRadius: 14, padding: 3, justifyContent: 'center', backgroundColor: on ? m.ui.accent : alpha(m.ui.ink, 0.22) },
-        state.focus ? (tv ? { borderWidth: 2, borderColor: m.ui.ink } : m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` })) : {}, transition('background-color', 160)]}>
-      <View style={[{ width: 22, height: 22, borderRadius: 11, backgroundColor: on ? m.ui.onAccent : m.ui.ink, transform: [{ translateX: on ? 18 : 0 }] }, transition('transform', 180)]} />
+      style={[NO_RING, { width: m.sheetPx(46), height: m.sheetPx(28), borderRadius: m.sheetPx(14), padding: m.sheetPx(3), justifyContent: 'center', backgroundColor: on ? m.ui.accent : alpha(m.ui.ink, 0.22) },
+        state.focus ? (tv ? { borderWidth: m.sheetPx(2), borderColor: m.ui.ink } : m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` })) : {}, transition('background-color', 160)]}>
+      <View style={[{ width: m.sheetPx(22), height: m.sheetPx(22), borderRadius: m.sheetPx(11), backgroundColor: on ? m.ui.onAccent : m.ui.ink, transform: [{ translateX: m.sheetPx(on ? 18 : 0) }] }, transition('transform', 180)]} />
     </Pressable>
   );
 }
@@ -149,11 +150,11 @@ export function Slider({ value, onChange, label, testID }: { value: number; onCh
       {...(web ? { onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onKeyDown: (e: { key: string; preventDefault(): void }) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); onChange(Math.min(1, Math.max(0, value + (e.key === 'ArrowLeft' ? -0.05 : 0.05)))); }
       } } as object : {})}
-      style={[NO_RING, { flex: 1, height: 16, justifyContent: 'center' }, web ? ({ cursor: 'pointer' } as ViewStyle) : {}]}>
-      <View pointerEvents="none" style={{ height: 4, borderRadius: 2, backgroundColor: m.ui.track, overflow: 'hidden' }}>
+      style={[NO_RING, { flex: 1, height: m.sheetPx(16), justifyContent: 'center' }, web ? ({ cursor: 'pointer' } as ViewStyle) : {}]}>
+      <View pointerEvents="none" style={{ height: m.sheetPx(4), borderRadius: m.sheetPx(2), backgroundColor: m.ui.track, overflow: 'hidden' }}>
         <View style={[{ width: `${shown * 100}%`, height: '100%', backgroundColor: lit ? m.ui.accent : m.ui.ink }, transition('background-color', 120)]} />
       </View>
-      <View pointerEvents="none" style={[{ position: 'absolute', left: `${shown * 100}%`, marginLeft: -6, width: 12, height: 12, borderRadius: 6, backgroundColor: m.ui.ink, opacity: lit ? 1 : 0 } as ViewStyle, transition('opacity', 120)]} />
+      <View pointerEvents="none" style={[{ position: 'absolute', left: `${shown * 100}%`, marginLeft: m.sheetPx(-6), width: m.sheetPx(12), height: m.sheetPx(12), borderRadius: m.sheetPx(6), backgroundColor: m.ui.ink, opacity: lit ? 1 : 0 } as ViewStyle, transition('opacity', 120)]} />
     </View>
   );
 }

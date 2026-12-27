@@ -198,7 +198,7 @@ export function ReaderPage({ card, open, engine, settings, onSettings, onLocatio
           accessibilityLabel={card.name}>
           {engine?.Surface ? <engine.Surface page={theme.page} /> : null}
         </View>
-        {!engine ? <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', padding: 32 }} accessibilityRole="alert">
+        {!engine ? <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', padding: m.look.sheetPx(32) }} accessibilityRole="alert">
           <Text style={m.text({ 'font-size': '16px', color: theme.ink, 'text-align': 'center' })}>{msg('media.reader.unsupported')}</Text>
         </View> : null}
         {engine && !book && !failed ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>

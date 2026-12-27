@@ -3,10 +3,12 @@ import { router } from '../src/router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { msg } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
+import { useSheetStyles } from '@vela/skin/src/sheet-styles';
 import { SkinRoot } from '@vela/skin';
 import { useVela } from '../src/vela';
 
 export default function NotFound() {
+  const styles = useSheetStyles(notFoundStyles);
   const vela = useVela();
   const host = vela.host('home', 'home');
   const shell = vela.doc?.shell;
@@ -28,7 +30,7 @@ export default function NotFound() {
   return <SkinRoot host={{ ...host, children: content }} node={shell} />;
 }
 
-const styles = StyleSheet.create({
+const notFoundStyles = StyleSheet.create({
   page: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 32, backgroundColor: '#090b0e' },
   eyebrow: { color: '#9da7b4', fontSize: 15, fontWeight: '700', letterSpacing: 2 },
   title: { color: '#f5f1e9', fontSize: 34, fontWeight: '700', textAlign: 'center' },

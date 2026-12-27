@@ -19,6 +19,7 @@ import { focusElement, focusTarget, type Focusable } from '../../escape';
 import { useSearchFocus } from './use-search-focus';
 import { useSearchDoneFocus } from './done-focus';
 import { RevealContext } from '../../tv-reveal';
+import { useSheetLength, useSheetStyles } from '../../sheet-styles';
 import { measure, useHost } from '../../host';
 import { SYMBOLS } from '../../icons';
 import { fontSizeOf, textStyle } from '../../translate';
@@ -44,6 +45,8 @@ function Glyph({ symbol, size, color }: { symbol: 'search' | 'close'; size: numb
 
 export function SearchField() {
   const host = useHost();
+  const styles = useSheetStyles(searchStyles);
+  const px = useSheetLength();
   const query = useQueryText();
   const ui = useMemo(() => resolveUi(host.doc.document.ui), [host.doc.document]);
   const lightGlass = luminance(ui.ink) < 0.5;
@@ -70,10 +73,10 @@ export function SearchField() {
   }, [ui, host.viewport, baseSize.font]);
 
   const lineBox = searchLineBox(text.fontSize ?? baseSize.font, fontScale);
-  const size = { ...baseSize, height: Math.max(baseSize.height, lineBox.height + 16) };
+  const size = { ...baseSize, height: Math.max(px(baseSize.height), lineBox.height + px(16)), clear: px(baseSize.clear), glyph: px(baseSize.glyph) };
 
   // The document's control corners: a pill by default, square for square-control documents.
-  const radius = Math.min(ui.radiusControl, size.height / 2);
+  const radius = Math.min(px(ui.radiusControl), size.height / 2);
   const shadow = compact
     ? (focused ? `0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}` : `inset 0px 1px 0px ${ui.glassEdge}`)
     : focused
@@ -141,7 +144,7 @@ export function SearchField() {
     : msg('ui.searchPlaceholder');
   const hintColor = lightGlass ? ui.inkSecondary : ui.inkQuiet;
   // An active TV IME can restart its editor when the font changes on the first character.
-  const inputText = query.text === '' && !guidedTvFocus() ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
+  const inputText = query.text === '' && !guidedTvFocus() ? { ...quiet, fontSize: Math.max(px(16), quiet.fontSize ?? px(16)) } : text;
   const clearQuery = () => {
     // A second clear may begin after the input applied the previous correction without emitting
     // a change event. Its backing text can match either the last native edit or the controlled value.
@@ -212,8 +215,8 @@ export function SearchField() {
     : null;
 
   return (
-    <View style={[styles.page, { paddingTop: pageTop + (compact ? 24 : 40), paddingHorizontal: compact ? 18 : 36 }]}>
-      <Text accessibilityRole="header" style={[text, { color: ui.ink, fontSize: compact ? 28 : 38, fontWeight: '700' }]}>{msg('ui.search')}</Text>
+    <View style={[styles.page, { paddingTop: pageTop + px(compact ? 24 : 40), paddingHorizontal: px(compact ? 18 : 36) }]}>
+      <Text accessibilityRole="header" style={[text, { color: ui.ink, fontSize: px(compact ? 28 : 38), fontWeight: '700' }]}>{msg('ui.search')}</Text>
       <View ref={fieldBounds} style={[styles.field, field, ring]}
         {...(Platform.OS === 'web' ? { dataSet: { velaDirectionRow: '' } } : {})}>
         {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
@@ -289,7 +292,7 @@ export function SearchField() {
               },
             ]}
           >
-            <Glyph symbol="close" size={compact ? 14 : 16} color={clearLit ? ui.inkInverse : ui.ink} />
+            <Glyph symbol="close" size={px(compact ? 14 : 16)} color={clearLit ? ui.inkInverse : ui.ink} />
           </Pressable>
         ) : null}
         {typing ? (
@@ -316,7 +319,7 @@ const REGULAR = { height: FIELD_HEIGHT, clear: CLEAR_SIZE, font: 17, glyph: 20 }
 // The clear button is drawn at 36pt; the field's 44pt height is its touch target.
 const COMPACT = { height: 44, clear: 36, font: 16, glyph: 18 };
 
-const styles = StyleSheet.create({
+const searchStyles = StyleSheet.create({
   page: { width: '100%', maxWidth: 840, alignSelf: 'center', gap: 16 },
   field: {
     flexDirection: 'row',

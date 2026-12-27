@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
-import { sheetScale } from '../src/tv-scale';
+import { scaleStyleSheet, sheetScale, sheetViewport, tvCanvasScale } from '../src/tv-scale';
 import { tvPixelScale } from '../src/tv-pixel-scale';
-import { tvCanvasScale } from '../src/tv-scale';
 
 test('settings geometry occupies the same share of each TV canvas', () => {
   for (const height of [360, 540, 720, 1080]) {
@@ -39,4 +38,39 @@ test('a page in phone points takes the same share of an Android TV and an Apple 
     expect(sheetScale(540, size) / 540).toBeCloseTo(sheetScale(1080, size) / 1080);
   expect(sheetScale(1080, 'large')).toBeGreaterThan(sheetScale(1080, 'normal'));
   expect(sheetScale(844)).toBe(1);
+});
+
+test('fixed host CSS scales from the sheet design without replacing document measurements', () => {
+  const document = { width: 960, height: 540, pxScale: 0.625, tvInterfaceSize: 'small' } as const;
+  expect(sheetViewport(document).pxScale).toBeCloseTo(0.7);
+  expect(document.pxScale).toBe(0.625);
+
+  const desktop = { width: 1920, height: 1080, pxScale: 1, tvInterfaceSize: undefined };
+  expect(sheetViewport(desktop)).toBe(desktop);
+  for (const size of ['small', 'normal', 'large'] as const) {
+    expect(sheetScale(720, size) / 720).toBeCloseTo(sheetScale(540, size) / 540);
+  }
+});
+
+test('fixed styles scale point lengths and keep ratios, enums, percentages and layering', () => {
+  const styles = {
+    panel: { maxWidth: '90%', paddingHorizontal: 24, rowGap: 10, flex: 1, flexBasis: 100, zIndex: 3, opacity: 0.5, aspectRatio: 1.5 },
+    title: { fontSize: 20, lineHeight: 24, fontWeight: '700', marginTop: -4, borderTopLeftRadius: 12 },
+  };
+  const scaled = scaleStyleSheet(styles, sheetScale(1080, 'small'));
+  expect(scaled.panel).toEqual({
+    ...styles.panel, paddingHorizontal: 24 * 1.4, rowGap: 14, flexBasis: 140,
+  });
+  expect(scaled.title.fontSize).toBe(28);
+  expect(scaled.title.lineHeight).toBeCloseTo(33.6);
+  expect(scaled.title.marginTop).toBeCloseTo(-5.6);
+  expect(scaled.title.borderTopLeftRadius).toBeCloseTo(16.8);
+  expect(scaled.title.fontWeight).toBe('700');
+  expect(styles.title.fontSize).toBe(20);
+  expect(scaleStyleSheet(styles, sheetScale(1080))).toBe(styles);
+
+  const layout = scaleStyleSheet({ row: { height: 44 }, poster: { width: 70 } }, sheetScale(540, 'large'));
+  const apple = scaleStyleSheet({ row: { height: 44 }, poster: { width: 70 } }, sheetScale(1080, 'large'));
+  expect(layout.row.height * 2).toBeCloseTo(apple.row.height);
+  expect(layout.poster.width * 2).toBeCloseTo(apple.poster.width);
 });

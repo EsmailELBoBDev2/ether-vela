@@ -1,3 +1,4 @@
+import { useSheetLength } from '../../sheet-styles';
 import { createContext, useContext, type RefObject } from 'react';
 import { Keyboard, Text, View, type TextStyle } from 'react-native';
 import { msg } from '@vela/core';
@@ -15,10 +16,11 @@ export function VelaKeyboardButton({ control, onPress, labelStyle }: {
   onPress(): void;
   labelStyle: TextStyle;
 }) {
+  const sheetPx = useSheetLength();
   const ui = resolveUi(useHost().doc.document.ui);
   return (
     <Pressable ref={control as never} accessibilityRole="button" accessibilityLabel={msg('ui.velaSearchKeyboard')}
-      testID="vela-search-keyboard-button" onPress={onPress} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
+      testID="vela-search-keyboard-button" onPress={onPress} style={{ paddingHorizontal: sheetPx(12), paddingVertical: sheetPx(10) }}>
       <Text style={[labelStyle, { color: ui.ink }]}>{msg('ui.velaSearchKeyboard')}</Text>
     </Pressable>
   );
@@ -29,6 +31,7 @@ export function SearchChoices({ text, onPick, labelStyle }: {
   onPick(text: string): void;
   labelStyle: TextStyle;
 }) {
+  const sheetPx = useSheetLength();
   const host = useHost();
   const ui = resolveUi(host.doc.document.ui);
   const history = useSearchHistory();
@@ -36,15 +39,15 @@ export function SearchChoices({ text, onPick, labelStyle }: {
   const choices = recent ? history?.recent.slice(0, 4) : titleSuggestions(text, host.env.search, host.env.episodeSpoilers);
   if (!choices?.length) return null;
   return (
-    <View style={{ gap: 6, marginTop: 12 }} testID={recent ? 'recent-searches' : 'title-suggestions'}>
+    <View style={{ gap: sheetPx(6), marginTop: sheetPx(12) }} testID={recent ? 'recent-searches' : 'title-suggestions'}>
       <Text style={[labelStyle, { color: ui.inkSecondary }]}>{msg(recent ? 'listening.recentSearches' : 'ui.titleSuggestions')}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: sheetPx(8) }}>
         {choices.map(title => (
           <Pressable key={title} accessibilityRole="button" onPress={() => {
             Keyboard.dismiss();
             history?.remember(title);
             onPick(title);
-          }} style={{ borderRadius: ui.radiusControl, backgroundColor: ui.control, padding: 10, maxWidth: '45%' }}>
+          }} style={{ borderRadius: ui.radiusControl, backgroundColor: ui.control, padding: sheetPx(10), maxWidth: '45%' }}>
             <Text numberOfLines={1} style={[labelStyle, { color: ui.ink }]}>{title}</Text>
           </Pressable>
         ))}

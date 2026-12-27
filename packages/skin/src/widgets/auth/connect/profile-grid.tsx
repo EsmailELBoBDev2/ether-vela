@@ -5,6 +5,7 @@ import { focusElement } from '../../../escape';
 import { GRID_DRAWN } from '../../../grid-focus';
 import { isTvFocus } from '../../../tv-focus';
 import { useHost } from '../../../host';
+import { sheetScale } from '../../../tv-scale';
 import { tvInterfaceMultiplier } from '../../../tv-pixel-scale';
 import { APressable, Glyph, Heading, NO_RING, overlaid, useInteraction, Words } from '../../common/controls';
 import { useFocusClaim } from '../../common/focus-claim';
@@ -30,6 +31,7 @@ export function ProfileGrid<T extends ProfileTile>({ profiles, width, height, tv
   onChoose(profile: T): void;
 }) {
   const { viewport } = useHost();
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   const tvLayout = tvProfileGrid(width, height, viewport.tvInterfaceSize);
   const columns = tv ? tvLayout.columns : profileGridColumns(width);
   const gap = tv ? tvLayout.gap : 10;
@@ -56,7 +58,7 @@ export function ProfileGrid<T extends ProfileTile>({ profiles, width, height, tv
   }
   return <ScrollView testID={testID} style={tv || simple ? { flex: 1 } : { flexShrink: 1 }}
     removeClippedSubviews={false} keyboardShouldPersistTaps="handled"
-    contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: simple ? 56 : 12, gap: tv || simple ? 24 : 10 }}>
+    contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: (simple ? 56 : 12) * scale, gap: (tv || simple ? 24 : 10) * scale }}>
     {title ? <View style={{ alignItems: 'center' }}><Heading title={title} /></View> : null}
     <View nativeID={isTvFocus() ? GRID_DRAWN : undefined} style={{ gap }}>
       {profiles.map((profile, index) => index % columns === 0 ? <View key={profile.id} style={{ flexDirection: 'row', justifyContent: 'center', gap }}>

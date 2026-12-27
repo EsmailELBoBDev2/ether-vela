@@ -37,6 +37,7 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
     setSummary(request.mode === 'edit' ? request.summary : '');
     setConfirmDelete(false);
   }, [request]);
+  const useTvSheet = useHost().viewport.tvInterfaceSize !== undefined;
   const compact = compactMusic(m);
   const bottom = compact && !Platform.isTV;
   const insets = sheetInsets(useHost().viewport);
@@ -61,46 +62,51 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
   };
   const panel = m.box({ 'background-color': '$ui.popover', border: '1px solid $ui.glassEdge', 'box-shadow': '0px 30px 90px rgba(0,0,0,0.6)' });
   const field = (rows: Record<string, string>) => m.text({ 'font-size': '16px', color: '$ui.ink', ...rows });
-  const contentStyle = { padding: 28, gap: 18 };
-  const content = <>
+  const contentStyle = { padding: m.look.sheetPx(28), gap: m.look.sheetPx(18) };
+  const fields = <>
     <Text accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': '30px', color: '$ui.ink' })}>{editing ? msg('music.editDetails') : msg('music.newPlaylist')}</Text>
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: m.look.sheetPx(8) }}>
       <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{msg('music.playlistName')}</Text>
       <TextField ref={first} initialSheetFocus testID="playlist-drawer-name" value={name} onChangeText={setName} maxLength={200} placeholder={msg('music.playlistNamePlaceholder')} placeholderTextColor={m.ui.inkQuiet}
         onSubmitEditing={() => void save()} returnKeyType="done" accessibilityLabel={msg('music.playlistName')}
-        style={[field({}), { minHeight: 50, borderRadius: 12, paddingHorizontal: 14, backgroundColor: alpha(m.ui.ink, 0.06), borderWidth: 1, borderColor: m.ui.glassEdge }, NO_RING]} />
+        style={[field({}), { minHeight: m.look.sheetPx(50), borderRadius: m.look.sheetPx(12), paddingHorizontal: m.look.sheetPx(14), backgroundColor: alpha(m.ui.ink, 0.06), borderWidth: m.look.sheetPx(1), borderColor: m.ui.glassEdge }, NO_RING]} />
     </View>
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: m.look.sheetPx(8) }}>
       <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{msg('music.playlistDescription')}</Text>
       <TextField testID="playlist-drawer-summary" value={summary} onChangeText={setSummary} maxLength={1000} multiline placeholder={msg('music.playlistDescriptionPlaceholder')} placeholderTextColor={m.ui.inkQuiet}
         accessibilityLabel={msg('music.playlistDescription')}
-        style={[field({ 'line-height': '1.4' }), { minHeight: 110, borderRadius: 12, padding: 14, textAlignVertical: 'top', backgroundColor: alpha(m.ui.ink, 0.06), borderWidth: 1, borderColor: m.ui.glassEdge }, NO_RING]} />
+        style={[field({ 'line-height': '1.4' }), { minHeight: m.look.sheetPx(110), borderRadius: m.look.sheetPx(12), padding: m.look.sheetPx(14), textAlignVertical: 'top', backgroundColor: alpha(m.ui.ink, 0.06), borderWidth: m.look.sheetPx(1), borderColor: m.ui.glassEdge }, NO_RING]} />
     </View>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 }}>
+  </>;
+  const buttons = (
+    <View style={{ flexDirection: 'row', flexWrap: useTvSheet ? 'wrap' : 'nowrap', alignItems: 'center', gap: m.look.sheetPx(12), marginTop: m.look.sheetPx(6) }}>
       {editing ? (
-        <Pressable onPress={() => void remove()} testID="playlist-drawer-delete" accessibilityRole="button" style={[NO_RING, { paddingHorizontal: 14, height: 44, justifyContent: 'center', borderRadius: 22 }]}>
+        <Pressable onPress={() => void remove()} testID="playlist-drawer-delete" accessibilityRole="button" style={[NO_RING, { paddingHorizontal: m.look.sheetPx(14), height: m.look.sheetPx(44), justifyContent: 'center', borderRadius: m.look.sheetPx(22) }]}>
           <Text style={m.text({ 'font-size': '14px', 'font-weight': '700', color: confirmDelete ? m.ui.live : '$ui.inkSecondary' })}>{confirmDelete ? msg('music.deleteConfirm') : msg('music.deletePlaylist')}</Text>
         </Pressable>
       ) : null}
       <View style={{ flex: 1 }} />
-      <Pressable onPress={close} accessibilityRole="button" style={[NO_RING, { paddingHorizontal: 18, height: 44, justifyContent: 'center', borderRadius: 22 }]}>
+      <Pressable onPress={close} accessibilityRole="button" style={[NO_RING, { paddingHorizontal: m.look.sheetPx(18), height: m.look.sheetPx(44), justifyContent: 'center', borderRadius: m.look.sheetPx(22) }]}>
         <Text style={m.text({ 'font-size': '15px', 'font-weight': '700', color: '$ui.inkSecondary' })}>{msg('ui.cancel')}</Text>
       </Pressable>
       <Pressable onPress={() => void save()} disabled={!name.trim() || busy} testID="playlist-drawer-save" accessibilityRole="button"
-        style={[NO_RING, { paddingHorizontal: 22, height: 44, justifyContent: 'center', borderRadius: 22, backgroundColor: m.ui.accent, opacity: !name.trim() || busy ? 0.5 : 1 }, transition('opacity', 120)]}>
+        style={[NO_RING, { paddingHorizontal: m.look.sheetPx(22), height: m.look.sheetPx(44), justifyContent: 'center', borderRadius: m.look.sheetPx(22), backgroundColor: m.ui.accent, opacity: !name.trim() || busy ? 0.5 : 1 }, transition('opacity', 120)]}>
         <Text style={m.text({ 'font-size': '15px', 'font-weight': '750', color: m.ui.onAccent })}>{editing ? msg('music.save') : msg('music.create')}</Text>
       </Pressable>
     </View>
-  </>;
+  );
+  const content = <>{fields}{buttons}</>;
   return (
     <DismissScope open={!!request} dismiss={close}>
       <SheetModal openedBy={lastInput()} open={!!request} scrim="rgba(3,5,8,0.6)" onRequestClose={close} initialFocus={first}>
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { flexDirection: 'row', justifyContent: 'flex-end' }, Platform.isTV ? { justifyContent: 'center', alignItems: 'center' } : {}]} accessibilityViewIsModal>
           <Pressable accessible={false} focusable={false} onPress={close} style={StyleSheet.absoluteFill} />
-          {bottom
-            ? <BottomSheet insets={insets} testID="playlist-drawer" style={[panel, { borderRadius: 24 }]} contentContainerStyle={contentStyle}>{content}</BottomSheet>
-            : <View testID="playlist-drawer" style={[panel, contentStyle, { width: 440, borderTopLeftRadius: 24, borderBottomLeftRadius: 24 },
-                Platform.isTV ? { borderRadius: 24, width: 640 } : {}]}>{content}</View>}
+          {useTvSheet ? <BottomSheet insets={insets} testID="playlist-drawer" style={[panel, { width: '92%', maxWidth: m.look.sheetPx(640), borderRadius: m.look.sheetPx(24) }]}
+              contentContainerStyle={contentStyle} footer={<View style={{ padding: contentStyle.padding, paddingTop: 0 }}>{buttons}</View>}>{fields}</BottomSheet>
+            : bottom
+            ? <BottomSheet insets={insets} testID="playlist-drawer" style={[panel, { borderRadius: m.look.sheetPx(24) }]} contentContainerStyle={contentStyle}>{content}</BottomSheet>
+            : <View testID="playlist-drawer" style={[panel, contentStyle, { width: m.look.sheetPx(440), borderTopLeftRadius: m.look.sheetPx(24), borderBottomLeftRadius: m.look.sheetPx(24) },
+                Platform.isTV ? { borderRadius: m.look.sheetPx(24), width: m.look.sheetPx(640) } : {}]}>{content}</View>}
         </View>
       </SheetModal>
     </DismissScope>

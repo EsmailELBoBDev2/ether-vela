@@ -1,4 +1,4 @@
-import { tvControlScale } from '../tv-scale';
+import { sheetScale } from '../tv-scale';
 // One plugin surface drawn in a host slot (docs/plugin-screens.md: Surfaces): its document through
 // the screen host (ScreenView, inline rather than as a route), opened with the context Ether reads
 // and given the client-only context beside it. A surface is quiet: nothing draws until its first
@@ -76,7 +76,7 @@ export function SurfaceView({ surface, context, host, active = true, overPicture
   // still has a pointer, so a toast keeps its Dismiss there).
   const drawn = useMemo(() => {
     if (!overPicture) return doc === host.doc ? host : { ...host, doc };
-    const viewport = Platform.isTV ? { ...host.viewport, pxScale: tvControlScale(host.viewport.height, host.viewport.tvInterfaceSize), pxStep: 1 } : host.viewport;
+    const viewport = host.viewport.tvInterfaceSize !== undefined ? { ...host.viewport, pxScale: sheetScale(host.viewport.height, host.viewport.tvInterfaceSize), pxStep: 1 } : host.viewport;
     return { ...host, doc, viewport, env: { ...host.env, tv: Platform.isTV } };
   }, [host, doc, overPicture]);
   const channel = context.server.channel ?? context.local?.channel;

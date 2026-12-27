@@ -12,7 +12,7 @@ export function Dialog({ label, width, onClose, children, opaque = false, fullsc
   opaque?: boolean;
   fullscreen?: boolean;
 }) {
-  const look = useLook();
+  const look = useLook('sheet');
   useModalEscape(true, onClose);
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>

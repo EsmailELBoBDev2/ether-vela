@@ -61,6 +61,17 @@ describe('auth layout', () => {
     expect(tight.gap).toBeLessThan(roomy.gap);
     expect(taller.tight).toBe(false);
   });
+  test('the add-viewer form has the same proportions and density on both TV canvases', () => {
+    for (const size of ['small', 'normal', 'large'] as const) {
+      const android = authLayout({ ...viewport(960, 540), tvInterfaceSize: size });
+      const apple = authLayout({ ...viewport(1920, 1080), tvInterfaceSize: size });
+      expect(android.contentWidth * 2).toBeCloseTo(apple.contentWidth);
+      expect(android.gap * 2).toBeCloseTo(apple.gap);
+      expect(android.tight).toBe(apple.tight);
+      expect(android.controlHeight).toBe(apple.controlHeight);
+    }
+  });
+
   test('the display line box holds Instrument Serif’s ascender and descender', () => {
     // hhea ascent 990 + descent 310 per 1000 units: anything shorter clips the glyph tops on iOS.
     expect(DISPLAY_LINE_HEIGHT).toBeGreaterThanOrEqual(1.3);

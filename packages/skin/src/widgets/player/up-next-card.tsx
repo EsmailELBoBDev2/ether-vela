@@ -37,7 +37,7 @@ export function UpNextCard({ episode, look, width, height, deadline, remainingMs
     return () => animation.stop();
   }, [entrance, look.still]);
 
-  const layout = upNextPanelLayout(width, height, look.gutter, look.size(440));
+  const layout = upNextPanelLayout(width, height, look.gutter, look.size(440), look.scale);
   const art = episode.thumbnail || episode.backdrop || episode.poster;
   const metadata = [
     episode.seasonNumberLabel && episode.episodeNumberLabel
@@ -59,7 +59,7 @@ export function UpNextCard({ episode, look, width, height, deadline, remainingMs
         <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', gap: layout.gap }}>
           {art ? <Image testID="player-up-next-art" source={{ uri: art }} contentFit="cover"
             style={{ width: layout.artWidth, aspectRatio: 16 / 9, borderRadius: look.radiusControl }} /> : null}
-          <View style={{ flex: 1, gap: 3 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: look.size(3) }}>
             <Text accessibilityRole="header" style={look.text(12, 700, look.accent)}>{screenTitle}</Text>
             <Text testID="player-up-next-title" numberOfLines={2} style={look.text(19, 700)}>{episode.name}</Text>
             {metadata ? <Text numberOfLines={1} style={look.text(12, 600, look.inkSecondary)}>{metadata}</Text> : null}

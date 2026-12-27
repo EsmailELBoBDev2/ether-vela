@@ -16,9 +16,9 @@ export function ContentLoader({ inline = false }: { inline?: boolean }) {
   if (env.route === 'home' && env.homeSlow) return null;
   return <View testID={inline ? 'vela-inline-loader' : 'vela-content-loader'} pointerEvents="none" accessible={visible}
     accessibilityRole="progressbar" accessibilityLabel={msg('ui.findingTitles')}
-    style={{ minHeight: inline ? 48 : Math.max(220, viewport.height - 240), width: '100%', alignItems: 'center', justifyContent: 'center' }}>
+    style={{ minHeight: inline ? look.sheetPx(48) : Math.max(look.sheetPx(220), viewport.height - look.sheetPx(240)), width: '100%', alignItems: 'center', justifyContent: 'center' }}>
     {visible && <Animated.View style={look.still ? { animationName: { from: { opacity: 0.65 }, to: { opacity: 0.9 } }, animationDuration: 1600, animationIterationCount: 'infinite', animationDirection: 'alternate' } : undefined}>
-      <LaunchArt width={inline ? 76 : 200} height={inline ? 76 : 200} still={look.still} compact ink={look.ui.ink} accent={look.ui.accent} />
+      <LaunchArt width={look.sheetPx(inline ? 76 : 200)} height={look.sheetPx(inline ? 76 : 200)} still={look.still} compact ink={look.ui.ink} accent={look.ui.accent} />
     </Animated.View>}
   </View>;
 }

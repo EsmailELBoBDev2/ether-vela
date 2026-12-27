@@ -81,7 +81,7 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
   const pin = onPinStats ? (
     <Pressable testID="player-info-pin" accessibilityRole="button" focusable={factEntry.focusable}
       onPress={() => onPinStats(!statsPinned)}
-      style={({ focused }) => ({ minHeight: 44, justifyContent: 'center', paddingHorizontal: look.size(12), marginHorizontal: -look.size(12),
+      style={({ focused }) => ({ minHeight: look.size(44), justifyContent: 'center', paddingHorizontal: look.size(12), marginHorizontal: -look.size(12),
         borderRadius: look.radiusControl, backgroundColor: focused ? look.ink : look.controlHover })}>
       {({ focused }) => <Text style={look.text(13, 600, focused ? look.inkInverse : look.ink)}>
         {msg(statsPinned ? 'player.stats.unpin' : 'player.stats.pin')}

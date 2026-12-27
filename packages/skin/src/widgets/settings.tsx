@@ -119,7 +119,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
     <ScrollView ref={page} testID="settings-screen" style={{ flex: 1 }} scrollEventThrottle={16} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; }}>
       <View ref={controls} style={{ width: '100%', maxWidth: size(720), alignSelf: 'center', paddingHorizontal: size(20), paddingTop: size(16), paddingBottom: size(32), gap: size(24) }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: size(14) }}>
-          <RoundButton icon="back" size={size(44)} label={msg('ui.back')} onPress={onBack} testID="settings-back" />
+          <RoundButton inPoints icon="back" size={size(44)} label={msg('ui.back')} onPress={onBack} testID="settings-back" />
           <View style={{ flex: 1 }}><Heading title={msg('ui.settings')} /></View>
         </View>
         {keyboard && <Choices scale={scale} preferFocus={false} row={{
@@ -142,7 +142,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
         {problemReport && <View style={{ gap: size(10) }}>
           <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{msg('ui.about')}</Words>
           <Words rows={{ color: '$ui.inkSecondary' }}>{msg('diagnostics.version', { version: problemReport.version })}</Words>
-          <Pill focusId="report-a-problem" testID="report-a-problem" label={msg('diagnostics.title')} onPress={problemReport.open} align="flex-start" />
+          <Pill documentUnits focusId="report-a-problem" testID="report-a-problem" label={msg('diagnostics.title')} onPress={problemReport.open} align="flex-start" />
         </View>}
       </View>
     </ScrollView>

@@ -16,6 +16,7 @@ import { libraryQualifiers, manageableLibraries, msg, orderLibraries, viewerLibr
 import { useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
+import { useSheetStyles } from '@vela/skin/src/sheet-styles';
 import { useVela } from '../vela';
 
 // The layout pads only Android's system bars (app/_layout.tsx), so on iOS and the web the screen
@@ -23,6 +24,7 @@ import { useVela } from '../vela';
 const BARS: Edge[] = Platform.isTV || Platform.OS === 'android' ? [] : ['top', 'bottom'];
 
 export function LibrariesScreen() {
+  const styles = useSheetStyles(libraryStyles);
   const { store } = useVela();
   const active = useIsFocused();
   useNativeDismissal();
@@ -121,6 +123,7 @@ function Control({ label, column, disabled, preferred, onClaimed, onFocus, onPre
   style: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
+  const styles = useSheetStyles(controlStyles);
   const claim = useFocusClaim(preferred && !disabled);
   const [focused, setFocused] = useState(false);
   const button = useRef<ComponentRef<typeof Pressable>>(null);
@@ -149,11 +152,18 @@ function Control({ label, column, disabled, preferred, onClaimed, onFocus, onPre
     style={[styles.control, style, disabled && styles.disabled, focused && Platform.OS !== 'web' && styles.focused]}>{children}</Pressable>;
 }
 
-const styles = StyleSheet.create({ page: { flex: 1, backgroundColor: '#0d0f13', paddingHorizontal: 30, paddingTop: 30 }, top: { paddingLeft: 10, flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 }, eyebrow: { color: '#b9865f', fontSize: 10, fontWeight: '800', letterSpacing: 2 }, title: { color: '#f5f0e8', fontSize: 34, fontWeight: '700' },
-  hint: { color: '#aeb3bd', marginBottom: 20, maxWidth: 780 }, list: { flex: 1 }, rows: { gap: 10, paddingBottom: 40, maxWidth: 780 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, backgroundColor: '#22262d', borderRadius: 12, padding: 10 }, name: { flexGrow: 1, flexBasis: 100, minWidth: 0 }, nameText: { color: '#fff', fontSize: 17, fontWeight: '700' }, hidden: { color: '#878d98' }, detail: { color: '#aeb3bd', marginTop: 3 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 8 }, control: { borderWidth: 2, borderColor: 'transparent' }, focused: { borderColor: '#f5f1e9' }, disabled: { opacity: .3 },
+const libraryStyles = StyleSheet.create({ page: { flex: 1, backgroundColor: '#0d0f13', paddingHorizontal: 30, paddingTop: 30 }, top: { paddingLeft: 10, flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 }, eyebrow: { color: '#b9865f', fontSize: 10, fontWeight: '800', letterSpacing: 2 }, title: { color: '#f5f0e8', fontSize: 34, fontWeight: '700' },
+  hint: { fontSize: 14, color: '#aeb3bd', marginBottom: 20, maxWidth: 780 }, list: { flex: 1 }, rows: { gap: 10, paddingBottom: 40, maxWidth: 780 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, backgroundColor: '#22262d', borderRadius: 12, padding: 10 }, name: { flexGrow: 1, flexBasis: 100, minWidth: 0 }, nameText: { color: '#fff', fontSize: 17, fontWeight: '700' }, hidden: { color: '#878d98' }, detail: { fontSize: 14, color: '#aeb3bd', marginTop: 3 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   round: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#242830', alignItems: 'center', justifyContent: 'center' }, roundText: { color: '#fff', fontSize: 36, lineHeight: 38 }, step: { backgroundColor: '#353a44' }, arrow: { color: '#fff', fontSize: 19 },
-  button: { alignSelf: 'center', minHeight: 44, backgroundColor: '#915b3b', borderRadius: 12, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 18 }, buttonText: { color: '#fff', fontWeight: '700' }, toggle: { minWidth: 88 }, quiet: { backgroundColor: '#3b404a' }, reset: { alignSelf: 'flex-start', marginTop: 10, marginLeft: 10 },
-  failed: { alignItems: 'flex-start', gap: 12 }, error: { color: '#ffd0c9', backgroundColor: '#512a2a', padding: 10, borderRadius: 10 }, retry: { alignSelf: 'flex-start' }, empty: { color: '#aeb3bd', fontSize: 17, marginTop: 30 },
-  confirm: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, backgroundColor: '#352425', borderRadius: 12, padding: 10, marginTop: 10 }, confirmText: { color: '#ffd7d1', flexGrow: 1, flexBasis: 200 } });
+  button: { alignSelf: 'center', minHeight: 44, backgroundColor: '#915b3b', borderRadius: 12, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 18 }, buttonText: { fontSize: 14, color: '#fff', fontWeight: '700' }, toggle: { minWidth: 88 }, quiet: { backgroundColor: '#3b404a' }, reset: { alignSelf: 'flex-start', marginTop: 10, marginLeft: 10 },
+  failed: { alignItems: 'flex-start', gap: 12 }, error: { fontSize: 14, color: '#ffd0c9', backgroundColor: '#512a2a', padding: 10, borderRadius: 10 }, retry: { alignSelf: 'flex-start' }, empty: { color: '#aeb3bd', fontSize: 17, marginTop: 30 },
+  confirm: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, backgroundColor: '#352425', borderRadius: 12, padding: 10, marginTop: 10 }, confirmText: { fontSize: 14, color: '#ffd7d1', flexGrow: 1, flexBasis: 200 } });
+
+
+const controlStyles = StyleSheet.create({
+  control: { borderWidth: 2, borderColor: 'transparent' },
+  focused: { borderColor: '#f5f1e9' },
+  disabled: { opacity: 0.3 },
+});

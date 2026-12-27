@@ -1,3 +1,4 @@
+import { ConfirmActionContext, ConfirmDialog, useConfirmationRequests } from '@vela/skin/src/widgets/common/confirm';
 import { documentScale } from '@vela/skin/src/css';
 import { titleFrameRoom } from '@vela/skin/src/resolve/vela-base/title-layout';
 import type { DiagnosticPlayback } from '@vela/protocol/types';
@@ -740,7 +741,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   };
   // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
   useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, closeForSearch);
-  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null, chooseLiveTv });
+  const { request: confirmation, confirmAction } = useConfirmationRequests(tvInterfaceSize !== undefined && !!resolved.doc && fontsReady);
+  const { dispatch, loadMore } = useDispatcher({ confirmAction, store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null, chooseLiveTv });
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
   const viewport: Viewport = useMemo(
@@ -901,7 +903,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt, interfaceSize, viewport }),
     [store, host, resolved, openTitle, openViewerPicker, art, safeArea, setWatchReady, viewerReady, launchSettings, liveTvEntry, viewerPrompt, interfaceSize, viewport],
   );
-  const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
+  const overlayHost = confirmation || state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
   const content = (
     <VelaContext.Provider value={value}>
       {Platform.OS === 'web' && <DocumentTitle pathname={pathname} />}
@@ -920,8 +922,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         </Previews>
         {(pathname === '/' && state.auth.phase === 'signed-in' || exitConfirmationRequired && pathname === '/sign-in') && <ExitConfirmation
           host={host('home', '')} enabled={confirmExit}
-          overlayOpen={pickerOpen || viewerPickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching}
+          overlayOpen={!!confirmation || pickerOpen || viewerPickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching}
         />}
+        {confirmation && overlayHost ? <HostContext.Provider value={overlayHost}>
+          <ConfirmDialog title={confirmation.title} message={confirmation.message} action={confirmation.action}
+            onCancel={() => confirmation.settle(false)} onConfirm={() => confirmation.settle(true)} />
+        </HostContext.Provider> : null}
         {pickerOpen ? <AppearancePicker viewport={viewport} documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
         {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} viewport={authViewport} /> : null}
         {viewerPickerOpen && overlayHost ? <HostContext.Provider value={overlayHost}>
@@ -959,7 +965,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       </LaunchGate>
     </VelaContext.Provider>
   );
-  return <AppViewportContext value={viewport}>{content}</AppViewportContext>;
+  return <AppViewportContext value={viewport}><ConfirmActionContext.Provider value={confirmAction}>{content}</ConfirmActionContext.Provider></AppViewportContext>;
 }
 
 /** Names the web page after what is on show and the server, route by route. */

@@ -1,3 +1,4 @@
+import { useSheetStyles } from '../../sheet-styles';
 import { useCallback, useLayoutEffect, useRef, type ComponentRef } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type LayoutRectangle, type Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -45,7 +46,8 @@ export function InteractiveAppControls({ host, ...props }: Props) {
 
 function Controls({ trigger, retry, open, focusResume, status, notice, actions, companions, keyboard, quit, onToolbarLayout }: Omit<Props, 'host'>) {
   const host = useHost();
-  const { ui, text } = useLook();
+  const { ui, text, sheetPx: px } = useLook();
+  const styles = useSheetStyles(interactiveStyles);
   const insets = useSafeAreaInsets();
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
   const toolbarRef = useRef<ComponentRef<typeof View>>(null);
@@ -67,7 +69,7 @@ function Controls({ trigger, retry, open, focusResume, status, notice, actions, 
     if (Platform.OS === 'web' && open && focusResume) primaryRef.current?.focus();
   }, [open, focusResume]);
   const pairing = companions.find(item => item.url);
-  const widePairing = !!pairing && host.viewport.width >= 720;
+  const widePairing = !!pairing && host.viewport.width >= px(720);
   const nav = <ScrollView style={styles.scroll} contentContainerStyle={styles.rows}>
     {status ? <Text accessibilityLiveRegion="polite" style={text({ 'font-size': '14px' })} testID="interactive-status">{status}</Text> : null}
     {actions.map(({ id, ...action }, index) => <Button key={id} {...action} preferred={index === 0}
@@ -85,21 +87,21 @@ function Controls({ trigger, retry, open, focusResume, status, notice, actions, 
     {quit && <Button {...quit} buttonRef={exitRef} />}
     <Button label="Close menu" onPress={trigger.onPress} />
   </View>}</>;
-  const surface = { backgroundColor: cardMenuBackground(ui), borderColor: ui.glassEdgeStrong, borderRadius: ui.radiusPanel };
+  const surface = { backgroundColor: cardMenuBackground(ui), borderColor: ui.glassEdgeStrong, borderRadius: px(ui.radiusPanel) };
 
   return <View ref={overlayRef} collapsable={false} pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.overlay]}
     onLayout={onToolbarLayout ? reportToolbar : undefined}>
-    <View ref={toolbarRef} collapsable={false} style={[styles.toolbar, { top: insets.top + 12, right: insets.right + 12 }]}
+    <View ref={toolbarRef} collapsable={false} style={[styles.toolbar, { top: insets.top + px(12), right: insets.right + px(12) }]}
       onLayout={onToolbarLayout ? reportToolbar : undefined}>
       <Button {...trigger} preferred={!open} canFocus={!open} />
       {retry && <Button {...retry} />}
     </View>
-    {notice ? <View pointerEvents="none" style={[styles.notice, surface, { bottom: insets.bottom + 12 }]}>
+    {notice ? <View pointerEvents="none" style={[styles.notice, surface, { bottom: insets.bottom + px(12) }]}>
       <Text accessibilityLiveRegion="polite" style={text({ 'font-size': '14px' })} testID="interactive-notice">{notice}</Text>
     </View> : null}
     {(open || status) ? <View pointerEvents="box-none" style={[styles.center, {
-      paddingTop: insets.top + ui.controlHeight + 24, paddingBottom: insets.bottom + 12,
-      paddingLeft: insets.left + 12, paddingRight: insets.right + 12,
+      paddingTop: insets.top + px(ui.controlHeight + 24), paddingBottom: insets.bottom + px(12),
+      paddingLeft: insets.left + px(12), paddingRight: insets.right + px(12),
     }]}>
       <View style={[styles.panel, surface]} testID={open ? 'interactive-menu' : undefined}>
         {open && host.env.tv
@@ -115,14 +117,15 @@ function Button({ label, disabled, onPress, preferred, canFocus = true, buttonRe
   preferred?: boolean; canFocus?: boolean; buttonRef?: React.Ref<ComponentRef<typeof Pressable>>;
 }) {
   const { env } = useHost();
-  const { ui, text } = useLook();
+  const { ui, text, sheetPx: px } = useLook();
+  const styles = useSheetStyles(interactiveStyles);
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferred);
   return <FocusPressable ref={buttonRef} {...handlers} onPress={disabled ? undefined : onPress} accessibilityRole="button"
     accessibilityState={{ disabled }} focusable={canFocus} disabled={disabled && !env.tv} hasTVPreferredFocus={claim}
     style={[styles.button, {
-      minHeight: ui.controlHeight,
-      borderRadius: Math.min(ui.radiusControl, ui.radiusCard),
+      minHeight: px(ui.controlHeight),
+      borderRadius: px(Math.min(ui.radiusControl, ui.radiusCard)),
       backgroundColor: state.pressed || state.hover ? ui.controlHover : ui.control,
       borderColor: state.focus ? ui.accent : 'transparent',
       opacity: disabled ? 0.5 : 1,
@@ -131,7 +134,7 @@ function Button({ label, disabled, onPress, preferred, canFocus = true, buttonRe
   </FocusPressable>;
 }
 
-const styles = StyleSheet.create({
+const interactiveStyles = StyleSheet.create({
   overlay: { zIndex: 1 },
   toolbar: { position: 'absolute', flexDirection: 'row', gap: 8, zIndex: 1 },
   notice: { position: 'absolute', alignSelf: 'center', maxWidth: '90%', padding: 12, borderWidth: 1, zIndex: 1 },

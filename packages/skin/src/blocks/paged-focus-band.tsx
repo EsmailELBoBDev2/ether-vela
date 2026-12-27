@@ -107,7 +107,7 @@ function PagerArrow({ direction, compact, onPress }: { direction: -1 | 1; compac
         {...{ onMouseDown: (event: { preventDefault(): void }) => event.preventDefault() }}
         style={[button, { marginLeft: left, marginRight: right }]}>
         <View style={previous ? { transform: [{ rotate: '180deg' }] } : undefined}>
-          <Glyph symbol={pagerArrowSymbol} size={pagerArrowIconSize} color={look.ui.ink} />
+          <Glyph inPoints symbol={pagerArrowSymbol} size={pagerArrowIconSize} color={look.ui.ink} />
         </View>
       </Pressable>
     </View>

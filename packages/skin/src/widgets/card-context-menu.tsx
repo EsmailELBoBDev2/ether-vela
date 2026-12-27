@@ -200,8 +200,8 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   run(action: Action, dismiss: DismissMenu): void;
 }) {
   const host = useHost();
-  const look = useLook();
-  const [menuSize, setMenuSize] = useState<Size>({ width: PANEL_WIDTH, height: 1 });
+  const look = useLook('sheet');
+  const [menuSize, setMenuSize] = useState<Size>({ width: look.sheetPx(PANEL_WIDTH), height: 1 });
   const first = useRef<ComponentRef<typeof FocusPressable> | null>(null);
   const guide = useRef<Focusable | null>(null);
   const layerRef = useRef<unknown>(null);
@@ -234,7 +234,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   // iPhone it has a window of its own): the menu fits above it, or its last items sat under the bar
   // and a tap on "Go to album" opened Now Playing.
   const queued = useVelaState(state => !!state.audio.queue);
-  const dock = queued ? MINI_PLAYER_HEIGHT + Math.max(14, host.viewport.insets.bottom + 10) : 0;
+  const dock = queued ? look.sheetPx(MINI_PLAYER_HEIGHT) + Math.max(look.sheetPx(14), host.viewport.insets.bottom + look.sheetPx(10)) : 0;
   const viewport = cardMenuViewport(host.viewport, host.viewport.insets.bottom, dock);
   const placement = anchor.kind === 'point'
     ? placeAtPoint(anchor.point, menuSize, viewport)
@@ -328,7 +328,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   const skin = `${host.doc.id} ${host.doc.name}`.toLowerCase();
   const kids = skin.includes('kids');
   const broadcast = skin.includes('broadcast');
-  const radius = kids ? 20 : broadcast ? 5 : 13;
+  const radius = look.sheetPx(kids ? 20 : broadcast ? 5 : 13);
   const Trap = Platform.isTV ? TVFocusGuideView : View;
 
   return (
@@ -355,14 +355,14 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
               panelStyle,
               { borderRadius: radius },
               {
-                position: 'absolute', left: placement.x, top: placement.y, maxHeight: Math.max(0, viewport.height - 24), overflow: 'hidden',
+                position: 'absolute', left: placement.x, top: placement.y, maxHeight: Math.max(0, viewport.height - look.sheetPx(24)), overflow: 'hidden',
               } as ViewStyle,
               presenceStyle(measured && !leaving, { opacity: 1, scale: 0.96, y: -4 }, still, MOTION.enter, MOTION.quick),
               still ? null : { transitionProperty: 'transform' } as ViewStyle,
               measured ? null : { opacity: 0 },
             ]}
           >
-            <View style={{ paddingHorizontal: 12, paddingTop: 9, paddingBottom: 10, gap: 2 }}>
+            <View style={{ paddingHorizontal: look.sheetPx(12), paddingTop: look.sheetPx(9), paddingBottom: look.sheetPx(10), gap: look.sheetPx(2) }}>
               <Text numberOfLines={1} style={look.text({
                 'font-size': kids ? '15px' : '13px',
                 'font-weight': kids ? '750' : '650',
@@ -372,17 +372,17 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
               })}>{title}</Text>
               {meta ? <Text style={look.text({ 'font-size': '12px', 'font-weight': '550', color: '$ui.inkQuiet' })}>{meta}</Text> : null}
             </View>
-            <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: 6 }]} />
-            <ScrollView style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: 2 }} keyboardShouldPersistTaps="handled">
+            <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: look.sheetPx(6) }]} />
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: look.sheetPx(2) }} keyboardShouldPersistTaps="handled">
               <Trap
                 ref={Platform.isTV ? (guide as never) : undefined}
                 {...(Platform.isTV ? { autoFocus: true, trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : {})}
-                style={{ gap: 2 }}
+                style={{ gap: look.sheetPx(2) }}
               >
                 {actions.map((action, index) => (
                   <Fragment key={action.id}>
                     {index > 0 && actions[index - 1]?.group !== action.group
-                      ? <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: 6, marginVertical: 4 }]} />
+                      ? <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: look.sheetPx(6), marginVertical: 4 }]} />
                       : null}
                     <MenuItem
                       ref={index === 0 ? first : undefined}
@@ -411,7 +411,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   bold: boolean;
   run(): void;
 }>(function MenuItem({ action, disabled, radius, bold, run }, ref) {
-  const look = useLook();
+  const look = useLook('sheet');
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [pressed, setPressed] = useState(false);

@@ -201,7 +201,7 @@ function ValueRow({ label, count, selected, multi, onPress }: { label: string; c
     {...(Platform.OS === 'web' ? { 'aria-checked': selected } : {})} onPress={onPress} onFocus={() => focus(true)} onBlur={() => focus(false)}
     style={look.box({ display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '10px', padding: '0px 12px', ...controlHeightRows('40px'), 'flex-shrink': '0',
       'border-radius': '$ui.radiusControl', 'background-color': focused ? '$ui.controlHover' : selected ? '$ui.control' : 'transparent', border: `1px solid ${focused ? '$ui.accent' : 'transparent'}` })}>
-    <View style={{ width: look.px(18), alignItems: 'center' }}>{selected && <Glyph symbol="checkmark" size={look.px(16)} color={look.ui.accent} />}</View>
+    <View style={{ width: look.px(18), alignItems: 'center' }}>{selected && <Glyph inPoints symbol="checkmark" size={look.px(16)} color={look.ui.accent} />}</View>
     <Text accessible={false} style={[look.text({ 'font-size': '$ui.controlFontSize', 'font-weight': selected ? '650' : '500' }), { flex: 1, minWidth: 0 }]}>{label}</Text>
     {count !== undefined && <Text accessible={false} style={[look.text({ 'font-size': '13px', 'font-weight': '500' }), { color: ink }]}>{number(count)}</Text>}
   </FocusPressable>;

@@ -37,9 +37,9 @@ let searchedLibrary = '';
 export function ListeningSearch() {
   const m = useMediaLook();
   return (
-    <View style={{ paddingHorizontal: pad(m), paddingTop: m.small ? 12 : 24, paddingBottom: 24 }} testID="music-search">
+    <View style={{ paddingHorizontal: pad(m), paddingTop: m.look.sheetPx(m.small ? 12 : 24), paddingBottom: m.look.sheetPx(24) }} testID="music-search">
       <SearchField />
-      <View style={{ marginTop: m.small ? 18 : 26 }}>
+      <View style={{ marginTop: m.look.sheetPx(m.small ? 18 : 26) }}>
         <SearchResults />
         <RecentSearches />
       </View>
@@ -96,7 +96,7 @@ function SearchBox({ value, onChange, placeholder, onSubmit }: { value: string; 
   const [focused, setFocused] = useState(false);
   const [typing, setTyping] = useState(false);
   const { state: clear, handlers: clearHandlers } = useInteraction();
-  const height = tv ? 68 : m.small ? 46 : 52;
+  const height = m.look.sheetPx(tv ? 68 : m.small ? 46 : 52);
   const lit = focused;
   // The page opens with the field focused: typing starts at once (a TV focuses the field's entry,
   // and selecting it opens the keyboard).
@@ -121,7 +121,7 @@ function SearchBox({ value, onChange, placeholder, onSubmit }: { value: string; 
       style={[value === '' && !guidedTvFocus() ? quiet : typed, { flex: 1, minWidth: 0, height: '100%', padding: 0, backgroundColor: 'transparent' },
         web ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}] as TextStyle[]} />
   );
-  const box = [{ flexDirection: 'row' as const, alignItems: 'center' as const, gap: 12, height, paddingLeft: tv ? 24 : 16, paddingRight: 6, borderRadius: height / 2, maxWidth: 720,
+  const box = [{ flexDirection: 'row' as const, alignItems: 'center' as const, gap: m.look.sheetPx(12), height, paddingLeft: m.look.sheetPx(tv ? 24 : 16), paddingRight: m.look.sheetPx(6), borderRadius: height / 2, maxWidth: m.look.sheetPx(720),
     backgroundColor: m.ui.control, borderWidth: tv ? 2 : 1, borderColor: lit ? m.ui.ink : m.ui.glassEdge }, transition('border-color', 120)];
   return (
     <View style={box}>
@@ -131,7 +131,7 @@ function SearchBox({ value, onChange, placeholder, onSubmit }: { value: string; 
         <PlainPressable ref={frame} hasTVPreferredFocus accessibilityRole="search" accessibilityLabel={placeholder} testID="music-search-field"
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
           onPress={() => (ownKeyboard ? setTyping(true) : input.current?.focus())}
-          style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(14) }}>
           <Glyph symbol="search" size={26} color={lit ? m.ui.ink : m.ui.inkSecondary} />
           {field}
         </PlainPressable>
@@ -164,14 +164,14 @@ function Recent({ onPick, intro }: { onPick(text: string): void; intro: string }
   const tv = musicTV();
   if (!app.searches.length) {
     return (
-      <View style={{ alignItems: 'flex-start', gap: 10, paddingTop: 8 }} testID="music-search-intro">
+      <View style={{ alignItems: 'flex-start', gap: m.look.sheetPx(10), paddingTop: m.look.sheetPx(8) }} testID="music-search-intro">
         <Text style={m.text({ 'font-size': tv ? '22px' : '15px', color: '$ui.inkSecondary' })}>{intro}</Text>
       </View>
     );
   }
   return (
-    <View testID="music-search-recent" style={{ maxWidth: 720 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 }}>
+    <View testID="music-search-recent" style={{ maxWidth: m.look.sheetPx(720) }}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: m.look.sheetPx(8) }}>
         <Heading>{msg('listening.recentSearches')}</Heading>
         <TextButton label={msg('listening.clearRecent')} onPress={() => app.dropSearch()} testID="music-search-recent-clear" />
       </View>
@@ -187,9 +187,9 @@ function RecentRow({ text, onPick, onForget }: { text: string; onPick(): void; o
   const tv = musicTV();
   const { state, handlers } = useInteraction();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(4) }}>
       <Surface onPress={onPick} focusId={`recent:${text}`} label={text} testID={`music-search-recent-${text}`}
-        style={(lit, focus) => [{ flex: 1, borderRadius: 8, backgroundColor: lit ? m.ui.control : 'transparent' }, tv ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent' } : {}, transition('background-color', 120)]}
+        style={(lit, focus) => [{ flex: 1, borderRadius: m.look.sheetPx(8), backgroundColor: lit ? m.ui.control : 'transparent' }, tv ? { borderWidth: m.look.sheetPx(2), borderColor: focus ? m.ui.ink : 'transparent' } : {}, transition('background-color', 120)]}
         contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 10, height: tv ? 60 : 46 }}>
         {() => <>
           <View pointerEvents="none"><Glyph symbol="clock" size={tv ? 22 : 18} color={m.ui.inkQuiet} /></View>
@@ -197,7 +197,7 @@ function RecentRow({ text, onPick, onForget }: { text: string; onPick(): void; o
         </>}
       </Surface>
       <Pressable {...handlers} onPress={onForget} accessibilityRole="button" accessibilityLabel={msg('listening.forgetSearch', { query: text })}
-        style={[NO_RING, { width: tv ? 52 : 36, height: tv ? 52 : 36, borderRadius: tv ? 26 : 18, alignItems: 'center', justifyContent: 'center',
+        style={[NO_RING, { width: m.look.sheetPx(tv ? 52 : 36), height: m.look.sheetPx(tv ? 52 : 36), borderRadius: m.look.sheetPx(tv ? 26 : 18), alignItems: 'center', justifyContent: 'center',
           backgroundColor: tv && state.focus ? m.ui.ink : state.hover || state.focus ? m.ui.control : 'transparent' }]}>
         <Glyph symbol="close" size={tv ? 20 : 16} color={tv && state.focus ? m.ui.inkInverse : m.ui.inkQuiet} />
       </Pressable>
@@ -243,7 +243,7 @@ function Results({ query }: { query: string }) {
   }), [app, query]);
   if (search.query.trim() === query && list.state === 'failed') {
     return (
-      <View style={{ gap: 12, alignItems: 'flex-start' }} testID="music-search-failed">
+      <View style={{ gap: m.look.sheetPx(12), alignItems: 'flex-start' }} testID="music-search-failed">
         <Text style={m.text({ 'font-size': '16px', 'font-weight': '650', color: '$ui.ink' })}>{msg('listening.searchFailed')}</Text>
         <Chipish label={msg('ui.tryAgain')} onPress={() => store.musicSearch.setQuery(query, true)} />
       </View>
@@ -251,15 +251,15 @@ function Results({ query }: { query: string }) {
   }
   if (!results || (results.empty && search.typeAhead && search.refreshing)) return (
     <View accessibilityLabel={msg('listening.searching')} testID="music-search-loading"
-      style={{ flexDirection: 'row', gap: 12, overflow: 'hidden' }}>
+      style={{ flexDirection: 'row', gap: m.look.sheetPx(12), overflow: 'hidden' }}>
       {[0, 1, 2, 3].map(index => (
-        <View key={index} style={{ width: m.small ? 92 : 150, aspectRatio: 1, borderRadius: 10, backgroundColor: m.ui.control }} />
+        <View key={index} style={{ width: m.look.sheetPx(m.small ? 92 : 150), aspectRatio: 1, borderRadius: m.look.sheetPx(10), backgroundColor: m.ui.control }} />
       ))}
     </View>
   );
   if (results.empty && list.state === 'ready') {
     return (
-      <View style={{ gap: 8 }} testID="music-search-empty">
+      <View style={{ gap: m.look.sheetPx(8) }} testID="music-search-empty">
         <Text accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? '22px' : '26px', color: '$ui.ink' })}>{msg('listening.noResults', { query })}</Text>
         <Text style={m.text({ 'font-size': '15px', color: '$ui.inkSecondary' })}>{msg('listening.noResultsHint')}</Text>
       </View>
@@ -286,14 +286,14 @@ function ResultGroups({ results, query }: { results: ListeningResults; query: st
   useEffect(() => { setPerson(null); setAllSongs(false); }, [query]);
   const lead = results.groups.find(g => g.layout === 'rows');
   // Wide (and a TV): the top result beside the first songs (or episodes), as one band.
-  const side = m.width >= (tv ? 960 : 1100);
+  const side = m.width >= m.look.sheetPx(tv ? 660 : 1100);
   const rest = results.groups.filter(g => g !== lead);
   const compactTop = !m.small && !lead;
   if (person) {
     const books = booksBy(results.groups.find(g => g.id === 'books')?.items ?? [], person);
     return (
       <View testID="music-search-person">
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: m.look.sheetPx(12), flexWrap: 'wrap', marginBottom: m.look.sheetPx(8) }}>
           <Heading>{msg(person.role === 'author' ? 'listening.by' : 'media.ui.narratedBy', { name: person.name })}</Heading>
           <Chipish label={msg('listening.showAllPeople')} onPress={() => setPerson(null)} />
         </View>
@@ -303,10 +303,10 @@ function ResultGroups({ results, query }: { results: ListeningResults; query: st
   }
   const leadRows = lead ? <GroupRows group={lead} all={allSongs || !results.top} onAll={() => setAllSongs(!allSongs)} /> : null;
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: m.look.sheetPx(8) }}>
       {results.top ? (
-        <View style={side ? { flexDirection: 'row', gap: 28, alignItems: 'flex-start', marginBottom: 20 } : { gap: 20, marginBottom: 12 }}>
-          <View style={side ? { width: tv ? 440 : 420 } : { maxWidth: 560 }}>
+        <View style={side ? { flexDirection: 'row', gap: m.look.sheetPx(28), alignItems: 'flex-start', marginBottom: m.look.sheetPx(20) } : { gap: m.look.sheetPx(20), marginBottom: m.look.sheetPx(12) }}>
+          <View style={side ? { width: m.look.sheetPx(tv ? 440 : 420) } : { maxWidth: m.look.sheetPx(560) }}>
             <Heading>{msg('listening.topResult')}</Heading>
             <TopResult card={results.top} compact={compactTop} />
           </View>
@@ -315,7 +315,7 @@ function ResultGroups({ results, query }: { results: ListeningResults; query: st
       ) : leadRows}
       {rest.map(group => group.layout === 'people'
         ? <PeopleShelf key={group.id} group={group} onPick={setPerson} />
-        : <View key={group.id} style={{ marginHorizontal: -12 }}><Shelf title={msg(group.title)}
+        : <View key={group.id} style={{ marginHorizontal: m.look.sheetPx(-12) }}><Shelf title={msg(group.title)}
           {...(group.id === 'albums' && allAlbums ? { onMore: () => app.go(allAlbums), moreLabel: msg('music.seeAll'), moreTestID: 'music-search-albums-all' } : {})}>{group.items.map(card => <MusicTile key={card.id} card={card} size={tv ? 200 : m.small ? 132 : 168} subtitle={tileLine(card, app.listening)} testID={`music-search-${group.id}-${card.id}`} />)}</Shelf></View>)}
     </View>
   );
@@ -355,7 +355,7 @@ function TopResult({ card, compact }: { card: Card; compact: boolean }) {
   const role = card.media?.role;
   const leaf = role === 'track' || role === 'episode' || role === 'part';
   const round = role === 'artist';
-  const size = compact ? (tv ? 92 : 80) : tv ? 128 : m.small ? 88 : 104;
+  const size = m.look.sheetPx(compact ? (tv ? 92 : 80) : tv ? 128 : m.small ? 88 : 104);
   const what = card.kind === 'playlist' ? msg('music.playlist') : msg(roleLabel(card));
   const release = releaseLabel(card.airDate);
   const line = joinMeta([release || what, round ? '' : card.media?.byline]);
@@ -366,19 +366,19 @@ function TopResult({ card, compact }: { card: Card; compact: boolean }) {
   const playButton = !tv && !release;
   return (
     <Surface onPress={release && leaf ? undefined : open} onMenu={(anchor, mode, opener) => app.menu({ card, anchor, mode, opener })} focusId={`top:${card.id}`} testID={`music-search-top-${card.id}`} label={[card.name, line].filter(Boolean).join(', ')}
-      style={(lit, focus) => [{ borderRadius: Number(m.ui.radiusCard) || 12, backgroundColor: lit ? m.ui.controlHover : m.ui.control, marginTop: 10 },
-        tv ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.02 : 1 }] } : {}, transition('background-color, transform', 160)]}
+      style={(lit, focus) => [{ borderRadius: Number(m.ui.radiusCard) || 12, backgroundColor: lit ? m.ui.controlHover : m.ui.control, marginTop: m.look.sheetPx(10) },
+        tv ? { borderWidth: m.look.sheetPx(2), borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.02 : 1 }] } : {}, transition('background-color, transform', 160)]}
       contentStyle={[{ padding: m.small ? 16 : 20, gap: 16 }, compact
         ? { flexDirection: 'row', alignItems: 'center' }
         : { minHeight: tv ? 260 : m.small ? 180 : 220 }]}>
       {lit => <>
         <View pointerEvents="none"><Cover uri={card.poster} fit={card.posterFit} shape={round ? 'round' : 'square'} size={size} title={card.name} accent={card.accent} lift={0.6} /></View>
-        <View pointerEvents="none" style={{ gap: 6, paddingRight: playButton ? 56 : 0, ...(compact ? { flex: 1, minWidth: 0 } : {}) }}>
+        <View pointerEvents="none" style={{ gap: m.look.sheetPx(6), paddingRight: m.look.sheetPx(playButton ? 56 : 0), ...(compact ? { flex: 1, minWidth: 0 } : {}) }}>
           <Text numberOfLines={2} style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': tv ? '34px' : m.small ? '24px' : '30px', 'line-height': '1.1', color: '$ui.ink', 'letter-spacing': '-0.01em' })}>{card.name}</Text>
           <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '18px' : '14px', color: '$ui.inkSecondary' })}>{line}</Text>
         </View>
         {!playButton ? null : (
-          <View pointerEvents={lit || touch ? 'auto' : 'none'} style={[{ position: 'absolute', right: 20, bottom: 20, opacity: lit || touch ? 1 : 0, transform: [{ translateY: lit || touch ? 0 : 8 }] }, transition('opacity, transform', 220)]}>
+          <View pointerEvents={lit || touch ? 'auto' : 'none'} style={[{ position: 'absolute', right: m.look.sheetPx(20), bottom: m.look.sheetPx(20), opacity: lit || touch ? 1 : 0, transform: [{ translateY: m.look.sheetPx(lit || touch ? 0 : 8) }] }, transition('opacity, transform', 220)]}>
             <PlayFab playing={false} size={52} onPress={() => app.playCard(card)} label={`${msg('media.ui.play')} ${card.name}`} testID="music-search-top-play" />
           </View>
         )}
@@ -393,19 +393,19 @@ function PeopleShelf({ group, onPick }: { group: ResultGroup; onPick(person: Res
   const tv = musicTV();
   const size = tv ? 140 : m.small ? 104 : 128;
   return (
-    <View style={{ marginHorizontal: -12 }} testID={`music-search-${group.id}`}>
+    <View style={{ marginHorizontal: m.look.sheetPx(-12) }} testID={`music-search-${group.id}`}>
       <Shelf title={msg(group.title)}>
         {group.people.map(person => (
           <Surface key={person.name} onPress={() => onPick(person)} focusId={`${person.role}:${person.name}`} testID={`music-search-person-${person.name}`}
             label={[person.name, msg(person.role === 'author' ? 'listening.author' : 'listening.narrator'), msg(`media.count.audiobooks.${plural(person.count)}`, { count: number(person.count) })].join(', ')}
             style={(lit, focus) => [{ width: size + 24, borderRadius: Number(m.ui.radiusCard) || 12, backgroundColor: lit ? m.ui.control : 'transparent' },
-              tv ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.04 : 1 }] } : {}, transition('background-color, transform', 160)]}
+              tv ? { borderWidth: m.look.sheetPx(2), borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.04 : 1 }] } : {}, transition('background-color, transform', 160)]}
             contentStyle={{ padding: 12, gap: 10, alignItems: 'center' }}>
             {() => <>
               <View pointerEvents="none" style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(m.ui.accent, 0.22) }}>
                 <Text style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': `${Math.round(size / 2.8)}px`, color: '$ui.ink' })}>{initials(person.name)}</Text>
               </View>
-              <View pointerEvents="none" style={{ alignItems: 'center', gap: 2 }}>
+              <View pointerEvents="none" style={{ alignItems: 'center', gap: m.look.sheetPx(2) }}>
                 <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '18px' : '15px', 'font-weight': '650', color: '$ui.ink' })}>{person.name}</Text>
                 <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '15px' : '13px', color: '$ui.inkQuiet' })}>{msg(`media.count.audiobooks.${plural(person.count)}`, { count: number(person.count) })}</Text>
               </View>
@@ -425,7 +425,7 @@ function TileGrid({ items }: { items: Card[] }) {
   const m = useMediaLook();
   const tv = musicTV();
   return (
-    <FocusScope.Provider value="search-grid"><FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -12 }}>
+    <FocusScope.Provider value="search-grid"><FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: m.look.sheetPx(-12) }}>
       {items.map(card => <MusicTile key={card.id} card={card} size={tv ? 200 : m.small ? 132 : 168} subtitle={card.media?.byline || undefined} />)}
     </FocusGroup></FocusScope.Provider>
   );
@@ -444,7 +444,7 @@ function TextButton({ label, onPress, testID }: { label: string; onPress(): void
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="button" testID={testID}
-      style={[NO_RING, { paddingHorizontal: tv ? 14 : 6, paddingVertical: tv ? 6 : 4, borderRadius: 999, backgroundColor: tv && state.focus ? m.ui.ink : 'transparent' }]}>
+      style={[NO_RING, { paddingHorizontal: m.look.sheetPx(tv ? 14 : 6), paddingVertical: m.look.sheetPx(tv ? 6 : 4), borderRadius: m.look.sheetPx(999), backgroundColor: tv && state.focus ? m.ui.ink : 'transparent' }]}>
       <Text style={m.text({ 'font-size': tv ? '18px' : '13px', 'font-weight': '650', color: tv && state.focus ? m.ui.inkInverse : lit ? '$ui.ink' : '$ui.inkQuiet' })}>{label}</Text>
     </Pressable>
   );
@@ -455,8 +455,8 @@ function Chipish({ label, onPress }: { label: string; onPress(): void }) {
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
   return (
-    <Pressable {...handlers} onPress={onPress} accessibilityRole="button" style={[NO_RING, { ...controlHeight(musicTV() ? 48 : 34), paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center',
-      backgroundColor: lit ? m.ui.controlHover : m.ui.control, borderWidth: musicTV() ? 2 : 1, borderColor: musicTV() && state.focus ? m.ui.ink : m.ui.glassEdge }]}>
+    <Pressable {...handlers} onPress={onPress} accessibilityRole="button" style={[NO_RING, { ...controlHeight(m.look.sheetPx(musicTV() ? 48 : 34)), paddingHorizontal: m.look.sheetPx(16), borderRadius: m.look.sheetPx(999), justifyContent: 'center',
+      backgroundColor: lit ? m.ui.controlHover : m.ui.control, borderWidth: m.look.sheetPx(musicTV() ? 2 : 1), borderColor: musicTV() && state.focus ? m.ui.ink : m.ui.glassEdge }]}>
       <Text style={m.text({ 'font-size': musicTV() ? '18px' : '13px', 'font-weight': '650', color: '$ui.ink' })}>{label}</Text>
     </Pressable>
   );

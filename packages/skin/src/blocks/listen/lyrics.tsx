@@ -51,22 +51,22 @@ export function LyricsPanel({ card, large = false, translate = false }: { card: 
     if (y !== undefined) scroll.current?.scrollTo({ y: Math.max(0, y - height * 0.32), animated: !m.look.still });
   }, [at, height, m.look.still]);
   const size = large ? 34 : 24;
-  if (lyrics === undefined) return <Text style={[m.text({ 'font-size': '16px', color: '$ui.inkQuiet' }), { padding: 24 }, message]}>{msg('music.lyricsLoading')}</Text>;
-  if (!lyrics) return <Text style={[m.text({ 'font-size': '16px', color: '$ui.inkQuiet' }), { padding: 24 }, message]}>{msg('music.lyricsNone')}</Text>;
+  if (lyrics === undefined) return <Text style={[m.text({ 'font-size': '16px', color: '$ui.inkQuiet' }), { padding: m.look.sheetPx(24) }, message]}>{msg('music.lyricsLoading')}</Text>;
+  if (!lyrics) return <Text style={[m.text({ 'font-size': '16px', color: '$ui.inkQuiet' }), { padding: m.look.sheetPx(24) }, message]}>{msg('music.lyricsNone')}</Text>;
   return (
-    <ScrollView ref={scroll} onLayout={e => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 24, paddingHorizontal: 8 }} testID="music-lyrics">
+    <ScrollView ref={scroll} onLayout={e => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: m.look.sheetPx(24), paddingHorizontal: m.look.sheetPx(8) }} testID="music-lyrics">
       {lines.length ? lines.map((line, i) => (
         <Pressable key={`${line.startMs}-${i}`} onPress={() => store.audio.seek(line.startMs / 1000)} accessibilityRole="button"
-          onLayout={e => { offsets.current[i] = e.nativeEvent.layout.y; }} style={[NO_RING, { paddingVertical: large ? 8 : 6 }, linePart.box, i === at ? activePart.box : i < at ? pastPart.box : null]}>
+          onLayout={e => { offsets.current[i] = e.nativeEvent.layout.y; }} style={[NO_RING, { paddingVertical: m.look.sheetPx(large ? 8 : 6) }, linePart.box, i === at ? activePart.box : i < at ? pastPart.box : null]}>
           <Text style={[m.text({ 'font-size': `${size}px`, 'line-height': '1.25', 'font-weight': '750', color: i === at ? '$ui.ink' : i < at ? '$ui.inkSecondary' : '$ui.inkQuiet' }),
             { opacity: i === at ? 1 : i < at ? 0.55 : 0.75, transform: [{ scale: i === at ? 1 : 0.985 }] }, transition('opacity, transform, color', 320),
             linePart.text, i === at ? activePart.text : i < at ? pastPart.text : null]}>
             {i === at && line.words?.length ? <Words words={line.words} text={line.text} /> : line.text || '♪'}
           </Text>
-          {translate && line.translation ? <Text style={[m.text({ 'font-size': `${Math.round(size * 0.6)}px`, 'line-height': '1.3', color: '$ui.inkSecondary' }), { marginTop: 2, opacity: i === at ? 1 : 0.7 }, translation]}>{line.translation}</Text> : null}
+          {translate && line.translation ? <Text style={[m.text({ 'font-size': `${Math.round(size * 0.6)}px`, 'line-height': '1.3', color: '$ui.inkSecondary' }), { marginTop: m.look.sheetPx(2), opacity: i === at ? 1 : 0.7 }, translation]}>{line.translation}</Text> : null}
         </Pressable>
       )) : <Text style={m.text({ 'font-size': `${size * 0.7}px`, 'line-height': '1.5', color: '$ui.inkSecondary' })}>{lyrics.plain}</Text>}
-      <Text style={[m.text({ 'font-size': '12px', color: '$ui.inkQuiet' }), { marginTop: 24 }, source]}>{msg('music.lyricsSource', { source: lyrics.source })}</Text>
+      <Text style={[m.text({ 'font-size': '12px', color: '$ui.inkQuiet' }), { marginTop: m.look.sheetPx(24) }, source]}>{msg('music.lyricsSource', { source: lyrics.source })}</Text>
     </ScrollView>
   );
 }

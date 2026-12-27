@@ -23,6 +23,7 @@ import { field as fieldRows } from '../../resolve/vela-base/auth';
 import { SYMBOLS, viewBoxAspect } from '../../icons';
 import type { Css } from '../../translate';
 import { useLook } from './look';
+import { useSheetScale } from '../../sheet-styles';
 import { useFocusClaim } from './focus-claim';
 import { isFocusVisible } from '../../focus-visible';
 
@@ -100,13 +101,15 @@ export function Words({
   );
 }
 
-export function Glyph({ symbol, size, color }: { symbol: string; size: number; color: string }) {
+export function Glyph({ symbol, size, color, inPoints = false }: { symbol: string; size: number; color: string; inPoints?: boolean }) {
+  const scale = useSheetScale();
+  const height = inPoints ? size : size * scale;
   const glyph = SYMBOLS[symbol];
   if (!glyph) return null;
   const viewBox = glyph.viewBox ?? '0 0 24 24';
-  const width = Math.round(size * viewBoxAspect(viewBox) * 100) / 100;
+  const width = Math.round(height * viewBoxAspect(viewBox) * 100) / 100;
   return (
-    <Svg width={width} height={size} viewBox={viewBox} pointerEvents="none">
+    <Svg width={width} height={height} viewBox={viewBox} pointerEvents="none">
       {glyph.layers
         ? glyph.layers.map((layer, i) => (
           <Path
@@ -176,7 +179,7 @@ export function Alert({ children }: { children: string }) {
     <View accessibilityRole="alert" accessibilityLiveRegion="assertive" testID="auth-alert"
       style={[look.box({ 'flex-direction': 'row', gap: '12px', 'align-items': 'flex-start', padding: '14px 16px', 'border-radius': '16px',
         'background-color': '$ui.alert', border: '1px solid $ui.accent' }), { borderColor: `${look.ui.accent}66` }]}>
-      <View style={{ paddingTop: 1 }}><Glyph symbol="alert" size={20} color={look.ui.accent} /></View>
+      <View style={{ paddingTop: look.sheetPx(1) }}><Glyph symbol="alert" size={20} color={look.ui.accent} /></View>
       <Words rows={{ 'font-size': '15px', 'line-height': '1.45', color: '$ui.ink' }} style={{ flex: 1 }}>{children}</Words>
     </View>
   );
@@ -256,6 +259,8 @@ interface PillProps {
   label: string;
   labelContent?: ReactNode;
   labelSize?: number;
+  /** The caller uses the skin document's units. */
+  documentUnits?: boolean;
   onPress(): void;
   primary?: boolean;
   height?: number;
@@ -278,6 +283,7 @@ export function Pill({
   label,
   labelContent,
   labelSize = 15,
+  documentUnits = false,
   onPress,
   primary = false,
   height = 52,
@@ -290,11 +296,12 @@ export function Pill({
   preferFocus,
   fillOnFocus = false,
 }: PillProps) {
-  const look = useLook();
+  // Auth lays out its buttons together with the rest of the document.
+  const insideRing = !!useAuthLayout();
+  const useDocumentUnits = insideRing || documentUnits;
+  const look = useLook(useDocumentUnits ? 'document' : 'sheet');
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus);
-  // The auth stage can scroll the focused button flush with its viewport.
-  const insideRing = !!useAuthLayout();
   const rows = overlaid(
     {
       ...pill(primary, height),
@@ -331,7 +338,7 @@ export function Pill({
       {...handlers}
       style={[
         style,
-        { flexDirection: 'row', gap: 10, overflow: 'hidden', flexShrink: 0 },
+        { flexDirection: 'row', gap: useDocumentUnits ? 10 : look.sheetPx(10), overflow: 'hidden', flexShrink: 0, ...(look.sheetScale !== 1 ? { maxWidth: '100%' } : {}) },
         state.pressed && !disabled ? { opacity: 0.65 } : null,
         NO_RING,
       ]}
@@ -424,9 +431,9 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   entryRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const placeholder = hint ?? (bare ? label : undefined);
-  const look = useLook();
-  const { state, handlers } = useInteraction();
   const layout = useAuthLayout();
+  const look = useLook(layout ? 'document' : 'sheet');
+  const { state, handlers } = useInteraction();
   const rows = overlaid({ ...fieldRows, ...(layout?.tight ? { height: '44px' } : {}) } as Css, state, {
     hover: { 'border-color': '$ui.glassEdgeStrong' },
   });
@@ -477,7 +484,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
     />
   );
   return (
-    <View style={{ gap: layout?.tight ? 4 : 8 }}>
+    <View style={{ gap: layout?.tight ? 4 : layout ? 8 : look.sheetPx(8) }}>
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
       <FieldFrame focused={state.focus} style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         {selectToEdit ? (
@@ -489,7 +496,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
         {openKeyboard ? (
           <Pressable accessibilityRole="button" accessibilityLabel={msg('ui.velaSearchKeyboard')} accessibilityHint={label}
             onPress={openKeyboard} testID={testID ? `${testID}-open-keyboard` : undefined}
-            style={{ paddingHorizontal: 10, paddingVertical: 8 }}>
+            style={{ paddingHorizontal: layout ? 10 : look.sheetPx(10), paddingVertical: layout ? 8 : look.sheetPx(8) }}>
             <Text style={look.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{msg('ui.velaSearchKeyboard')}</Text>
           </Pressable>
         ) : null}

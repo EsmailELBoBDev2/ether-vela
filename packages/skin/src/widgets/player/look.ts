@@ -11,8 +11,7 @@ import { fontFace } from '../../fonts';
 import { useHost } from '../../host';
 import { watchFrames, watchWidth } from './fold-layout';
 import { phoneControlLayout } from './phone-layout';
-import { tvControlScale } from '../../tv-scale';
-import { tvInterfaceMultiplier } from '../../tv-pixel-scale';
+import { sheetScale } from '../../tv-scale';
 import { isTvFormFactor } from '../../tv-focus';
 
 type Colours = {
@@ -76,7 +75,7 @@ export function usePlayerLook(): PlayerLook {
   const stackPlayerFacts = stackFacts && !tenFoot;
   const factScale = tenFoot ? documentScale(viewport) : 1;
   const factStep = viewport.pxStep ?? 0.5;
-  const scale = tv ? tvControlScale(viewport.height, viewport.tvInterfaceSize) : tvInterfaceMultiplier(viewport.tvInterfaceSize);
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
   return useMemo(() => {
     const ui = resolveUi(doc.document.ui);
     const colours = {} as Colours;
