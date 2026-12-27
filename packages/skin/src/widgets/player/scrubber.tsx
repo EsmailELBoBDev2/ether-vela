@@ -326,8 +326,8 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
   // keep the layout as it was, and the wrapper contains the whole target.
   const reach = scrubberReach(look.tv, look.touch);
   // Under a moving mouse the last frame stays until the next one settles, so the bubble does not flicker.
-  const still = previewFrame?.source === thumbnail && (previewFrame?.seconds === preview || (target === null && hovered !== null))
-    ? previewFrame!.frame : null;
+  const still = previewFrame && previewFrame.source === thumbnail && (previewFrame.seconds === preview || (target === null && hovered !== null))
+    ? previewFrame.frame : null;
   // The last frame drawn stays mounted (unseen) between previews, so its sheet, a large image, is
   // decoded once rather than each time the bubble comes up.
   const lastStill = useRef<{ source: Props['thumbnail']; frame: TrickplayFrame } | null>(null);
