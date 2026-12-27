@@ -18,6 +18,9 @@ import type { GuideLook } from './look';
 import { Glyph, Line, Press, type Interaction } from './parts';
 import { holdBack } from '../../menu-key';
 import { GuideRegion } from './focus';
+import { useHost } from '../../host';
+import { blurSurfaceBackground } from '../../backdrop-blur';
+import { menuRoom } from './geometry';
 
 /** The compact scale on a phone (vela-base/look.ts `phone`): 36pt controls whose touch reaches 44pt. */
 export const COMPACT = { size: 36, slop: { top: 4, bottom: 4, left: 4, right: 4 } } as const;
@@ -325,20 +328,37 @@ function filterLabel(filter: ChannelFilter): string {
   return msg('live.allChannels');
 }
 
+const MENU_HEIGHT = 320;
+
 /** The channel filter: every channel, favourites, those with listings, or one group. */
 export function FilterMenu({
   look,
   filter,
   groups,
   onPick,
+  compact = false,
+  maxWidth,
 }: {
   look: GuideLook;
   filter: ChannelFilter;
   groups: string[];
   onPick(f: ChannelFilter): void;
+  /** A phone's row has no room for the name in force: an icon, tinted while a choice narrows the guide. */
+  compact?: boolean;
+  /** The open menu's limit, where a long group name would reach past the screen. */
+  maxWidth?: number;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<ComponentRef<typeof View>>(null);
+  const { viewport } = useHost();
+  const [room, setRoom] = useState(MENU_HEIGHT);
+  const gap = compact ? 6 : 0;
+  const toggle = () => {
+    // The guide's canvas on a TV is not the window's, and always has the room.
+    if (!open && !Platform.isTV) box.current?.measureInWindow((_x, y, _width, height) =>
+      setRoom(menuRoom(MENU_HEIGHT, viewport.height - viewport.insets.bottom, y + height + gap)));
+    setOpen(!open);
+  };
   const options: ChannelFilter[] = ['all', 'favourites', 'listed', ...groups.map(g => `group:${g}` as const)];
   // An open menu closes on Escape (Back natively), returning focus to its chip, and on the web on
   // a press anywhere outside it.
@@ -370,10 +390,19 @@ export function FilterMenu({
   return (
     <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
     <View ref={box} style={{ position: 'relative', zIndex: 20 }}>
-      <Chip
+      {compact ? (
+        <IconButton
+          look={look}
+          label={`${msg('live.filter')}: ${filterLabel(filter)}`}
+          glyph="sliders"
+          color={filter === 'listed' || filter.startsWith('group:') ? look.accent : look.inkSecondary}
+          onPress={toggle}
+          compact
+        />
+      ) : <Chip
         look={look}
         label={`${msg('live.filter')}: ${filterLabel(filter)}`}
-        onPress={() => setOpen(o => !o)}
+        onPress={toggle}
         height={44}
       >
         <Line look={look} size={13} weight={600}>
@@ -382,18 +411,20 @@ export function FilterMenu({
         <View style={{ transform: [{ rotate: '90deg' }] }}>
           <Glyph name="forward-chevron" size={12} color={look.inkSecondary} />
         </View>
-      </Chip>
+      </Chip>}
       {open ? (
         <View
           style={{
             position: 'absolute',
-            top: 44,
+            top: (compact ? COMPACT.size : 44) + gap,
             right: 0,
             minWidth: 200,
-            maxHeight: 320,
+            maxWidth,
+            maxHeight: room,
             paddingVertical: 6,
             borderRadius: 14,
-            backgroundColor: look.ui.popover,
+            // Over a grid of text: nothing of it may show through.
+            backgroundColor: blurSurfaceBackground(look.ui.popover, false),
             borderWidth: 1,
             borderColor: look.edge,
             boxShadow: `0px 24px 60px ${look.shadow}`,
@@ -422,7 +453,7 @@ export function FilterMenu({
                 <View style={{ width: 14 }}>
                   {option === filter ? <Glyph name="checkmark" size={14} color={look.accent} /> : null}
                 </View>
-                <Line look={look} size={14}>
+                <Line look={look} size={14} style={{ flexShrink: 1 }}>
                   {filterLabel(option)}
                 </Line>
               </Press>
