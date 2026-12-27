@@ -17,12 +17,21 @@ const GAPS = 6;
 // Eyebrow, one title line, facts, ratings, media badges, More, two action
 // rows (including their gap), bottom padding and focus clearance.
 const TITLE_LINE = Math.ceil(84 * 1.1);
+// A name too long for one line at full size takes two smaller ones instead of being cut off.
+const NAME_SIZE = 84;
+const NAME_WIDTH = 800;
+const NAME_EM = 0.42;
+const LONG_NAME_SIZE = 64;
+const TWO_LINES = 2 * 1.04;
 const REQUIRED = 16 + TITLE_LINE + 20 + 26 + 32 + 30 + (58 * 2 + 12) + 20;
 
-export function titleHeaderFit(room: number, logo = false, episodeContext = false) {
-  const required = REQUIRED + (logo ? 150 - TITLE_LINE : 0) + (episodeContext ? 26 : 0);
+export function titleHeaderFit(room: number, logo = false, episodeContext = false, name = '') {
+  const long = !logo && name.length * NAME_EM * NAME_SIZE > NAME_WIDTH;
   const gaps = GAPS + Number(episodeContext);
-  const minimum = required + MIN_TOP + gaps * MIN_GAP;
+  const rest = REQUIRED - TITLE_LINE + (episodeContext ? 26 : 0) + MIN_TOP + gaps * MIN_GAP;
+  const heading = logo ? 150
+    : long ? Math.max(TITLE_LINE, Math.min(LONG_NAME_SIZE * TWO_LINES, room - rest - 2 * SUMMARY_LINE)) : TITLE_LINE;
+  const minimum = rest + heading;
   const fullCopy = minimum + 3 * SUMMARY_LINE;
   const spare = TOP - MIN_TOP + gaps * (GAP - MIN_GAP) + ACTION_MARGIN;
   const space = room >= 720 ? 1 : Math.max(0, Math.min(1, (room - fullCopy) / spare));
@@ -34,7 +43,8 @@ export function titleHeaderFit(room: number, logo = false, episodeContext = fals
     gap: MIN_GAP + (GAP - MIN_GAP) * space,
     actionMargin: ACTION_MARGIN * space,
     lines,
-    titleSize: Math.max(40, 84 - headingReduction / 1.04),
+    nameLines: long ? 2 : 1,
+    titleSize: Math.max(40, long ? (heading - headingReduction) / TWO_LINES : NAME_SIZE - headingReduction / 1.04),
     logoHeight: Math.max(58, 150 - headingReduction),
   };
 }

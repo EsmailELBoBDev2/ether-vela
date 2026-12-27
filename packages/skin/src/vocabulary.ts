@@ -296,7 +296,7 @@ function compactTitle(env: Env): boolean {
 function fitTitleHeader(env: Env) {
   const card = env.detail?.title[0];
   const room = env.small || compactTitle(env) ? Infinity : env.titleFrameRoom ?? Infinity;
-  return titleHeaderFit(room, !!card?.logo, !!card?.contextParts.length);
+  return titleHeaderFit(room, !!card?.logo, !!card?.contextParts.length, card?.name);
 }
 
 const CARD_FIELDS = ['id', 'kind', 'name', 'summary', 'yearLabel', 'rating', 'progressLabel', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
@@ -524,6 +524,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.titleHeaderActionMargin': (_, e) => String(fitTitleHeader(e).actionMargin),
   'env.titleHeaderLines': (_, e) => String(fitTitleHeader(e).lines),
   'env.titleHeaderSize': (_, e) => String(fitTitleHeader(e).titleSize),
+  'env.titleHeaderNameLines': (_, e) => String(fitTitleHeader(e).nameLines),
   'env.titleHeaderLogoHeight': (_, e) => String(fitTitleHeader(e).logoHeight),
   'env.compactTitle': (_, e) => yes(compactTitle(e)),
   'env.tv': (_, e) => yes(e.tv),

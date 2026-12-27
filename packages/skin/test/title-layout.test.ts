@@ -38,3 +38,15 @@ test('logos and episode context leave less room for the synopsis', () => {
   expect(logo.lines).toBeLessThan(nameOnly.lines);
   expect(episode.lines).toBeLessThan(logo.lines);
 });
+
+test('a name too long for one line takes two smaller lines and still leaves room below', () => {
+  const name = 'The Fast and the Furious: Tokyo Drift';
+  const [normal, large] = (['normal', 'large'] as const).map(size =>
+    titleHeaderFit(titleFrameRoom(1080, tvPixelScale(1920, 1080, size)), false, false, name));
+  expect([normal!.nameLines, large!.nameLines]).toEqual([2, 2]);
+  expect(large!.titleSize).toBeLessThan(normal!.titleSize);
+  expect(normal!.titleSize).toBeLessThan(84);
+  expect([normal!.lines, large!.lines]).toEqual([3, 2]);
+  expect(titleHeaderFit(599, true, false, name).nameLines).toBe(1);
+  expect(titleHeaderFit(599, false, false, 'Fast & Furious')).toEqual(titleHeaderFit(599));
+});

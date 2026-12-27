@@ -473,7 +473,7 @@ export const band: Node = {
               style: { ...display, 'font-size': '84px', 'line-height': '1.04', 'text-shadow': '0px 4px 40px $ui.shadow' },
               small: { 'font-size': '40px' },
               states: [
-                { when: [...tightHeader], style: { 'line-clamp': '1', 'font-size': '{env.titleHeaderSize}px' } },
+                { when: [...tightHeader], style: { 'line-clamp': '{env.titleHeaderNameLines}', 'font-size': '{env.titleHeaderSize}px' } },
                 { when: [compactTitle], style: { 'line-clamp': '2' } },
                 { when: [compactTitle, { ...small, not: true }], style: { 'font-size': '44px' } },
               ],
