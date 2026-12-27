@@ -8,7 +8,7 @@ import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
-import { convertedFrom, isAutomaticVersion, playingElsewhere, versionChoiceId, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
+import { convertedFrom, isAutomaticVersion, playingElsewhere, versionChoiceId, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionReplaced, versionRowStatus, versionStereoLabel } from '../versions';
 import { playbackSettingsGroups, videoUpscalingRow } from '../playback-settings';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
@@ -342,7 +342,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
           status={versionRowStatus(version, view.playingVersionId)} unavailable={unavailable}
           selected={version.id === selectedVersionId} pending={version.id === pendingVersionId}
           enabled={canChangeVersion && !unavailable}
-          onChoose={() => { if (version.id !== selectedVersionId) switchVersion(version.id); }} />;
+          onChoose={() => { if (version.id !== selectedVersionId || versionReplaced(version, view.playingVersionId)) switchVersion(version.id); }} />;
       })}
       {elsewhere ? <MenuHeading look={look} text={elsewhere} /> : null}
       {versionMessage ? <MenuHeading look={look} text={versionMessage} /> : null}

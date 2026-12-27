@@ -15,6 +15,8 @@ struct VelaPlan: Decodable {
     let durationSeconds: Double?
     let paths: [VelaPlanPath]
     let selectedVersionId: String?
+    /// The release that plays; the server can go on with another copy while the selection stays.
+    let playingVersionId: String?
     let selectedPathId: String
     let audioTracks: [VelaPlanTrack]
     let subtitleTracks: [VelaPlanTrack]
@@ -22,6 +24,13 @@ struct VelaPlan: Decodable {
     let selectedSubtitleTrackId: String?
     let fallback: VelaFallback?
     let chapters: [VelaPlanChapter]?
+
+    /// Whether another file than `previous` plays: the viewer's selection or the release behind it changed.
+    func changesVersion(from previous: VelaPlan?) -> Bool {
+        if previous?.selectedVersionId != selectedVersionId { return true }
+        guard let before = previous?.playingVersionId, let now = playingVersionId else { return false }
+        return before != now
+    }
 
     var isLive: Bool { channelId != nil || live != nil }
 

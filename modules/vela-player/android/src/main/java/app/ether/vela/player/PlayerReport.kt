@@ -115,7 +115,7 @@ internal class PlayerReport(
 
   /** A newer plan: the server's track choices, unless the viewer made their own on the device. */
   fun adopt(plan: PlaybackPlan, newSession: Boolean) {
-    val versionChanged = this.plan?.selectedVersionId != plan.selectedVersionId
+    val versionChanged = plan.changesVersion(this.plan)
     this.plan = plan
     previewing = false
     if (newSession || versionChanged) {
