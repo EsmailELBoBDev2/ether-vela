@@ -44,7 +44,7 @@ function duringSessionOutage(session: Session, media = false): boolean {
 }
 
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
-const scaleFixture = [1000, 10000, 15000].includes(scaleCount)
+const scaleFixture = Number.isInteger(scaleCount) && scaleCount >= 100 && scaleCount <= 50000
   ? scaleGuide(scaleCount, Math.max(1, Number(process.env.VELA_MOCK_GUIDE_GROUPS) || 1), Number(process.env.VELA_MOCK_GUIDE_SHORTEST) || 5) : undefined;
 const logoFallbackChannel: V.Channel = {
   id: 'channel-logo-fallback', number: '3000', name: 'Signal Network', kind: 'tv', favorite: false,
@@ -258,18 +258,25 @@ let prepareCounterLaunch = false;
 let counterSource: CounterSource = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
+/** Opt-in: a movie library as large as a big server's, made from the fixture titles. */
+const libraryScale = Math.min(50000, Math.max(0, Number(process.env.VELA_MOCK_LIBRARY_SCALE) || 0));
+const scaledTitles: V.Title[] = Array.from({ length: libraryScale }, (_, index) => {
+  const source = titles[index % titles.length]!;
+  return { ...source, id: `scaled-${index}`, name: `${source.name} ${index + 1}` };
+});
+const scaledEntries: V.RowEntry[] = scaledTitles.map(title => ({ id: title.id, kind: 'title', title, receiptToken: '' }));
 const libraryEntries = (id: string, level?: string): V.RowEntry[] => {
   if (gamesFixture?.id === id) return pluginLibraryEntries(level);
   if (isMedia(id)) return mediaLibraryEntries(id, level) ?? [];
   return [
     ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
-    ...((labPreset ? id === '1' : id === 'movies') ? [...discEntries, ...foldedEntries] : []),
+    ...((labPreset ? id === '1' : id === 'movies') ? [...discEntries, ...foldedEntries, ...scaledEntries] : []),
   ];
 };
 const fixtureCollectionId = '00000000000000010011c37937e08001';
 const fixtureCollectionOrder = [titles[2]!.id, titles[0]!.id, titles[1]!.id];
 const findMediaTitle = (id: string) => mediaEnabled ? mediaTitle(id) : undefined;
-const findTitle = (id: string): V.Title | undefined => allTitles.find(title => title.id === id) ?? findMediaTitle(id);
+const findTitle = (id: string): V.Title | undefined => allTitles.find(title => title.id === id) ?? findMediaTitle(id) ?? (id.startsWith('scaled-') ? scaledTitles[Number(id.slice(7))] : undefined);
 const libraryLiveItems = Array.from({ length: 75 }, (_, index): V.LibraryLiveItem => ({
   id: `stream-${index + 1}`, title: ['Conference keynote', 'City harbour camera', 'Creator Q&A'][index % 3]!,
   subtitle: ['Main stage', 'Waterfront', 'Community stream'][index % 3]!, badge: index % 2 ? 'Public webcam' : 'LIVE',
@@ -1442,7 +1449,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     });
     if (from !== null) items = items.slice(jumpStart(items.map(e => e.kind === 'title' ? e.title.name : ''), from));
     const query = [tab?.id, sort, direction, kind, genre?.trim().toLowerCase(), year, q.get('played'), q.get('favorite'), q.get('query'), q.get('limit') ?? '50', collectionId, ...(from !== null ? [from] : [])];
-    const scope = `library:${library.id}:${viewer.policyRevision}:${mac(JSON.stringify([query, q.getAll('query'), [...q].filter(([key]) => key.startsWith('facet.')), items]))}`;
+    const scope = `library:${library.id}:${viewer.policyRevision}:${mac(JSON.stringify([query, q.getAll('query'), [...q].filter(([key]) => key.startsWith('facet.')), libraryScale ? items.length : items]))}`;
     items = items.map(i => ({ ...i, receiptToken: receipt(g, `library:${scope}:${i.id}`) }));
     const paging = new URL(url);
     if (tab?.kind === 'view') paging.searchParams.set('limit', '6');
