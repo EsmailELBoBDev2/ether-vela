@@ -338,6 +338,7 @@ export class Session {
   }
 
   hasSavedViewers(): boolean {
+    if (this.platform.secrets.canStore === false) return false;
     return this.registry.read().servers.some(({ id }) => new ViewerRoster(this.platform.secrets, id).accounts().length > 0);
   }
 
@@ -353,6 +354,7 @@ export class Session {
 
   /** Whether any server is known; a standalone app starts with none. */
   hasServer(): boolean {
+    if (this.platform.secrets.canStore === false) return false;
     return this.registry.read().servers.length > 0;
   }
 
@@ -446,6 +448,7 @@ export class Session {
 
   /** The player declares new media capabilities: servers that tailor plans to them are told again. */
   setMedia({ measuresDirectDelivery, ...media }: MediaCapabilities): void {
+    if (this.platform.secrets.canStore === false) return;
     this.directDeliveryMeasurement = measuresDirectDelivery === true;
     const updated = { device: this.device, protocolVersions: [0], ...media };
     const context = JSON.stringify(updated);

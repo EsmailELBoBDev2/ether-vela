@@ -42,7 +42,7 @@ export function TitleVersionsScope({ id, host, prepare, openingReadPending, chil
     setChoiceId(undefined);
     if (id) {
       const versions = vela.catalogue.titleVersions(id, controller.signal).catch(() => null);
-      const actions = prepare ? vela.catalogue.titleActions(id).catch(() => null) : Promise.resolve(null);
+      const actions = prepare ? vela.catalogue.titleActions(id, true).catch(() => null) : Promise.resolve(null);
       void Promise.all([versions, actions]).then(([data, actions]) => {
         if (controller.signal.aborted) return;
         setData(data);

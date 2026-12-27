@@ -106,6 +106,26 @@ describe('EtherAdapter', () => {
     });
   });
 
+  test('an opening page and its buttons read the title once; a read after a change is its own', async () => {
+    const seen = routeFetch({
+      'GET /vela/v0/capabilities': { features: {} },
+      'GET /vela/v0/titles/film': { title: { id: 'film', watch: { positionSeconds: 90, played: false, favorite: true, watchlisted: false } } },
+    });
+    const adapter = ether();
+    const reads = () => seen.filter(request => request.url.pathname.endsWith('/titles/film')).length;
+    const [page, actions] = await Promise.all([adapter.detail('film'), adapter.titleActions('film', true)]);
+    expect(reads()).toBe(1);
+    expect(page.title.id).toBe('film');
+    expect(actions.watch.favorite).toBe(true);
+    await Promise.all([adapter.detail('film'), adapter.titleActions('film')]);
+    expect(reads()).toBe(3);
+    await adapter.detail('film');
+    expect(reads()).toBe(4);
+    adapter.titleOpening('film');
+    await Promise.all([adapter.detail('film'), adapter.titleActions('film', true)]);
+    expect(reads()).toBe(5);
+  });
+
   test('a declared library level supplies child rows independently of the projected media role', async () => {
     const levels = [
       { key: 'festival', label: 'Festivals' },

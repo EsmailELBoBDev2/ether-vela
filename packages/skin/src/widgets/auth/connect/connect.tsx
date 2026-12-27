@@ -38,7 +38,18 @@ export interface ConnectProps {
 }
 
 export function Connect(props: ConnectProps) {
-  return <Stage branding={props.branding}><ConnectFlow {...props} /></Stage>;
+  return <Stage branding={props.branding}>
+    {props.auth?.secretsAvailable === false
+      ? <Steps id="protected-storage" direction="forward">
+          <StepFrame align="centre" title={msg('connect.signIn.eyebrow')}
+            body={<Alert>{msg('connect.storageUnavailable')}</Alert>}
+            actions={props.onClose || props.onDownloads ? <>
+              {props.onDownloads ? <Pill label={msg('ui.downloads')} onPress={props.onDownloads} /> : null}
+              {props.onClose ? <Pill label={msg('ui.back')} onPress={props.onClose} /> : null}
+            </> : undefined} />
+        </Steps>
+      : <ConnectFlow {...props} />}
+  </Stage>;
 }
 
 function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions, serverId = '', branding, plexLink = false }: ConnectProps) {

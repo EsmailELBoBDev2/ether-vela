@@ -18,6 +18,8 @@ export function webSecrets(storage: () => Storage, host: () => DesktopSecrets | 
       set: (key, value) => storage().setItem(key, value),
     };
 
+    // A locked host still owns the credentials. Leave migration for a launch that can protect them.
+    if (bridge.canStore === false) return bridge;
     if (migrated !== bridge) {
       const legacy = storage();
       const keys = Array.from({ length: legacy.length }, (_, index) => legacy.key(index));
@@ -33,7 +35,14 @@ export function webSecrets(storage: () => Storage, host: () => DesktopSecrets | 
     return bridge;
   }
 
-  return { get: key => store().get(key), set: (key, value) => store().set(key, value) };
+  return {
+    get canStore() {
+      const bridge = host();
+      return bridge?.version === 1 ? bridge.canStore : undefined;
+    },
+    get: key => store().get(key),
+    set: (key, value) => store().set(key, value),
+  };
 }
 
 export const secrets = webSecrets(

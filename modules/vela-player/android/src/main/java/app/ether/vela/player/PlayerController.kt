@@ -528,7 +528,7 @@ internal class PlayerController(
   }
 
   private fun videoChanged() {
-    val width = (state.videoParams["w"] as? Long)?.toInt() ?: 0
+    val width = (state.videoParams["dw"] as? Long)?.toInt() ?: 0
     val height = (state.videoParams["h"] as? Long)?.toInt() ?: 0
     if (width > 0 && height > 0) host.videoSize(width, height)
     if (awaitingDisplayFacts && ownsDisplay) {

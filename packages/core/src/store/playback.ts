@@ -37,7 +37,7 @@ import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
 import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
-import { PLAY_QUEUE_LIMIT, playbackSuccessor, upcomingEpisodes, type EpisodeRef } from '../adapter/series';
+import { PLAY_QUEUE_LIMIT, episodeBefore, playbackSuccessor, upcomingEpisodes, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
 import { atLiveEdge, liveRestart, liveRestartSeek, type LiveResume } from '../live/recovery';
 import { msg } from '../i18n';
@@ -3696,6 +3696,12 @@ export class Playback {
     const connection = await this.session.ready();
     const next = await playbackSuccessor(title, connection.adapter);
     return next ? card(next, '', await connection.images()) : null;
+  }
+
+  async previousEpisode(episode: EpisodeRef): Promise<Card | null> {
+    const connection = await this.session.ready();
+    const previous = await episodeBefore(episode, id => connection.adapter.detail(id));
+    return previous ? card(previous, '', await connection.images()) : null;
   }
 
   /**

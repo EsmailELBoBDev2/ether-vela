@@ -23,6 +23,7 @@ function fixture(entries: Record<string, string>) {
 test('browser secrets retain origin storage behavior', () => {
   const { storage } = fixture({});
   const secrets = webSecrets(() => storage, () => undefined);
+  expect(secrets.canStore).toBeUndefined();
   expect(secrets.get('vela.session')).toBeNull();
   secrets.set('vela.session', 'browser');
   expect(storage.getItem('vela.session')).toBe('browser');
@@ -54,6 +55,26 @@ test('failed migration keeps the original and retries on the next access', () =>
   expect(() => secrets.get('vela.session')).toThrow('storage unavailable');
   expect(storage.getItem('vela.session')).toBe('legacy');
   bridge.set = save;
+  expect(secrets.get('vela.session')).toBe('legacy');
+  expect(storage.getItem('vela.session')).toBeNull();
+});
+
+test('a locked host advertises its fact without reading or migrating origin storage', () => {
+  const { storage, bridge, protectedValues } = fixture({ 'vela.session': 'legacy' });
+  const locked: DesktopSecrets = {
+    version: 1,
+    canStore: false,
+    get: () => { throw new Error('protected storage unavailable'); },
+    set: () => { throw new Error('protected storage unavailable'); },
+  };
+  let active = locked;
+  const secrets = webSecrets(() => storage, () => active);
+  expect(secrets.canStore).toBe(false);
+  expect(() => secrets.get('vela.session')).toThrow('protected storage unavailable');
+  expect(storage.getItem('vela.session')).toBe('legacy');
+  expect(protectedValues.size).toBe(0);
+  active = { ...bridge, canStore: true };
+  expect(secrets.canStore).toBe(true);
   expect(secrets.get('vela.session')).toBe('legacy');
   expect(storage.getItem('vela.session')).toBeNull();
 });

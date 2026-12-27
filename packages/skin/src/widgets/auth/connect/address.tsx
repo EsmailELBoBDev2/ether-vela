@@ -11,11 +11,11 @@ import { display, eyebrow } from '../../../resolve/vela-base/look';
 import { Alert, Field, Label, Pill, Waiting, Words } from '../../common/controls';
 import { useLook } from '../../common/look';
 import { addressComplete, type ServerOption, type ServerProbe } from './model';
-import { useLatest } from './pending';
+import { useServerProbe } from './pending';
 import { ServerRow } from './server-row';
 
 const PROBE_DELAY_MS = 350;
-const FAILED = new Set(['invalid', 'unreachable', 'unsupported', 'insecure']);
+const FAILED = new Set(['invalid', 'unreachable', 'unsupported', 'insecure', 'failed']);
 
 /** A Plex server has no name until it is linked; its kind stands in. */
 export const foundName = (probe: ServerProbe) => probe.name || probe.kindLabel;
@@ -49,7 +49,7 @@ export function AddressStep({
   const compact = layout?.compact ?? false;
   const latestProbe = useRef(probe);
   latestProbe.current = probe;
-  const checked = useLatest(useCallback((value: string) => latestProbe.current(value), []), PROBE_DELAY_MS);
+  const checked = useServerProbe(useCallback((value: string) => latestProbe.current(value), []), PROBE_DELAY_MS);
   const found = checked.answer?.state === 'found' ? checked.answer : null;
   const ask = checked.ask;
   const check = useCallback((submitted = false) => {
@@ -68,7 +68,7 @@ export function AddressStep({
   const add = () => {
     if (found && !busy) onAdd(found);
     // An unfinished address says so once it is sent.
-    else if (!checked.answer) check(true);
+    else if (!checked.answer || checked.answer.state === 'failed') check(true);
   };
   return (
     <View style={{ gap: layout?.gap ?? 26 }}>

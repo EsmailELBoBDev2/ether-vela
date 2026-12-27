@@ -29,19 +29,36 @@ static Window root_ancestor(Display *display, Window window) {
     }
     return window;
 }
-// Satellite names its compositor selection owner with an XA_STRING _NET_WM_NAME.
-// https://github.com/Supreeeme/xwayland-satellite/blob/v0.8.3/src/xstate/mod.rs#L310-L334
-static int is_satellite(Display *display, Window owner) {
-    const char name[]="xwayland-satellite";
+// These compositors can draw the underlay above Electron despite the X stacking order.
+static const struct {
+    const char *name;
+    int first_word;
+} incompatible_compositors[] = {
+    {"xwayland-satellite", 0},
+    {"Hyprland", 1},
+};
+static int ignores_x11_stacking(Display *display, Window owner) {
     Atom type;
     int format;
-    unsigned long count,remaining;
+    unsigned long count, remaining;
     unsigned char *value=NULL;
     Atom property=XInternAtom(display,"_NET_WM_NAME",True);
-    if (property==None || XGetWindowProperty(display,owner,property,0,(sizeof(name)+3)/4,False,
-            XA_STRING,&type,&format,&count,&remaining,&value)!=Success) return 0;
-    int match=type==XA_STRING && format==8 && count==sizeof(name)-1 && !remaining && value &&
-        !memcmp(value,name,count);
+    Atom utf8=XInternAtom(display,"UTF8_STRING",True);
+    if (property==None || XGetWindowProperty(display,owner,property,0,16,False,
+            AnyPropertyType,&type,&format,&count,&remaining,&value)!=Success) return 0;
+    int match=0;
+    if (value && format==8 && (type==XA_STRING || (utf8!=None && type==utf8))) {
+        for (size_t i=0;i<sizeof(incompatible_compositors)/sizeof(incompatible_compositors[0]);i++) {
+            const char *name=incompatible_compositors[i].name;
+            size_t len=strlen(name);
+            if (count<len || memcmp(value,name,len)) continue;
+            if ((count==len && !remaining) ||
+                (incompatible_compositors[i].first_word && count>len && value[len] && strchr(" \t\r\n",value[len]))) {
+                match=1;
+                break;
+            }
+        }
+    }
     if (value) XFree(value);
     return match;
 }
@@ -55,11 +72,10 @@ int main(int argc, char **argv) {
     char selection[64]; snprintf(selection,sizeof(selection),"_NET_WM_CM_S%d",DefaultScreen(display));
     Window compositor=XGetSelectionOwner(display,XInternAtom(display,selection,False));
     if (compositor==None) { XCloseDisplay(display); return 10; }
-    // Satellite can map the underlay as a Wayland popup above Electron, ignoring X stacking.
     if (probe) {
-        int satellite=is_satellite(display,compositor);
+        int incompatible=ignores_x11_stacking(display,compositor);
         XCloseDisplay(display);
-        return satellite ? 12 : 0;
+        return incompatible ? 12 : 0;
     }
     EGLDisplay egl=eglGetDisplay((EGLNativeDisplayType)display);
     if (!eglInitialize(egl,NULL,NULL) || !eglBindAPI(EGL_OPENGL_API)) return 4;

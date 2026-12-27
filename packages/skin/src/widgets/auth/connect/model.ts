@@ -2,6 +2,8 @@
 // session store's (packages/core: `s.servers`, `vela.servers.*`), restated here so the skin
 // package does not depend on the data package; the app passes the store's values straight in.
 
+import { msg } from '@vela/core';
+
 /** A configured server, presentation-safe (no credentials). */
 export interface ServerOption {
   id: string;
@@ -37,7 +39,7 @@ export function addressComplete(value: string): boolean {
   return !/^[\d.]+$/.test(host) || host.split('.').length === 4;
 }
 
-export type ProbeState = '' | 'checking' | 'found' | 'invalid' | 'unreachable' | 'unsupported' | 'insecure';
+export type ProbeState = '' | 'checking' | 'found' | 'invalid' | 'unreachable' | 'unsupported' | 'insecure' | 'failed';
 
 /** What an address answered before any credential was sent. */
 export interface ServerProbe {
@@ -51,6 +53,15 @@ export interface ServerProbe {
   machineIdentifier?: string;
   /** Why it cannot be added (invalid, unreachable, unsupported, insecure HTTP), or empty. */
   message: string;
+}
+
+/** A check always settles in a displayable state, including when the host throws before networking. */
+export async function checkServerAddress(probe: (url: string) => Promise<ServerProbe>, url: string): Promise<ServerProbe> {
+  try { return await probe(url); }
+  catch {
+    return { url, state: 'failed', kind: '', kindLabel: '', name: '', version: '', normalizedUrl: '',
+      message: msg('connect.checkFailed') };
+  }
 }
 
 export interface PlexChoice {

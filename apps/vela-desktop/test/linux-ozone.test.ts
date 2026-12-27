@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-const { x11Relaunch } = require('../linux/ozone.js');
+const { x11Relaunch, isWayland } = require('../linux/ozone.js');
 
 const wayland = { WAYLAND_DISPLAY: 'wayland-1', DISPLAY: ':0' };
 
@@ -25,6 +25,13 @@ test('an X11 session, or one without an X server, needs no relaunch', () => {
   expect(x11Relaunch({ argv: ['vela'], env: { WAYLAND_DISPLAY: 'wayland-0' }, execPath: 'vela' })).toBeNull();
 });
 
-test('disabling native playback leaves the unpacked app on Wayland', () => {
-  expect(x11Relaunch({ argv: ['/opt/Vela/vela'], env: { ...wayland, VELA_LINUX_NATIVE: 'off' }, execPath: '/opt/Vela/vela' })).toBeNull();
+test('disabling native playback still relaunches under X11 with XWayland available', () => {
+  expect(x11Relaunch({ argv: ['/opt/Vela/vela'], env: { ...wayland, VELA_LINUX_NATIVE: 'off' }, execPath: '/opt/Vela/vela' }))
+    .toEqual({ execPath: '/opt/Vela/vela', args: ['--ozone-platform=x11'] });
+});
+
+test('detects explicit and automatic Wayland for GPU feature selection', () => {
+  expect(isWayland({ argv: ['vela'], env: { WAYLAND_DISPLAY: 'wayland-0' }, ozonePlatform: '' })).toBe(true);
+  expect(isWayland({ argv: ['vela'], env: wayland, ozonePlatform: 'x11' })).toBe(false);
+  expect(isWayland({ argv: ['vela', '--ozone-platform=wayland'], env: { DISPLAY: ':0' }, ozonePlatform: 'wayland' })).toBe(true);
 });

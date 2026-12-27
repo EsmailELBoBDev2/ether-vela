@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { credentialsReady, addressComplete, openingServer, type ServerOption } from '../src/widgets/auth/connect/model';
+import { credentialsReady, addressComplete, checkServerAddress, openingServer, type ServerOption } from '../src/widgets/auth/connect/model';
 
 test('a blank password is ready only when the server supports it', () => {
   expect(credentialsReady('demo', '', true)).toBe(true);
@@ -23,4 +23,15 @@ test('an address is checked once it can be a whole one', () => {
     expect([typed, addressComplete(typed)]).toEqual([typed, false]);
   for (const typed of ['10.77.0.1', '10.77.0.1:7860', 'http://10.77.0.1:7860/vela', 'nas', 'plex.example.com', 'nas:8096', '[fe80::1]:8096'])
     expect([typed, addressComplete(typed)]).toEqual([typed, true]);
+});
+
+test('a rejected server probe replaces checking with a visible error that hides exception details', async () => {
+  const url = 'https://media.example';
+  const failure = new Error('private storage detail');
+  for (const probe of [() => Promise.reject(failure), () => { throw failure; }]) {
+    expect(await checkServerAddress(probe, url)).toEqual({
+      url, state: 'failed', kind: '', kindLabel: '', name: '', version: '', normalizedUrl: '',
+      message: 'Could not check the server address. Try again.',
+    });
+  }
 });

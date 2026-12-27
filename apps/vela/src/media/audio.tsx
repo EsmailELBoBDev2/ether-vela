@@ -29,6 +29,7 @@ import { useVela } from '../vela';
 import { preferences } from '../data/preferences';
 import { audioDiagnostics, createAudioEngine, syncMediaSession, type AppAudioEngine, type MediaSessionControls } from './audio-engine';
 import { useMediaPageActions } from './actions';
+import { desktopMediaSession, followDesktopAudio } from './desktop-session';
 import { musicTV } from '@vela/skin/src/blocks/listen/layout';
 import { onOpenNowPlaying, type NowPlayingPanel } from '@vela/skin/src/blocks/listen/hub';
 import { wideMusic } from '@vela/skin/src/widgets/media/window-layout';
@@ -88,6 +89,8 @@ function attachAudioEngine(store: Store): void {
  * store, not from a mounted component: with the app's tree unmounted the music goes on to the next
  * track, and the notification must name it. */
 function followMediaSession(store: Store): () => void {
+  const desktop = desktopMediaSession();
+  if (desktop) return followDesktopAudio(store, desktop);
   const controls: MediaSessionControls = {
     play: () => store.audio.resume(), pause: () => store.audio.pause(), next: () => store.audio.next(),
     previous: () => store.audio.previous(), seek: seconds => store.audio.seek(seconds), skip: delta => store.audio.skip(delta),

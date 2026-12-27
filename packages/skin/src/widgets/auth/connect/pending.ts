@@ -1,6 +1,7 @@
 // Work in flight on Connect: one count for every server action this screen started, so its
 // controls hold still while any of them runs; a screen that unmounts drops late answers.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { checkServerAddress, type ServerProbe } from './model';
 
 export function usePending() {
   const [count, setCount] = useState(0);
@@ -23,9 +24,9 @@ export function usePending() {
   return { busy: count > 0, run };
 }
 
-/** The latest answer to a question asked as the viewer types: earlier answers are dropped. */
-export function useLatest<Q, A>(ask: (question: Q) => Promise<A>, delayMs: number) {
-  const [answer, setAnswer] = useState<A | null>(null);
+/** The latest probe as the viewer types: earlier responses are dropped. */
+export function useServerProbe(probe: (url: string) => Promise<ServerProbe>, delayMs: number) {
+  const [answer, setAnswer] = useState<ServerProbe | null>(null);
   const generation = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -35,24 +36,16 @@ export function useLatest<Q, A>(ask: (question: Q) => Promise<A>, delayMs: numbe
     },
     [],
   );
-  const askLater = useCallback(
-    (question: Q, waiting: A | null) => {
-      const mine = ++generation.current;
-      if (timer.current) clearTimeout(timer.current);
-      setAnswer(waiting);
-      if (waiting === null) return;
-      timer.current = setTimeout(() => {
-        ask(question).then(
-          value => {
-            if (generation.current === mine) setAnswer(value);
-          },
-          () => {
-            if (generation.current === mine) setAnswer(null);
-          },
-        );
-      }, delayMs);
-    },
-    [ask, delayMs],
-  );
-  return { answer, ask: askLater };
+  const ask = useCallback((url: string, waiting: ServerProbe | null) => {
+    const mine = ++generation.current;
+    if (timer.current) clearTimeout(timer.current);
+    setAnswer(waiting);
+    if (waiting === null) return;
+    timer.current = setTimeout(() => {
+      void checkServerAddress(probe, url).then(value => {
+        if (generation.current === mine) setAnswer(value);
+      });
+    }, delayMs);
+  }, [probe, delayMs]);
+  return { answer, ask };
 }

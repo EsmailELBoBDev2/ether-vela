@@ -236,7 +236,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
   }
 });
 
-test('the Linux host disables native playback on satellite unless forced', () => {
+test('the Linux host disables native playback for an incompatible compositor unless forced', () => {
   const file = new URL('../host.js', import.meta.url);
   const requireHost = createRequire(file);
   const module = { exports: {} };
