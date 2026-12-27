@@ -150,13 +150,16 @@ function Letters({ space, layout, buckets }: {
   // A ten-foot strip sits in one scroll view whether its letters fit or not, so a change between
   // the two never remounts the letters. It keeps the focused letter, or else the current one,
   // wholly in view, and its offset inside what the letters now span.
+  // The window is whole units tall: a browser drops the fraction of an offset, which would cut the
+  // letter at the bottom edge.
+  const windowHeight = Math.floor(space.height ?? 0);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrolled = useRef(0);
   const show = (bucket: LibraryJumpBucket | undefined) => {
     if (!tenFoot || !space.height) return;
     const index = bucket ? letters.indexOf(bucket) : -1;
-    const max = Math.max(0, letters.length * height - space.height);
-    const y = index < 0 ? Math.min(max, scrolled.current) : keepRowInView(scrolled.current, index, height, letters.length, space.height);
+    const max = Math.max(0, letters.length * height - windowHeight);
+    const y = index < 0 ? Math.min(max, scrolled.current) : keepRowInView(scrolled.current, index, height, letters.length, windowHeight);
     if (y === scrolled.current) return;
     scrolled.current = y;
     scroller.current?.scrollTo({ y, animated: false });
@@ -374,7 +377,7 @@ function Letters({ space, layout, buckets }: {
     onResponderTerminate: () => endDrag(),
   } : {};
   const list = tenFoot
-    ? <ScrollView ref={scroller} style={scroll ? { height: space.height } : undefined} showsVerticalScrollIndicator={false} scrollEnabled={scroll}
+    ? <ScrollView ref={scroller} style={scroll ? { height: windowHeight } : undefined} showsVerticalScrollIndicator={false} scrollEnabled={scroll}
       scrollEventThrottle={16} onScroll={event => { scrolled.current = event.nativeEvent.contentOffset.y; }}>{buttons}</ScrollView>
     : buttons;
   const column = touchDrag
