@@ -2,7 +2,7 @@
 // dialled between its neighbours, with what is on now and next. Pressing the card tunes it now.
 import { View } from 'react-native';
 import Animated, { FadeInLeft, FadeOutLeft } from 'react-native-reanimated';
-import { msg, type GuideChannel } from '@vela/core';
+import { guideClockChannel, guideClockEpoch, guideClockRows, guideRowIndex, msg, type GuideChannel } from '@vela/core';
 import { useLiveContext, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
 import { Line, LogoTile, Press, Progress } from './parts';
@@ -12,14 +12,14 @@ export function MiniGuide({ playingId, small, still }: { playingId: string; smal
   const look = useGuideLook();
   const live = useLiveContext();
   const view = useLiveView();
-  const channels = view.guide?.channels ?? [];
+  // Only the three channels drawn are read at the current minute; the lineup can hold thousands.
+  const channels = view.watchZap && view.guide ? guideClockRows(view.guide) : [];
   if (!live || !view.watchZap || channels.length === 0) return null;
-  const at = Math.max(
-    0,
-    channels.findIndex(c => c.id === view.watchZap),
-  );
+  const at = Math.max(0, guideRowIndex(channels, view.watchZap));
   const n = channels.length;
-  const around = n < 3 ? channels : [channels[(at - 1 + n) % n]!, channels[at]!, channels[(at + 1) % n]!];
+  const epoch = guideClockEpoch(view.guide);
+  const around = (n < 3 ? channels : [channels[(at - 1 + n) % n]!, channels[at]!, channels[(at + 1) % n]!])
+    .map(channel => guideClockChannel(channel, epoch));
   return (
     <Animated.View
       entering={still ? undefined : FadeInLeft.duration(260)}

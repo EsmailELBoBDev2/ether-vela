@@ -1,6 +1,6 @@
 // Guide grid geometry in points. Zoom fits the selected duration between the channel rail and
 // the right edge of the timeline. Phones keep one scale.
-import type { GuideChannel, GuideProgramme } from '@vela/core';
+import { keepGuideRows, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { fittingLines } from '../../vertical-fit';
 
 export type Zoom = 0 | 1 | 2;
@@ -128,9 +128,17 @@ export type ChannelFilter = 'all' | 'favourites' | 'listed' | `group:${string}`;
 /** The rows for a remembered filter and tab, falling back to All channels when none match
  * (no favourites left, or a named Guide that is gone), so the guide never opens empty. The
  * stored choice itself is left alone. */
+/** The channels a filter keeps. The whole lineup comes back as it is; a group or a named Guide is
+ * picked once per lineup, and only "with listings" reads what each answer brings. */
+export function keptGuideRows(channels: GuideChannel[], filter: ChannelFilter, tab: string): GuideChannel[] {
+  if (filter === 'all' && !tab) return channels;
+  const keep = (channel: GuideChannel) => keeps(channel, filter, tab);
+  return filter === 'listed' ? channels.filter(keep) : keepGuideRows(channels, `${filter}|${tab}`, keep);
+}
+
 export function visibleGuideRows(channels: GuideChannel[], filter: ChannelFilter, tab: string): GuideChannel[] {
-  const filtered = channels.filter(c => keeps(c, filter, tab));
-  return filtered.length || !channels.length ? filtered : channels;
+  const kept = keptGuideRows(channels, filter, tab);
+  return kept.length ? kept : channels;
 }
 
 export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string): boolean {

@@ -1,4 +1,5 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from './guide';
+import { guideRowById } from './guide-rows';
 
 type ProgrammeClock = Pick<GuideProgramme, 'airing' | 'ended' | 'progress' | 'remainingLabel' | 'startsLabel' | 'startsInLabel' | 'replay' | 'archiveRange'>;
 type ChannelClock = Pick<GuideChannel, 'now' | 'next' | 'nowId' | 'nowEnds' | 'nowProgress' | 'nowRemaining' | 'nextLabel' | 'nowArt' | 'nowEpisode' | 'nowGenre' | 'nowStartOver'>;
@@ -38,7 +39,6 @@ export function guideClockProgramme(programme: GuideProgramme, now: number | und
   return {
     id: programme.id, name: programme.name, summary: programme.summary,
     at: programme.at, span: programme.span, rating: programme.rating, genre: programme.genre, tone: programme.tone,
-    leftId: programme.leftId, rightId: programme.rightId, upId: programme.upId, downId: programme.downId,
     get startLabel() { return programme.startLabel; },
     get endLabel() { return programme.endLabel; },
     get durationLabel() { return programme.durationLabel; },
@@ -94,14 +94,14 @@ export function guideClockRows(model: GuideModel): GuideChannel[] {
 }
 
 export function guideClockChannelById(model: GuideModel | null | undefined, id: string): GuideChannel | undefined {
-  const channel = model && guideClockRows(model).find(row => row.id === id);
+  const channel = model && guideRowById(guideClockRows(model), id);
   return channel ? guideClockChannel(channel, guideClockEpoch(model)) : undefined;
 }
 
 /** What a channel shows at a moment (epoch milliseconds), which a rewound picture leaves in the past.
  * Undefined where the loaded listings do not reach: never the programme on air in its place. */
 export function guideProgrammeAt(model: GuideModel | null | undefined, id: string, at: number): { name: string; episode: string; endLabel: string } | undefined {
-  const channel = model && guideClockRows(model).find(row => row.id === id);
+  const channel = model && guideRowById(guideClockRows(model), id);
   if (!channel) return undefined;
   const airing = channels.get(channel)?.(at);
   if (airing?.now) return { name: airing.now, episode: airing.nowEpisode, endLabel: airing.nowEnds };

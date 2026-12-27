@@ -1,0 +1,60 @@
+import { expect, test } from 'bun:test';
+import { loadGuide } from '../src/live/guide';
+import { guideClockRows } from '../src/live/guide-clock';
+import { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows } from '../src/live/guide-rows';
+import type { Channel, GuideWindowRequest } from '../src/wire';
+
+const NOW = Date.parse('2026-03-10T12:00:00Z');
+const channels: Channel[] = Array.from({ length: 15000 }, (_, i) => ({
+  id: `c${i}`, number: String(i + 1), name: `Channel ${i}`, kind: 'tv', group: `Group ${i % 100}`, guides: [], artwork: [], favorite: i === 700,
+}));
+function api() {
+  return {
+    channels: async () => ({ items: channels }), guideLineup: async () => channels,
+    guide: async () => { throw new Error('The window request answers this'); },
+    guideWindow: async (query: GuideWindowRequest) => ({
+      from: query.from, until: query.until, revision: '1', validUntil: new Date(NOW + 3_600_000).toISOString(),
+      channels: query.channelIds.map(channelId => ({ channelId, state: 'ready' as const, programmes: [{
+        id: `${channelId}-now`, channelId, name: 'On now', summary: '', artwork: [],
+        start: new Date(NOW - 1_800_000).toISOString(), end: new Date(NOW + 1_800_000).toISOString(),
+      }] })),
+    }),
+  };
+}
+const load = (scope: string, ids: string[]) => loadGuide(api() as never, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 }, { clock: () => NOW });
+
+test('a listings answer replaces only its own rows of a 15,000-channel lineup', async () => {
+  const first = guideClockRows(await load('rows-a', ['c1', 'c2', 'c700']));
+  const next = guideClockRows(await load('rows-a', ['c1', 'c2', 'c700', 'c9000']));
+  expect(first).toHaveLength(15000);
+  // Favourites lead the guide.
+  expect(guideListedRows(first)).toEqual([0, 2, 3]);
+  expect([...guideRowsBetween(first, next)!].sort((a, b) => a - b)).toEqual([0, 2, 3, 9000]);
+  expect(next.filter((row, at) => row !== first[at]).map(row => row.id)).toEqual(['c9000']);
+  expect(guideRowsBasis(next)!.base).toBe(guideRowsBasis(first)!.base);
+  expect(next[9000]!.programmes.map(programme => programme.id)).toEqual(['c9000-now']);
+  expect(next[9001]).toMatchObject({ id: 'c9001', listingsLoaded: false, listed: false, programmes: [] });
+});
+
+test('a channel is found by its place in the lineup and in a filtered list', async () => {
+  const rows = guideClockRows(await load('rows-b', ['c1']));
+  expect(guideRowIndex(rows, 'c700')).toBe(0);
+  expect(guideRowById(rows, 'c14999')?.number).toBe('15000');
+  expect(guideRowIndex(rows, 'gone')).toBe(-1);
+  expect(guideRowIndex(rows, '')).toBe(-1);
+  const kept = rows.filter(row => row.group === 'Group 5');
+  expect(guideRowIndex(kept, 'c105')).toBe(1);
+  expect(guideRowIndex(kept.slice(1), 'c105')).toBe(0);
+  expect(guideRowIndex(kept, 'c1')).toBe(-1);
+});
+
+test('a group is picked once for a lineup and still shows each new answer', async () => {
+  const first = guideClockRows(await load('rows-c', ['c1'])), next = guideClockRows(await load('rows-c', ['c1', 'c105']));
+  let asked = 0;
+  const keep = (row: { group: string }) => { asked++; return row.group === 'Group 5'; };
+  expect(keepGuideRows(first, 'group:Group 5|', keep)).toHaveLength(150);
+  const again = keepGuideRows(next, 'group:Group 5|', keep);
+  expect(asked).toBe(15000);
+  expect(again[1]).toBe(next[guideRowIndex(next, 'c105')]!);
+  expect(again[1]!.listed).toBe(true);
+});

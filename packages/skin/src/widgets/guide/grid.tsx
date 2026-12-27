@@ -11,7 +11,7 @@ import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
 import { memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
-import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
+import { guideRowById, guideRowIndex, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuidePaintWindow, type Zoom } from './geometry';
 import type { GuideLook } from './look';
 import { prependOffset } from './timeline';
@@ -155,7 +155,7 @@ function SharedGuideGrid(props: GridProps) {
   const currentX = () => Platform.isTV || requestedScroll.current && !requestedScroll.current.animated
     ? position.current.x : scrollX.value;
   const currentY = () => Platform.isTV ? position.current.y : scrollY.value;
-  const focusRow = landing.channelId ? rows.findIndex(c => c.id === landing.channelId) : -1;
+  const focusRow = landing.channelId ? guideRowIndex(rows, landing.channelId) : -1;
   const [rowFocus] = useState(() => guideRowFocus({ ...selected, minute: -1 }, Math.max(0, focusRow - 1) * row));
   const tvOffset = useSyncExternalStore(rowFocus.watchOffset, rowFocus.offset, rowFocus.offset);
   const rowSlots = useRef(new ProgrammeSlots()).current;
@@ -451,7 +451,7 @@ function SharedGuideGrid(props: GridProps) {
     }
     const desired = channelId || deferredChannel.current || selected.channel;
     deferredChannel.current = undefined;
-    const index = Math.max(0, rows.findIndex(c => c.id === desired));
+    const index = Math.max(0, guideRowIndex(rows, desired));
     const channel = rows[index];
     if (!channel) return;
     const left = currentX() / scale;
@@ -485,7 +485,7 @@ function SharedGuideGrid(props: GridProps) {
     followOpening.current = live;
     scrollTo(target.left, !live);
     if (live) {
-      const index = Math.max(0, rows.findIndex(row => row.id === (rewindChannel ?? selected.channel)));
+      const index = Math.max(0, guideRowIndex(rows, rewindChannel ?? selected.channel));
       if (!rewindChannel) revealAiring(index, target.minute, navigation?.inGrid() ?? false, false);
       else {
         focusMinute.current = target.minute;
@@ -501,7 +501,7 @@ function SharedGuideGrid(props: GridProps) {
     leaveGrid() { clearDirection(); pending.current = null; deferredEnter.current = false; deferredChannel.current = undefined; initialFocus.current = true; },
     selectChannel(channelId) {
       clearDirection();
-      const index = rows.findIndex(channel => channel.id === channelId);
+      const index = guideRowIndex(rows, channelId);
       const channel = rows[index];
       if (!channel) return false;
       const minute = focusMinute.current >= 0 ? focusMinute.current : currentX() / scale + visibleMinutes / 3;
@@ -522,7 +522,7 @@ function SharedGuideGrid(props: GridProps) {
     },
     moveFromSelection(key) {
       if (!props.active || !positioned || pending.current) return;
-      const channel = rows.find(candidate => candidate.id === selected.channel);
+      const channel = guideRowById(rows, selected.channel);
       if (!channel) return;
       const programme = channel.programmes.find(candidate => candidate.id === selected.programme) ?? null;
       onKey(channel, programme, key, () => {});
@@ -584,7 +584,7 @@ function SharedGuideGrid(props: GridProps) {
       return;
     }
     const previous = nativeReady ? cursor.current : null;
-    const index = rows.findIndex(row => row.id === (previous?.channel ?? channel.id));
+    const index = guideRowIndex(rows, previous?.channel ?? channel.id);
     // A memoized focused cell can still hold the channel from before a listings update.
     channel = rows[index] ?? channel;
     if (previous) {
@@ -726,7 +726,7 @@ function SharedGuideGrid(props: GridProps) {
   };
 
   presentDirection.current = target => {
-    const index = rows.findIndex(row => row.id === target.channel);
+    const index = guideRowIndex(rows, target.channel);
     const channel = rows[index];
     if (!channel || !props.active) return;
     focusMinute.current = target.minute;
@@ -759,7 +759,7 @@ function SharedGuideGrid(props: GridProps) {
     if (initialFocus.current) {
       if (!navigation?.inGrid()) return;
       const chosen = nativeReady ? rowFocus.current() : selected;
-      const index = rows.findIndex(c => c.id === chosen.channel);
+      const index = guideRowIndex(rows, chosen.channel);
       const channel = rows[index];
       if (chosen.programme && channel?.listingsUnavailable && !channel.programmes.some(p => p.id === chosen.programme)) {
         reveal(index, programmeOverlapping(channel, focusMinute.current) ?? null, channel);
@@ -771,7 +771,7 @@ function SharedGuideGrid(props: GridProps) {
       }
       return;
     }
-    const index = Math.max(0, rows.findIndex(c => c.id === landing.channelId));
+    const index = Math.max(0, guideRowIndex(rows, landing.channelId));
     const channel = rows[index];
     if (!channel || !channel.listingsLoaded && !channel.listingsUnavailable) {
       pending.current = { index, minute: landing.minute };
@@ -798,7 +798,7 @@ function SharedGuideGrid(props: GridProps) {
     const { rows, onKey, model, onRange } = events.current;
     for (let key = directionInput.peek(); key !== undefined; key = directionInput.peek()) {
       const selected = cursor.current ?? rowFocus.current();
-      const channel = rows.find(c => c.id === selected.channel);
+      const channel = guideRowById(rows, selected.channel);
       if (!channel) { directionInput.clear(); return; }
       const programme = guideFocusSelection(channel, selected.minute, selected.programme).programme;
       if (key === 'Select') {
@@ -1158,7 +1158,7 @@ const GuideAnchor = memo(function GuideAnchor({ focus, rows, onKey, onDirectionQ
 }) {
   const selected = useSyncExternalStore(focus.observe, focus.current, focus.current);
   useLayoutEffect(() => { onCommitted(selected); }, [onCommitted, selected]);
-  const channel = rows.find(c => c.id === selected.channel);
+  const channel = guideRowById(rows, selected.channel);
   const programme = channel?.programmes.find(p => p.id === selected.programme);
   return <Press
     containedFocus

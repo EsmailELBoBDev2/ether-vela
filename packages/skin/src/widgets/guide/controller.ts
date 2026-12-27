@@ -4,7 +4,7 @@
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
 import { guideViewOf, launchDestination, liveTvDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
-import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
+import { guideClockEpoch, guideClockProgramme, guideClockRows, guideListedRows, guideRowById, guideRowIndex } from '@vela/core';
 import { advanceGuideClock, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { LiveSource } from './source';
 import { Tile, type TileSurface, type TileView } from './tile';
@@ -393,7 +393,7 @@ export class LiveController {
   /** Play a programme from the channel's archive: an ended one (catch-up), or the one on air from its start. */
   playProgramme(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver', replace = false): void {
     if (!channelId || !programmeId || !this.options.openCatchUp) return;
-    const programme = this.channels().find(channel => channel.id === channelId)?.programmes.find(p => p.id === programmeId);
+    const programme = guideRowById(this.channels(), channelId)?.programmes.find(p => p.id === programmeId);
     const range = programme && guideClockProgramme(programme, guideClockEpoch(this.guide)).archiveRange;
     this.options.openCatchUp(channelId, programmeId, kind === 'startOver' ? 'start' : undefined, replace, range);
   }
@@ -638,7 +638,7 @@ export class LiveController {
     const channels = this.channels();
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
-      const at = channels.findIndex(c => c.id === id);
+      const at = guideRowIndex(channels, id);
       if (at >= 0) retained.push(channels[(at + channels.length - 1) % channels.length]!.id, channels[(at + 1) % channels.length]!.id);
     }
     const base = this.surfaces.has('guide') && this.guideIds.length ? this.guideIds : channels.slice(0, 48).map(c => c.id);
@@ -656,7 +656,9 @@ export class LiveController {
         : { from: -1, to: 0 };
       let loaded = block && this.loadedChannels.get(block);
       if (block && !loaded) {
-        loaded = new Set(guideClockRows(block).filter(channel => channel.listingsLoaded && !channel.listingsUnavailable).map(channel => channel.id));
+        const list = guideClockRows(block);
+        const known = guideListedRows(list)?.map(at => list[at]!) ?? list;
+        loaded = new Set(known.filter(channel => channel.listingsLoaded && !channel.listingsUnavailable).map(channel => channel.id));
         this.loadedChannels.set(block, loaded);
       }
       if (!read && block && range.from >= 0 && (block.currentUntil ?? 0) >= this.clockUntil
@@ -694,7 +696,7 @@ export class LiveController {
         else { this.timing.clear(this.retryTimer); this.retryTimer = undefined; }
         this.timing.clear(this.unavailableTimer);
         this.updateTile();
-        if (!base.length && models[0]?.channels.length) this.scheduleFetch();
+        if (!base.length && models[0] && guideClockRows(models[0]).length) this.scheduleFetch();
         this.unavailableTimer = undefined;
         const retryAt = Math.min(...models.map(model => model.retryAt ?? Infinity));
         if (Number.isFinite(retryAt) && this.active) {
@@ -784,7 +786,7 @@ export class LiveController {
   private compose(): LiveView {
     const tile = this.tile.view();
     const dialled = this.homeZap.target;
-    const zapped = dialled ? this.channels().find(c => c.id === dialled) : undefined;
+    const zapped = dialled ? guideRowById(this.channels(), dialled) : undefined;
     return {
       load: this.load,
       guide: this.guide,

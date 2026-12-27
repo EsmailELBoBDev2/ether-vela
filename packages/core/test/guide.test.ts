@@ -290,19 +290,6 @@ describe('loadGuide projection', () => {
     expect(model.channels.find(c => c.id === 'c2')!.programmes.map(p => p.id)).toEqual(['p2-a']);
   });
 
-  test('cells link to their neighbours across and between rows', async () => {
-    const { api } = fakeApi(channels, programmes);
-    const model = await loadGuide(api, 0, NOW, scope());
-    const [c2, c1] = model.channels;
-    const football = c2!.programmes[0]!;
-    expect(football).toMatchObject({ leftId: '', rightId: '', upId: '' });
-    // 13:00 falls inside p1-a (00:00–14:00) on the row below.
-    expect(football.downId).toBe('guide-p1-a');
-    expect(c1!.programmes[1]).toMatchObject({ leftId: 'guide-p1-a', rightId: 'guide-p1-c', upId: 'guide-p2-a', downId: '' });
-    // Nothing overlaps 15:00 above p1-c, so the nearest start wins.
-    expect(c1!.programmes[2]!.upId).toBe('guide-p2-a');
-  });
-
   test('genre tones are stable palette slots', async () => {
     const tones = ['World News', 'Sports', 'Movies', 'Kids', 'Documentary', 'Drama', 'Comedy', 'Music', 'Lifestyle', 'Weather', ''];
     const list = tones.map((genre, i) => programme('c1', `t${i}`, MIDNIGHT + i * HOUR, MIDNIGHT + (i + 1) * HOUR, { genres: genre ? [genre] : [] }));

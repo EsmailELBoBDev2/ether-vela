@@ -1,5 +1,5 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
-import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, placeGuideChannel, placeGuideProgramme } from '@vela/core';
+import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
   return guideClockSnapshot(guide, now, {
@@ -20,9 +20,7 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
   for (const [day, block] of ordered) { starts[day] = minutes; minutes += block.minutes; }
   const base = blocks.get(selected) ?? ordered[0]![1];
   const baseRows = guideClockRows(base);
-  const indexed = ordered.map(([day, block]) => ({
-    offset: starts[day]!, block, channels: indexedChannels(block),
-  }));
+  const indexed = ordered.map(([day, block]) => ({ offset: starts[day]!, block }));
   const now = indexed.find(({ block }) => block.nowMinute >= 0);
   const guide = {
     ...guideClockSource(base), day: selected, days: base.days, dayLabel: base.dayLabel, minutes, dayStarts: starts, startsAt: ordered[0]![1].startsAt,
@@ -30,28 +28,41 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
     nowMinute: now ? now.offset + now.block.nowMinute : -1,
     landing: (starts[base.day] ?? 0) + base.landing,
     ticks: indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
-    channels: indexed.length === 1 && indexed[0]!.offset === 0 ? baseRows : baseRows.map(channel => {
-      const parts = indexed.map(({ channels }) => channels.get(channel.id));
-      const offsets = indexed.map(({ offset }) => offset);
-      const previous = rows.get(channel);
-      if (previous && previous.parts.length === parts.length && parts.every((part, i) => part === previous.parts[i] && offsets[i] === previous.offsets[i])) return previous.value;
-      const value = placeGuideChannel(channel, parts.some(part => part?.listed),
-        parts.flatMap((part, i) => (part?.programmes ?? []).map(p => placeGuideProgramme(p, offsets[i]!))).reduce<GuideProgramme[]>((merged, p) => {
-          const last = merged[merged.length - 1];
-          if (last?.id === p.id && Math.abs(last.at + last.span - p.at) < 0.01) last.span += p.span;
-          else merged.push(p);
-          return merged;
-        }, []));
-      rows.set(channel, { parts, offsets, value });
-      return value;
-    }),
+    channels: indexed.length === 1 && indexed[0]!.offset === 0 ? baseRows : joinDays(baseRows, indexed),
   };
   const epoch = guideClockEpoch(base);
   return epoch === undefined ? guide : timelineClock(guide, base, blocks.get(0), epoch);
 }
 
-function indexedChannels(block: GuideModel) {
-  return new Map(guideClockRows(block).map(channel => [channel.id, channel]));
+function joinDays(baseRows: GuideChannel[], days: { offset: number; block: GuideModel }[]): GuideChannel[] {
+  const offsets = days.map(({ offset }) => offset);
+  const lists = days.map(({ block }) => guideClockRows(block));
+  const basis = guideRowsBasis(baseRows);
+  const others = lists.map(guideRowsBasis);
+  // Days of one lineup share its order: only the channels a day has listings for are joined.
+  if (basis && others.every(other => other?.base === basis.base)) {
+    const changed = new Set(others.flatMap(other => [...other!.changed]));
+    const joined = basis.base.slice();
+    for (const at of changed) joined[at] = joinChannel(baseRows[at]!, lists.map(list => list[at]), offsets);
+    setGuideRowsBasis(joined, { base: basis.base, changed, index: basis.index });
+    return joined;
+  }
+  const indexed = lists.map(list => new Map(list.map(channel => [channel.id, channel])));
+  return baseRows.map(channel => joinChannel(channel, indexed.map(channels => channels.get(channel.id)), offsets));
+}
+
+function joinChannel(channel: GuideChannel, parts: (GuideChannel | undefined)[], offsets: number[]): GuideChannel {
+  const previous = rows.get(channel);
+  if (previous && previous.parts.length === parts.length && parts.every((part, i) => part === previous.parts[i] && offsets[i] === previous.offsets[i])) return previous.value;
+  const value = placeGuideChannel(channel, parts.some(part => part?.listed),
+    parts.flatMap((part, i) => (part?.programmes ?? []).map(p => placeGuideProgramme(p, offsets[i]!))).reduce<GuideProgramme[]>((merged, p) => {
+      const last = merged[merged.length - 1];
+      if (last?.id === p.id && Math.abs(last.at + last.span - p.at) < 0.01) last.span += p.span;
+      else merged.push(p);
+      return merged;
+    }, []));
+  rows.set(channel, { parts, offsets, value });
+  return value;
 }
 
 /** Include adjacent days only inside the server's seven-day window. */

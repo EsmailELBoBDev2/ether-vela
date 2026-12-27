@@ -3,6 +3,7 @@ import { guideClockSnapshot, trackGuideChannel, trackGuideProgramme } from './gu
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
+import { guideLineup, setGuideRowsBasis } from './guide-rows';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
 import { guidePagesExpired, readGuidePages } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
@@ -19,7 +20,7 @@ export interface GuideApi {
 
 export interface GuideProgramme {
   id: string; name: string; summary: string; airing: boolean; ended: boolean; startsInLabel: string;
-  startLabel: string; endLabel: string; leftId: string; rightId: string; upId: string; downId: string;
+  startLabel: string; endLabel: string;
   /** Minutes from the window start, clamped to the window; the skin multiplies by its own scale. */
   at: number; span: number;
   /** Percent elapsed while airing, otherwise 0. */
@@ -81,7 +82,7 @@ export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
-interface Listings { channels: Channel[]; programmes: Programme[]; loaded: Set<string>; unavailable: Set<string>; retryAt?: number }
+interface Listings { channels: Channel[]; archiveDays: Map<string, number>; programmes: Programme[]; loaded: Set<string>; unavailable: Set<string>; retryAt?: number }
 const cache = new Map<string, { at: number; read?: object; value: Promise<Listings> }>();
 // Viewport channel sets overlap. Reuse each channel's completed pages within
 // the same window, so expanding the initial 30 channels to 48 does not reissue
@@ -118,7 +119,7 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
   const value = (async () => {
     const channels = await channelMetadata(api, scope, now, read);
     const firstRows = initialLineup || ids?.length === 0
-      ? [...channels].sort((a, b) => Number(b.favorite) - Number(a.favorite)).slice(0, 30).map(c => c.id)
+      ? guideLineup(channels).ordered.slice(0, 30).map(c => c.id)
       : [];
     const requested = ids && [...new Set([...firstRows, ...ids])];
     const windowKey = `${scope}|${from}|${until}`;
@@ -187,16 +188,14 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
     // Reuse only completed, allowed channel entries; an explicit revalidation's
     // read identity still isolates the previous session/policy's data.
     const retained = new Map(wanted.map((id, index) => [id, answers[index]!]));
-    const allowed = new Set(channels.map(channel => channel.id));
+    const allowed = guideLineup(channels).index;
     for (const [id, entry] of entries) {
       if (!retained.has(id) && allowed.has(id) && entry.ready && entry.lastReady && (!read || entry.read === read))
         retained.set(id, { archiveDays: entry.archiveDays, programmes: entry.lastReady, ready: true, expires: entry.expires });
     }
     const retryAt = Math.min(...answers.filter(answer => !answer.ready).map(answer => answer.expires));
-    const result = { channels: channels.map(channel => {
-      const archiveDays = retained.get(channel.id)?.archiveDays;
-      return archiveDays === undefined || archiveDays === channel.archiveDays ? channel : { ...channel, archiveDays };
-    }), programmes: [...retained.values()].flatMap(answer => answer.programmes),
+    const result = { channels,
+      archiveDays: new Map([...retained].flatMap(([id, answer]) => answer.archiveDays === undefined ? [] : [[id, answer.archiveDays] as const])), programmes: [...retained.values()].flatMap(answer => answer.programmes),
       loaded: new Set([...retained].filter(([, answer]) => answer.ready).map(([id]) => id)),
       unavailable: new Set(wanted.filter((_, index) => !answers[index]!.ready)),
       retryAt: Number.isFinite(retryAt) ? retryAt : undefined };
@@ -285,10 +284,36 @@ function channelLogo(channel: Channel, images?: Images): string {
 }
 
 interface Projection {
-  channel: Channel; images: Images | undefined; locale: string; archive: boolean; loaded: boolean;
+  channel: Channel; images: Images | undefined; locale: string; archive: boolean; archiveDays: number | undefined; loaded: boolean;
   entries: Programme[]; live: Programme[]; value: GuideChannel;
 }
 const projections = new Map<string, Map<string, Projection>>();
+/** Rows kept for channels the viewport has left, per day. */
+const KEPT_ROWS = 512;
+
+// Every channel as a row without listings, shared by all days and answers of one lineup.
+const blankRows = new WeakMap<Channel[], Map<Images | undefined, GuideChannel[]>>();
+function blankGuideRows(channels: Channel[], images?: Images): GuideChannel[] {
+  let variants = blankRows.get(channels);
+  if (!variants) { variants = new Map(); blankRows.set(channels, variants); }
+  let rows = variants.get(images);
+  if (!rows) {
+    rows = guideLineup(channels).ordered.map(channel => guideRow(channel, channelLogo(channel, images), channel.archiveDays));
+    variants.set(images, rows);
+  }
+  return rows;
+}
+
+function guideRow(channel: Channel, logo: string, archiveDays: number | undefined): GuideChannel {
+  return {
+    id: channel.id, number: channel.number, name: channel.name, favorite: channel.favorite, group: channel.group ?? '',
+    guideIds: channel.guides?.length ? [...new Set(channel.guides.map(guide => guide.id))] : [],
+    logo, listed: false, listingsLoaded: false, listingsUnavailable: false,
+    now: '', next: '', nowId: '', nowProgress: 0, nowRemaining: '', nextLabel: '',
+    nowArt: '', nowEpisode: '', nowEnds: '', nowGenre: '', nowStartOver: false, archiveDays: archiveDays ?? 0,
+    programmes: [],
+  };
+}
 const sameListings = (a: Programme[], b: Programme[]) => a.length === b.length && a.every((p, i) => p === b[i]);
 
 const programmeTimes = new WeakMap<Programme, { from: number; until: number }>();
@@ -373,9 +398,9 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const windows = range ? await Promise.all(guideWindows(from, until, start, end).map(window =>
     listings(api, scope, window.from, window.until, now, channelIds, options?.revalidate, options?.initialLineup))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), now, channelIds, options?.revalidate, options?.initialLineup)];
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
+    archiveDays: new Map(windows.flatMap(w => [...w.archiveDays])),
     programmes: [...new Map(windows.flatMap(programmesForProjection).map(p => [guideProgrammeKey(p), p])).values()],
-    loaded: new Set((windows[0]?.channels ?? []).filter(c => (!requested || requested.has(c.id)) &&
-      windows.every(w => w.loaded.has(c.id))).map(c => c.id)),
+    loaded: new Set([...windows[0]?.loaded ?? []].filter(id => (!requested || requested.has(id)) && windows.every(w => w.loaded.has(id)))),
     unavailable: new Set(windows.flatMap(w => [...w.unavailable])),
     retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)) };
   // Mobile now/next and the channel column stay current even while the grid browses another day.
@@ -447,12 +472,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       return { offset, label: dayName(offset, noon), date: date.format(noon) };
     });
     const nowMinute = now >= start && now < end ? (now - start) / MINUTE : -1;
-    const groups: string[] = [];
-    const groupSet = new Set<string>();
-    const guideSet = new Set<string>();
-    const loadedIds = window.loaded;
-    const guides: { id: string; name: string }[] = [];
-    for (const channel of window.channels) for (const g of channel.guides ?? []) if (!guideSet.has(g.id)) { guideSet.add(g.id); guides.push({ id: g.id, name: g.name }); }
+    const lineup = guideLineup(window.channels);
     const projectionKey = `${scope}|${start}`;
     let projected = projections.get(projectionKey);
     if (!projected) {
@@ -475,14 +495,15 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       return description;
     };
     const offer = { archive: !!options?.archive, timeshift: false };
-    const channels: GuideChannel[] = [...window.channels].sort((a, b) => Number(b.favorite) - Number(a.favorite)).map(channel => {
-      if (channel.group && !groupSet.has(channel.group)) { groupSet.add(channel.group); groups.push(channel.group); }
+    const projectRow = (channel: Channel): GuideChannel => {
       const entries = grouped.get(channel.id) ?? [];
       const live = (currentByChannel.get(channel.id) ?? []);
-      const loaded = !loadedIds || loadedIds.has(channel.id);
+      const loaded = window.loaded.has(channel.id);
+      const archiveDays = window.archiveDays.get(channel.id) ?? channel.archiveDays;
       const previous = projected.get(channel.id);
       if (previous && previous.channel === channel && previous.images === images && previous.locale === projectionLocale
-        && previous.archive === offer.archive && previous.loaded === loaded && previous.value.listingsUnavailable === window.unavailable.has(channel.id)
+        && previous.archive === offer.archive && previous.archiveDays === archiveDays && previous.loaded === loaded
+        && previous.value.listingsUnavailable === window.unavailable.has(channel.id)
         && sameListings(previous.entries, entries) && sameListings(previous.live, live)) return previous.value;
       const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
       const clockChannel = (at: number) => {
@@ -498,20 +519,17 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
           get nextLabel() { return next ? withLocale(locale, () => msg('live.nextAt', { time: next.labels.startLabel, programme: next.programme.name })) : ''; },
           get nowArt() { return airing?.labels.art ?? ''; },
           get nowEpisode() { return airing?.labels.episode ?? ''; }, get nowEnds() { return airing?.labels.endLabel ?? ''; }, nowGenre: airing?.labels.genre ?? '',
-          nowStartOver: !!airing?.programme.id && programmeCatchUp(airing.programme, channel.archiveDays, at, offer) === 'startOver',
+          nowStartOver: !!airing?.programme.id && programmeCatchUp(airing.programme, archiveDays, at, offer) === 'startOver',
         };
       };
       const value: GuideChannel = {
-        id: channel.id, number: channel.number, name: channel.name, favorite: channel.favorite, group: channel.group ?? '',
-        guideIds: [...new Set((channel.guides ?? []).map(g => g.id))],
-        logo: channelLogo(channel, images), listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: !loadedIds || loadedIds.has(channel.id),
-        now: '', next: '', nowId: '', nowProgress: 0, nowRemaining: '', nextLabel: '',
-        nowArt: '', nowEpisode: '', nowEnds: '', nowGenre: '', nowStartOver: false, archiveDays: channel.archiveDays ?? 0,
+        ...guideRow(channel, channelLogo(channel, images), archiveDays),
+        listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: loaded,
         programmes: entries.map(p => {
           const { from: a, until: b, labels } = facts(p);
           const clockProgramme = (at: number) => {
             const airing = a <= at && at < b;
-            const replay = programmeCatchUp(p, channel.archiveDays, at, offer);
+            const replay = programmeCatchUp(p, archiveDays, at, offer);
             const archiveRange = !p.id && replay === 'catchUp' ? { startAt: p.start, durationSeconds: (b - a) / 1000 } : undefined;
             return {
               airing, ended: b <= at,
@@ -538,15 +556,27 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
             get art() { return labels.art; },
             get artFit() { return labels.artFit; },
             airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
-            leftId: '', rightId: '', upId: '', downId: '',
             at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
           }, clockProgramme);
         }),
       };
       if (entries.length || live.length) trackGuideChannel(value, clockChannel);
-      projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, loaded, entries, live, value });
+      projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, archiveDays, loaded, entries, live, value });
       return value;
-    });
+    };
+    // Only the channels an answer covers get a row of their own; the rest of the lineup stays shared.
+    const base = blankGuideRows(window.channels, images);
+    const channels = base.slice();
+    const changed = new Set<number>();
+    const covered = new Set([...window.loaded, ...window.unavailable, ...grouped.keys(), ...currentByChannel.keys()]);
+    for (const id of covered) {
+      const at = lineup.index.get(id);
+      if (at === undefined) continue;
+      channels[at] = projectRow(lineup.ordered[at]!);
+      changed.add(at);
+    }
+    setGuideRowsBasis(channels, { base, changed, index: lineup.index });
+    if (projected.size > KEPT_ROWS) for (const id of projected.keys()) if (!covered.has(id)) projected.delete(id);
     const retryAt = Math.min(window.retryAt ?? Infinity, current.retryAt ?? Infinity);
     const model: GuideModel = {
       retryAt: Number.isFinite(retryAt) ? retryAt : undefined, currentUntil: coverageEnd, startsAt: start,
@@ -556,23 +586,11 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       landing: Math.max(0, Math.min(minutes, (now - today) / MINUTE)),
       ticks: Array.from({ length: Math.floor(minutes / 30) }, (_, n) => ({ id: String(start + n * 1800000), label: time(start + n * 1800000), minute: n * 30, hour: n % 2 === 0 })),
       days: visibleDays(now),
-      groups,
-      guides,
-      tuneOrder: window.channels.map(c => c.id),
+      groups: lineup.groups,
+      guides: lineup.guides,
+      tuneOrder: lineup.tuneOrder,
       channels,
     };
-    const cellId = (id: string) => `guide-${id}`;
-    model.channels.forEach((channel, row) => channel.programmes.forEach((p, col) => {
-      p.leftId = col > 0 ? cellId(channel.programmes[col - 1]!.id) : '';
-      p.rightId = col + 1 < channel.programmes.length ? cellId(channel.programmes[col + 1]!.id) : '';
-      const vertical = (index: number) => {
-        const entries = model.channels[index]?.programmes ?? [];
-        const target = entries.find(q => q.at <= p.at && q.at + q.span > p.at)
-          ?? entries.reduce<GuideProgramme | undefined>((best, q) => !best || Math.abs(q.at - p.at) < Math.abs(best.at - p.at) ? q : best, undefined);
-        return target ? cellId(target.id) : '';
-      };
-      p.upId = vertical(row - 1); p.downId = vertical(row + 1);
-    }));
     let shown = { today, day, dayLabel: model.dayLabel, days: model.days };
     const update = (now: number) => {
       if (!localeJSON && localeContext() !== locale) return project(now);

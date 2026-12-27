@@ -17,9 +17,9 @@ import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, filterLabel } from './controls-bar';
-import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, visibleGuideRows, type ChannelFilter, type Zoom } from './geometry';
+import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
-import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
+import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex } from '@vela/core';
 import { GuideTile } from './header-tile';
 import type { TileView } from './tile';
 import { GuideHero } from './hero';
@@ -126,7 +126,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const listingRows = guideClockRows(model);
   const epoch = guideClockEpoch(model);
   const [selected, setSelected] = useState<GuideDetailsSelection>(() => {
-    const original = listingRows.find(c => c.id === (focus?.channelId || view.tunedId)) ?? listingRows[0];
+    const original = guideRowById(listingRows, focus?.channelId || view.tunedId) ?? listingRows[0];
     const channel = original && guideClockChannel(original, epoch);
     return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
   });
@@ -177,7 +177,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       // Mounted behind the channel it was opened under, the grid has neither landed nor taken focus.
       returnFromPlayback.current = null;
       const tuned = controller.view().tunedId;
-      const channel = listingRows.find(c => c.id === tuned);
+      const channel = guideRowById(listingRows, tuned);
       if (channel) setSelected({ channel: channel.id, programme: guideClockChannel(channel, epoch).nowId });
       setOpening(count => count + 1);
       return;
@@ -206,11 +206,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
   // opens on All channels instead of an empty guide; the stored choice is kept as it is.
   const { rows, fallsBack } = useMemo(() => {
-    const kept = visibleGuideRows(listingRows, filter, tabOn);
-    const fallsBack = !choiceTouched && kept === listingRows;
+    const kept = keptGuideRows(listingRows, filter, tabOn);
+    const fallsBack = !choiceTouched && !kept.length;
+    const pinned = handOff && !fallsBack && guideRowIndex(kept, handOff.channelId) < 0 ? handOff.channelId : undefined;
     return {
-      fallsBack,
-      rows: fallsBack ? listingRows : listingRows.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
+      fallsBack: fallsBack || kept === listingRows,
+      rows: fallsBack ? listingRows : pinned ? listingRows.filter(c => keeps(c, filter, tabOn) || c.id === pinned) : kept,
     };
   }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched]);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
@@ -257,7 +258,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   useLayoutEffect(() => {
     if (previewChannel) controller.followGuideSelection(previewChannel);
   }, [controller, previewChannel]);
-  const tunedName = listingRows.find(c => c.id === tile.channelId)?.name ?? '';
+  const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
@@ -269,7 +270,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   useEffect(() => {
     if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
     if (grid.current?.selectChannel(view.tunedId)) return;
-    const channel = listingRows.find(channel => channel.id === view.tunedId);
+    const channel = guideRowById(listingRows, view.tunedId);
     if (channel) select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
   }, [view.zapping, view.tunedId, selected.channel, listingRows, model.nowMinute, select]);
   const watch = useCallback((channelId: string, programmeId?: string) => {
@@ -290,7 +291,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const press = useCallback((channel: GuideChannel, programme: GuideProgramme) => {
     select(channel, programme);
     const guide = controller.view().guide;
-    const listed = guide && guideClockRows(guide).find(c => c.id === channel.id)?.programmes.find(p => p.id === programme.id);
+    const listed = guide && guideRowById(guideClockRows(guide), channel.id)?.programmes.find(p => p.id === programme.id);
     const current = listed && guideClockProgramme(listed, guideClockEpoch(guide));
     const action = programmeSelection(current?.airing ?? false, current?.replay ?? programme.replay);
     if (action === 'watch') watch(channel.id, programme.id);
@@ -364,7 +365,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
 
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
 
-  const tileVisible = !landscape && tile.state !== 'off' && rows.some(row => row.id === tile.channelId);
+  const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
   const previewContent = picked && previewAvailable ? (
     <>
       <GuideHero

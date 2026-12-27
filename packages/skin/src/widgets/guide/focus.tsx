@@ -30,6 +30,9 @@ interface Navigation {
   escape(): void;
   /** Up from the first channel on a TV: focus the top bar. */
   top(): void;
+  /** An open menu owns the remote from the press that opens it: a direction that arrives before the menu is
+   * drawn must not reach the grid behind it. */
+  menu(open: boolean): void;
   /** Back to top: the guide goes back to its first channel at now; focus stays where it is. */
   rewind(): void;
 }
@@ -82,7 +85,7 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
   useEffect(() => stopRepeat, []);
   const state = useMemo(() => {
     const entries = new Map<string, Entry>();
-    let current = '', blurredFrom = '', pending = '', toolbar = '', gridOwned = false;
+    let current = '', blurredFrom = '', pending = '', toolbar = '', gridOwned = false, menuOpen = false;
     const move = (id: string, entry: Entry) => {
       if (entry.target.requestTVFocus) {
         entry.target.requestTVFocus();
@@ -134,12 +137,14 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
       inGrid() { return gridOwned; },
       escape() { stopRepeat(); escaping.current.escape(); },
       top() { stopRepeat(); escaping.current.top(); },
+      menu(open) { menuOpen = open; if (open) stopRepeat(); },
       rewind() { stopRepeat(); escaping.current.rewind(); },
     };
     return { navigation, deactivate() { current = ''; blurredFrom = ''; pending = ''; gridOwned = false; holdGridBack(false); leaving.current(); }, externalFocus(target: EventTarget | null) {
       if (target === document.body || [...entries.values()].some(entry => entry.target === target)) return;
       if (gridOwned || current || blurredFrom) { pending = ''; leaving.current(); } current = ''; blurredFrom = ''; gridOwned = false;
     }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number, repeat?: boolean) {
+      if (menuOpen) return true;
       const entry = entries.get(current);
       if (!entry) return false;
       if (entry.key) entry.key(key, () => {}, sequence, repeat);

@@ -3,7 +3,7 @@ import { controlHeight } from '../../control-height';
 // "Now", zoom, full guide, favourites, the channel filter and the owner's named Guides).
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, ScrollView, View, type LayoutChangeEvent } from 'react-native';
+import { FlatList, Platform, ScrollView, TVFocusGuideView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -17,7 +17,7 @@ import { dayChipOffset, type ChannelFilter } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, Press, type Interaction } from './parts';
 import { holdBack } from '../../menu-key';
-import { GuideRegion } from './focus';
+import { GuideRegion, useGuideNavigation } from './focus';
 import { useHost } from '../../host';
 import { blurSurfaceBackground } from '../../backdrop-blur';
 import { menuRoom } from './geometry';
@@ -354,9 +354,13 @@ export function channelFilterOptions(groups: string[]) {
 }
 
 const MENU_HEIGHT = 320;
+const MENU_ROW = 40;
 
 function useGuideMenu(gap: number, covered = false) {
-  const [open, setOpen] = useState(false);
+  const [open, showOpen] = useState(false);
+  const navigation = useGuideNavigation();
+  const setOpen = (next: boolean) => { navigation?.menu(next); showOpen(next); };
+  useEffect(() => () => navigation?.menu(false), [navigation]);
   const box = useRef<ComponentRef<typeof View>>(null);
   const { viewport } = useHost();
   const [room, setRoom] = useState(MENU_HEIGHT);
@@ -404,19 +408,19 @@ function restoreFocus(node: HTMLElement | null) {
 export function GuideMenuItems<T extends string | number>({ look, options, selected, onPick, lines }: {
   look: GuideLook; options: { value: T; label: string }[]; selected: T; onPick(value: T): void; lines?: number;
 }) {
-  return (
-    <ScrollView>
-      {options.map(({ value, label }) => (
+  const item = ({ value, label }: { value: T; label: string }) => (
         <Press
           lift
           key={String(value)}
           label={label}
           selected={value === selected}
           onPress={() => onPick(value)}
+          hasTVPreferredFocus={Platform.isTV && value === selected}
           style={({ hovered, focused }) => ({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 10,
+            height: lines === undefined ? MENU_ROW : undefined,
             paddingVertical: 9,
             paddingHorizontal: 14,
             backgroundColor: hovered || focused ? look.controlHover : 'transparent',
@@ -429,9 +433,16 @@ export function GuideMenuItems<T extends string | number>({ look, options, selec
             {label}
           </Line>
         </Press>
-      ))}
-    </ScrollView>
   );
+  if (lines !== undefined) return <ScrollView>{options.map(item)}</ScrollView>;
+  // A provider can bring hundreds of groups: only those near the visible part are mounted, and the menu
+  // opens on the choice in force.
+  const at = Math.max(0, options.findIndex(({ value }) => value === selected));
+  const list = <FlatList data={options} renderItem={({ item: option }) => item(option)} keyExtractor={option => String(option.value)}
+    getItemLayout={(_, index) => ({ length: MENU_ROW, offset: MENU_ROW * index, index })}
+    initialScrollIndex={at > 3 ? at - 3 : undefined} initialNumToRender={Math.min(12, options.length)} windowSize={5}
+    extraData={selected} style={{ flexGrow: 0 }} />;
+  return Platform.isTV ? <TVFocusGuideView autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight style={{ flexShrink: 1 }}>{list}</TVFocusGuideView> : list;
 }
 
 function GuideMenuPopover({ look, top, room, maxWidth, children }: {
