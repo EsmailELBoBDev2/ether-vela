@@ -37,6 +37,11 @@ export function leftFor(minute: number, visibleMinutes: number, dayMinutes: numb
   return Math.max(0, Math.min(dayMinutes - visibleMinutes, minute - visibleMinutes / 3));
 }
 
+/** Where an opening grid stands: as it is while `minute` shows, else around it. */
+export function openingLeft(left: number, minute: number, visible: number, total: number): number {
+  return minute >= left && minute < left + visible ? left : leftFor(minute, visible, total);
+}
+
 /** Recenter the live opening after its time origin changes, or preserve the browsed time. */
 export function rebasedGuideLeft(left: number, added: number, visible: number, total: number, opening?: number): number {
   if (opening !== undefined) return leftFor(opening, visible, total);

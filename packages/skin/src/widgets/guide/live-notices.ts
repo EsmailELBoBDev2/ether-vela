@@ -19,15 +19,23 @@ const DELIVERY: Partial<Record<LiveSnapshot['delivery'], string>> = {
   'waiting-for-publication': 'live.publication',
 };
 
+/** A picture that has stood still this long is trouble worth naming; a shorter wait is loading. */
+export const LONG_WAIT_MS = 8000;
+
+/** A channel that has shown its picture and now waits for more of it: not a start, a seek or a pause. */
+export function liveWaiting(picture: Pick<Snapshot, 'state' | 'seekTarget' | 'videoPresented'> | null | undefined): boolean {
+  return picture?.state === 'buffering' && picture.videoPresented === true && picture.seekTarget == null;
+}
+
 /** What the viewer should be told about the channel's delivery, most pressing first; empty while
  * it plays normally at its usual distance from the edge. */
 export function liveNotices(live: LiveSnapshot | null, jumpingToLive = false,
-  picture?: Pick<Snapshot, 'state' | 'waiting' | 'seekTarget' | 'videoPresented'>): string[] {
+  picture?: Pick<Snapshot, 'state' | 'waiting' | 'seekTarget' | 'videoPresented'>, longWait = false): string[] {
   if (!live) return [];
   const notices: string[] = [];
   const playingPicture = picture?.state === 'playing' && picture.videoPresented === true &&
     !picture.waiting && picture.seekTarget == null;
-  if (live.reconnecting && !jumpingToLive && !playingPicture) notices.push(msg('live.reconnecting'));
+  if ((live.reconnecting || longWait) && !jumpingToLive && !playingPicture) notices.push(msg('live.reconnecting'));
   const delivery = DELIVERY[live.delivery];
   if (delivery) notices.push(msg(delivery));
   const behind = liveBehind(live);

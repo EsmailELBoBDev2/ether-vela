@@ -9,7 +9,7 @@ import { Platform, Text, View } from 'react-native';
 import { MOTION, Presence, useLast } from '../../presence';
 import { catchUpPictureTime, clock, guideProgrammeAt, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { liveBehind, liveNotices, liveWatchKey, MiniGuide, useLiveContext, useLiveView } from '../guide';
+import { liveBehind, liveNotices, liveWaiting, liveWatchKey, LONG_WAIT_MS, MiniGuide, useLiveContext, useLiveView } from '../guide';
 import { ChromeButton } from './button';
 import { useMultiview } from '../multiview/context';
 import type { ChromeTarget, CommandInput } from './context';
@@ -89,6 +89,17 @@ function useSecondClock(on: boolean): number {
   return Date.now();
 }
 
+/** Whether `on` has held without a break for `ms`. */
+function useHeldFor(on: boolean, ms: number): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setHeld(true), ms);
+    return () => { clearTimeout(timer); setHeld(false); };
+  }, [on, ms]);
+  return on && held;
+}
+
 export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot | null, target?: ChromeTarget, send?: (command: CommandInput) => void, seekingTo?: number, seeking = false): LiveWatch {
   const context = useLiveContext();
   const view = useLiveView();
@@ -123,7 +134,8 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   // Behind live on purpose, the edge's publication waits are not the picture's business either.
   const liveForNotices = rewindable && live ? { ...live, canCatchUp: false,
     ...(window!.delayed || seeking ? { delivery: 'available' as const, reconnecting: false } : {}) } : live;
-  const notices = liveNotices(liveForNotices, jumpingToLive, snapshot ?? undefined);
+  const longWait = useHeldFor(!!live && !seeking && !window?.delayed && liveWaiting(snapshot), LONG_WAIT_MS);
+  const notices = liveNotices(liveForNotices, jumpingToLive, snapshot ?? undefined, longWait);
   if (rewindable && window!.delayed) notices.push(msg('catchUp.behindLive', { delay: clock(behindSeconds) }));
   // Start over plays its programme from the beginning: an engine joins a growing stream at its edge,
   // so the session is placed at its start once, when the engine itself reports the window (a seek

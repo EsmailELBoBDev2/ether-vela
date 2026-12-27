@@ -9,5 +9,5 @@ export { LiveTileWidget, TilePicture } from './picture';
 export { liveSource, type LiveAdapter, type LiveSource } from './source';
 export { initialWatchMute, type TileState, type TileView } from './tile';
 export { LIVE_VOCABULARY, liveCollection, type LiveCtx, type LiveEnv } from './vocabulary';
-export { liveBehind, liveNeedsAttention, liveNotices } from './live-notices';
+export { liveBehind, liveNeedsAttention, liveNotices, liveWaiting, LONG_WAIT_MS } from './live-notices';
 export { liveWatchKey, useLiveWatch } from './watch-controls';

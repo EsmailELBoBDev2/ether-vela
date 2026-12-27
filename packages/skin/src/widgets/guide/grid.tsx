@@ -12,7 +12,7 @@ import { memo, startTransition, useCallback, useContext, useDeferredValue, useEf
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
-import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuidePaintWindow, type Zoom } from './geometry';
+import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuidePaintWindow, type Zoom } from './geometry';
 import type { GuideLook } from './look';
 import { prependOffset } from './timeline';
 import { Press } from './parts';
@@ -401,10 +401,13 @@ function SharedGuideGrid(props: GridProps) {
     if (!originShift) scrollTo(openingMinute, false);
   }, [layout, body.width, rail, openingMinute, originShift, scrollTo]);
 
-  // Zooming keeps the time at the panel's left edge where it was.
+  // Zooming keeps the time at the panel's left edge where it was. An untouched live opening stays
+  // around now instead: its first layout can bring the new scale in the same commit as the landing.
   useLayoutEffect(() => {
     if (lastScale.current === scale) return;
-    const minute = currentX() / lastScale.current;
+    const x = currentX();
+    const untouched = followOpening.current && landed.current && Math.abs(x - position.current.x) <= 1;
+    const minute = untouched ? openingMinute : x / lastScale.current;
     lastScale.current = scale;
     scrollTo(minute, false);
   }, [scale, scrollTo, scrollX]);
@@ -680,6 +683,11 @@ function SharedGuideGrid(props: GridProps) {
         takeListScroll();
         list.current?.scrollToOffset({ offset, animated: !still });
       }
+    }
+    if (opening && alignTime) {
+      const left = currentX() / scale;
+      const next = openingLeft(left, minute, visibleMinutes, model.minutes);
+      if (next !== left) scrollTo(next, false);
     }
     if (!opening && alignTime) {
       const anchor = programme ? programmeMinute(programme, focusMinute.current) : Math.max(0, minute);

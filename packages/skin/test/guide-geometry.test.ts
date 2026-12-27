@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideProgramme } from '@vela/core';
-import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible, visibleGuideRows } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, openingLeft, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible, visibleGuideRows } from '../src/widgets/guide/geometry';
 
 test('a remembered filter matching nothing falls back to all channels, and a matching one does not', () => {
   const channel = (id: string, extra: object = {}) => ({ id, programmes: [], guideIds: [], favorite: false, listed: true, ...extra }) as unknown as import('@vela/core').GuideChannel;
@@ -225,4 +225,14 @@ test('an open guide menu ends above the bottom of the screen', async () => {
   expect(menuRoom(320, 390, 121)).toBe(257);
   // Never less than a few rows, which scroll.
   expect(menuRoom(320, 390, 340)).toBe(120);
+});
+
+test('an opening guide shows the time it opens on, wherever its grid stood', () => {
+  // A lab Apple TV opened at 6:38 with three hours across, at 10:44.
+  expect(openingLeft(398, 644, 180, 1440)).toBe(584);
+  // Already in view, near either edge: it stays.
+  expect(openingLeft(584, 644, 180, 1440)).toBe(584);
+  expect(openingLeft(644, 644, 180, 1440)).toBe(644);
+  expect(openingLeft(464, 644, 180, 1440)).toBe(584);
+  expect(openingLeft(0, 1430, 180, 1440)).toBe(1260);
 });

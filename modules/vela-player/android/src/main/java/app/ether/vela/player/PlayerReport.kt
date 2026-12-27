@@ -306,9 +306,8 @@ internal class PlayerReport(
     val lag = window?.let { LiveTimeline.lag(it, position) }
     liveBehind = window != null && LiveTimeline.behind(lag, liveBehind, window.segment) &&
       LiveTimeline.catchUpTarget(window, position) != null
-    // A stall while playing is the connection, not a seek or a pause.
-    val reconnecting = state.reconnecting ||
-      (state.loaded && state.pausedForCache && !state.paused && !state.seeking && seekTarget == null)
+    // Waiting for data is `waiting`, never a reconnect: a live start runs through its first pieces.
+    val reconnecting = state.reconnecting
     return mapOf(
       "edgeSeconds" to window?.edge,
       "windowStartSeconds" to window?.start,
