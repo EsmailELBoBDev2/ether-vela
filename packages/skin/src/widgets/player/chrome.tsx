@@ -1286,8 +1286,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
-          title={pauseHeading?.name || state.title} logo={pauseHeading?.logo}
-          episode={(pausedActiveTab !== 'info' || !pausedEpisodeFits) && pauseHeading?.showName ? pauseHeading.episode : undefined}
+          channel={live.heading?.channel}
+          title={pauseHeading?.name || live.heading?.programme || state.title} logo={pauseHeading?.logo}
+          episode={(pausedActiveTab !== 'info' || !pausedEpisodeFits) && pauseHeading?.showName ? pauseHeading.episode : live.heading?.details}
           visible={idle.visible || !!failed} onClose={state.close}
           bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>

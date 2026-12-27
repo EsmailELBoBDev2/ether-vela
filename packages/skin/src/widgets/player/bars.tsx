@@ -188,6 +188,8 @@ interface TopProps {
   facts: BarFacts;
   openInfo?(input: InfoInput): void;
   look: PlayerLook;
+  /** The channel over a live programme's title, in place of Now playing. */
+  channel?: string;
   title: string;
   logo?: string;
   episode?: string;
@@ -200,7 +202,7 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ menuOpen, look, title, logo, episode, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
+export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, logo, episode, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
   const { image } = useHost();
   const [failedLogo, setFailedLogo] = useState<string>();
   const source = useMemo(() => logo && image(logo), [image, logo]);
@@ -256,10 +258,10 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, logo, episod
           testID="player-close" buttonRef={closeButton}
         />
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 4 }}>
-          <Text
+          <Text numberOfLines={1} testID="player-eyebrow"
             style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
           >
-            {msg('ui.nowPlaying')}
+            {channel || msg('ui.nowPlaying')}
           </Text>
           {source && failedLogo !== logo ? (
             <Image key={logo} source={source} testID="player-title" accessible accessibilityLabel={title}
@@ -274,7 +276,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, logo, episod
               {title}
             </Text>
           )}
-          {episode ? <Text numberOfLines={1} style={look.text(14, 500)}>{episode}</Text> : null}
+          {episode ? <Text numberOfLines={1} style={[look.text(14, 500), { textShadowColor: look.shadow, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8 }]}>{episode}</Text> : null}
         </View>
         {showFacts ? <BarFactRow look={look} facts={facts} openInfo={nonTvInfo} start={factsStart}
           available={factsWidth} fade={fade} /> : null}

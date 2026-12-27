@@ -95,7 +95,7 @@ test('releasing held Right discards the repeat blocked on listings and keeps out
   const channel: GuideChannel = {
     id: 'channel', number: '5', name: 'Five', favorite: false, logo: '', group: '',
     listed: true, listingsLoaded: true, guideIds: [], now: '', next: '', nowId: first.id,
-    nowProgress: 0, nowRemaining: '', nextLabel: '', nowArt: '', nowEpisode: '', nowGenre: '',
+    nowProgress: 0, nowRemaining: '', nextLabel: '', nowArt: '', nowEpisode: '', nowEnds: '', nowGenre: '',
     programmes: [first, next, tomorrow], archiveDays: 0, nowStartOver: false,
   };
   let ranges = [{ from: 0, to: 60 }, { from: 1440, to: 1470 }];
