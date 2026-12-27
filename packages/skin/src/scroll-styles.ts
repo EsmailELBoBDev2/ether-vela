@@ -57,3 +57,14 @@ export function guidedScrollStyles(scroller: Record<string, unknown>): [Record<s
   const [guide, rest] = partition(scroller, GEOMETRY);
   return [guide, { ...rest, flexGrow: 1, flexShrink: 1 }];
 }
+
+/** A sideways row drawn inside its TV focus guide: the guide takes the row's place on the page and
+ * the row fills it. A row placed by its own `align-self` (a centred capsule) is as tall as what it
+ * holds, so there it does not grow: Yoga measures such a guide against all the free height, and a
+ * growing row took it, which pushed Prism's featured title off the top of Home. */
+export function rowGuideStyles(style: Record<string, unknown>): [Record<string, unknown>, Record<string, unknown>] {
+  const [guide, rest] = partition(style, GEOMETRY);
+  const placed = guide.alignSelf !== undefined && guide.alignSelf !== 'stretch' && guide.alignSelf !== 'auto';
+  const sized = guide.height !== undefined || !!guide.flexGrow;
+  return [guide, { ...rest, flexGrow: placed && !sized ? 0 : 1 }];
+}

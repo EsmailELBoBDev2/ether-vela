@@ -10,7 +10,7 @@ mock.module('react-native', () => ({ Platform: { OS: 'web' } }));
 mock.module('react-native-reanimated', () => ({ cubicBezier: (...values: number[]) => values }));
 mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
 const { boxStyle } = await import('../src/translate');
-const { GEOMETRY, guidedScrollStyles, scrollGuide, scrollStyles } = await import('../src/scroll-styles');
+const { GEOMETRY, guidedScrollStyles, rowGuideStyles, scrollGuide, scrollStyles } = await import('../src/scroll-styles');
 const { resolveDocument } = await import('../src/resolve');
 const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
 type RNode = import('../src/resolve').RNode;
@@ -99,4 +99,23 @@ describe('built-in menus that scroll keep their guide on TV', () => {
       }
     });
   }
+});
+
+describe('a sideways row inside its TV guide', () => {
+  test('fills the guide, which takes its place on the page', () => {
+    expect(rowGuideStyles({ width: '100%', flexShrink: 1, backgroundColor: '#111' }))
+      .toEqual([{ width: '100%', flexShrink: 1 }, { backgroundColor: '#111', flexGrow: 1 }]);
+  });
+
+  test('stays as tall as what it holds where it is centred', () => {
+    const [guide, row] = rowGuideStyles({ alignSelf: 'center', maxWidth: 880, borderRadius: 999 });
+    expect(guide).toEqual({ alignSelf: 'center', maxWidth: 880 });
+    expect(row).toEqual({ borderRadius: 999, flexGrow: 0 });
+  });
+
+  test('fills a centred guide with a height of its own', () => {
+    expect(rowGuideStyles({ alignSelf: 'center', height: 48 })[1].flexGrow).toBe(1);
+    expect(rowGuideStyles({ alignSelf: 'center', flexGrow: 1 })[1].flexGrow).toBe(1);
+    expect(rowGuideStyles({ alignSelf: 'stretch' })[1].flexGrow).toBe(1);
+  });
 });

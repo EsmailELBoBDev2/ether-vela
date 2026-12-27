@@ -63,7 +63,7 @@ import { itemKey as vocabularyKey, type Card, type Ctx, type Env } from './vocab
 import { itemKey, items } from './screen/items';
 import { luminance } from './screen/colour';
 import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
-import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } from './scroll-styles';
+import { GEOMETRY, guidedScrollStyles, partition, rowGuideStyles, scrollGuide, scrollStyles } from './scroll-styles';
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { homeViewportClipping } from './viewport-clipping';
@@ -1655,10 +1655,10 @@ const SECTION_TEXT_MAX = 600;
  * place in the layout, and the row fills it. */
 function RowGuide({ children }: { children: ReactElement<{ style: unknown }> }) {
   const flat = StyleSheet.flatten(children.props.style as ViewStyle) as Record<string, unknown>;
-  const [geometry, rest] = partition(flat, GEOMETRY);
+  const [geometry, row] = rowGuideStyles(flat);
   return (
     <TVFocusGuideView autoFocus style={geometry as ViewStyle}>
-      {cloneElement(children, { style: { ...rest, flexGrow: 1 } })}
+      {cloneElement(children, { style: row })}
     </TVFocusGuideView>
   );
 }

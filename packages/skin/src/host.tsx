@@ -4,10 +4,10 @@
 import type { ImageSource } from 'expo-image';
 import { createContext, use, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Action } from '@vela/protocol/skin';
-import { fixedInterfaceScale, type Measure, type Viewport } from './css';
+import type { Measure, Viewport } from './css';
 import type { ResolvedDocument } from './resolve';
 import { textStyle } from './translate';
-import type { InheritedText } from './text-inheritance';
+import { ROOT_TEXT, type InheritedText } from './text-inheritance';
 import type { Ctx, Env } from './vocabulary';
 import { HostReader, HostSource } from './host-source';
 import type { groupLookStore } from './group-look';
@@ -100,7 +100,7 @@ export const HostContext = createContext<SkinHost | HostSource | null>(null);
 /** The app's viewport is available to chrome outside a resolved skin route. */
 export const AppViewportContext = createContext<Viewport | null>(null);
 
-export const InheritedContext = createContext<InheritedText>({ rows: {}, fontSize: 16 * fixedInterfaceScale({}) });
+export const InheritedContext = createContext<InheritedText>(ROOT_TEXT);
 export const GroupContext = createContext<ReturnType<typeof groupLookStore> | null>(null);
 
 /** Subscribe only to the interaction used by a node's authored look. */
