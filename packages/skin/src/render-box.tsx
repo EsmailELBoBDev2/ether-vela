@@ -1496,9 +1496,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       const restartControl = restart ? <SkinNode node={restart} ctx={ctx} /> : null;
       const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
       const stack = reflowAction || page && !pair;
+      // Restart takes the next line where the row has no room for both: neither label is ever cut short.
       element = resumeLayout
         ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View>{restartControl}</View>
-        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: singleLineAction ? 'nowrap' : 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>{element}{restartControl}</View>;
+        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>{element}{restartControl}</View>;
     }
   }
   if (cardMenu && library) element = <>{element}<LibraryContextMenu library={library}
