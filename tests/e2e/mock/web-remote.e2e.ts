@@ -174,7 +174,7 @@ function installPlace() {
     while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     const row = active?.closest<HTMLElement>('[data-vela-grid-row]');
     const kept = (window as typeof window & { velaKept?: string }).velaKept;
-    const box = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${kept}"]`)).map(card => card.getBoundingClientRect()).find(rect => rect.width > 0) : undefined;
+    const box = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-vela-library-grid] [data-testid="${kept}"]`)).map(card => card.getBoundingClientRect()).find(rect => rect.width > 0) : undefined;
     const body = scroller?.getBoundingClientRect();
     return {
       card: active && row ? `${active.dataset.testid}@${row.dataset.velaGridRow}:${Array.from(row.querySelectorAll('[data-testid^="title-"]')).indexOf(active)}` : '',
@@ -655,7 +655,7 @@ function installRowPlace() {
       ? `tab:${active.getAttribute('aria-label')}:${active.getAttribute('aria-selected')}`
       : active?.getAttribute('aria-label') || active?.textContent || '';
     const kept = (window as typeof window & { velaKeptRow?: string }).velaKeptRow;
-    const row = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${kept}"]`)).find(node => node.getBoundingClientRect().width > 0) : undefined;
+    const row = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-vela-library-grid] [data-testid="${kept}"]`)).find(node => node.getBoundingClientRect().width > 0) : undefined;
     let scroller = row?.parentElement ?? null;
     while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     const box = row?.getBoundingClientRect();
