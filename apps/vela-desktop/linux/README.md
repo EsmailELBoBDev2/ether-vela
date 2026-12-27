@@ -4,12 +4,19 @@
 API in a host-owned EGL/X11 window beneath Electron. It does **not** use mpv's
 built-in X11 VO: mpv 0.41 gates that backend on GPL. XWayland is supported via
 Electron's X11 platform. A compositing window manager is required for transparent
-Electron content; no compositor means the browser fallback must be used. xwayland-satellite
-uses the browser player by default because it can place the native video surface
-above Vela's controls. Set `VELA_LINUX_NATIVE=force` to override that detection
-while keeping the compositor and payload checks, or `VELA_LINUX_NATIVE=off`
-to always use the browser player. With an older helper, `VELA_LINUX_NATIVE=off`
-is the workaround on xwayland-satellite.
+Electron content. Hyprland and xwayland-satellite use the browser player by default
+because they can draw the native video surface above Vela's controls. The probe reads the
+compositor selection owner's name as either X11 STRING or UTF8_STRING. Set
+`VELA_LINUX_NATIVE=force` to override the stacking verdict, or `VELA_LINUX_NATIVE=off`
+to always use the browser player.
+
+On Wayland with XWayland available, Vela launches through X11 even with native
+playback off. With no X server or an explicit `--ozone-platform=wayland` launch,
+Vela uses the browser player and drops Chromium's Vulkan feature. If WebGPU is
+unavailable, original-file playback falls back to the available browser/server
+routes (such as MSE or a server transcode). The music visualizer uses hardware
+WebGL2 independently. If its GPU checks fail, Now Playing keeps its normal artwork.
+
 
 Rendering uses mpv's **gpu-next** renderer (libplacebo) through the render API. That renderer
 reached the render API after mpv 0.42.0, so the payload pins mpv master at commit
@@ -56,7 +63,7 @@ own. The viewer's pause, rewind and Back to live work inside mpv's bounded cache
 
 ## Packaging
 
-`surface.c` implements the xwayland-satellite verdict (`--probe` exit code 12)
+`surface.c` implements the incompatible stacking verdict (`--probe` exit code 12)
 and forwards verbose libmpv messages to stderr when `VELA_MPV_LOG` is set.
 Both changes require a rebuilt `vela-mpv` payload. Reuse an audited payload
 from an earlier release only when `surface.c` is unchanged.

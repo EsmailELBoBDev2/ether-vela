@@ -19,27 +19,33 @@ export DISPLAY=:98
 sleep 2
 
 port=9333
+browser_pid() {
+  ss -Hltnp "sport = :$port" | sed -nE 's/.*pid=([0-9]+).*/\1/p' | head -n 1
+}
 # Vela can start itself again under X11 (linux/ozone.js); that copy leaves the process group.
 stop_vela() {
   local relaunched
-  relaunched=$(ss -Hltnp "sport = :$port" | sed -nE 's/.*pid=([0-9]+).*/\1/p' | head -n 1)
+  relaunched=$(browser_pid)
   stop "-$vela"
   if [[ -n $relaunched ]]; then kill "$relaunched" 2>/dev/null || true; fi
   vela=
 }
 
-# run <case> <compositor command> <native yes|no> <x11 flag yes|no> [VAR=value ...]
+# run <case> <native yes|no> <x11 flag yes|no> [VAR=value ...] -- <compositor command>
 run() {
-  local name=$1 compositor=$2 native=$3 flag=$4; shift 4
+  local name=$1 native=$2 flag=$3; shift 3
+  local overrides=()
+  while [[ $1 != -- ]]; do overrides+=("$1"); shift; done
+  shift
   local log="$evidence/$label-$name.log"
   port=$((port + 1))
-  $compositor & owner=$!
+  "$@" & owner=$!
   sleep 1
-  setsid env VELA_DEBUG_PORT=$port VELA_DATA_DIR="$scratch/$name" "$@" "$app" >"$log" 2>&1 & vela=$!
+  setsid env VELA_DEBUG_PORT=$port VELA_DATA_DIR="$scratch/$name" "${overrides[@]}" "$app" >"$log" 2>&1 & vela=$!
   node "$here/launch-page.mjs" $port "$native" "$evidence/$label-$name.png" || { tail -40 "$log"; exit 1; }
-  # The browser process is the one without a --type switch.
+  # The browser process owns this launch’s DevTools port.
   local browser found=no
-  browser=$(ps -eo args= | grep -E '(^|/)vela( |$)' | grep -v -e '--type=' -e "$scratch" -e launch-smoke | head -n 1)
+  browser=$(ps -p "$(browser_pid)" -o args=)
   if [[ $browser == *--ozone-platform=x11* ]]; then found=yes; fi
   [[ $found = "$flag" ]] || { echo "$label $name: X11 flag $found, want $flag: $browser" >&2; exit 1; }
   if grep -q 'restarting under X11' "$log"; then echo "relaunched itself" >"$evidence/$label-$name.relaunched"; fi
@@ -49,8 +55,9 @@ run() {
   sleep 1
 }
 
-run x11 xcompmgr yes no
-# A Wayland session with XWayland: the window must open under X11 (#222).
-run wayland xcompmgr yes yes WAYLAND_DISPLAY=wayland-smoke
-# xwayland-satellite would draw the video over the controls, so the browser player is used (#223).
-run satellite "$scratch/owner xwayland-satellite" no no
+run x11 yes no -- xcompmgr
+run xwayland yes yes WAYLAND_DISPLAY=wayland-smoke -- xcompmgr
+run satellite no yes WAYLAND_DISPLAY=wayland-smoke -- "$scratch/owner" xwayland-satellite
+run hyprland no yes WAYLAND_DISPLAY=wayland-smoke -- "$scratch/owner" 'Hyprland :D' utf8
+run hyprland-off no yes WAYLAND_DISPLAY=wayland-smoke VELA_LINUX_NATIVE=off -- "$scratch/owner" 'Hyprland :D' utf8
+run hyprland-force yes yes WAYLAND_DISPLAY=wayland-smoke VELA_LINUX_NATIVE=force -- "$scratch/owner" 'Hyprland :D' utf8

@@ -13,7 +13,6 @@ const { Downloads, dispatch: downloadsCall } = require('./downloads');
 const { downloadsRoot, downloadsRoute } = require('./downloads-paths');
 const { protectedSecrets, secretsReply } = require('./secrets');
 const { attachRequestHeaders } = require('./embed-referrer');
-const nativeAdapter = loadNativeHost();
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -32,16 +31,23 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // The native player needs an X11 window, and Ozone must be chosen on the real command line: on a
 // Wayland session this run starts Vela again with it, and does nothing else (linux/ozone.js).
-const x11Relaunch = process.platform === 'linux' && nativeAdapter ? require('./linux/ozone').x11Relaunch({
-  argv: process.argv, env: process.env, execPath: process.execPath,
-}) : null;
-if (process.platform === 'linux') {
-  // Chromium keeps WebGPU behind a switch on Linux; without it the page uses the server's other paths.
+const linux = process.platform === 'linux';
+const ozone = linux ? require('./linux/ozone') : null;
+const x11Relaunch = ozone?.x11Relaunch({ argv: process.argv, env: process.env, execPath: process.execPath });
+const wayland = ozone?.isWayland({ argv: process.argv, env: process.env,
+  ozonePlatform: app.commandLine.getSwitchValue('ozone-platform') });
+const nativeAdapter = x11Relaunch || wayland ? null : loadNativeHost();
+if (linux) {
   // Sign-in needs real OS credential storage, which Chromium skips on desktops it does not know.
   const store = require('./linux/password-store').passwordStore({ argv: process.argv, env: process.env });
   if (store) app.commandLine.appendSwitch('password-store', store);
   app.commandLine.appendSwitch('enable-unsafe-webgpu');
-  app.commandLine.appendSwitch('enable-features', 'Vulkan,VaapiVideoDecoder');
+  const features = new Set(app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean));
+  if (wayland) {
+    for (const feature of features) if (/^Vulkan(?:$|[<:])/.test(feature)) features.delete(feature);
+  } else features.add('Vulkan');
+  features.add('VaapiVideoDecoder');
+  app.commandLine.appendSwitch('enable-features', [...features].join(','));
 }
 // A film keeps playing at full rate when the window is behind another app or another full-screen
 // Space: Chromium otherwise treats an occluded window as a background tab and throttles its
@@ -250,7 +256,7 @@ async function checkForUpdates(asked = false) {
 // ---- Lifecycle ----
 
 if (x11Relaunch) {
-  process.stderr.write('Vela: restarting under X11 (--ozone-platform=x11) for the native player\n');
+  process.stderr.write('Vela: restarting under X11 (--ozone-platform=x11) for playback\n');
   app.relaunch(x11Relaunch);
   app.exit(0);
 } else if (!app.requestSingleInstanceLock()) {
