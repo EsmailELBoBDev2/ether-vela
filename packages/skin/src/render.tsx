@@ -10,7 +10,8 @@ import { HomeWarmup } from './home-warmup';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { canSkipDisabledPager, pagerState, readsPager, subscribePager } from './pager-book';
 import { sameRouteHost } from './route-host';
-import { routeLoading } from './route-loading';
+import { pageUndrawn, routeLoading } from './route-loading';
+import { holdForDrawing } from './launch-signal';
 import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
@@ -213,6 +214,8 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
   }, [host.env.load, layout]);
   const cover = holdCover && host.env.load === 'ready' ? loading.current : null;
+  const undrawn = pageUndrawn(host.env, !!cover);
+  useLayoutEffect(() => undrawn ? holdForDrawing() : undefined, [undrawn]);
   // The cover is the skeleton held over the content until it has laid out. It is opaque (the page's
   // own ground): a see-through cover showed the skeleton and the content over each other. Once the
   // content is drawn the cover leaves with a short fade.
