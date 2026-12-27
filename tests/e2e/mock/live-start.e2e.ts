@@ -19,7 +19,8 @@ test('a link to a live channel asks the server for it once', async ({ app, brows
 
 test('the browser\'s own HLS player joins a rewindable channel near live, no further than it can seek', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
-  test.skip(await browser.evaluate(() => /Chrome/.test(navigator.userAgent)), 'Only Safari plays through its own HLS player');
+  test.skip(await browser.evaluate(() => /Chrome/.test(navigator.userAgent)
+    || !document.createElement('video').canPlayType('application/vnd.apple.mpegurl')), 'Only Safari plays through its own HLS player');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await page.addInitScript(() => {
     for (const name of ['VideoDecoder', 'MediaSource', 'ManagedMediaSource'])
