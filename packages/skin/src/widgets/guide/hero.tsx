@@ -100,14 +100,11 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
 function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, onReplay, recordings }:
   Pick<HeroProps, 'look' | 'channel' | 'programme' | 'tileMarksLive' | 'onWatch' | 'onReplay' | 'recordings'>) {
   const kind = programme?.replay;
-  const times = programme && msg('ui.startEnd', { start: programme.startLabel, end: programme.endLabel });
   return (
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
         {programme?.airing && !tileMarksLive ? <LiveBadge look={look} size={9} /> : null}
         <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0 }}>{channel.name}</Line>
-        {times ? <Line look={look} size={11} tabular color={look.inkSecondary}
-          style={{ flexShrink: 1, minWidth: 0, maxWidth: '65%' }}>{times}</Line> : null}
       </View>
       <Line look={look} size={18} heading={2} style={look.display()}>
         {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}

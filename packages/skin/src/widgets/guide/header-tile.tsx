@@ -54,10 +54,10 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
         phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
       <View
-        style={[styles.top, { backgroundColor: look.previewShade, paddingVertical: phone ? 2 : small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
+        style={[styles.top, phone ? { padding: 4 } : { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
         pointerEvents="none"
       >
-        <LiveBadge look={look} size={phone ? 10 : 12} />
+        <LiveBadge look={look} size={phone ? 8 : 12} />
         {!small ? (
           <Line
             look={look}

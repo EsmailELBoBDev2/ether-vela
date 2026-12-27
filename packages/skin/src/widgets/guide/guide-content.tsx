@@ -31,6 +31,7 @@ import { GuideStatus } from './status';
 import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
+import { phonePreviewHeight } from './phone-layout';
 import { GUIDE_GROUP_TRIGGER, GuideGroupPanel, useGuideGroupPanel } from './group-panel';
 
 /** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
@@ -163,7 +164,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const [opening, setOpening] = useState(0);
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !tile.fullscreen;
-  const groupWidth = Math.min(300, viewport.width * 0.82);
+  // Always leave a strip of guide to tap for closing.
+  const groupWidth = Math.min(420, viewport.width - 56);
   const groupPanel = useGuideGroupPanel(phone && visible, groupWidth, still);
   const wasVisible = useRef(visible);
   const returnFromPlayback = useRef<GuidePlaybackPlace | null>(null);
@@ -242,9 +244,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (!phone || !rows.length) setFolded(false);
     if (!phone || !previewAvailable) setPreviewHeight(0);
   }, [phone, rows.length, previewAvailable]);
+  const chosen = picked?.programme;
+  const phoneTimes = phone && chosen ? msg('ui.startEnd', { start: chosen.startLabel, end: chosen.endLabel }) : '';
   const phoneGrid = useMemo<GridProps['phone']>(() => phone ? ({
+    times: phoneTimes,
     previewReserve, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
-  }) : undefined, [phone, previewReserve, viewport.insets.bottom, groupPanel.gestures.rail]);
+  }) : undefined, [phone, phoneTimes, previewReserve, viewport.insets.bottom, groupPanel.gestures.rail]);
   const previewChannel = followsPreview ? picked?.channel.id : undefined;
   const previewFocus = useCallback((channelId: string) => {
     if (followsPreview) controller.focusGuideSelection(channelId);
@@ -327,7 +332,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const top = flowHeader ? 0 : barBottom + 12;
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
-  const tileHeight = phone ? 60 : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
+  const tileHeight = phone ? phonePreviewHeight(viewport.width, side) : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const [requiredCopy, setRequiredCopy] = useState(0);
   const fitCopy = !phone && cinematic && !landscape && !band.stacked && !!picked?.programme;
   const headerHeight = phone ? PHONE_PREVIEW_HEIGHT : cinematic

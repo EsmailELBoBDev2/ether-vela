@@ -1,3 +1,9 @@
+/** The upright guide's preview, as tall as its header where the four actions still fit on one line beside it. */
+export function phonePreviewHeight(width: number, side: number): number {
+  const actions = 4 * 44 + 3 * 4;
+  return Math.max(60, Math.min(86, Math.floor((width - side * 2 - 8 - actions) * 9 / 16)));
+}
+
 // The gap keeps bounce and small layout changes from toggling the preview.
 export function phonePreviewFolded(folded: boolean, offset: number): boolean {
   'worklet';

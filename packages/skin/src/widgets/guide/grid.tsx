@@ -63,6 +63,7 @@ export interface GridProps {
   small: boolean;
   compact: boolean;
   phone?: {
+    times: string;
     previewReserve: SharedValue<number>;
     bottomInset: number;
     onFold(folded: boolean): void;
@@ -118,7 +119,7 @@ function SharedGuideGrid(props: GridProps) {
   const { look, model, rows, small, zoom, still, selected, landing, phone } = props;
   const phoneLayout = !!phone;
   const bottomInset = phone?.bottomInset ?? 0;
-  const row = props.compact ? 44 : rowHeight(small, Platform.isTV);
+  const row = props.compact ? 44 : rowHeight(small, Platform.isTV, !!props.phone);
   const compactRail = small || props.compact;
   const rail = railWidth(compactRail, Platform.isTV);
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
@@ -1018,7 +1019,7 @@ function SharedGuideGrid(props: GridProps) {
       onLayout={onBody}
       accessibilityLabel={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
     >
-      <Ruler viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} scrollX={scrollX} window={window} />
+      <Ruler viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} scrollX={scrollX} window={window} times={phone?.times} />
       {body.width > 0 ? (
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {phone ? (

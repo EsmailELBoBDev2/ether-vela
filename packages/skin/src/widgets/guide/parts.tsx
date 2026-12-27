@@ -230,15 +230,15 @@ export function LiveBadge({ look, size = 12 }: { look: GuideLook; size?: number 
     <View
       style={{
         flexDirection: 'row',
-        gap: 6,
+        gap: size * 0.5,
         alignItems: 'center',
-        paddingVertical: 2,
-        paddingHorizontal: 7,
-        borderRadius: 6,
+        paddingVertical: size < 9 ? 1 : 2,
+        paddingHorizontal: size < 9 ? 4 : 7,
+        borderRadius: size < 9 ? 4 : 6,
         backgroundColor: look.now,
       }}
     >
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: look.liveInk }} />
+      <View style={{ width: size * 0.5, height: size * 0.5, borderRadius: size * 0.25, backgroundColor: look.liveInk }} />
       <Line look={look} size={size} weight={750} color={look.liveInk} style={{ letterSpacing: size * 0.14 }}>
         {msg('live.liveBadge')}
       </Line>

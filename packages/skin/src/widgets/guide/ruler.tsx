@@ -1,10 +1,10 @@
 // The time ruler over the grid: half-hour ticks with labels, hours stronger, and the now pill.
 // It follows the timeline's horizontal scroll; the corner above the rail names the day.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
 import type { GuideModel } from '@vela/core';
-import { RULER, guidePaints, nowPillOffset, rulerLabelVisible, type GuidePaintWindow } from './geometry';
+import { RULER, guidePaints, nowPillOffset, rulerLabelVisible, rulerTimesOffset, type GuidePaintWindow } from './geometry';
 import type { GuideLook } from './look';
 import { Line } from './parts';
 import { useGuideMinute } from './clock';
@@ -19,13 +19,25 @@ interface RulerProps {
   small: boolean;
   scrollX: SharedValue<number>;
   window: GuidePaintWindow;
+  /** An upright phone: the chosen programme's times, beside the clock while the timeline rests. */
+  times?: string;
 }
 
-export function Ruler({ look, model, scale, rail, small, scrollX, window, viewportWidth }: RulerProps) {
+const PILL_WIDTH = 88;
+const REST_MS = 450;
+
+export function Ruler({ look, model, scale, rail, small, scrollX, window, viewportWidth, times = '' }: RulerProps) {
   const width = model.minutes * scale;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
   const dayName = small ? (model.days.find(d => d.offset === model.day)?.label ?? '') : model.dayLabel;
   const minute = useGuideMinute(model.nowMinute);
+  const rested = useSharedValue(1);
+  const timesWidth = useSharedValue(0);
+  useAnimatedReaction(() => scrollX.value, (at, before) => {
+    if (before === null || Math.abs(at - before) < 0.5) return;
+    rested.value = 0;
+    rested.value = withDelay(REST_MS, withTiming(1, { duration: 160 }));
+  });
 
   return (
     <View
@@ -94,30 +106,55 @@ export function Ruler({ look, model, scale, rail, small, scrollX, window, viewpo
                   }}
                 />
                 <TickLabel look={look} label={tick.label} hour={tick.hour} tick={tick.minute}
-                  now={minute} scale={scale} viewportWidth={viewportWidth} scrollX={scrollX} />
+                  now={minute} scale={scale} viewportWidth={viewportWidth} scrollX={scrollX}
+                  rested={rested} timesWidth={timesWidth} />
               </View>
             );
           })}
           <NowPill look={look} model={model} minute={minute} scale={scale} scrollX={scrollX} viewportWidth={viewportWidth} />
         </Animated.View>
+        {times ? <ChosenTimes look={look} times={times} now={minute} scale={scale} viewportWidth={viewportWidth}
+          scrollX={scrollX} rested={rested} width={timesWidth} /> : null}
       </View>
     </View>
   );
 }
 
-function TickLabel({ look, label, hour, tick, now, scale, viewportWidth, scrollX }: {
+function ChosenTimes({ look, times, now, scale, viewportWidth, scrollX, rested, width }: {
+  look: GuideLook; times: string; now: number; scale: number; viewportWidth: number;
+  scrollX: SharedValue<number>; rested: SharedValue<number>; width: SharedValue<number>;
+}) {
+  useEffect(() => () => { width.value = 0; }, [width]);
+  const beside = useAnimatedStyle(() => {
+    const pill = now * scale - scrollX.value;
+    const clock = now >= 0 && pill >= 0 && pill <= viewportWidth ? nowPillOffset(pill, viewportWidth, PILL_WIDTH) : null;
+    return { opacity: width.value > 0 ? rested.value : 0,
+      transform: [{ translateX: rulerTimesOffset(clock, PILL_WIDTH, width.value, viewportWidth) }] };
+  });
+  return <Animated.View testID="guide-ruler-times" onLayout={event => { width.value = event.nativeEvent.layout.width; }}
+    style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 6 }, beside]}>
+    <Line look={look} size={12} weight={650} color={look.ink} tabular>{times}</Line>
+  </Animated.View>;
+}
+
+function TickLabel({ look, label, hour, tick, now, scale, viewportWidth, scrollX, rested, timesWidth }: {
   look: GuideLook; label: string; hour: boolean; tick: number; now: number; scale: number;
-  viewportWidth: number; scrollX: SharedValue<number>;
+  viewportWidth: number; scrollX: SharedValue<number>; rested: SharedValue<number>; timesWidth: SharedValue<number>;
 }) {
   const collision = useAnimatedStyle(() => {
     const labelLeft = tick * scale - scrollX.value + 10;
     const labelWidth = 82;
     if (labelLeft < 0 || labelLeft + labelWidth > viewportWidth) return { opacity: 0 };
-    if (now < 0) return { opacity: 1 };
     const nowPosition = now * scale - scrollX.value;
-    const pillWidth = 88;
-    const pillLeft = nowPillOffset(nowPosition, viewportWidth, pillWidth);
-    return { opacity: rulerLabelVisible(labelLeft, labelWidth, pillLeft, pillWidth) ? 1 : 0 };
+    const clock = now >= 0 && nowPosition >= 0 && nowPosition <= viewportWidth
+      ? nowPillOffset(nowPosition, viewportWidth, PILL_WIDTH) : null;
+    // The chosen programme's times take a label's place only while the timeline rests.
+    const free = timesWidth.value <= 0 ||
+      rulerLabelVisible(labelLeft, labelWidth, rulerTimesOffset(clock, PILL_WIDTH, timesWidth.value, viewportWidth), timesWidth.value);
+    const open = free ? 1 : 1 - rested.value;
+    if (now < 0) return { opacity: open };
+    const pillLeft = nowPillOffset(nowPosition, viewportWidth, PILL_WIDTH);
+    return { opacity: rulerLabelVisible(labelLeft, labelWidth, pillLeft, PILL_WIDTH) ? open : 0 };
   });
   return <Animated.View style={collision}>
     <Line look={look} size={12} weight={hour ? 650 : 500} color={hour ? look.ink : look.inkQuiet} tabular style={{ paddingLeft: 10 }}>

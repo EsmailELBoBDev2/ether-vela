@@ -401,8 +401,8 @@ function restoreFocus(node: HTMLElement | null) {
   node?.querySelector?.<HTMLElement>('[role="button"]')?.focus();
 }
 
-export function GuideMenuItems<T extends string | number>({ look, options, selected, onPick }: {
-  look: GuideLook; options: { value: T; label: string }[]; selected: T; onPick(value: T): void;
+export function GuideMenuItems<T extends string | number>({ look, options, selected, onPick, lines }: {
+  look: GuideLook; options: { value: T; label: string }[]; selected: T; onPick(value: T): void; lines?: number;
 }) {
   return (
     <ScrollView>
@@ -425,7 +425,7 @@ export function GuideMenuItems<T extends string | number>({ look, options, selec
           <View style={{ width: 14 }}>
             {value === selected ? <Glyph name="checkmark" size={14} color={look.accent} /> : null}
           </View>
-          <Line look={look} size={14} style={{ flexShrink: 1 }}>
+          <Line look={look} size={14} lines={lines} style={{ flexShrink: 1 }}>
             {label}
           </Line>
         </Press>

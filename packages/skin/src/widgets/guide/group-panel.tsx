@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { PanResponder, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { msg } from '@vela/core';
-import { blurSurfaceBackground } from '../../backdrop-blur';
+import { hexColour, parseColour } from '../../screen/colour';
 import { focusElement } from '../../escape';
 import { holdBack } from '../../menu-key';
 import { channelFilterOptions, GuideMenuItems, IconButton } from './controls-bar';
@@ -11,6 +11,12 @@ import type { GuideLook } from './look';
 import { groupSwipeClaim, groupSwipeOpen } from './phone-layout';
 import { Line, Press } from './parts';
 
+/** The guide shows through very slightly, whatever the skin's own popover paint. */
+function panelBackground(paint: string): string {
+  const colour = parseColour(paint);
+  return colour && colour.a > 0 ? hexColour({ ...colour, a: 0.92 }) : paint;
+}
+
 export const GUIDE_GROUP_TRIGGER = 'guide-group-trigger';
 
 export function useGuideGroupPanel(enabled: boolean, width: number, still: boolean) {
@@ -18,6 +24,8 @@ export function useGuideGroupPanel(enabled: boolean, width: number, still: boole
   const progress = useSharedValue(0);
   const settled = useRef(false);
   const latest = useRef({ enabled, width, still });
+  // The panel is often narrower than its room: the finger moves what is drawn.
+  const drawn = useRef(width);
   latest.current = { enabled, width, still };
   const settle = useCallback((next: boolean) => {
     settled.current = next;
@@ -68,14 +76,14 @@ export function useGuideGroupPanel(enabled: boolean, width: number, still: boole
           return true;
         },
         onPanResponderGrant: () => {
-          progress.value = Math.max(0, Math.min(1, Number(closing) + capturedX / latest.current.width));
+          progress.value = Math.max(0, Math.min(1, Number(closing) + capturedX / drawn.current));
         },
         onPanResponderMove: (_event, gesture) => {
           // PanResponder zeroes the distance at grant.
-          progress.value = Math.max(0, Math.min(1, Number(closing) + (capturedX + gesture.dx) / latest.current.width));
+          progress.value = Math.max(0, Math.min(1, Number(closing) + (capturedX + gesture.dx) / drawn.current));
         },
         onPanResponderRelease: (_event, gesture) => {
-          settle(groupSwipeOpen(closing, capturedX + gesture.dx, gesture.vx, latest.current.width));
+          settle(groupSwipeOpen(closing, capturedX + gesture.dx, gesture.vx, drawn.current));
         },
         onPanResponderTerminate: () => settle(closing),
       }).panHandlers;
@@ -83,7 +91,7 @@ export function useGuideGroupPanel(enabled: boolean, width: number, still: boole
     return { rail: responder(false), panel: responder(true) };
   }, [progress, settle]);
 
-  return { open: enabled && open, progress, gestures, settle };
+  return { open: enabled && open, progress, gestures, settle, drawn };
 }
 
 export function GuideGroupPanel({ look, filter, groups, onPick, width, top, bottom, left, panel }: {
@@ -91,9 +99,11 @@ export function GuideGroupPanel({ look, filter, groups, onPick, width, top, bott
   width: number; top: number; bottom: number; left: number;
   panel: ReturnType<typeof useGuideGroupPanel>;
 }) {
-  const { open, progress, gestures, settle } = panel;
+  const { open, progress, gestures, settle, drawn: moved } = panel;
   const dim = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: (progress.value - 1) * width }] }), [width]);
+  // As wide as its longest name, up to `width`; a longer name wraps.
+  const [drawn, setDrawn] = useState(width);
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: (progress.value - 1) * drawn }] }), [drawn]);
   const sheet = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
@@ -108,8 +118,11 @@ export function GuideGroupPanel({ look, filter, groups, onPick, width, top, bott
         <Press testID="guide-group-panel-backdrop" label={msg('ui.close')} focusable={false}
           onPress={() => settle(false)} style={() => StyleSheet.absoluteFill}>{null}</Press>
       </Animated.View>
-      <Animated.View style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, width,
-        backgroundColor: blurSurfaceBackground(look.ui.popover, false), paddingTop: top, paddingBottom: bottom, paddingLeft: left,
+      <Animated.View onLayout={event => {
+        moved.current = event.nativeEvent.layout.width;
+        setDrawn(moved.current);
+      }} style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, maxWidth: width, minWidth: 200,
+        backgroundColor: panelBackground(look.ui.popover), paddingTop: top, paddingBottom: bottom, paddingLeft: left,
         borderRightWidth: 1, borderColor: look.edge }, slide]} {...gestures.panel}>
         <View ref={sheet} testID="guide-group-panel" role="dialog" aria-modal={open} accessibilityViewIsModal={open}
           accessibilityLabel={msg('live.filter')} onAccessibilityEscape={() => settle(false)} style={{ flex: 1 }}>
@@ -117,7 +130,7 @@ export function GuideGroupPanel({ look, filter, groups, onPick, width, top, bott
             <Line look={look} size={16} heading={2} weight={650} style={{ flex: 1 }}>{msg('live.filter')}</Line>
             <IconButton look={look} label={msg('ui.close')} glyph="close" onPress={() => settle(false)} />
           </View>
-          <GuideMenuItems look={look} options={channelFilterOptions(groups)} selected={filter} onPick={value => {
+          <GuideMenuItems look={look} lines={3} options={channelFilterOptions(groups)} selected={filter} onPick={value => {
             settle(false);
             onPick(value);
           }} />
