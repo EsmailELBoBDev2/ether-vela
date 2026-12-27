@@ -14,8 +14,8 @@ export function seriesOrder(items: Title[]): Title[] {
 /** An episode as far as finding the one after it needs: itself, its show and its season. */
 export interface EpisodeRef { id: string; showId?: string; seasonId?: string; seasonNumber?: number }
 
-/** Seasons after the episode's own that are read for a first episode before giving up (empty ones are skipped). */
-const SEASONS_AHEAD = 3;
+/** How many neighbouring seasons to read when the current season has no further episodes. */
+const ADJACENT_SEASON_LIMIT = 3;
 
 /** Default number of upcoming episodes collected for the paused Play Queue rail. */
 export const PLAY_QUEUE_LIMIT = 10;
@@ -32,56 +32,73 @@ export async function episodeAfter(episode: EpisodeRef, detail: (id: string) => 
 
 /**
  * Up to `limit` episodes after `episode` in its series, in series order: the remainder of its own
- * season followed by subsequent seasons (at most `SEASONS_AHEAD` seasons ahead).
+ * season followed by subsequent seasons (at most three seasons ahead).
  */
 export async function episodesAfter(
   episode: EpisodeRef,
   detail: (id: string) => Promise<TitleDetail>,
   limit = PLAY_QUEUE_LIMIT,
 ): Promise<Title[]> {
+  return adjacentEpisodes(episode, detail, limit, 'after');
+}
+
+/** The preceding episode in series order, including a preceding season when needed. */
+export async function episodeBefore(episode: EpisodeRef, detail: (id: string) => Promise<TitleDetail>): Promise<Title | null> {
+  return (await adjacentEpisodes(episode, detail, 1, 'before'))[0] ?? null;
+}
+
+async function adjacentEpisodes(
+  episode: EpisodeRef,
+  detail: (id: string) => Promise<TitleDetail>,
+  limit: number,
+  direction: 'after' | 'before',
+): Promise<Title[]> {
   if (limit <= 0) return [];
   const read = (id: string) => detail(id).catch(() => null);
   const seen = new Set<string>([episode.id]);
-  const upcoming: Title[] = [];
+  const found: Title[] = [];
   const push = (list: Title[]) => {
     for (const item of list) {
-      if (upcoming.length >= limit) break;
+      if (found.length >= limit) break;
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      upcoming.push(item);
+      found.push(item);
     }
   };
-  const after = (list: Title[] | undefined): Title[] | undefined => {
+  const adjacent = (list: Title[] | undefined): Title[] | undefined => {
     const ordered = seriesOrder((list ?? []).filter(t => t.kind === 'episode'));
     const at = ordered.findIndex(t => t.id === episode.id);
-    return at < 0 ? undefined : ordered.slice(at + 1);
+    if (at < 0) return undefined;
+    return direction === 'after' ? ordered.slice(at + 1) : ordered.slice(0, at).reverse();
   };
-  // undefined: not listed here; empty array: listed last in its season.
-  let sameSeason = episode.seasonId ? after((await read(episode.seasonId))?.episodes) : undefined;
+  // undefined: not listed here; empty array: at this end of its season.
+  let sameSeason = episode.seasonId ? adjacent((await read(episode.seasonId))?.episodes) : undefined;
   if (sameSeason) push(sameSeason);
-  if (upcoming.length >= limit || !episode.showId) return upcoming;
+  if (found.length >= limit || !episode.showId) return found;
   const show = await read(episode.showId);
-  if (!show) return upcoming;
+  if (!show) return found;
   if (sameSeason === undefined) {
-    sameSeason = after(show.episodes);
+    sameSeason = adjacent(show.episodes);
     if (sameSeason) push(sameSeason);
-    if (upcoming.length >= limit) return upcoming;
+    if (found.length >= limit) return found;
   }
   const seasons = seriesOrder((show.seasons ?? []).filter(t => t.kind === 'season'));
   const own = seasons.findIndex(s => episode.seasonId ? s.id === episode.seasonId : episode.seasonNumber !== undefined && s.seasonNumber === episode.seasonNumber);
-  if (own < 0) return upcoming;
-  // Known only by its season number: that season's own list, before skipping ahead (#1204).
+  if (own < 0) return found;
+  // Known only by its season number: that season's own list, before looking across seasons (#1204).
   if (!episode.seasonId && sameSeason === undefined) {
-    sameSeason = after((await read(seasons[own]!.id))?.episodes);
+    sameSeason = adjacent((await read(seasons[own]!.id))?.episodes);
     if (sameSeason) push(sameSeason);
-    if (upcoming.length >= limit) return upcoming;
+    if (found.length >= limit) return found;
   }
-  for (const season of seasons.slice(own + 1, own + 1 + SEASONS_AHEAD)) {
+  const adjacentSeasons = direction === 'after' ? seasons.slice(own + 1)
+    : seasons.slice(0, own).reverse();
+  for (const season of adjacentSeasons.slice(0, ADJACENT_SEASON_LIMIT)) {
     const ordered = seriesOrder(((await read(season.id))?.episodes ?? []).filter(t => t.kind === 'episode'));
-    push(ordered);
-    if (upcoming.length >= limit) break;
+    push(direction === 'after' ? ordered : ordered.reverse());
+    if (found.length >= limit) break;
   }
-  return upcoming;
+  return found;
 }
 
 /** The player's single successor decision for the Up Next preview, countdown and manual advance. */

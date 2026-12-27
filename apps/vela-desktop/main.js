@@ -42,6 +42,9 @@ if (linux) {
   const store = require('./linux/password-store').passwordStore({ argv: process.argv, env: process.env });
   if (store) app.commandLine.appendSwitch('password-store', store);
   app.commandLine.appendSwitch('enable-unsafe-webgpu');
+  // Linux uses one app-owned MPRIS player for music and video.
+  const disabled = app.commandLine.getSwitchValue('disable-features').split(',').filter(Boolean);
+  app.commandLine.appendSwitch('disable-features', [...new Set([...disabled, 'HardwareMediaKeyHandling'])].join(','));
   const features = new Set(app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean));
   if (wayland) {
     for (const feature of features) if (/^Vulkan(?:$|[<:])/.test(feature)) features.delete(feature);
@@ -100,7 +103,7 @@ function openExternal(address) {
   } catch {}
 }
 
-function createWindow() {
+function createWindow(mediaControls) {
   const place = placement();
   const window = new BrowserWindow({
     ...place,
@@ -131,15 +134,16 @@ function createWindow() {
   });
   const nativePlayer = nativeAdapter ? attachNativePlayer(window, nativeAdapter) : null;
   window.__velaNativePlayer = nativePlayer;
-  const resetNative = () => {
+  const resetPlayback = () => {
+    mediaControls?.clear();
     nativePlayer?.receive({ kind: 'dispose', id: window.__velaPlayerId });
     nativePlayer?.receive({ kind: 'media-access', origin: null });
   };
-  window.webContents.on('render-process-gone', resetNative);
+  window.webContents.on('render-process-gone', resetPlayback);
   window.webContents.on('did-start-navigation', (_event, _url, _inPlace, mainFrame) => {
-    if (mainFrame && !_inPlace) resetNative();
+    if (mainFrame && !_inPlace) resetPlayback();
   });
-  window.on('closed', () => void nativePlayer?.dispose());
+  window.on('closed', () => { mediaControls?.clear(); void nativePlayer?.dispose(); });
   if (place.maximized) window.maximize();
   window.once('ready-to-show', () => window.show());
   window.on('close', () => remember(window));
@@ -273,6 +277,22 @@ if (x11Relaunch) {
     protocol.handle(SCHEME, bundleServer(UI, { downloads: downloadsRoute(downloadsRoot(app.getPath('userData'))) }));
     const trusted = event => event.senderFrame === event.sender.mainFrame
       && event.senderFrame?.url.startsWith(START);
+    const mediaControls = linux ? require('./linux/mpris').startMpris({
+      log: launchLog,
+      send: command => {
+        const contents = BrowserWindow.getAllWindows()[0]?.webContents;
+        if (contents?.mainFrame?.url.startsWith(START)) contents.send('vela:media-controls-command', command);
+      },
+      raise: () => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (window?.isMinimized()) window.restore();
+        window?.focus();
+      },
+    }) : null;
+    ipcMain.on('vela:media-controls', (event, kind, state, artwork) => {
+      if (trusted(event)) mediaControls?.receive(kind, state, artwork);
+    });
+    app.on('before-quit', () => mediaControls?.close());
     const secrets = protectedSecrets(app.getPath('userData'), safeStorage);
     ipcMain.on('vela:secrets', (event, method, key, value) => {
       event.returnValue = secretsReply(trusted(event), secrets, method, key, value);
@@ -289,7 +309,7 @@ if (x11Relaunch) {
       }
       const window = BrowserWindow.fromWebContents(event.sender);
       window?.__velaLoadGuard?.checkIn();
-      event.returnValue = { native: !!nativeAdapter, downloads: true, secrets: true, fullscreen: window?.isFullScreen() ?? false };
+      event.returnValue = { native: !!nativeAdapter, downloads: true, secrets: true, mediaControls: !!mediaControls, fullscreen: window?.isFullScreen() ?? false };
     });
     ipcMain.on('vela:toggle-window-fullscreen', event => {
       if (trusted(event)) BrowserWindow.fromWebContents(event.sender)?.velaFullscreen?.toggle();
@@ -365,10 +385,10 @@ if (x11Relaunch) {
     Menu.setApplicationMenu(menu());
     // A packaged app carries its icon; a development run would otherwise show Electron's.
     if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, 'build', 'icon.png'));
-    createWindow();
+    createWindow(mediaControls);
     setTimeout(() => void checkForUpdates(), 5000);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(mediaControls);
     });
   });
   // Closing the app stops transfers; their partial files stay, and the next launch resumes them (interrupted).

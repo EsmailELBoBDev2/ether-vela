@@ -24,6 +24,20 @@ function start(shell) {
     });
   }
 
+  if (shell.mediaControls) {
+    contextBridge.exposeInMainWorld('__VELA_MEDIA_CONTROLS__', {
+      version: 1,
+      update: (kind, state) => ipcRenderer.send('vela:media-controls', kind, state),
+      clear: (kind, id) => ipcRenderer.send('vela:media-controls', kind, { id, clear: true }),
+      artwork: (kind, id, bytes) => ipcRenderer.send('vela:media-controls', kind, id, bytes),
+      subscribe: listener => {
+        const receive = (_event, command) => listener(command);
+        ipcRenderer.on('vela:media-controls-command', receive);
+        return () => ipcRenderer.removeListener('vela:media-controls-command', receive);
+      },
+    });
+  }
+
   let fullscreen = shell.fullscreen === true;
   contextBridge.exposeInMainWorld('__VELA_WINDOW_FULLSCREEN__', {
     getActive: () => fullscreen,

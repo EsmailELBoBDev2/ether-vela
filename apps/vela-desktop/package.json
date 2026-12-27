@@ -12,6 +12,9 @@
     "start": "electron .",
     "dist": "node build.mjs"
   },
+  "dependencies": {
+    "@jellybrick/dbus-next": "0.11.3"
+  },
   "devDependencies": {
     "electron": "45.3.3",
     "electron-builder": "26.18.0"
