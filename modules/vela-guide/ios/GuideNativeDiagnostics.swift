@@ -36,7 +36,7 @@ final class GuideNativeDiagnostics {
     }
     private func frame(_ display: CADisplayLink) {
         let time = display.timestamp
-        for key in keys { print("Vela native \(surface) key \(key * 1000) drawn \(time * 1000)") }
+        for key in keys { print("Vela native \(surface) key \(key * 1000) drawn \(display.targetTimestamp * 1000)") }
         keys.removeAll(keepingCapacity: true)
         frames += 1
         if previous > 0 { worst = max(worst, time - previous) }

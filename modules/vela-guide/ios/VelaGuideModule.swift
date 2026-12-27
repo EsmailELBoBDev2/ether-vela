@@ -15,6 +15,9 @@ public final class VelaGuideModule: Module {
             // Keep the large, stable lineup opaque to Expo's recursive per-update prop conversion.
             Prop("lineup") { (view: VelaGuideCollectionView, json: String) in view.setLineupJSON(json) }
             Prop("data") { (view: VelaGuideCollectionView, json: String) in view.setDataJSON(json) }
+            #if os(iOS)
+            Prop("selection") { (view: VelaGuideCollectionView, state: [String: String]) in view.setSelection(state) }
+            #endif
             Prop("command") { (view: VelaGuideCollectionView, command: [String: Any]) in view.navigate(command) }
             Prop("diagnostics") { (view: VelaGuideCollectionView, enabled: Bool) in view.diagnostics = enabled }
             Prop("active") { (view: VelaGuideCollectionView, active: Bool) in view.setActive(active) }

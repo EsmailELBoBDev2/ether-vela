@@ -1,8 +1,6 @@
 import ExpoModulesCore
 import UIKit
 import React
-import SDWebImage
-import SDWebImageSVGCoder
 
 #if os(tvOS)
 
@@ -38,11 +36,21 @@ private struct GuideItems: RandomAccessCollection {
         return first..<low
     }
     subscript(index: Int) -> GuideItem {
-        let segment = segments.last { $0.index <= index }!
+        var low = 0, high = segments.count
+        while low + 1 < high {
+            let mid = (low + high) / 2
+            if segments[mid].index <= index { low = mid } else { high = mid }
+        }
+        let segment = segments[low]
         if !segment.item.id.isEmpty { return segment.item }
         let offset = CGFloat(index - segment.index) * 60
         return GuideItem(id: "", minute: segment.item.minute + offset, span: Swift.min(60, segment.item.span - offset))
     }
+}
+
+private final class GuideGeometryInvalidation: UICollectionViewLayoutInvalidationContext {
+    override var invalidateEverything: Bool { true }
+    override var invalidateDataSourceCounts: Bool { false }
 }
 
 /// Rect queries touch only intersecting rows, independent of a 1k/10k lineup's height.
@@ -60,7 +68,10 @@ private final class GuideLayout: UICollectionViewLayout {
     private var gaps = GuideItems([], minutes: 1440)
     func entries(in row: Int) -> GuideItems { rows[row] ?? gaps }
     func contains(_ row: Int) -> Bool { row >= 0 && row < rowCount }
-    var row: CGFloat = 96, scale: CGFloat = 6, minutes: CGFloat = 1440 { didSet { if minutes != oldValue { gaps = GuideItems([], minutes: minutes) } } }
+    var row: CGFloat = 96, scale: CGFloat = 6
+    var minutes: CGFloat = 1440 {
+        didSet { if minutes != oldValue { gaps = GuideItems([], minutes: minutes) } }
+    }
     override var collectionViewContentSize: CGSize { CGSize(width: minutes * scale, height: CGFloat(rowCount) * row) }
     var focusRow = 0, focusColumn = 0
     func metadata(at path: IndexPath) -> GuideItem {
@@ -106,6 +117,10 @@ private final class GuideLayout: UICollectionViewLayout {
         }
     }
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool { false }
+
+    func invalidateGeometry() {
+        invalidateLayout(with: GuideGeometryInvalidation())
+    }
 }
 
 private final class GuideProgrammeCell: UICollectionViewCell {
@@ -123,6 +138,16 @@ private final class GuideProgrammeCell: UICollectionViewCell {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     var focusAllowed: (() -> Bool)?
+    var onKey: ((TimeInterval) -> Void)?
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses {
+            switch press.type {
+            case .upArrow, .downArrow, .leftArrow, .rightArrow, .select: onKey?(press.timestamp)
+            default: break
+            }
+        }
+        super.pressesBegan(presses, with: event)
+    }
     override var canBecomeFocused: Bool { focusAllowed?() ?? true }
     var drawsRing = true
     var programmeRect = CGRect.zero
@@ -138,6 +163,7 @@ private final class GuideProgrammeCell: UICollectionViewCell {
 private final class GuidePaintSlot {
     let view = VelaGuideRowView(appContext: nil)
     var channel = "", version = -1
+    var drawing: NSDictionary?
     init() { view.accessibilityElementsHidden = true }
 }
 
@@ -145,12 +171,9 @@ private final class GuidePaintSlot {
 private final class GuideRail: UIView {
     let image = UIImageView(), title = UILabel(), number = UILabel()
     private let separator = CALayer(), logoTile = UIView()
-    private var identity = ""
-    private var task: SDWebImageCombinedOperation?
-    private static let registerSVG: Void = { SDImageCodersManager.shared.addCoder(SDImageSVGCoder.shared) }()
+    private lazy var logo = GuideLogoRequest(image)
     override init(frame: CGRect) {
         super.init(frame: frame)
-        _ = Self.registerSVG
         backgroundColor = guideInitialBackground
         image.backgroundColor = guideInitialBackground
         image.contentMode = .scaleAspectFit; image.clipsToBounds = true
@@ -161,29 +184,15 @@ private final class GuideRail: UIView {
         layer.addSublayer(separator)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { task?.cancel() }
+    func cancel() { logo.cancel() }
     func colours(_ palette: [String: Any], focused: Bool) {
         backgroundColor = guideColour(palette[focused ? "railOn" : "rail"]); image.backgroundColor = .clear
         logoTile.backgroundColor = guideColour(palette["logo"]); separator.backgroundColor = guideColour(palette["separator"]).cgColor; title.textColor = guideColour(palette["ink"]); number.textColor = guideColour(palette["secondary"])
     }
     func show(_ channel: [String: Any]) {
-        let id = channel["id"] as? String ?? "", uri = channel["logo"] as? String ?? ""
-        let key = channel["logoKey"] as? String ?? "\(id.utf8.count):\(id)\(uri)"
         let nextTitle = channel["name"] as? String, nextNumber = channel["number"] as? String
         if title.text != nextTitle { title.text = nextTitle }; if number.text != nextNumber { number.text = nextNumber }
-        guard key != identity else { return }
-        identity = key; task?.cancel(); task = nil; image.image = nil
-        guard let url = URL(string: uri), ["https", "http"].contains(url.scheme ?? "") else { return }
-        let context: [SDWebImageContextOption: Any] = [
-            .imageThumbnailPixelSize: NSValue(cgSize: CGSize(width: 128, height: 80))
-        ]
-        task = SDWebImageManager.shared.loadImage(with: url, options: [.scaleDownLargeImages], context: context, progress: nil) { [weak self] picture, _, _, _, finished, _ in
-            guard finished, let picture else { return }
-            DispatchQueue.main.async {
-                guard let self, self.identity == key else { return }
-                self.image.image = picture
-            }
-        }
+        logo.show(channel, size: CGSize(width: 52, height: 36), scale: window?.screen.scale ?? traitCollection.displayScale)
     }
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -221,7 +230,19 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var rail: CGFloat = 320, rulerHeight: CGFloat = 44
     private var startsAt: Double = 0, now: CGFloat = -1
     private let nowLine = UIView()
-    private var lastWindow = "", serial = -1
+    private struct Window: Equatable {
+        let first: Int, last: Int, from: CGFloat, to: CGFloat
+    }
+    private var lastWindow: Window?, serial = -1
+    private var lastWindowTime: CFTimeInterval = 0
+    private var windowWork: DispatchWorkItem?
+    private var focusedWindowWork: DispatchWorkItem?
+    private var lastFocusTime: CFTimeInterval = 0
+    private var pendingProgramme: IndexPath?
+    private lazy var nativeDiagnostics = GuideNativeDiagnostics(surface: "guide")
+    // Reserve a stable index space for the seven-day timeline including DST and
+    // prefetched edges. UIKit need only recount its sections when the lineup changes.
+    private var minuteCapacity = 9 * 25 * 60
     private var target: IndexPath?
     private var focusMinute: CGFloat = -1
     var diagnostics = false { didSet { layout.diagnostics = diagnostics } }
@@ -282,6 +303,12 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { setNeedsLayout(); fulfillFocus() }
+        else {
+            frameLink?.invalidate(); frameLink = nil
+            nativeDiagnostics.stop()
+            windowWork?.cancel(); windowWork = nil
+            focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
+        }
     }
     private func fulfillFocus() {
         guard pendingFocus != nil, window != nil else { return }
@@ -314,7 +341,17 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
     }
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [collection] }
-    func setActive(_ active: Bool) { enabled = active; collection.isUserInteractionEnabled = active }
+    func setActive(_ active: Bool) {
+        enabled = active; collection.isUserInteractionEnabled = active
+        if active {
+            lastWindow = nil
+            reportWindow()
+        } else {
+            windowWork?.cancel(); windowWork = nil
+            focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
+            nativeDiagnostics.stop()
+        }
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         collection.frame = CGRect(x: rail, y: rulerHeight, width: max(0, bounds.width - rail), height: max(0, bounds.height - rulerHeight))
@@ -331,11 +368,12 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let id = target.flatMap { channels.indices.contains($0.section) ? channels[$0.section]["id"] as? String : nil }
         channels = lineup.channels; channelIndices = lineup.indices
         latestData = nil; dataWork?.cancel(); dataWork = nil
+        lastMotion = 0; lastWindow = nil; pendingProgramme = nil
         previousCells.removeAll(); cacheOrder.removeAll(); availability.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
         target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
         if let target { layout.focusRow = target.section; layout.focusColumn = target.item }
-        collection.reloadData(); layout.invalidateLayout()
+        collection.reloadData(); layout.invalidateGeometry()
         setNeedsLayout()
     }
 
@@ -387,11 +425,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             drawings[id] = drawing
         }
         var changed = IndexSet()
-        var reset = false
         if oldMinutes != layout.minutes || oldStart != startsAt && oldStart > 0 {
-            previousCells.removeAll(); cacheOrder.removeAll()
+            previousCells.removeAll(); cacheOrder.removeAll(); availability.removeAll()
             layout.rows.removeAll(keepingCapacity: true)
-            reset = true
         }
         for row in data["rows"] as? [[String: Any]] ?? [] {
             let id = row["id"] as? String ?? ""
@@ -410,13 +446,14 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             let id = cacheOrder.removeFirst(); previousCells.removeValue(forKey: id); availability.removeValue(forKey: id)
             if let index = channelIndices[id] { layout.rows.removeValue(forKey: index); changed.insert(index) }
         }
-        if let focused, let oldItem {
+        if let focused = focused ?? target, let oldItem = oldItem ?? (target.map { layout.metadata(at: $0) }) {
             focusMinute = (focusMinute >= 0 ? focusMinute : oldItem.minute) + (oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0)
             target = path(section: focused.section, minute: focusMinute)
             layout.focusRow = focused.section; layout.focusColumn = target!.item
         }
-        layout.invalidateLayout()
-        if reset {
+        layout.invalidateGeometry()
+        if Int(ceil(layout.minutes)) > minuteCapacity {
+            minuteCapacity = Int(ceil(layout.minutes))
             collection.reloadData()
             if focused != nil { pendingFocus = serial; focusAttempts = 0; fulfillFocus() }
         }
@@ -445,7 +482,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0)
         focusMinute = minute
         target = path(section: section, minute: minute)
-        layout.focusRow = section; layout.focusColumn = target!.item; layout.invalidateLayout()
+        layout.focusRow = section; layout.focusColumn = target!.item; layout.invalidateGeometry()
         hasPosition = true
         collection.setContentOffset(CGPoint(x: max(0, min(layout.minutes * layout.scale - collection.bounds.width, (minute - 60) * layout.scale)), y: max(0, min(CGFloat(channels.count) * layout.row - collection.bounds.height, CGFloat(max(0, section - 1)) * layout.row))), animated: false)
         collection.layoutIfNeeded()
@@ -458,9 +495,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         updateChrome(); reportWindow()
     }
     func numberOfSections(in collectionView: UICollectionView) -> Int { channels.count }
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { Int(ceil(layout.minutes)) }
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { minuteCapacity }
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "programme", for: indexPath) as! GuideProgrammeCell
+        cell.onKey = { [weak self] time in if let self, self.diagnostics { self.nativeDiagnostics.key(time) } }
         configure(cell, at: indexPath); return cell
     }
     private func configure(_ cell: GuideProgrammeCell, at p: IndexPath) {
@@ -497,17 +535,40 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             focusMinute = CGFloat(p.item)
             lastMotion = CACurrentMediaTime(); target = p
             layout.focusRow = p.section; layout.focusColumn = p.item
-            layout.invalidateLayout(); collection.layoutIfNeeded()
+            layout.invalidateGeometry(); collection.layoutIfNeeded()
             updateChrome()
             emit(p, press: false)
         }
-        else if context.previouslyFocusedIndexPath != nil { updateChrome(); onExit(["toolbar": false]) }
+        else if context.previouslyFocusedIndexPath != nil {
+            flushProgramme()
+            updateChrome(); onExit(["toolbar": false])
+        }
     }
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) { emit(indexPath, press: true) }
     private func emit(_ p: IndexPath, press: Bool) {
-        guard channels.indices.contains(p.section) else { return }
-        let item = layout.metadata(at: p)
-        if diagnostics { print("[vela-guide] focus t=\(CACurrentMediaTime()) row=\(p.section) item=\(p.item) minute=\(item.minute) press=\(press)") }
+        guard enabled, channels.indices.contains(p.section) else { return }
+        focusedWindowWork?.cancel(); focusedWindowWork = nil
+        if press {
+            pendingProgramme = nil
+            sendProgramme(p, press: true)
+            return
+        }
+        pendingProgramme = p
+        if CACurrentMediaTime() - lastFocusTime >= 0.1 { flushProgramme() }
+        let rest = DispatchWorkItem { [weak self] in self?.flushProgramme() }
+        focusedWindowWork = rest
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: rest)
+    }
+    private func flushProgramme() {
+        focusedWindowWork = nil
+        guard let path = pendingProgramme else { return }
+        pendingProgramme = nil
+        sendProgramme(path, press: false)
+    }
+    private func sendProgramme(_ p: IndexPath, press: Bool) {
+        guard enabled, channels.indices.contains(p.section) else { return }
+        lastFocusTime = CACurrentMediaTime()
+        if diagnostics { print("[vela-guide] focus t=\(lastFocusTime) row=\(p.section) item=\(p.item) press=\(press)") }
         onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "press": press])
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -515,6 +576,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         probeFrames()
         updateChrome(); reportWindow()
         guard diagnostics else { return }
+        nativeDiagnostics.sample()
         if motion.count < 1200 { motion.append((CACurrentMediaTime(), scrollView.contentOffset)) }
         settleWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -527,12 +589,23 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         settleWork = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
     private func reportWindow() {
-        guard hasPosition, collection.bounds.width > 0 else { return }
-        let first = max(0, Int(collection.contentOffset.y / layout.row / 4) * 4), last = min(channels.count, first + Int(ceil(collection.bounds.height / layout.row)) + 4)
-        let from = max(0, floor(collection.contentOffset.x / layout.scale / 30) * 30), to = min(layout.minutes, ceil((collection.contentOffset.x + collection.bounds.width) / layout.scale / 30) * 30)
-        let key = "\(first)|\(last)|\(from)|\(to)"
-        guard key != lastWindow else { return }; lastWindow = key
-        onWindow(["first": first, "last": last, "from": from, "to": to])
+        guard enabled, hasPosition, window != nil, collection.bounds.width > 0 else { return }
+        let first = max(0, Int(collection.contentOffset.y / layout.row / 4) * 4)
+        let last = min(channels.count, first + Int(ceil(collection.bounds.height / layout.row)) + 4)
+        let from = max(0, floor(collection.contentOffset.x / layout.scale / 30) * 30)
+        let to = min(layout.minutes, ceil((collection.contentOffset.x + collection.bounds.width) / layout.scale / 30) * 30)
+        let next = Window(first: first, last: last, from: from, to: to)
+        guard next != lastWindow else { return }
+        let time = CACurrentMediaTime()
+        if time - lastWindowTime >= 0.1 {
+            windowWork?.cancel(); windowWork = nil
+            lastWindow = next; lastWindowTime = time
+            onWindow(["first": first, "last": last, "from": from, "to": to])
+        } else if windowWork == nil {
+            let work = DispatchWorkItem { [weak self] in self?.windowWork = nil; self?.reportWindow() }
+            windowWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.001, 0.1 - (time - lastWindowTime)), execute: work)
+        }
     }
     private func updateChrome() {
         guard !channels.isEmpty else { return }
@@ -540,7 +613,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         defer { CATransaction.commit() }
         let count = Int(ceil(collection.bounds.height / layout.row)) + 2
         while rails.count < count { let v = GuideRail(); railHost.addSubview(v); rails.append(v) }
-        let first = max(0, Int(collection.contentOffset.y / layout.row))
+        let first = max(0, min(channels.count, Int(collection.contentOffset.y / layout.row)))
         while paints.count < count {
             let slot = GuidePaintSlot(); collection.layer.insertSublayer(slot.view.layer, at: 0); paints.append(slot)
         }
@@ -569,7 +642,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                     raw["cells"] = [["id": "gap:\(id)", "x": 2, "width": max(2, (raw["width"] as? NSNumber)?.doubleValue ?? 1) - 4,
                                       "title": emptyLabel, "label": emptyLabel]]
                 }
-                paint.view.drawRow(raw)
+                let next = raw as NSDictionary
+                if paint.drawing != next {
+                    paint.drawing = next
+                    paint.view.drawRow(raw)
+                }
                 let x = (raw["originX"] as? NSNumber)?.doubleValue ?? 0
                 let width = (raw["width"] as? NSNumber)?.doubleValue ?? 1
                 paint.view.frame = CGRect(x: x, y: CGFloat(index) * layout.row, width: width, height: layout.row)
@@ -579,7 +656,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 x: collection.contentOffset.x - origin.x, y: collection.contentOffset.y - origin.y,
                 width: collection.bounds.width, height: collection.bounds.height))
         }
-        for i in rails.indices where !used.contains(i) { rails[i].isHidden = true }
+        for i in rails.indices where !used.contains(i) && !rails[i].isHidden {
+            rails[i].isHidden = true; rails[i].cancel()
+        }
         for i in paints.indices where !used.contains(i) { paints[i].view.isHidden = true }
         let tickCount = Int(ceil(collection.bounds.width / layout.scale / 30)) + 2
         while ticks.count < tickCount { let v = UILabel(); v.font = .systemFont(ofSize: 15, weight: .semibold); v.textColor = .lightGray; ruler.addSubview(v); ticks.append(v) }

@@ -1,7 +1,5 @@
 #if os(iOS)
 import UIKit
-import SDWebImage
-import SDWebImageSVGCoder
 
 func guideNumber(_ value: Any?, _ fallback: CGFloat) -> CGFloat {
     guard let number = (value as? NSNumber)?.doubleValue, number.isFinite else { return fallback }
@@ -18,8 +16,8 @@ struct GuideTouchStyle {
     private let fonts: [String: String], labels: [String: String]
     private let fontScale: CGFloat
     let nowList: Bool, small: Bool, phone: Bool, reduceMotion: Bool
-    let ruler: CGFloat, bottom: CGFloat, controlRadius: CGFloat
-    let selectedChannel: String, selectedProgramme: String, times: String
+    let ruler: CGFloat, bottom: CGFloat, controlRadius: CGFloat, leading: CGFloat, trailing: CGFloat, reserve: CGFloat
+    let groupSwipe: Bool
 
     init(_ raw: [String: Any] = [:], chrome: [String: Any] = [:]) {
         let palette = chrome.merging(raw["colours"] as? [String: Any] ?? [:], uniquingKeysWith: { _, touch in touch })
@@ -31,17 +29,25 @@ struct GuideTouchStyle {
         small = raw["small"] as? Bool ?? false; phone = raw["phone"] as? Bool ?? false
         reduceMotion = raw["reduceMotion"] as? Bool ?? false
         ruler = guideNumber(raw["ruler"], 44); bottom = guideNumber(raw["bottom"], 0)
+        leading = guideNumber(raw["leading"], 0); trailing = guideNumber(raw["trailing"], 0)
+        reserve = guideNumber(raw["reserve"], 0)
+        groupSwipe = raw["groupSwipe"] as? Bool == true
         controlRadius = guideNumber(raw["controlRadius"], 12)
-        selectedChannel = raw["selectedChannel"] as? String ?? ""
-        selectedProgramme = raw["selectedProgramme"] as? String ?? ""
-        times = raw["times"] as? String ?? ""
         appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone]
+    }
+
+    func nowHeight(_ facts: [String: Any]) -> CGFloat {
+        let header = font(12, 600).lineHeight
+        let title = font(16, 640).lineHeight
+        let remaining = (facts["remaining"] as? String)?.isEmpty == false ? header + 4 : 0
+        let next = (facts["next"] as? String)?.isEmpty == false ? header + 4 : 0
+        return ceil(24 + max(48, header + title + 4 + remaining + next))
     }
 
     func colour(_ key: String) -> UIColor { colours[key] ?? .clear }
     func label(_ key: String) -> String { labels[key] ?? "" }
     func font(_ size: CGFloat, _ weight: Int = 400) -> UIFont {
-        guideFont(fonts[String(weight)], size: NSNumber(value: Double(size * fontScale)), weight: String(weight))
+        guideFont(fonts[String(weight)], size: NSNumber(value: Double(size * fontScale)), weight: String(Int((Double(weight) / 100).rounded()) * 100))
     }
 }
 
@@ -72,13 +78,11 @@ final class GuideTouchTick: UIView {
 
 private final class GuideTouchLogo: UIView {
     let image = UIImageView(), initials = UILabel()
-    private var task: SDWebImageCombinedOperation?
-    private var identity = ""
-    private static let registerSVG: Void = { SDImageCodersManager.shared.addCoder(SDImageSVGCoder.shared) }()
+    private lazy var request = GuideLogoRequest(image)
+    private var name = ""
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        _ = Self.registerSVG
         clipsToBounds = true
         layer.borderWidth = 1
         image.contentMode = .scaleAspectFit
@@ -86,38 +90,17 @@ private final class GuideTouchLogo: UIView {
         addSubview(image); addSubview(initials)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
-    deinit { task?.cancel() }
-    func cancel() {
-        task?.cancel(); task = nil
-        if image.image == nil { identity = "" }
-    }
+    func cancel() { request.cancel() }
+
     func show(_ channel: [String: Any], style: GuideTouchStyle, now: Bool) {
         let uri = channel["logo"] as? String ?? ""
         backgroundColor = style.colour("logo"); layer.borderColor = style.colour("separator").cgColor
         layer.cornerRadius = now ? 10 : 8
         initials.font = style.font(now ? 15 : 13, 750); initials.textColor = style.colour("secondary")
         image.frame = bounds.insetBy(dx: 6, dy: 6); initials.frame = bounds.insetBy(dx: 6, dy: 6)
-        let pixelScale = window?.screen.scale ?? traitCollection.displayScale
-        let pixelWidth = max(1, ceil(image.bounds.width * pixelScale)), pixelHeight = max(1, ceil(image.bounds.height * pixelScale))
-        let key = "\(channel["logoKey"] as? String ?? uri)|\(pixelWidth)x\(pixelHeight)"
-        guard identity != key else { return }
-        cancel(); identity = key; image.image = nil; initials.text = nil
-        if uri.isEmpty {
-            let name = channel["name"] as? String ?? ""
-            initials.text = name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-            return
-        }
-        guard let url = URL(string: uri) else { return }
-        let size = CGSize(width: pixelWidth, height: pixelHeight)
-        task = SDWebImageManager.shared.loadImage(with: url, options: [.scaleDownLargeImages], context: [
-            .imageThumbnailPixelSize: NSValue(cgSize: size)
-        ], progress: nil) { [weak self] picture, _, _, _, finished, _ in
-            guard finished, let picture else { return }
-            DispatchQueue.main.async {
-                guard let self, self.identity == key else { return }
-                self.image.image = picture
-            }
-        }
+        let nextName = uri.isEmpty ? (channel["name"] as? String ?? "") : ""
+        if name != nextName { name = nextName; initials.text = String(name.prefix(2)).uppercased() }
+        request.show(channel, size: image.bounds.size, scale: window?.screen.scale ?? traitCollection.displayScale)
     }
 }
 
@@ -154,10 +137,13 @@ private final class GuideTouchChannel: GuideTouchButton {
         self.channel = channel; self.style = style; self.now = now; self.rtl = rtl
         activate = watch
         accessibilityLabel = facts?["watch"] as? String ?? channel["name"] as? String
+        accessibilityIdentifier = channel["id"].map { "guide-rail-\($0)" }
+        accessibilityValue = now ? [facts?["now"], facts?["remaining"], facts?["next"]]
+            .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: ", ") : nil
         number.text = channel["number"] as? String
         number.font = style.font(now ? 12 : style.phone ? 11 : 12, style.phone ? 650 : style.small && !now ? 700 : 400)
         number.textColor = style.colour(style.phone ? "secondary" : style.small && !now ? "ink" : "quiet")
-        number.textAlignment = style.phone && !now ? .center : now || rtl ? .left : .right
+        number.textAlignment = style.phone && !now ? .center : (now != rtl ? .left : .right)
         name.text = channel["name"] as? String
         name.font = style.font(now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
         name.numberOfLines = now ? 1 : 2; name.textAlignment = rtl ? .right : .left
@@ -337,12 +323,32 @@ final class GuideTouchRow {
     private(set) var origin: CGFloat = 0
     private var lastFacts: NSDictionary?, lastDrawing: NSDictionary?
     private var loading = false, empty = false
+    private var placeholderRadius: CGFloat = -1
 
-    init() {
+    private let activateProgramme: (Int, GuideTouchCell, CGFloat) -> Void
+    private let watchChannel: (Int) -> Void
+    private lazy var watch: () -> Void = { [weak self] in
+        guard let self else { return }
+        self.watchChannel(self.index)
+    }
+
+    init(activate: @escaping (Int, GuideTouchCell, CGFloat) -> Void, watch: @escaping (Int) -> Void) {
+        activateProgramme = activate; watchChannel = watch
         programmes.clipsToBounds = true
         programmes.addSubview(nowRow); programmes.addSubview(separator); programmes.addSubview(placeholder)
         placeholder.clipsToBounds = true; placeholder.layer.addSublayer(dashed); placeholder.addSubview(placeholderLabel)
         dashed.fillColor = UIColor.clear.cgColor; dashed.lineDashPattern = [4, 3]; dashed.lineWidth = 1
+    }
+
+    func appendAccessibility(to list: inout [Any], now: Bool) {
+        guard !programmes.isHidden else { return }
+        if now {
+            list.append(nowRow)
+        } else {
+            list.append(gutter)
+            if placeholder.isAccessibilityElement && !placeholder.isHidden { list.append(placeholder) }
+            for i in 0..<used where !cells[i].isHidden { list.append(cells[i]) }
+        }
     }
 
     func hide() {
@@ -356,7 +362,7 @@ final class GuideTouchRow {
 
     private func changed(index: Int, facts: [String: Any]?, drawing: [String: Any]?, version: Int, revision: Int, rtl: Bool) -> Bool {
         guard self.index != index || self.version != version || self.revision != revision || self.rtl != rtl else { return false }
-        let nextFacts = facts as NSDictionary?, nextDrawing = drawing as NSDictionary?
+        let nextFacts = facts.map { $0 as NSDictionary }, nextDrawing = drawing.map { $0 as NSDictionary }
         let changed = self.index != index || self.version != version || self.rtl != rtl ||
             lastFacts != nextFacts || lastDrawing != nextDrawing
         self.index = index; self.version = version; self.revision = revision; self.rtl = rtl
@@ -365,7 +371,7 @@ final class GuideTouchRow {
     }
 
     func showNow(index: Int, channel: [String: Any], facts: [String: Any]?, style: GuideTouchStyle, version: Int,
-                 revision: Int, frame: CGRect, rtl: Bool, highlighted: Bool, watch: @escaping () -> Void) {
+                 revision: Int, frame: CGRect, rtl: Bool, highlighted: Bool) {
         programmes.isHidden = false; gutter.isHidden = true; nowRow.isHidden = false
         programmes.frame = frame; nowRow.frame = programmes.bounds
         if changed(index: index, facts: facts, drawing: nil, version: version, revision: revision, rtl: rtl) {
@@ -378,13 +384,12 @@ final class GuideTouchRow {
 
     func showGrid(index: Int, channel: [String: Any], facts: [String: Any]?, drawing: [String: Any]?,
                   style: GuideTouchStyle, version: Int, revision: Int, railFrame: CGRect, frame: CGRect, offset: CGFloat, rtl: Bool,
-                  selected: String, channelSelected: Bool, hovered: String?, activate: @escaping (GuideTouchCell) -> Void,
-                  watch: @escaping () -> Void) {
+                  selected: String, channelSelected: Bool, hovered: String?) {
         programmes.isHidden = false; gutter.isHidden = false; nowRow.isHidden = true; separator.isHidden = false
         programmes.frame = frame; gutter.frame = railFrame
         if changed(index: index, facts: facts, drawing: drawing, version: version, revision: revision, rtl: rtl) {
             gutter.configure(channel, facts: facts, style: style, now: false, rtl: rtl, watch: watch)
-            configure(drawing, facts: facts, style: style, rtl: rtl, activate: activate, watch: watch)
+            configure(drawing, facts: facts, style: style, rtl: rtl)
         }
         gutter.highlighted(channelSelected, pointer: hovered == "")
         separator.frame = CGRect(x: 0, y: max(0, frame.height - 1), width: frame.width, height: 1)
@@ -400,7 +405,8 @@ final class GuideTouchRow {
         }
         let placeholderFrame = CGRect(x: empty ? 6 : 0, y: empty ? 6 : top,
             width: max(0, frame.width - (empty ? 12 : 0)), height: empty ? max(0, frame.height - 13) : height)
-        if placeholder.frame != placeholderFrame {
+        if placeholder.frame != placeholderFrame || placeholderRadius != placeholder.layer.cornerRadius {
+            placeholderRadius = placeholder.layer.cornerRadius
             placeholder.frame = placeholderFrame
             dashed.frame = placeholder.bounds
             dashed.path = UIBezierPath(roundedRect: placeholder.bounds.insetBy(dx: 0.5, dy: 0.5),
@@ -409,8 +415,7 @@ final class GuideTouchRow {
         }
     }
 
-    private func configure(_ drawing: [String: Any]?, facts: [String: Any]?, style: GuideTouchStyle, rtl: Bool,
-                           activate: @escaping (GuideTouchCell) -> Void, watch: @escaping () -> Void) {
+    private func configure(_ drawing: [String: Any]?, facts: [String: Any]?, style: GuideTouchStyle, rtl: Bool) {
         let raw = drawing ?? [:]
         origin = guideNumber(raw["originX"], 0)
         let palette = (raw["colours"] as? [String: Any] ?? [:]).mapValues(guideColour)
@@ -423,7 +428,10 @@ final class GuideTouchRow {
         used = next.count
         for i in next.indices {
             let cell = GuideTouchCell(next[i])
-            cells[i].configure(cell, drawing: raw, palette: palette, style: style, rtl: rtl, activate: { activate(cell) })
+            cells[i].configure(cell, drawing: raw, palette: palette, style: style, rtl: rtl, activate: { [weak self] in
+                guard let self else { return }
+                self.activateProgramme(self.index, cell, self.origin)
+            })
         }
         for i in used..<cells.count { cells[i].isHidden = true; cells[i].activate = nil }
         separator.backgroundColor = style.colour("separator")
@@ -434,7 +442,8 @@ final class GuideTouchRow {
         placeholder.accessibilityLabel = facts?["watch"] as? String; placeholder.activate = watch
         placeholder.layer.cornerRadius = guideNumber(raw["radius"], 8)
         placeholder.backgroundColor = empty ? .clear : style.colour("cell").withAlphaComponent(0.5)
-        placeholderLabel.text = empty ? style.label("watch") : nil
+        let emptyText = facts?["unavailable"] as? Bool == true ? "" : style.label("empty") + "  ·  "
+        placeholderLabel.text = empty ? emptyText + style.label("watch") : nil
         placeholderLabel.font = style.font(13, 600); placeholderLabel.textColor = style.colour("secondary")
         placeholderLabel.textAlignment = rtl ? .right : .left
         dashed.strokeColor = style.colour("edge").cgColor; dashed.isHidden = !empty

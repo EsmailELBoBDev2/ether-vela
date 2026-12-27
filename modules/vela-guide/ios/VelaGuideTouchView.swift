@@ -9,16 +9,18 @@ private struct GuideHit: Equatable {
     var watch = false
 }
 
-final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMenuInteractionDelegate {
+final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMenuInteractionDelegate, UIGestureRecognizerDelegate {
     let onWindow = EventDispatcher(), onProgramme = EventDispatcher(), onExit = EventDispatcher()
     private let scroll = UIScrollView()
     private let timeline = UIView(), railHost = UIView(), ruler = UIView(), corner = UILabel()
     private let top = UIButton(type: .custom), clock = UILabel(), times = UILabel()
-    private let line = UIView(), rulerEdge = UIView()
+    private let line = UIView(), rulerEdge = UIView(), cornerBackground = UIView()
     private var ticks: [GuideTouchTick] = []
     private var gridLines: [UIView] = []
     private var slots: [GuideTouchRow] = []
     private var channels: [[String: Any]] = [], indices: [String: Int] = [:]
+    private var selectedChannel = "", selectedProgramme = ""
+    private var retainedRows: [String: Int] = [:]
     private var details: [String: [String: Any]] = [:], drawings: [String: [String: Any]] = [:]
     private var labels: [Int: (String, Bool)] = [:]
     private var style = GuideTouchStyle()
@@ -27,9 +29,16 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var selected: GuideHit?, hovered: GuideHit?
     private var oldWindow: Window?, lastWindowTime: CFTimeInterval = 0
     private var windowWork: DispatchWorkItem?, focusWork: DispatchWorkItem?, timesWork: DispatchWorkItem?
+    private var rowOffsets = GuideRowOffsets()
+    private var lineupAnchor: (String, CGFloat)?
+    private var lineupChanged = false
+    private var clockWidth: CGFloat = 0, timesWidth: CGFloat = 0
+    private var groupPan: UIPanGestureRecognizer!
     private var pendingCommand: [String: Any]?, serial = -1
     private var enabled = true, ready = false, applying = false, folded = false, timesRested = true
     private var keyboardFocus = false
+    private var repeatingKey: UIKeyboardHIDUsage?
+    private var repeatTimer: DispatchSourceTimer?
     private var lastFocusTime: CFTimeInterval = 0
     private var rtl = false
     private var styleVersion = 0, revision = 0
@@ -54,8 +63,14 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         scroll.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         scroll.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(pointerMoved(_:))))
         scroll.addInteraction(UIContextMenuInteraction(delegate: self))
+        let group = UIPanGestureRecognizer(target: self, action: #selector(openGroups(_:)))
+        group.maximumNumberOfTouches = 1
+        group.delegate = self
+        scroll.addGestureRecognizer(group)
+        scroll.panGestureRecognizer.require(toFail: group)
+        groupPan = group
         addSubview(scroll)
-        for view in [timeline, railHost, ruler, corner] {
+        for view in [timeline, railHost, ruler, cornerBackground, corner] {
             view.isUserInteractionEnabled = false
             view.clipsToBounds = true
             addSubview(view)
@@ -79,6 +94,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         super.didMoveToWindow()
         if window == nil {
             diagnosticsProbe.stop()
+            stopRepeating()
             windowWork?.cancel(); windowWork = nil
             focusWork?.cancel(); focusWork = nil
             timesWork?.cancel(); timesWork = nil
@@ -95,6 +111,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             oldWindow = nil
             reportWindow(rest: true)
         } else {
+            stopRepeating()
             if isFirstResponder { resignFirstResponder() }
             windowWork?.cancel(); windowWork = nil
             focusWork?.cancel(); focusWork = nil
@@ -105,18 +122,25 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let oldFirst = firstRow
         let id = channels.indices.contains(oldFirst) ? channels[oldFirst]["id"] as? String : nil
         let selectedID = selected.flatMap { channels.indices.contains($0.row) ? channels[$0.row]["id"] as? String : nil }
-        let offset = scroll.contentOffset.y - CGFloat(oldFirst) * row
+        let offset = scroll.contentOffset.y - rowTop(oldFirst)
+        lineupAnchor = id.map { ($0, offset) }
+        lineupChanged = true
         channels = lineup.channels; indices = lineup.indices
-        if let id, let next = indices[id] {
-            scroll.contentOffset.y = CGFloat(next) * row + offset
-        }
         if let selectedID, let index = indices[selectedID], let hit = selected {
             selected = GuideHit(row: index, minute: hit.minute, id: hit.id, watch: hit.watch)
         } else { selected = nil }
         oldWindow = nil
         hovered = nil
-        details.removeAll(); drawings.removeAll()
+        details.removeAll(); drawings.removeAll(); retainedRows.removeAll()
         for slot in slots { slot.invalidate() }
+    }
+
+    func setSelection(_ state: [String: String]) {
+        selectedChannel = state["channel"] ?? ""
+        selectedProgramme = state["programme"] ?? ""
+        times.text = state["times"] ?? ""
+        timesWidth = times.intrinsicContentSize.width + 12
+        render()
     }
 
     private func apply(_ data: [String: Any]) {
@@ -125,7 +149,10 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         applying = true
         let oldOffset = scroll.contentOffset
         let oldStart = startsAt, oldScale = scale, oldRow = row
+        let oldFirst = firstRow, oldInset = oldOffset.y - rowTop(oldFirst)
         let oldMode = style.nowList
+        let oldStyle = style
+        let oldVersion = styleVersion
         let next = GuideTouchStyle(touch, chrome: data["chrome"] as? [String: Any] ?? [:])
         revision += 1
         if style.appearance != next.appearance || row != guideNumber(data["row"], 58) { styleVersion += 1 }
@@ -136,21 +163,30 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         minutes = max(1, guideNumber(data["minutes"], 1440))
         startsAt = (data["startsAt"] as? NSNumber)?.doubleValue ?? 0
         now = guideNumber(data["now"], -1)
-        labels.removeAll(keepingCapacity: true)
+        if oldStart != startsAt || oldScale != scale || oldRow != row || styleVersion != oldVersion {
+            drawings.removeAll(keepingCapacity: true)
+            labels.removeAll(keepingCapacity: true)
+        }
         for tick in data["ticks"] as? [[String: Any]] ?? [] {
             labels[Int(guideNumber(tick["minute"], 0))] = (tick["label"] as? String ?? "", tick["hour"] as? Bool ?? false)
         }
-        details.removeAll(keepingCapacity: true)
-        for raw in touch["rows"] as? [[String: Any]] ?? [] {
-            if let id = raw["id"] as? String { details[id] = raw }
+        if lineupChanged || row != oldRow || oldMode != style.nowList || (style.nowList && oldStyle.appearance != style.appearance) {
+            rowOffsets.reset(count: channels.count, base: row)
         }
-        drawings.removeAll(keepingCapacity: true)
+        for raw in touch["rows"] as? [[String: Any]] ?? [] {
+            guard let id = raw["id"] as? String else { continue }
+            details[id] = raw; retainedRows[id] = revision
+            if style.nowList, let index = indices[id] { rowOffsets.update(index, height: style.nowHeight(raw)) }
+        }
         for raw in data["drawings"] as? [[String: Any]] ?? [] {
             if let id = raw["channelId"] as? String { drawings[id] = raw }
         }
-        corner.text = (data["dayLabel"] as? String)?.uppercased()
+        if retainedRows.count > 256 {
+            let evicted = retainedRows.sorted { $0.value < $1.value }.prefix(retainedRows.count - 256)
+            for (id, _) in evicted { retainedRows.removeValue(forKey: id); details.removeValue(forKey: id); drawings.removeValue(forKey: id) }
+        }
+        updateDayLabel((data["dayLabel"] as? String)?.uppercased() ?? "")
         clock.text = data["nowLabel"] as? String
-        times.text = style.times
         accessibilityLabel = style.label("guide")
         applyStyle()
         let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
@@ -160,11 +196,17 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         if let command = pendingCommand, bounds.width > 0 {
             pendingCommand = nil
             position(command)
-        } else if oldStart > 0 && (delta != 0 || oldScale != scale || oldRow != row) {
-            if let hit = selected { selected = GuideHit(row: hit.row, minute: hit.minute + delta, id: hit.id, watch: hit.watch) }
-            scroll.setContentOffset(clamped(CGPoint(x: (oldOffset.x / oldScale + delta) * scale,
-                y: oldOffset.y / oldRow * row)), animated: false)
+        } else {
+            let index = lineupAnchor.flatMap { indices[$0.0] } ?? oldFirst
+            let inset = lineupAnchor?.1 ?? oldInset
+            if let hit = selected, !style.nowList, channels.indices.contains(hit.row) {
+                selected = programme(at: hit.row, minute: hit.minute + delta)
+            }
+            let nextOffset = clamped(CGPoint(x: (oldOffset.x / oldScale + delta) * scale,
+                y: rowTop(index) + max(0, min(rowHeight(index) - 1, inset))))
+            if nextOffset != scroll.contentOffset { scroll.setContentOffset(nextOffset, animated: false) }
         }
+        lineupChanged = false; lineupAnchor = nil
         applying = false
         render()
         reportWindow()
@@ -174,16 +216,24 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         }
     }
 
+    private func updateDayLabel(_ day: String) {
+        corner.attributedText = NSAttributedString(string: day, attributes: [
+            .kern: 1.6, .font: style.font(12, 650), .foregroundColor: style.colour("secondary")
+        ])
+    }
+
     private func applyStyle() {
         backgroundColor = style.colour("background")
         railHost.backgroundColor = style.colour("rail")
-        corner.backgroundColor = style.colour("rail"); corner.textColor = style.colour("secondary")
+        cornerBackground.backgroundColor = style.colour("rail"); corner.textColor = style.colour("secondary")
         corner.font = style.font(12, 650)
         ruler.backgroundColor = style.colour("ruler")
         rulerEdge.backgroundColor = style.colour("edge")
         clock.backgroundColor = style.colour("now"); clock.textColor = style.colour("liveInk"); clock.font = style.font(12, 700)
         clock.layer.cornerRadius = style.ruler / 2
         times.textColor = style.colour("ink"); times.font = style.font(12, 650)
+        clockWidth = clock.intrinsicContentSize.width + 16
+        timesWidth = times.intrinsicContentSize.width + 12
         line.backgroundColor = style.colour("now")
         top.backgroundColor = style.colour("popover"); top.layer.borderColor = style.colour("edge").cgColor
         top.layer.shadowColor = style.colour("shadow").cgColor
@@ -216,16 +266,21 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         timeline.frame = CGRect(x: x, y: header, width: width, height: height)
         railHost.frame = CGRect(x: rtl ? width : 0, y: header, width: rail, height: height)
         ruler.frame = CGRect(x: x, y: 0, width: width, height: header)
-        corner.frame = CGRect(x: railHost.frame.minX, y: 0, width: rail, height: header)
+        let pad: CGFloat = style.small ? 12 : 20
+        cornerBackground.frame = CGRect(x: railHost.frame.minX, y: 0, width: rail, height: header)
+        corner.frame = CGRect(x: railHost.frame.minX + pad, y: 0, width: max(0, rail - 2 * pad), height: header)
+        corner.textAlignment = rtl ? .right : .left
         ruler.isHidden = style.nowList; corner.isHidden = style.nowList; railHost.isHidden = style.nowList
         scroll.transform = rtl ? CGAffineTransform(scaleX: -1, y: 1) : .identity
-        scroll.frame = CGRect(x: 0, y: header, width: bounds.width, height: height)
-        scroll.contentSize = CGSize(width: style.nowList ? bounds.width : max(bounds.width, rail + minutes * scale),
-            height: CGFloat(channels.count) * row + style.bottom + (style.phone ? 60 : 24))
+        scroll.bounds.size = CGSize(width: bounds.width, height: height)
+        scroll.center = CGPoint(x: bounds.midX, y: header + height / 2)
+        updateContentExtent()
+        if groupPan.isEnabled != (style.groupSwipe && !style.nowList) { groupPan.isEnabled = style.groupSwipe && !style.nowList }
+        let safeGutter = rtl ? style.leading : style.trailing
         scroll.contentOffset = clamped(scroll.contentOffset)
         let topWidth: CGFloat = style.phone ? 44 : top.intrinsicContentSize.width + 28
         let gutter: CGFloat = style.phone ? 8 : 16
-        top.frame = CGRect(x: rtl ? gutter : max(0, bounds.width - gutter - topWidth),
+        top.frame = CGRect(x: rtl ? safeGutter + gutter : max(0, bounds.width - safeGutter - gutter - topWidth),
             y: max(0, bounds.height - style.bottom - gutter - 44), width: topWidth, height: 44)
         top.layer.cornerRadius = style.phone ? 22 : style.controlRadius
     }
@@ -235,13 +290,26 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                 y: max(0, min(point.y, scroll.contentSize.height - scroll.bounds.height)))
     }
 
-    private var firstRow: Int { max(0, min(max(0, channels.count - 1), Int(scroll.contentOffset.y / row))) }
+    private func updateContentExtent() {
+        let footer = style.bottom + (style.phone ? (folded ? 60 + style.reserve : style.nowList ? 24 : 60) : 24)
+        let size = CGSize(width: style.nowList ? bounds.width : max(bounds.width, rail + minutes * scale),
+                          height: rowTop(channels.count) + footer)
+        if size != scroll.contentSize { scroll.contentSize = size }
+    }
+
+    private func rowTop(_ index: Int) -> CGFloat { style.nowList ? rowOffsets.offset(index) : CGFloat(index) * row }
+    private func rowHeight(_ index: Int) -> CGFloat { style.nowList ? rowOffsets.height(index) : row }
+    private func rowAt(_ y: CGFloat) -> Int {
+        if style.nowList { return rowOffsets.row(at: y) }
+        return max(0, Int(y / row))
+    }
+    private var firstRow: Int { min(max(0, channels.count - 1), rowAt(scroll.contentOffset.y)) }
 
     func navigate(_ command: [String: Any]) {
         guard ready, bounds.width > 0, !channels.isEmpty else { pendingCommand = command; return }
         position(command)
         render()
-        reportWindow(rest: true)
+        scrollSettled()
     }
 
     private func position(_ command: [String: Any]) {
@@ -252,8 +320,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let index = indices[id]
         let minute = guideNumber(command["minute"], 0)
         let focus = command["focus"] as? Bool == true
-        let x = style.nowList ? 0 : minute * scale - timeline.bounds.width / 3
-        let y = index.map { CGFloat(max(0, $0 - (style.nowList ? 0 : 1))) * row } ?? scroll.contentOffset.y
+        let left = guideNumber(command["left"], minute - timeline.bounds.width / scale / 3)
+        let x = style.nowList ? 0 : left * scale
+        let y = index.map { rowTop(max(0, $0 - (style.nowList ? 0 : 1))) } ?? scroll.contentOffset.y
         scroll.setContentOffset(clamped(CGPoint(x: x, y: y)), animated: false)
         if let index, !style.nowList {
             selected = programme(at: index, minute: minute)
@@ -264,11 +333,13 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard ready, !applying else { return }
         if style.phone {
-            folded = folded ? scroll.contentOffset.y > 2 : scroll.contentOffset.y >= 48
+            let next = folded ? scroll.contentOffset.y > 2 : scroll.contentOffset.y >= 48
+            if next != folded {
+                folded = next
+                applying = true; updateContentExtent(); applying = false
+            }
         }
-        if !times.isHidden || timesRested {
-            timesRested = false
-        }
+        timesRested = false
         render()
         reportWindow()
         if diagnostics { diagnosticsProbe.sample() }
@@ -300,7 +371,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         guard enabled, ready, window != nil, timeline.bounds.width > 0, !channels.isEmpty else { return }
         let y = firstRow / 4 * 4
         let x = scroll.contentOffset.x / scale
-        let next = Window(first: y, last: min(channels.count, firstRow + Int(ceil(scroll.bounds.height / row)) + 1),
+        let next = Window(first: y, last: min(channels.count, rowAt(scroll.contentOffset.y + scroll.bounds.height) + 1),
             from: floor(x / 30) * 30, to: min(minutes, ceil((x + timeline.bounds.width / scale) / 30) * 30), folded: folded)
         if rest { windowWork?.cancel(); windowWork = nil }
         guard next != oldWindow else { return }
@@ -320,37 +391,37 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         guard ready, timeline.bounds.width > 0 else { return }
         let visible = Int(ceil(scroll.bounds.height / row)) + 2
         while slots.count < visible {
-            let slot = GuideTouchRow()
+            let slot = GuideTouchRow(activate: { [weak self] index, cell, origin in
+                guard let self else { return }
+                let minute = (origin + cell.x - 2) / self.scale + 0.001
+                self.activate(GuideHit(row: index, minute: minute, id: cell.id))
+            }, watch: { [weak self] index in
+                self?.activate(GuideHit(row: index, minute: 0, id: "", watch: true))
+            })
             timeline.insertSubview(slot.programmes, belowSubview: line)
             railHost.addSubview(slot.rail)
             slots.append(slot)
         }
-        let first = firstRow, end = min(channels.count, first + visible)
+        let first = firstRow, end = min(channels.count, rowAt(scroll.contentOffset.y + scroll.bounds.height) + 2)
         for (i, slot) in slots.enumerated() where i >= visible || !(first..<end).contains(slot.index) { slot.hide() }
         let offset = scroll.contentOffset
         for index in first..<end {
             let slot = slots[index % visible], channel = channels[index]
             guard let id = channel["id"] as? String else { continue }
-            let y = CGFloat(index) * row - offset.y
+            let y = rowTop(index) - offset.y, height = rowHeight(index)
             let hit = selected?.row == index ? selected : nil
             if style.nowList {
                 slot.showNow(index: index, channel: channel, facts: details[id], style: style, version: styleVersion, revision: revision,
-                    frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: row), rtl: rtl,
-                    highlighted: keyboardFocus && hit != nil || hovered?.row == index,
-                    watch: { [weak self] in self?.activate(GuideHit(row: index, minute: 0, id: "", watch: true)) })
+                    frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: height), rtl: rtl,
+                    highlighted: keyboardFocus && hit != nil || hovered?.row == index)
             } else {
                 slot.showGrid(index: index, channel: channel, facts: details[id], drawing: drawings[id], style: style, version: styleVersion, revision: revision,
-                    railFrame: CGRect(x: 0, y: y, width: rail, height: row),
-                    frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: row),
+                    railFrame: CGRect(x: 0, y: y, width: rail, height: height),
+                    frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: height),
                     offset: offset.x, rtl: rtl,
-                    selected: hit?.id ?? (style.selectedChannel == id ? style.selectedProgramme : ""),
-                    channelSelected: hit != nil || style.selectedChannel == id,
-                    hovered: hovered?.row == index ? hovered?.id : nil,
-                    activate: { [weak self, weak slot] cell in
-                        guard let self, let slot else { return }
-                        let minute = ((slot.origin + cell.x - 2) / self.scale) + 0.001
-                        self.activate(GuideHit(row: index, minute: minute, id: cell.id))
-                    }, watch: { [weak self] in self?.activate(GuideHit(row: index, minute: 0, id: "", watch: true)) })
+                    selected: hit?.id ?? (selectedChannel == id ? selectedProgramme : ""),
+                    channelSelected: hit != nil || selectedChannel == id,
+                    hovered: hovered?.row == index ? hovered?.id : nil)
             }
         }
         top.isHidden = !(style.phone ? folded : offset.y >= scroll.bounds.height)
@@ -372,16 +443,15 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             ticks.append(tick); gridLines.append(grid)
         }
         let nowX = now * scale - left
-        let clockWidth = min(width, clock.intrinsicContentSize.width + 16)
-        let pin = max(0, min(width - clockWidth, nowX - clockWidth / 2))
+        let clockWidth = min(width, self.clockWidth)
+        let pin = max(4, min(max(4, width - clockWidth - 4), nowX - clockWidth / 2))
         let clockHeight = clock.font.lineHeight + 6
         clock.frame = CGRect(x: guideX(pin, clockWidth, width, rtl), y: style.ruler - clockHeight - 7,
                              width: clockWidth, height: clockHeight)
         clock.isHidden = now < 0 || nowX < 0 || nowX > width
-        let timesWidth = times.intrinsicContentSize.width + 12
-        let after = pin + clockWidth + 6
-        let timesX = after + timesWidth <= width ? after : pin - timesWidth - 6
-        times.isHidden = clock.isHidden || !timesRested || style.times.isEmpty || timesX < 0
+        let after = pin + clockWidth
+        let timesX = after + timesWidth <= width ? after : max(0, pin >= timesWidth ? pin - timesWidth : width - timesWidth)
+        times.isHidden = clock.isHidden || !timesRested || times.text?.isEmpty != false
         times.frame = CGRect(x: guideX(timesX, timesWidth, width, rtl), y: 0, width: timesWidth, height: style.ruler)
         for index in ticks.indices {
             let tick = ticks[index], grid = gridLines[index], minute = start + index * 30
@@ -407,11 +477,16 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private func hit(at point: CGPoint) -> GuideHit? {
         guard enabled, ready, scroll.frame.contains(point) else { return nil }
-        let index = Int((point.y - scroll.frame.minY + scroll.contentOffset.y) / row)
+        let y = point.y - scroll.frame.minY + scroll.contentOffset.y
+        guard y >= 0, y < rowTop(channels.count) else { return nil }
+        let index = rowAt(y)
         guard channels.indices.contains(index) else { return nil }
         if style.nowList || railHost.frame.contains(point) {
             return GuideHit(row: index, minute: 0, id: "", watch: true)
         }
+        let top = min(5, floor((row - 40) / 2))
+        let localY = y - rowTop(index)
+        guard localY >= top, localY < row - top - 1 else { return nil }
         let x = rtl ? timeline.frame.maxX - point.x : point.x - timeline.frame.minX
         let id = channels[index]["id"] as? String ?? ""
         let hit = programme(at: index, minute: (x + scroll.contentOffset.x) / scale)
@@ -434,8 +509,31 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         return GuideHit(row: index, minute: minute, id: "")
     }
 
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === groupPan, enabled, style.groupSwipe,
+              let gesture = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+        let movement = gesture.translation(in: self), point = gesture.location(in: self)
+        let start = CGPoint(x: point.x - movement.x, y: point.y - movement.y)
+        let fromEdge = rtl ? bounds.width - start.x : start.x
+        return fromEdge >= 20 && railHost.frame.contains(start) &&
+            (rtl ? -movement.x : movement.x) >= 10 &&
+            abs(movement.x) > abs(movement.y) * 1.5
+    }
+
+    @objc private func openGroups(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .ended else { return }
+        let sign: CGFloat = rtl ? -1 : 1
+        let distance = gesture.translation(in: self).x * sign
+        let velocity = gesture.velocity(in: self).x * sign
+        let width = min(420, self.bounds.width - 56)
+        if velocity > -450 && (distance >= width * 0.35 || (distance >= 12 && velocity >= 450)) {
+            onProgramme(["channel": "", "minute": 0, "press": false, "action": "groups"])
+        }
+    }
+
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended, let hit = hit(at: gesture.location(in: self)) else { return }
+        becomeFirstResponder()
         activate(hit)
     }
 
@@ -467,7 +565,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     private func activate(_ hit: GuideHit) {
-        if !hit.watch { selected = hit; render() }
+        if !hit.watch || style.nowList { selected = hit; render() }
         focusWork?.cancel(); focusWork = nil
         send(hit, press: true, action: hit.watch ? "watch" : nil)
     }
@@ -482,6 +580,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     @objc private func goToTop() {
         if style.nowList {
+            selected = nil
             scroll.setContentOffset(.zero, animated: !style.reduceMotion && !UIAccessibility.isReduceMotionEnabled)
         } else {
             // Move immediately, then let TS load today's listings if the timeline does not contain them.
@@ -503,6 +602,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             emitFocus(rest: true)
         } else if context.previouslyFocusedView === self {
             keyboardFocus = false
+            stopRepeating()
             resignFirstResponder()
             emitFocus(rest: true)
             onExit(["toolbar": false])
@@ -519,23 +619,64 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         case .keyboardReturnOrEnter, .keypadEnter, .keyboardSpacebar:
             if current.watch || style.nowList { activate(GuideHit(row: current.row, minute: current.minute, id: "", watch: true)) }
             else if !current.id.isEmpty { activate(current) }
-            else { return }
+            else if let id = channels[current.row]["id"] as? String, details[id]?["empty"] as? Bool == true {
+                activate(GuideHit(row: current.row, minute: current.minute, id: "", watch: true))
+            } else { return }
         case .keyboardUpArrow, .keyboardDownArrow, .keyboardLeftArrow, .keyboardRightArrow:
-            let vertical = key.keyCode == .keyboardUpArrow || key.keyCode == .keyboardDownArrow
-            let direction = vertical ? (key.keyCode == .keyboardUpArrow ? -1 : 1)
-                : ((key.keyCode == .keyboardLeftArrow) != rtl ? -1 : 1)
-            let index = current.row + (vertical ? direction : 0)
-            if !channels.indices.contains(index) || style.nowList && !vertical {
-                super.pressesBegan(presses, with: event); return
+            guard repeatingKey != key.keyCode else { return }
+            stopRepeating()
+            guard move(key.keyCode) else { super.pressesBegan(presses, with: event); return }
+            repeatingKey = key.keyCode
+            let timer = DispatchSource.makeTimerSource(queue: .main)
+            timer.schedule(deadline: .now() + 0.33, repeating: .milliseconds(74), leeway: .milliseconds(4))
+            timer.setEventHandler { [weak self] in
+                guard let self, let code = self.repeatingKey, self.enabled else { return }
+                if self.move(code) {
+                    if self.diagnostics { self.diagnosticsProbe.key(ProcessInfo.processInfo.systemUptime) }
+                } else { self.stopRepeating(); self.emitFocus(rest: true) }
             }
-            let minute = vertical ? current.minute : adjacentMinute(current, direction: direction)
-            selected = programme(at: index, minute: max(0, min(minutes - 0.001, minute)))
-            revealSelection()
-            emitFocus(rest: false)
+            repeatTimer = timer
+            timer.resume()
         default:
             super.pressesBegan(presses, with: event); return
         }
         if diagnostics { diagnosticsProbe.key(press.timestamp) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if let key = repeatingKey, presses.contains(where: { $0.key?.keyCode == key }) {
+            stopRepeating()
+            emitFocus(rest: true)
+            return
+        }
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        stopRepeating()
+        emitFocus(rest: true)
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private func stopRepeating() {
+        repeatTimer?.cancel(); repeatTimer = nil
+        repeatingKey = nil
+    }
+
+    private func move(_ key: UIKeyboardHIDUsage) -> Bool {
+        guard !channels.isEmpty else { return false }
+        let current = selected ?? programme(at: firstRow, minute: scroll.contentOffset.x / scale + timeline.bounds.width / scale / 3)
+        let vertical = key == .keyboardUpArrow || key == .keyboardDownArrow
+        let direction = vertical ? (key == .keyboardUpArrow ? -1 : 1) : ((key == .keyboardLeftArrow) != rtl ? -1 : 1)
+        let index = current.row + (vertical ? direction : 0)
+        guard channels.indices.contains(index), vertical || !style.nowList else { return false }
+        let minute = vertical ? current.minute : adjacentMinute(current, direction: direction)
+        guard minute >= 0, minute < minutes || vertical else { return false }
+        selected = programme(at: index, minute: max(0, min(minutes - 0.001, minute)))
+        keyboardFocus = true
+        revealSelection()
+        emitFocus(rest: false)
+        return true
     }
 
     private func adjacentMinute(_ hit: GuideHit, direction: Int) -> CGFloat {
@@ -550,9 +691,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private func revealSelection() {
         guard let selected else { return }
         var offset = scroll.contentOffset
-        let y = CGFloat(selected.row) * row, x = selected.minute * scale
+        let y = rowTop(selected.row), height = rowHeight(selected.row), x = selected.minute * scale
         if y < offset.y { offset.y = y }
-        else if y + row > offset.y + scroll.bounds.height { offset.y = y + row - scroll.bounds.height }
+        else if y + height > offset.y + scroll.bounds.height { offset.y = y + height - scroll.bounds.height }
         if !style.nowList {
             if x < offset.x { offset.x = x - 8 }
             else if x > offset.x + timeline.bounds.width - 8 { offset.x = x - timeline.bounds.width + 8 }
@@ -575,6 +716,23 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             focusWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
         }
+    }
+
+    override var accessibilityElements: [Any]? {
+        get {
+            guard enabled, ready else { return [] }
+            let visible = Int(ceil(scroll.bounds.height / row)) + 2
+            let end = min(channels.count, rowAt(scroll.contentOffset.y + max(0, scroll.bounds.height - 1)) + 1)
+            guard slots.count >= visible, firstRow < end else { return [] }
+            var elements: [Any] = []
+            for index in firstRow..<end {
+                let slot = slots[index % visible]
+                if slot.index == index { slot.appendAccessibility(to: &elements, now: style.nowList) }
+            }
+            if !top.isHidden { elements.append(top) }
+            return elements
+        }
+        set { super.accessibilityElements = newValue }
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
