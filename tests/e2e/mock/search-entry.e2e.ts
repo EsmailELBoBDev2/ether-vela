@@ -105,6 +105,8 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   // The previous route can still be on screen while the library slides in: measure once it alone remains.
   await expect.poll(() => filters.count(), { timeout: 45_000 }).toBe(1);
   await expect.poll(() => libraryTab.count(), { timeout: 45_000 }).toBe(1);
+  // The page takes no focus while the launch cover is still leaving.
+  await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
 
   const expectHeaderGeometry = async (focused: boolean) => {
     await expect.poll(() => search.evaluate(element => element === document.activeElement)).toBe(focused);
