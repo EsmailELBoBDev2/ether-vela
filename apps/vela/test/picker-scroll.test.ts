@@ -1,6 +1,12 @@
 import lateNight from '@vela/protocol/fixtures/skins/latenight/document';
 import { expect, test } from 'bun:test';
-import { pickerPreviewSource, pickerPreviewVisible, pickerRevealOffset } from '../src/picker-scroll';
+import { pickerCardWidth, pickerPreviewSource, pickerPreviewVisible, pickerRevealOffset } from '../src/picker-scroll';
+
+test('cards share the whole row', () => {
+  expect(pickerCardWidth(760, 235, 20)).toBe(240);
+  expect(pickerCardWidth(700, 235, 20)).toBe(340);
+  expect(pickerCardWidth(200, 235, 20)).toBe(200);
+});
 
 test('keeps the scroll position when the focused card and its padding fit', () => {
   expect(pickerRevealOffset({ y: 140, height: 100 }, { y: 120, height: 140 }, 10)).toBe(120);

@@ -23,7 +23,7 @@ import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
 import { SheetModal, useSheetEntryFocus } from '@vela/skin/src/widgets/common/sheet-modal';
 import { lastInput, guidedTvFocus, isTvFocus } from '@vela/skin/src/tv-focus';
 import { FocusBoundary } from './focus-boundary';
-import { pickerPreviewSource, pickerPreviewVisible, pickerRevealOffset } from './picker-scroll';
+import { pickerCardWidth, pickerPreviewSource, pickerPreviewVisible, pickerRevealOffset } from './picker-scroll';
 
 interface Props {
   viewport: Viewport;
@@ -42,6 +42,8 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
   // Over the whole window (outside the screens, which pad by the safe area): clear of it too.
   const insets = useSafeAreaInsets();
   const small = viewport.tvInterfaceSize === undefined && viewport.width < 640;
+  const [gridWidth, setGridWidth] = useState(0);
+  const cardWidth = gridWidth && !small ? pickerCardWidth(gridWidth - 2 * GRID_PADDING * scale, CARD_WIDTH * scale, GRID_GAP * scale) : undefined;
 
   const close = useRef<ComponentRef<typeof Pressable>>(null);
   const guided = guidedTvFocus();
@@ -83,6 +85,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
           </View>
           {locked ? <Text style={styles.tagline}>Appearance is set by the server owner.</Text> : null}
           <ScrollView ref={scroller} style={styles.scroller} contentContainerStyle={styles.grid} scrollEventThrottle={32}
+            onContentSizeChange={setGridWidth}
             onLayout={event => { setViewport(view.current = { ...view.current, height: event.nativeEvent.layout.height }); if (pending.current !== undefined) reveal(pending.current); }}
             onScroll={event => { setViewport(view.current = { ...view.current, y: event.nativeEvent.contentOffset.y }); }}>
             {documents.map((doc, index) => (
@@ -98,6 +101,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
                 disabled={locked}
                 buttonRef={guided && !locked && index === 0 ? linkFirstCard : undefined}
                 small={small}
+                width={cardWidth}
                 onPress={() => { if (!locked) onPick(index); }}
                 onLayout={layout => {
                   cards.current[index] = layout;
@@ -125,13 +129,14 @@ interface DocumentCardProps {
   disabled?: boolean;
   buttonRef?: Ref<ComponentRef<typeof Pressable>>;
   small: boolean;
+  width?: number;
   onPress(): void;
   onLayout(layout: { y: number; height: number }): void;
   onFocus(): void;
 }
 
 /** One document: its preview, name, tagline and up to six swatches. */
-function DocumentCard({ doc, loadArtwork, preview, branding, selected, preferred, disabled, buttonRef, small, onPress, onLayout, onFocus, styles }: DocumentCardProps) {
+function DocumentCard({ doc, loadArtwork, preview, branding, selected, preferred, disabled, buttonRef, small, width, onPress, onLayout, onFocus, styles }: DocumentCardProps) {
   const ownerMark = branding?.wordmark?.dark || branding?.wordmark?.url;
   const artwork = loadArtwork ? pickerPreviewSource(typeof preview === 'number' ? NativeImage.resolveAssetSource(preview) : preview) : undefined;
   return (
@@ -145,7 +150,7 @@ function DocumentCard({ doc, loadArtwork, preview, branding, selected, preferred
       onPress={onPress}
       onLayout={onLayout}
       onFocus={onFocus}
-      style={[styles.card, small && styles.cardSmall]}
+      style={[styles.card, small && styles.cardSmall, width ? { width } : undefined]}
       cardOutline
     >
       <View style={styles.preview}>
@@ -228,6 +233,9 @@ function Choice({ label, selected, disabled, preferred, entry = false, buttonRef
 }
 
 const GRID_PADDING = 10;
+const GRID_GAP = 20;
+/** The least width of a card: three fit across a TV at its largest interface size. */
+const CARD_WIDTH = 240;
 
 const pickerStyles = (scale: number) => StyleSheet.create({
   frame: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -239,8 +247,8 @@ const pickerStyles = (scale: number) => StyleSheet.create({
   closeFocused: { backgroundColor: '#ffffff33' },
   closeText: { color: '#f5f1e9', fontSize: 18 * scale },
   scroller: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20 * scale, padding: GRID_PADDING * scale },
-  card: { width: 300 * scale, borderRadius: 18 * scale, backgroundColor: '#1b1f26', overflow: 'hidden' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP * scale, padding: GRID_PADDING * scale },
+  card: { width: CARD_WIDTH * scale, borderRadius: 18 * scale, backgroundColor: '#1b1f26', overflow: 'hidden' },
   cardSmall: { width: '100%' },
   cardOutline: { ...StyleSheet.absoluteFill, zIndex: 1, borderRadius: 18 * scale, borderWidth: 2 * scale, borderColor: '#dcb998' },
   cardFocused: { borderColor: '#f5f1e9', borderWidth: 3 * scale },
