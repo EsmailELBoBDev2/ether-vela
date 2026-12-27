@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Launches a packaged Vela the way desktops do and checks the window that opens.
-# Needs Xvfb, xcompmgr, cc, libx11-dev, gdbus, a session bus (dbus-run-session) and Node 22+. Usage: launch-smoke.sh <label> <Vela command> <evidence folder>
+# Needs Xvfb, xcompmgr, cc, libx11-dev, gdbus, gnome-keyring, a session bus (dbus-run-session) and Node 22+. Usage: launch-smoke.sh <label> <Vela command> <evidence folder>
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 label=$1 app=$(realpath "$2") evidence=$(realpath "$3")
@@ -13,6 +13,10 @@ cleanup() {
   rm -rf "${scratch:?}"
 }
 trap cleanup EXIT
+# Vela asks for a keyring before it lets anyone sign in, so give this session an unlocked one of its own.
+export XDG_DATA_HOME="$scratch/data" XDG_RUNTIME_DIR="$scratch/run"
+mkdir -p "$XDG_DATA_HOME"; mkdir -m 700 "$XDG_RUNTIME_DIR"
+printf smoke | gnome-keyring-daemon --unlock --components=secrets >/dev/null
 cc -o "$scratch/owner" "$here/compositor-owner.c" -lX11
 Xvfb :98 -screen 0 1280x800x24 +extension GLX >/dev/null 2>&1 & server=$!
 export DISPLAY=:98

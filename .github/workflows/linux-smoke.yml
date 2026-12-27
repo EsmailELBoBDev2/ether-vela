@@ -71,7 +71,7 @@ jobs:
       - name: Install the .deb and the test tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xcompmgr libx11-dev libfuse2 libgl1-mesa-dri libegl1 dbus libglib2.0-bin "$RUNNER_TEMP/vela.deb"
+          sudo apt-get install -y --no-install-recommends xvfb xcompmgr libx11-dev libfuse2 libgl1-mesa-dri libegl1 dbus libglib2.0-bin gnome-keyring "$RUNNER_TEMP/vela.deb"
       - name: Check that any account can run the installed player
         run: |
           set -euo pipefail
