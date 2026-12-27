@@ -1,4 +1,3 @@
-import { isYoutubeVideoId } from '../../trailer-embed';
 import { adaptiveVod } from '../../adaptive-vod';
 import { timeoutSignal } from '../../protocol/timeout';
 import { wait, withReadRetry } from '../../store/read-retry';
@@ -1109,7 +1108,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     }
   }
 
-  /** Saves a change to the viewer's app settings (only the fields it names); the server answers what it kept (a Kids account never gets brain rot mode). */
+  /** Saves a change to the viewer's app settings (only the fields it names); the server answers what it kept. */
   async saveAppSettings(settings: object): Promise<unknown> {
     if (!(await this.describe()).features?.appSettings?.available) return null;
     try {
@@ -1118,14 +1117,6 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       if (error instanceof VelaError && (error.status === 404 || error.status === 405)) return null;
       throw error;
     }
-  }
-
-  /** The viewer's side clip from the server's clip cache; JSON (202) while it downloads. */
-  async sideClip(videoId: string, height: number, signal?: AbortSignal) {
-    if (!isYoutubeVideoId(videoId) || !Number.isInteger(height) || height < 0) return null;
-    const result = await this.http.bytes(`/side-clip/${segment(videoId)}${height > 0 ? `?height=${height}` : ''}`, undefined, signal);
-    if (!result || result === 'unchanged') return null;
-    return result.mimeType.startsWith('video/') ? { bytes: result.bytes, mimeType: result.mimeType } : 'preparing' as const;
   }
 
   /** A session's trickplay sheet (bearer and device, revalidated by ETag); the route width is the offer's. */

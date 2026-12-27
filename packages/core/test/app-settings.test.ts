@@ -1,21 +1,17 @@
 import { expect, test } from 'bun:test';
 import { appSettingsChanges, appSettingsFrom, appSettingsParts, AppSettingsSync, mergeAppSettings, remainingAppSettings, serverAppSettings, type AppSettings, type AppSettingsPatch, type AppSettingsSyncHost, type AppSettingsSyncState, type ServerAppSettings } from '../src/app-settings';
-import { DEFAULT_SIDE_CLIP } from '../src/side-clip';
 import { storedPlayerSettings } from '../src/store/player-settings';
 
-const defaults = (): AppSettings => {
-  const { player, clip } = appSettingsParts({});
-  return appSettingsFrom(player, { ...clip, link: '' });
-};
+const defaults = (): AppSettings => appSettingsFrom(appSettingsParts({}));
 
-type Remote = { settings: AppSettings; stored: boolean; kid?: boolean };
+type Remote = { settings: AppSettings; stored: boolean };
 
 /** One server, shared by the devices a test makes. */
 function server(initial: Remote | null) {
   let remote = initial ? structuredClone(initial) : null;
   let reachable = true;
   const saves: AppSettingsPatch[] = [];
-  const reply = (): ServerAppSettings | null => remote ? { settings: structuredClone(remote.settings), stored: remote.stored, kid: remote.kid === true } : null;
+  const reply = (): ServerAppSettings | null => remote ? { settings: structuredClone(remote.settings), stored: remote.stored } : null;
   return {
     get remote() { return remote; },
     saves,
@@ -30,8 +26,7 @@ function server(initial: Remote | null) {
       if (!remote) return null;
       saves.push(structuredClone(change));
       const next = mergeAppSettings(remote.settings, change);
-      if (remote.kid) next.brainRot.show = 'off';
-      remote = { ...remote, stored: true, settings: next };
+      remote = { stored: true, settings: next };
       return reply();
     },
   };
@@ -78,28 +73,31 @@ function device(srv: ReturnType<typeof server>, start: AppSettings, state: AppSe
 }
 
 test('the device and server documents map both ways', () => {
-  const player = storedPlayerSettings({ streaming: { wifi: '1080p', mobile: '360p' }, autoplayNext: false, stillWatchingAfter: 5, skipIntro: 'automatic', skipCredits: 'off', episodeSpoilers: { hideEpisodeNames: true } });
-  const clip = { ...DEFAULT_SIDE_CLIP, mode: 'split' as const, side: 'top' as const, link: 'https://youtu.be/i0M4ARe9v0Y' };
-  const doc = appSettingsFrom(player, clip);
-  expect(doc).toMatchObject({ streamingQualityWifi: '1080p', streamingQualityMobile: '360p', autoplayNext: false, stillWatching: 5, skipIntro: 'automatic', skipCredits: 'off', skipRecap: 'button' });
-  expect(doc.hideSpoilers).toEqual({ stills: false, summaries: false, names: true });
-  expect(doc.brainRot).toEqual({ show: 'split', corner: 'bottom-right', side: 'top', size: 'medium', quality: 'auto', delay: 0, url: 'https://youtu.be/i0M4ARe9v0Y' });
-  const back = appSettingsParts(JSON.parse(JSON.stringify(doc)));
-  expect(appSettingsFrom(back.player, back.clip)).toEqual(doc);
+  const player = storedPlayerSettings({ autoplayNext: false, stillWatchingAfter: 5, skipIntro: 'automatic', skipCredits: 'off', episodeSpoilers: { hideEpisodeNames: true } });
+  const doc = appSettingsFrom(player);
+  expect(doc).toEqual({ autoplayNext: false, stillWatching: 5, skipIntro: 'automatic', skipCredits: 'off', skipRecap: 'button', hideSpoilers: { stills: false, summaries: false, names: true } });
+  expect(appSettingsFrom(appSettingsParts(JSON.parse(JSON.stringify(doc))))).toEqual(doc);
+});
+
+test('streaming quality stays on this device, whatever a server sends', () => {
+  const player = storedPlayerSettings({ streaming: { wifi: '1080p', mobile: '480p' } });
+  expect(Object.keys(appSettingsFrom(player)).filter(key => /streaming/i.test(key))).toEqual([]);
+  const reply = serverAppSettings({ settings: { ...defaults(), skipIntro: 'off', streamingQualityWifi: '720p', streamingQualityMobile: '720p' }, stored: true });
+  expect(reply?.settings).toEqual({ ...defaults(), skipIntro: 'off' });
+  // As the app applies a server copy: over the device's own settings.
+  expect({ ...player, ...appSettingsParts(reply!.settings) }.streaming).toEqual({ wifi: '1080p', mobile: '480p' });
 });
 
 test('a server reply is read defensively', () => {
   expect(serverAppSettings(null)).toBeNull();
   expect(serverAppSettings({ stored: true })).toBeNull();
-  const reply = serverAppSettings({ settings: { skipIntro: 'sometimes', stillWatching: 4, streamingQualityWifi: '720p', brainRot: { show: 'pip' } }, stored: true, kid: 'yes' });
+  const reply = serverAppSettings({ settings: { skipIntro: 'sometimes', stillWatching: 4, skipRecap: 'off' }, stored: true });
   expect(reply?.stored).toBe(true);
-  expect(reply?.kid).toBe(false);
-  expect(reply?.settings).toMatchObject({ skipIntro: 'button', stillWatching: 3, streamingQualityWifi: '720p' });
-  expect(reply?.settings.brainRot.show).toBe('off');
+  expect(reply?.settings).toMatchObject({ skipIntro: 'button', stillWatching: 3, skipRecap: 'off' });
 });
 
 test('the server copy wins over the device', async () => {
-  const srv = server({ settings: { ...defaults(), skipIntro: 'automatic', streamingQualityMobile: '480p' }, stored: true });
+  const srv = server({ settings: { ...defaults(), skipIntro: 'automatic', stillWatching: 5 }, stored: true });
   const d = device(srv, { ...defaults(), autoplayNext: false });
   const sync = new AppSettingsSync(d.host);
   await sync.start();
@@ -110,7 +108,7 @@ test('the server copy wins over the device', async () => {
 });
 
 test('the first sign-in uploads the device choices once', async () => {
-  const mine = { ...defaults(), skipCredits: 'off' as const, brainRot: { ...defaults().brainRot, show: 'corner' as const } };
+  const mine = { ...defaults(), skipCredits: 'off' as const, hideSpoilers: { ...defaults().hideSpoilers, names: true } };
   const srv = server({ settings: defaults(), stored: false });
   const d = device(srv, mine);
   await new AppSettingsSync(d.host).start();
@@ -144,14 +142,14 @@ test('a change is saved after a pause, once, and only the fields it changed', as
   const d = device(srv, defaults(), { uploaded: true });
   const sync = new AppSettingsSync(d.host);
   await sync.start();
-  d.local = { ...d.local, brainRot: { ...d.local.brainRot, url: 'https://youtu.be/i0M4' } };
+  d.local = { ...d.local, skipIntro: 'automatic' };
   sync.changed();
-  d.local = { ...d.local, brainRot: { ...d.local.brainRot, url: 'https://youtu.be/i0M4ARe9v0Y' } };
+  d.local = { ...d.local, skipIntro: 'off', hideSpoilers: { ...d.local.hideSpoilers, stills: true } };
   sync.changed();
-  expect(d.state.pending).toEqual({ brainRot: { url: 'https://youtu.be/i0M4ARe9v0Y' } });
+  expect(d.state.pending).toEqual({ skipIntro: 'off', hideSpoilers: { stills: true } });
   expect(d.timers.size).toBe(1);
   await d.fire();
-  expect(srv.saves).toEqual([{ brainRot: { url: 'https://youtu.be/i0M4ARe9v0Y' } }]);
+  expect(srv.saves).toEqual([{ skipIntro: 'off', hideSpoilers: { stills: true } }]);
   expect(d.state).toEqual({ uploaded: true });
   // Nothing changed: nothing to send.
   sync.changed();
@@ -239,7 +237,7 @@ test('after a failed start it asks again, and soon after the viewer changes some
   expect(d2.timers.size).toBe(0);
 });
 
-test('typing while the server cannot be reached asks it once, after the last letter', async () => {
+test('several changes while the server cannot be reached ask it once, after the last one', async () => {
   const srv = server({ settings: defaults(), stored: true });
   srv.reachable(false);
   const d = device(srv, defaults(), { uploaded: true });
@@ -254,24 +252,24 @@ test('typing while the server cannot be reached asks it once, after the last let
   const sync = new AppSettingsSync(d.host);
   await sync.start();
   expect(asked).toBe(1);
-  const type = (url: string) => {
-    d.local = { ...d.local, brainRot: { ...d.local.brainRot, url } };
+  const pick = (skipIntro: AppSettings['skipIntro']) => {
+    d.local = { ...d.local, skipIntro };
     sync.changed();
   };
-  for (const url of ['h', 'ht', 'htt', 'http']) type(url);
+  for (const mode of ['automatic', 'off', 'automatic'] as const) pick(mode);
   await d.settle();
   expect(asked).toBe(1);
   await d.fire();
   expect(asked).toBe(2);
-  // More letters while that request is still out join it instead of sending another.
-  type('https');
+  // Another change while that request is still out join it instead of sending another.
+  pick('off');
   await d.fire();
   expect(asked).toBe(2);
   srv.reachable(true);
   answer!();
   await d.settle();
   expect(sync.mode).toBe('server');
-  expect(srv.saves).toEqual([{ brainRot: { url: 'https' } }]);
+  expect(srv.saves).toEqual([{ skipIntro: 'off' }]);
   expect(d.timers.size).toBe(0);
 });
 
@@ -292,18 +290,6 @@ test('a failed save stays pending and is tried again', async () => {
   expect(d.state).toEqual({ uploaded: true });
 });
 
-test('a Kids account gets brain rot mode turned off', async () => {
-  const srv = server({ settings: defaults(), stored: true, kid: true });
-  const d = device(srv, defaults(), { uploaded: true });
-  const sync = new AppSettingsSync(d.host);
-  await sync.start();
-  d.local = { ...d.local, brainRot: { ...d.local.brainRot, show: 'corner' } };
-  sync.changed();
-  await d.fire();
-  expect(srv.remote!.settings.brainRot.show).toBe('off');
-  expect(d.local.brainRot.show).toBe('off');
-});
-
 test('stopping sends a waiting change for the same viewer and applies nothing after', async () => {
   const srv = server({ settings: defaults(), stored: true });
   const d = device(srv, defaults(), { uploaded: true });
@@ -322,7 +308,7 @@ test('a change made just before a profile switch stays with the viewer who made 
   const d = device(srv, defaults(), { uploaded: true });
   const sync = new AppSettingsSync(d.host);
   await sync.start();
-  d.local = { ...d.local, brainRot: { ...d.local.brainRot, show: 'split' } };
+  d.local = { ...d.local, hideSpoilers: { ...d.local.hideSpoilers, names: true } };
   sync.changed();
   // Within the second, the device switches to another profile, whose choices it loads.
   d.switchViewer();
@@ -330,13 +316,13 @@ test('a change made just before a profile switch stays with the viewer who made 
   sync.stop();
   await d.settle();
   expect(srv.saves).toHaveLength(0);
-  expect(d.state.pending).toEqual({ brainRot: { show: 'split' } });
+  expect(d.state.pending).toEqual({ hideSpoilers: { names: true } });
 
   // Back on the first profile, its change goes up, and only it.
   const back = device(srv, defaults(), d.state);
   await new AppSettingsSync(back.host).start();
-  expect(srv.saves).toEqual([{ brainRot: { show: 'split' } }]);
-  expect(srv.remote!.settings).toEqual({ ...defaults(), brainRot: { ...defaults().brainRot, show: 'split' } });
+  expect(srv.saves).toEqual([{ hideSpoilers: { names: true } }]);
+  expect(srv.remote!.settings).toEqual({ ...defaults(), hideSpoilers: { ...defaults().hideSpoilers, names: true } });
 });
 
 test('changes, merges and what is left are measured field by field', () => {
@@ -345,6 +331,6 @@ test('changes, merges and what is left are measured field by field', () => {
   expect(appSettingsChanges(a, b)).toEqual({ autoplayNext: b.autoplayNext, hideSpoilers: { names: b.hideSpoilers.names } });
   expect(appSettingsChanges(a, a)).toEqual({});
   expect(mergeAppSettings(a, appSettingsChanges(a, b))).toEqual(b);
-  const sent: AppSettingsPatch = { autoplayNext: false, brainRot: { url: 'a' } };
-  expect(remainingAppSettings({ autoplayNext: false, brainRot: { url: 'ab', show: 'corner' } }, sent)).toEqual({ brainRot: { url: 'ab', show: 'corner' } });
+  const sent: AppSettingsPatch = { autoplayNext: false, hideSpoilers: { stills: true } };
+  expect(remainingAppSettings({ autoplayNext: false, hideSpoilers: { stills: false, names: true } }, sent)).toEqual({ hideSpoilers: { stills: false, names: true } });
 });

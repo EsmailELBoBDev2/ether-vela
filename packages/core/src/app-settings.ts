@@ -3,15 +3,12 @@
 // from the console. The server's copy wins; the device keeps the last copy for offline use. The first
 // time a viewer signs in to a server that has none yet, the device uploads what it already had. A
 // server without app settings (an older Ether, Plex, Jellyfin) answers null, and the choices stay on
-// this device as before.
-import { sideClipSettings, type SideClipSettings } from './side-clip';
+// this device as before. Streaming quality is not among them: a phone and a TV need different
+// values, so it stays on each device, and a server that still sends one is ignored.
 import { storedPlayerSettings, type SkipMode, type StoredPlayerSettings } from './store/player-settings';
-import { streamingSettings, type StreamingQuality } from './streaming';
 
 /** The server's document, field for field. */
 export interface AppSettings {
-  streamingQualityWifi: StreamingQuality;
-  streamingQualityMobile: StreamingQuality;
   autoplayNext: boolean;
   /** Ask "Are you still watching?" after this many episodes in a row; 0 never asks. */
   stillWatching: 0 | 3 | 5;
@@ -19,33 +16,20 @@ export interface AppSettings {
   skipCredits: SkipMode;
   skipRecap: SkipMode;
   hideSpoilers: { stills: boolean; summaries: boolean; names: boolean };
-  brainRot: {
-    show: SideClipSettings['mode'];
-    corner: SideClipSettings['corner'];
-    side: SideClipSettings['side'];
-    size: SideClipSettings['size'];
-    quality: SideClipSettings['quality'];
-    /** Attention span in minutes; 0 shows the clip right away. */
-    delay: SideClipSettings['delayMinutes'];
-    url: string;
-  };
 }
 
-/** GET and PUT answer the settings, whether anyone saved them yet, and whether the viewer is a Kids account. */
+/** GET and PUT answer the settings and whether anyone saved them yet. */
 export interface ServerAppSettings {
   settings: AppSettings;
   stored: boolean;
-  kid: boolean;
 }
 
 /** The player choices app settings cover. */
-export type AppPlayerSettings = Pick<StoredPlayerSettings, 'streaming' | 'autoplayNext' | 'stillWatchingAfter' | 'skipIntro' | 'skipCredits' | 'skipRecap' | 'episodeSpoilers'>;
+export type AppPlayerSettings = Pick<StoredPlayerSettings, 'autoplayNext' | 'stillWatchingAfter' | 'skipIntro' | 'skipCredits' | 'skipRecap' | 'episodeSpoilers'>;
 
 /** This device's choices as the server's document. */
-export function appSettingsFrom(player: AppPlayerSettings, clip: SideClipSettings): AppSettings {
+export function appSettingsFrom(player: AppPlayerSettings): AppSettings {
   return {
-    streamingQualityWifi: player.streaming.wifi,
-    streamingQualityMobile: player.streaming.mobile,
     autoplayNext: player.autoplayNext,
     stillWatching: player.stillWatchingAfter === 0 || player.stillWatchingAfter === 5 ? player.stillWatchingAfter : 3,
     skipIntro: player.skipIntro,
@@ -56,17 +40,14 @@ export function appSettingsFrom(player: AppPlayerSettings, clip: SideClipSetting
       summaries: player.episodeSpoilers.hideEpisodeSummaries,
       names: player.episodeSpoilers.hideEpisodeNames,
     },
-    brainRot: { show: clip.mode, corner: clip.corner, side: clip.side, size: clip.size, quality: clip.quality, delay: clip.delayMinutes, url: clip.link },
   };
 }
 
 /** The server's document as this device's choices, read defensively: anything unknown is the default. */
-export function appSettingsParts(value: unknown): { player: AppPlayerSettings; clip: SideClipSettings } {
+export function appSettingsParts(value: unknown): AppPlayerSettings {
   const doc = record(value);
   const spoilers = record(doc.hideSpoilers);
-  const rot = record(doc.brainRot);
   const player = storedPlayerSettings({
-    streaming: streamingSettings({ wifi: doc.streamingQualityWifi, mobile: doc.streamingQualityMobile }),
     autoplayNext: doc.autoplayNext,
     stillWatchingAfter: doc.stillWatching,
     skipIntro: doc.skipIntro,
@@ -74,16 +55,9 @@ export function appSettingsParts(value: unknown): { player: AppPlayerSettings; c
     skipRecap: doc.skipRecap,
     episodeSpoilers: { hideEpisodeStills: spoilers.stills, hideEpisodeSummaries: spoilers.summaries, hideEpisodeNames: spoilers.names },
   });
-  const clip = sideClipSettings(JSON.stringify({
-    mode: rot.show, corner: rot.corner, side: rot.side, size: rot.size, quality: rot.quality, delayMinutes: rot.delay,
-    ...(typeof rot.url === 'string' ? { link: rot.url } : {}),
-  }));
   return {
-    player: {
-      streaming: player.streaming, autoplayNext: player.autoplayNext, stillWatchingAfter: player.stillWatchingAfter,
-      skipIntro: player.skipIntro, skipCredits: player.skipCredits, skipRecap: player.skipRecap, episodeSpoilers: player.episodeSpoilers,
-    },
-    clip,
+    autoplayNext: player.autoplayNext, stillWatchingAfter: player.stillWatchingAfter,
+    skipIntro: player.skipIntro, skipCredits: player.skipCredits, skipRecap: player.skipRecap, episodeSpoilers: player.episodeSpoilers,
   };
 }
 
@@ -91,8 +65,7 @@ export function appSettingsParts(value: unknown): { player: AppPlayerSettings; c
 export function serverAppSettings(value: unknown): ServerAppSettings | null {
   const reply = record(value);
   if (!reply.settings || typeof reply.settings !== 'object') return null;
-  const { player, clip } = appSettingsParts(reply.settings);
-  return { settings: appSettingsFrom(player, clip), stored: reply.stored === true, kid: reply.kid === true };
+  return { settings: appSettingsFrom(appSettingsParts(reply.settings)), stored: reply.stored === true };
 }
 
 export const sameAppSettings = (a: AppSettings, b: AppSettings) => JSON.stringify(a) === JSON.stringify(b);
@@ -101,15 +74,12 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-/** A change to app settings: only the fields it names (and, inside the two groups, only theirs). */
-export type AppSettingsPatch = Partial<Omit<AppSettings, 'hideSpoilers' | 'brainRot'>> & {
+/** A change to app settings: only the fields it names (and, inside hideSpoilers, only its own). */
+export type AppSettingsPatch = Partial<Omit<AppSettings, 'hideSpoilers'>> & {
   hideSpoilers?: Partial<AppSettings['hideSpoilers']>;
-  brainRot?: Partial<AppSettings['brainRot']>;
 };
 
-const GROUPS = ['hideSpoilers', 'brainRot'] as const;
-type Group = typeof GROUPS[number];
-const isGroup = (key: string): key is Group => (GROUPS as readonly string[]).includes(key);
+const isGroup = (key: string): key is 'hideSpoilers' => key === 'hideSpoilers';
 
 /** What `now` changed from `before`, field by field. */
 export function appSettingsChanges(before: AppSettings, now: AppSettings): AppSettingsPatch {
@@ -185,7 +155,7 @@ export interface AppSettingsSyncHost {
  */
 export type AppSettingsSyncMode = 'starting' | 'server' | 'device' | 'offline';
 
-/** Waits this long after the last change before saving, so typing a link sends one request. */
+/** Waits this long after the last change before saving, so several quick changes send one request. */
 export const APP_SETTINGS_SAVE_DELAY_MS = 1000;
 /** After a failed request it tries again after these waits, the last repeating. */
 export const APP_SETTINGS_RETRY_MS = [15_000, 30_000, 60_000, 120_000, 300_000] as const;
@@ -305,9 +275,8 @@ export class AppSettingsSync {
     const left = remainingAppSettings(this.host.readState().pending ?? {}, sent!);
     this.host.writeState({ uploaded: true, ...(emptyPatch(left) ? {} : { pending: left }) });
     if (this.stopped) return;
-    // The server's answer holds other devices' changes and what it refused (brain rot for a Kids
-    // account). Fields still waiting here keep this device's value, so a link being typed is never
-    // replaced under the viewer's fingers.
+    // The server's answer holds other devices' changes. Fields still waiting here keep this
+    // device's value, so a choice is never replaced under the viewer's fingers.
     const next = mergeAppSettings(reply.settings, left);
     if (!sameAppSettings(next, this.host.local())) this.put(next);
     if (!emptyPatch(left)) {
