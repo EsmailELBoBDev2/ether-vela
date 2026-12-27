@@ -1,0 +1,522 @@
+package app.ether.vela.guide
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.LruCache
+import com.facebook.react.common.assets.ReactFontManager
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
+
+/** A reusable draw list. Text shaping, allocations and cache lookups happen before traversal. */
+internal class GuideCanvas(private val context: Context) {
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+  private val dashed = DashPathEffect(floatArrayOf(5f, 4f), 0f)
+  private val star = Path().apply {
+    for (point in 0 until 10) {
+      val angle = point * PI / 5 - PI / 2
+      val radius = if (point % 2 == 0) 5 else 2
+      val x = (cos(angle) * radius).toFloat()
+      val y = (sin(angle) * radius).toFloat()
+      if (point == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+  }
+  private val arrow = Path()
+  private val imageRect = RectF()
+  private val rows = ArrayList<RowFrame>()
+  private val ticks = ArrayList<TickFrame>()
+  private val labels = LruCache<TextKey, Run>(768)
+  private var style = GuideStyle()
+  private var faces: Faces? = null
+  private var rowCount = 0
+  private var tickCount = 0
+  private var width = 0f
+  private var height = 0f
+  private var rail = 0f
+  private var ruler = 0f
+  private var rowHeight = 0f
+  private var density = 1f
+  private var nowX = -1f
+  private var pillX = 0f
+  private var pillWidth = 0f
+  private var day: Run? = null
+  private var now: Run? = null
+  private var empty: Run? = null
+  private var watch: Run? = null
+
+  var firstRow = 0
+    private set
+  val lastRow get() = firstRow + rowCount
+
+  fun prepare(
+    data: GuideData,
+    channels: List<GuideChannel>,
+    listings: Map<String, GuideRow>,
+    logos: GuideLogos,
+    width: Float,
+    height: Float,
+    density: Float,
+    scrollX: Double,
+    scrollY: Double,
+    selected: Int,
+    minute: Double,
+    focused: Boolean,
+  ) {
+    val currentStyle = data.style
+    if (faces == null || style != currentStyle) {
+      style = currentStyle
+      labels.evictAll()
+      faces = Faces(currentStyle)
+    }
+    val fonts = checkNotNull(faces)
+    this.width = width
+    this.height = height
+    this.density = density
+    rail = data.rail.coerceIn(0f, width)
+    ruler = data.ruler.coerceIn(0f, height)
+    rowHeight = data.row
+    val last = ceil((scrollY + height - ruler) / rowHeight).toInt().coerceIn(0, channels.size)
+    firstRow = floor(scrollY / rowHeight).toInt().coerceIn(0, last)
+    rowCount = last - firstRow
+    while (rows.size < rowCount) rows.add(RowFrame())
+    val from = scrollX / data.scale
+    val to = (scrollX + width - rail) / data.scale
+    val selectedX = x(minute, data.scale, scrollX)
+    empty = text(data.style.emptyLabel, fonts.empty, width - rail - 32f)
+    watch = text(data.style.watch, fonts.watch, width - rail - 32f - (empty?.width ?: 0f) - 18f)
+    for (i in 0 until rowCount) {
+      val index = firstRow + i
+      val channel = channels[index]
+      val row = listings[channel.id]
+      val frame = rows[i]
+      frame.y = (index * rowHeight.toDouble() - scrollY).toFloat() + ruler
+      frame.selected = index == selected
+      frame.favourite = row?.favourite ?: channel.favourite
+      val nameWidth = rail - 16f - 42f - 12f - 58f - 12f - 14f - if (frame.favourite) 15f else 0f
+      frame.number = text(channel.number, if (style.small) fonts.smallNumber else fonts.number, 42f)
+      frame.name = if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
+      val progress = row?.progress
+      frame.progress = if (progress != null) (progress / 100f).coerceIn(0f, 1f) else -1f
+      val subtitle = if (row?.loaded == true && !row.listed) data.style.emptyLabel else row?.group ?: channel.group
+      frame.subtitle = if (style.small || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
+      frame.bitmap = logos.bitmap(channel)
+      frame.monogram = if (channel.logo.isEmpty()) text(channel.monogram, fonts.monogram, 46f) else null
+      frame.cellCount = 0
+      val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
+      val previousWindow = row == null || row.to + rowOrigin <= from || row.from + rowOrigin >= to
+      frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed)
+      frame.unavailable = row?.unavailable == true
+      frame.placeholder = previousWindow || row != null && !row.loaded && !row.unavailable
+      frame.gapLeft = 0f
+      frame.gapRight = 0f
+      val relativeMinute = minute - rowOrigin
+      val intervals = row?.intervals
+      val selectedCell = if (frame.selected && focused) intervals?.at(relativeMinute) ?: -1 else -1
+      val cells = intervals?.cells
+      if (intervals != null && cells != null) {
+        var position = intervals.firstEndingAfter(from - rowOrigin)
+        while (position < cells.size) {
+          val cell = cells[position]
+          val start = cell.start + rowOrigin
+          if (start >= to) break
+          val end = cell.end + rowOrigin
+          if (end > from) {
+            val item = frame.cell()
+            item.left = maxOf(rail, x(start, data.scale, scrollX) + 2f)
+            item.right = minOf(width, maxOf(x(start, data.scale, scrollX) + 4f, x(end, data.scale, scrollX) - 2f))
+            item.elapsed = if (cell.airing) x(data.now.coerceIn(start, end), data.scale, scrollX) else item.left
+            item.airing = cell.airing
+            item.tone = cell.tone
+            item.selected = position == selectedCell
+            item.replay = cell.replay && cell.title.isNotEmpty()
+            item.recording = if (cell.title.isEmpty()) "" else cell.recording
+            val badges = (if (item.replay) 17f else 0f) + (if (item.recording.isNotEmpty()) 13f else 0f)
+            val available = item.right - item.left - 22f
+            item.title = text(cell.title, if (cell.airing) fonts.liveTitle else fonts.title, available - badges)
+            item.detail = text(cell.detail, if (cell.airing) fonts.liveDetail else fonts.detail, available)
+          }
+          position++
+        }
+        if (frame.selected && selectedCell == -1 && !frame.empty && !frame.placeholder && row?.loaded == true) {
+          val next = intervals.firstEndingAfter(relativeMinute)
+          val before = cells.getOrNull(next - 1)
+          val after = cells.getOrNull(next)
+          frame.gapLeft = maxOf(rail + 2f, before?.let { x(it.end + rowOrigin, data.scale, scrollX) + 2f } ?: rail + 2f)
+          frame.gapRight = minOf(width - 2f, after?.let { x(it.start + rowOrigin, data.scale, scrollX) - 2f } ?: width - 2f)
+        }
+      }
+      if (frame.selected && selectedCell == -1 && !frame.empty && frame.gapRight <= frame.gapLeft) {
+        val left = (selectedX - 12f).coerceIn(rail, maxOf(rail, width - 24f))
+        frame.gapLeft = left
+        frame.gapRight = minOf(width, left + 24f)
+      }
+      frame.outline = frame.selected && focused
+    }
+    for (i in rowCount until rows.size) rows[i].bitmap = null
+
+    nowX = if (data.now < 0) -1f else x(data.now, data.scale, scrollX)
+    now = text(data.nowLabel, fonts.now, width - rail - 16f)
+    pillWidth = (now?.width ?: 0f) + 16f
+    pillX = (nowX - pillWidth / 2f).coerceIn(rail, maxOf(rail, width - pillWidth))
+    day = text(data.dayLabel, fonts.day, rail - 40f)
+    val start = data.ticks.binarySearchBy(from - 30.0) { it.minute }.let { if (it < 0) -it - 1 else it }
+    tickCount = 0
+    for (i in start until data.ticks.size) {
+      val tick = data.ticks[i]
+      if (tick.minute >= to) break
+      if (ticks.size == tickCount) ticks.add(TickFrame())
+      val item = ticks[tickCount++]
+      item.x = x(tick.minute, data.scale, scrollX)
+      item.hour = tick.hour
+      item.text = if (item.x + 10f >= rail && item.x + 92f <= width &&
+        (nowX !in rail..width || item.x + 92f <= pillX || item.x + 10f >= pillX + pillWidth)) {
+        text(tick.label, if (tick.hour) fonts.hour else fonts.secondary, 82f)
+      } else null
+    }
+  }
+
+  fun clearFocusAndLogos() {
+    for (row in rows) {
+      row.bitmap = null
+      row.outline = false
+      for (cell in row.cells) cell.selected = false
+    }
+  }
+
+  fun draw(canvas: Canvas) {
+    val colours = style.colours
+    val saved = canvas.save()
+    canvas.scale(density, density)
+    canvas.drawColor(colours.background)
+    rect(canvas, rail, ruler, width, height, colours.surface)
+    val timeline = canvas.save()
+    canvas.clipRect(rail, ruler, width, height)
+    // Time ticks continue through the body behind the programme cells.
+    var i = 0
+    while (i < tickCount) {
+      val tick = ticks[i++]
+      rect(canvas, tick.x, ruler, tick.x + 1f, height, if (tick.hour) colours.hourLine else colours.halfLine)
+    }
+    i = 0
+    while (i < rowCount) drawTimeline(canvas, rows[i++])
+    if (nowX >= rail && nowX <= width) rect(canvas, nowX, ruler, nowX + 1f, height, colours.now)
+    canvas.restoreToCount(timeline)
+    val rails = canvas.save()
+    canvas.clipRect(0f, ruler, rail, height)
+    i = 0
+    while (i < rowCount) drawRail(canvas, rows[i++])
+    canvas.restoreToCount(rails)
+    drawRuler(canvas)
+    canvas.restoreToCount(saved)
+  }
+
+  private fun drawTimeline(canvas: Canvas, row: RowFrame) {
+    val colours = style.colours
+    val top = row.y + 5f
+    val bottom = row.y + rowHeight - 6f
+    val middle = (top + bottom) / 2
+    if (row.placeholder) {
+      round(canvas, rail + 6f, top, width - 6f, bottom, style.radius, colours.cell)
+    }
+    if (row.empty) {
+      outline(canvas, rail + 6f, top + 1f, width - 6f, bottom - 1f, if (row.outline) colours.accent else colours.edge,
+        if (row.outline) 2f else 1f, true)
+      var left = rail + 22f
+      if (!row.unavailable) {
+        empty?.draw(canvas, left, middle)
+        left += (empty?.width ?: 0f) + 8f
+        paint.color = colours.secondary
+        canvas.drawCircle(left, middle, 1.3f, paint)
+        left += 10f
+      }
+      watch?.draw(canvas, left, middle)
+    }
+    var i = 0
+    while (i < row.cellCount) drawCell(canvas, row.cells[i++], top, bottom)
+    if (row.outline && !row.empty && row.gapRight > row.gapLeft) {
+      val left = row.gapLeft
+      val right = row.gapRight
+      if (!row.placeholder) {
+        round(canvas, left, top, right, bottom, style.radius, colours.cell)
+        val clip = canvas.save()
+        canvas.clipRect(left, top, right, bottom)
+        empty?.draw(canvas, left + 16f, middle)
+        canvas.restoreToCount(clip)
+      }
+      outline(canvas, left, top, right, bottom, colours.accent, 2f, !row.placeholder)
+    }
+    rect(canvas, rail, row.y + rowHeight - 1f, width, row.y + rowHeight, colours.separator)
+  }
+
+  private fun drawCell(canvas: Canvas, cell: CellFrame, top: Float, bottom: Float) {
+    val colours = style.colours
+    val left = cell.left
+    val right = cell.right
+    if (right <= left) return
+    val fill = if (cell.selected) colours.selected else if (cell.airing) colours.live else colours.cell
+    round(canvas, left, top, right, bottom, style.radius, fill)
+    val elapsed = cell.elapsed.coerceIn(left, right)
+    if (cell.airing && elapsed > left) {
+      val clip = canvas.save()
+      canvas.clipRect(left, top, elapsed, bottom)
+      round(canvas, left, top, right, bottom, style.radius, colours.fill)
+      rect(canvas, left + 2f, bottom - 2f, right - 2f, bottom, colours.accent)
+      canvas.restoreToCount(clip)
+    }
+    if (cell.tone != 0) round(canvas, left, top + 10f, left + 3f, bottom - 10f, 2f, cell.tone)
+    val title = cell.title
+    if (title != null) {
+      val clip = canvas.save()
+      canvas.clipRect(left, top, right, bottom)
+      var labelX = left + 12f
+      val mid = (top + bottom) / 2f
+      val titleY = if (cell.detail != null) mid - 12f else mid
+      if (cell.replay) {
+        replay(canvas, labelX + 6f, titleY)
+        labelX += 17f
+      }
+      if (cell.recording.isNotEmpty()) {
+        paint.color = if (cell.recording == "conflict") colours.secondary else colours.now
+        canvas.drawCircle(labelX + 4f, titleY, if (style.small) 3.5f else 4f, paint)
+        labelX += 13f
+      }
+      title.draw(canvas, labelX, titleY)
+      cell.detail?.draw(canvas, left + 12f, mid + 12f)
+      canvas.restoreToCount(clip)
+    }
+    if (cell.selected) outline(canvas, left, top, right, bottom, colours.accent, 2f, false)
+  }
+
+  private fun drawRail(canvas: Canvas, row: RowFrame) {
+    val colours = style.colours
+    val small = style.small
+    val y = row.y
+    val middle = y + rowHeight / 2f
+    rect(canvas, 0f, y, rail, y + rowHeight, if (row.selected) colours.railOn else colours.rail)
+    rect(canvas, 0f, y + rowHeight - 1f, rail, y + rowHeight, colours.separator)
+    val tileWidth = if (small) 64f else 58f
+    val tileHeight = if (small) 40f else 36f
+    val tileLeft = if (small) (rail - tileWidth) / 2f else 70f
+    val top = middle - tileHeight / 2f
+    round(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, style.logoRadius, colours.logo)
+    outline(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, colours.separator, 1f, false, style.logoRadius)
+    val bitmap = row.bitmap
+    if (bitmap != null) {
+      val scale = minOf((tileWidth - 12f) / bitmap.width, (tileHeight - 12f) / bitmap.height)
+      val halfWidth = bitmap.width * scale / 2f
+      val halfHeight = bitmap.height * scale / 2f
+      val centre = tileLeft + tileWidth / 2f
+      imageRect.set(centre - halfWidth, middle - halfHeight, centre + halfWidth, middle + halfHeight)
+      paint.color = -1
+      canvas.drawBitmap(bitmap, null, imageRect, paint)
+    } else {
+      val monogram = row.monogram
+      if (monogram != null) monogram.draw(canvas, tileLeft + (tileWidth - monogram.width) / 2f, middle)
+    }
+    val number = row.number
+    if (number != null) {
+      number.draw(canvas, if (small) tileLeft + tileWidth - number.width - 3f else 58f - number.width,
+        if (small) top + tileHeight - 9f else middle)
+    }
+    val name = row.name ?: return
+    val supportingHeight = if (row.progress >= 0f) 9f else 24f
+    val nameY = middle - supportingHeight / 2f
+    name.draw(canvas, 140f, nameY)
+    if (row.favourite) {
+      val starCanvas = canvas.save()
+      canvas.translate(140f + name.width + 10f, nameY)
+      paint.color = colours.accent
+      canvas.drawPath(star, paint)
+      canvas.restoreToCount(starCanvas)
+    }
+    val under = nameY + name.height / 2f
+    if (row.progress >= 0f) {
+      val barWidth = maxOf(0f, rail - 154f)
+      round(canvas, 140f, under + 7f, 140f + barWidth, under + 9f, 1f, colours.track)
+      round(canvas, 140f, under + 7f, 140f + barWidth * row.progress, under + 9f, 1f, colours.accent)
+    } else {
+      row.subtitle?.draw(canvas, 140f, under + 14f)
+    }
+  }
+
+  private fun drawRuler(canvas: Canvas) {
+    val colours = style.colours
+    rect(canvas, 0f, 0f, width, ruler, colours.ruler)
+    val saved = canvas.save()
+    canvas.clipRect(rail, 0f, width, ruler)
+    var i = 0
+    while (i < tickCount) {
+      val tick = ticks[i++]
+      val tickHeight = if (tick.hour) 10f else 6f
+      rect(canvas, tick.x, ruler - tickHeight, tick.x + 1f, ruler, if (tick.hour) colours.edgeStrong else colours.edge)
+      tick.text?.draw(canvas, tick.x + 10f, ruler / 2f)
+    }
+    val clock = now
+    if (clock != null && nowX >= rail && nowX <= width) {
+      val bottom = ruler - 7f
+      val top = bottom - clock.height - 6f
+      round(canvas, pillX, top, pillX + pillWidth, bottom, 999f, colours.nowPill)
+      clock.draw(canvas, pillX + 8f, (top + bottom) / 2f)
+    }
+    canvas.restoreToCount(saved)
+    rect(canvas, 0f, 0f, rail, ruler, colours.rail)
+    day?.draw(canvas, if (style.small) 12f else 20f, ruler / 2f)
+    rect(canvas, 0f, ruler - 1f, width, ruler, colours.edge)
+    rect(canvas, rail - 1f, 0f, rail, height, colours.edge)
+  }
+
+  private fun replay(canvas: Canvas, x: Float, y: Float) {
+    paint.color = style.colours.accent
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 1.5f
+    canvas.drawArc(x - 4f, y - 4f, x + 4f, y + 4f, -136f, 288f, false, paint)
+    arrow.rewind()
+    arrow.moveTo(x - 5f, y - 4.5f)
+    arrow.lineTo(x - 4f, y)
+    arrow.lineTo(x, y - 1f)
+    canvas.drawPath(arrow, paint)
+    paint.style = Paint.Style.FILL
+  }
+
+  private fun rect(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, colour: Int) {
+    paint.color = colour
+    canvas.drawRect(left, top, right, bottom, paint)
+  }
+
+  private fun round(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float, colour: Int) {
+    paint.color = colour
+    canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint)
+  }
+
+  private fun outline(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float,
+    colour: Int, stroke: Float, dash: Boolean, radius: Float = style.radius) {
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = stroke
+    if (dash) paint.pathEffect = dashed
+    val inset = stroke / 2
+    round(canvas, left + inset, top + inset, right - inset, bottom - inset, maxOf(0f, radius - inset), colour)
+    if (dash) paint.pathEffect = null
+    paint.style = Paint.Style.FILL
+  }
+
+  private fun x(minute: Double, scale: Float, scroll: Double): Float = rail + (minute * scale - scroll).toFloat()
+
+  private fun text(text: String, paint: TextPaint, available: Float, lines: Int = 1): Run? {
+    if (text.isEmpty() || available < 8f) return null
+    val width = if (lines == 1) maxOf(8, (available / 8f).toInt() * 8) else available.toInt()
+    val key = TextKey(text, paint, width, lines)
+    labels.get(key)?.let { return it }
+    val run = if (lines == 1) {
+      Run(TextUtils.ellipsize(text, paint, width.toFloat(), TextUtils.TruncateAt.END).toString(), paint)
+    } else {
+      val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+        .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).setMaxLines(lines)
+        .setEllipsize(TextUtils.TruncateAt.END).build()
+      Run("", paint, layout)
+    }
+    return run.also { labels.put(key, it) }
+  }
+
+  private data class TextKey(val value: String, val paint: TextPaint, val width: Int, val lines: Int)
+
+  private class Run(private val label: String, private val paint: TextPaint, private val layout: StaticLayout? = null) {
+    val width = if (layout == null) paint.measureText(label) else (0 until layout.lineCount).maxOfOrNull(layout::getLineWidth) ?: 0f
+    val height = layout?.height?.toFloat() ?: (paint.descent() - paint.ascent())
+    private val baseline = -(paint.ascent() + paint.descent()) / 2f
+
+    fun draw(canvas: Canvas, x: Float, centre: Float) {
+      if (layout == null) {
+        canvas.drawText(label, x, centre + baseline, paint)
+      } else {
+        val saved = canvas.save()
+        canvas.translate(x, centre - height / 2f)
+        layout.draw(canvas)
+        canvas.restoreToCount(saved)
+      }
+    }
+  }
+
+  private inner class Faces(style: GuideStyle) {
+    private val c = style.colours
+    val title = face(style.titleFont, 600, style.titleSize, c.programmeInk)
+    val liveTitle = face(style.boldFont, 680, style.titleSize, c.programmeInk)
+    val detail = face(style.detailFont, 400, style.detailSize, c.programmeSecondary, true)
+    val liveDetail = face(style.detailFont, 400, style.detailSize, c.programmeLiveInk, true)
+    val name = face(style.mediumFont, 620, 14f * 1.3f, c.ink, multiline = true)
+    val monogram = face(style.boldFont, 750, 13f * 1.3f, c.secondary)
+    val number = face(style.font, 400, 12f * 1.3f, c.secondary, true)
+    val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)
+    val secondary = face(style.font, 400, 12f * 1.3f, c.secondary)
+    val empty = face(style.font, 400, 13f * 1.3f, c.secondary)
+    val watch = face(style.mediumFont, 600, 13f * 1.3f, c.secondary)
+    val day = face(style.mediumFont, 650, 12f * 1.3f, c.secondary)
+    val hour = face(style.mediumFont, 650, 12f * 1.3f, c.ink, true)
+    val now = face(style.boldFont, 700, 12f * 1.3f, c.nowInk, true)
+
+    private fun face(family: String, weight: Int, size: Float, ink: Int, tabular: Boolean = false,
+      multiline: Boolean = false): TextPaint =
+      TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        color = ink
+        val display = context.resources.displayMetrics
+        val fontScale = display.scaledDensity / display.density
+        textSize = size * if (multiline) fontScale else minOf(fontScale, 1.5f)
+        typeface = ReactFontManager.getInstance().getTypeface(family.ifEmpty { "sans-serif" }, weight, false, context.assets)
+        if (tabular) fontFeatureSettings = "tnum"
+      }
+  }
+
+  private class CellFrame {
+    var left = 0f
+    var right = 0f
+    var elapsed = 0f
+    var title: Run? = null
+    var detail: Run? = null
+    var airing = false
+    var selected = false
+    var tone = 0
+    var recording = ""
+    var replay = false
+  }
+
+  private class RowFrame {
+    var y = 0f
+    var selected = false
+    var favourite = false
+    var progress = -1f
+    var number: Run? = null
+    var name: Run? = null
+    var subtitle: Run? = null
+    var monogram: Run? = null
+    var bitmap: android.graphics.Bitmap? = null
+    var empty = false
+    var unavailable = false
+    var placeholder = false
+    var outline = false
+    var gapLeft = 0f
+    var gapRight = 0f
+    val cells = ArrayList<CellFrame>()
+    var cellCount = 0
+
+    fun cell(): CellFrame {
+      if (cells.size == cellCount) cells.add(CellFrame())
+      return cells[cellCount++]
+    }
+  }
+
+  private class TickFrame {
+    var x = 0f
+    var text: Run? = null
+    var hour = false
+  }
+}

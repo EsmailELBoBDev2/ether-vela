@@ -1,17 +1,51 @@
+import * as core from '@vela/core';
 import type { GuideChannel } from '@vela/core';
 import { logoIdentity } from './logo';
 
 /** Programme geometry crosses the bridge only for the retained time window. */
-export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number) {
+export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
   return rows.map(c => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, logoKey: logoIdentity(c.id, c.logo), loaded: c.listingsLoaded,
+    ...(android && { android: nativeGuideRail(c, android.epoch) }),
     cells: c.programmes.filter(p => p.at + p.span > from && p.at < to).map(p => ({ id: p.id, at: p.at, span: p.span })) }));
 }
 
-/** Programme/cache updates must not resend the entire native channel rail. */
-export function nativeGuideLineup(rows: GuideChannel[], previous: { id: string; name: string; number: string; logo: string; logoKey: string }[] = []) {
-  if (rows.length === previous.length && rows.every((row, i) => {
+/** Keep clock-dependent rail facts out of the lineup, which is shared across listing updates. */
+export function nativeGuideRail(channel: GuideChannel, epoch?: number) {
+  const clock = core.guideClockChannel(channel, epoch);
+  return { favourite: channel.favorite, group: channel.group, listed: channel.listed,
+    unavailable: Boolean(channel.listingsUnavailable), progress: clock.nowId ? clock.nowProgress : null };
+}
+
+export function nativeGuideIndex(lineup: readonly { id: string }[]): ReadonlyMap<string, number> {
+  return new Map(lineup.map((channel, index) => [channel.id, index]));
+}
+
+type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite?: boolean };
+type CompareGuideRows = (previous: readonly GuideChannel[], next: readonly GuideChannel[]) => Iterable<number> | undefined;
+
+// Older hosts don't expose the projected lineup's shared basis. Use the exact
+// metadata comparison for those hosts and for filters that produce ordinary arrays.
+const compareGuideRows = (core as typeof core & { guideRowsBetween?: CompareGuideRows }).guideRowsBetween;
+
+/** Programme/cache updates preserve the native lineup when the rail facts and order agree. */
+export function nativeGuideLineup(rows: readonly GuideChannel[], previous: NativeChannel[] = [], android = false,
+  previousRows?: readonly GuideChannel[], compare = compareGuideRows): NativeChannel[] {
+  if (rows === previousRows) return previous;
+  const matches = (row: GuideChannel, i: number) => {
     const old = previous[i]!;
-    return row.id === old.id && row.name === old.name && row.number === old.number && row.logo === old.logo;
-  })) return previous;
-  return rows.map(c => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, logoKey: logoIdentity(c.id, c.logo) }));
+    return row.id === old.id && row.name === old.name && row.number === old.number && row.logo === old.logo
+      && (!android || row.group === old.group && row.favorite === old.favourite);
+  };
+  if (rows.length === previous.length) {
+    const changed = previousRows && compare?.(previousRows, rows);
+    if (changed) {
+      let same = true;
+      for (const i of changed) {
+        if (!matches(rows[i]!, i)) { same = false; break; }
+      }
+      if (same) return previous;
+    } else if (rows.every(matches)) return previous;
+  }
+  return rows.map(c => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, logoKey: logoIdentity(c.id, c.logo),
+    ...(android && { group: c.group, favourite: c.favorite }) }));
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel } from '@vela/core';
-import { nativeGuideChannels, nativeGuideLineup } from '../src/widgets/guide/native-data';
+import { nativeGuideChannels, nativeGuideIndex, nativeGuideLineup } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 
 test('native and RN logo identities agree when a recycled row changes channel or URL', () => {
@@ -32,4 +32,42 @@ test('native lineup keeps its identity across programme loads and changes image 
   const changed = nativeGuideLineup([{ ...a[0]!, logo: '/new' }], first);
   expect(changed).not.toBe(first);
   expect(changed[0]!.logoKey).not.toBe(first[0]!.logoKey);
+});
+
+test('a shared lineup basis restricts metadata comparisons to changed listing rows', () => {
+  const base = Array.from({ length: 15_000 }, (_, i) => ({
+    id: `channel-${i}`, name: `Channel ${i}`, number: String(i), logo: '', group: 'Local', favorite: false,
+    programmes: [],
+  })) as unknown as GuideChannel[];
+  const lineup = nativeGuideLineup(base, [], true);
+  const loaded = base.slice();
+  loaded[23] = { ...base[23]!, listingsLoaded: true };
+  let inspected = 0;
+  const tracked = new Proxy(loaded, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) inspected++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+
+  expect(nativeGuideLineup(tracked, lineup, true, base, () => new Set([23]))).toBe(lineup);
+  expect(inspected).toBe(1);
+  expect(nativeGuideIndex(lineup).get('channel-14999')).toBe(14999);
+
+  loaded[23] = { ...loaded[23]!, group: 'Sports', favorite: true };
+  const changed = nativeGuideLineup(loaded, lineup, true, base, () => new Set([23]));
+  expect(changed).not.toBe(lineup);
+  expect(changed[23]).toMatchObject({ group: 'Sports', favourite: true });
+  const filtered = loaded.slice(23, 24);
+  expect(nativeGuideIndex(nativeGuideLineup(filtered, changed, true)).get('channel-23')).toBe(0);
+});
+
+test('Android rail payload carries zero-percent live progress and distinguishes unknown progress', () => {
+  const base = { id: 'fox', name: 'Fox', group: 'Local', favorite: true, logo: '',
+    listingsLoaded: true, listed: true, nowId: 'on-air', nowProgress: 0, programmes: [] } as unknown as GuideChannel;
+  const rows = [base, { ...base, id: 'tlc', nowId: '', listingsLoaded: false }];
+  const [airing, pending] = nativeGuideChannels(rows, 0, 60, {});
+  expect(airing?.android).toEqual({ favourite: true, group: 'Local', listed: true, unavailable: false, progress: 0 });
+  expect(pending?.android?.progress).toBeNull();
+  expect(nativeGuideChannels(rows, 0, 60)[0]?.android).toBeUndefined();
 });
