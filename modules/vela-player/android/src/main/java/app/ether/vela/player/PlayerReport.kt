@@ -35,6 +35,7 @@ internal class PlayerReport(
   var muted = false
   /** A muted preview reports its state but sends the server no observations. */
   var ambient = false
+  var holdingGuidePicture = false
   /** The viewer's text subtitle appearance; a preview offers none. */
   var subtitleLook = SubtitleLook()
   /** The display mode and frame-rate match for a video frame rate (PlayerHost). */
@@ -185,6 +186,7 @@ internal class PlayerReport(
   /** The snapshot's state; a preview reports only loading, playing, paused, ended or failed. */
   private fun phase(state: PlayerState, seekTarget: Double?): String {
     val phase = state.phase
+    if (holdingGuidePicture && state.hasFrame && phase == PlayerState.Phase.PAUSED) return "playing"
     if (ambient && !audioOnlyOutput(plan, state) && phase == PlayerState.Phase.PLAYING && !state.hasFrame) return "loading"
     if (phase == PlayerState.Phase.LOADING && seekTarget != null && !previewing) {
       return "buffering"

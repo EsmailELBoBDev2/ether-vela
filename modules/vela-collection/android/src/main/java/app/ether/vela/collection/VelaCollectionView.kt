@@ -420,8 +420,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
             override fun onRequestChildFocus(
               parent: RecyclerView, state: RecyclerView.State, child: View, focused: View?,
             ): Boolean {
-              val destination = pendingGridReveal
-              if (destination != null && (child as? CollectionCardView)?.position == destination) return true
+              if (isTelevision && child is CollectionCardView) return true
               return super.onRequestChildFocus(parent, state, child, focused)
             }
 
@@ -722,6 +721,11 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   internal fun focused(view: CollectionCardView) {
     val position = view.position ?: return
     cursor = position
+    if (isTelevision && view.parent === outer && model?.let { !it.rows && !it.horizontal } == true) {
+      // RecyclerView reveals the untransformed child; the lifted poster can still
+      // extend above it. Reveal the painted bounds after the new pose is applied.
+      view.post { if (view.isFocused && view.position == position) revealFocusedGridCard(view) }
+    }
     data[position.lane]?.remembered = position.index
     if (pendingFocus == position) pendingFocus = null
     if (pendingGridReveal == position) {
@@ -739,6 +743,22 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       removeCallbacks(reportFocus)
       postDelayed(reportFocus, 100L - (now - reportTime))
     }
+  }
+
+  private fun revealFocusedGridCard(view: CollectionCardView) {
+    val bounds = android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+    view.matrix.mapRect(bounds)
+    val gutter = pixels(4f)
+    val top = view.top + kotlin.math.floor(bounds.top).toInt() - gutter
+    val bottom = view.top + kotlin.math.ceil(bounds.bottom).toInt() + gutter
+    val upper = outer.paddingTop
+    val lower = outer.height - outer.paddingBottom
+    val distance = when {
+      top < upper -> top - upper
+      bottom > lower -> bottom - lower
+      else -> 0
+    }
+    if (distance != 0) outer.scrollBy(0, distance)
   }
 
   private fun flushFocus() {
