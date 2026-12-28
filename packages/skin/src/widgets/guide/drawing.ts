@@ -7,7 +7,7 @@ export interface RowDrawing {
   colours: { background: string; surface: string; cell: string; live: string; liveEdge: string; edge: string; fill: string; accent: string; ink: string; secondary: string };
   font: string; boldFont: string; titleSize: number; detailSize: number;
   cells: { android?: { title: string; label: string; replay: boolean; recording?: RecordingMark; dimTone: boolean };
-    clock?: { name: string; startLabel: string; episode: string; replayUntil?: number; details: boolean };
+    clock?: { name: string; startLabel: string; endLabel: string; episode: string; replayUntil?: number; details: boolean };
     id: string; x: number; width: number; airing: boolean; elapsed: number; title: string; detail: string; tone: string; label: string;
     ended?: boolean; replay?: boolean; recording?: RecordingMark }[];
 }
@@ -36,7 +36,7 @@ export function androidGuideDrawing(look: GuideLook, small: boolean, touch: bool
       ? guideClockProgramme(p, expires + 1).replay === 'catchUp' ? Number.MAX_SAFE_INTEGER : expires
       : undefined;
     const value = {
-      clock: { name: p.name, startLabel: p.startLabel, episode: details ? p.episode : '', replayUntil, details },
+      clock: { name: p.name, startLabel: p.startLabel, endLabel: p.endLabel, episode: details ? p.episode : '', replayUntil, details },
       detail: details ? [msg('ui.startEnd', { start: p.startLabel, end: p.endLabel }), p.episode].filter(Boolean).join(' · ') : '',
       tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
     };
