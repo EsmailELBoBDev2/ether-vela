@@ -1,7 +1,7 @@
 import ExpoModulesCore
 import UIKit
 
-final class NativeControlsLayer: ExpoView {
+final class NativeControlsLayer: ExpoView, UIGestureRecognizerDelegate {
     let onControlMove = EventDispatcher()
     private var currentFocus: String?
     private var reportedFocus: String?
@@ -41,6 +41,25 @@ final class NativeControlsLayer: ExpoView {
     var diagnostics = false
 
     #if os(tvOS)
+    private lazy var selectButton: UITapGestureRecognizer = {
+        let gesture = UITapGestureRecognizer(target: self, action: #selector(activateFocusedButton))
+        gesture.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        gesture.delegate = self
+        return gesture
+    }()
+
+    private var focusedButton: NativeControlsButton? {
+        guard shown, let button = UIFocusSystem(for: self)?.focusedItem as? NativeControlsButton,
+              Self.containing(button) === self else { return nil }
+        return button
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+        gestureRecognizer === selectButton && press.type == .select && focusedButton != nil
+    }
+
+    @objc private func activateFocusedButton() { focusedButton?.activate() }
+
     private lazy var listener = ControlsWakeRecognizer { [weak self] press in
         guard let self, self.armed, self.alpha < 1 || self.isHidden else { return }
         self.paint(true, instant: true)
@@ -68,13 +87,18 @@ final class NativeControlsLayer: ExpoView {
         }
         #if os(tvOS)
         if let view = listener.view { view.removeGestureRecognizer(listener) }
+        if let view = selectButton.view { view.removeGestureRecognizer(selectButton) }
         window?.addGestureRecognizer(listener)
+        window?.addGestureRecognizer(selectButton)
         #endif
     }
 
     deinit {
         #if os(tvOS)
-        MainActor.assumeIsolated { listener.view?.removeGestureRecognizer(listener) }
+        MainActor.assumeIsolated {
+            listener.view?.removeGestureRecognizer(listener)
+            selectButton.view?.removeGestureRecognizer(selectButton)
+        }
         #endif
     }
 

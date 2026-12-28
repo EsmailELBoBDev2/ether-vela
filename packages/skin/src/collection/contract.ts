@@ -82,6 +82,8 @@ export interface CollectionRange {
   start: number;
   /** Exclusive. */
   end: number;
+  instance?: string;
+  sequence?: number;
 }
 
 export interface CollectionSelection {
@@ -123,7 +125,7 @@ export interface NativeCollectionProps extends ViewProps {
   refreshing?: boolean;
   pullEnabled?: boolean;
   children?: ReactNode;
-  onApplied?: Event<{ generation: number; sequence: number }>;
+  onApplied?: Event<{ generation: number; sequence: number; instance?: string }>;
   onRange?: Event<CollectionRange>;
   onItemFocus?: Event<CollectionSelection>;
   onItemBlur?: Event<{ generation: number }>;

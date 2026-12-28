@@ -351,6 +351,13 @@ final class GuideTouchRow {
         }
     }
 
+    func menuSource(programme: String, inRail: Bool, now: Bool) -> UIView? {
+        if now { return nowRow }
+        if inRail { return gutter }
+        if programme.isEmpty { return placeholder.isHidden ? nil : placeholder }
+        return cells.prefix(used).first { !$0.isHidden && $0.cell.id == programme }
+    }
+
     func hide() {
         guard !programmes.isHidden else { return }
         gutter.cancel(); nowRow.cancel()
@@ -441,7 +448,7 @@ final class GuideTouchRow {
         placeholder.isAccessibilityElement = empty; placeholder.accessibilityTraits = .button
         placeholder.accessibilityLabel = facts?["watch"] as? String; placeholder.activate = watch
         placeholder.layer.cornerRadius = guideNumber(raw["radius"], 8)
-        placeholder.backgroundColor = empty ? .clear : style.colour("cell").withAlphaComponent(0.5)
+        placeholder.backgroundColor = empty ? .clear : style.colour("cell")
         let emptyText = facts?["unavailable"] as? Bool == true ? "" : style.label("empty") + "  ·  "
         placeholderLabel.text = empty ? emptyText + style.label("watch") : nil
         placeholderLabel.font = style.font(13, 600); placeholderLabel.textColor = style.colour("secondary")
