@@ -34,23 +34,28 @@ internal data class Card(
 
 internal fun JSONObject.float(key: String, fallback: Float = 0f): Float = optDouble(key, fallback.toDouble()).toFloat()
 
+internal data class Track(val width: Float, val height: Float)
+
 internal data class Lane(
   val id: String, val total: Int, val cardWidth: Float, val cardHeight: Float,
   val columnGap: Float, val rowGap: Float, val columns: Int, val leading: Float, val trailing: Float,
-  val heading: JSONObject?,
+  val heading: JSONObject?, val tracks: List<Track>?, val align: String,
 ) {
   constructor(value: JSONObject) : this(value.getString("id"), value.getInt("total").coerceAtLeast(0),
     value.float("cardWidth"), value.float("cardHeight"), value.float("columnGap"), value.float("rowGap"),
     value.optInt("columns", 1).coerceAtLeast(1), value.float("leading"), value.float("trailing"),
-    value.optJSONObject("heading"))
+    value.optJSONObject("heading"), value.optJSONArray("tracks")?.mapEntries { index ->
+      val track = value.getJSONObject("tracks").getJSONObject(index)
+      Track(track.float("width"), track.float("height"))
+    }, value.optString("align"))
 }
 
 internal data class CollectionLayout(
-  val generation: Int, val rows: Boolean, val horizontal: Boolean, val lanes: List<Lane>, val placeholder: JSONObject,
+  val generation: Int, val rows: Boolean, val horizontal: Boolean, val pager: Boolean, val lanes: List<Lane>, val placeholder: JSONObject,
   val rtl: Boolean, val reduceMotion: Boolean, val insetTop: Float, val insetBottom: Float, val letterExit: Boolean,
 ) {
   constructor(value: JSONObject) : this(value.getInt("generation"), value.getString("mode") == "rows",
-    value.optBoolean("horizontal"), value.getJSONArray("lanes").let { list -> list.mapEntries { Lane(list.getJSONObject(it)) } },
+    value.optBoolean("horizontal"), value.optBoolean("pager"), value.getJSONArray("lanes").let { list -> list.mapEntries { Lane(list.getJSONObject(it)) } },
     value.getJSONObject("placeholder"), value.optBoolean("rtl"), value.optBoolean("reduceMotion"), value.float("insetTop"), value.float("insetBottom"), value.optBoolean("letterExit"))
 }
 

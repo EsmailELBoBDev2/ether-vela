@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { I18nManager, Platform, View, type HostInstance, type ViewStyle } from 'react-native';
+import { I18nManager, PixelRatio, Platform, View, type HostInstance, type ViewStyle } from 'react-native';
 import { notePress, trackButton, type Focusable } from '../escape';
 import { HERO_RAIL_FOCUSED } from '../hero-rotation';
 import { useHost } from '../host';
@@ -8,7 +8,7 @@ import { useRouteFocusContext } from '../route-focus';
 import { CardContextMenu } from '../widgets/card-context-menu';
 import { useLibraryCard } from '../widgets/library/back';
 import { collectionPageBounds, type CollectionCommand, type CollectionLayout,
-  type CollectionPage, type CollectionPatch, type CollectionRange, type CollectionSelection } from './contract';
+  type CollectionScroll, type CollectionPage, type CollectionPatch, type CollectionRange, type CollectionSelection } from './contract';
 import type { CollectionPlan, LanePlan } from './plan';
 
 let generationCounter = 0;
@@ -16,8 +16,11 @@ const pageSize = 24;
 const maxPages = 48;
 const pageKey = (lane: string, start: number) => JSON.stringify([lane, start]);
 
-export function CollectionView({ plan, children, style }: {
+export function CollectionView({ plan, children, style, connectPager, onPagerScroll, allowPull }: {
   plan: CollectionPlan; children?: ReactNode; style?: ViewStyle | ViewStyle[];
+  connectPager?: (scroll: { scrollTo(options: { x?: number; animated: boolean }): void }) => () => void;
+  onPagerScroll?: (scroll: CollectionScroll) => void;
+  allowPull?: boolean;
 }) {
   const host = useHost();
   const layout = useContext(RouteLayout);
@@ -44,10 +47,14 @@ export function CollectionView({ plan, children, style }: {
   const ui = uiOf(host.doc);
   const makeCommand = useCallback((selection?: Pick<CollectionSelection, 'lane' | 'index'>, focus = false) =>
     setCommand({ generation, serial: ++serial.current, ...selection, focus }), [generation]);
+  useLayoutEffect(() => plan.pager ? connectPager?.({
+    scrollTo: ({ x, animated }) => setCommand({ generation, serial: ++serial.current, offset: x, animated }),
+  }) : undefined, [connectPager, generation, plan.pager]);
   const opener = (selection: CollectionSelection): Focusable => {
     const restore = () => {
       const lane = current.current.lanes.find(lane => lane.lane.id === selection.lane);
-      if (lane && lane.itemId(selection.index) === selection.id) makeCommand(selection, true);
+      const index = lane?.itemId(selection.index) === selection.id ? selection.index : lane?.indexOf?.(selection.id);
+      if (index !== undefined) makeCommand({ lane: selection.lane, index }, true);
     };
     return { requestTVFocus: restore, focus: restore };
   };
@@ -70,9 +77,9 @@ export function CollectionView({ plan, children, style }: {
   const [menu, setMenu] = useState<{ selection: CollectionSelection; item: NonNullable<ReturnType<LanePlan['select']>>; opener: Focusable }>();
 
   const model: CollectionLayout = {
-    generation, mode: plan.mode, horizontal: plan.horizontal,
+    generation, mode: plan.mode, horizontal: plan.horizontal, pager: plan.pager,
     lanes: plan.lanes.map(lane => lane.lane), rtl: I18nManager.isRTL,
-    reduceMotion: host.env.still, letterExit: letterLane && letters.mode === 'strip', insetTop: plan.horizontal ? plan.insetTop : undefined,
+    fontScale: PixelRatio.getFontScale(), reduceMotion: host.env.still, letterExit: letterLane && letters.mode === 'strip', insetTop: plan.horizontal ? plan.insetTop : undefined,
     insetBottom: plan.insetBottom, placeholder: { backgroundColor: ui.raised },
   };
   const layoutJson = JSON.stringify(model);
@@ -205,13 +212,17 @@ export function CollectionView({ plan, children, style }: {
     <View ref={gridFrame} collapsable={false} style={style} onLayout={() => measureLetters.current?.()}>
       <Native style={{ flex: 1 }} layout={layoutJson} patches={patchJson}
         command={command && JSON.stringify(command)}
-        diagnostics={host.collectionDiagnostics} refreshing={host.refreshing} pullEnabled={!!host.refresh} onRange={ask}
+        diagnostics={host.collectionDiagnostics} refreshing={host.refreshing} pullEnabled={!!host.refresh && !!allowPull && !plan.horizontal} onRange={ask}
         onApplied={({ nativeEvent }) => {
           if (nativeEvent.generation === generation) setPatches(old => old.some(batch => batch.sequence <= nativeEvent.sequence)
             ? old.filter(batch => batch.sequence > nativeEvent.sequence) : old);
         }}
         onCollectionScroll={({ nativeEvent }) => {
           if (nativeEvent.generation !== generation) return;
+          if (plan.horizontal) {
+            onPagerScroll?.(nativeEvent);
+            return;
+          }
           layout?.scrollY.set(nativeEvent.offset);
           layout?.visibleItem.set(nativeEvent.index);
           layout?.scrolled();

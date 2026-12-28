@@ -4,6 +4,7 @@ import { fill, fillRow, holds, type RNode } from '../resolve';
 import { items } from '../screen/items';
 import { boxStyle, INHERITED, textStyle } from '../translate';
 import { rowLinkAvailable } from '../row-link-available';
+import { focusStyle } from '../focus-style';
 import { inheritText, type InheritedText } from '../text-inheritance';
 import type { SkinHost } from '../host';
 import type { Ctx, Env } from '../vocabulary';
@@ -23,6 +24,7 @@ export interface LanePlan {
   openEnd?(index: number): boolean;
   openHeading?(): void;
   itemId(index: number): string | undefined;
+  indexOf?(id: string): number | undefined;
   loadNext?(): void;
 }
 
@@ -30,6 +32,7 @@ export interface CollectionPlan {
   key: string;
   mode: 'grid' | 'rows';
   horizontal?: boolean;
+  pager?: boolean;
   lanes: LanePlan[];
   header: readonly RNode[];
   height?: number;
@@ -45,8 +48,10 @@ const n = (value: unknown) => typeof value === 'number' ? value : 0;
 const dimension = (value: unknown, parent: number, fallback = 0): number => typeof value === 'number' ? value
   : typeof value === 'string' && value.endsWith('%') ? parent * Number.parseFloat(value) / 100 : fallback;
 
-function ownStyle(node: RNode, c: Ctx, host: SkinHost, inherited: InheritedText) {
-  const source = node.states.find(state => holds(state.when, c, host.env))?.layer.style ?? node.base.style;
+function ownStyle(node: RNode, c: Ctx, host: SkinHost, inherited: InheritedText, focus = false) {
+  const layer = node.states.find(state => holds(state.when, c, host.env))?.layer;
+  const overlay = layer?.focus ?? node.base.focus ?? (host.env.tv ? layer?.hover ?? node.base.hover : undefined);
+  const source = focus ? { ...(layer?.style ?? node.base.style), ...overlay } : layer?.style ?? node.base.style;
   const rows = Object.fromEntries(Object.entries(source).flatMap(([key, value]) => {
     const result = fillRow(key, value, c, host.env);
     return result === undefined ? [] : [[key, result]];
@@ -78,11 +83,35 @@ export function collectionCardHeight(commands: DrawingCommand[], width: number, 
     const childHeight = horizontal ? Math.max(0, ...heights)
       : heights.reduce((sum, value) => sum + value, 0) + Math.max(0, heights.length - 1) * n(style.rowGap);
     const line = n(style.lineHeight) || (n(style.fontSize) || 16) * 1.24;
-    const measured = command.kind === 'text' ? line * fontScale * (command.lines ?? 1) : childHeight + padding;
+    const measured = command.kind === 'text' ? line * fontScale * (command.lines ?? 1) + padding : childHeight + padding;
     return Math.max(n(style.minHeight), dimension(style.height, 0, n(style.aspectRatio) ? wide / n(style.aspectRatio) : measured))
       + n(style.marginTop) + n(style.marginBottom);
   };
   return Math.ceil(Math.max(0, ...childLists[0]!.map(command => height(command, width))));
+}
+
+/** A shelf cannot substitute the artwork width for an intrinsically sized wrapper.
+ * A widthless chain of single boxes stretches to its one definite in-flow child. */
+export function collectionCardWidth(commands: readonly DrawingCommand[]): number | undefined {
+  const children = new Map<number, number[]>();
+  for (const [index, command] of commands.entries()) {
+    if (command.style.position === 'absolute') continue;
+    const list = children.get(command.parent) ?? [];
+    list.push(index);
+    children.set(command.parent, list);
+  }
+  const measure = (parent: number): number | undefined => {
+    const list = children.get(parent);
+    if (list?.length !== 1) return undefined;
+    const index = list[0]!;
+    const { kind, style } = commands[index]!;
+    const base = typeof style.width === 'number' ? style.width : kind === 'box' && style.width === undefined
+      ? measure(index) : undefined;
+    if (base === undefined || n(style.marginLeft) || n(style.marginRight)) return undefined;
+    return Math.max(n(style.minWidth), Math.min(n(style.maxWidth) || Infinity, base +
+      (style.width === undefined ? n(style.paddingLeft) + n(style.paddingRight) : 0)));
+  };
+  return measure(-1);
 }
 
 function source(over: string, repeat: Repeat, ctx: Ctx, env: Env): BindSource {
@@ -118,7 +147,14 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
   if (repeat.items || !holds(repeat.when, ctx, env) || ctx.screen) return;
   const compiler = compileCollectionCard(repeat.item);
   if ('unsupported' in compiler) return;
-  const values = source(repeat.over, repeat, ctx, env);
+  const base = source(repeat.over, repeat, ctx, env);
+  // A horizontal repeat can also condition a card on its own vocabulary. Preserve
+  // the source index for its labels/actions while using dense native positions.
+  const contexts = horizontal && repeat.when.length
+    ? Array.from({ length: base.loaded }, (_, i) => base.context(i)).flatMap(value =>
+        value && holds(repeat.when, value, env) ? [value] : [])
+    : undefined;
+  const values = contexts ? { loaded: contexts.length, context: (index: number) => contexts[index] } : base;
   const sample = values.context(0);
   if (!sample || compiler.targetCount(sample, env) !== 1) return;
   const { style, fx, inherited: parent } = ownStyle(box, ctx, host, inherited);
@@ -142,45 +178,74 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
         : undefined;
     },
   };
-  const identity = (context: Ctx, index: number) => `${context.card?.id ?? context.ch?.id ?? index}:${index}`;
-  const bind = (index: number) => {
+  const idFor = (context: Ctx, index: number) => context.card?.id ?? context.ch?.id ?? String(index);
+  const occurrences = new Map<string, number>();
+  const railIds = horizontal ? Array.from({ length: values.loaded }, (_, index) => {
+    const context = values.context(index);
+    const id = context ? idFor(context, index) : String(index);
+    const occurrence = occurrences.get(id) ?? 0;
+    occurrences.set(id, occurrence + 1);
+    return `${id}:${occurrence}`;
+  }) : undefined;
+  const identity = (context: Ctx, index: number) => railIds?.[index] ?? `${idFor(context, index)}:${index}`;
+  const bind = (index: number, geometryOnly = false) => {
     const context = values.context(index);
     if (!context) return null;
     const active = cardCompiler(context);
     if (!active || active.targetCount(context, env) !== 1) return null;
-    return active.bind(identity(context, index), context, env, options);
+    const result = active.bind(identity(context, index), context, env, geometryOnly ? { ...options, image: () => undefined } : options);
+    return horizontal && result.unsupported ? null : result;
   };
-  const drawing = bind(0);
+  const drawing = bind(0, true);
   if (!drawing) return;
-  const rootWidth = drawing.rest.find(command => typeof command.style.width === 'number')?.style.width;
-  const cardWidth = horizontal ? n(rootWidth) : (usable - gap * (columns - 1)) / columns;
+  const cardWidth = horizontal ? collectionCardWidth(drawing.rest) ?? 0 : (usable - gap * (columns - 1)) / columns;
   if (cardWidth <= 0) return;
-  const cardHeight = Math.max(collectionCardHeight(drawing.rest, cardWidth, fontScale),
-    drawing.focused ? collectionCardHeight(drawing.focused, cardWidth, fontScale) : 0);
-  if (cardHeight <= 0) return;
+  const track = (card: CollectionCard, width: number) => ({ width, height: Math.max(
+    collectionCardHeight(card.rest, width, fontScale),
+    card.focused ? collectionCardHeight(card.focused, width, fontScale) : 0,
+  ) });
+  const first = track(drawing, cardWidth);
+  if (first.height <= 0) return;
+  const sizes = [first];
+  if (horizontal) {
+    for (let index = 1; index < values.loaded; index++) {
+      const card = bind(index, true);
+      const width = card && collectionCardWidth(card.rest);
+      if (!card || !width) return;
+      const size = track(card, width);
+      if (size.height <= 0) return;
+      sizes.push(size);
+    }
+  }
   const model = repeat.over === 'library.items' ? env.library?.model : repeat.over === 'collection.items' ? env.collection?.model : undefined;
   const scope = repeat.over === 'library.items' ? 'library' : 'collection';
-  const end = horizontal && box.children.find(node => node.kind === 'widget' && node.widget === 'rowLink' && node.params.end === 'true');
-  const seeAll = end && ctx.row && rowLinkAvailable(ctx.row, host.openRow, values.loaded);
+  const end = horizontal && box.children.find((node): node is Extract<RNode, { kind: 'widget' }> =>
+    node.kind === 'widget' && node.widget === 'rowLink' && node.params.end === 'true');
+  const seeAll = end && ctx.row && holds(end.when, ctx, env) &&
+    rowLinkAvailable(ctx.row, host.openRow, ctx.rowVisibleCount ?? values.loaded, end.params.limit);
   const endStyle = seeAll && end ? ownStyle(end, ctx, host, parent) : null;
-  const label = endStyle ? 'See all ›' : '';
+  const cardHeight = sizes.reduce((height, size) => Math.max(height, size.height), n(endStyle?.style.minHeight));
+  if (endStyle) sizes.push({ width: n(endStyle.style.width) || n(endStyle.style.minWidth) || cardWidth,
+    height: endStyle.style.alignSelf === 'stretch' ? cardHeight : n(endStyle.style.height) || n(endStyle.style.minHeight) || cardHeight });
+  const tracks = horizontal && sizes.some(size => size.width !== cardWidth || size.height !== cardHeight) ? sizes : undefined;
+  const align = style.alignItems === 'center' ? 'center' : style.alignItems === 'flex-end' ? 'end' : undefined;
+  const endFocus = endStyle && end ? ownStyle(end, ctx, host, parent, true) : null;
   function bindEnd(): CollectionCard | null {
-    if (!endStyle || !ctx.row) return null;
-    const rest: DrawingCommand[] = [
-      { kind: 'box', parent: -1, style: drawingStyle({ ...endStyle.style, width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }) },
-      { kind: 'text', parent: 0, text: label, lines: 1,
-        style: drawingStyle({ ...endStyle.text, fontSize: endStyle.inherited.fontSize }) },
+    if (!endStyle || !endFocus || !end || !ctx.row) return null;
+    const authored = end.base.focus || end.base.hover || end.states.some(state => state.layer.focus || state.layer.hover);
+    const draw = (look: NonNullable<typeof endStyle>, fallback = {}): DrawingCommand[] => [
+      { kind: 'box', parent: -1, style: drawingStyle({ ...look.style, ...fallback, width: '100%', height: '100%',
+        alignItems: 'center', justifyContent: 'center', paddingLeft: 20, paddingRight: 20 }) },
+      { kind: 'text', parent: 0, text: 'See all ›', lines: 1, style: drawingStyle({ ...look.text, fontSize: look.inherited.fontSize }) },
     ];
-    const focused = rest.map((command, i) => i ? command : { ...command, style: {
-      ...command.style, outlineWidth: 2, outlineColor: endStyle.text.color as string ?? '#ffffff',
-    } });
-    return { id: `end:${ctx.row.id}`, label, rest, focused };
+    return { id: `end:${ctx.row.id}`, label: `See all ${ctx.row.name}`, rest: draw(endStyle),
+      focused: draw(endFocus, authored ? {} : focusStyle(endFocus.style.transform, env.still)) };
   }
   const open = ctx.row && seeAll ? () => host.openRow?.({ ...ctx.row!, card: ctx.row!.card ?? env.library?.model?.presentation?.card }) : undefined;
   return {
     lane: { id, total: values.loaded + (seeAll ? 1 : model?.more
       ? Math.max(1, (('total' in model ? model.total : undefined) ?? values.loaded + 24) - (('startOffset' in model ? model.startOffset : 0) ?? 0) - values.loaded) : 0),
-      cardWidth, cardHeight, columnGap: gap, rowGap: n(style.rowGap), columns, leading, trailing },
+      cardWidth, cardHeight, tracks, align, columnGap: gap, rowGap: n(style.rowGap), columns, leading, trailing },
     loaded: values.loaded + (seeAll ? 1 : 0),
     bind: index => index === values.loaded && seeAll ? bindEnd() : bind(index),
     itemId: index => {
@@ -188,6 +253,11 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
       const context = values.context(index);
       return context ? identity(context, index) : undefined;
     },
+    indexOf: railIds ? id => {
+      if (seeAll && id === `end:${ctx.row?.id}`) return values.loaded;
+      const index = railIds.indexOf(id);
+      return index < 0 ? undefined : index;
+    } : undefined,
     select: index => {
       const context = values.context(index);
       const press = context && cardCompiler(context)?.press(context, env);
@@ -215,6 +285,14 @@ function findRail(node: RNode, ctx: Ctx, env: Env): { box: Box; repeat: Repeat }
     const result = findRail(child, ctx, env);
     if (result) return result;
   }
+}
+
+/** A rail only draws its repeat and end card. A rewritten empty sentinel paints nothing;
+ * other authored siblings need the original renderer to stay visible and interactive. */
+function supportedRailChildren(box: Box, repeat: Repeat, ctx: Ctx, env: Env): boolean {
+  return box.children.every(child => child === repeat || !visible(child, ctx, env) ||
+    child.kind === 'widget' && child.widget === 'rowLink' && child.params.end === 'true' ||
+    child.kind === 'box' && !child.press && !child.children.length && !Object.keys(child.base.style).length && !child.states.length);
 }
 
 function pagingControl(node: RNode): boolean {
@@ -274,22 +352,15 @@ export function planCollection(node: Box, ctx: Ctx, host: SkinHost, inherited: I
   const { env } = host;
   // Home's hero, opening offset and row frames belong to the skin's existing route scroll.
   // The native header slot cannot reproduce that layout or retain the hero through warmup.
-  if (env.route === 'home') {
-    if (!horizontal || host.doc.id !== 'cinematic-doc' || !ctx.row) return;
-    // Continue Watching may mix episode stills and film posters, and ranked shelves have
-    // different card widths and offsets. Their authored per-card Yoga layout stays in use.
-    if (ctx.row.purpose === 'continue' || ctx.row.purpose === 'nextUp' || ctx.row.presentation === 'ranked'
-      || ctx.row.previewOnFocus || (ctx.row.card && ctx.row.card !== 'poster')
-      || ctx.row.layout !== 'standard' || ctx.row.items.length > 64
-      || ctx.row.items.some(card => card.network || card.kind === 'episode' || (card.cardShape && card.cardShape !== 'poster'))) return;
-  }
+  if (env.route === 'home' && !horizontal) return;
   if (horizontal) {
     const rail = findRail(node, ctx, env);
     if (!rail || rail.box !== node || !ctx.row) return;
+    if (!supportedRailChildren(node, rail.repeat, ctx, env)) return;
     const lane = laneFor(node, rail.repeat, ctx, host, inherited, width, fontScale, true, drawnAs(ctx.row));
     if (!lane) return;
     const style = ownStyle(node, ctx, host, inherited).style;
-    return { key: lane.lane.id, mode: 'rows', lanes: [lane], horizontal: true, header: [],
+    return { key: lane.lane.id, mode: 'rows', lanes: [lane], horizontal: true, pager: !!node.pager, header: [],
       height: lane.lane.cardHeight + n(style.paddingTop) + n(style.paddingBottom), insetTop: n(style.paddingTop),
       insetBottom: n(style.paddingBottom) };
   }
@@ -309,7 +380,7 @@ export function planCollection(node: Box, ctx: Ctx, host: SkinHost, inherited: I
     for (const context of rowItems) {
       if (!context.row) return;
       const rail = findRail(found.candidate.item, context, env);
-      if (!rail) return;
+      if (!rail || rail.box.pager || !supportedRailChildren(rail.box, rail.repeat, context, env)) return;
       const rowStyle = ownStyle(found.candidate.item, context, host, inherited);
       const plan = laneFor(rail.box, rail.repeat, context, host, rowStyle.inherited, width, fontScale, true, context.key ?? drawnAs(context.row));
       if (!plan) return;

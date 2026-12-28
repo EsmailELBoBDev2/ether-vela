@@ -108,7 +108,21 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var frameCount = 0
   private var worstFrame = 0L
 
-  private class LaneState(var lane: Lane, var ordinal: Int) {
+  private inner class LaneState(var lane: Lane, var ordinal: Int) {
+    private var cachedTracks: List<Track>? = null
+    private var widths = IntArray(0)
+
+    fun widthBefore(index: Int): Int {
+      val tracks = lane.tracks ?: return index * pixels(lane.cardWidth)
+      if (tracks !== cachedTracks) {
+        val sums = IntArray(tracks.size + 1)
+        for (i in tracks.indices) sums[i + 1] = sums[i] + pixels(tracks[i].width)
+        widths = sums
+        cachedTracks = tracks
+      }
+      return widths[index.coerceIn(0, widths.lastIndex)]
+    }
+
     val cards = android.util.SparseArray<Card>()
     var adapter: Cards? = null
     var lastRange: IntRange? = null
@@ -391,10 +405,36 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (accepted.isNotEmpty()) onApplied(mapOf("generation" to generation, "sequence" to sequence))
   }
 
+  /** Logical horizontal offset, including the real lengths of mixed tracks. */
+  private fun railOffset(state: LaneState, first: Int): Int? {
+    val manager = outer.layoutManager as? LinearLayoutManager ?: return null
+    val item = manager.findViewByPosition(first) ?: return null
+    val before = state.widthBefore(first)
+    val leading = if (rtl) outer.width - outer.paddingRight - manager.getDecoratedRight(item)
+      else manager.getDecoratedLeft(item) - outer.paddingLeft
+    return (before + first * pixels(state.lane.columnGap) - leading).coerceAtLeast(0)
+  }
+
+  private fun railWidth(state: LaneState): Int {
+    val lane = state.lane
+    return state.widthBefore(lane.total) + (lane.total - 1).coerceAtLeast(0) * pixels(lane.columnGap) +
+      pixels(lane.leading) + pixels(lane.trailing)
+  }
+
   private fun applyCommand(value: JSONObject) {
     val layout = model ?: return
     if (value.optInt("generation") != layout.generation || value.optInt("serial") <= serial) return
     serial = value.getInt("serial")
+    if (layout.horizontal && value.has("offset")) {
+      val state = layout.lanes.firstOrNull()?.let { data[it.id] } ?: return
+      val first = (outer.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: return
+      val current = railOffset(state, first) ?: return
+      val next = pixels(value.float("offset")).coerceIn(0, (railWidth(state) - outer.width).coerceAtLeast(0))
+      val delta = (next - current) * (if (rtl) -1 else 1)
+      if (value.optBoolean("animated") && !layout.reduceMotion) outer.smoothScrollBy(delta, 0)
+      else outer.scrollBy(delta, 0)
+      return
+    }
     val lane = value.optString("lane", layout.lanes.firstOrNull()?.id ?: return)
     val index = value.optInt("index", -1)
     if (index < 0) {
@@ -454,7 +494,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         row.report()
       }
     }
-    if (!layout.horizontal) {
+    if (layout.horizontal && layout.pager) {
+      val state = layout.lanes.firstOrNull()?.let { data[it.id] } ?: return
+      val offset = railOffset(state, first) ?: return
+      onCollectionScroll(mapOf("generation" to layout.generation, "offset" to offset / density, "index" to first,
+        "width" to outer.width / density, "contentWidth" to railWidth(state) / density))
+    } else if (!layout.horizontal) {
       onCollectionScroll(mapOf("generation" to layout.generation, "offset" to outerOffset / density,
         "index" to (first - 1).coerceAtLeast(0)))
     }
@@ -624,9 +669,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (focus && card != null && card.requestFocus()) return
     val manager = recycler.layoutManager as? LinearLayoutManager ?: return
     val before = manager.findFirstVisibleItemPosition()
+    val lane = pendingFocus?.lane?.let { data[it]?.lane } ?: model?.lanes?.firstOrNull()
     val stride = if (manager.orientation == RecyclerView.HORIZONTAL)
-      model?.lanes?.firstOrNull()?.let { pixels(it.cardWidth + it.columnGap) } ?: 0
-    else model?.lanes?.firstOrNull()?.let { pixels(it.cardHeight + it.rowGap) } ?: 0
+      lane?.let { pixels((it.tracks?.getOrNull(index)?.width ?: it.cardWidth) + it.columnGap) } ?: 0
+    else lane?.let { pixels(it.cardHeight + it.rowGap) } ?: 0
     val extent = if (manager.orientation == RecyclerView.HORIZONTAL) recycler.width else recycler.height
     manager.scrollToPositionWithOffset(position, if (!focus || position < before) 0 else (extent - stride).coerceAtLeast(0))
     if (focus) recycler.postOnAnimation { tryPending(recycler, prefix) }
@@ -730,8 +776,18 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, index: Int) {
       val view = holder.itemView as CollectionCardView
       val lane = state.lane
+      val track = lane.tracks?.getOrNull(index).takeIf { horizontal }
+      val height = pixels(track?.height ?: lane.cardHeight)
       val params = RecyclerView.LayoutParams(
-        if (horizontal) pixels(lane.cardWidth) else LayoutParams.MATCH_PARENT, pixels(lane.cardHeight))
+        if (horizontal) pixels(track?.width ?: lane.cardWidth) else LayoutParams.MATCH_PARENT, height)
+      if (horizontal && track != null) {
+        val room = (pixels(lane.cardHeight) - height).coerceAtLeast(0)
+        params.topMargin = when (lane.align) {
+          "center" -> room / 2
+          "end" -> room
+          else -> 0
+        }
+      }
       if (horizontal && index + 1 < lane.total) params.marginEnd = pixels(lane.columnGap)
       if (!horizontal) {
         val column = index % lane.columns
@@ -741,7 +797,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         params.bottomMargin = pixels(lane.rowGap)
       }
       if (view.layoutParams?.width != params.width || view.layoutParams?.height != params.height ||
-        (view.layoutParams as? RecyclerView.LayoutParams)?.marginEnd != params.marginEnd) view.layoutParams = params
+        (view.layoutParams as? RecyclerView.LayoutParams)?.let {
+          it.marginEnd != params.marginEnd || it.marginStart != params.marginStart ||
+            it.topMargin != params.topMargin || it.bottomMargin != params.bottomMargin
+        } != false) view.layoutParams = params
       view.bind(Position(lane.id, index), state.cards[index])
     }
 
