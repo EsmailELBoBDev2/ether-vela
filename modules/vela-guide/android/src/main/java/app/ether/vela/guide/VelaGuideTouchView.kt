@@ -40,7 +40,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private val metrics = GuideMetrics("Vela native guide")
   private val windowGate = GuideEventGate(100)
   private val lineupDecoder = GuideDecoder(::decodeTouchLineup) { pendingLineup = it; applyPending() }
-  private val dataDecoder = GuideDecoder(::decodeTouchData) { pendingData = it; applyPending() }
+  // A slow decoder may always have a newer viewport queued. Apply each completed generation
+  // in order so the rows it prepared can be retained before the finger reaches them.
+  private val dataDecoder = GuideDecoder(::decodeTouchData, applyCompleted = true) { pendingData = it; applyPending() }
   private val groupsDecoder = GuideDecoder(::decodeTouchGroups, ::applyGroups)
   private var groupChoices: GuideTouchGroups? = null
   private var groupJson: String? = null
