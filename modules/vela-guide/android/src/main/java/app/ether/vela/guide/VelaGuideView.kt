@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -96,6 +97,20 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       val layer = ReactFindViewUtil.findView(rootView, hidden)
       layer?.visibility = View.INVISIBLE
       Log.i("VelaGuide", "diagnostic $mode applied=${layer != null}")
+    }
+    if (mode in setOf("scrims-off", "scrims-cache", "art-off")) post {
+      val hero = ReactFindViewUtil.findView(rootView, "vela-guide-hero") as? ViewGroup ?: return@post
+      val layers = List(hero.childCount, hero::getChildAt)
+      val targets = if (mode == "art-off") {
+        layers.filter { it.getTag(com.facebook.react.R.id.react_test_id) == "guide-programme-art" }
+      } else {
+        layers.filter { it.javaClass.simpleName == "LinearGradientView" }
+      }
+      targets.forEach { layer ->
+        if (mode == "scrims-cache") layer.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        else layer.visibility = View.INVISIBLE
+      }
+      Log.i("VelaGuide", "diagnostic $mode applied=${targets.size}")
     }
     var view: android.view.View? = parent as? android.view.View
     while (view != null) {
