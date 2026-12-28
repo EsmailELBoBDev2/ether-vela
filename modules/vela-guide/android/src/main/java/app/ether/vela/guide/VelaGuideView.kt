@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import app.ether.vela.player.GuidePreviewMotion
 import com.facebook.react.uimanager.util.ReactFindViewUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
@@ -31,6 +32,20 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val logos = GuideLogos(context, ::requestFrame)
   private val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
   private val clock = Choreographer.getInstance()
+  private val holdPreview = GuidePreviewMotion.appliesTo(context)
+  private var previewHeld = false
+  private var previewReleaseQueued = false
+  private var previewReleaseAt = 0L
+  private val releasePreview = Runnable {
+    previewReleaseQueued = false
+    if (!horizontal.moving && !vertical.moving && heldKey == KeyEvent.KEYCODE_UNKNOWN) setPreviewHeld(false)
+  }
+
+  private fun setPreviewHeld(hold: Boolean) {
+    if (!holdPreview || previewHeld == hold) return
+    previewHeld = hold
+    GuidePreviewMotion.hold(rootView, hold)
+  }
   private val lineupDelivery = GuideLineupDelivery<GuideLineup, GuideData>()
   private val lineupDecoder = GuideDecoder(::decodeTouchLineup) { value ->
     pendingLineup = null
@@ -221,6 +236,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     trimGuideRows(rows, value, lineup)
     if (value.delivery > 0) onDataApplied(mapOf("delivery" to value.delivery))
     if (diagnostics && heldKey != KeyEvent.KEYCODE_UNKNOWN) {
+      Log.i("VelaGuide", "diagnostic listings delivery=${value.delivery} start=${value.startsAt} ranges=${value.loadedRanges}")
       val first = value.rows.firstOrNull()?.let { lineup.index[it.id] } ?: -1
       val last = value.rows.lastOrNull()?.let { lineup.index[it.id] } ?: -1
       val supplied = value.rows.count { it.intervals.cells.isNotEmpty() }
@@ -394,6 +410,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         val began = heldKey != keyCode
         heldKey = keyCode
         if (began) {
+          if (holdPreview) {
+            removeCallbacks(releasePreview)
+            previewReleaseQueued = false
+            setPreviewHeld(true)
+          }
           travelSpeed = 0.0
           heldAt = SystemClock.uptimeMillis()
           heldMeasured = false
@@ -527,6 +548,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
     heldKey = KeyEvent.KEYCODE_UNKNOWN
     travelSpeed = 0.0
+    if (hadInput && previewHeld) previewReleaseAt = SystemClock.uptimeMillis() + 300L
     if (hadInput) selectionChanged(focused = wasFocused)
     windowAtRest = windowAtRest || hadInput
     requestFrame()
@@ -686,6 +708,10 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val held = heldKey != KeyEvent.KEYCODE_UNKNOWN
     if (refocusPending && isFocused && !held) selectionChanged()
     if (movingBefore && !moving) windowAtRest = true
+    if (previewHeld && !held && !moving && !previewReleaseQueued) {
+      previewReleaseQueued = true
+      postDelayed(releasePreview, (previewReleaseAt - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+    }
     reportWindow(current, windowAtRest && !moving && !held)
     removeCallbacks(logoQuiet)
     if (!moving && !held) postDelayed(logoQuiet, 110)
@@ -744,6 +770,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun stopWork() {
     clock.removeFrameCallback(frame)
+    removeCallbacks(releasePreview)
+    previewReleaseQueued = false
+    setPreviewHeld(false)
     scheduled = false
     lastFrame = 0L
     removeCallbacks(logoQuiet)

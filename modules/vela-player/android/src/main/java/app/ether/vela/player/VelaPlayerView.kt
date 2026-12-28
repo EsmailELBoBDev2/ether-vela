@@ -549,5 +549,21 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   companion object {
     /** The views alive now, so the module can pause them when the app goes to the background. */
     val live = mutableSetOf<VelaPlayerView>()
+
+    fun holdGuidePreview(root: View, hold: Boolean) {
+      for (view in live) {
+        if (view.rootView === root) view.controller.setGuideMotion(hold)
+      }
+    }
   }
+}
+
+object GuidePreviewMotion {
+  /** Legacy 32-bit Allwinner TVs share GPU bandwidth with the live preview. */
+  fun appliesTo(context: Context): Boolean =
+    android.os.Build.SUPPORTED_64_BIT_ABIS.isEmpty() &&
+      android.os.Build.HARDWARE.startsWith("sun50i") &&
+      DeviceProfile.read(context)["totalMemoryMiB"].let { it is Int && it in 1..2048 }
+
+  fun hold(root: View, hold: Boolean) = VelaPlayerView.holdGuidePreview(root, hold)
 }

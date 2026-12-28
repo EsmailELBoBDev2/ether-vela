@@ -77,6 +77,9 @@ internal class PlayerController(
   /** A start-over plan's position, checked once its live window is known: live HLS may join at the edge. */
   private var pendingLiveStart: Double? = null
   private var wantsPlay = true
+  private var guideMotion = false
+  private val holdingGuidePicture get() = guideMotion && ambient && report.muted
+  private val playWhenAllowed get() = wantsPlay && !holdingGuidePicture
   private var preroll = false
   private var displayFacts: VideoFacts? = null
   private var awaitingDisplayFacts = false
@@ -87,9 +90,11 @@ internal class PlayerController(
     set(value) {
       if (value && !field) clearPlaybackDisplay()
       if (value) MediaSessionHub.release(this)
+      if (!value) guideMotion = false
       field = value
       report.ambient = value
       updateDefaultMute()
+      updateGuidePicture()
     }
 
   /** One tile of a multiview grid: muted until a mute command, never the display's mode. */
@@ -112,6 +117,20 @@ internal class PlayerController(
 
   private fun applyOutputVolume() {
     engine?.volume(if (report.muted) 0f else report.volume.toFloat())
+    updateGuidePicture()
+  }
+
+  fun setGuideMotion(hold: Boolean) {
+    if (!ambient || guideMotion == hold) return
+    guideMotion = hold
+    updateGuidePicture()
+  }
+
+  private fun updateGuidePicture() {
+    val hold = holdingGuidePicture
+    if (report.holdingGuidePicture == hold) return
+    report.holdingGuidePicture = hold
+    engine?.play(playWhenAllowed)
   }
 
   /** Whether this view may set the display's mode: full watch only, never a preview or a tile. */
@@ -123,7 +142,7 @@ internal class PlayerController(
     wantsPlay = !enabled
     val current = engine as? Media3Engine ?: return
     current.setAudioFocus(ownsDisplay)
-    current.play(wantsPlay)
+    current.play(playWhenAllowed)
     if (ownsDisplay) {
       preferPlaybackDisplay()
       if (systemMediaControls) MediaSessionHub.claim(context, this)
@@ -247,7 +266,7 @@ internal class PlayerController(
       if (previous != null && !next.live && client != null && reload != null && path.readiness == "ready" &&
         (next.renderableSidecarIds() - previous.renderableSidecarIds()).isNotEmpty()) {
         client.load(reload, next, state.position, keepAdaptive = true)
-        client.play(wantsPlay)
+        client.play(playWhenAllowed)
         report.publish(state, pendingSeek, force = true)
         return
       }
@@ -444,7 +463,7 @@ internal class PlayerController(
               readRetry = null
               if (engine === client) {
                 client.load(url, this.plan ?: plan, position)
-                client.play(wantsPlay)
+                client.play(playWhenAllowed)
               }
             }.also { main.postDelayed(it, wait) }
           } else {
@@ -464,7 +483,7 @@ internal class PlayerController(
     if (ownsDisplay) preferPlaybackDisplay()
     applyOutputVolume()
     client.setForeground(foreground)
-    client.play(wantsPlay)
+    client.play(playWhenAllowed)
     client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
     if (ownsDisplay && systemMediaControls) MediaSessionHub.claim(context, this)
     report.publish(state, null, force = true)
@@ -721,7 +740,7 @@ internal class PlayerController(
         if (plan?.live == true && pendingSeek == null && window != null) {
           LiveTimeline.resumeTarget(window, state.livePosition)?.let { seek(it) }
         }
-        engine?.play(true)
+        engine?.play(playWhenAllowed)
       }
       "pause" -> {
         wantsPlay = false
