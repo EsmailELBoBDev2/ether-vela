@@ -535,6 +535,19 @@ ${focusAwareClipping}
       // The down can close its list synchronously. Its up still belongs to the old selection.
       if (releaseListSelect || (listSelect && velaListSelectDown && event.repeatCount > 0)) return true
       if (dispatchVelaSearchKey(event)) return true
+      app.ether.vela.player.PlaybackControls.observeKey(window.decorView, event)
+      if (currentFocus is app.ether.vela.player.PlaybackControls.KeyOwner) {
+        when (event.keyCode) {
+          android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+          android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+          android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+          android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN)
+              app.ether.vela.player.PlaybackControls.noteKey(event.eventTime)
+            return super.dispatchKeyEvent(event)
+          }
+        }
+      }
       val type = when (event.keyCode) {
         android.view.KeyEvent.KEYCODE_DPAD_UP -> "up"
         android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "down"

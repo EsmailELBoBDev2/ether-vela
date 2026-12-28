@@ -28,6 +28,8 @@ final class VelaPlayerView: ExpoView {
     }
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil { PlaybackControls.views.remove(self) }
+        else { PlaybackControls.views.add(self) }
         #if os(iOS)
         // iOS takes the view out of its window when the app leaves the foreground. That is not the viewer
         // leaving the page: a watch plays on behind the home screen (UIBackgroundModes audio) or in its
@@ -59,6 +61,15 @@ final class VelaPlayerView: ExpoView {
     }
     #endif
     override func layoutSubviews() { super.layoutSubviews(); session.layout() }
+    func readControls(session id: String, source: Int) -> PlaybackControls.Clock? {
+        guard window != nil else { return nil }
+        return session.readControls(session: id, source: source)
+    }
+
+    func performControls(session id: String, source: Int, action: String, seconds: Double) -> Bool {
+        window != nil && session.performControls(session: id, source: source, action: action, seconds: seconds)
+    }
+
     func commitProps() { session.commitProps() }
     func setAmbient(_ value: Bool) { session.setAmbient(value) }
     func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }

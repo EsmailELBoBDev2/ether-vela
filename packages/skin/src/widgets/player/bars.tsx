@@ -5,12 +5,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { findNodeHandle, Platform, Pressable, Text, useWindowDimensions, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
 import { useHost } from '../../host';
-import { ChromeButton, focusPlayerButton, OutlineInside, RowFocus, type RowFocusEvent } from './button';
+import { NativeButtons, ChromeButton, focusPlayerButton, OutlineInside, RowFocus, type RowFocusEvent } from './button';
 import { ChapterList, ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
 import { nextButtonLabel } from './next-title';
@@ -27,7 +27,8 @@ import { playbackEndsAt } from './paused-info-model';
 import { scrubberReach, seekPreviewSource, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
-import type { RemoteTimeline } from './remote-actions';
+import { SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
+import { sameNativeControlsSource } from './native-controls-contract';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import {
@@ -73,12 +74,20 @@ function shownStyle(look: PlayerLook, visible: boolean): ViewStyle {
 
 /** Hidden controls leave the focus tree. Native TV removes its focus guides as well so
  * they cannot retain a destination in the hidden row. */
-function FocusZone({ visible, style, backdrop, children }: {
+function FocusZone({ visible, style, backdrop, children, Layer, armed, still, onControlMove }: {
+  Layer?: PlayerChromeState['NativeControlsLayer'];
+  onControlMove?: import('./native-controls-contract').NativeControlsLayerProps['onControlMove'];
+  armed?: boolean;
+  still?: boolean;
   visible: boolean;
   style: ViewStyle;
   backdrop: ReactNode;
   children: ReactNode;
 }) {
+  if (Layer) return <Layer shown={visible} armed={!!armed} still={!!still} onControlMove={onControlMove}
+    diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}>
+    {backdrop}{children}
+  </Layer>;
   return (
     <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={style} {...focusZoneProps(Platform.OS, visible)}>
       {backdrop}
@@ -183,6 +192,9 @@ function BarFactRow({ look, facts, openInfo, start, available, fade }: {
 }
 
 interface TopProps {
+  Layer?: PlayerChromeState['NativeControlsLayer'];
+  Button?: PlayerChromeState['NativeControlsButton'];
+  armed?: boolean;
   menuOpen: boolean;
   closeButton: React.RefObject<Focusable | null>;
   facts: BarFacts;
@@ -202,7 +214,7 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, logo, episode, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
+export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, logo, episode, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts, Layer, Button, armed }: TopProps) {
   const { image } = useHost();
   const [failedLogo, setFailedLogo] = useState<string>();
   const source = useMemo(() => logo && image(logo), [image, logo]);
@@ -226,7 +238,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
-    <FocusZone visible={visible} style={shown} backdrop={
+    <FocusZone visible={visible} Layer={Layer} armed={armed} still={look.still || look.tv} style={shown} backdrop={
       <LinearGradient
         testID="player-top-scrim"
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
@@ -235,7 +247,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
         pointerEvents="none"
       />
     }>
-      <View
+      <NativeButtons.Provider value={Button}><View
         pointerEvents={menuOpen ? 'box-none' : 'auto'}
         testID="player-top-bar"
         {...(web ? { dataSet: { velaPlayerHeader: visible ? 'visible' : 'hidden' } } : {})}
@@ -281,12 +293,15 @@ export const TopBar = memo(function TopBar({ menuOpen, look, channel, title, log
         {showFacts ? <BarFactRow look={look} facts={facts} openInfo={nonTvInfo} start={factsStart}
           available={factsWidth} fade={fade} /> : null}
         {nonTvInfo ? <InfoButton look={look} open={nonTvInfo} /> : null}
-      </View>
+      </View></NativeButtons.Provider>
     </FocusZone>
   );
 });
 
 interface BottomProps {
+  infoOpen?: boolean;
+  onInputActivity?(): void;
+  noteNativeSeek?(seconds: number): void;
   closeButton: React.RefObject<Focusable | null>;
   rowInfoAvailable: boolean;
   nextTab?: number;
@@ -353,6 +368,17 @@ const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : l
 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
+  const latestLive = useRef(props.live);
+  latestLive.current = props.live;
+  const liveActions = useMemo(() => ({
+    backToLive: () => latestLive.current.backToLive(),
+    leftLive: () => latestLive.current.leftLive(),
+    startOver: () => latestLive.current.startOver?.(),
+    zap: (step: -1 | 1) => latestLive.current.zap(step),
+  }), []);
+  const toolbarLive = state.NativePlayerControls
+    ? { ...props.live, ...liveActions, startOver: props.live.startOver ? liveActions.startOver : null }
+    : props.live;
   const next = state.nextEpisode;
   const phoneNext = look.phoneRow && !props.live.live && next?.episode.kind === 'episode';
   const confirmKey = phoneNext && visible && !blocked && !opened
@@ -411,6 +437,7 @@ export function BottomBar(props: BottomProps) {
   useLayoutEffect(() => {
     if (nativeEntry) sendHandoff({ type: 'availability', origin: rowOrigin.current?.id });
   }, [nativeEntry, props.rowInfoAvailable, rowOrigin, sendHandoff]);
+  const activity = props.onInputActivity;
   const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
     if (event === 'attach') {
       rowControls.current.add(id);
@@ -418,13 +445,14 @@ export function BottomBar(props: BottomProps) {
     }
     if (event === 'detach') rowControls.current.delete(id);
     if (event === 'focus') {
+      activity?.();
       rowOrigin.current = { id };
       if (nativeEntry) sendHandoff({ type: 'row focus', id });
     } else if (rowOrigin.current?.id === id) {
       rowOrigin.current = undefined;
       if (nativeEntry) sendHandoff({ type: 'opener blur', id, at: performance.now() });
     }
-  }, [nativeEntry, rowControls, rowOrigin, sendHandoff]);
+  }, [nativeEntry, rowControls, rowOrigin, sendHandoff, activity]);
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, look.touch);
@@ -433,7 +461,17 @@ export function BottomBar(props: BottomProps) {
   const { sink } = phoneRowFit(phoneRow, padding);
   const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
-    <FocusZone visible={visible} style={shown} backdrop={
+    <FocusZone visible={visible} Layer={state.NativeControlsLayer} armed={state.routeFocused !== false && !blocked && !opened && !props.infoOpen}
+      still={look.still || look.tv} style={shown}
+      onControlMove={({ nativeEvent: { id, previous } }) => {
+        if (previous === SCRUBBER_TEST_ID) props.onTimelineFocus?.(false);
+        else if (previous) noteRowFocus(previous, 'blur');
+        if (id === SCRUBBER_TEST_ID) {
+          activity?.();
+          props.onTimelineFocus?.(true);
+        } else if (id) noteRowFocus(id, 'focus');
+      }}
+      backdrop={
       <LinearGradient
         colors={[clear(look.scrim), look.scrim, look.scrim]}
         locations={[0, 0.45, 1]}
@@ -450,6 +488,7 @@ export function BottomBar(props: BottomProps) {
       >
         {/* The controls alone, without the fade above them or the padding under them, are what the
             chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
+        <NativeButtons.Provider value={state.NativeControlsButton}>
         <View style={{ gap: look.size(phoneRow ? 8 : look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height + sink)}>
         {state.actionError && !state.failure ? (
           <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
@@ -483,15 +522,16 @@ export function BottomBar(props: BottomProps) {
             <LiveStatusLine look={look} watch={props.live} />
             {look.small && !props.live.window?.seekable && !props.live.archive && props.live.behind <= 0
               ? <LiveMark look={look} watch={props.live} /> : null}
-            {props.live.window?.seekable ? <LiveTimeline {...props} /> : null}
+            {props.live.window?.seekable ? state.NativePlayerControls && state.plan ? <NativeTimeline {...props} /> : <LiveTimeline {...props} /> : null}
           </View>
         ) : (
           <Timeline {...props} />
         )}
         <RowFocus.Provider value={noteRowFocus}>
-          <SteadyControls {...props} nextTab={nextTab ?? undefined} phoneNext={phoneNext ? pressNext : undefined} />
+          <SteadyControls {...props} live={toolbarLive} nextTab={nextTab ?? undefined} phoneNext={phoneNext ? pressNext : undefined} />
         </RowFocus.Provider>
         </View>
+        </NativeButtons.Provider>
         {nativeEntry && rowArmed && props.rowInfoAvailable ? (
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
@@ -505,7 +545,87 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The VOD timeline and its time labels. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, informational, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
+function Timeline(props: BottomProps) {
+  return props.state.NativePlayerControls && props.state.plan
+    ? <NativeTimeline {...props} />
+    : <ReactTimeline {...props} />;
+}
+
+function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, informational, onTimelineFocus, timelineNextFocusUp, onTimelineNode, live, onActive, seek, noteNativeSeek, onInputActivity }: BottomProps) {
+  const Surface = state.NativePlayerControls!;
+  const plan = state.plan!;
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useLayoutEffect(() => {
+    onTimelineNode?.(findNodeHandle(ref.current) ?? undefined);
+    return () => onTimelineNode?.(undefined);
+  }, [onTimelineNode]);
+  const steps = state.playbackChoices ?? defaultPlaybackChoices;
+  const font = look.text(12, 400, look.inkSecondary);
+  const reach = scrubberReach(look.tv, look.touch);
+  const trackHeight = look.size(look.tv ? 30 : 22);
+  const { fontScale } = useWindowDimensions();
+  const labelHeight = Math.ceil(Math.max(look.size(18) * fontScale, reach.below));
+  const [preview, setPreview] = useState('');
+  const pending = useRef<(() => void) | undefined>(undefined);
+  const previewActive = useRef(false);
+  useEffect(() => () => {
+    pending.current?.();
+    pending.current = undefined;
+    if (previewActive.current) {
+      previewActive.current = false;
+      onActive(false);
+    }
+  }, [state.thumbnail, plan.sessionId, plan.sourceGeneration, onActive]);
+  const showPreview = ({ nativeEvent: { request, session, source, seconds } }: Parameters<import('./native-controls-contract').NativePlayerControlsProps['onPreview']>[0]) => {
+    if (!sameNativeControlsSource(plan, { session, source })) return;
+    pending.current?.();
+    pending.current = undefined;
+    previewActive.current = seconds !== undefined;
+    onActive(previewActive.current);
+    if (seconds === undefined) { setPreview(''); return; }
+    if (!state.thumbnail || live.live) return;
+    const thumbnail = state.thumbnail;
+    const refresh = () => {
+      const frame = thumbnail.frame(seconds);
+      if (frame) setPreview(JSON.stringify({ ...frame, request, session: plan.sessionId, source: plan.sourceGeneration }));
+    };
+    pending.current = thumbnail.subscribe(refresh);
+    refresh();
+  };
+  const model = {
+    session: plan.sessionId, source: plan.sourceGeneration, label: msg('ui.playbackPosition'),
+    back: steps.seekBack, forward: steps.seekForward,
+    marks: view.chapters.map(chapter => chapter.seconds).filter(seconds => seconds > 0),
+    segments: plan.markers?.map(mark => [mark.startSeconds, mark.endSeconds, mark.kind === 'credits' ? look.inkQuiet : look.accent] as const) ?? [],
+    live: live.live, liveLabel: msg('data.live'), liveColor: look.live,
+    livePrefix: live.archive === 'startOver' ? msg('catchUp.startOver') + ' · ' : '',
+    endsAt: msg('player.pause.endsAt', { time: '{time}' }) + ' ·',
+    wallOffset: live.window ? live.windowStartAt / 1000 - live.window.start : 0,
+    barThickness: look.size(4), focusThickness: look.size(6), halo: look.focusHalo,
+    previewWidth: look.size(look.tv ? 240 : 176), popover: look.popover,
+    font: font.fontFamily, fontSize: font.fontSize ?? 12, trackHeight, labelHeight, thumbRadius: look.size(7),
+    strong: look.trackStrong, track: look.track, ink: look.ink, secondary: look.inkSecondary,
+    accent: look.accent, page: look.page,
+  };
+  return <Surface ref={ref} model={model} testID={SCRUBBER_TEST_ID} style={{ height: trackHeight + labelHeight }}
+    enabled={!blocked && !opened && state.routeFocused !== false && (visible || !!state.NativeControlsLayer)}
+    preferred={look.tv && visible && !informational && reveal === 'timeline'}
+    diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}
+    nextUp={timelineNextFocusUp} preview={preview} onPreview={showPreview}
+    onCommit={({ nativeEvent: event }) => {
+      if (!sameNativeControlsSource(plan, event) || !Number.isFinite(event.seconds)) return;
+      if (event.handled) noteNativeSeek?.(event.seconds);
+      else seek(event.seconds);
+      onInputActivity?.();
+      onActive(false);
+    }}
+    onTimelineFocus={({ nativeEvent: { focused } }) => {
+      if (focused) onInputActivity?.();
+      onTimelineFocus?.(focused);
+    }} />;
+}
+
+function ReactTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, informational, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
@@ -772,19 +892,19 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: tenFoot ? 'nowrap' : 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
-    <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
+    <NativeButtons.Provider value={undefined}><OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
         dialogKey={props.dialogKey} onDialogEvent={props.onDialogEvent} onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
         focus={props.menuFocus} more={menu === 'more'}
         onPanelLayout={props.onMenuLayout}>
         {contents(menu)}
       </MenuPanel>
-    </RowFocus.Provider></OutlineInside.Provider>
+    </RowFocus.Provider></OutlineInside.Provider></NativeButtons.Provider>
   ) : null;
   // Each TV button is a native focus destination. The play toggle claims focus once on reveal.
   const play = (
     <ChromeButton
-      key={Platform.isTV && visible && !blocked ? 'focus-ready' : 'inactive'}
+      key={!state.NativeControlsButton && Platform.isTV && visible && !blocked ? 'focus-ready' : 'inactive'}
       look={look}
       primary
       preferred={Platform.isTV && visible && !blocked && !props.informational && (reveal === 'toggle' || (!timeline && !rewind))}
@@ -794,6 +914,9 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       size={phoneRow ? PLAYER_BUTTON_WIDTH : overflow ? PHONE_PLAY_WIDTH : 52}
       face={phoneRow ? PHONE_PLAY_FACE : undefined}
       testID="player-toggle"
+      nativeToggle={state.plan && !state.plan.live && !state.disc && state.nativePlayIntent
+        ? { session: state.plan.sessionId, source: state.plan.sourceGeneration } : undefined}
+      onNativeToggle={state.nativePlayIntent}
       buttonRef={toggleRef}
       onPress={() => { if (view.running) live.leftLive(); send({ type: view.running ? 'pause' : 'play' }); }}
     />
@@ -825,7 +948,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       testID="player-cc-button" onPress={() => toggle('subtitles')} />
   );
   const volume = fit === 'full' || look.tv
-    ? <Volume look={look} view={view} send={send} onActive={onActive} slider={!look.tv} />
+    ? <Volume look={look} view={view} send={send} onActive={onActive} slider={!look.tv} NativeSlider={state.NativeControlsVolume} />
     : <ChromeButton look={look} icon={view.muted || view.volume <= 0 ? 'speakerMute' : 'speaker'}
         compact label={names.volume} selected={opened === 'volume'}
         testID="player-volume-button" onPress={() => toggle('volume')} />;
