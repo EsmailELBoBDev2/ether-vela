@@ -25,8 +25,13 @@ function api(rows = channels) {
 const load = (scope: string, ids: string[], rows?: Channel[]) => loadGuide(api(rows) as never, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 }, { clock: () => NOW });
 
 test('opening a 20,000-channel lineup resolves artwork only for rows read by the viewport', async () => {
+  const firstRowsRead: number[] = [];
   const lineup: Channel[] = Array.from({ length: 20_000 }, (_, i) => ({
-    id: `logo-${i}`, name: `Channel ${i}`, number: String(i + 1), kind: 'tv', favorite: false,
+    id: `logo-${i}`, number: String(i + 1), kind: 'tv', favorite: false,
+    get name() {
+      if (firstRowsRead.length < 3) firstRowsRead.push(i);
+      return `Channel ${i}`;
+    },
     guides: [{ id: 'news', name: 'News' }, { id: 'news', name: 'News' }],
     artwork: [{ id: `logo-${i}`, tag: '1', kind: 'logo', sizes: [{ width: 160, height: 90, url: `/logos/${i}` }] }],
   }));
@@ -35,19 +40,20 @@ test('opening a 20,000-channel lineup resolves artwork only for rows read by the
   const model = await loadGuide(source, 0, NOW, 'rows-lazy-logos', {
     origin: 'https://guide.test',
     sized: url => { requestedLogos.push(url.pathname); return url.href; },
-  }, undefined, [], { from: 600, to: 780 }, { clock: () => NOW, opening: ['logo-4'], initialLineup: true });
+  }, undefined, [], { from: 600, to: 780 }, { clock: () => NOW, opening: ['logo-19904'], initialLineup: true });
   const rows = guideClockRows(model);
   expect(rows).toHaveLength(20_000);
   expect(requestedLogos).toHaveLength(0);
-  const viewport = rows.slice(3, 8);
-  expect(viewport.map(row => row.logo)).toEqual([3, 4, 5, 6, 7].map(i => `https://guide.test/logos/${i}`));
-  expect(requestedLogos).toEqual([3, 4, 5, 6, 7].map(i => `/logos/${i}`));
+  expect(firstRowsRead).toEqual([19902, 19903, 19904]);
+  const viewport = rows.slice(19903, 19908);
+  expect(viewport.map(row => row.logo)).toEqual([19903, 19904, 19905, 19906, 19907].map(i => `https://guide.test/logos/${i}`));
+  expect(requestedLogos).toEqual([19903, 19904, 19905, 19906, 19907].map(i => `/logos/${i}`));
   const row = rows[400]!;
   expect(Object.getOwnPropertyDescriptor(row, 'logo')?.enumerable).toBe(true);
   expect({ ...row }).toMatchObject({ logo: 'https://guide.test/logos/400', guideIds: ['news'] });
   expect(row.guideIds).toBe(row.guideIds);
   expect(row.logo).toBe('https://guide.test/logos/400');
-  expect(requestedLogos).toEqual([3, 4, 5, 6, 7, 400].map(i => `/logos/${i}`));
+  expect(requestedLogos).toEqual([19903, 19904, 19905, 19906, 19907, 400].map(i => `/logos/${i}`));
 });
 
 test('a listings answer replaces only its own rows of a 20,000-channel lineup', async () => {

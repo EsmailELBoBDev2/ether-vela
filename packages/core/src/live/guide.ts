@@ -371,15 +371,52 @@ const projections = new Map<string, Map<string, Projection>>();
 const KEPT_ROWS = 512;
 
 // Every channel as a row without listings, shared by all days and answers of one lineup.
-const blankRows = new WeakMap<Channel[], Map<Images | undefined, GuideChannel[]>>();
-function blankGuideRows(channels: Channel[], images?: Images): GuideChannel[] {
+const blankRows = new WeakMap<Channel[], Map<Images | undefined, Promise<GuideChannel[]>>>();
+function blankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>): Promise<GuideChannel[]> {
   let variants = blankRows.get(channels);
   if (!variants) { variants = new Map(); blankRows.set(channels, variants); }
   let rows = variants.get(images);
   if (!rows) {
-    rows = guideLineup(channels).ordered.map(channel => guideRow(channel, images, channel.archiveDays));
-    variants.set(images, rows);
+    const prepared = prepareBlankGuideRows(channels, images, visible);
+    variants.set(images, prepared);
+    void prepared.catch(() => variants.delete(images));
+    rows = prepared;
   }
+  return rows;
+}
+
+async function prepareBlankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>): Promise<GuideChannel[]> {
+  const { ordered, index } = guideLineup(channels);
+  const rows = new Array<GuideChannel>(ordered.length);
+  const began = performance.now();
+  let sliceStarted = began, longest = 0, slices = 1;
+  let prioritized = 0;
+  for (const id of visible) {
+    const at = index.get(id);
+    if (at === undefined) continue;
+    const channel = ordered[at]!;
+    rows[at] = guideRow(channel, images, channel.archiveDays);
+    if (++prioritized === 96) break;
+  }
+  for (let at = 0; at < ordered.length; at++) {
+    if (!rows[at]) {
+      const channel = ordered[at]!;
+      rows[at] = guideRow(channel, images, channel.archiveDays);
+    }
+    // Give input and already-open guide windows a turn before filling the rest of a large lineup.
+    if ((at + 1) % 128 === 0 && at + 1 < ordered.length) {
+      const elapsed = performance.now() - sliceStarted;
+      if (elapsed >= 12) {
+        longest = Math.max(longest, elapsed);
+        slices++;
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        sliceStarted = performance.now();
+      }
+    }
+  }
+  const end = performance.now();
+  guideModelTrace('blank guide row slices', channels.length, slices, Math.round(Math.max(longest, end - sliceStarted) * 10) / 10,
+    Math.round((end - began) * 10) / 10);
   return rows;
 }
 
@@ -563,6 +600,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       },
     };
   };
+  const base = await blankGuideRows(window.channels, images, window.loaded);
   let factsLocale: string | undefined;
   let programmeFacts = new WeakMap<Programme, ReturnType<typeof describe>>();
   const project = (now: number): GuideModel => withLocale(localeJSON, () => {
@@ -683,7 +721,6 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       return value;
     };
     // Only the channels an answer covers get a row of their own; the rest of the lineup stays shared.
-    const base = blankGuideRows(window.channels, images);
     const channels = base.slice();
     let changed = new Set<number>();
     const covered = new Set([...window.loaded, ...window.unavailable, ...grouped.keys(), ...currentByChannel.keys()]);
