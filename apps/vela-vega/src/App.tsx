@@ -32,6 +32,11 @@ import { isSectionScreen } from './route-path';
 const Stack = createVegaStack();
 appRenderTier();
 
+let bundleReadyAt = 0;
+export function markBundleReady() {
+  bundleReadyAt = Date.now();
+}
+
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const sectionReached = useRef(false);
@@ -49,11 +54,13 @@ export function App() {
     return true;
   }, { unhandled: true }), []);
   useEffect(() => {
-    if (config.guideDiagnostics) console.info('VelaVega phase storageStart');
+    const storageStartedAt = config.guideDiagnostics ? Date.now() : 0;
     if (config.probeMedia) void reportMediaProbe().catch(() => console.info('Vela Vega media probe unavailable'));
     void Promise.all([loadPreferences(config.skin), loadSecrets()])
       .then(() => {
-        if (config.guideDiagnostics) console.info('VelaVega phase storageReady');
+        if (config.guideDiagnostics) {
+          console.info(`VelaVega phase storageReady bundle_at_ms=${bundleReadyAt} storage_at_ms=${storageStartedAt} ready_at_ms=${Date.now()}`);
+        }
         setState('ready');
       }, () => setState('error'));
   }, []);
