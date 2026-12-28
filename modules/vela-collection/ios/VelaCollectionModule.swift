@@ -3,6 +3,12 @@ import ExpoModulesCore
 public final class VelaCollectionModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaCollection")
+        #if os(tvOS)
+        Constant("supportsHomeGlide") { true }
+        View(VelaHomeGlideView.self) {
+            Prop("reduceMotion") { (view: VelaHomeGlideView, value: Bool) in view.reduceMotion = value }
+        }
+        #endif
         View(VelaCollectionView.self) {
             Events("onApplied", "onRange", "onItemFocus", "onItemBlur", "onLanePress", "onItemPress",
                    "onItemLongPress", "onReachEdge", "onCollectionScroll", "onPull")
