@@ -357,11 +357,14 @@ final class TVPressScope: ExpoView {
             traceRequest?(target, "declined", pressing, lost)
             return "declined"
         }
-        guard view.responds(to: #selector(ReactViewCommands.handleCommand(_:args:))) else {
+        if let native = view as? PlaybackControlsFocusTarget {
+            native.requestPlaybackFocus()
+        } else if view.responds(to: #selector(ReactViewCommands.handleCommand(_:args:))) {
+            (view as AnyObject).handleCommand?("requestTVFocus", args: [])
+        } else {
             traceRequest?(target, "missing", 0, lost)
             throw Exception(name: "PlayerFocusTargetMissing", description: "Player control \(target) takes no focus command")
         }
-        (view as AnyObject).handleCommand?("requestTVFocus", args: [])
         traceRequest?(target, "granted", 0, lost)
         return "granted"
     }

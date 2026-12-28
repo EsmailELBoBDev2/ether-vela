@@ -30,6 +30,7 @@ object PlaybackControls {
     var liveStart = 0.0
     var liveEdge = 0.0
     var running = false
+    var speed = 1.0
   }
 
   fun read(session: String, source: Int, clock: Clock): Boolean {

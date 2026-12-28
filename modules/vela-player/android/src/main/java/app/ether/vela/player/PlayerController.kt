@@ -693,6 +693,7 @@ internal class PlayerController(
     clock.liveStart = state.live?.start ?: 0.0
     clock.liveEdge = state.live?.edge ?: 0.0
     clock.running = player.playWhenReady
+    clock.speed = player.playbackParameters.speed.toDouble()
     return true
   }
 

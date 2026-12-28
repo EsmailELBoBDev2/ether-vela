@@ -87,10 +87,12 @@ function NativeChromeButton({
     </>
   );
   const model = useMemo(() => ({
-    ink: look.ink, accent: look.accent, hover: look.controlHover, label, id: testID ?? '', toggle: nativeToggle, radius: look.radiusControl,
+    ink: look.ink, accent: look.accent, hover: look.controlHover, popover: look.popover,
+    tooltip: !text, tooltipFont: look.text(12).fontFamily, tooltipSize: look.size(12),
+    label, id: testID ?? '', toggle: nativeToggle, radius: look.radiusControl,
     face, outlineWidth: outline.width, outlineOffset: outline.offset, filled: !!primary,
     selected: !!selected, disabled: !!disabled, tv: look.tv, still: look.still,
-  }), [look, label, testID, nativeToggle, face, outline.width, outline.offset, primary, selected, disabled]);
+  }), [look, label, text, testID, nativeToggle, face, outline.width, outline.offset, primary, selected, disabled]);
   return (
     <Surface ref={ref} testID={testID} preferred={!!preferred} nextForward={nextFocusForward}
       diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} model={model}

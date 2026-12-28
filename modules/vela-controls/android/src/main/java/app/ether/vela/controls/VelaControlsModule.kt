@@ -22,6 +22,27 @@ class VelaControlsModule : Module() {
       Prop("still") { view: NativeControlsLayer, value: Boolean -> view.still = value }
       Prop("diagnostics") { view: NativeControlsLayer, value: Boolean -> view.diagnostics = value }
     }
+    View(NativeControlsVolume::class) {
+      Events("onVolume")
+      Prop("level") { view: NativeControlsVolume, value: Float -> view.applyLevel(value) }
+      Prop("label") { view: NativeControlsVolume, value: String -> view.contentDescription = value }
+      Prop("track") { view: NativeControlsVolume, value: Float ->
+        view.track = value
+        view.invalidate()
+      }
+      Prop("knob") { view: NativeControlsVolume, value: Float ->
+        view.knob = value
+        view.invalidate()
+      }
+      Prop("trackColor") { view: NativeControlsVolume, value: Int ->
+        view.trackColor = value
+        view.invalidate()
+      }
+      Prop("ink") { view: NativeControlsVolume, value: Int ->
+        view.ink = value
+        view.invalidate()
+      }
+    }
     View(NativeControlsButton::class) {
       Events("onControlFocus", "onControlPress")
       Prop("payload") { view: NativeControlsButton, value: String -> view.submit(value) }

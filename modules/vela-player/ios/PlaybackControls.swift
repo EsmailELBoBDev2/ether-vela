@@ -1,5 +1,11 @@
 import UIKit
 
+/// A control which can accept the existing scoped tvOS focus hand-off.
+@MainActor
+public protocol PlaybackControlsFocusTarget: AnyObject {
+    func requestPlaybackFocus()
+}
+
 /// UI-thread playback access for the controls, scoped to the watch and its source.
 @MainActor
 public enum PlaybackControls {
@@ -11,6 +17,7 @@ public enum PlaybackControls {
         public let liveStart: Double
         public let liveEdge: Double
         public let running: Bool
+        public let speed: Double
     }
 
     static let views = NSHashTable<VelaPlayerView>.weakObjects()

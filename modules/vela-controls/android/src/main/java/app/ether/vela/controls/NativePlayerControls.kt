@@ -57,6 +57,9 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private var durationText = ""
   private var durationWidth = 0f
   private var positionWidth = 0f
+  private var finishText = ""
+  private var finishWidth = 0f
+  private var finishMinute = Long.MIN_VALUE
   private var previewText = ""
   private var previewTextWidth = 0f
   private var previewRequest = 0
@@ -110,11 +113,13 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
         model = next
         contentDescription = next.label
         text.typeface = if (next.font.isEmpty()) Typeface.DEFAULT else ReactFontManager.getInstance().getTypeface(next.font, Typeface.NORMAL, context.assets)
-        text.textSize = next.fontSize * resources.displayMetrics.scaledDensity
+        text.textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+          next.fontSize, resources.displayMetrics)
         baseline = -text.ascent()
         marksWidth = -1
         lastDurationSecond = Long.MIN_VALUE
         lastPositionSecond = Long.MIN_VALUE
+        finishMinute = Long.MIN_VALUE
         refresh()
         claimFocus()
       }
@@ -205,13 +210,20 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     val remaining = (if (data.live) end else (end - shown()).coerceAtLeast(0.0)).toLong()
     if (position != lastPositionSecond) {
       lastPositionSecond = position
-      positionText = label(position.toDouble(), data.live)
+      positionText = (if (data.live) data.livePrefix else "") + label(position.toDouble(), data.live)
       positionWidth = text.measureText(positionText)
     }
     if (remaining != lastDurationSecond) {
       lastDurationSecond = remaining
       durationText = if (data.live) "${label(end, true)} · ${data.liveLabel}" else if (end > 0) "-${time(remaining)}" else ""
       durationWidth = text.measureText(durationText)
+    }
+    val minute = if (!data.live && end > 0 && clock.speed > 0)
+      (System.currentTimeMillis() + ((end - shown()).coerceAtLeast(0.0) / clock.speed * 1000).toLong()) / 60_000 else -1
+    if (minute != finishMinute) {
+      finishMinute = minute
+      finishText = if (minute < 0) "" else data.endsAt.replace("{time}", wallClock.format(Date(minute * 60_000)))
+      finishWidth = text.measureText(finishText)
     }
     prepareMarks()
     invalidate()
@@ -299,6 +311,10 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
     canvas.drawText(positionText, if (rtl) width - positionWidth else 0f, y, text)
     canvas.drawText(durationText, if (rtl) 0f else width - durationWidth, y, text)
+    val gap = 4 * density
+    if (finishWidth > 0 && positionWidth + durationWidth + finishWidth + 3 * gap <= width) {
+      canvas.drawText(finishText, if (rtl) durationWidth + gap else width - durationWidth - finishWidth - gap, y, text)
+    }
     if (target.isFinite()) {
       val halfLabel = previewTextWidth / 2 + 6 * density
       val bubbleX = head.coerceIn(minOf(halfLabel, width / 2f), maxOf(width - halfLabel, width / 2f))

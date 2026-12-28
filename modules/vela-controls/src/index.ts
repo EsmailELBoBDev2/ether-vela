@@ -2,7 +2,7 @@ import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modu
 import { createElement, forwardRef, useRef, type ComponentRef, type RefAttributes } from 'react';
 import { Platform, processColor, type View } from 'react-native';
 import type {
-  ControlsButtonView, NativeControlsButtonProps, NativeControlsLayerProps, NativePlayerControlsProps,
+  ControlsButtonView, NativeControlsButtonProps, NativeControlsLayerProps, NativeControlsVolumeProps, NativePlayerControlsProps,
 } from '@vela/skin/src/widgets/player/native-controls-contract';
 
 const available = (Platform.OS === 'android' || Platform.OS === 'ios') && !!requireOptionalNativeModule('VelaControls');
@@ -43,9 +43,9 @@ const Button = available
 
 export const NativeControlsButton: ControlsButtonView | undefined = Button
   ? forwardRef<ButtonHandle, NativeControlsButtonProps>(function NativeControlsButton({ model, ...props }, ref) {
-    const { ink, accent, hover, ...data } = model;
+    const { ink, accent, hover, popover, ...data } = model;
     const payload = usePayload(JSON.stringify({
-      ...data, ink: processColor(ink), accent: processColor(accent), hover: processColor(hover),
+      ...data, ink: processColor(ink), accent: processColor(accent), hover: processColor(hover), popover: processColor(popover),
     }));
     return createElement(Button, { ...props, ref, payload });
   }) : undefined;
@@ -53,3 +53,10 @@ export const NativeControlsButton: ControlsButtonView | undefined = Button
 export const NativeControlsLayer = available
   ? requireNativeViewManager<NativeControlsLayerProps>('VelaControls', 'NativeControlsLayer')
   : undefined;
+
+type VolumeWire = Omit<NativeControlsVolumeProps, 'trackColor' | 'ink'> & { trackColor: number; ink: number };
+const Volume = available ? requireNativeViewManager<VolumeWire>('VelaControls', 'NativeControlsVolume') : undefined;
+
+export const NativeControlsVolume = Volume ? function NativeControlsVolume({ trackColor, ink, ...props }: NativeControlsVolumeProps) {
+  return createElement(Volume, { ...props, trackColor: Number(processColor(trackColor)), ink: Number(processColor(ink)) });
+} : undefined;

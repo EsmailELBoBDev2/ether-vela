@@ -2,7 +2,7 @@ import ExpoModulesCore
 import UIKit
 import VelaPlayer
 
-final class NativeControlsButton: ExpoView {
+final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     let onControlFocus = EventDispatcher()
     let onControlPress = EventDispatcher()
     private static let decoder = DispatchQueue(label: "app.ether.vela.controls.button", qos: .userInitiated)
@@ -13,6 +13,8 @@ final class NativeControlsButton: ExpoView {
     private var preferredPending = false
     private let face = CALayer()
     private let outline = CALayer()
+    private var tooltipView: UILabel?
+    private var tooltipDelay: DispatchWorkItem?
     var diagnostics = false
 
     private struct Model: Decodable {
@@ -27,6 +29,10 @@ final class NativeControlsButton: ExpoView {
         let ink: UInt32
         let accent: UInt32
         let hover: UInt32
+        let popover: UInt32
+        let tooltip: Bool
+        let tooltipFont: String?
+        let tooltipSize: CGFloat
         let radius: CGFloat
         let face: CGFloat
         let outlineWidth: CGFloat
@@ -80,6 +86,7 @@ final class NativeControlsButton: ExpoView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil { hideTooltip() }
         claimPreferred()
     }
 
@@ -116,8 +123,49 @@ final class NativeControlsButton: ExpoView {
         transform = model.tv && isFocused && !model.still ? CGAffineTransform(scaleX: 1.1, y: 1.1) : .identity
     }
 
+    private func scheduleTooltip() {
+        hideTooltip()
+        guard let model, model.tv, model.tooltip, isFocused else { return }
+        let work = DispatchWorkItem { [weak self] in self?.showTooltip() }
+        tooltipDelay = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    private func showTooltip() {
+        guard isFocused, let model, let layer = NativeControlsLayer.containing(self), layer.bounds.width > 0 else { return }
+        let tip = UILabel()
+        tip.text = model.label
+        tip.textColor = ControlsModel.color(model.ink)
+        tip.backgroundColor = ControlsModel.color(model.popover)
+        tip.font = UIFontMetrics.default.scaledFont(for:
+            model.tooltipFont.flatMap { UIFont(name: $0, size: model.tooltipSize) } ?? .systemFont(ofSize: model.tooltipSize))
+        tip.textAlignment = .center
+        tip.isUserInteractionEnabled = false
+        tip.isAccessibilityElement = false
+        tip.clipsToBounds = true
+        tip.layer.cornerRadius = model.radius
+        let anchor = convert(bounds, to: layer)
+        let width = min(layer.bounds.width, 280, tip.intrinsicContentSize.width + 16)
+        let height = tip.intrinsicContentSize.height + 8
+        let x = min(max(0, anchor.midX - width / 2), layer.bounds.width - width)
+        let y = anchor.minY >= height + 6 ? anchor.minY - height - 6 : anchor.maxY + 6
+        tip.frame = CGRect(x: x, y: y, width: width, height: height)
+        layer.addSubview(tip)
+        tooltipView = tip
+    }
+
+    private func hideTooltip() {
+        tooltipDelay?.cancel()
+        tooltipDelay = nil
+        tooltipView?.removeFromSuperview()
+        tooltipView = nil
+    }
+
+    func requestPlaybackFocus() { focusControl() }
+
     @objc private func activate() {
         guard let model, !model.disabled else { return }
+        hideTooltip()
         if let toggle = model.toggle, let clock = PlaybackControls.read(session: toggle.session, source: toggle.source),
            PlaybackControls.perform(session: toggle.session, source: toggle.source, action: clock.running ? "pause" : "play") {
             onControlPress(["id": model.id, "paused": clock.running])
@@ -146,8 +194,11 @@ final class NativeControlsButton: ExpoView {
         if context.nextFocusedView === self {
             preferredPending = false
             reportFocus(true)
+            scheduleTooltip()
+        } else if context.previouslyFocusedView === self {
+            hideTooltip()
+            reportFocus(false)
         }
-        else if context.previouslyFocusedView === self { reportFocus(false) }
         paintFocus()
     }
 

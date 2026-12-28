@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
 import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, nativeClockMoved, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
+import { sameNativeControlsSource } from '../src/widgets/player/native-controls-contract';
 import { present } from '../src/widgets/player/present';
 import { UP_NEXT_LEAD_MAX_SECONDS } from '../src/widgets/player/up-next-model';
 import { pictureProgress } from '../src/widgets/player/picture-progress';
@@ -234,4 +235,12 @@ describe('native transport clock ownership', () => {
     const options = { plan: { sessionId: 's', durationSeconds: 180 }, shown, countdownSeconds: 10 };
     expect(nativeClockMoved(shown, next, undefined, options)).toBe(true);
   });
+});
+
+test('native controls drop late events after replacing the source or the watch', () => {
+  const plan = { sessionId: 'watch', sourceGeneration: 1 };
+  expect(sameNativeControlsSource(plan, { session: 'watch', source: 1 })).toBe(true);
+  expect(sameNativeControlsSource(plan, { session: 'watch', source: 0 })).toBe(false);
+  expect(sameNativeControlsSource(plan, { session: 'other', source: 1 })).toBe(false);
+  expect(sameNativeControlsSource(plan, { session: 'watch' })).toBe(false);
 });

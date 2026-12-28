@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import UIKit
 
 public final class VelaControlsModule: Module {
     public func definition() -> ModuleDefinition {
@@ -17,6 +18,15 @@ public final class VelaControlsModule: Module {
             Prop("armed") { (view: NativeControlsLayer, value: Bool) in view.armed = value }
             Prop("still") { (view: NativeControlsLayer, value: Bool) in view.still = value }
             Prop("diagnostics") { (view: NativeControlsLayer, value: Bool) in view.diagnostics = value }
+        }
+        View(NativeControlsVolume.self) {
+            Events("onVolume")
+            Prop("level") { (view: NativeControlsVolume, value: Double) in view.applyLevel(value) }
+            Prop("label") { (view: NativeControlsVolume, value: String) in view.accessibilityLabel = value }
+            Prop("track") { (view: NativeControlsVolume, value: Double) in view.track = CGFloat(value) }
+            Prop("knob") { (view: NativeControlsVolume, value: Double) in view.knob = CGFloat(value) }
+            Prop("trackColor") { (view: NativeControlsVolume, value: Int) in view.applyTrackColor(UInt32(truncatingIfNeeded: value)) }
+            Prop("ink") { (view: NativeControlsVolume, value: Int) in view.applyInk(UInt32(truncatingIfNeeded: value)) }
         }
         View(NativeControlsButton.self) {
             Events("onControlFocus", "onControlPress")

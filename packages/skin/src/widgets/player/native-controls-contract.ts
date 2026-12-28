@@ -10,6 +10,8 @@ export interface ControlsTimeline {
   segments: readonly (readonly [number, number, string])[];
   live: boolean;
   liveLabel: string;
+  livePrefix: string;
+  endsAt: string;
   liveColor: string;
   wallOffset: number;
   barThickness: number;
@@ -46,6 +48,10 @@ export interface ControlsButtonLook {
   ink: string;
   accent: string;
   hover: string;
+  popover: string;
+  tooltip: boolean;
+  tooltipFont?: string;
+  tooltipSize: number;
   radius: number;
   face: number;
   outlineWidth: number;
@@ -78,4 +84,20 @@ export interface NativeControlsLayerProps extends ViewProps {
   armed: boolean;
   still: boolean;
   diagnostics: boolean;
+}
+
+export interface NativeControlsVolumeProps extends ViewProps {
+  level: number;
+  label: string;
+  track: number;
+  knob: number;
+  trackColor: string;
+  ink: string;
+  onVolume(event: { nativeEvent: { value: number; phase: 'begin' | 'move' | 'end' | 'cancel' } }): void;
+}
+
+/** A late view event cannot apply to a replacement source, even inside the same watch. */
+export function sameNativeControlsSource(plan: { sessionId: string; sourceGeneration: number },
+  event: { session?: string; source?: number }): boolean {
+  return event.session === plan.sessionId && event.source === plan.sourceGeneration;
 }

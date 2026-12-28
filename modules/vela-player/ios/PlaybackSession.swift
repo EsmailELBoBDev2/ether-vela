@@ -928,7 +928,7 @@ final class PlaybackSession {
         return .init(position: position, duration: plan?.durationSeconds ?? state.duration ?? 0,
                      bufferStart: state.localSeekRanges.first?.lowerBound ?? position,
                      bufferEnd: player.controlsBufferEnd.map { timeline.titleTime($0) } ?? position,
-                     liveStart: state.live?.start ?? 0, liveEdge: state.live?.edge ?? 0, running: wantsPlay)
+                     liveStart: state.live?.start ?? 0, liveEdge: state.live?.edge ?? 0, running: wantsPlay, speed: player.controlsRate)
     }
 
     func performControls(session: String, source: Int, action: String, seconds: Double) -> Bool {

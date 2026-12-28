@@ -11,3 +11,4 @@ export const resultsFocus = () => {};
 export const nativeAudioBridge = () => null;
 export const NativeControlsButton = undefined;
 export const NativeControlsLayer = undefined;
+export const NativeControlsVolume = undefined;

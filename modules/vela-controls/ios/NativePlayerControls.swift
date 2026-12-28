@@ -17,6 +17,8 @@ struct ControlsModel: Decodable {
     let segments: [Segment]
     let live: Bool
     let liveLabel: String
+    let livePrefix: String
+    let endsAt: String
     let liveColor: UInt32
     let wallOffset: Double
     let barThickness: CGFloat
@@ -56,7 +58,7 @@ struct ControlsModel: Decodable {
     }
 }
 
-final class NativePlayerControls: ExpoView {
+final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     let onTimelineFocus = EventDispatcher()
     let onCommit = EventDispatcher()
     let onPreview = EventDispatcher()
@@ -90,6 +92,8 @@ final class NativePlayerControls: ExpoView {
     private var normalInk: CGColor?
     private let elapsed = UILabel()
     private let duration = UILabel()
+    private let finish = UILabel()
+    private var finishMinute = -1
     private struct MarkLayout: Equatable {
         let width: CGFloat
         let start: Double
@@ -120,7 +124,7 @@ final class NativePlayerControls: ExpoView {
         super.init(appContext: appContext)
         backgroundColor = .clear
         for item in [track, buffered, played, markers, segmentLayer, liveDot, halo, thumb, previewImage] { layer.addSublayer(item) }
-        for label in [elapsed, duration] {
+        for label in [elapsed, duration, finish] {
             addSubview(label)
             label.isUserInteractionEnabled = false
         }
@@ -167,7 +171,7 @@ final class NativePlayerControls: ExpoView {
         lastDuration = -1
         let font = next.font.flatMap { UIFont(name: $0, size: next.fontSize) }
             ?? UIFont.monospacedDigitSystemFont(ofSize: next.fontSize, weight: .regular)
-        for label in [elapsed, duration] {
+        for label in [elapsed, duration, finish] {
             label.font = UIFontMetrics.default.scaledFont(for: font)
             label.textColor = ControlsModel.color(next.secondary)
         }
@@ -234,12 +238,20 @@ final class NativePlayerControls: ExpoView {
         let length = second(model.live ? end : end - (target ?? clock?.position ?? 0))
         if position != lastElapsed {
             lastElapsed = position
-            elapsed.text = label(Double(position))
+            elapsed.text = (model.live ? model.livePrefix : "") + label(Double(position))
             accessibilityValue = elapsed.text
         }
         if length != lastDuration {
             lastDuration = length
             duration.text = model.live ? label(end) + " · " + model.liveLabel : end > 0 ? "-" + time(length) : ""
+        }
+        let rate = clock?.speed ?? 0
+        let finishAt = !model.live && end > 0 && rate > 0
+            ? Int((Date().timeIntervalSince1970 + max(0, end - (target ?? clock?.position ?? 0)) / rate) / 60) : -1
+        if finishAt != finishMinute {
+            finishMinute = finishAt
+            finish.text = finishAt < 0 ? nil : model.endsAt.replacingOccurrences(of: "{time}",
+                with: wallClock.string(from: Date(timeIntervalSince1970: Double(finishAt) * 60)))
         }
         placeTimeline()
     }
@@ -309,16 +321,18 @@ final class NativePlayerControls: ExpoView {
             preview.position(head: head, above: previewLabel.frame.minY, width: min(bounds.width, model.previewWidth), available: bounds.width)
         }
         CATransaction.commit()
-        elapsed.frame = CGRect(x: 0, y: model.trackHeight, width: bounds.width / 2, height: model.labelHeight)
-        duration.frame = CGRect(x: bounds.width / 2, y: model.trackHeight, width: bounds.width / 2, height: model.labelHeight)
-        elapsed.textAlignment = .natural
-        duration.textAlignment = effectiveUserInterfaceLayoutDirection == .rightToLeft ? .left : .right
-        if effectiveUserInterfaceLayoutDirection == .rightToLeft {
-            let frame = elapsed.frame
-            elapsed.frame = duration.frame
-            duration.frame = frame
-            elapsed.textAlignment = .right
-        }
+        let leftWidth = min(bounds.width / 2, elapsed.intrinsicContentSize.width)
+        let rightWidth = min(bounds.width / 2, duration.intrinsicContentSize.width)
+        let finishWidth = max(0, finish.intrinsicContentSize.width)
+        let rtl = geometry.rtl
+        elapsed.frame = CGRect(x: rtl ? bounds.width - leftWidth : 0, y: model.trackHeight,
+                               width: leftWidth, height: model.labelHeight)
+        duration.frame = CGRect(x: rtl ? 0 : bounds.width - rightWidth, y: model.trackHeight,
+                                width: rightWidth, height: model.labelHeight)
+        let gap: CGFloat = 4
+        finish.isHidden = finish.text == nil || leftWidth + rightWidth + finishWidth + 3 * gap > bounds.width
+        finish.frame = CGRect(x: rtl ? rightWidth + gap : bounds.width - rightWidth - finishWidth - gap,
+                              y: model.trackHeight, width: finishWidth, height: model.labelHeight)
     }
 
     private func step(_ direction: Double, held: Double = 0) {
@@ -414,7 +428,11 @@ final class NativePlayerControls: ExpoView {
     override var canBecomeFocused: Bool { active && model != nil }
 
     private func claimFocus() {
-        guard active, preferredPending, model != nil, window != nil else { return }
+        if preferredPending { requestPlaybackFocus() }
+    }
+
+    func requestPlaybackFocus() {
+        guard active, model != nil, window != nil else { return }
         UIFocusSystem(for: self)?.requestFocusUpdate(to: self)
         UIFocusSystem(for: self)?.updateFocusIfNeeded()
     }
@@ -487,6 +505,7 @@ final class NativePlayerControls: ExpoView {
     }
     #else
     private func claimFocus() {}
+    func requestPlaybackFocus() {}
 
     private func drag(_ touches: Set<UITouch>, finish: Bool) {
         guard active, let x = touches.first?.location(in: self).x, bounds.width > 0,

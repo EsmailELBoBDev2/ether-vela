@@ -13,6 +13,8 @@ internal data class ControlsModel(
   val segments: Array<Segment>,
   val live: Boolean,
   val liveLabel: String,
+  val livePrefix: String,
+  val endsAt: String,
   val wallOffset: Double,
   val liveColor: Int,
   val barThickness: Float,
@@ -46,7 +48,8 @@ internal data class ControlsModel(
         Array(segments.length()) { index ->
           val segment = segments.getJSONArray(index)
           Segment(segment.getDouble(0), segment.getDouble(1), segment.getLong(2).toInt())
-        }, body.getBoolean("live"), body.getString("liveLabel"), body.getDouble("wallOffset"),
+        }, body.getBoolean("live"), body.getString("liveLabel"), body.getString("livePrefix"),
+        body.getString("endsAt"), body.getDouble("wallOffset"),
         body.getLong("liveColor").toInt(), body.getDouble("barThickness").toFloat(),
         body.getDouble("focusThickness").toFloat(), body.getLong("halo").toInt(),
         body.getDouble("previewWidth").toFloat(), body.getLong("popover").toInt(), body.optString("font"),

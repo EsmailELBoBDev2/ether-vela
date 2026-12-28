@@ -5,7 +5,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { findNodeHandle, Platform, Pressable, Text, useWindowDimensions, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
@@ -28,6 +28,7 @@ import { scrubberReach, seekPreviewSource, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import { SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
+import { sameNativeControlsSource } from './native-controls-contract';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import {
@@ -551,12 +552,13 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
   const font = look.text(12, 400, look.inkSecondary);
   const reach = scrubberReach(look.tv, look.touch);
   const trackHeight = look.size(look.tv ? 30 : 22);
-  const labelHeight = Math.max(look.size(18), reach.below);
+  const { fontScale } = useWindowDimensions();
+  const labelHeight = Math.ceil(Math.max(look.size(18) * fontScale, reach.below));
   const [preview, setPreview] = useState('');
   const pending = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => pending.current?.(), [state.thumbnail, plan.sessionId, plan.sourceGeneration]);
   const showPreview = ({ nativeEvent: { request, session, source, seconds } }: Parameters<import('./native-controls-contract').NativePlayerControlsProps['onPreview']>[0]) => {
-    if (session !== undefined && (session !== plan.sessionId || source !== plan.sourceGeneration)) return;
+    if (!sameNativeControlsSource(plan, { session, source })) return;
     pending.current?.();
     pending.current = undefined;
     onActive(seconds !== undefined);
@@ -576,6 +578,8 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
     marks: view.chapters.map(chapter => chapter.seconds).filter(seconds => seconds > 0),
     segments: plan.markers?.map(mark => [mark.startSeconds, mark.endSeconds, mark.kind === 'credits' ? look.inkQuiet : look.accent] as const) ?? [],
     live: live.live, liveLabel: msg('data.live'), liveColor: look.live,
+    livePrefix: live.archive === 'startOver' ? msg('catchUp.startOver') + ' · ' : '',
+    endsAt: msg('player.pause.endsAt', { time: '{time}' }) + ' ·',
     wallOffset: live.window ? live.windowStartAt / 1000 - live.window.start : 0,
     barThickness: look.size(4), focusThickness: look.size(6), halo: look.focusHalo,
     previewWidth: look.size(look.tv ? 240 : 176), popover: look.popover,
@@ -589,7 +593,7 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
     diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}
     nextUp={timelineNextFocusUp} preview={preview} onPreview={showPreview}
     onCommit={({ nativeEvent: event }) => {
-      if (event.session !== plan.sessionId || event.source !== plan.sourceGeneration) return;
+      if (!sameNativeControlsSource(plan, event) || !Number.isFinite(event.seconds)) return;
       if (event.handled) noteNativeSeek?.(event.seconds);
       else seek(event.seconds);
       onInputActivity?.();
@@ -924,7 +928,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       testID="player-cc-button" onPress={() => toggle('subtitles')} />
   );
   const volume = fit === 'full' || look.tv
-    ? <Volume look={look} view={view} send={send} onActive={onActive} slider={!look.tv} />
+    ? <Volume look={look} view={view} send={send} onActive={onActive} slider={!look.tv} NativeSlider={state.NativeControlsVolume} />
     : <ChromeButton look={look} icon={view.muted || view.volume <= 0 ? 'speakerMute' : 'speaker'}
         compact label={names.volume} selected={opened === 'volume'}
         testID="player-volume-button" onPress={() => toggle('volume')} />;

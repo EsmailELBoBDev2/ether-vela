@@ -4,12 +4,17 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.text.TextUtils
+import android.widget.TextView
+import com.facebook.react.common.assets.ReactFontManager
 import android.view.accessibility.AccessibilityNodeInfo
 import app.ether.vela.player.PlaybackControls
 import expo.modules.kotlin.AppContext
@@ -32,6 +37,11 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   private var preferred = false
   private var preferredPending = false
   private var focusLog = false
+  private var tooltipLayer: NativeControlsLayer? = null
+  private var tooltipView: TextView? = null
+  private val buttonLocation = IntArray(2)
+  private val layerLocation = IntArray(2)
+  private val tooltipDelay = Runnable { showTooltip() }
   private var selectDown = -1L
   var diagnostics = false
 
@@ -56,7 +66,7 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
         isSelected = next.selected
         contentDescription = next.label
         alpha = if (next.disabled) 0.35f else 1f
-        if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = next.label
+        if (!next.tv && android.os.Build.VERSION.SDK_INT >= 26) tooltipText = next.label
         paintFocus()
         claimPreferred()
       }
@@ -91,11 +101,60 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
     super.onFocusChanged(focused, direction, previouslyFocusedRect)
     paintFocus()
+    hideTooltip()
+    if (focused && model?.tv == true && model?.tooltip == true) main.postDelayed(tooltipDelay, 600)
     val layer = NativeControlsLayer.containing(this)
     val id = model?.id
     if (layer != null && id != null) layer.moved(id, focused)
     else onControlFocus(mapOf("focused" to focused))
     focusLog = focused
+  }
+
+  override fun onDetachedFromWindow() {
+    hideTooltip()
+    super.onDetachedFromWindow()
+  }
+
+  private fun showTooltip() {
+    val data = model ?: return
+    val layer = NativeControlsLayer.containing(this) ?: return
+    if (!isFocused || !isShown || layer.width <= 0) return
+    val tip = TextView(context).apply {
+      text = data.label
+      setTextColor(data.ink)
+      textSize = data.tooltipSize
+      typeface = if (data.tooltipFont.isEmpty()) Typeface.DEFAULT
+        else ReactFontManager.getInstance().getTypeface(data.tooltipFont, Typeface.NORMAL, context.assets)
+      setSingleLine()
+      ellipsize = TextUtils.TruncateAt.END
+      val pad = (8 * density).toInt()
+      setPadding(pad, pad / 2, pad, pad / 2)
+      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+      background = GradientDrawable().apply {
+        setColor(data.popover)
+        cornerRadius = data.radius * density
+      }
+    }
+    getLocationInWindow(buttonLocation)
+    layer.getLocationInWindow(layerLocation)
+    val maxWidth = minOf(layer.width, (280 * density).toInt())
+    tip.measure(MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST),
+      MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+    val tipWidth = tip.measuredWidth
+    val x = (buttonLocation[0] - layerLocation[0] + (width - tipWidth) / 2).coerceIn(0, layer.width - tipWidth)
+    val above = buttonLocation[1] - layerLocation[1] - tip.measuredHeight - (6 * density).toInt()
+    val y = if (above >= 0) above else buttonLocation[1] - layerLocation[1] + height
+    tip.layout(x, y, x + tipWidth, y + tip.measuredHeight)
+    layer.overlay.add(tip)
+    tooltipView = tip
+    tooltipLayer = layer
+  }
+
+  private fun hideTooltip() {
+    main.removeCallbacks(tooltipDelay)
+    tooltipView?.let { tooltipLayer?.overlay?.remove(it) }
+    tooltipView = null
+    tooltipLayer = null
   }
 
   private fun paintFocus() {
@@ -159,6 +218,7 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
 
   override fun performClick(): Boolean {
     super.performClick()
+    hideTooltip()
     if (!isEnabled) return false
     val data = model ?: return false
     val controls = data.toggle
@@ -179,7 +239,8 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
   }
 
   private data class ButtonModel(
-    val generation: Int, val id: String, val label: String, val toggle: Toggle?, val ink: Int, val accent: Int, val hover: Int,
+    val generation: Int, val id: String, val label: String, val toggle: Toggle?, val ink: Int, val accent: Int, val hover: Int, val popover: Int,
+    val tooltip: Boolean, val tooltipFont: String, val tooltipSize: Float,
     val radius: Float, val face: Float, val outlineWidth: Float, val outlineOffset: Float,
     val filled: Boolean, val selected: Boolean, val disabled: Boolean, val tv: Boolean, val still: Boolean,
   ) {
@@ -191,7 +252,9 @@ internal class NativeControlsButton(context: Context, appContext: AppContext) :
         val body = JSONObject(envelope.getString("body"))
         val toggle = body.optJSONObject("toggle")?.let { Toggle(it.getString("session"), it.getInt("source")) }
         return ButtonModel(envelope.getInt("generation"), body.getString("id"), body.getString("label"), toggle, body.getLong("ink").toInt(),
-          body.getLong("accent").toInt(), body.getLong("hover").toInt(), body.getDouble("radius").toFloat(),
+          body.getLong("accent").toInt(), body.getLong("hover").toInt(), body.getLong("popover").toInt(),
+          body.getBoolean("tooltip"), body.optString("tooltipFont"), body.getDouble("tooltipSize").toFloat(),
+          body.getDouble("radius").toFloat(),
           body.getDouble("face").toFloat(), body.getDouble("outlineWidth").toFloat(),
           body.getDouble("outlineOffset").toFloat(), body.getBoolean("filled"), body.getBoolean("selected"),
           body.getBoolean("disabled"), body.getBoolean("tv"), body.getBoolean("still"))
