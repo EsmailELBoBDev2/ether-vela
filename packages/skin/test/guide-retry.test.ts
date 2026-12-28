@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideClockRows, localeContext, setLocale, VelaError } from '@vela/core';
-import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
+import { LiveController, sameGuideChrome, type LiveOptions } from '../src/widgets/guide/controller';
 import { leftFor, liveGuideLeft, rebasedGuideLeft } from '../src/widgets/guide/geometry';
 import { guideTailPending } from '../src/widgets/guide/timeline';
 import { coversRange } from '../src/widgets/guide/navigation';
@@ -363,6 +363,23 @@ test('a guide-only listing answer arriving after return to Home is not published
     await time.advance(200);
     expect(guideClockRows(controller.view().guide!).find(row => row.id === '59')?.programmes).toEqual([]);
   } finally { closeHome(); controller.dispose(); }
+});
+
+test('native guide chrome can retain its view across listing-only deliveries', async () => {
+  const s = setup();
+  s.fail(false);
+  const close = s.open();
+  try {
+    await s.time.advance(100);
+    const ready = s.controller.view();
+    const guide = ready.guide!;
+    expect(guide).not.toBeNull();
+    expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, channels: [...guideClockRows(guide)] },
+      tile: { ...ready.tile } })).toBe(true);
+    expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, minutes: guide.minutes + 30 } })).toBe(false);
+    expect(sameGuideChrome(ready, { ...ready, tile: { ...ready.tile, fullscreen: true } })).toBe(false);
+    expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, tuneOrder: [...guide.tuneOrder] } })).toBe(false);
+  } finally { close(); s.controller.dispose(); }
 });
 
 test('a failure from an obsolete viewport still gates the next viewport request', async () => {

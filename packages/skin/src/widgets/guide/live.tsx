@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
-import type { LiveController, LiveView, Surface } from './controller';
+import { sameGuideChrome, type LiveController, type LiveView, type Surface } from './controller';
 import type { NativeGuideSurface } from './native-grid';
 import type { GuideRowDrawingProps } from './drawing';
 
@@ -111,16 +111,21 @@ const IDLE: LiveView = {
 const none = () => () => {};
 
 /** The live view, re-rendering on every change; idle where there is no controller. */
-export function useLiveView(active = true): LiveView {
+export function useLiveView(active = true, chromeOnly = false): LiveView {
   const live = useContext(LiveContext);
   const controller = live?.controller;
   const retained = useRef({ controller, view: controller?.view() ?? IDLE });
   // Never keep another connection's data, even while the screen is covered.
   if (retained.current.controller !== controller) retained.current = { controller, view: controller?.view() ?? IDLE };
   const read = useCallback(() => {
-    if (active) retained.current.view = controller?.view() ?? IDLE;
+    if (active) {
+      const next = controller?.view() ?? IDLE;
+      if (!chromeOnly || controller?.guideView.filter === 'listed' || !sameGuideChrome(retained.current.view, next)) {
+        retained.current.view = next;
+      }
+    }
     return retained.current.view;
-  }, [active, controller]);
+  }, [active, chromeOnly, controller]);
   return useSyncExternalStore(active ? controller?.subscribe ?? none : none, read, read);
 }
 

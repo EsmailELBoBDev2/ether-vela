@@ -37,6 +37,22 @@ export interface LiveView {
   watchZap: string;
 }
 
+/** A native grid subscribes to listing deliveries directly. Its surrounding React UI
+ * needs the clock, lineup, route and preview changes, even if a delivery happens to carry them. */
+export function sameGuideChrome(before: LiveView, after: LiveView): boolean {
+  const old = before.guide, next = after.guide;
+  const a = before.tile, b = after.tile;
+  return before.load === after.load && before.day === after.day && before.clock === after.clock
+    && before.tunedId === after.tunedId && before.rememberedId === after.rememberedId && before.zapping === after.zapping
+    && a.state === b.state && a.channelId === b.channelId && a.presented === b.presented
+    && a.fullscreen === b.fullscreen && a.muted === b.muted && a.viewerMuted === b.viewerMuted
+    && a.plan === b.plan && a.command === b.command && a.failure === b.failure
+    && a.retrying?.seconds === b.retrying?.seconds && a.retrying?.message === b.retrying?.message
+    && (old === next || !!old && !!next && old.tuneOrder === next.tuneOrder && old.startsAt === next.startsAt
+      && old.minutes === next.minutes && old.day === next.day && old.partialLineup === next.partialLineup
+      && old.dayStarts?.[after.day] === next.dayStarts?.[after.day] && old.nowMinute === next.nowMinute);
+}
+
 interface GuideTiming {
   now(): number;
   set(callback: () => void, delay: number): ReturnType<typeof setTimeout>;
