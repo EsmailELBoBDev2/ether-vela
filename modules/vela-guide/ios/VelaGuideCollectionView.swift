@@ -146,6 +146,12 @@ private final class GuideProgrammeCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     var focusAllowed: (() -> Bool)?
     var onKey: ((TimeInterval) -> Void)?
+    var onVerticalKey: ((UIPress.PressType, Bool) -> Bool)?
+    var listingLabel: (() -> String)?
+    override var accessibilityLabel: String? {
+        get { listingLabel?() ?? super.accessibilityLabel }
+        set { super.accessibilityLabel = newValue }
+    }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         for press in presses {
             switch press.type {
@@ -153,13 +159,25 @@ private final class GuideProgrammeCell: UICollectionViewCell {
             default: break
             }
         }
-        super.pressesBegan(presses, with: event)
+        let unhandled = presses.filter { onVerticalKey?($0.type, true) != true }
+        if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
+    }
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = presses.filter { onVerticalKey?($0.type, false) != true }
+        if !unhandled.isEmpty { super.pressesEnded(unhandled, with: event) }
+    }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = presses.filter { onVerticalKey?($0.type, false) != true }
+        if !unhandled.isEmpty { super.pressesCancelled(unhandled, with: event) }
     }
     override var canBecomeFocused: Bool { focusAllowed?() ?? true }
     var drawsRing = true
     var programmeRect = CGRect.zero
     override func layoutSubviews() { super.layoutSubviews(); ring.frame = programmeRect }
-    override func prepareForReuse() { super.prepareForReuse(); ring.isHidden = true; layer.zPosition = 0; accessibilityLabel = nil }
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        ring.isHidden = true; layer.zPosition = 0; listingLabel = nil; accessibilityLabel = nil
+    }
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         ring.isHidden = !isFocused || !drawsRing
@@ -173,6 +191,7 @@ private final class GuidePaintSlot {
     let placeholder = CALayer()
     var channel = "", version = -1
     var drawing: NSDictionary?
+    var clockTime: Double?
     init() {
         view.accessibilityElementsHidden = true
         placeholder.cornerRadius = 8
@@ -230,11 +249,14 @@ private final class GuideRail: UIView {
 
 final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate {
     let onWindow = EventDispatcher(), onProgramme = EventDispatcher(), onExit = EventDispatcher()
+    let onDataApplied = EventDispatcher()
     private let layout = GuideLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private var channels: [[String: Any]] = []
     private lazy var bridge = GuideBridge(lineup: { [weak self] in self?.setChannels($0) },
-        data: { [weak self] in self?.setData($0) })
+        data: { [weak self] in self?.setData($0) }, acknowledge: { [weak self] delivery, needsFull in
+            self?.onDataApplied(["delivery": delivery, "needsFull": needsFull])
+        })
     private var emptyLabel = "", watchLabel = ""
     private var chrome: [String: String] = [:]
     private var colours: [String: UIColor] = [:]
@@ -244,6 +266,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var cacheOrder: [String] = []
     private var latestData: [String: Any]?
     private var drawings: [String: [String: Any]] = [:]
+    private var coverage: [String: GuideLoadedSpans] = [:]
     private var drawingOrder: [String] = []
     private var rails: [GuideRail] = [], ticks: [UILabel] = []
     private var paints: [GuidePaintSlot] = []
@@ -260,6 +283,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var timeLabels: [Int: (String, Bool)] = [:]
     private var rail: CGFloat = 320, rulerHeight: CGFloat = 44
     private var startsAt: Double = 0, now: CGFloat = -1
+    private var listingClock: GuideListingClock?
     private let nowLine = UIView()
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat
@@ -301,6 +325,20 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var lastHorizontalMotion: CFTimeInterval = 0
     private var lastHorizontalGlide: CFTimeInterval = -.infinity
     private var horizontalMoveQueued = false
+    private var verticalPress: UIPress.PressType?
+    private var verticalRemoteHold = false
+    private var verticalLeft: CGFloat?
+    private var verticalRowOffset: CGFloat?
+    private var verticalDestination: CGFloat?
+    private var verticalTarget: IndexPath?
+    private var verticalLink: CADisplayLink?
+    private var verticalLastFrame: CFTimeInterval = 0
+    private var verticalNextStep: CFTimeInterval = 0
+    private var verticalMoveQueued = false
+    private var tracedVerticalClamp = false
+    private var verticalWait = GuideRunwayWait()
+    private var horizontalWait = GuideRunwayWait()
+    private var horizontalWaitStep = 0
     private var dataWork: DispatchWorkItem?
     private var motion: [(Double, CGPoint)] = []
     private var settleWork: DispatchWorkItem?
@@ -338,6 +376,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         super.init(appContext: appContext)
         collection.dataSource = self; collection.delegate = self
         collection.allowsFocus = true
+        // The focus grid owns both axes. tvOS's accelerated scroll can move
+        // its collection independently after the focused cell loses the press.
+        collection.isScrollEnabled = false
         collection.register(GuideProgrammeCell.self, forCellWithReuseIdentifier: "programme")
         backgroundColor = guideInitialBackground
         collection.backgroundColor = guideInitialBackground
@@ -345,8 +386,12 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         collection.remembersLastFocusedIndexPath = false
         collection.contentInsetAdjustmentBehavior = .never
         collection.showsHorizontalScrollIndicator = false; collection.showsVerticalScrollIndicator = false
+        // The separate tvOS scroll index can take focus during a held Down.
+        collection.indexDisplayMode = .alwaysHidden
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
             name: UIFocusSystem.movementDidFailNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(remoteVertical(_:)),
+            name: Notification.Name("RCTTVNavigationEventNotification"), object: nil)
         addSubview(collection); addSubview(railHost); addSubview(ruler)
         dayLabel.font = .systemFont(ofSize: 14, weight: .semibold); addSubview(dayLabel)
         nowPill.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold); nowPill.textAlignment = .center
@@ -366,6 +411,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             nativeDiagnostics.stop()
             openingFallback?.cancel(); openingFallback = nil
             windowWork?.cancel(); windowWork = nil
+            finishVertical(clearTime: true)
             resetDrive()
             focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
         }
@@ -414,6 +460,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             reportWindow()
         } else {
             windowWork?.cancel(); windowWork = nil
+            finishVertical(clearTime: true)
             resetDrive()
             focusedWindowWork?.cancel(); focusedWindowWork = nil; pendingProgramme = nil
             nativeDiagnostics.stop()
@@ -449,6 +496,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             lineupAnchor = LineupAnchor(channel: channel, inset: offset.y - CGFloat(first) * layout.row,
                 offset: offset, restoreFocus: focused != nil)
         }
+        finishVertical(clearTime: true)
         channels = lineup.channels; channelIndices = lineup.indices
         latestData = nil; dataWork?.cancel(); dataWork = nil
         lastMotion = 0; lastHorizontalMotion = 0; lastWindow = nil; pendingProgramme = nil; requestedMinute = nil
@@ -480,6 +528,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if hasPosition, window != nil, lineupAnchor == nil, clock - lastMotion < 0.35, clock - lastHorizontalMotion > 0.35 {
             // Keep the row pictures current while UIKit settles its focus geometry.
             if !paintGeometryChanged {
+                listingClock = GuideListingClock(data)
                 storeDrawings(data)
                 updateChrome()
             }
@@ -495,6 +544,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let oldStart = startsAt, oldScale = layout.scale, oldMinutes = layout.minutes
         let replacingLineup = lineupAnchor != nil
         let oldOffset = lineupAnchor?.offset ?? collection.contentOffset
+        let anchoredLeft = verticalLeft
         let focused = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
         let oldItem = focused.map { layout.metadata(at: $0) }
         rail = CGFloat((data["rail"] as? NSNumber)?.doubleValue ?? 320)
@@ -502,7 +552,13 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         layout.scale = nextScale
         layout.minutes = CGFloat((data["minutes"] as? NSNumber)?.doubleValue ?? 1440)
         startsAt = nextStart
+        if let anchoredLeft, oldStart > 0, startsAt > 0, oldStart != startsAt || oldScale != nextScale {
+            let delta = CGFloat((oldStart - startsAt) / 60000)
+            let limit = max(0, layout.minutes * layout.scale - collection.bounds.width)
+            verticalLeft = min(limit, max(0, (anchoredLeft / oldScale + delta) * nextScale))
+        }
         now = CGFloat((data["now"] as? NSNumber)?.doubleValue ?? -1)
+        listingClock = GuideListingClock(data)
         loadedTime = (data["loadedRanges"] as? [[String: NSNumber]])?.compactMap { range in
             guard let from = range["from"], let to = range["to"], from.doubleValue < to.doubleValue else { return nil }
             return CGFloat(from.doubleValue)..<CGFloat(to.doubleValue)
@@ -528,7 +584,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         probeFrames()
         if paintGeometryChanged {
-            drawings.removeAll(keepingCapacity: true)
+            drawings.removeAll(keepingCapacity: true); coverage.removeAll(keepingCapacity: true)
             drawingOrder.removeAll(keepingCapacity: true); emptyRows.removeAll(keepingCapacity: true)
         }
         storeDrawings(data)
@@ -612,16 +668,18 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 let label = unavailable ? watchLabel : row["listed"] as? Bool == true ? nil : "\(emptyLabel) · \(watchLabel)"
                 emptyRows[id] = label
                 if label != nil {
-                    drawings.removeValue(forKey: id)
+                    drawings.removeValue(forKey: id); coverage.removeValue(forKey: id)
                     updated.append(id)
                 }
             }
         }
         for drawing in data["drawings"] as? [[String: Any]] ?? [] {
             guard let id = drawing["channelId"] as? String else { continue }
+            if let revision = drawing["rowRevision"] as? Int, drawings[id]?["rowRevision"] as? Int == revision { continue }
             let cells = drawing["cells"] as? [[String: Any]] ?? []
             guard !cells.isEmpty || resolved.contains(id) || drawings[id] == nil else { continue }
             drawings[id] = drawing
+            coverage[id] = GuideLoadedSpans(drawing)
             if emptyRows[id] == nil { updated.append(id) }
         }
         let current = Set(updated)
@@ -630,7 +688,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if drawingOrder.count > 256 {
             let excess = drawingOrder.count - 256
             for id in drawingOrder.prefix(excess) {
-                drawings.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
+                drawings.removeValue(forKey: id); coverage.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
             }
             drawingOrder.removeFirst(excess)
         }
@@ -652,6 +710,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let delta = ((command["startsAt"] as? NSNumber)?.doubleValue ?? startsAt) - startsAt
         let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0) + CGFloat(delta / 60000)
         guard minute >= 0, minute < layout.minutes else { pendingCommand = command; return }
+        finishVertical(clearTime: true)
         serial = next
         let id = command["channel"] as? String ?? ""
         let section = channelIndices[id] ?? 0
@@ -675,6 +734,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "programme", for: indexPath) as! GuideProgrammeCell
         cell.onKey = { [weak self] time in if let self, self.diagnostics { self.nativeDiagnostics.key(time) } }
+        cell.onVerticalKey = { [weak self] type, began in self?.handleVerticalKey(type, began: began) ?? false }
         configure(cell, at: indexPath); return cell
     }
     private func configure(_ cell: GuideProgrammeCell, at p: IndexPath) {
@@ -688,9 +748,13 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         cell.ring.frame = cell.programmeRect
         let name = channels[p.section]["name"] as? String ?? ""
         let watch = emptyRows[id].map { "\(name), \($0)" }
-        let cells = drawings[id]?["cells"] as? [[String: Any]]
-        let label = cells?.first { $0["id"] as? String == item.id }?["label"] as? String ?? watch ?? name
-        if cell.accessibilityLabel != label { cell.accessibilityLabel = label }
+        cell.listingLabel = { [weak self] in
+            let cells = self?.drawings[id]?["cells"] as? [[String: Any]]
+            let programme = cells?.first { $0["id"] as? String == item.id }
+            let parts = programme?["clock"] as? [String: Any]
+            return GuideListingClock.accessibilityLabel(channel: name, name: parts?["name"] as? String ?? "",
+                start: parts?["startLabel"] as? String ?? "", legacy: programme?["label"] as? String ?? watch ?? name)
+        }
     }
 
     func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? { target }
@@ -701,18 +765,21 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     // destination, and this update is held so focus does not stop on the way.
     func collectionView(_ collectionView: UICollectionView, shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext) -> Bool {
         #if os(tvOS)
-        if let previous = context.previouslyFocusedIndexPath, let step = horizontalStep(context.focusHeading) {
-            lastHorizontalMotion = CACurrentMediaTime()
-            guard let next = context.nextFocusedIndexPath, next.section == previous.section,
-                  timeLoaded(CGFloat(next.item)) else {
-                queueHorizontalMove(from: previous, step: step)
+        if let previous = context.previouslyFocusedIndexPath {
+            let heading = context.focusHeading
+            if heading.contains(.up) || heading.contains(.down) {
+                queueVerticalMove(from: previous, step: heading.contains(.up) ? -1 : 1)
                 return false
             }
-        }
-        if context.focusHeading.contains(.up), context.nextFocusedIndexPath == nil,
-           let previous = context.previouslyFocusedIndexPath, previous.section == 0 {
-            onExit(["toolbar": false, "navigation": true])
-            return false
+            if let step = horizontalStep(heading) {
+                finishVertical(clearTime: true)
+                lastHorizontalMotion = CACurrentMediaTime()
+                guard let next = context.nextFocusedIndexPath, next.section == previous.section,
+                      timeLoaded(CGFloat(next.item)) else {
+                    queueHorizontalMove(from: previous, step: step)
+                    return false
+                }
+            }
         }
         #endif
         return true
@@ -753,11 +820,165 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     @objc private func focusMovementFailed(_ notification: Notification) {
         guard enabled, lineupAnchor == nil,
               let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
-              let step = horizontalStep(context.focusHeading),
               let cell = context.previouslyFocusedItem as? GuideProgrammeCell,
               let path = collection.indexPath(for: cell) else { return }
-        queueHorizontalMove(from: path, step: step)
+        let heading = context.focusHeading
+        if heading.contains(.up) || heading.contains(.down) {
+            queueVerticalMove(from: path, step: heading.contains(.up) ? -1 : 1)
+        } else if let step = horizontalStep(heading) {
+            finishVertical(clearTime: true)
+            queueHorizontalMove(from: path, step: step)
+        }
     }
+
+    private func handleVerticalKey(_ type: UIPress.PressType, began: Bool) -> Bool {
+        guard type == .upArrow || type == .downArrow else { return false }
+        if !began {
+            if verticalPress == type, !verticalRemoteHold { finishVertical(clearTime: false) }
+            return true
+        }
+        guard enabled, lineupAnchor == nil, let path = target,
+              collection.cellForItem(at: path)?.isFocused == true else { return false }
+        if verticalPress == type { return true }
+        finishVertical(clearTime: false)
+        verticalPress = type
+        let clock = CACurrentMediaTime()
+        verticalNextStep = clock + 0.42
+        beginVerticalMove(from: path, step: type == .upArrow ? -1 : 1, repeated: false)
+        if verticalPress != nil { runVerticalFrames() }
+        return true
+    }
+
+    @objc private func remoteVertical(_ note: Notification) {
+        guard let event = note.object as? [String: Any], let type = event["eventType"] as? String,
+              let action = event["eventKeyAction"] as? Int else { return }
+        let press: UIPress.PressType
+        switch type {
+        case "longUp": press = .upArrow
+        case "longDown": press = .downArrow
+        default: return
+        }
+        if action == 0 {
+            if handleVerticalKey(press, began: true) {
+                verticalRemoteHold = true
+                verticalNextStep = CACurrentMediaTime()
+            }
+        } else if verticalRemoteHold, verticalPress == press {
+            finishVertical(clearTime: false)
+        }
+    }
+
+    private func queueVerticalMove(from path: IndexPath, step: Int) {
+        guard verticalPress == nil, !verticalMoveQueued, verticalTarget == nil else { return }
+        verticalMoveQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.verticalMoveQueued = false
+            guard self.enabled, self.verticalPress == nil, self.lineupAnchor == nil,
+                  self.collection.cellForItem(at: path)?.isFocused == true else { return }
+            self.beginVerticalMove(from: path, step: step, repeated: false)
+        }
+    }
+
+    private func beginVerticalMove(from path: IndexPath, step: Int, repeated: Bool) {
+        let next = path.section + step
+        if next < 0, !repeated {
+            finishVertical(clearTime: true)
+            onExit(["toolbar": false, "navigation": true])
+            return
+        }
+        guard channels.indices.contains(next) else { return }
+        let size = collection.bounds.size
+        let offset = collection.contentOffset
+        let left = verticalLeft ?? offset.x
+        verticalLeft = left
+        verticalRowOffset = offset.y
+        requestedMinute = nil
+        resetDrive()
+        let row = layout.row
+        let margin = min(row, size.height / 4)
+        let top = CGFloat(next) * row
+        let wanted = min(max(offset.y, top + row + margin - size.height), top - margin)
+        let y = min(max(wanted, 0), max(0, layout.collectionViewContentSize.height - size.height))
+        if repeated && !hasVerticalRunway(y: y, left: left, size: size, step: step) {
+            reportWindow()
+            guard verticalWait.mayPass(edge: nil, now: CACurrentMediaTime()) else { return }
+        } else { verticalWait.reset() }
+        verticalTarget = IndexPath(item: path.item, section: next)
+        verticalDestination = y
+        if diagnostics {
+            GuideNativeDiagnostics.trace("Vela native guide motion vertical=\(step) row=\(next) minute=\(path.item) left=\(left / layout.scale)")
+        }
+        runVerticalFrames()
+    }
+
+    private func hasVerticalRunway(y: CGFloat, left: CGFloat, size: CGSize, step: Int) -> Bool {
+        let first = max(0, Int(floor(y / layout.row)) - (step < 0 ? 1 : 0))
+        let end = min(channels.count, Int(ceil((y + size.height) / layout.row)) + (step > 0 ? 1 : 0))
+        return (first..<max(first, end)).allSatisfy { index in
+            guard let id = channels[index]["id"] as? String else { return false }
+            if emptyRows[id] != nil { return true }
+            return coverage[id]?.intersects(left, left + size.width) == true
+        }
+    }
+
+    private func runVerticalFrames() {
+        guard verticalLink == nil else { return }
+        verticalLastFrame = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(advanceVertical(_:)))
+        link.add(to: .main, forMode: .common)
+        verticalLink = link
+    }
+
+    @objc private func advanceVertical(_ link: CADisplayLink) {
+        guard enabled, window != nil, lineupAnchor == nil else {
+            finishVertical(clearTime: true)
+            return
+        }
+        let now = link.timestamp
+        let elapsed = min(0.04, max(0, now - verticalLastFrame))
+        verticalLastFrame = now
+        if let y = verticalDestination, let left = verticalLeft {
+            let offset = collection.contentOffset
+            let delta = y - offset.y
+            let step = layout.row * 11 * elapsed
+            let atEnd = abs(delta) <= max(step, 0.5) || UIAccessibility.isReduceMotionEnabled
+            let nextY = atEnd ? y : offset.y + (delta > 0 ? step : -step)
+            verticalRowOffset = nextY
+            collection.setContentOffset(CGPoint(x: left, y: nextY), animated: false)
+            if atEnd { verticalDestination = nil }
+            if let path = verticalTarget, layout.layoutAttributesForItem(at: path).map({ collection.bounds.contains($0.frame) }) == true {
+                collection.layoutIfNeeded()
+                if let cell = collection.cellForItem(at: path), let system = UIFocusSystem.focusSystem(for: self) {
+                    requestFocus(cell, system)
+                    if cell.isFocused { verticalTarget = nil }
+                }
+            }
+            if atEnd { verticalTarget = nil }
+        }
+        if let press = verticalPress, now >= verticalNextStep, verticalDestination == nil,
+           let path = target, collection.cellForItem(at: path)?.isFocused == true {
+            verticalNextStep = now + 0.108
+            beginVerticalMove(from: path, step: press == .upArrow ? -1 : 1, repeated: true)
+        }
+        if verticalPress == nil, verticalDestination == nil {
+            verticalLink?.invalidate(); verticalLink = nil
+        }
+    }
+
+    private func finishVertical(clearTime: Bool) {
+        verticalPress = nil
+        verticalRemoteHold = false
+        verticalWait.reset()
+        if clearTime {
+            verticalLeft = nil
+            verticalRowOffset = nil
+            tracedVerticalClamp = false
+            verticalDestination = nil; verticalTarget = nil
+            verticalLink?.invalidate(); verticalLink = nil
+        }
+    }
+
 
     private func queueHorizontalMove(from path: IndexPath, step: Int) {
         guard !horizontalMoveQueued else { return }
@@ -775,13 +996,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             }
             let minute = Int(ceil(item.minute))
             guard minute >= 0, minute < Int(ceil(self.layout.minutes)) else { return }
-            guard self.timeLoaded(CGFloat(minute)) else {
-                self.requestedMinute = CGFloat(minute)
-                self.reportWindow()
-                return
-            }
             let next = IndexPath(item: minute, section: path.section)
+            if !self.timeLoaded(CGFloat(minute)) { self.requestedMinute = CGFloat(minute) }
             self.followHorizontal(next, step: step)
+            let x = CGFloat(minute) * self.layout.scale
+            guard x >= self.collection.bounds.minX, x < self.collection.bounds.maxX else { return }
             self.collection.layoutIfNeeded()
             guard let cell = self.collection.cellForItem(at: next),
                   let system = UIFocusSystem.focusSystem(for: self) else { return }
@@ -799,7 +1018,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let margin = min(width * 0.7, max(30, distance + 12) * layout.scale)
         let wanted = step > 0 ? max(offset.x, x - width + margin) : min(offset.x, x - margin)
         let limit = max(0, layout.collectionViewContentSize.width - width)
-        let next = min(limit, max(0, wanted))
+        let liveOffset = min(limit, max(0, wanted))
+        let next = horizontalRunway(from: offset, towards: liveOffset, step: step)
+        if abs(next - liveOffset) > 0.5 {
+            requestedMinute = nextMinute
+        }
         if abs(next - offset.x) > 0.5 {
             let position = CGPoint(x: next, y: offset.y)
             if animated {
@@ -819,6 +1042,29 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         reportWindow()
     }
+    private func horizontalRunway(from offset: CGPoint, towards wanted: CGFloat, step: Int) -> CGFloat {
+        guard abs(wanted - offset.x) > 0.5 else { return wanted }
+        if horizontalWaitStep != step {
+            horizontalWaitStep = step; horizontalWait.reset()
+        }
+        let size = collection.bounds.size
+        let forward = step > 0
+        let visibleEdge = offset.x + (forward ? size.width : 0)
+        let first = max(0, Int(floor(offset.y / layout.row)))
+        let end = min(channels.count, Int(ceil((offset.y + size.height) / layout.row)))
+        var loadedEdge: CGFloat?
+        for row in first..<max(first, end) {
+            guard let id = channels[row]["id"] as? String else { loadedEdge = nil; break }
+            if emptyRows[id] != nil { continue }
+            guard let edge = coverage[id]?.edge(at: visibleEdge, forward: forward) else { loadedEdge = nil; break }
+            loadedEdge = loadedEdge.map { forward ? min($0, edge) : max($0, edge) } ?? edge
+        }
+        let safeOffset = loadedEdge.map { $0 - (forward ? size.width : 0) } ?? offset.x
+        let next = forward ? max(offset.x, min(wanted, safeOffset)) : min(offset.x, max(wanted, safeOffset))
+        if next == wanted { horizontalWait.reset(); return wanted }
+        return horizontalWait.mayPass(edge: loadedEdge, now: CACurrentMediaTime()) ? wanted : next
+    }
+
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) { emit(indexPath, press: true) }
     private func emit(_ p: IndexPath, press: Bool) {
         guard enabled, channels.indices.contains(p.section) else { return }
@@ -849,6 +1095,16 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         lastMotion = CACurrentMediaTime()
         let offset = scrollView.contentOffset
+        let left = verticalLeft ?? offset.x
+        let y = verticalRowOffset ?? offset.y
+        if abs(offset.x - left) > 0.5 || abs(offset.y - y) > 0.5 {
+            if diagnostics, !tracedVerticalClamp {
+                tracedVerticalClamp = true
+                GuideNativeDiagnostics.trace("Vela native guide motion vertical preservedTime=\(left / layout.scale) proposedTime=\(offset.x / layout.scale) preservedRow=\(y / layout.row) proposedRow=\(offset.y / layout.row)")
+            }
+            collection.setContentOffset(CGPoint(x: left, y: y), animated: false)
+            return
+        }
         let verticalDelta = offset.y - lastScrollOffset.y
         lastScrollOffset = offset
         if drive != nil, abs(verticalDelta) > 1 { resetDrive() }
@@ -884,6 +1140,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             self.driveWork = nil
             if CACurrentMediaTime() < self.driveUntil { self.scheduleDriveRest(); return }
             self.drive = nil
+            self.horizontalWait.reset(); self.horizontalWaitStep = 0
             self.reportWindow()
         }
         driveWork = work
@@ -965,10 +1222,12 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 }
                 if let drawing {
                     let next = drawing as NSDictionary
-                    if paint.drawing != next {
+                    if paint.drawing != next || paint.clockTime != listingClock?.time {
                         paint.drawing = next
+                        paint.clockTime = listingClock?.time
                         // Keep the native row frame visible behind holes in a partial listing window.
-                        paint.view.drawRow(drawing, scale: collection.traitCollection.displayScale, showsPendingFrame: true)
+                        paint.view.drawRow(listingClock?.drawing(drawing, touch: false) ?? drawing,
+                            scale: collection.traitCollection.displayScale, showsPendingFrame: true)
                     }
                     let x = (drawing["originX"] as? NSNumber)?.doubleValue ?? 0
                     let width = (drawing["width"] as? NSNumber)?.doubleValue ?? 1

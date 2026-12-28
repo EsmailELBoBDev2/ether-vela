@@ -227,6 +227,7 @@ private final class GuideTouchChannel: GuideTouchButton {
 struct GuideTouchCell {
     let id: String, x: CGFloat, width: CGFloat, elapsed: CGFloat
     let title: String, detail: String, label: String, tone: UIColor
+    let name: String, startLabel: String
     let airing: Bool, ended: Bool, replay: Bool, recording: String?
 
     init(_ raw: [String: Any]) {
@@ -234,6 +235,8 @@ struct GuideTouchCell {
         elapsed = guideNumber(raw["elapsed"], 0)
         title = raw["title"] as? String ?? ""; detail = raw["detail"] as? String ?? ""
         label = raw["label"] as? String ?? ""; tone = guideColour(raw["tone"])
+        let clock = raw["clock"] as? [String: Any]
+        name = clock?["name"] as? String ?? ""; startLabel = clock?["startLabel"] as? String ?? ""
         airing = raw["airing"] as? Bool ?? false; ended = raw["ended"] as? Bool ?? false
         replay = raw["replay"] as? Bool ?? false; recording = raw["recording"] as? String
     }
@@ -243,6 +246,11 @@ private final class GuideTouchProgramme: GuideTouchButton {
     private let fill = UIView(), underline = UIView(), tone = UIView()
     private let title = UILabel(), detail = UILabel(), replay = UIImageView(), record = UIView()
     private(set) var cell = GuideTouchCell([:])
+    private var channelName = ""
+    override var accessibilityLabel: String? {
+        get { GuideListingClock.accessibilityLabel(channel: channelName, name: cell.name, start: cell.startLabel, legacy: cell.label) }
+        set { super.accessibilityLabel = newValue }
+    }
     private var normal = UIColor.clear, hover = UIColor.clear
     private var titleHeight: CGFloat = 0, detailHeight: CGFloat = 0, titleGap: CGFloat = 0
     private struct Interior: Equatable {
@@ -263,12 +271,12 @@ private final class GuideTouchProgramme: GuideTouchButton {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-    func configure(_ cell: GuideTouchCell, drawing: [String: Any], palette: [String: UIColor], style: GuideTouchStyle,
+    func configure(_ cell: GuideTouchCell, channelName: String, drawing: [String: Any], palette: [String: UIColor], style: GuideTouchStyle,
                    rtl: Bool, activate: @escaping () -> Void) {
         self.cell = cell
+        self.channelName = channelName
         interior = nil
         self.activate = activate
-        accessibilityLabel = cell.label
         title.text = cell.title; detail.text = cell.detail
         title.font = style.font(guideNumber(drawing["titleSize"], 13), cell.airing ? 680 : 600)
         detail.font = style.font(guideNumber(drawing["detailSize"], 12))
@@ -338,6 +346,7 @@ final class GuideTouchRow {
     private let dashed = CAShapeLayer()
     private var cells: [GuideTouchProgramme] = []
     private var used = 0, version = -1, revision = -1, rtl = false
+    private var clockTime: Double?
     private(set) var index = -1
     private(set) var origin: CGFloat = 0
     private var lastFacts: NSDictionary?, lastDrawing: NSDictionary?
@@ -409,26 +418,21 @@ final class GuideTouchRow {
     }
 
     func showGrid(index: Int, channel: [String: Any], facts: [String: Any]?, drawing: [String: Any]?,
-                  style: GuideTouchStyle, version: Int, revision: Int, railFrame: CGRect, frame: CGRect, offset: CGFloat, rtl: Bool,
+                  style: GuideTouchStyle, version: Int, revision: Int, railFrame: CGRect, frame: CGRect, clock: GuideListingClock?,
+                  offset: CGFloat, rtl: Bool,
                   selected: String, channelSelected: Bool, hovered: String?) {
         programmes.isHidden = false; gutter.isHidden = false; nowRow.isHidden = true; separator.isHidden = false
         programmes.frame = frame; gutter.frame = railFrame
-        if changed(index: index, facts: facts, drawing: drawing, version: version, revision: revision, rtl: rtl) {
+        if changed(index: index, facts: facts, drawing: drawing, version: version, revision: revision, rtl: rtl) || clockTime != clock?.time {
             gutter.configure(channel, facts: facts, style: style, now: false, rtl: rtl, watch: watch)
-            configure(drawing, facts: facts, style: style, rtl: rtl)
+            let painting = drawing.map { clock?.drawing($0, touch: true) ?? $0 }
+            configure(painting, channelName: channel["name"] as? String ?? "", facts: facts, style: style, rtl: rtl)
+            clockTime = clock?.time
         }
         gutter.highlighted(channelSelected, pointer: hovered == "")
         separator.frame = CGRect(x: 0, y: max(0, frame.height - 1), width: frame.width, height: 1)
         let top = min(5, floor((frame.height - 40) / 2)), height = max(0, frame.height - 2 * top - 1)
-        for i in 0..<used {
-            let view = cells[i]
-            let x = origin + view.cell.x - offset, width = view.cell.width
-            view.isHidden = x + width <= 0 || x >= frame.width
-            if !view.isHidden {
-                view.place(CGRect(x: guideX(x, width, frame.width, rtl), y: top, width: width, height: height),
-                    logicalLeft: x, viewportWidth: frame.width, rtl: rtl, selected: selected == view.cell.id, hovered: hovered == view.cell.id)
-            }
-        }
+        positionProgrammes(offset: offset, selected: selected, hovered: hovered)
         let placeholderFrame = CGRect(x: empty ? 6 : 0, y: empty ? 6 : top,
             width: max(0, frame.width - (empty ? 12 : 0)), height: empty ? max(0, frame.height - 13) : height)
         if placeholder.frame != placeholderFrame || placeholderRadius != placeholder.layer.cornerRadius {
@@ -441,7 +445,24 @@ final class GuideTouchRow {
         }
     }
 
-    private func configure(_ drawing: [String: Any]?, facts: [String: Any]?, style: GuideTouchStyle, rtl: Bool) {
+    func positionProgrammes(offset: CGFloat, selected: String, hovered: String?) {
+        let bounds = programmes.bounds
+        let top = min(5, floor((bounds.height - 40) / 2))
+        let height = max(0, bounds.height - 2 * top - 1)
+        for i in 0..<used {
+            let view = cells[i]
+            let x = origin + view.cell.x - offset, width = view.cell.width
+            let hidden = x + width <= 0 || x >= bounds.width
+            if view.isHidden != hidden { view.isHidden = hidden }
+            if !hidden {
+                view.place(CGRect(x: guideX(x, width, bounds.width, rtl), y: top, width: width, height: height),
+                    logicalLeft: x, viewportWidth: bounds.width, rtl: rtl,
+                    selected: selected == view.cell.id, hovered: hovered == view.cell.id)
+            }
+        }
+    }
+
+    private func configure(_ drawing: [String: Any]?, channelName: String, facts: [String: Any]?, style: GuideTouchStyle, rtl: Bool) {
         let raw = drawing ?? [:]
         origin = guideNumber(raw["originX"], 0)
         let palette = (raw["colours"] as? [String: Any] ?? [:]).mapValues(guideColour)
@@ -454,7 +475,7 @@ final class GuideTouchRow {
         used = next.count
         for i in next.indices {
             let cell = GuideTouchCell(next[i])
-            cells[i].configure(cell, drawing: raw, palette: palette, style: style, rtl: rtl, activate: { [weak self] in
+            cells[i].configure(cell, channelName: channelName, drawing: raw, palette: palette, style: style, rtl: rtl, activate: { [weak self] in
                 guard let self else { return }
                 self.activateProgramme(self.index, cell, self.origin)
             })

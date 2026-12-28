@@ -286,7 +286,9 @@ internal class GuideCanvas(private val context: Context) {
 
   fun draw(canvas: Canvas) {
     if (trial.contains("empty")) return canvas.drawColor(style.colours.background)
-    val cache = recordings?.takeIf { canvas.isHardwareAccelerated && useRecordings && !scrollingTime }
+    val prepared = recordings?.takeIf { canvas.isHardwareAccelerated && useRecordings }
+    val cache = prepared?.takeUnless { scrollingTime }
+    val railCache = if (touch) prepared else cache
     val colours = style.colours
     val saved = canvas.save()
     canvas.scale(density, density)
@@ -324,7 +326,7 @@ internal class GuideCanvas(private val context: Context) {
     i = 0
     while (i < rowCount) {
       val row = rows[i++]
-      if (cache == null) drawRail(canvas, row) else cache.rail(canvas, row)
+      if (railCache == null) drawRail(canvas, row) else railCache.rail(canvas, row)
     }
     canvas.restoreToCount(rails)
     if (cache == null) drawRuler(canvas) else cache.ruler(canvas)

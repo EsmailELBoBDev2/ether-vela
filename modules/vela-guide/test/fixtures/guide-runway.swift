@@ -1,0 +1,75 @@
+import Foundation
+
+@main
+struct GuideRunwayProbe {
+    static func main() {
+        let drawing: [String: Any] = ["originX": 0, "cells": [
+            ["x": 2, "width": 56], ["x": 62, "width": 26],
+            ["x": 92, "width": 56], ["x": 212, "width": 56],
+        ]]
+        let spans = GuideLoadedSpans(drawing)
+        precondition(spans.edge(at: 54, forward: true) == 90, "Reserve the last known cell before a gap")
+        precondition(spans.edge(at: 102, forward: false) == 60, "Reserve the first known cell behind the viewport")
+        precondition(spans.edge(at: 180, forward: true) == nil, "Do not bridge an unknown interval")
+        precondition(spans.intersects(55, 65))
+        precondition(!spans.intersects(160, 200))
+        precondition(GuideLoadedSpans([:]).edge(at: 0, forward: true) == nil)
+        let shifted = spans.shifted(by: 1440)
+        precondition(shifted.edge(at: 1494, forward: true) == 1530)
+        precondition(shifted.edge(at: 1620, forward: true) == nil)
+        precondition(!shifted.intersects(55, 65))
+
+        var waiting = GuideRunwayWait()
+        precondition(!waiting.mayPass(edge: 90, now: 0))
+        precondition(!waiting.mayPass(edge: 90.5, now: 0.59), "Subpixel changes do not move the loaded edge")
+        precondition(!waiting.mayPass(edge: 150, now: 0.60), "Give new listings time to extend the runway")
+        precondition(!waiting.mayPass(edge: 150, now: 1.19))
+        precondition(waiting.mayPass(edge: 150, now: 1.21), "A dead server must not stop navigation indefinitely")
+        waiting.reset()
+        precondition(!waiting.mayPass(edge: nil, now: 2))
+        precondition(waiting.mayPass(edge: nil, now: 2.61))
+        rowDeliveries()
+        listingClock()
+    }
+
+    static func rowDeliveries() {
+        var receiver = GuideRowDelivery()
+        let first: [String: Any] = [
+            "rowDelta": ["base": 0, "keep": [:] as [String: Int]],
+            "rows": [["id": "a"]], "drawings": [["channelId": "a"]],
+        ]
+        precondition(receiver.resolve(first, delivery: 1, lineup: 3) != nil)
+        let next: [String: Any] = [
+            "rowDelta": ["base": 1, "keep": ["a": 1]], "rows": [["id": "b"]],
+        ]
+        let accepted = receiver.resolve(next, delivery: 3, lineup: 3)
+        let rows = accepted?["rows"] as? [[String: Any]] ?? []
+        let drawings = accepted?["drawings"] as? [[String: Any]] ?? []
+        precondition(Set(rows.compactMap { $0["id"] as? String }) == ["a", "b"])
+        precondition(drawings.first?["rowRevision"] as? Int == 1)
+        let invalid: [String: Any] = ["rowDelta": ["base": 3, "keep": ["a": 2]]]
+        precondition(receiver.resolve(invalid, delivery: 4, lineup: 3) == nil)
+        precondition(receiver.resolve(next, delivery: 5, lineup: 4) == nil)
+        precondition(receiver.resolve(first, delivery: 6, lineup: 4) != nil)
+    }
+
+    static func listingClock() {
+        let data: [String: Any] = [
+            "androidClock": ["locale": "en-CA", "minutesLeft": "{minutes} min left", "watchChannel": "Watch {channel}"],
+            "startsAt": 0, "clockAt": 900_000, "scale": 4,
+        ]
+        let clock = GuideListingClock(data)!
+        let cell: [String: Any] = [
+            "x": 2, "width": 116, "title": "Programme", "detail": "6:00–6:30",
+            "clock": ["details": true, "episode": "Episode 1", "replayUntil": 3_600_000],
+            "android": ["recording": "conflict"],
+        ]
+        let result = (clock.drawing(["originX": 0, "cells": [cell]], touch: false)["cells"] as? [[String: Any]])?.first
+        precondition(result?["airing"] as? Bool == true)
+        precondition((result?["elapsed"] as? NSNumber)?.doubleValue == 60)
+        precondition(result?["detail"] as? String == "15 min left · Episode 1")
+        precondition(result?["title"] as? String == "○ Programme")
+        precondition(clock.touchFacts(["name": "Test", "loaded": true, "listed": true, "cells": [["at": 0, "span": 30]]])["watch"] as? String == "Watch Test")
+        precondition(GuideListingClock.accessibilityLabel(channel: "Test", name: "Programme", start: "6:00", legacy: "") == "Test. Programme. 6:00")
+    }
+}

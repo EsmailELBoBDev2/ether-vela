@@ -506,12 +506,23 @@ function listingsHarness(at: string, count: number, delay: (from: string) => num
     rows: () => guideClockRows(controller.view().guide!) };
 }
 
+async function waitForGuidePublication(time: ReturnType<typeof clock>, ready: () => boolean) {
+  // Large lineups yield to the real event loop during projection. The fake
+  // clock also needs to run any scheduled listing reads before a view can land.
+  for (let turn = 0; turn < 64 && !ready(); turn++) {
+    await Bun.sleep(1);
+    await time.advance(25);
+  }
+  expect(ready()).toBe(true);
+}
+
 test('returning to the guide from Home does not restart pagination before the native landing viewport arrives', async () => {
   const s = listingsHarness('2026-12-28T10:26:25Z', 15000, () => 0, Infinity, 100);
   const { controller, time } = s;
   let close = controller.open('guide', false);
   try {
     await time.advance(1000);
+    await waitForGuidePublication(time, () => controller.view().guide?.channels.length === 15000);
     controller.setGuideViewport(s.rows(), 0, 56);
     controller.setGuideRange(0, 720);
     await time.advance(500);
@@ -526,6 +537,7 @@ test('returning to the guide from Home does not restart pagination before the na
     await time.advance(45000);
     close = controller.open('guide', false);
     await time.advance(100);
+    await waitForGuidePublication(time, () => controller.view().guide !== null);
     controller.setGuideViewport(s.rows(), 0, 56);
     controller.setGuideRange(0, 720);
     await time.advance(500);
@@ -540,6 +552,7 @@ test('reopening from Home prepares listings for the reported landing viewport', 
   let close = s.controller.open('guide', false);
   try {
     await s.time.advance(2000);
+    await waitForGuidePublication(s.time, () => s.controller.view().guide !== null);
     s.controller.setGuideViewport(s.rows(), 0, 4);
     s.controller.setGuideRange(540, 900);
     await s.time.advance(1000);
@@ -632,6 +645,7 @@ test.each([[300, 31], [1500, 12]])('held Down at 18 rows/s over 320 rows with a 
   s.controller.setGuideRange(720, 750);
   const close = s.controller.open('guide', false);
   try {
+    await waitForGuidePublication(s.time, () => s.controller.view().guide?.channels.length === 20_000);
     await s.time.advance(2 * latency + 200);
     const before = s.calls.length;
     const landed = s.landed();
