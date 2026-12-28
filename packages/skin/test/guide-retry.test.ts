@@ -487,7 +487,8 @@ test.each([
   ['18:47', 1127, 1080, false, false],
   ['22:49', 1369, 1320, true, false],
   ['23:55', 1435, 1380, true, true],
-  ['00:10', 10, 0, false, false],
+  ['00:10', 10, 1410, false, false],
+  ['00:23', 23, 1410, false, false],
 ] as const)('opening at %s has the live geometry on the first page', async (wall, minute, left, nextDay, empty) => {
   const midnight = Date.parse('2026-11-19T00:00:00Z');
   const s = listingsHarness(`2026-11-18T${wall}:00Z`, 1, from => Date.parse(from) >= midnight ? 1500 : 0, empty ? midnight : Infinity);
@@ -495,11 +496,13 @@ test.each([
   try {
     await s.time.advance(0);
     const first = s.controller.view().guide!;
-    expect(first.nowMinute).toBe(minute);
-    expect(first.dayStarts).toEqual(nextDay ? { 0: 0, 1: 1440 } : { 0: 0 });
-    expect(first.minutes).toBe(nextDay ? 2880 : 1440);
+    const preceding = minute < 30;
+    const now = minute + (preceding ? 1440 : 0);
+    expect(first.nowMinute).toBe(now);
+    expect(first.dayStarts).toEqual(nextDay ? { 0: 0, 1: 1440 } : preceding ? { [-1]: 0, 0: 1440 } : { 0: 0 });
+    expect(first.minutes).toBe(nextDay || preceding ? 2880 : 1440);
     expect(rebasedGuideLeft(liveGuideLeft(first.nowMinute), 0, 180, first.minutes)).toBe(left);
-    expect(leftFor(first.nowMinute, 90, first.minutes)).toBe(Math.max(0, minute - 30));
+    expect(leftFor(first.nowMinute, 90, first.minutes)).toBe(Math.max(0, now - 30));
     expect(s.calls.some(call => Date.parse(call.from) >= midnight)).toBe(nextDay);
     if (nextDay) {
       expect(guideTailPending(first, left, left + 180)).toBe(true);
@@ -646,4 +649,42 @@ test('midnight keeps the same geometry when the reserved day is still loading', 
     expect(s.controller.view().guide?.dayStarts).toEqual({ [-1]: 0, 0: 1440 });
     expect(s.controller.view().guide?.nowMinute).toBeGreaterThanOrEqual(1440);
   } finally { close(); s.controller.dispose(); }
+});
+
+
+test('cold open at 00:23 reserves yesterday before its listings arrive without archive playback', async () => {
+  const midnight = Date.parse('2026-11-19T00:00:00Z');
+  const time = clock(midnight + 23 * MINUTE);
+  const timeWindows: { from: string; until: string }[] = [];
+  const controller = new LiveController({
+    timing: time.timing, scope: `early-guide-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+      guide: async q => {
+        const from = Date.parse(q.from);
+        timeWindows.push(q);
+        if (from < midnight) await new Promise<void>(resolve => time.timing.set(resolve, 750));
+        return { ...q, items: [{ id: q.from, channelId: 'one', name: 'Programme', summary: '', start: q.from, end: q.until, artwork: [] }], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(100);
+    const opening = controller.view().guide!;
+    expect(opening.startsAt! + liveGuideLeft(opening.nowMinute) * MINUTE).toBe(midnight - 30 * MINUTE);
+    expect(opening.nowMinute).toBe(1463);
+    expect(guideTailPending(opening, 1410, 1590)).toBe(true);
+    await time.advance(800);
+    const loaded = controller.view().guide!;
+    expect(loaded.dayStarts).toEqual(opening.dayStarts);
+    expect(loaded.startsAt).toBe(opening.startsAt);
+    expect(guideTailPending(loaded, 1410, 1590)).toBe(false);
+    expect(timeWindows.filter(q => Date.parse(q.from) < midnight)).toEqual([
+      expect.objectContaining({ from: '2026-11-18T23:30:00.000Z', until: '2026-11-19T00:00:00.000Z' }),
+    ]);
+    expect(guideClockRows(loaded)[0]!.programmes.some(p => p.at === 1410 && !p.replay)).toBe(true);
+  } finally { close(); controller.dispose(); }
 });

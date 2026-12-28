@@ -118,6 +118,7 @@ export class LiveController {
   private todayBounds: GuideDayBounds | undefined;
   private guideWidth: number | undefined;
   private pendingDay: ReturnType<typeof pendingGuideDay> | undefined;
+  private precedingDay: ReturnType<typeof pendingGuideDay> | undefined;
   private readonly dayReads = new Set<string>();
   private fetchQueued = false;
   private transportReads = 0;
@@ -277,6 +278,7 @@ export class LiveController {
       this.blocks.clear();
       this.invalidateReads();
       this.pendingDay = undefined;
+      this.precedingDay = undefined;
       this.guideRange = undefined;
       this.guideLookahead = undefined;
       this.firstDay = this.lastDay = next;
@@ -704,7 +706,7 @@ export class LiveController {
       const selected = this.blocks.get(this.day);
       this.guide = retained && selected
         ? timelineClock(retained, selected, this.blocks.get(0), this.now)
-        : timeline(this.blocks, this.day, this.pendingDay);
+        : timeline(this.blocks, this.day, this.pendingDay, this.precedingDay);
     } else if (this.blocks.size) {
       this.blocks.clear();
       this.day = this.firstDay = this.lastDay = 0;
@@ -735,6 +737,7 @@ export class LiveController {
     this.calendar = today;
     this.invalidateReads();
     this.todayBounds = undefined;
+    this.precedingDay = undefined;
     // Keep reserved geometry across midnight while its listings are outstanding.
     if (this.pendingDay && (now < this.pendingDay.start || now >= this.pendingDay.end)) this.pendingDay = undefined;
     this.prefetchedClock.clear();
@@ -745,18 +748,27 @@ export class LiveController {
     return guideVisibleMinutes(this.guideViewState.zoom, this.guideWidth) + GUIDE_TIME_RESERVE;
   }
 
-  /** Reserve real calendar geometry while tomorrow's rows are still pending. */
+  /** Reserve calendar geometry before the adjacent listings arrive. */
   private reserveLiveDay(): boolean {
     const bounds = this.todayBounds;
-    if (!bounds || !this.surfaces.has('guide') || this.day !== 0 || this.pendingDay?.start === bounds.end ||
-        this.now + this.liveWindow * MINUTE < bounds.end) return false;
-    this.lastDay = Math.max(this.lastDay, 1);
-    this.pendingDay = pendingGuideDay(bounds);
-    return true;
+    if (!bounds || !this.surfaces.has('guide') || this.day !== 0) return false;
+    let changed = false;
+    if (bounds.previousStart !== undefined && this.now >= bounds.start && this.now < bounds.start + 30 * MINUTE &&
+      !this.precedingDay && !this.blocks.has(-1)) {
+      this.precedingDay = pendingGuideDay({ end: bounds.previousStart, nextEnd: bounds.start });
+      this.firstDay = Math.min(this.firstDay, -1);
+      changed = true;
+    }
+    if (this.pendingDay?.start !== bounds.end && this.now + this.liveWindow * MINUTE >= bounds.end) {
+      this.lastDay = Math.max(this.lastDay, 1);
+      this.pendingDay = pendingGuideDay(bounds);
+      changed = true;
+    }
+    return changed;
   }
 
   private rebuildTimeline(): void {
-    if (this.blocks.size) this.guide = timeline(this.blocks, this.day, this.pendingDay);
+    if (this.blocks.size) this.guide = timeline(this.blocks, this.day, this.pendingDay, this.precedingDay);
   }
 
   /** Bound adapter calls as well as day reads. One day read can span several three-hour windows. */
@@ -794,7 +806,7 @@ export class LiveController {
     const ids = [...new Set([...base, ...retained].filter(Boolean))].sort();
     const days = [this.day];
     for (let offset = this.firstDay; offset <= this.lastDay; offset++) {
-      if (offset === this.day || offset < this.firstArchiveDay) continue;
+      if (offset === this.day || offset < this.firstArchiveDay && (offset !== -1 || !this.precedingDay)) continue;
       const block = this.blocks.get(offset);
       const start = guideDayOffset(this.guide, offset);
       if (!block || this.guideRange && start < this.guideRange.to && start + block.minutes > this.guideRange.from ||
@@ -814,13 +826,15 @@ export class LiveController {
       const block = this.blocks.get(offset);
       const pending = this.pendingDay;
       const reserved = pending && offset === (this.now < pending.start ? 1 : 0) ? pending : undefined;
-      const minutes = block?.minutes ?? (reserved ? (reserved.end - reserved.start) / MINUTE : 1440);
+      const preceding = offset === -1 ? this.precedingDay : undefined;
+      const pendingBounds = reserved ?? preceding;
+      const minutes = block?.minutes ?? (pendingBounds ? (pendingBounds.end - pendingBounds.start) / MINUTE : 1440);
       const reported = readingGuide ? this.guideRange : undefined;
       const dayStart = reported && (!reserved || this.guide?.dayStarts?.[offset] !== undefined)
         ? guideDayOffset(this.guide, offset) : undefined;
       const liveEnd = reserved ? Math.min(minutes, Math.max(180, Math.ceil(((this.now - reserved.start) / MINUTE + this.liveWindow) / 180) * 180)) : 0;
       const range = dayStart !== undefined && reported ? timeWindow(reported.from, reported.to, dayStart, minutes)
-        : reserved ? { from: 0, to: liveEnd } : { from: -1, to: 0 };
+        : reserved ? { from: 0, to: liveEnd } : preceding ? { from: minutes - 30, to: minutes } : { from: -1, to: 0 };
       if (reserved && range.from === 0) range.to = Math.max(range.to, liveEnd);
       const initialLineup = readingGuide && !base.length;
       const key = JSON.stringify([ids, range.from, Math.ceil(range.to / 180), this.clockUntil, projectRequestedChannels, opening, initialLineup]);
@@ -848,8 +862,8 @@ export class LiveController {
       this.dayReads.add(slot);
       const started = this.timing.now();
       const calendar = this.calendar;
-      const onDayBounds = offset === 0 ? (start: number, end: number, nextEnd: number) => {
-        this.todayBounds = { start, end, nextEnd };
+      const onDayBounds = offset === 0 ? (start: number, end: number, nextEnd: number, previousStart: number) => {
+        this.todayBounds = { start, end, nextEnd, previousStart };
         if (this.reserveLiveDay()) {
           // Let the selected day's read acquire the lineup first.
           this.rebuildTimeline();
@@ -858,7 +872,7 @@ export class LiveController {
       } : undefined;
       void loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
         { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
-          archiveDays: this.catchUpOffer.maxDays, initialLineup, opening, projectRequestedChannels, onDayBounds,
+          archiveDays: this.catchUpOffer.maxDays, initialLineup, opening, projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
           separateDays: readingGuide, scheduleRequest: this.scheduleRequest, retain: done && !revalidate ? block : undefined,
         }).then(model => {
           if (epoch !== this.readEpoch || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;

@@ -400,7 +400,9 @@ function group(programmes: Programme[]) {
 export interface GuideReadOptions {
   clock?: () => number;
   /** Calendar geometry is available synchronously, before any lineup or listings I/O. */
-  onDayBounds?(start: number, end: number, nextEnd: number): void;
+  onDayBounds?(start: number, end: number, nextEnd: number, previousStart: number): void;
+  /** The tail of yesterday is visible on an early live opening, even when archive playback is disabled. */
+  previousHalfHour?: boolean;
   /** Read the next calendar day independently of today's openings and now/next. */
   separateDays?: boolean;
   /** Keep previously published rows with the same day and time coverage. */
@@ -448,9 +450,17 @@ export async function loadGuide(api: GuideApi, day: number, now: number, scope: 
 
 async function projectGuide(api: GuideApi, day: number, now: number, scope: string, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions): Promise<GuideModel> {
   const firstDay = -Math.max(0, Math.min(30, Math.floor(options?.archiveDays ?? 0)));
-  if (!Number.isInteger(day) || day < firstDay || day >= DAYS) throw new Error('Invalid guide day');
-  const [start, end, nextEnd] = withLocale(localeJSON, () => [midnight(now, day), midnight(now, day + 1), midnight(now, day + 2)] as const);
-  options?.onDayBounds?.(start, end, nextEnd);
+  const prelude = day === -1 && options?.previousHalfHour && firstDay === 0;
+  if (!Number.isInteger(day) || (day < firstDay && !prelude) || day >= DAYS) throw new Error('Invalid guide day');
+  const [start, end, nextEnd, previousStart] = withLocale(localeJSON, () => [
+    midnight(now, day), midnight(now, day + 1), midnight(now, day + 2),
+    options?.onDayBounds ? midnight(now, day - 1) : 0,
+  ] as const);
+  options?.onDayBounds?.(start, end, nextEnd, previousStart);
+  if (prelude) {
+    const minutes = (end - start) / MINUTE;
+    range = { from: minutes - 30, to: minutes };
+  }
   const splitDay = end - start > DAY;
   const initialMinute = Math.max(0, (now - withLocale(localeJSON, () => midnight(now, 0))) / MINUTE);
   if (range && range.from === -1) range = { from: Math.max(0, initialMinute - 150), to: initialMinute + 240 };
@@ -464,9 +474,10 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const requested = !opening && options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
     ? new Set(channelIds) : undefined;
   const readAt = options?.clock?.() ?? now;
+  const windowOrigin = prelude ? from : start;
   const programmesForProjection = (window: Listings) =>
     requested ? window.programmes.filter(programme => requested.has(programme.channelId)) : window.programmes;
-  const windows = range || splitDay ? await Promise.all(guideWindows(from, until, start, end).map(window =>
+  const windows = range || splitDay ? await Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
     listings(api, scope, window.from, window.until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), readAt, channelIds, options?.revalidate, options?.initialLineup, opening)];
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
     archiveDays: new Map(windows.flatMap(w => [...w.archiveDays])),
@@ -651,7 +662,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       channels[at] = projectRow(lineup.ordered[at]!);
       changed.add(at);
     }
-    const loadedRanges = range ? guideWindows(from, until, start, end).map(w => ({ from: (w.from - start) / MINUTE, to: (w.until - start) / MINUTE })) : [{ from: 0, to: minutes }];
+    const loadedRanges = range ? guideWindows(from, until, windowOrigin, end).map(w => ({ from: (w.from - start) / MINUTE, to: (w.until - start) / MINUTE })) : [{ from: 0, to: minutes }];
     const retain = options?.retain;
     if (retain?.startsAt === start && retain.loadedRanges?.length === loadedRanges.length &&
         loadedRanges.every((range, i) => range.from === retain.loadedRanges![i]!.from && range.to === retain.loadedRanges![i]!.to)) {

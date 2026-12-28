@@ -18,14 +18,17 @@ import { coversRange } from './navigation';
 export function guideTailPending(model: GuideModel, from: number, to: number): boolean {
   const start = model.dayStarts?.[1] ?? (model.nowMinute >= 0 && model.day < 0 ? model.dayStarts?.[0] : undefined);
   const end = Math.min(to, model.minutes);
+  const today = model.dayStarts?.[0];
+  if (model.day === 0 && model.dayStarts?.[-1] !== undefined && today !== undefined && from < today &&
+    !coversRange(model.loadedRanges ?? [], from, Math.min(end, today))) return true;
   return start !== undefined && end > Math.max(from, start) &&
     !coversRange(model.loadedRanges ?? [], Math.max(from, start), end);
 }
 
-export interface GuideDayBounds { start: number; end: number; nextEnd: number }
+export interface GuideDayBounds { start: number; end: number; nextEnd: number; previousStart?: number }
 type PendingGuideDay = { start: number; end: number; ticks: GuideModel['ticks'] };
 
-export function pendingGuideDay(bounds: GuideDayBounds): PendingGuideDay {
+export function pendingGuideDay(bounds: Pick<GuideDayBounds, 'end' | 'nextEnd'>): PendingGuideDay {
   const { end: start, nextEnd: end } = bounds;
   return { start, end, ticks: Array.from({ length: Math.floor((end - start) / 1800000) }, (_, n) => {
     const at = start + n * 1800000;
@@ -36,11 +39,15 @@ export function pendingGuideDay(bounds: GuideDayBounds): PendingGuideDay {
 const rows = new WeakMap<GuideChannel, { parts: (GuideChannel | undefined)[]; offsets: number[]; value: GuideChannel }>();
 
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
-export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
+export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
+  previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
   const ordered = [...blocks.entries()].sort(([a], [b]) => a - b);
   if (!ordered.length) throw new Error('An empty guide has no timeline');
   const starts: Record<number, number> = {};
-  const origin = ordered[0]![1].startsAt;
+  const first = ordered[0]!;
+  const prepend = previous && first[0] === 0 && first[1].startsAt === previous.end ? previous : undefined;
+  const origin = prepend?.start ?? first[1].startsAt;
+  if (prepend) starts[-1] = 0;
   let minutes = 0;
   for (const [day, block] of ordered) {
     const start = origin !== undefined && block.startsAt !== undefined ? (block.startsAt - origin) / 60000 : minutes;
@@ -64,6 +71,7 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
     nowMinute: now ? now.offset + now.block.nowMinute : -1,
     landing: (starts[base.day] ?? 0) + base.landing,
     ticks: [
+      ...(prepend?.ticks ?? []),
       ...indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
       ...(pendingStart === undefined || !pending ? [] : pending.ticks.map(t => ({ ...t, minute: t.minute + pendingStart }))),
     ],
