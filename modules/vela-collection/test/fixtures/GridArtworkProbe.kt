@@ -5,6 +5,8 @@ fun main() {
   check(gridPosterAhead(5, 13, 2, 20163, -1).toList() == (0..3).toList())
   check(gridPosterAhead(12, 17, 3, 20, 1).toList() == listOf(18, 19))
   check(gridPosterAhead(0, 5, 3, 20, -1).isEmpty())
+  check(gridVisibleEdge(800, 600, 24, forward = false) == 776)
+  check(gridVisibleEdge(800, 600, 24, forward = true) == 1376)
   check(collectionReadyStep(20, 1000f, 0) == 0)
   check(collectionReadyStep(20, 1000f, 100) == 5)
   check(collectionReadyStep(20, 1000f, 400) == 20)

@@ -749,8 +749,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
     val state = data[lane.id] ?: return
     val stride = (pixels(lane.cardHeight) + pixels(lane.rowGap)).coerceAtLeast(1)
-    val top = outerOffset - headerHeight
-    val edge = if (direction > 0) top + outer.height - outer.paddingTop - outer.paddingBottom else top
+    val edge = gridVisibleEdge(outerOffset - headerHeight, outer.height, outer.paddingTop, direction > 0)
     val first = if (direction > 0) (edge.toDouble() / stride).toInt().coerceAtLeast(0)
       else Math.floorDiv(edge - 1, stride)
     val rowCount = (lane.itemCount + lane.columns - 1) / lane.columns
