@@ -3,6 +3,7 @@ package app.ether.vela.guide
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 internal enum class GuideTouchAxis { Pending, Horizontal, Vertical, Groups }
 
@@ -23,6 +24,47 @@ internal fun guideTouchFoldProgress(offset: Double, phone: Boolean, reduceMotion
 
 internal fun guideTouchFolded(offset: Double, phone: Boolean, wasFolded: Boolean): Boolean =
   phone && if (wasFolded) offset > 2 else offset >= 48
+
+/** Keep the viewport on the prepared drawing window while the next one arrives. A resize or
+ * explicit day jump can already be outside that window, so allow movement back towards it. */
+internal fun guideTouchCoveredOffset(current: Double, target: Double, from: Double, to: Double, width: Float): Double {
+  val last = to - width
+  if (last < from) return target
+  return target.coerceIn(minOf(current, from), maxOf(current, last))
+}
+
+internal data class GuideTouchFlight(val distance: Int, val duration: Int)
+
+/** Give the next drawing window time to arrive before a fast fling reaches its edge. */
+internal fun guideTouchHorizontalFlight(distance: Int, viewport: Int): GuideTouchFlight {
+  val extent = maxOf(1, viewport)
+  val limit = extent + extent / 4
+  val bounded = distance.coerceIn(-limit, limit)
+  val duration = (abs(bounded) * (720.0 / limit)).roundToInt().coerceAtLeast(120)
+  return GuideTouchFlight(bounded, duration)
+}
+
+/** Keep cells beyond the replaced drawing window, with at most two hours of overlap on either side. */
+internal fun <T : GuideInterval> guideTouchRetainCells(previous: List<T>, incoming: List<T>,
+  from: Double, to: Double, keepFrom: Double, keepTo: Double): List<T> = buildList {
+  addAll(previous.filter { it.end > keepFrom && it.end <= from })
+  addAll(incoming)
+  addAll(previous.filter { it.start >= to && it.start < keepTo })
+}
+
+/** A rebase can arrive before the renderer receives drawings for the rebased viewport. */
+internal fun guideTouchKeepRebasedWindow(previousFrom: Double, previousTo: Double, incomingFrom: Double,
+  incomingTo: Double, visibleFrom: Double, visibleTo: Double): Boolean =
+  previousFrom <= visibleFrom && previousTo >= visibleTo &&
+    (incomingTo <= visibleFrom || incomingFrom >= visibleTo)
+
+/** A fresh Guide opened just after midnight can receive yesterday after today. */
+internal fun guideTouchOpeningBeforeOrigin(minute: Double, now: Double, left: Double?,
+  phone: Boolean, visibleMinutes: Double): Double? {
+  if (now < 0 || abs(minute - now) > 1 || (left != null && left != 0.0)) return null
+  val requested = if (phone) minute - visibleMinutes / 3 else floor((minute - 30) / 30) * 30
+  return requested.takeIf { it < 0 }
+}
 
 internal class GuideTouchGeometry {
   var width = 0f
@@ -46,6 +88,11 @@ internal class GuideTouchGeometry {
   fun rowTop(index: Int) = index * row.toDouble()
   fun logicalX(x: Float) = if (rtl) width - x else x
   fun minute(x: Float, offset: Double) = (logicalX(x) - rail + offset) / scale
+  fun requestedMinute(from: Double, target: Double): Int? = when {
+    target > from -> minOf(ceil(minutes).toInt(), ceil((target + timeline) / scale / 30).toInt() * 30)
+    target < from -> floor(target / scale / 30).toInt() * 30
+    else -> null
+  }
 
   fun window(x: Double, y: Double): GuideWindow {
     val first = rowAt(y).coerceIn(0, maxOf(0, count - 1)) / 4 * 4
