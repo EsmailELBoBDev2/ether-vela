@@ -342,7 +342,10 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
     if (!isGuideKey(keyCode) || !active) return super.onKeyUp(keyCode, event)
-    if (heldKey == keyCode) endDirection()
+    if (heldKey == keyCode) {
+      if (diagnostics) Log.i("VelaGuide", "preview key-up ${event.eventTime} received ${SystemClock.uptimeMillis()}")
+      endDirection()
+    }
     return true
   }
 

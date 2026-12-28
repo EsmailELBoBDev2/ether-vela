@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import type { PlaybackPlan, Command } from '@vela/player-api';
 import { PreviewMuteCommands } from './preview-command';
+import { previewTiming } from './diagnostics';
 import type { WidgetProps } from '../../host';
 import { useHost } from '../../host';
 import { useLiveContext, useLiveTile } from './live';
@@ -38,7 +39,12 @@ function PreviewPictures({ silent }: { silent: boolean }) {
       {pictures.map((picture, index) => {
         const active = picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
         return <PictureLayer key={picture.key} ready={active && readyKey === picture.key} still={env.still}
-          onRevealed={() => { if (sequence.current !== picture.key) return; displayed.current = picture.key; setPictures(old => old.at(-1)?.key === picture.key ? [old[old.length - 1]!] : old); }}>
+          onRevealed={() => {
+            if (sequence.current !== picture.key) return;
+            displayed.current = picture.key;
+            if (active) previewTiming('visible', tile.channelId);
+            setPictures(old => old.at(-1)?.key === picture.key ? [old[old.length - 1]!] : old);
+          }}>
           <Player plan={active ? tile.plan! : picture.plan} command={active ? command : freeze} ambient
             onSnapshot={active ? snapshot => {
               if (snapshot.sessionId !== picture.plan.sessionId) return;
