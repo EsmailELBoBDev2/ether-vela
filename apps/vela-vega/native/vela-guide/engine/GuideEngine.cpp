@@ -356,6 +356,10 @@ struct Glide {
 };
 
 constexpr double rowsPerSecond = 8;
+constexpr double minutesPerSecond = 70;
+
+bool horizontal(Key key) { return key == Key::Left || key == Key::Right; }
+int directionFor(Key key) { return key == Key::Up || key == Key::Left ? -1 : 1; }
 constexpr int64_t tapNs = 145000000;
 constexpr int64_t smoothingNs = 110000000;
 
@@ -403,7 +407,8 @@ struct GuideEngine::State {
     double serial = -std::numeric_limits<double>::infinity();
     std::optional<Command> command;
     std::optional<Glide> held;
-    std::optional<double> settleY;
+    std::optional<double> settleY, settleX;
+    std::optional<double> requestedMinute;
     int64_t lastFrame = 0;
     bool selectDown = false;
 
@@ -471,22 +476,64 @@ struct GuideEngine::State {
         minute = boundedMinute(minute);
         x = std::clamp(x, 0.0, maxX());
         y = std::clamp(y, 0.0, maxY());
+        if (settleX) *settleX = std::clamp(*settleX, 0.0, maxX());
+        if (settleY) *settleY = std::clamp(*settleY, 0.0, maxY());
     }
 
     void stopMotion() {
         held.reset();
         settleY.reset();
+        settleX.reset();
         selectDown = false;
     }
 
     void start(Key key, int64_t ns) {
         command.reset();
         settleY.reset();
+        settleX.reset();
+        requestedMinute.reset();
         held = Glide{key, ns, ns, selected, minute, static_cast<double>(selected)};
     }
 
+    bool available(double target) const {
+        return target >= 0 && target < data.minutes &&
+            (!data.hasLoadedRanges || covers(data.loaded, target, std::nextafter(target, INFINITY)));
+    }
+
+    double nextTime(double time, int direction) const {
+        const Row* row = rowFor(channels[selected]);
+        const double absolute = time + data.origin;
+        const Cell* cell = row ? row->at(absolute) : nullptr;
+        if (!cell) return time + direction * 60;
+        const auto index = cell - row->cells.data();
+        const auto adjacent = index + direction;
+        if (adjacent >= 0 && static_cast<size_t>(adjacent) < row->cells.size()) {
+            const Cell& next = row->cells[adjacent];
+            const double target = (direction > 0 ? next.start :
+                next.end - std::min(endInset, (next.end - next.start) / 2)) - data.origin;
+            if ((target - time) * direction > 0) return target;
+        }
+        return (direction > 0 ? cell->end : cell->start - endInset) - data.origin;
+    }
+
+    void followTime() {
+        const double offset = minute * data.scale;
+        x = std::clamp(x, std::clamp(offset - timeline() + 1, 0.0, maxX()), std::clamp(offset, 0.0, maxX()));
+        settleX = bandOffset(offset, 1, x, timeline(), maxX());
+    }
+
     void tap(const Glide& glide) {
-        const auto direction = glide.key == Key::Up ? -1 : 1;
+        const int direction = directionFor(glide.key);
+        if (horizontal(glide.key)) {
+            const double target = nextTime(glide.minute, direction);
+            if (available(target)) minute = boundedMinute(target);
+            else {
+                requestedMinute = target;
+                minute = boundedMinute(glide.minute);
+            }
+            followTime();
+            return;
+        }
         const double target = std::clamp(static_cast<double>(glide.row) + direction,
                                         0.0, static_cast<double>(channels.size() - 1));
         selected = static_cast<size_t>(target);
@@ -498,7 +545,16 @@ struct GuideEngine::State {
         auto& glide = *held;
         const double seconds = std::min(0.05, (static_cast<double>(ns) - glide.lastFrame) / 1e9);
         glide.lastFrame = ns;
-        const double direction = glide.key == Key::Up ? -1 : 1;
+        const int direction = directionFor(glide.key);
+        if (horizontal(glide.key)) {
+            const double before = minute;
+            const double target = before + direction * minutesPerSecond * seconds;
+            minute = boundedMinute(target);
+            x = std::clamp(x + (minute - before) * data.scale, 0.0, maxX());
+            if (minute != target || !available(minute)) requestedMinute = minute == target ? target : nextTime(minute, direction);
+            else requestedMinute.reset();
+            return;
+        }
         const double before = glide.position;
         glide.position = std::clamp(before + direction * rowsPerSecond * seconds, 0.0,
                                     static_cast<double>(channels.size() - 1));
@@ -514,22 +570,26 @@ struct GuideEngine::State {
         }
     }
 
+    static void settle(double& value, std::optional<double>& target, double elapsed) {
+        if (!target) return;
+        value += (*target - value) * (1 - std::exp(-elapsed / (smoothingNs / 6.0)));
+        if (std::abs(*target - value) < 0.05) {
+            value = *target;
+            target.reset();
+        }
+    }
+
     bool advance(int64_t ns) {
-        const auto oldY = y;
+        const auto oldX = x, oldY = y, oldMinute = minute;
         const auto oldRow = selected;
         if (ready()) {
             if (held) stepGlide(ns);
-            if (settleY) {
-                const double elapsed = std::clamp(static_cast<double>(ns) - lastFrame, 0.0, 50e6);
-                y += (*settleY - y) * (1 - std::exp(-elapsed / (smoothingNs / 6.0)));
-                if (std::abs(*settleY - y) < 0.05) {
-                    y = *settleY;
-                    settleY.reset();
-                }
-            }
+            const double elapsed = std::clamp(static_cast<double>(ns) - lastFrame, 0.0, 50e6);
+            settle(x, settleX, elapsed);
+            settle(y, settleY, elapsed);
         }
         lastFrame = ns;
-        return std::exchange(dirty, false) || oldY != y || oldRow != selected;
+        return std::exchange(dirty, false) || oldX != x || oldY != y || oldRow != selected || oldMinute != minute;
     }
 
     void drawCell(const Canvas& canvas, const Cell& cell, float left, float right, float top, float bottom,
@@ -686,8 +746,12 @@ void GuideEngine::setData(std::string_view json) noexcept {
         if (s.hasData) {
             const double delta = (s.data.startsAt - next.startsAt) / millisecondsPerMinute;
             s.minute += delta;
+            if (s.held) s.held->minute += delta;
+            if (s.requestedMinute) *s.requestedMinute += delta;
             s.x = (s.x / s.data.scale + delta) * next.scale;
             s.y = s.y / s.data.row * next.row;
+            if (s.settleX) *s.settleX = (*s.settleX / s.data.scale + delta) * next.scale;
+            if (s.settleY) *s.settleY = *s.settleY / s.data.row * next.row;
         }
         s.data = std::move(next);
         s.hasData = true;
@@ -706,6 +770,13 @@ void GuideEngine::setData(std::string_view json) noexcept {
         }
         if (!s.hasChannels && !fallback.empty()) s.setLineup(std::move(fallback));
         else s.layout();
+        if (s.requestedMinute && s.available(*s.requestedMinute) && s.ready()) {
+            if (!s.held) {
+                s.minute = s.boundedMinute(*s.requestedMinute);
+                s.followTime();
+            }
+            s.requestedMinute.reset();
+        }
     } catch (...) {
         // Invalid bridge payloads must never propagate into a host callback.
     }
@@ -739,6 +810,7 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
             left.kind == Json::Kind::Number ? std::optional<double>(left.number) : std::nullopt,
             raw.get("retainPosition").flag()};
         state->stopMotion();
+        state->requestedMinute.reset();
         state->serial = serial;
         state->layout();
     } catch (...) {}
@@ -755,7 +827,7 @@ void GuideEngine::setSize(float w, float h, float density) noexcept {
 bool GuideEngine::key(Key key, bool down, int64_t ns) noexcept {
     if (!state || !state->focused || !state->ready()) return false;
     auto& s = *state;
-    if (key != Key::Up && key != Key::Down) return false;
+    if (key != Key::Up && key != Key::Down && !horizontal(key)) return false;
     if (down) {
         if (!s.held || s.held->key != key) s.start(key, ns);
     } else if (s.held && s.held->key == key) {
