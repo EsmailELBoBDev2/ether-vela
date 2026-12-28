@@ -68,7 +68,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   function scrollChanged() {
     const nextLeft = scroll.scrollLeft, nextTop = scroll.scrollTop;
-    if (!read().active || nextLeft === left && nextTop === scrollTop) return;
+    if (!read().active || root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
     if (!nativeScroll) {
       // A focus or layout update can nudge the browser's scroll offset. A
       // keyboard step, including one waiting for listings, owns it until

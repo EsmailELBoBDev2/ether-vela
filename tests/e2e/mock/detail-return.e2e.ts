@@ -78,6 +78,11 @@ for (const origin of cases) {
         await page.mouse.wheel(120, 120);
         await expect.poll(async () => (await guideScrollPosition(guide))?.[0]).toBe(before[0] + 120);
         await expect.poll(async () => (await guideScrollPosition(guide))?.[1] ?? 0).toBeGreaterThan(before[1]);
+        // The canvas parks its programme buttons until it has committed the native wheel offset.
+        const canvas = guide.locator('.vela-guide-canvas-scroll');
+        if (await canvas.count()) {
+          await canvas.locator('button[data-testid^="guide-programme-"][tabindex="0"]').first().waitFor({ state: 'visible' });
+        }
         guideScroll = await guideScrollPosition(guide);
       }
       const address = await locationPath();
