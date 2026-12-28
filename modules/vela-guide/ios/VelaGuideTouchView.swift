@@ -26,6 +26,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var details: [String: [String: Any]] = [:], drawings: [String: [String: Any]] = [:]
     private var coverage: [String: GuideLoadedSpans] = [:]
     private var flingGoal: CGPoint?
+    private var flingX: CGFloat?
+    private var dragDirection: String?
+    private var guideOffset: CGPoint {
+        CGPoint(x: flingX ?? scroll.contentOffset.x, y: scroll.contentOffset.y)
+    }
     private var flingLink: CADisplayLink?
     private var flingClock: CFTimeInterval = 0
     private var flingSpeed: CGFloat = 0
@@ -173,7 +178,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         guard let touch = data["touch"] as? [String: Any] else { return }
         let began = CACurrentMediaTime()
         applying = true
-        let oldOffset = scroll.contentOffset
+        let oldOffset = guideOffset
         let oldStart = startsAt, oldScale = scale, oldRow = row
         let oldFirst = firstRow, oldInset = oldOffset.y - rowTop(oldFirst)
         let oldMode = style.nowList
@@ -256,7 +261,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             }
             let nextOffset = clamped(CGPoint(x: (oldOffset.x / oldScale + delta) * scale,
                 y: rowTop(index) + max(0, min(rowHeight(index) - 1, inset))))
-            if nextOffset != scroll.contentOffset { scroll.setContentOffset(nextOffset, animated: false) }
+            if flingX != nil {
+                flingX = nextOffset.x
+                if nextOffset.y != scroll.contentOffset.y { stopFling() }
+            }
+            if flingX == nil, nextOffset != scroll.contentOffset { scroll.setContentOffset(nextOffset, animated: false) }
             if dragPosition != nil, nextOffset != oldOffset { dragPosition = nextOffset }
         }
         lineupChanged = false; lineupAnchor = nil
@@ -332,7 +341,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         updateContentExtent()
         if groupPan.isEnabled != (style.groupSwipe && !style.nowList) { groupPan.isEnabled = style.groupSwipe && !style.nowList }
         let safeGutter = rtl ? style.leading : style.trailing
-        scroll.contentOffset = clamped(scroll.contentOffset)
+        let offset = clamped(scroll.contentOffset)
+        if offset != scroll.contentOffset { scroll.contentOffset = offset }
+        if flingX != nil { flingX = clamped(guideOffset).x }
         let topWidth: CGFloat = style.phone ? 44 : top.intrinsicContentSize.width + 28
         let gutter: CGFloat = style.phone ? 8 : 16
         top.frame = CGRect(x: rtl ? safeGutter + gutter : max(0, bounds.width - safeGutter - gutter - topWidth),
@@ -380,6 +391,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let next = (command["serial"] as? NSNumber)?.intValue ?? 0
         guard next > serial else { return }
         serial = next
+        stopFling()
         let id = command["channel"] as? String ?? ""
         let index = indices[id]
         let minute = guideNumber(command["minute"], 0)
@@ -404,8 +416,14 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                 applying = true; updateContentExtent(); applying = false
             }
         }
+        paintScroll()
+        reportWindow()
+        if diagnostics { diagnosticsProbe.sample() }
+    }
+
+    private func paintScroll() {
         timesRested = false
-        let offset = scroll.contentOffset
+        let offset = guideOffset
         if style.phone, !style.nowList, renderedY == offset.y, renderedSlotCount > 0 {
             // Horizontal travel changes positions inside the programme rows.
             // The rail, slots, placeholders and their hit geometry stay put.
@@ -419,14 +437,13 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         } else {
             render()
         }
-        reportWindow()
-        if diagnostics { diagnosticsProbe.sample() }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         stopFling()
         dragPosition = scrollView.contentOffset
         dragTarget = nil
+        dragDirection = nil
         dragWait.reset()
         hovered = nil
     }
@@ -443,6 +460,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let edge = horizontal ? loadedTimeEdge(previous, forward: forward) : loadedRowEdge(previous, forward: forward)
         let room = max(0, edge.map { forward ? $0 - position : position - $0 } ?? 0)
         dragTarget = proposed
+        dragDirection = horizontal ? (forward ? "right" : "left") : nil
         if room >= abs(change) {
             dragWait.reset()
             dragPosition = proposed
@@ -464,13 +482,17 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let position = scrollView.contentOffset
         dragPosition = nil
         dragTarget = nil
+        dragDirection = nil
         let natural = clamped(targetContentOffset.pointee)
         let dx = abs(natural.x - position.x), dy = abs(natural.y - position.y)
         guard max(dx, dy) > 4 else { return }
         targetContentOffset.pointee = position
         guard !style.reduceMotion, !UIAccessibility.isReduceMotionEnabled else { return }
-        flingGoal = !style.nowList && dx > dy
-            ? CGPoint(x: natural.x, y: position.y) : CGPoint(x: position.x, y: natural.y)
+        let horizontal = !style.nowList && dx > dy
+        flingGoal = horizontal ? CGPoint(x: natural.x, y: position.y) : CGPoint(x: position.x, y: natural.y)
+        // The scroll view continues to handle the finger. Once it lifts,
+        // the phone timeline can translate directly on the display link.
+        if horizontal, style.phone { flingX = position.x }
         flingWait.reset()
     }
 
@@ -494,7 +516,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     @objc private func advanceFling(_ link: CADisplayLink) {
         guard ready, enabled, window != nil, !style.reduceMotion, !UIAccessibility.isReduceMotionEnabled,
               let target = flingGoal else { stopFling(); return }
-        let offset = scroll.contentOffset
+        let offset = guideOffset
         let goal = clamped(target)
         let horizontal = abs(goal.x - offset.x) > 0.5
         let distance = horizontal ? goal.x - offset.x : goal.y - offset.y
@@ -521,7 +543,13 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         if diagnostics, !unrestricted, room < 1 { flingBlocked += elapsed }
         let next = position + (forward ? allowed : -allowed)
         let proposed = horizontal ? CGPoint(x: next, y: offset.y) : CGPoint(x: offset.x, y: next)
-        if proposed != offset { scroll.setContentOffset(proposed, animated: false) }
+        if proposed != offset {
+            if flingX != nil {
+                flingX = proposed.x
+                paintScroll()
+                if diagnostics { diagnosticsProbe.sample() }
+            } else { scroll.setContentOffset(proposed, animated: false) }
+        }
         reportWindow()
     }
 
@@ -561,8 +589,15 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private func stopFling() {
         flingLink?.invalidate(); flingLink = nil
+        let offset = guideOffset
+        if flingX != nil {
+            flingX = nil
+            let wasApplying = applying
+            applying = true
+            scroll.setContentOffset(clamped(offset), animated: false)
+            applying = wasApplying
+        }
         if let start = flingStart {
-            let offset = scroll.contentOffset
             GuideNativeDiagnostics.trace("Vela native guide glide touch rows=\((offset.y - start.offset.y) / row) minutes=\((offset.x - start.offset.x) / scale) blockedMs=\(flingBlocked * 1000) duration=\(CACurrentMediaTime() - start.time)")
         }
         flingStart = nil; flingBlocked = 0
@@ -583,7 +618,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private func reportWindow(rest: Bool = false) {
         guard enabled, ready, window != nil, timeline.bounds.width > 0, !channels.isEmpty else { return }
         let y = firstRow / 4 * 4
-        let x = scroll.contentOffset.x / scale
+        let x = guideOffset.x / scale
         let width = timeline.bounds.width / scale
         var requestedMinute: CGFloat?, drive: String?
         if let goal = flingGoal ?? dragTarget {
@@ -595,6 +630,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             } else if abs(goal.y - scroll.contentOffset.y) > 0.5 {
                 drive = goal.y > scroll.contentOffset.y ? "down" : "up"
             }
+        }
+        if style.phone, scroll.isDragging, drive == nil { drive = dragDirection }
+        if style.phone, let drive, requestedMinute == nil {
+            if drive == "right" { requestedMinute = min(minutes, ceil((x + width + 120) / 30) * 30) }
+            if drive == "left" { requestedMinute = max(0, floor((x - 120) / 30) * 30) }
         }
         // Keep an extra time buffer ready to paint on a fast phone fling.
         // The ruler and hit testing still use the real scroll viewport.
@@ -641,7 +681,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         for (i, slot) in slots.enumerated() where !(first..<end).contains(slot.index) || i != slot.index % visible {
             slot.hide()
         }
-        let offset = scroll.contentOffset
+        let offset = guideOffset
         renderedY = offset.y
         renderedRows = first..<end
         renderedSlotCount = visible
@@ -675,7 +715,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private func renderRuler() {
         let width = ruler.bounds.width
         guard width > 0, !style.nowList else { return }
-        let left = scroll.contentOffset.x
+        let left = guideOffset.x
         let slot = scale * 30
         let start = Int(floor(left / slot)) * 30
         let count = Int(ceil(width / slot)) + 2
@@ -733,7 +773,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         guard localY >= top, localY < row - top - 1 else { return nil }
         let x = rtl ? timeline.frame.maxX - point.x : point.x - timeline.frame.minX
         let id = channels[index]["id"] as? String ?? ""
-        let hit = programme(at: index, minute: (x + scroll.contentOffset.x) / scale)
+        let hit = programme(at: index, minute: (x + guideOffset.x) / scale)
         if hit.id.isEmpty {
             return details[id]?["empty"] as? Bool == true ? GuideHit(row: index, minute: 0, id: "", watch: true) : nil
         }
@@ -850,6 +890,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     @objc private func goToTop() {
+        stopFling()
         if style.nowList {
             selected = nil
             scroll.setContentOffset(.zero, animated: !style.reduceMotion && !UIAccessibility.isReduceMotionEnabled)
@@ -949,7 +990,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     private func navigationHit() -> GuideHit {
-        let left = scroll.contentOffset.x / scale
+        let left = guideOffset.x / scale
         let duration = timeline.bounds.width / scale
         let bottom = scroll.contentOffset.y + scroll.bounds.height
         if let selected, selected.row >= firstRow, rowTop(selected.row) < bottom,
@@ -970,6 +1011,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private func revealSelection() {
         guard let selected else { return }
+        stopFling()
         var offset = scroll.contentOffset
         let y = rowTop(selected.row), height = rowHeight(selected.row), x = selected.minute * scale
         if y < offset.y { offset.y = y }
@@ -1016,6 +1058,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        stopFling()
         var next = scroll.contentOffset
         switch direction {
         case .up: next.y -= scroll.bounds.height
