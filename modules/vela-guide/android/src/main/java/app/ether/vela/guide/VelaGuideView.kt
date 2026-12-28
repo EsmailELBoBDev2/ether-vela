@@ -517,7 +517,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     }
     val now = SystemClock.uptimeMillis()
     val room = position !in 0 until count || (position - wanted) * direction >= 2
-    val waiting = runwayGate.waiting(now, (position - direction).toDouble() * direction, position != edge, blocked = !room)
+    val waiting = runwayGate.waitingAtEdge(now, (position - direction).toDouble() * direction, position != edge, blocked = !room)
     if (room) return true
     return !waiting && runwayGate.takeUncoveredRow(now)
   }
@@ -687,7 +687,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       val direction = if (travelSpeed > 0) 1 else -1
       val edge = (horizontal.position + if (direction > 0) timelineWidth(current) else 0.0) / current.scale
       val runway = timeRunway(edge, direction, current)
-      val waiting = runwayGate.waiting(SystemClock.uptimeMillis(), edge * direction + runway, runway > 0.0,
+      val waiting = runwayGate.waitingAtEdge(SystemClock.uptimeMillis(), edge * direction + runway, runway > 0.0,
         blocked = runway <= 0.01)
       val step = guideRunwayStep(kotlin.math.abs(travelSpeed), runway, elapsed, waiting)
       val next = guideTravelMinute(minute, step * direction, 1.0, current.minutes)

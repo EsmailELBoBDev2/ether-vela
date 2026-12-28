@@ -141,7 +141,12 @@ internal class GuideRunwayGate {
     }
   }
 
-  fun waiting(now: Long, covered: Double, hasCoverage: Boolean, blocked: Boolean = true): Boolean {
+  fun waiting(now: Long, covered: Double, hasCoverage: Boolean): Boolean {
+    observe(now, covered, hasCoverage)
+    return now - advancedAt < 600
+  }
+
+  fun waitingAtEdge(now: Long, covered: Double, hasCoverage: Boolean, blocked: Boolean): Boolean {
     observe(now, covered, hasCoverage)
     if (!blocked) {
       blockedAt = null
