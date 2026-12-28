@@ -293,6 +293,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var hasPosition = false
     private var lastMotion: CFTimeInterval = 0
     private var lastHorizontalMotion: CFTimeInterval = 0
+    private var lastHorizontalGlide: CFTimeInterval = -.infinity
     private var horizontalMoveQueued = false
     private var dataWork: DispatchWorkItem?
     private var motion: [(Double, CGPoint)] = []
@@ -788,7 +789,14 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if abs(next - offset.x) > 0.5 {
             let position = CGPoint(x: next, y: offset.y)
             if animated {
-                UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+                // A remote press has a longer wait before its first repeat.
+                // Keep that initial scroll moving while later steps catch up quickly.
+                let now = CACurrentMediaTime()
+                let firstStep = now - lastHorizontalGlide > 0.45
+                lastHorizontalGlide = now
+                let curve: UIView.AnimationOptions = firstStep ? .curveLinear : .curveEaseOut
+                UIView.animate(withDuration: firstStep ? 0.42 : 0.22, delay: 0,
+                               options: [.beginFromCurrentState, .allowUserInteraction, curve]) {
                     self.collection.contentOffset = position
                 }
             } else {
