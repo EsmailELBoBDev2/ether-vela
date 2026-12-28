@@ -2,7 +2,7 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTvRunwayAt, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTvConfirmedRow, nativeTvRunwayAt, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -584,13 +584,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (e.startsAt !== undefined) origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
     p.onPreviewFocus(channel.id);
-    const runwayProgramme = androidTV && p.model.startsAt !== undefined
-      ? controller?.tvGuideRunways().slice().reverse().map(model => nativeTvRunwayAt(model, p.model.startsAt!).rows.get(e.channel))
-        .map(row => row && (e.id ? row.programmes.find(programme => programme.id === e.id) : programmeOverlapping(row, time.current)))
-        .find(Boolean)
-      : undefined;
-    const programme = runwayProgramme ?? (webActivation ? exactProgramme
-      : e.id ? channel.programmes.find(p => p.id === e.id) : programmeOverlapping(channel, time.current)) ?? null;
+    const runwayRow = androidTV && controller && p.model.startsAt !== undefined
+      ? nativeTvConfirmedRow(controller.tvGuideRunways(), p.model.startsAt, e.channel, time.current) : undefined;
+    const listing = runwayRow ?? channel;
+    const programme = (webActivation ? exactProgramme
+      : e.id ? listing.programmes.find(p => p.id === e.id) : programmeOverlapping(listing, time.current)) ?? null;
     if (e.id && !programme) return;
     if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
     pendingSelection.current = { channel, programme };

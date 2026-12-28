@@ -38,6 +38,13 @@ export function nativeTvRunwayAt(model: GuideRunwayModel, origin: number) {
   return value;
 }
 
+export function nativeTvConfirmedRow(models: readonly GuideRunwayModel[], origin: number, id: string, minute: number): GuideChannel | undefined {
+  for (let i = models.length - 1; i >= 0; i--) {
+    const frame = nativeTvRunwayAt(models[i]!, origin);
+    if (frame.rowCoverage.get(id)?.some(range => range.from <= minute && minute < range.to)) return frame.rows.get(id);
+  }
+}
+
 const tvPaintRows = new WeakMap<GuideChannel, { runway: GuideChannel; coverage: GuideModel['loadedRanges']; row: GuideChannel }>();
 export function mergeNativeTvGuideRow(base: GuideChannel | undefined, runway: GuideChannel,
   coverage: NonNullable<GuideModel['loadedRanges']>): GuideChannel {

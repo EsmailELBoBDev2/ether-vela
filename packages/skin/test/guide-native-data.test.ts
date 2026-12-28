@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -15,6 +15,20 @@ test('Android TV carries through listings outside the confirmed priority answer 
   const painted = mergeNativeTvGuideRow(base, runway, [{ from: 90, to: 210 }]);
   expect(painted.programmes.map(p => p.id)).toEqual(['earlier', 'replacement', 'later']);
   expect(painted.logo).toBe('channel-logo');
+});
+
+test('Android TV selection obeys a fresh empty answer and falls back only outside its coverage', () => {
+  const model = (from: number, to: number, programmes: GuideChannel['programmes']) => ({
+    startsAt: 0, channels: [{ id: 'one', programmes }], ticks: [],
+    runwayRowCoverage: new Map([['one', [{ from, to }]]]),
+  }) as unknown as GuideRunwayModel;
+  const old = model(60, 180, [
+    { id: 'earlier', at: 90, span: 20 }, { id: 'cancelled', at: 120, span: 30 },
+  ] as GuideChannel['programmes']);
+  const fresh = model(120, 180, []);
+  expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 125)?.programmes).toEqual([]);
+  expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 95)?.programmes[0]?.id).toBe('earlier');
+  expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 181)).toBeUndefined();
 });
 
 test('an Android delta formats and sends only replaced rows, even when the frame clock changes', () => {

@@ -325,7 +325,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const listed = guide && guideRowById(guideClockRows(guide), channel.id)?.programmes.find(p => p.id === programme.id);
     const epoch = guideClockEpoch(guide);
     const fromTvRunway = Surface?.selfDrawn && !Surface.touch && !Surface.web;
-    const current = listed ? guideClockProgramme(listed, epoch)
+    const current = fromTvRunway && Platform.OS === 'android' && Platform.isTV
+      ? guideClockProgramme(programme, epoch ?? Date.now())
+      : listed ? guideClockProgramme(listed, epoch)
       : fromTvRunway ? guideClockProgramme(programme, epoch ?? Date.now()) : undefined;
     const action = programmeSelection(current?.airing ?? false, current?.replay ?? programme.replay);
     if (action === 'watch') watch(channel.id, programme.id);
