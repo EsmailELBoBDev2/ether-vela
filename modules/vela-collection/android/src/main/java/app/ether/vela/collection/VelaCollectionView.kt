@@ -93,6 +93,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var handledDirectionTime = -1L
   private var gridHold: GridHold? = null
   private val gridHoldFrame = Runnable { advanceGridHold() }
+  private val gridArtwork = GridArtworkQueue<Any>()
+  private val drainArtwork = Runnable { gridArtwork.drain() }
   private var selectedLong = false
   private var selectedView: CollectionCardView? = null
   private var queuedFocus: CollectionCardView? = null
@@ -171,9 +173,29 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun updatePull() {
-    val tv = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
-      android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
-    pull.isEnabled = allowPull && model?.horizontal != true && !tv
+    pull.isEnabled = allowPull && model?.horizontal != true && !isTelevision
+  }
+
+  private val isTelevision get() = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
+    android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+
+  internal fun gridArtworkRow(position: Position?): Int? {
+    position ?: return null
+    val lane = data[position.lane]?.lane ?: return null
+    if (!isTelevision || model?.rows != false || model?.horizontal != false) return null
+    return position.index / lane.columns
+  }
+
+  internal fun startGridArtwork(key: Any, row: Int, start: () -> Unit) {
+    gridArtwork.enqueue(key, row, start)
+    removeCallbacks(drainArtwork)
+    postOnAnimation(drainArtwork)
+  }
+
+  internal fun finishGridArtwork(key: Any) {
+    if (!gridArtwork.finish(key)) return
+    removeCallbacks(drainArtwork)
+    if (isAttachedToWindow) postOnAnimation(drainArtwork)
   }
 
   override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
@@ -884,6 +906,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     removeCallbacks(reportFocus)
     removeCallbacks(visibleWork)
     removeCallbacks(layoutChildren)
+    removeCallbacks(drainArtwork)
     selectedView = null
     queuedFocus = null
     pendingGridReveal = null
