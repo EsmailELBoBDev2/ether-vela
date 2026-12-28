@@ -1,5 +1,5 @@
 import { guideTailPending } from './timeline';
-import { guideClockChannel, guideClockProgramme, msg } from '@vela/core';
+import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from './native-data';
@@ -69,6 +69,15 @@ const surfaceStyle = { flex: 1, minHeight: 0 };
 
 type NativeGridProps = GridProps & { Surface: NativeGuideSurface; nowList?: boolean; nowHandle?: Ref<{ toTop(): void }> };
 type TouchMetrics = { fontScale: number; insets?: { bottom: number; left: number; right: number } };
+
+const listingsGenerations = new WeakMap<object, number>();
+let listingsGeneration = 0;
+function listingsVersion(rows: object) {
+  const version = listingsGenerations.get(rows) ?? ++listingsGeneration;
+  listingsGenerations.set(rows, version);
+  return version;
+}
+
 
 /** Native scrolling reports a bounded viewport; shared TS still owns data, tuning and selection. */
 export function NativeGuideGrid(props: NativeGridProps) {
@@ -225,6 +234,18 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const pending = !nowList && guideTailPending(model, viewport.from, viewport.to);
     const visible = rows.slice(range.start, range.end).map(channel =>
       pending && channel.listingsLoaded ? { ...channel, listingsLoaded: false } : channel);
+    if (!touch && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
+      const current = props.liveView().guide;
+      if (current) {
+        const upstream = guideClockRows(current);
+        const overlaps = (row: typeof rows[number] | undefined, delta = 0) =>
+          row?.programmes.some(p => p.at + delta + p.span > window.from && p.at + delta < window.to);
+        const delta = ((current.startsAt ?? 0) - (model.startsAt ?? 0)) / 60000;
+        guideModelTrace('native listings generation', listingsVersion(upstream), listingsVersion(guideClockRows(model)),
+          range.start, range.end, visible.filter(channel => overlaps(guideRowById(upstream, channel.id), delta)).length,
+          visible.filter(channel => overlaps(channel)).length);
+      }
+    }
     const touchStyle = touch ? nativeTouchData(visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets) : undefined;
     return { touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
