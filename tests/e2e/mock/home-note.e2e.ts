@@ -106,7 +106,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 390, height: 844
   });
 }
 
-test('a long TV owner note shares the hero space before Resume takes focus', async ({ app, browser, screen }) => {
+test('a long TV owner note leaves the hero controls visible when Resume takes focus', async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1920, height: 1080 });
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -116,20 +116,20 @@ test('a long TV owner note shares the hero space before Resume takes focus', asy
       configurable: true,
       get() {
         Reflect.deleteProperty(window, '__VELA_WEB_APP_HOST__');
-        return { tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false } };
+        return { tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false, staticDocumentMotion: true } };
       },
     });
     localStorage.setItem('vela.pref.tv-interface-size', 'large');
   });
 
-  let announcement = '';
+  let announcement = NOTE;
   await page.route('**/vela/v0/appearance', async route => {
     const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
     await route.fulfill({ response, json: { ...await response.json(), announcement } });
   });
   const open = async () => {
     await app.open('/vela/?skin=cinematic-doc');
-    if (announcement) await page.getByText(announcement, { exact: true }).waitFor();
+    await page.getByText(announcement, { exact: true }).waitFor();
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     const primary = page.getByTestId('hero-primary').first();
     await primary.waitFor();
@@ -138,20 +138,23 @@ test('a long TV owner note shares the hero space before Resume takes focus', asy
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     const note = page.getByTestId('home-announcement');
-    const original = announcement ? await note.boundingBox() : null;
-    const action = await primary.boundingBox();
-    expect(action?.y).toBeGreaterThan(0);
-    expect((action?.y ?? 1080) + (action?.height ?? 1)).toBeLessThanOrEqual(1080);
+    const original = await note.boundingBox();
+    expect(original?.y).toBeGreaterThan(0);
+    const controls = page.getByTestId(/^(hero-primary|hero-more|hero-segment-0|hero-next)$/);
+    await expect(controls).toHaveCount(4);
+    for (const control of await controls.all()) {
+      const action = await control.boundingBox();
+      expect(action?.y).toBeGreaterThanOrEqual((original?.y ?? 0) + (original?.height ?? 0));
+      expect((action?.y ?? 1080) + (action?.height ?? 1)).toBeLessThanOrEqual(1080);
+    }
     await primary.evaluate(node => (node as HTMLElement).focus());
-    if (original) expect(await note.boundingBox()).toEqual(original);
-    else await expect(screen.getByTestId('home-announcement')).toHaveCount(0);
-    await app.screenshot(announcement ? 'long-tv-note' : 'tv-without-note');
-    return { noteHeight: original?.height ?? 0, resumeTop: action!.y };
+    expect(await note.boundingBox()).toEqual(original);
+    await app.screenshot(announcement === NOTE ? 'short-tv-note' : 'long-tv-note');
+    return original?.height ?? 0;
   };
 
-  const withoutNote = await open();
+  const short = await open();
   announcement = NOTE + '. The screening starts in the living room. If you are joining from another room, start a few minutes early so everyone can watch together. The documentary and two bonus features will stay available through Sunday night. The final screening starts at 9 on Sunday.';
   const long = await open();
-  expect(long.noteHeight).toBeGreaterThan(0);
-  expect(long.resumeTop - withoutNote.resumeTop).toBeLessThan(long.noteHeight);
+  expect(long).toBeGreaterThan(short);
 });
