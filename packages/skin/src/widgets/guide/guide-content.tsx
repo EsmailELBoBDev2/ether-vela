@@ -83,8 +83,11 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   useLayoutEffect(() => {
     if (active) guideModelTrace('route shown');
   }, [active]);
+  const { viewport } = useHost();
   const look = useGuideLook();
   const live = useLiveContext();
+  const controller = live?.controller;
+  useLayoutEffect(() => { if (active) controller?.setGuideWidth(viewport.width); }, [active, controller, viewport.width]);
   const current = useLiveView(active);
   const retained = useDeferredValue(current);
   // The mounted grid can continue to navigate its existing listings while
@@ -190,6 +193,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (returning && controller.takeGuideOpening()) {
       // Mounted behind the channel it was opened under, the grid has neither landed nor taken focus.
       returnFromPlayback.current = null;
+      controller.chooseDay(0);
       const tuned = controller.view().tunedId;
       const channel = guideRowById(listingRows, tuned);
       if (channel) setSelected({ channel: channel.id, programme: guideClockChannel(channel, epoch).nowId });
@@ -331,6 +335,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   useEffect(() => () => controller.setRetainedChannels([]), [controller]);
   const onRange = useCallback<BodyProps['onRange']>((from, to, near) => controller.setGuideRange(from, to, near), [controller]);
   const onVisible = useCallback((ids: string[]) => controller.setGuideChannels(ids), [controller]);
+  const onViewport = useCallback<GridProps['onViewport']>((rows, first, visible) => controller.setGuideViewport(rows, first, visible), [controller]);
   const pickDay = (day: number) => {
     controller.chooseDay(day);
     grid.current?.jumpDay(day);
@@ -344,7 +349,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // Pressing the active Live TV destination goes back to the first channel at now.
   const liveLibraries = (env.libraries ?? []).filter(library => library.kind === 'live').map(library => library.id);
   const rewind = useCallback(() => {
-    if (controller.view().day !== 0) controller.chooseDay(0);
+    controller.chooseDay(0);
     grid.current?.toTop();
     nowList.current?.toTop();
   }, [controller]);
@@ -627,6 +632,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           nativeGroups={nativeGroups}
           onRange={onRange}
           onVisible={onVisible}
+          onViewport={onViewport}
           onAll={() => { setFilter('all'); setTab(''); }}
         />
       </View>
@@ -666,6 +672,7 @@ interface BodyProps {
   onWatch(channelId: string): void;
   onRange(from: number, to: number, near?: { from: number; to: number }): void;
   onVisible(ids: string[]): void;
+  onViewport: GridProps['onViewport'];
   onTop(): void;
   onGroups?(): void;
   nativeGroups?: GridProps['nativeGroups'];
@@ -724,6 +731,7 @@ function GuideBody(props: BodyProps) {
         nativeGroups={props.nativeGroups}
         onRange={props.onRange}
         onVisible={props.onVisible}
+        onViewport={props.onViewport}
       />
     </View>
   );

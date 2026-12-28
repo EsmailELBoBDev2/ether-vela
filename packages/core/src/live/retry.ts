@@ -38,15 +38,16 @@ export class GuideRetry {
     this.until = now + guideRetryDelay(error, this.attempts++, now);
   }
 
-  async run<T>(api: GuideApi, clock: () => number, read: (guarded: GuideApi) => Promise<T>): Promise<T> {
+  async run<T>(api: GuideApi, clock: () => number, read: (guarded: GuideApi) => Promise<T>,
+    schedule: <R>(request: () => Promise<R>) => Promise<R> = request => request()): Promise<T> {
     this.check(clock());
     if (!this.readers++) { this.failedWave = false; this.successfulRequest = false; }
     let complete = false;
-    const request = async <R>(call: () => Promise<R>) => {
+    const request = <R>(call: () => Promise<R>) => schedule(async () => {
       this.check(clock());
       try { const answer = await call(); this.successfulRequest = true; return answer; }
       catch (error) { this.fail(error, clock()); throw error; }
-    };
+    });
     const guarded: GuideApi = {
       channels: (cursor, limit) => request(() => api.channels(cursor, limit)),
       ...(api.guideLineup ? { guideLineup: (...args: Parameters<NonNullable<GuideApi['guideLineup']>>) => request(() => api.guideLineup!(...args)) } : {}),

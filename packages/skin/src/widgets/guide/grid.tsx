@@ -14,7 +14,7 @@ import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAn
 import { guideRowById, guideRowIndex, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuidePaintWindow, type Zoom } from './geometry';
 import type { GuideLook } from './look';
-import { prependOffset } from './timeline';
+import { guideTailPending, prependOffset } from './timeline';
 import { Press } from './parts';
 import { RailCell } from './rail';
 import { Ruler as GuideRuler } from './ruler';
@@ -82,6 +82,7 @@ export interface GridProps {
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
   onVisible(ids: string[]): void;
+  onViewport(rows: readonly GuideChannel[], first: number, visible: number): void;
   onTop?(): void;
   onGroups?(): void;
   nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
@@ -103,7 +104,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch
-  && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
+  && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
 
 function GuideGridContent(props: GridProps) {
@@ -149,7 +150,7 @@ function SharedGuideGrid(props: GridProps) {
   const scrollLayoutReady = scrollable && props.active && guideScrollLayoutReady(canvasWidth, width, timelineWidth);
   const visibleMinutes = Math.max(30, (body.width - rail) / scale);
   // A phone shows too little time for the half-hour before now, so it keeps now a third of the way across.
-  const liveLeft = (minute: number) => phoneLayout ? leftFor(minute, visibleMinutes, model.minutes) : liveGuideLeft(minute);
+  const liveLeft = (minute: number) => (phoneLayout || props.compact) ? leftFor(minute, visibleMinutes, model.minutes) : liveGuideLeft(minute);
   const openingMinute = landing.explicit ? leftFor(landing.minute, visibleMinutes, model.minutes)
     : rebasedGuideLeft(liveLeft(landing.minute), 0, visibleMinutes, model.minutes);
   const openingOffset = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -472,13 +473,13 @@ function SharedGuideGrid(props: GridProps) {
   const applyTimeTarget = (rewindChannel?: string) => {
     if (!waitingTime.current) return true;
     const request = waitingTime.current;
-    const target = resolveTimeTarget(request, model.dayStarts ?? {}, props.liveView().guide?.nowMinute ?? model.nowMinute, visibleMinutes, model.minutes);
+    const current = props.liveView();
+    const target = resolveTimeTarget(request, model.dayStarts ?? {}, model.nowMinute, visibleMinutes, model.minutes);
     if (!target) return false;
     const live = request.kind === 'now' && request.offset === 0;
-    if (live && (model.day !== props.liveView().day || !timeCovered(target.minute))) {
-      // The day change can publish a new listings model after the toolbar press.
-      // Keep the old viewport visible until its replacement can draw the live time.
-      props.onRange(target.left - 120, target.left + visibleMinutes + 120);
+    if (live && (model.day !== current.day || model.startsAt !== current.guide?.startsAt ||
+        model.minutes < (current.guide?.minutes ?? 0))) {
+      // Wait for the new timeline geometry to be committed before placing the live viewport.
       return false;
     }
     waitingTime.current = null;
@@ -980,9 +981,8 @@ function SharedGuideGrid(props: GridProps) {
   }, [props.active, layout, body.width, rail, simplifyRows, window.from, window.to, props.onRange]);
   useEffect(() => {
     if (!props.active || !layout || body.height <= RULER || simplifyRows || pending.current) return;
-    const range = prefetchRows(rowBase, rows.length, Math.ceil(body.height / row), rowDirection.current);
-    props.onVisible(rows.slice(range.start, range.end).map(c => c.id));
-  }, [props.active, layout, simplifyRows, rows, firstRow, rowBase, focusRow, body.height, row, props.onVisible]);
+    props.onViewport(rows, rowBase, Math.ceil(body.height / row));
+  }, [props.active, layout, simplifyRows, rows, rowBase, body.height, row, props.onViewport]);
 
   // Position and resident rows change in the same Fabric transaction. Scrolling a
   // separate native list first exposed a blank viewport until its new rows mounted.
@@ -991,8 +991,9 @@ function SharedGuideGrid(props: GridProps) {
   const nativeRows = Platform.isTV ? rowSlots.ordered(painted, channel => channel.id) : [];
   const railRows = Platform.isTV ? nativeRows.map(({ key, index, item }) => ({ key, index: paint.start + index, channel: item }))
     : rows.slice(firstRow, lastRow).map((channel, index) => ({ key: channel.id, index: firstRow + index, channel }));
+  const tailPending = guideTailPending(model, window.left, window.left + visibleMinutes);
   const renderRow = (item: GuideChannel, index: number) => <TimelineRow
-    look={look} lightweight={simplifyRows} channel={item} scale={scale} row={row} small={small} width={width}
+    look={look} lightweight={simplifyRows} channel={tailPending && item.listingsLoaded ? { ...item, listingsLoaded: false } : item} scale={scale} row={row} small={small} width={width}
     window={window} visibleWidth={body.width - rail} visibleHeight={listHeight} rowTop={index * row} scrollY={scrollY} nowMinute={model.nowMinute}
     focus={nativeReady ? rowFocus : undefined}
     selectedChannel={!nativeReady && item.id === selected.channel}
