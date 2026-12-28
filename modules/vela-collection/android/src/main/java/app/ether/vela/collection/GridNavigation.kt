@@ -8,6 +8,13 @@ internal fun gridDestination(index: Int, total: Int, columns: Int, across: Int, 
   return if (start in 0 until total) minOf(start + index % columns, total - 1) else null
 }
 
+/** Keep 350 ms of braking distance before the first unpainted row. */
+internal fun collectionReadyStep(step: Int, speed: Float, remaining: Int): Int {
+  if (step <= 0 || remaining <= 0) return 0
+  val pace = (remaining / (speed * .35f).coerceAtLeast(1f)).coerceAtMost(1f)
+  return (step * pace).toInt().coerceIn(1, remaining)
+}
+
 /** Carry subpixel movement between display frames and bound recovery after a dropped frame. */
 internal class CollectionHoldMotion(start: Long) {
   private var lastFrame = start

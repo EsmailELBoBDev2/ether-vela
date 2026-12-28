@@ -11,28 +11,39 @@ import kotlin.math.roundToInt
 /** Keep references to decoded cards near the viewport, with no pending work behind the fling. */
 internal class GridPosterCache(context: Context) {
   private val requests by lazy { Glide.with(context.applicationContext) }
-  private data class Entry(val card: Card, val target: CustomTarget<Drawable>, var ready: Boolean = false)
+  private data class Entry(val card: Card, val target: CustomTarget<Drawable>?, var ready: Boolean = false)
   private val entries = LinkedHashMap<Int, Entry>()
 
+  fun ready(index: Int, card: Card) = entries[index]?.let { it.card === card && it.ready } == true
+
   fun update(ahead: IntRange, forward: Boolean, keep: Int, cardAt: (Int) -> Card?,
-    imageAt: (Int, Card) -> CardDrawing.Layer?, requestUri: (String, Int) -> String) {
+    artwork: (Int, Card) -> Array<CardDrawing.Layer>?, requestUri: (String, Int) -> String) {
     val iterator = entries.iterator()
     while (iterator.hasNext()) {
       val (index, entry) = iterator.next()
       if ((!entry.ready && index !in ahead) || (index in ahead && cardAt(index) !== entry.card)) {
         iterator.remove()
-        requests.clear(entry.target)
+        entry.target?.let(requests::clear)
       }
     }
     for (index in if (forward) ahead else ahead.reversed()) {
       if (entries.containsKey(index)) continue
       val card = cardAt(index) ?: continue
-      val image = imageAt(index, card) ?: continue
+      val images = artwork(index, card) ?: continue
+      val image = images.firstOrNull { it.spec.uri.isNotEmpty() }
+      if (image == null) {
+        entries[index] = Entry(card, null, ready = true)
+        continue
+      }
       val width = image.imageBounds.width().roundToInt()
       val height = image.imageBounds.height().roundToInt()
       if (width <= 0 || height <= 0) continue
       val target = object : CustomTarget<Drawable>(width, height) {
         override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+          entries[index]?.takeIf { it.target === this }?.ready = true
+        }
+
+        override fun onLoadFailed(errorDrawable: Drawable?) {
           entries[index]?.takeIf { it.target === this }?.ready = true
         }
 
@@ -48,12 +59,12 @@ internal class GridPosterCache(context: Context) {
       val (index, entry) = retained.next()
       if (index in ahead) continue
       retained.remove()
-      requests.clear(entry.target)
+      entry.target?.let(requests::clear)
     }
   }
 
   fun clear() {
-    for (entry in entries.values) requests.clear(entry.target)
+    for (entry in entries.values) entry.target?.let(requests::clear)
     entries.clear()
   }
 }

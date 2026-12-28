@@ -79,7 +79,8 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
 
   const model: CollectionLayout = {
     generation, mode: plan.mode, horizontal: plan.horizontal, pager: plan.pager,
-    lanes: plan.lanes.map(lane => lane.lane), rtl: I18nManager.isRTL,
+    lanes: plan.lanes.map(lane => Platform.OS === 'android' && host.env.route === 'library' && plan.mode === 'grid' && !plan.horizontal
+      ? { ...lane.lane, available: lane.loaded } : lane.lane), rtl: I18nManager.isRTL,
     fontScale: PixelRatio.getFontScale(), reduceMotion: host.env.still, letterExit: letterLane && letters.mode === 'strip', insetTop: plan.horizontal ? plan.insetTop : undefined,
     insetBottom: plan.insetBottom, placeholder: { backgroundColor: ui.raised },
   };

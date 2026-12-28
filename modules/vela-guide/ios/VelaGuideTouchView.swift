@@ -348,8 +348,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     private func clamped(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: max(0, min(point.x, scroll.contentSize.width - scroll.bounds.width)),
-                y: max(0, min(point.y, scroll.contentSize.height - scroll.bounds.height)))
+        guideViewportOffset(point, content: scroll.contentSize, viewport: scroll.bounds.size)
     }
 
     private func updateContentExtent() {

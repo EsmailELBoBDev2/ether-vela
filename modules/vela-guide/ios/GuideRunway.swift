@@ -69,3 +69,8 @@ struct GuideRunwayWait {
         return now - (started ?? now) >= 0.6
     }
 }
+
+func guideViewportOffset(_ point: CGPoint, content: CGSize, viewport: CGSize) -> CGPoint {
+    CGPoint(x: min(max(0, point.x), max(0, content.width - viewport.width)),
+            y: min(max(0, point.y), max(0, content.height - viewport.height)))
+}

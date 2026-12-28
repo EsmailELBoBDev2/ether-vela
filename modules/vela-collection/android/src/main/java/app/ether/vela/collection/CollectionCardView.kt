@@ -25,6 +25,8 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   private var lift: CardDrawing.Lift? = null
   private val targets = mutableListOf<CustomTarget<Drawable>>()
   private val images = mutableMapOf<ImageKey, MutableList<CardDrawing.Layer>>()
+  private val pendingImages = mutableSetOf<ImageKey>()
+  val pictureReady get() = rest != null && pendingImages.isEmpty()
   private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG)
   private val shape = RectF()
   private var radius = 0f
@@ -102,6 +104,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   }
 
   private fun cancelImages() {
+    pendingImages.clear()
     if (targets.isEmpty()) return
     val requests = Glide.with(context.applicationContext)
     for (target in targets) {
@@ -130,6 +133,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     collect(rest)
     collect(focus)
     if (images.isEmpty()) return
+    pendingImages.addAll(images.keys)
     val requests = Glide.with(context.applicationContext)
     val gridRow = collection.gridArtworkRow(position)
     for ((key, layers) in images) {
@@ -137,6 +141,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
       val uri = if (gridRow != null) gridArtworkURL(key.uri, key.width) else key.uri
       val target = object : CustomTarget<Drawable>(key.width, key.height) {
         override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+          pendingImages.remove(key)
           if (gridRow != null) collection.finishGridArtwork(this)
           val bitmap = when (resource) {
             is BitmapDrawable -> resource.bitmap
@@ -168,6 +173,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
           invalidate()
         }
         override fun onLoadFailed(errorDrawable: Drawable?) {
+          pendingImages.remove(key)
           if (gridRow != null) collection.finishGridArtwork(this)
         }
         override fun onLoadCleared(placeholder: Drawable?) {

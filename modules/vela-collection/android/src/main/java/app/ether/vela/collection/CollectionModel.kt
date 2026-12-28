@@ -39,8 +39,10 @@ internal data class Track(val width: Float, val height: Float)
 internal data class Lane(
   val id: String, val total: Int, val cardWidth: Float, val cardHeight: Float,
   val columnGap: Float, val rowGap: Float, val columns: Int, val leading: Float, val trailing: Float,
-  val heading: JSONObject?, val tracks: List<Track>?, val align: String,
+  val heading: JSONObject?, val tracks: List<Track>?, val align: String, val available: Int?,
 ) {
+  val itemCount get() = available?.coerceIn(0, total) ?: total
+
   constructor(value: JSONObject) : this(value.getString("id"), value.getInt("total").coerceAtLeast(0),
     value.float("cardWidth"), value.float("cardHeight"), value.float("columnGap"), value.float("rowGap"),
     value.optInt("columns", 1).coerceAtLeast(1), value.float("leading"), value.float("trailing"),
@@ -49,7 +51,7 @@ internal data class Lane(
         val track = tracks.getJSONObject(index)
         Track(track.float("width"), track.float("height"))
       }
-    }, value.optString("align"))
+    }, value.optString("align"), if (value.has("available")) value.optInt("available") else null)
 }
 
 internal data class CollectionLayout(

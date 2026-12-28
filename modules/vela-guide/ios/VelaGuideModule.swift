@@ -98,7 +98,7 @@ private struct Cell {
     }
 }
 
-private final class ProgrammeElement: UIAccessibilityElement {
+final class ProgrammeElement: UIAccessibilityElement {
     var focus: (() -> Void)?
     var press: (() -> Void)?
     override func accessibilityElementDidBecomeFocused() { super.accessibilityElementDidBecomeFocused(); focus?() }
@@ -361,7 +361,9 @@ final class VelaGuideRowView: ExpoView {
 
     func setVisibleOffset(_ x: CGFloat, viewport: CGRect) {
         guard externalScrollX != x || visibleViewport != viewport else { return }
-        externalScrollX = x; visibleViewport = viewport; positionLabels()
+        let shifted = externalScrollX != x
+        externalScrollX = x; visibleViewport = viewport
+        if shifted { positionLabels() }
         if !selected.isEmpty { select(selected, refresh: true) }
     }
 
