@@ -96,6 +96,10 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     #if os(tvOS)
     private static let focusLog = Logger(subsystem: "app.ether.vela", category: "native-list")
     private lazy var menuPress = UITapGestureRecognizer(target: self, action: #selector(handleMenuPress(_:)))
+    private lazy var downHold = UILongPressGestureRecognizer(target: self, action: #selector(heldDown(_:)))
+    private var glideLink: CADisplayLink?
+    private var glideTime: CFTimeInterval = 0
+    private var lastGlideFocus: CFTimeInterval = 0
     #endif
     var selected = ""
     var initialFocus = ""
@@ -131,6 +135,10 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         menuPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
         menuPress.delegate = self
         menuPress.require(toFail: longPress)
+        downHold.allowedPressTypes = [NSNumber(value: UIPress.PressType.downArrow.rawValue)]
+        downHold.minimumPressDuration = 0.4
+        downHold.cancelsTouchesInView = false
+        addGestureRecognizer(downHold)
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
             name: UIFocusSystem.movementDidFailNotification, object: nil)
         #endif
@@ -155,6 +163,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
             updateDiagnostics()
             acquireFocus()
         } else {
+            #if os(tvOS)
+            finishGlide()
+            #endif
             displayLink?.invalidate()
             displayLink = nil
             focusWork?.cancel()
@@ -346,7 +357,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     @objc private func focusMovementFailed(_ notification: Notification) {
-        guard active, isMenu, columns == 1,
+        guard active, isMenu, columns == 1, glideLink == nil,
               let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
               let cell = context.previouslyFocusedItem as? DrawnCell,
               collection.indexPath(for: cell) != nil else { return }
@@ -445,7 +456,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     #if os(tvOS)
     func collectionView(_ collectionView: UICollectionView, shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext) -> Bool {
-        !active || !(trap || isMenu) || context.previouslyFocusedIndexPath == nil || context.nextFocusedIndexPath != nil
+        if glideLink != nil, context.focusHeading.contains(.down) { return false }
+        if glideLink != nil, !context.focusHeading.isEmpty { finishGlide() }
+        return !active || !(trap || isMenu) || context.previouslyFocusedIndexPath == nil || context.nextFocusedIndexPath != nil
             || context.focusHeading.isEmpty
     }
 
@@ -467,6 +480,55 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
+    @objc private func heldDown(_ gesture: UILongPressGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            guard active, !still, !UIAccessibility.isReduceMotionEnabled,
+                  let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? DrawnCell,
+                  collection.indexPath(for: focus) != nil,
+                  collection.contentOffset.y < collection.contentSize.height - collection.bounds.height else { return }
+            collection.isScrollEnabled = false
+            glideTime = CACurrentMediaTime()
+            let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
+            link.add(to: .main, forMode: .common)
+            glideLink = link
+        case .ended, .cancelled, .failed: finishGlide()
+        default: break
+        }
+    }
+
+    @objc private func advanceGlide(_ link: CADisplayLink) {
+        guard active, window != nil, !still, !UIAccessibility.isReduceMotionEnabled else {
+            finishGlide()
+            return
+        }
+        let now = link.timestamp
+        let elapsed = min(0.04, max(0, now - glideTime))
+        glideTime = now
+        let limit = max(0, collection.contentSize.height - collection.bounds.height)
+        let offset = collection.contentOffset
+        let next = min(limit, offset.y + collection.bounds.height * 1.1 * elapsed)
+        if next > offset.y { collection.setContentOffset(CGPoint(x: offset.x, y: next), animated: false) }
+        guard now - lastGlideFocus >= 0.09, let system = UIFocusSystem.focusSystem(for: self) else { return }
+        let band = collection.bounds.minY + collection.bounds.height * 0.75
+        let previous = (system.focusedItem as? DrawnCell).flatMap { collection.indexPath(for: $0) }
+        let minimumRow = previous.map { $0.item / max(1, columns) } ?? -1
+        let choice = collection.indexPathsForVisibleItems.filter {
+            $0.item / max(1, columns) > minimumRow && row(at: $0.item).selectable &&
+                (listLayout.layoutAttributesForItem(at: $0)?.frame.midY ?? .infinity) <= band
+        }.max(by: { $0.item < $1.item })
+        if let choice, let cell = collection.cellForItem(at: choice) {
+            lastGlideFocus = now
+            requestFocus(cell, system)
+        }
+    }
+
+    private func finishGlide() {
+        guard let link = glideLink else { return }
+        link.invalidate(); glideLink = nil
+        collection.isScrollEnabled = true
+    }
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if diagnostics {
             for press in presses {
@@ -480,6 +542,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.type == .downArrow }) { finishGlide() }
         if active && dismissible && presses.contains(where: { $0.type == .menu }) {
             onClose([:])
             return

@@ -116,6 +116,11 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private weak var lastHeaderTarget: UIView?
     private var focusRedirect = false
     private var edge: String?
+    private lazy var downHold = UILongPressGestureRecognizer(target: self, action: #selector(heldDown(_:)))
+    private weak var gliding: UICollectionView?
+    private var glideLink: CADisplayLink?
+    private var glideTime: CFTimeInterval = 0
+    private var lastGlideFocus: CFTimeInterval = 0
     #endif
     private lazy var frameMonitor = CollectionFrameMonitor()
     private var keyTimes: [TimeInterval] = []
@@ -132,6 +137,11 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         #if os(iOS)
         outer.scrollsToTop = false
         refresh.addTarget(self, action: #selector(pulled), for: .valueChanged)
+        #else
+        downHold.allowedPressTypes = [NSNumber(value: UIPress.PressType.downArrow.rawValue)]
+        downHold.minimumPressDuration = 0.4
+        downHold.cancelsTouchesInView = false
+        addGestureRecognizer(downHold)
         #endif
         addSubview(outer)
         addSubview(single)
@@ -175,6 +185,9 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         updateDiagnostics()
         if window != nil { setNeedsLayout(); scheduleRange() }
         else {
+            #if os(tvOS)
+            finishGlide()
+            #endif
             focusReport?.cancel()
             focusReport = nil
             reportedFocus = nil
@@ -477,6 +490,72 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     #if os(tvOS)
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [scroller] }
 
+    @objc private func heldDown(_ gesture: UILongPressGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            guard let model, model.horizontal != true, !model.reduceMotion, !UIAccessibility.isReduceMotionEnabled,
+                  let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
+                  focus.isDescendant(of: self) else { return }
+            let scroll = scroller
+            guard scroll.contentOffset.y < scroll.contentSize.height - scroll.bounds.height else { return }
+            gliding = scroll
+            scroll.isScrollEnabled = false
+            glideTime = CACurrentMediaTime()
+            let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
+            link.add(to: .main, forMode: .common)
+            glideLink = link
+        case .ended, .cancelled, .failed: finishGlide()
+        default: break
+        }
+    }
+
+    @objc private func advanceGlide(_ link: CADisplayLink) {
+        guard let scroll = gliding, scroll === scroller, window != nil,
+              let model, !model.reduceMotion, !UIAccessibility.isReduceMotionEnabled else {
+            finishGlide()
+            return
+        }
+        let now = link.timestamp
+        let elapsed = min(0.04, max(0, now - glideTime))
+        glideTime = now
+        let limit = max(0, scroll.contentSize.height - scroll.bounds.height)
+        let offset = scroll.contentOffset
+        let nextY = min(limit, offset.y + scroll.bounds.height * 1.1 * elapsed)
+        if nextY > offset.y { scroll.setContentOffset(CGPoint(x: offset.x, y: nextY), animated: false) }
+        if now - lastGlideFocus >= 0.09 { advanceGlideFocus(scroll, at: now) }
+    }
+
+    private func advanceGlideFocus(_ scroll: UICollectionView, at now: CFTimeInterval) {
+        let top = scroll.bounds.minY
+        let band = top + scroll.bounds.height * 0.75
+        let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView
+        let focusedFrame = focus.flatMap { $0.isDescendant(of: scroll) ? scroll.convert($0.bounds, from: $0) : nil }
+        if let focusedFrame, focusedFrame.midY > band { return }
+        let floor = max(top, (focusedFrame?.midY ?? top - 1) + 1)
+        let candidates: [CollectionCell]
+        if layered {
+            candidates = visibleRails().compactMap { rail in
+                guard let lane = rail.lane else { return nil }
+                let cells = rail.visibleCells.compactMap { $0 as? CollectionCell }.filter { $0.canBecomeFocused }
+                return cells.first { $0.position?.index == remembered[lane.id] }
+                    ?? cells.min { ($0.position?.index ?? 0) < ($1.position?.index ?? 0) }
+            }
+        } else {
+            candidates = single.visibleCells.compactMap { $0 as? CollectionCell }.filter { $0.canBecomeFocused }
+        }
+        let visible = candidates.map { ($0, scroll.convert($0.bounds, from: $0)) }
+            .filter { $0.1.midY >= floor && $0.1.midY <= band }
+        guard let next = visible.min(by: { abs($0.1.midY - band) < abs($1.1.midY - band) })?.0 else { return }
+        lastGlideFocus = now
+        requestFocus(next)
+    }
+
+    private func finishGlide() {
+        glideLink?.invalidate(); glideLink = nil
+        gliding?.isScrollEnabled = true
+        gliding = nil
+    }
+
     private func requestFocus(_ view: UIView) {
         guard let system = UIFocusSystem.focusSystem(for: view) else { return }
         focusRedirect = true
@@ -500,6 +579,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     func shouldMoveFocus(in rail: CollectionRail, context: UICollectionViewFocusUpdateContext) -> Bool {
         guard !focusRedirect, let model, let lane = rail.lane else { return true }
         let heading = context.focusHeading
+        if gliding != nil, heading.contains(.down) { return false }
+        if gliding != nil, !heading.isEmpty { finishGlide() }
         // Entering a rail vertically restores its own cursor even if UIKit's geometric
         // candidate is aligned with the outgoing rail's column.
         if rail.geometry.rail, heading.contains(.up) || heading.contains(.down),
@@ -607,6 +688,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         edge = nil
+        if presses.contains(where: { $0.type == .downArrow }) { finishGlide() }
         let unhandled = presses.filter { press in
             press.type != .playPause || !self.press(currentCard, menu: false)
         }
