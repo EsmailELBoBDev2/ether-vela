@@ -42,7 +42,8 @@ import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth'
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { NativeList } from '../../../modules/vela-list/src';
 import { NativeListContext } from '@vela/skin/src/native-list';
-import { GuideRowDrawing, GuideSurface, PagePaintSurface, writeGuideTrace } from '@vela/guide-native';
+import { GuideRowDrawing, PagePaintSurface, writeGuideTrace } from '@vela/guide-native';
+import { useGuideSurface } from './data/guide-surface';
 import { setGuideTraceSink } from '@vela/core';
 import { useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
@@ -286,6 +287,7 @@ async function start(store: Store): Promise<void> {
 }
 
 function AppProvider({ store, children, consoleUrl }: { store: Store; children: ReactNode; consoleUrl?: string }) {
+  const GuideSurface = useGuideSurface();
   // Pages and the player subscribe to their own values; player ticks must not
   // redraw the shell and every retained catalogue section behind the video.
   const selectHostState = useMemo(createHostStateSelector, []);
