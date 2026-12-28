@@ -136,6 +136,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun applyLineup(value: GuideLineup) {
     pendingLineup = null
+    if (diagnostics && lineup.channels.size != value.channels.size) {
+      Log.i("VelaGuide", "diagnostic lineup channels=${value.channels.size}")
+    }
     val channel = lineup.channels.getOrNull(selected)?.id
     lineup = value
     selected = channel?.let(value.index::get) ?: selected.coerceIn(0, maxOf(0, value.channels.lastIndex))
