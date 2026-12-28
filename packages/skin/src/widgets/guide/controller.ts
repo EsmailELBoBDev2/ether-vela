@@ -140,6 +140,7 @@ export class LiveController {
   private guideLookahead: (GuideRange & { blockMinutes?: number }) | undefined;
   private runway: { key: string; from: number; end: number } | undefined;
   private horizontalGuideRows: string | undefined;
+  private guideMovingRight = false;
   private runwayTimer: ReturnType<typeof setTimeout> | undefined;
   private cancelRunwayIdle: (() => void) | undefined;
   private warmingRunway = false;
@@ -242,6 +243,7 @@ export class LiveController {
         this.cancelRunway();
         this.runway = undefined;
         this.horizontalGuideRows = undefined;
+        this.guideMovingRight = false;
       }
       if (surface === 'home') this.homeZap.cancel();
       if (surface === 'watch') this.watchZap.cancel();
@@ -394,6 +396,7 @@ export class LiveController {
     this.cancelRunway();
     const ids = rows.slice(Math.max(0, first - 10), first + visible + 10).map(row => row.id);
     const key = JSON.stringify(ids);
+    this.guideMovingRight = drive === 'right';
     if (drive === 'rest' && this.horizontalGuideRows === key) {
       // Releasing Right doesn't change the channel viewport. Keep its cached
       // narrow rows until a vertical move actually needs the wider batch.
@@ -428,7 +431,15 @@ export class LiveController {
         previous?.end ?? edge, horizon, ids, this.scheduleRequest, () => this.timing.now(), ownsViewport).then(() => {
         if (this.readEpoch === epoch && this.surfaces.has('guide')) {
           this.runway = { key, from: previous?.from ?? edge, end: horizon };
-          if (drive === 'right') this.scheduleFetch(0);
+          const origin = this.guide?.startsAt;
+          if (this.guideMovingRight && this.horizontalGuideRows === key && origin !== undefined && this.guideRange) {
+            // Publish the cached end before the viewport approaches it, including
+            // across midnight. Later viewport reports keep that same end.
+            this.guideLookahead = undefined;
+            this.setRequestedGuideRange(this.guideRange.from,
+              Math.max(this.guideRange.to, (horizon - origin) / MINUTE), true);
+            this.scheduleFetch(0);
+          }
         }
       }, () => {}).finally(() => { this.warmingRunway = false; });
     };
@@ -461,7 +472,7 @@ export class LiveController {
       if (origin !== undefined && this.runway && this.runway.key === this.horizontalGuideRows &&
           this.runway.end >= origin + to * MINUTE) {
         this.guideLookahead = undefined;
-        this.setRequestedGuideRange(from, to, true);
+        this.setRequestedGuideRange(from, (this.runway.end - origin) / MINUTE, true);
         return;
       }
       if (this.guideLookahead?.from === from && this.guideLookahead.to === to) return;
@@ -906,6 +917,7 @@ export class LiveController {
     this.cancelRunway();
     this.runway = undefined;
     this.horizontalGuideRows = undefined;
+    this.guideMovingRight = false;
     this.readEpoch++;
     this.openingTuneOrder = undefined;
     this.completed.clear();
