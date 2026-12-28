@@ -419,7 +419,6 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private fun moveAcrossTime(nextX: Double, gliding: Boolean = false) {
     val target = nextX.coerceIn(0.0, g.maxX)
     val grid = data?.grid ?: return
-    val prepared = grid.rows.firstOrNull()
     var from = Double.NEGATIVE_INFINITY
     var to = Double.POSITIVE_INFINITY
     val first = g.rowAt(y).coerceIn(0, channels.size)
@@ -433,18 +432,16 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       from = maxOf(from, row.from + shift)
       to = minOf(to, row.to + shift)
     }
-    val retainedWidth = (to - from) * g.scale
-    val covered = guideTouchCoveredOffset(x, target, (if (from.isFinite()) from else prepared?.from ?: 0.0) * g.scale,
-      (if (to.isFinite()) to else prepared?.to ?: g.minutes) * g.scale, g.timeline)
     if (nextX != x) horizontalDrive = if (nextX > x) "right" else "left"
     if (pointer >= 0 && nextX != x) {
       val ahead = if (nextX > x) g.timeline else -g.timeline
       requestedMinute = g.requestedMinute(x, (target + ahead).coerceIn(0.0, g.maxX))
     }
-    val scale = g.scale.toDouble()
-    val listed = if (from.isFinite() && to.isFinite() && retainedWidth >= g.timeline) covered / scale
-      else guideTouchListingOffset(x / scale, covered / scale, g.timeline / scale, grid.loadedRanges)
-    val limit = if (missing) x else listed * scale
+    val limit = when {
+      missing || (to - from) * g.scale < g.timeline -> x
+      !from.isFinite() -> target // Every visible row is explicitly unavailable.
+      else -> guideTouchCoveredOffset(x, target, from * g.scale, to * g.scale, g.timeline)
+    }
     move(if (target == x) x else runwayOffset(x, target, limit, g.scale * 1.5, gliding), y)
   }
 
