@@ -61,6 +61,17 @@ for (const status of [404, 503]) {
   });
 }
 
+test('Android TV runway ticks stay on the local half-hour across midnight', async () => {
+  const channels = [channel(1)];
+  const { api } = fakeApi(channels, []);
+  const from = NOW - 2 * HOUR;
+  const runway = await loadGuideRunway(api, scope(), NOW, 1, { channels, from, until: NOW + DAY }, {});
+  expect(runway.startsAt).toBe(from);
+  expect(runway.ticks[0]?.minute).toBe(20);
+  expect(runway.ticks.find(tick => tick.id === String(MIDNIGHT + DAY))?.hour).toBe(true);
+  expect(runway.ticks.every(tick => Number(tick.id) % (30 * MINUTE) === 0)).toBe(true);
+});
+
 test('publishes visible listings before the runway and retains their projected rows', async () => {
   const channels = Array.from({ length: 4 }, (_, index) => channel(index));
   const { api, guideQueries } = fakeApi(channels, channels.map(({ id }) => programme(id, id, NOW, NOW + HOUR)));

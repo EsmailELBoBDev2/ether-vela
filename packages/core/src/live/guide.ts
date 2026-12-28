@@ -1127,6 +1127,11 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     };
     const covered = new Set([...window.loaded, ...window.unavailable, ...grouped.keys(), ...currentByChannel.keys()]);
     const loadedRanges = runway ? [{ from: (from - start) / MINUTE, to: (until - start) / MINUTE }] : range ? guideWindows(from, until, windowOrigin, end).map(w => ({ from: (w.from - start) / MINUTE, to: (w.until - start) / MINUTE })) : [{ from: 0, to: minutes }];
+    const halfHour = 30 * MINUTE;
+    const tickStart = runway ? dayStart + Math.ceil((start - dayStart) / halfHour) * halfHour : start;
+    const tickEnd = runway ? tickStart + Math.ceil((end - tickStart) / halfHour) * halfHour : end;
+    const ticks = guideTicks(tickStart, tickEnd);
+    if (tickStart !== start) for (const tick of ticks) tick.minute += (tickStart - start) / MINUTE;
     const retain = options?.retain;
     const retryAt = Math.min(window.retryAt ?? Infinity, current.retryAt ?? Infinity);
     const frame = {
@@ -1137,7 +1142,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.
       landing: Math.max(0, Math.min(minutes, (now - today) / MINUTE)),
-      ticks: guideTicks(start, end),
+      ticks,
       days: visibleDays(now),
       groups: lineup.groups,
       guides: lineup.guides,

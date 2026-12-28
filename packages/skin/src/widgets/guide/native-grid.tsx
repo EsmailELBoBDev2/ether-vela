@@ -337,9 +337,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const runway = runwayModel ? nativeTvRunwayAt(runwayModel, startsAt) : undefined;
     const priorityRows = runway ? [...runway.rows.values()].filter(nearby) : [];
     const priorityIds = runway && new Set(priorityRows.filter(channel => channel.listingsLoaded).map(channel => channel.id));
-    const ticks = runway && runway.minutes > model.minutes
-      ? [...baseTicks, ...runway.ticks.filter(tick => tick.minute > (baseTicks.at(-1)?.minute ?? 0))]
-      : baseTicks;
+    const ticks = runway ? [...new Map([...runway.ticks, ...baseTicks].map(tick => [tick.minute, tick])).values()]
+      .sort((a, b) => a.minute - b.minute) : baseTicks;
     const visible = prepared ? payload : payload.map(channel =>
       !web && pendingTail && channel.listingsLoaded ? { ...channel, listingsLoaded: false } : channel);
     if (!frameOnly && !touch && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
