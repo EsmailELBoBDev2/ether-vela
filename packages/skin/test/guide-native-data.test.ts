@@ -21,6 +21,9 @@ test('an Android delta formats and sends only replaced rows, even when the frame
   });
   const first = render(before, 2);
   expect(first.rows).toHaveLength(60);
+  expect(read(before[0]!, 0, 60, false, undefined).drawing.cells[0]?.clock).toMatchObject({
+    startLabel: '8:00 PM', endLabel: '8:30 PM',
+  });
   expect(formatted).toBe(60);
   expect(sender.acknowledge(first.delivery, false)).toBe(false);
   const next = render(after, 3);
