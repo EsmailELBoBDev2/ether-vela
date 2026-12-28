@@ -24,7 +24,7 @@ const aliases = new Map(Object.entries({
   '@vela/fold': '../../modules/vela-fold/src/index.web.ts',
   '@vela/top-shelf': '../../modules/vela-top-shelf/src/index.web.ts',
   '@vela/collection-native': './src/collection',
-  '@vela/controls-native': './src/optional',
+  '@vela/controls-native': './src/controls',
   '@vela/guide-native': './src/guide',
   '@vela/search-native': './src/optional',
   '@vela/vega-shaka': './dist/shaka/runtime.js',

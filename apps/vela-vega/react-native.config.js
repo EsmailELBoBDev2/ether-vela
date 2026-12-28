@@ -10,6 +10,13 @@ module.exports = {
             components: ['VelaCollection', 'VelaList'],
             turbomodules: [],
           },
+          VelaControls: {
+            uiComponentName: '/org.vela.vega.controls',
+            linkDynamic: true,
+            provider: 'application',
+            components: ['VelaTimeline', 'VelaControlButton', 'VelaControlVolume', 'VelaControlsLayer'],
+            turbomodules: [],
+          },
           VelaGuide: {
             uiComponentName: '/org.vela.vega.guide',
             linkDynamic: true,
