@@ -875,6 +875,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private func updateChrome() {
         guard !channels.isEmpty else { return }
         let offset = collection.contentOffset, size = collection.bounds.size
+        // During a focus glide UIKit reports the destination immediately while
+        // the scroll layer still presents the old time window.
+        let presentedX = collection.layer.presentation()?.bounds.minX ?? offset.x
+        let visibleLeft = min(offset.x, presentedX)
+        let visibleRight = max(offset.x, presentedX) + size.width
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         let count = Int(ceil(size.height / layout.row)) + 2
@@ -926,13 +931,15 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             }
             let origin = paint.view.frame.origin
             let viewport = CGRect(x: offset.x - origin.x, y: offset.y - origin.y, width: size.width, height: size.height)
-            let showsProgrammes = drawing != nil && paint.view.hasProgrammes(in: viewport)
+            let paintViewport = CGRect(x: visibleLeft - origin.x, y: viewport.minY,
+                width: visibleRight - visibleLeft, height: viewport.height)
+            let showsProgrammes = drawing != nil && paint.view.hasProgrammes(in: paintViewport)
             paint.view.isHidden = !showsProgrammes
             paint.placeholder.isHidden = false
             paint.placeholder.backgroundColor = placeholderColor
             paint.placeholder.borderColor = placeholderBorder
-            paint.placeholder.frame = CGRect(x: offset.x + 2, y: CGFloat(index) * layout.row + 5,
-                width: max(2, size.width - 4), height: max(1, layout.row - 11))
+            paint.placeholder.frame = CGRect(x: visibleLeft + 2, y: CGFloat(index) * layout.row + 5,
+                width: max(2, visibleRight - visibleLeft - 4), height: max(1, layout.row - 11))
             // This label belongs to the visible viewport even between listings windows.
             if paint.watch.text != nil {
                 paint.watch.isHidden = false
