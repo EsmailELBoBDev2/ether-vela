@@ -132,6 +132,7 @@ internal data class GuideData(
   val delta: GuideRowDelta? = null,
   val clockCopy: GuideClockCopy? = null,
   val clockAt: Double? = null,
+  val lineupGeneration: Long = 0,
 ) {
   val listingMinute get() = clockAt?.let { (it - startsAt) / 60_000.0 } ?: now
 }
@@ -211,7 +212,7 @@ internal fun decodeData(raw: JSONObject): GuideData {
       GuideRowDelta(it.getInt("base"), keep.keys().asSequence().associateWith { id -> keep.getInt(id) })
     }, raw.optJSONObject("androidClock")?.let {
       GuideClockCopy(it.getString("locale"), it.getString("minutesLeft"), it.getString("watchChannel"))
-    }, raw.optDouble("clockAt").takeIf(Double::isFinite))
+    }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"))
 }
 
 /** Retain nearby rows for reversals without holding every channel previously visited. */

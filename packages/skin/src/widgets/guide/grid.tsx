@@ -86,7 +86,7 @@ export interface GridProps {
   onTop?(): void;
   onGroups?(): void;
   nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
-  onRange(from: number, to: number, near?: { from: number; to: number }): void;
+  onRange(from: number, to: number, near?: { from: number; to: number; blockMinutes?: number }): void;
   handle: Ref<GridHandle>;
 }
 

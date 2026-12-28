@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { androidGuideRowCache, appleGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTVGuideDrawingWindow, appleGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -278,4 +278,12 @@ test('Android time flings read beyond the predicted edge and keep a bucket on re
     .toEqual({ from: 360, to: 1260 });
   expect(nativeTouchTimeRead({ from: 540, to: 660, requestedMinute: 450 }, 'left'))
     .toEqual({ from: 0, to: 900 });
+});
+
+test('TV paints three-hour buckets with a six-hour runway and one-hour reversal margin', () => {
+  const window = { from: 450, to: 620 };
+  expect(androidTVGuideDrawingWindow({ ...window, drive: 'right' }, 1440)).toEqual({ from: 360, to: 1080 });
+  expect(androidTVGuideDrawingWindow({ ...window, drive: 'left' }, 1440)).toEqual({ from: 0, to: 720 });
+  expect(androidTVGuideDrawingWindow({ from: 1300, to: 1430, drive: 'right' }, 1440)).toEqual({ from: 1080, to: 1440 });
+  expect(androidTVGuideDrawingWindow({ ...window, drive: 'rest' }, 1440)).toEqual({ from: 360, to: 720 });
 });
