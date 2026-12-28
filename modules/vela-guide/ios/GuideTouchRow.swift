@@ -420,15 +420,7 @@ final class GuideTouchRow {
         gutter.highlighted(channelSelected, pointer: hovered == "")
         separator.frame = CGRect(x: 0, y: max(0, frame.height - 1), width: frame.width, height: 1)
         let top = min(5, floor((frame.height - 40) / 2)), height = max(0, frame.height - 2 * top - 1)
-        for i in 0..<used {
-            let view = cells[i]
-            let x = origin + view.cell.x - offset, width = view.cell.width
-            view.isHidden = x + width <= 0 || x >= frame.width
-            if !view.isHidden {
-                view.place(CGRect(x: guideX(x, width, frame.width, rtl), y: top, width: width, height: height),
-                    logicalLeft: x, viewportWidth: frame.width, rtl: rtl, selected: selected == view.cell.id, hovered: hovered == view.cell.id)
-            }
-        }
+        positionProgrammes(offset: offset, selected: selected, hovered: hovered)
         let placeholderFrame = CGRect(x: empty ? 6 : 0, y: empty ? 6 : top,
             width: max(0, frame.width - (empty ? 12 : 0)), height: empty ? max(0, frame.height - 13) : height)
         if placeholder.frame != placeholderFrame || placeholderRadius != placeholder.layer.cornerRadius {
@@ -438,6 +430,23 @@ final class GuideTouchRow {
             dashed.path = UIBezierPath(roundedRect: placeholder.bounds.insetBy(dx: 0.5, dy: 0.5),
                 cornerRadius: placeholder.layer.cornerRadius).cgPath
             placeholderLabel.frame = placeholder.bounds.insetBy(dx: 16, dy: 0)
+        }
+    }
+
+    func positionProgrammes(offset: CGFloat, selected: String, hovered: String?) {
+        let bounds = programmes.bounds
+        let top = min(5, floor((bounds.height - 40) / 2))
+        let height = max(0, bounds.height - 2 * top - 1)
+        for i in 0..<used {
+            let view = cells[i]
+            let x = origin + view.cell.x - offset, width = view.cell.width
+            let hidden = x + width <= 0 || x >= bounds.width
+            if view.isHidden != hidden { view.isHidden = hidden }
+            if !hidden {
+                view.place(CGRect(x: guideX(x, width, bounds.width, rtl), y: top, width: width, height: height),
+                    logicalLeft: x, viewportWidth: bounds.width, rtl: rtl,
+                    selected: selected == view.cell.id, hovered: hovered == view.cell.id)
+            }
         }
     }
 

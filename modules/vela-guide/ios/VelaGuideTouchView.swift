@@ -14,6 +14,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private let scroll = UIScrollView()
     private let timeline = UIView(), railHost = UIView(), ruler = UIView(), corner = UILabel()
     private let top = UIButton(type: .custom), clock = UILabel(), times = UILabel()
+    private let topClearance = CAShapeLayer()
     private let line = UIView(), rulerEdge = UIView(), cornerBackground = UIView()
     private var ticks: [GuideTouchTick] = []
     private var gridLines: [UIView] = []
@@ -44,6 +45,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var lastFocusTime: CFTimeInterval = 0
     private var rtl = false
     private var styleVersion = 0, revision = 0
+    private var renderedY: CGFloat?
+    private var renderedRows = 0..<0
+    private var renderedSlotCount = 0
     var diagnostics = false
     private lazy var diagnosticsProbe = GuideNativeDiagnostics(surface: "guide")
     private lazy var bridge = GuideBridge(lineup: { [weak self] in self?.setChannels($0) },
@@ -85,6 +89,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         times.numberOfLines = 1
         top.addTarget(self, action: #selector(goToTop), for: .touchUpInside)
         top.accessibilityIdentifier = "guide-back-to-top"
+        topClearance.fillRule = .evenOdd
+        topClearance.fillColor = UIColor.black.cgColor
         top.layer.borderWidth = 1
         top.layer.shadowOpacity = 1; top.layer.shadowRadius = 16
         top.layer.shadowOffset = CGSize(width: 0, height: 12)
@@ -237,7 +243,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         clockWidth = clock.intrinsicContentSize.width + 16
         timesWidth = times.intrinsicContentSize.width + 12
         line.backgroundColor = style.colour("now")
-        top.backgroundColor = style.colour("popover"); top.layer.borderColor = style.colour("edge").cgColor
+        let popover = style.colour("popover")
+        top.backgroundColor = popover.cgColor.alpha > 0 ? popover.withAlphaComponent(1) : guideInitialSurface
+        top.layer.borderColor = style.colour("edge").cgColor
         top.layer.shadowColor = style.colour("shadow").cgColor
         top.accessibilityLabel = style.label("top")
         top.tintColor = style.colour("ink")
@@ -284,6 +292,15 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let gutter: CGFloat = style.phone ? 8 : 16
         top.frame = CGRect(x: rtl ? safeGutter + gutter : max(0, bounds.width - safeGutter - gutter - topWidth),
             y: max(0, bounds.height - style.bottom - gutter - 44), width: topWidth, height: 44)
+        // Exclude the floating control from the tablet drawing area. A programme
+        // label must never be visible through the control, even with translucent skins.
+        let clearance = timeline.convert(top.frame.insetBy(dx: -3, dy: -3), from: self)
+        let path = UIBezierPath(rect: timeline.bounds)
+        path.append(UIBezierPath(roundedRect: clearance, cornerRadius: top.layer.cornerRadius + 3))
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        topClearance.frame = timeline.bounds
+        topClearance.path = path.cgPath
+        CATransaction.commit()
         top.layer.cornerRadius = style.phone ? 22 : style.controlRadius
     }
 
@@ -342,7 +359,20 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             }
         }
         timesRested = false
-        render()
+        let offset = scroll.contentOffset
+        if style.phone, !style.nowList, renderedY == offset.y, renderedSlotCount > 0 {
+            // Horizontal travel changes positions inside the programme rows.
+            // The rail, slots, placeholders and their hit geometry stay put.
+            for index in renderedRows {
+                let id = channels[index]["id"] as? String ?? ""
+                let selection = selected?.row == index ? selected?.id ?? "" : selectedChannel == id ? selectedProgramme : ""
+                slots[index % renderedSlotCount].positionProgrammes(offset: offset.x, selected: selection,
+                    hovered: hovered?.row == index ? hovered?.id : nil)
+            }
+            renderRuler()
+        } else {
+            render()
+        }
         reportWindow()
         if diagnostics { diagnosticsProbe.sample() }
     }
@@ -412,6 +442,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             slot.hide()
         }
         let offset = scroll.contentOffset
+        renderedY = offset.y
+        renderedRows = first..<end
+        renderedSlotCount = visible
         for index in first..<end {
             let slot = slots[index % visible], channel = channels[index]
             guard let id = channel["id"] as? String else { continue }
@@ -432,6 +465,10 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             }
         }
         top.isHidden = !(style.phone ? folded : offset.y >= scroll.bounds.height)
+        let needsClearance = !top.isHidden && !style.phone
+        if needsClearance != (timeline.layer.mask != nil) {
+            timeline.layer.mask = needsClearance ? topClearance : nil
+        }
         if !style.nowList { renderRuler() }
     }
 
