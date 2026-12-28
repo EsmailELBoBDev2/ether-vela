@@ -43,6 +43,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
   private var model: ControlsModel? = null
   private var request = 0
   private var active = false
+  private var ticking = false
   private var preferred = false
   private var preferredPending = false
   private var available = false
@@ -93,7 +94,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
 
   private val tick = object : Runnable {
     override fun run() {
-      if (!active || !isAttachedToWindow) return
+      if (!ticking || !isAttachedToWindow) return
       refresh()
       main.postDelayed(this, 100)
     }
@@ -143,6 +144,13 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
     claimFocus()
   }
 
+  /** The clock runs while the timeline is on screen, also under an open menu that takes its input. */
+  fun setTicking(value: Boolean) {
+    if (ticking == value) return
+    ticking = value
+    schedule()
+  }
+
   fun preferTimeline(value: Boolean) {
     if (preferred == value) return
     preferred = value
@@ -170,7 +178,7 @@ internal class NativePlayerControls(context: Context, appContext: AppContext) : 
 
   private fun schedule() {
     main.removeCallbacks(tick)
-    if (active && isAttachedToWindow) main.post(tick)
+    if (ticking && isAttachedToWindow) main.post(tick)
   }
 
   fun submitPreview(payload: String) {
