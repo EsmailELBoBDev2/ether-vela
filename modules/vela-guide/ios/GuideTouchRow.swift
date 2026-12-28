@@ -299,7 +299,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
     }
 
     func place(_ rect: CGRect, logicalLeft: CGFloat, viewportWidth: CGFloat, rtl: Bool, selected: Bool, hovered: Bool) {
-        frame = rect
+        if frame != rect { frame = rect }
         let leading = max(0, -logicalLeft)
         let readableWidth = max(0, min(rect.width - leading, viewportWidth - max(0, logicalLeft)) - 22)
         let next = Interior(size: rect.size, leading: leading, readableWidth: readableWidth,
@@ -344,6 +344,7 @@ final class GuideTouchRow {
     private let separator = UIView(), placeholder = GuideTouchButton()
     private let placeholderLabel = UILabel()
     private let dashed = CAShapeLayer()
+    private let programmeStrip = UIView()
     private var cells: [GuideTouchProgramme] = []
     private var used = 0, version = -1, revision = -1, rtl = false
     private var clockTime: Double?
@@ -364,6 +365,7 @@ final class GuideTouchRow {
         activateProgramme = activate; watchChannel = watch
         programmes.clipsToBounds = true
         programmes.addSubview(nowRow); programmes.addSubview(separator); programmes.addSubview(placeholder)
+        programmes.addSubview(programmeStrip)
         placeholder.clipsToBounds = true; placeholder.layer.addSublayer(dashed); placeholder.addSubview(placeholderLabel)
         dashed.fillColor = UIColor.clear.cgColor; dashed.lineDashPattern = [4, 3]; dashed.lineWidth = 1
     }
@@ -408,6 +410,7 @@ final class GuideTouchRow {
     func showNow(index: Int, channel: [String: Any], facts: [String: Any]?, style: GuideTouchStyle, version: Int,
                  revision: Int, frame: CGRect, rtl: Bool, highlighted: Bool) {
         programmes.isHidden = false; gutter.isHidden = true; nowRow.isHidden = false
+        programmeStrip.isHidden = true
         programmes.frame = frame; nowRow.frame = programmes.bounds
         if changed(index: index, facts: facts, drawing: nil, version: version, revision: revision, rtl: rtl) {
             for cell in cells { cell.isHidden = true }
@@ -449,13 +452,20 @@ final class GuideTouchRow {
         let bounds = programmes.bounds
         let top = min(5, floor((bounds.height - 40) / 2))
         let height = max(0, bounds.height - 2 * top - 1)
+        // Cells keep their scheduled positions. Only the clipped row moves.
+        // The label still gets the visible width for sticky text at either edge.
+        programmeStrip.isHidden = used == 0
+        if programmeStrip.frame != bounds { programmeStrip.frame = bounds }
+        let left = rtl ? -offset : offset
+        if programmeStrip.bounds.minX != left { programmeStrip.bounds.origin.x = left }
         for i in 0..<used {
             let view = cells[i]
-            let x = origin + view.cell.x - offset, width = view.cell.width
+            let start = origin + view.cell.x
+            let x = start - offset, width = view.cell.width
             let hidden = x + width <= 0 || x >= bounds.width
             if view.isHidden != hidden { view.isHidden = hidden }
             if !hidden {
-                view.place(CGRect(x: guideX(x, width, bounds.width, rtl), y: top, width: width, height: height),
+                view.place(CGRect(x: guideX(start, width, bounds.width, rtl), y: top, width: width, height: height),
                     logicalLeft: x, viewportWidth: bounds.width, rtl: rtl,
                     selected: selected == view.cell.id, hovered: hovered == view.cell.id)
             }
@@ -469,7 +479,7 @@ final class GuideTouchRow {
         let next = raw["cells"] as? [[String: Any]] ?? []
         while cells.count < next.count {
             let view = GuideTouchProgramme()
-            programmes.insertSubview(view, aboveSubview: placeholder)
+            programmeStrip.addSubview(view)
             cells.append(view)
         }
         used = next.count

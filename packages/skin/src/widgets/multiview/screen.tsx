@@ -373,7 +373,8 @@ function Caption({ look, metrics, tile, channel, focused }: {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: metrics.gap, padding: metrics.padding, borderRadius: look.radiusCell, overflow: 'hidden' }}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: look.live, borderRadius: look.radiusCell, borderWidth: look.px(1), borderColor: look.liveEdge, opacity: ring }]} />
       <View>
-        <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={metrics.logoWidth} height={metrics.logoHeight} radius={look.px(TV ? 10 : 6)} size={look.px(TV ? 13 : 10)} />
+        <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={metrics.logoWidth} height={metrics.logoHeight}
+          radius={look.px(TV ? 10 : 6)} size={metrics.logoSize} padding={metrics.logoPadding} />
         {focused && !tile.muted ? <View style={{ position: 'absolute', right: 0, bottom: 0, padding: look.px(2), borderRadius: audioSize, backgroundColor: look.page }}>
           <PlayerIcon name="speaker" size={audioSize} color={look.accent} />
         </View> : null}
