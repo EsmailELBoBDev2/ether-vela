@@ -14,7 +14,7 @@ module.exports = {
             uiComponentName: '/org.vela.vega.collection',
             linkDynamic: true,
             provider: 'application',
-            components: ['VelaCollection', 'VelaList', 'VelaHomeScroll'],
+            components: ['VelaCollection', 'VelaList'],
             turbomodules: [],
           },
           VelaControls: {

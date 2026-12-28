@@ -1,5 +1,5 @@
 import { memo, useMemo, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { I18nManager, PixelRatio, View, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { I18nManager, PixelRatio, View, useWindowDimensions, type NativeSyntheticEvent } from 'react-native';
 import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/registerGeneratedViewConfig';
 import type { NativeCollectionProps, NativeCollections } from '@vela/skin/src/collection/contract';
 import type { ListEvent, ListWindow, NativeListProps } from '@vela/skin/src/native-list';
@@ -63,8 +63,6 @@ const List = surface<ListWire>('VelaList', ['listDataJSON', 'listUpdatesJSON', '
   ['collectionRowAction', 'onRowAction'], ['collectionClose', 'onClose'], ['collectionWindow', 'onWindow'],
 ]);
 
-const HomeScroll = surface<ViewProps>('VelaHomeScroll', [], []);
-
 const CollectionSurface = memo(function CollectionSurface({
   layout, patches, command, diagnostics: _diagnostics, refreshing: _refreshing, pullEnabled: _pullEnabled,
   onPull: _onPull, children, onItemLongPress, ...props
@@ -90,7 +88,7 @@ const CollectionSurface = memo(function CollectionSurface({
 });
 
 export const nativeCollections: NativeCollections | undefined = Collection
-  ? { NativeRows: CollectionSurface, NativeGrid: CollectionSurface, HomeScroll, clampHomeScroll: true } : undefined;
+  ? { NativeRows: CollectionSurface, NativeGrid: CollectionSurface, clampHomeScroll: true } : undefined;
 
 let generation = 0;
 export const NativeList: ComponentType<NativeListProps> | undefined = List && memo(function NativeList({

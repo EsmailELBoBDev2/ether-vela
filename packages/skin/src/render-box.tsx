@@ -1212,8 +1212,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       </AScroll>
     );
     element = horizontal || nativePlan ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
-    const HomeScroll = homeRoute && !horizontal && !nativePlan ? host.nativeCollections?.HomeScroll : undefined;
-    if (HomeScroll) element = <HomeScroll style={ROUTE_SCROLL}>{element}</HomeScroll>;
     if (pinIndex >= 0) {
       element = (
         <View style={[ROUTE_SCROLL, outerStyle as ViewStyle]}>

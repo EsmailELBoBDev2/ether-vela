@@ -57,8 +57,6 @@ using namespace apmf::iface::com::amazon::kepler::uitoolkit::view;
 using apmf::iface::com::amazon::kepler::input::events::KeyCode;
 using apmf::iface::com::amazon::kepler::input::events::KeyState;
 
-Ptr<IViewManager> makeHomeScrollManager(View<IViewModule> view);
-
 namespace {
 StringView asApmf(std::string_view value) {
     return {value.data(), value.size()};
@@ -467,10 +465,9 @@ private:
 
 struct CollectionFactory : ApmfBase<CollectionFactory, IViewManagerFactory> {
     Ptr<IViewManager> makeViewManager(StringView name) {
+        if (name != "VelaCollection" && name != "VelaList") throw apmf::InvalidArgumentError("Unknown Vela collection view");
         const auto process = apmf::GetProcessObject();
         const auto view = process->getComponent("/com.amazon.kepler.uitoolkit.view").TryQueryInterface<IViewModule>();
-        if (name == "VelaHomeScroll") return makeHomeScrollManager(view);
-        if (name != "VelaCollection" && name != "VelaList") throw apmf::InvalidArgumentError("Unknown Vela collection view");
         const auto graphics = process->getComponent("/com.amazon.kepler.uitoolkit.graphics").TryQueryInterface<IGraphicsModule>();
         return Ptr<CollectionManager>::Make(name == "VelaList", view, graphics);
     }
