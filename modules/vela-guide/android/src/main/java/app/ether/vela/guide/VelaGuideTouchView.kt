@@ -246,17 +246,18 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     contentDescription = next.guide
     val visible = GuideTimeRange(visibleFrom, visibleTo)
     val coverage = frameData.loadedRanges
-    for (row in frameData.rows) applyDrawing(row, visible, coverage)
-    if (coverage != old?.grid?.loadedRanges) {
+    for (row in frameData.rows) applyDrawing(row, visible, coverage, next.wideRunway)
+    if (next.wideRunway && coverage != old?.grid?.loadedRanges) {
       // A packet can confirm more minutes without changing any programme.
       // Reuse the already decoded drawings that were clipped at the old edge.
       for (id in frameData.delta?.keep?.keys.orEmpty()) {
         val row = clippedRows[id] ?: continue
-        if (row.startsAt == frameData.startsAt) applyDrawing(row, visible, coverage)
+        if (row.startsAt == frameData.startsAt) applyDrawing(row, visible, coverage, true)
       }
     }
     trimGuideRows(rows, frameData, lineup.value)
-    trimGuideRows(clippedRows, frameData, lineup.value)
+    if (next.wideRunway) trimGuideRows(clippedRows, frameData, lineup.value)
+    else if (old?.wideRunway == true) clippedRows.clear()
     if (frameData.delivery > 0) onDataApplied(mapOf("delivery" to frameData.delivery))
     if (old?.list != next.list) facts.clear()
     facts.putAll(next.facts)
@@ -281,9 +282,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     requestFrame()
   }
 
-  private fun applyDrawing(incoming: GuideRow, visible: GuideTimeRange, coverage: List<GuideTimeRange>?) {
+  private fun applyDrawing(incoming: GuideRow, visible: GuideTimeRange, coverage: List<GuideTimeRange>?, retainCoverage: Boolean) {
     val row = confirmDrawing(incoming, visible, coverage)
-    if (row === incoming) clippedRows.remove(row.id) else clippedRows[row.id] = incoming
+    if (retainCoverage) {
+      if (row === incoming) clippedRows.remove(row.id) else clippedRows[row.id] = incoming
+    }
     val previous = rows[row.id]
     val oldWindow = previous?.takeIf { it.loaded && it.startsAt != row.startsAt }?.let {
       val shift = it.originIn(row.startsAt)
@@ -612,7 +615,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
             val previousDrive = horizontalDrive
             moveAcrossTime(x - direction * (event.rawX - lastRawX) / density)
             lastRawX = event.rawX
-            if (horizontalDrive != previousDrive) reportWindow(true, horizontalDrive)
+            if (data?.wideRunway == true && horizontalDrive != previousDrive) reportWindow(true, horizontalDrive)
           }
           GuideTouchAxis.Vertical -> { moveAcrossRows(y - (event.rawY - lastRawY) / density, gliding = false); lastRawY = event.rawY }
           else -> Unit

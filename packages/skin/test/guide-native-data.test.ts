@@ -54,9 +54,9 @@ test('an Android delta resends a row reverting while a newer write may still app
   expect(sender.acknowledge(intermediate.delivery, true)).toBe(false);
 });
 
-test('Android touch keeps the paint row when a listing page changes outside its window', () => {
+test('the wide Android touch runway keeps the paint row when a listing page changes outside its window', () => {
   const look = { ui: {}, font: () => ({}), tone: () => '#abc' } as unknown as GuideLook;
-  const prepare = androidGuideRowCache(look, true, true, 6, 64, 0);
+  const prepare = androidGuideRowCache(look, false, true, 6, 64, 0, false, true);
   const programme = { id: 'current', at: 0, span: 30, name: 'Programme', tone: -1 };
   const channel = { id: 'row', name: 'Channel', logo: '', listed: true, listingsLoaded: true,
     programmes: [programme] } as unknown as GuideChannel;

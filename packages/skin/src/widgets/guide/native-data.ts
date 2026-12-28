@@ -16,7 +16,7 @@ export function nativeGuideChannels(rows: GuideChannel[], from: number, to: numb
 }
 
 export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number,
-  compact = false) {
+  compact = false, reuseDrawings = false) {
   const draw = androidGuideDrawing(look, small, touch, scale, height, startsAt);
   const prepare = (channel: GuideChannel, from: number, to: number, pending: boolean,
     programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[]) => {
@@ -45,7 +45,7 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
     const sameWindow = entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending);
     if (sameWindow && sameWindow.programmes.every((p, i) => sameWindow.recording[i] === marks?.get(p.id))) return sameWindow;
     const programmes = sameWindow?.programmes ?? channel.programmes.filter(p => p.at + p.span > from && p.at < to);
-    const last = touch ? recent.get(channel.id) : undefined;
+    const last = reuseDrawings ? recent.get(channel.id) : undefined;
     const old = last?.channel;
     const compatible = old && old.name === channel.name && old.number === channel.number && old.logo === channel.logo &&
       old.favorite === channel.favorite && old.group === channel.group && old.archiveDays === channel.archiveDays &&
@@ -57,7 +57,7 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
     const entry = reused ?? prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)));
     const retained = [entry, ...entries.filter(item => item !== sameWindow).slice(0, 2)];
     cache.set(channel, retained);
-    if (touch) {
+    if (reuseDrawings) {
       recent.delete(channel.id);
       recent.set(channel.id, { channel, entries: retained });
       if (recent.size > 256) recent.delete(recent.keys().next().value!);

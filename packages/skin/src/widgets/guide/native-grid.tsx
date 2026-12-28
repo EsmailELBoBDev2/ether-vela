@@ -141,6 +141,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const fontScale = touchMetrics?.fontScale ?? 1, insets = touchMetrics?.insets;
   const phone = touch && !!props.phone, reserve = touch ? props.phone?.nativePreviewHeight ?? 0 : 0;
   const groups = touch && (!!props.onGroups || !!props.nativeGroups), compact = (touch || web) && props.compact, still = (touch || web) && props.still;
+  // The long projection competes with drawing on compact Android hardware.
+  // Keep its bounded paint window and reserve the extra runway for wide layouts.
+  const wideTouchRunway = androidTouch && !small && !compact && !nowList;
   const dayLabel = touch && small ? model.days.find(d => d.offset === model.day)?.label ?? '' : model.dayLabel;
   const row = nowList ? 72
     : (compact ? 44 : rowHeight(small, !touch && !web, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
@@ -299,8 +302,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const locale = localeContext();
   const startsAt = model.startsAt ?? fallbackStart.current;
   const deltaRows = Surface.rowDeltas === true && !nowList;
-  const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings) : undefined,
-    [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings]);
+  const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway) : undefined,
+    [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings, wideTouchRunway]);
   const androidClock = useMemo(() => deltaRows ? {
     locale: locale.formatLocale,
     minutesLeft: msg('live.minutesLeft', { minutes: '{minutes}' }),
@@ -415,8 +418,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       return () => { generation++; clearTimeout(timer); unsubscribe?.(); };
     }
     let previous = compatibleListings();
-    deliver(previous && (!androidTouch || previous !== renderedListings) ? prepareData(previous) : data);
-    const frame = androidTouch ? latestFocusFrame(requestAnimationFrame,
+    deliver(previous && (!wideTouchRunway || previous !== renderedListings) ? prepareData(previous) : data);
+    const frame = wideTouchRunway ? latestFocusFrame(requestAnimationFrame,
       (listings: typeof model) => deliver(prepareData(listings))) : undefined;
     const unsubscribe = controller?.subscribe(() => {
       const current = compatibleListings();
@@ -429,7 +432,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       frame?.clear();
       unsubscribe?.();
     };
-  }, [controller, compatibleListings, prepareData, data, androidTouch, renderedListings, rowBudget, prepared, model,
+  }, [controller, compatibleListings, prepareData, data, wideTouchRunway, renderedListings, rowBudget, prepared, model,
     first, visibleCount, index, paintRows, drawingFrom, drawingTo, marks]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
@@ -463,7 +466,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const side = v.drive === 'left' || v.drive === 'right';
     // The time window can change while the channel index is stationary. Keep
     // the adjacent channels subscribed at that new time for the next gesture.
-    const retainRows = deliverDirect && rowBudget === undefined && (!touch || androidTouch && !p.nowList) &&
+    const retainRows = deliverDirect && rowBudget === undefined && (!touch || wideTouchRunway) &&
       controller?.setAndroidGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive, androidTouch);
     if (!retainRows) p.onViewport(p.rows, first, v.last - v.first,
       android && touch && !web && side ? 'rest' : touch && web ? undefined : v.drive);
@@ -482,7 +485,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       } else if (android && touch && !web) {
         const { from, to } = androidTouchDrawingWindow(v, p.model.minutes);
         const near = { from, to };
-        if (v.drive === 'left' || v.drive === 'right') {
+        if (!wideTouchRunway) {
+          p.onRange(from, to);
+        } else if (v.drive === 'left' || v.drive === 'right') {
           const requested = nativeTouchTimeRead(v, v.drive);
           const horizon = { from: Math.min(from, requested.from), to: Math.max(to, requested.to) };
           if (!controller?.setLegacyAndroidTouchRange(near, horizon, v.drive))
@@ -496,7 +501,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       } else p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
         Math.max(v.to, v.requestedMinute ?? v.to) + 120);
     }
-  }, [android, androidTouch, appleTV, controller, deliverDirect, rowBudget, Surface.timePaintGutter, touch, web]);
+  }, [android, androidTouch, appleTV, controller, deliverDirect, rowBudget, Surface.timePaintGutter, touch, web, wideTouchRunway]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
     if (!p.active) return;
