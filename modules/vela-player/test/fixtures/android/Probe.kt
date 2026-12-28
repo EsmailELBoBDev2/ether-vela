@@ -242,6 +242,14 @@ fun main(args: Array<String>) {
   check(livePace.speed(5_000_000) == 1f)
   check(livePace.speed(LIVE_START_BUFFER_US - 1) == 0.95f)
   check(LiveBufferPace().speed(8_000_000) == 1f)
+  var liveClock = 0L
+  val shortWindow = LiveBufferPace { liveClock }
+  check(shortWindow.speed(4_000_000) == 0.95f)
+  liveClock += 90_000_000_000L
+  check(shortWindow.speed(6_000_000) == 1f)
+  check(shortWindow.speed(3_000_000) == 1f)
+  check(shortWindow.speed(8_000_000) == 1f)
+  check(shortWindow.speed(3_000_000) == 0.95f)
   check(livePreview.resumeMs == 5000)
   check(playbackBuffering(true, false).maximumMs == 5000)
 
