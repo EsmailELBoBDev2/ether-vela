@@ -13,6 +13,8 @@ export function captionMetrics(layout: MultiviewLayout, tv: boolean, scale: numb
   const px = (n: number) => n * scale;
   const logoWidth = px(tv ? compact ? 48 : 112 : compact ? 44 : 60);
   const logoHeight = px(tv ? compact ? 36 : 66 : compact ? 28 : 36);
+  const logoPadding = px(compact ? 2 : 6);
+  const logoSize = px(tv ? compact ? 12 : 13 : 10);
   const padding = px(tv ? compact ? 9 : 14 : compact ? 6 : 8);
   const gap = px(tv ? compact ? 8 : 16 : compact ? 6 : 10);
   const textGap = px(tv ? 4 : 2);
@@ -23,7 +25,7 @@ export function captionMetrics(layout: MultiviewLayout, tv: boolean, scale: numb
   const textHeight = (titleLine + detailLine) * Math.max(1, fontScale) + textGap;
   const minimum = layout === 'grid' ? 0 : px(minimumHeight);
   const height = Math.max(minimum, Math.max(logoHeight, textHeight) + padding * 2);
-  return { height, logoWidth, logoHeight, padding, gap, textGap, titleSize, detailSize, titleLine, detailLine };
+  return { height, logoWidth, logoHeight, logoPadding, logoSize, padding, gap, textGap, titleSize, detailSize, titleLine, detailLine };
 }
 
 /** The layouts a number of tiles can take, the first being the default. */

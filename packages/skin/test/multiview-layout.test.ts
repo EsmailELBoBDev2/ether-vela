@@ -76,8 +76,9 @@ test('TV caption boxes fit beside their video at every interface size', () => {
         for (const layout of layoutsFor(count)) {
           const fontScale = 1.5;
           const metrics = captionMetrics(layout, true, scale, fontScale);
-          const { height, logoHeight, padding, titleLine, detailLine, textGap } = metrics;
+          const { height, logoHeight, logoPadding, logoSize, padding, titleLine, detailLine, textGap } = metrics;
           expect(padding * 2 + logoHeight).toBeLessThanOrEqual(height + 1e-6);
+          expect(logoSize * 1.3 * fontScale).toBeLessThan(logoHeight - 2 * logoPadding - 2);
           expect(padding * 2 + (titleLine + detailLine) * fontScale + textGap).toBeLessThanOrEqual(height + 1e-6);
           const pictures = slotRects(layout, count, size, gap, height);
           const captions = captionRects(layout, pictures, size, gap, height);
