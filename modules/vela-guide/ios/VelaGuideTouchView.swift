@@ -735,10 +735,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         clock.frame = CGRect(x: guideX(pin, clockWidth, width, rtl), y: rulerHeight - clockSize.height - 7,
                              width: clockWidth, height: clockSize.height)
         clock.isHidden = now < 0 || nowX < 0 || nowX > width
-        let after = pin + clockWidth
-        let timesX = after + timesWidth <= width ? after : max(0, pin >= timesWidth ? pin - timesWidth : width - timesWidth)
-        times.isHidden = clock.isHidden || !timesRested || times.text?.isEmpty != false
-        times.frame = CGRect(x: guideX(timesX, timesWidth, width, rtl), y: 0, width: timesWidth, height: rulerHeight)
         for index in ticks.indices {
             let tick = ticks[index], grid = gridLines[index], minute = start + index * 30
             let logicalX = CGFloat(minute) * scale - left
@@ -751,10 +747,20 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             tick.frame = CGRect(x: guideX(logicalX, slot, width, rtl), y: 0, width: slot, height: rulerHeight)
             tick.update(entry?.0, hour: hour, style: style, version: styleVersion, rtl: rtl)
             tick.label.isHidden = labelLeft < 0 || labelLeft + 82 > width ||
-                (now >= 0 && labelLeft < pin + clockWidth + 4 && labelLeft + 86 > pin) ||
-                (!times.isHidden && labelLeft < timesX + timesWidth && labelLeft + 86 > timesX)
+                (!clock.isHidden && labelLeft < pin + clockWidth + 4 && labelLeft + 86 > pin)
             grid.backgroundColor = style.colour(hour ? "hour" : "half")
             grid.frame = CGRect(x: guideX(logicalX, 1, width, rtl), y: 0, width: 1, height: timeline.bounds.height)
+        }
+        times.isHidden = true
+        if !clock.isHidden, timesRested, times.text?.isEmpty == false {
+            for logicalX in [pin + clockWidth + 4, pin - timesWidth - 4] where logicalX >= 0 && logicalX + timesWidth <= width {
+                let frame = CGRect(x: guideX(logicalX, timesWidth, width, rtl), y: 0, width: timesWidth, height: rulerHeight)
+                let hitsTick = ticks.contains { tick in
+                    !tick.isHidden && !tick.label.isHidden && tick.label.text?.isEmpty == false &&
+                    frame.intersects(tick.convert(tick.label.frame, to: ruler))
+                }
+                if !hitsTick { times.frame = frame; times.isHidden = false; break }
+            }
         }
         line.frame = CGRect(x: guideX(nowX, 1, width, rtl), y: 0, width: 1, height: timeline.bounds.height)
         line.isHidden = now < 0 || nowX < 0 || nowX > width
