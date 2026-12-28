@@ -374,7 +374,10 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   style = usePreviewArtworkStyle(node, style);
   if (lead?.height) {
     if (heroFrame) {
-      style = fitHomeHero(style, rows, lead.height, lead.viewportHeight) as typeof style;
+      // An inner artwork frame only gives up the note itself. Its parent already
+      // accounts for the shell clearance outside that frame.
+      const nestedHeight = ctx.hero && !hero ? Math.max(0, lead.height - (measuredHeader ?? 0)) : lead.height;
+      style = fitHomeHero(style, rows, nestedHeight, lead.viewportHeight) as typeof style;
       // A literal top inset can reserve the same clearance as the header token.
       if (!ctx.hero && pageBottom === undefined && typeof measuredHeader === 'number' && typeof style.paddingTop === 'number') {
         style = { ...style, paddingTop: Math.max(0, style.paddingTop - Math.min(measuredHeader, lead.height)) };

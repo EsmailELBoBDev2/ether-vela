@@ -13,6 +13,8 @@ test('short heroes and absolute artwork keep their authored size', () => {
   expect(fitHomeHero(short, { 'min-height': '380px' }, 200, 1080)).toBe(short);
   const artwork = { position: 'absolute' as const, height: 1000 };
   expect(fitHomeHero(artwork, { height: '92vh' }, 200, 1080)).toBe(artwork);
+  const sticky = { height: 1080, marginBottom: -1080 };
+  expect(fitHomeHero(sticky, { position: 'sticky', height: '100vh' }, 200, 1080)).toBe(sticky);
 });
 
 test('a lead larger than the reserved space lets the hero grow from its content', () => {

@@ -12,7 +12,9 @@ export function usesHeroViewport(rows: Css): boolean {
 
 /** Give the opening lead room without shrinking a hero below its in-flow content. */
 export function fitHomeHero(style: ViewStyle, rows: Css, leadHeight: number, viewportHeight: number): ViewStyle {
-  if (style.position === 'absolute') return style;
+  // Sticky artwork can cancel its own height with a negative margin. Shrinking
+  // that layer would pull the hero copy over the lead.
+  if (style.position === 'absolute' || rows.position === 'sticky' || leadHeight <= 0) return style;
   const height = typeof style.height === 'number' ? style.height : 0;
   const minimum = typeof style.minHeight === 'number' ? style.minHeight : 0;
   const target = Math.max(height, minimum);
