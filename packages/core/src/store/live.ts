@@ -5,6 +5,7 @@ import { hasClientDeclaration, hasEventStream, hasLiveRecordings, hasLiveTv, has
 import type { RecordingOffer, RecordingsApi } from '../live/recordings';
 import { followSession } from '../protocol/events';
 import { randomId } from '../protocol/id';
+import { VelaError } from '../adapter/errors';
 import type { Connection } from '../adapter/connection';
 import type { TransportCommand } from '../adapter';
 import type { Images } from '../discovery/artwork';
@@ -94,12 +95,20 @@ export class Live {
     const recordingFeature = features.liveRecording;
     const recordingV2 = (recordingFeature?.version ?? 0) >= 2;
     const bodylessDelete = recordingV2 && recordingFeature?.bodylessDelete === true;
+    const current = <T>(read: () => Promise<T>): Promise<T> => {
+      if (epoch !== this.session.epoch) return Promise.reject(new VelaError({
+        class: 'transient', code: 'guide_closed', message: 'Guide closed', retry: { allowed: false },
+      }, 499));
+      return read();
+    };
+    const lineup: GuideApi['guideLineup'] = adapter.guideLineup?.bind(adapter);
+    const window = adapter.guideWindow?.bind(adapter);
     return {
       api: {
-        channels: (cursor, limit) => adapter.channels(cursor, limit),
-        guideLineup: adapter.guideLineup?.bind(adapter),
-        guide: query => adapter.guide(query),
-        guideWindow: adapter.guideWindow?.bind(adapter),
+        channels: (cursor, limit) => current(() => adapter.channels(cursor, limit)),
+        guideLineup: lineup ? (...args) => current(() => lineup(...args)) : undefined,
+        guide: query => current(() => adapter.guide(query)),
+        guideWindow: window ? query => current(() => window(query)) : undefined,
         startPlayback: (request, signal, mark) => server.startPlayback(request, signal, mark),
         command: (sessionId, command) => server.command(sessionId, command),
       },
