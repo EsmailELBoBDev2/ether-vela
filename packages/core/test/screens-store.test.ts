@@ -75,13 +75,17 @@ class FakeApi implements PluginScreens {
   }
 }
 
-function harness(renderer = 19) {
+function harness(renderer = 19, readiness?: Promise<void>) {
   const api = new FakeApi();
   const box = new StateBox<VelaState>({ screens: initialScreens } as VelaState);
   const resets = new Set<() => void>();
   let keys = 0;
   const session = {
-    epoch: 0, hasServer: () => true, selected: () => ({ adapter: api }), ready: async () => ({ adapter: api }),
+    epoch: 0, hasServer: () => true, selected: () => ({ adapter: api }),
+    ready: async () => {
+      if (readiness) await readiness;
+      return { adapter: api };
+    },
     key: () => `key-${++keys}`, onReset: (listener: () => void) => { resets.add(listener); return () => resets.delete(listener); },
   } as unknown as Session;
   const screens = new Screens(box, session, renderer, () => 5, [20, 40, 80]);
@@ -507,6 +511,18 @@ test('links, settings and a session reset', async () => {
   expect(h.page(key).load).toBe('loading'); // still on show: read again under the new session
   await flush(); await flush();
   expect(h.page(key).load).toBe('ready');
+});
+
+test('a surface setting waiting for session readiness cannot write after a viewer switch', async () => {
+  let ready!: () => void;
+  const waiting = new Promise<void>(resolve => { ready = resolve; });
+  const h = harness(19, waiting);
+  const save = h.screens.setSurfaceEnabled('sports.ticker', false);
+  h.reset();
+  ready();
+  await save;
+  expect(h.api.settings).toEqual([]);
+  expect(h.box.get().screens.settings).toEqual({});
 });
 
 test('when Ether ends the stream the open pages are read again, and a 404 then fails the page', async () => {
