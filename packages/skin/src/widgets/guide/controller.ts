@@ -4,7 +4,7 @@
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
 import { calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
-import { guideClockEpoch, guideClockProgramme, guideClockRows, guideListedRows, guideRowById, guideRowIndex } from '@vela/core';
+import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis } from '@vela/core';
 import { advanceGuideClock, guideOpeningRows, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
 import type { LiveSource } from './source';
@@ -112,7 +112,7 @@ export class LiveController {
   private load: LiveView['load'] = 'idle';
   private guide: GuideModel | null = null;
   private readonly blocks = new Map<number, GuideModel>();
-  private readonly loadedChannels = new WeakMap<GuideModel, Set<string>>();
+  private readonly loadedChannels = new WeakMap<readonly GuideChannel[], Set<string>>();
   private firstDay = 0;
   private lastDay = 0;
   private readEpoch = 0;
@@ -300,6 +300,26 @@ export class LiveController {
   setGuideChannels(ids: string[]): void {
     this.clearRowMotion();
     this.setRequestedGuideChannels(ids);
+  }
+
+  private hasGuideListings(block: GuideModel, ids: readonly string[]): boolean {
+    const rows = guideClockRows(block);
+    if (guideRowsBasis(rows)) {
+      return ids.every(id => {
+        const row = guideRowById(rows, id);
+        return row?.listingsLoaded && !row.listingsUnavailable;
+      });
+    }
+    // Adapter and test models can still supply ordinary, unindexed arrays.
+    let loaded = this.loadedChannels.get(rows);
+    if (!loaded) {
+      loaded = new Set();
+      for (const row of rows) {
+        if (row.listingsLoaded && !row.listingsUnavailable) loaded.add(row.id);
+      }
+      this.loadedChannels.set(rows, loaded);
+    }
+    return ids.every(id => loaded.has(id));
   }
 
   private setRequestedGuideChannels(ids: string[]): void {
@@ -888,15 +908,8 @@ export class LiveController {
         if (offset === this.day) this.advanceLookahead(lookahead, previousGuide);
         continue;
       }
-      let loaded = block && this.loadedChannels.get(block);
-      if (block && !loaded) {
-        const list = guideClockRows(block);
-        const known = guideListedRows(list)?.map(at => list[at]!) ?? list;
-        loaded = new Set(known.filter(channel => channel.listingsLoaded && !channel.listingsUnavailable).map(channel => channel.id));
-        this.loadedChannels.set(block, loaded);
-      }
       if (!revalidate && available && range.from >= 0 && (block.currentUntil ?? 0) >= this.clockUntil
-        && coversRange(block.loadedRanges ?? [], range.from, range.to) && ids.every(id => loaded?.has(id))) {
+        && coversRange(block.loadedRanges ?? [], range.from, range.to) && this.hasGuideListings(block, ids)) {
         if (offset === this.day) this.advanceLookahead(lookahead, previousGuide);
         continue;
       }

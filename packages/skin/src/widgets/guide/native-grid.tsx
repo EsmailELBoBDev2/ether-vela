@@ -142,7 +142,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     setFocusTarget?.(typeof target === 'number' ? target : findNodeHandle(target) ?? undefined);
   }, [setFocusTarget]);
   useEffect(() => android && !touch ? () => setFocusTarget?.(undefined) : undefined, [setFocusTarget, android, touch]);
-  const index = useMemo(() => nativeGuideIndex(channels), [channels]);
+  const index = nativeGuideIndex(channels);
   const rowIndex = useRef(index); rowIndex.current = index;
   // The touch host knows the exact measured timeline width for the phone's third.
   const liveLeft = (minute: number) => phone || compact ? undefined : liveGuideLeft(minute);

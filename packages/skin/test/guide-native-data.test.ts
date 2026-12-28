@@ -103,7 +103,8 @@ test('a listings answer reuses a 20,000-channel native lineup without walking it
   setGuideRowsBasis(base, { base, changed: new Set(), index });
   const first = nativeGuideLineup(base);
   const updated = base.slice();
-  updated[19_997] = { ...updated[19_997]!, listed: true, listingsLoaded: true };
+  const changed = new Set(Array.from({ length: 30 }, (_, i) => 19_968 + i));
+  for (const at of changed) updated[at] = { ...updated[at]!, listed: true, listingsLoaded: true };
   let reads = 0;
   const measured = new Proxy(updated, {
     get(target, key, receiver) {
@@ -111,9 +112,11 @@ test('a listings answer reuses a 20,000-channel native lineup without walking it
       return Reflect.get(target, key, receiver);
     },
   });
-  setGuideRowsBasis(measured, { base, changed: new Set([19_997]), index });
-  expect(nativeGuideLineup(measured, first, false, base)).toBe(first);
-  expect(reads).toBe(1);
+  setGuideRowsBasis(measured, { base, changed, index });
+  const next = nativeGuideLineup(measured, first, false, base);
+  expect(next).toBe(first);
+  expect(nativeGuideIndex(next)).toBe(nativeGuideIndex(first));
+  expect(reads).toBe(30);
 
   const filter = (row: GuideChannel) => row.group === 'odd';
   const before = keepGuideRows(base, 'odd', filter);
