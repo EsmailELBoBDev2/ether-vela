@@ -73,6 +73,33 @@ export function nativeGuideLineup(rows: readonly GuideChannel[], previous: Nativ
     ...(android && { group: c.group, favourite: c.favorite }) }));
 }
 
+/** Add already-fetched forward and backward rows before the viewport catches up. */
+export function nativeGuidePayloadRows(lineup: readonly GuideChannel[], source: readonly GuideChannel[],
+  index: ReadonlyMap<string, number>, start: number, end: number, prefetch: boolean): GuideChannel[] {
+  const window = lineup.slice(start, end).map(row => core.guideRowById(source, row.id) ?? row);
+  if (!prefetch) return window;
+  const listed = core.guideListedRows(source);
+  if (!listed) return window;
+  const ahead = 36;
+  for (const at of listed) {
+    const row = source[at]!;
+    const position = index.get(row.id);
+    if (position !== undefined && (position >= start - ahead && position < start ||
+        position >= end && position < end + ahead) && row.programmes.length) window.push(row);
+  }
+  return window;
+}
+
+/** A superseded decoder input can be dropped. Only confirmed, stable rows may be omitted. */
+export function nativeGuideRowUpdates(current: ReadonlyMap<string, string>, confirmed: ReadonlyMap<string, string>,
+  pending: Iterable<ReadonlyMap<string, string>>): ReadonlyMap<string, string> {
+  const changing = new Set<string>();
+  for (const batch of pending) for (const [id, body] of batch) {
+    if (body !== confirmed.get(id)) changing.add(id);
+  }
+  return new Map([...current].filter(([id, body]) => confirmed.get(id) !== body || changing.has(id)));
+}
+
 /** Remote navigation retains its selected row. Touch time commands leave the scrolled row in place. */
 export function nativeGuideCommandChannel(channel: string | undefined, touch: boolean, selfDrawn: boolean, focus: boolean,
   current: string, selected: string, index: ReadonlyMap<string, number>): string {

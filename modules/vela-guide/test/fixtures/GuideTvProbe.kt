@@ -1,0 +1,21 @@
+package app.ether.vela.guide
+
+private data class Sample(override val start: Double, override val end: Double, val title: String) : GuideInterval
+
+fun main() {
+  val previous = GuideIntervals(listOf(Sample(0.0, 40.0, "previous"), Sample(40.0, 60.0, "stale")))
+  val replacement = GuideIntervals(listOf(Sample(40.0, 80.0, "corrected"), Sample(90.0, 110.0, "new")))
+  val merged = mergeGuideIntervals(previous, replacement)
+  check(merged.cells.map { it.title } == listOf("previous", "corrected", "new"))
+  check(mergeGuideIntervals(merged, GuideIntervals(emptyList())) === merged)
+  check(merged.at(85.0) == -1)
+
+  val speed = guideTravelSpeed(50)
+  check(speed == 440.0)
+  check(guideTravelSpeed(90) < speed)
+  var minute = 60.0
+  repeat(60) { minute = guideTravelMinute(minute, speed, 1.0 / 60, 1440.0) }
+  check(kotlin.math.abs(minute - 500.0) < 0.0001)
+  check(guideTravelMinute(3.0, -speed, 1.0, 1440.0) == 0.0)
+  check(guideTravelMinute(1430.0, speed, 1.0, 1440.0) in 1439.0..<1440.0)
+}
