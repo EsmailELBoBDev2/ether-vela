@@ -15,7 +15,7 @@ import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 import { guideModelTrace, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
-import { isTvFocus } from '../../tv-focus';
+import { isTvFocus, systemTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, channelFilterOptions, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
@@ -692,7 +692,7 @@ function GuideBody(props: BodyProps) {
   const { look, model, rows, small } = props;
   const Surface = useLiveContext()?.GuideSurface;
   const ownsPanel = !!Surface;
-  const keepAppleTVGrid = props.showGrid && Platform.OS === 'ios' && Platform.isTV && !!Surface && !Surface.touch;
+  const keepAppleTVGrid = props.showGrid && systemTvFocus() && !!Surface && !Surface.touch;
   const status = !guideClockRows(model).length ? <GuideStatus look={look} text={msg('live.noChannels')} />
     : rows.length === 0 ? <GuideStatus look={look} text={msg('live.noMatches')} action={msg('live.allChannels')}
       onRetry={() => { props.onAll(); if (keepAppleTVGrid) props.grid.current?.focusGrid(); }} /> : null;
