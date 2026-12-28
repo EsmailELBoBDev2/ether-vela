@@ -10,7 +10,7 @@ import { heroResumeDetail } from './restart-action';
 import { ScreenActive } from './screen-active';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
-import { declaredPageTop, PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
+import { PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
 import { Image } from 'expo-image';
 import { BackdropImage } from './widgets/common/backdrop-image';
 import { use, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -351,7 +351,7 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
     (total, value) => total + (typeof value === 'number' ? value : 0), 0);
   const pageTop = header?.height
     ? Math.max(0, Math.max(header.overlayBottom, overlap) - slotTop)
-    : declaredPageTop(host);
+    : null;
   return (
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
