@@ -536,11 +536,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     if (diagnostics) metrics.drawn(SystemClock.uptimeMillis(), !resting)
   }
 
-  private fun reportWindow(rest: Boolean) {
+  private fun reportWindow(rest: Boolean, driveOverride: String? = null) {
     if (!ready || channels.isEmpty()) return
     val window = g.window(x, y)
     // Prepare rows before a touch starts. Once it moves, the same bounded batch follows the fling.
-    val drive = when {
+    val drive = driveOverride ?: when {
       g.list -> null
       resting -> "rest"
       axis == GuideTouchAxis.Vertical -> verticalDrive
@@ -612,7 +612,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
             val previousDrive = horizontalDrive
             moveAcrossTime(x - direction * (event.rawX - lastRawX) / density)
             lastRawX = event.rawX
-            if (horizontalDrive != previousDrive) reportWindow(true)
+            if (horizontalDrive != previousDrive) reportWindow(true, horizontalDrive)
           }
           GuideTouchAxis.Vertical -> { moveAcrossRows(y - (event.rawY - lastRawY) / density, gliding = false); lastRawY = event.rawY }
           else -> Unit

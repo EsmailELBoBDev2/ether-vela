@@ -417,7 +417,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         p.onRange(from - (v.drive === 'left' ? 360 : 0), to + (v.drive === 'right' ? 360 : 0));
       } else if (android && touch && !web) {
         const { from, to } = androidTouchDrawingWindow(v, p.model.minutes);
-        if (side && v.drive) {
+        if (v.drive === 'left' || v.drive === 'right') {
           const horizon = nativeTouchTimeRead(v, v.drive);
           p.onRange(Math.min(from, horizon.from), Math.max(to, horizon.to),
             { from, to, blockMinutes: v.drive === 'right' ? 360 : 180 });
