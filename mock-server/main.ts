@@ -10,6 +10,8 @@ import { matchesLibrarySearch } from './library-search';
 import { byTitle, JUMP_KEYS, jumpIndex, jumpStart } from './library-jump';
 import { pluginLibraryEntries, pluginLibraryOverflow, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
 import { renderArtwork } from './artwork';
+import { rasterArtworkCache } from './raster-artwork';
+import { join } from 'node:path';
 import { previewSessions, stopPreview, trailerPreview } from './previews';
 import { libraries as fixtureLibraries, libraryEntries as fixtureLibraryEntries } from '@vela/protocol/fixtures/libraries';
 import { createHmac } from 'node:crypto';
@@ -182,6 +184,9 @@ const discRows: V.Row[] = discMenusEnabled ? [{
 // Music, books and audiobooks (docs/media-kinds.md). VELA_MOCK_OLD=1 is a server from before them,
 // and the VELA_MOCK_LAB=1 preset mirrors a lab server's video-only libraries.
 const mediaEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_LAB !== '1';
+const rasterArtwork = process.env.VELA_MOCK_RASTER_ART === '1'
+  ? rasterArtworkCache(process.env.VELA_MOCK_RASTER_ART_ROOT ?? join(mediaRoot, 'raster-artwork'))
+  : undefined;
 // Sports: its plugin screens and surfaces (screens.ts) and multiview.
 if (sportsEnabled) Object.assign(capabilities.features, { multiview: { available: true, maxTiles: 4 } });
 Object.assign(capabilities.features, catchUpFeature());
@@ -767,12 +772,21 @@ function homeRows(g: Grant, url: URL, surfaces: V.SurfaceRow[] = [], snapshot = 
   const firstItems = new URL(url); firstItems.search = '';
   return { ...result, items: result.items.map(row => 'kind' in row ? row : minted(homeRow(g, row, firstItems), row.id, snapshot)) };
 }
+function fixtureJson(data: unknown) {
+  return JSON.stringify(data, rasterArtwork ? (key, value: unknown) =>
+    key === 'url' && typeof value === 'string' && value.startsWith('/vela/v0/artwork/')
+      ? `${value}${value.includes('?') ? '&' : '?'}raster=1`
+      : value : undefined);
+}
+
 function cached(req: Request, data: unknown, scope: string): Response {
-  const body = JSON.stringify(data), etag = `"${mac(scope + body)}"`;
+  const body = fixtureJson(data), etag = `"${mac(scope + body)}"`;
   const headers = { ETag: etag, 'Cache-Control': 'private, max-age=0, must-revalidate', Vary: 'Authorization, X-Vela-Device-Id', 'Content-Type': 'application/json' };
   return new Response(req.headers.get('if-none-match') === etag ? null : body, { status: req.headers.get('if-none-match') === etag ? 304 : 200, headers });
 }
-const json = (data: unknown) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
+const json = (data: unknown) => rasterArtwork
+  ? new Response(fixtureJson(data), { headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' } })
+  : Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
 // VELA_MOCK_COLD=1: a title's first detail read is partial (its extras still being made), as
 // Ether answers a title it is still filling: pending parts, refreshAfterMs, never cached.
 const coldServed = new Set<string>();
@@ -2563,7 +2577,13 @@ async function dispatch(req: Request): Promise<Response> {
     if (art[1] === 'title-1-7' && (kind === 'poster' && faults.fixturePoster404 || kind === 'backdrop' && faults.fixtureBackdrop404)) {
       return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
-    return new Response((mediaEnabled ? renderCover(art[1]!, kind, width) : undefined) ?? renderArtwork(art[1]!, kind, width), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': url.searchParams.has('grant') ? 'private, no-store' : 'public, max-age=86400' } });
+    const svg = (mediaEnabled ? renderCover(art[1]!, kind, width) : undefined) ?? renderArtwork(art[1]!, kind, width);
+    return new Response(rasterArtwork ? await rasterArtwork(svg) : svg, {
+      headers: {
+        'Content-Type': rasterArtwork ? 'image/jpeg' : 'image/svg+xml',
+        'Cache-Control': url.searchParams.has('grant') ? 'private, no-store' : 'public, max-age=86400',
+      },
+    });
   }
   const logo = req.method === 'GET' ? sportsLogo(url.pathname) : undefined;
   if (logo) return logo;
