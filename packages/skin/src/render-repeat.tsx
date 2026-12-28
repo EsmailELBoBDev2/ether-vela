@@ -1,7 +1,7 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, type LazyFocusDemand, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, searchGridAhead, type LazyFocusDemand, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
@@ -414,10 +414,12 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   // so the scroll extent and what follows the grid (its next-page sentinel) stay where they are.
   const [drawn, setDrawn] = useState(search ? 0 : GRID_FIRST);
   const gap = grid.gap;
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
   const count = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap))), fontScale, width, gap);
   const budget = search ? Math.max(count, drawn) : drawn;
-  const batch = search ? count : GRID_BATCH;
+  const wideAndroidTouch = Platform.OS === 'android' && !Platform.isTV && Math.min(windowWidth, windowHeight) >= 600;
+  const { reach, batch } = search ? searchGridAhead(count, wideAndroidTouch)
+    : { reach: GRID_REACH, batch: GRID_BATCH };
   const [rowHeight, setRowHeight] = useState(0);
   // On Android TV a Down press past the drawn rows waits on its card for the row (grid-focus.ts): the
   // grid draws at least `wanted` cards, wherever the spacer is.
@@ -506,8 +508,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
         if (measurementEpoch.current !== epoch || requestedFrom.current === at) return;
         // A retained, hidden scene has no size. Wait for the next draw or scroll to check again.
         if (spacer.current !== target || committedBudget.current !== at || (!w && !h)) return;
-        const next = gridDrawn(at, at, total.current, y, Dimensions.get('window').height,
-          search ? 0 : GRID_REACH, batch, wantedRef.current);
+        const next = gridDrawn(at, at, total.current, y, Dimensions.get('window').height, reach, batch, wantedRef.current);
         if (next === at) return;
         // Keep only one expansion pending for the last committed set of cards. Speculative
         // renders and repeated scroll events can otherwise stack batches ahead of the viewer.
@@ -516,7 +517,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
           (search ? Math.max(count, previous) : previous) === at ? next : previous));
       });
     });
-  }, [search, count, batch]);
+  }, [search, count, reach, batch]);
   useLayoutEffect(() => () => {
     if (measurementFrame.current !== null) cancelAnimationFrame(measurementFrame.current);
     measurementFrame.current = null;
