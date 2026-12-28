@@ -25,7 +25,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val onProgramme by EventDispatcher<Map<String, Any?>>()
   private val onWindow by EventDispatcher<Map<String, Any?>>()
   private val onExit by EventDispatcher<Map<String, Any?>>()
-  private val onDataApplied by EventDispatcher<Map<String, Int>>()
+  private val onDataApplied by EventDispatcher<Map<String, Any>>()
 
   private val renderer = GuideCanvas(context)
   private val logos = GuideLogos(context, ::requestFrame)
@@ -33,6 +33,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val clock = Choreographer.getInstance()
   private val lineupDecoder = GuideDecoder(::decodeLineup, ::applyLineup)
   private val dataDecoder = GuideDecoder(::decodeData, ::applyData)
+  private val deliveries = GuideRowDelivery()
   private var lineup = GuideLineup(emptyList())
   private val rows = object : LinkedHashMap<String, GuideRow>(256, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GuideRow>?): Boolean = size > 256
@@ -160,8 +161,16 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun applyData(value: GuideData) {
     pendingData = null
+    when (deliveries.accept(value.delivery, value.delta, value.rows.map { it.id }, rows::containsKey)) {
+      GuideRowDelivery.Decision.Skip -> return
+      GuideRowDelivery.Decision.Full -> {
+        onDataApplied(mapOf("delivery" to value.delivery, "needsFull" to true))
+        return
+      }
+      GuideRowDelivery.Decision.Apply -> Unit
+    }
     val old = data
-    val oldLabel = selectedLabel(old)
+    val oldCell = selectedCell(old)
     data = value
     if (old != null) {
       val delta = (old.startsAt - value.startsAt) / 60_000.0
@@ -193,6 +202,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         intervals = intervals,
       )
     }
+    trimGuideRows(rows, value, lineup)
     if (value.delivery > 0) onDataApplied(mapOf("delivery" to value.delivery))
     if (diagnostics && heldKey != KeyEvent.KEYCODE_UNKNOWN) {
       val first = value.rows.firstOrNull()?.let { lineup.index[it.id] } ?: -1
@@ -219,7 +229,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         selectionChanged()
       } else {
         align()
-        if (isFocused && positioned && oldLabel != selectedLabel(value)) selectionChanged()
+        val cell = selectedCell(value)
+        if (isFocused && positioned && (oldCell?.id != cell?.id ||
+            oldCell?.clock?.name != cell?.clock?.name || oldCell?.label != cell?.label)) selectionChanged()
       }
     }
     requestFrame()
@@ -499,15 +511,21 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     return super.performAccessibilityAction(action, arguments)
   }
 
+  private fun selectedCell(current: GuideData?): GuideCell? {
+    val channel = lineup.channels.getOrNull(selected) ?: return null
+    val row = rows[channel.id] ?: return null
+    if (current == null) return null
+    val index = row.intervals.at(minute - row.originIn(current.startsAt))
+    return row.intervals.cells.getOrNull(index)
+  }
+
   private fun selectedLabel(current: GuideData?): String {
     val channel = lineup.channels.getOrNull(selected) ?: return ""
-    val row = rows[channel.id]
-    if (row == null || current == null) return channel.name
-    val index = row.intervals.at(minute - row.originIn(current.startsAt))
-    return row.intervals.cells.getOrNull(index)?.label?.ifEmpty { channel.name } ?: channel.name
+    return selectedCell(current)?.accessibilityLabel(channel.name) ?: channel.name
   }
 
   private fun updateAccessibility(announce: Boolean) {
+    if (!accessibility.isEnabled) return
     val label = selectedLabel(data)
     if (label == contentDescription) return
     contentDescription = label

@@ -37,7 +37,20 @@ internal data class GuideCell(
   val replay: Boolean,
   val recording: String,
   val id: String = "",
-) : GuideInterval
+  val clock: GuideCellClock? = null,
+) : GuideInterval {
+  fun accessibilityLabel(channel: String): String {
+    val parts = clock ?: return label.ifEmpty { channel }
+    return listOf(channel, parts.name, parts.startLabel).filter { it.isNotEmpty() }.joinToString(". ")
+  }
+}
+
+internal data class GuideCellClock(val name: String, val startLabel: String, val episode: String,
+  val replayUntil: Double?, val details: Boolean)
+
+internal data class GuideClockCopy(val locale: String, val minutesLeft: String, val watchChannel: String) {
+  fun watch(channel: String): String = watchChannel.replace("{channel}", channel)
+}
 
 internal data class GuideRow(
   val id: String,
@@ -116,7 +129,12 @@ internal data class GuideData(
   val style: GuideStyle,
   val loadedRanges: List<GuideTimeRange>?,
   val delivery: Int = 0,
-)
+  val delta: GuideRowDelta? = null,
+  val clockCopy: GuideClockCopy? = null,
+  val clockAt: Double? = null,
+) {
+  val listingMinute get() = clockAt?.let { (it - startsAt) / 60_000.0 } ?: now
+}
 
 internal fun decodeLineup(json: String): GuideLineup = decodeLineup(JSONArray(json))
 
@@ -128,7 +146,7 @@ internal fun decodeLineup(raw: JSONArray): GuideLineup = GuideLineup(raw.objects
 
 internal fun decodeData(json: String): GuideData = decodeData(JSONObject(json))
 
-internal fun decodeData(raw: JSONObject, touch: Boolean = false): GuideData {
+internal fun decodeData(raw: JSONObject): GuideData {
   val startsAt = raw.getLong("startsAt")
   val scale = raw.dp("scale", 4f).coerceAtLeast(0.01f)
   val drawings = raw.optJSONArray("drawings").objects().associateBy { it.getString("channelId") }
@@ -169,9 +187,13 @@ internal fun decodeData(raw: JSONObject, touch: Boolean = false): GuideData {
       val flags = label.child("android")
       val tone = label.colour("tone")
       val opacity = if (flags.optBoolean("dimTone")) 0.5f else 0.9f
-      val dimmedTone = (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24)
+      val clock = label.optJSONObject("clock")?.let {
+        GuideCellClock(it.text("name"), it.text("startLabel"), it.text("episode"),
+          it.optDouble("replayUntil").takeIf(Double::isFinite), it.optBoolean("details"))
+      }
+      val dimmedTone = if (clock == null) (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24) else tone
       GuideCell(at, at + span, flags.text("title"), label.text("detail"), flags.text("label"),
-        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), if (touch) cell.getString("id") else "")
+        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), cell.getString("id"), clock)
     }.sortedBy { it.start }
     GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
       rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),
@@ -184,7 +206,26 @@ internal fun decodeData(raw: JSONObject, touch: Boolean = false): GuideData {
     raw.dp("row", 96f).coerceAtLeast(1f), raw.dp("rail", 320f), options.dp("ruler", 44f),
     raw.optDouble("now", -1.0), style, raw.optJSONArray("loadedRanges")?.objects()?.map {
       GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
-    }, raw.optInt("delivery"))
+    }, raw.optInt("delivery"), raw.optJSONObject("rowDelta")?.let {
+      val keep = it.getJSONObject("keep")
+      GuideRowDelta(it.getInt("base"), keep.keys().asSequence().associateWith { id -> keep.getInt(id) })
+    }, raw.optJSONObject("androidClock")?.let {
+      GuideClockCopy(it.getString("locale"), it.getString("minutesLeft"), it.getString("watchChannel"))
+    }, raw.optDouble("clockAt").takeIf(Double::isFinite))
+}
+
+/** Retain nearby rows for reversals without holding every channel previously visited. */
+internal fun <T> trimGuideRows(rows: MutableMap<String, T>, value: GuideData, lineup: GuideLineup) {
+  val delta = value.delta ?: return
+  val positions = (delta.keep.keys.asSequence() + value.rows.asSequence().map { it.id }).mapNotNull(lineup.index::get)
+  var first = Int.MAX_VALUE
+  var last = -1
+  for (at in positions) {
+    first = minOf(first, at)
+    last = maxOf(last, at)
+  }
+  if (last < 0) return
+  rows.keys.retainAll { id -> lineup.index[id]?.let { it >= first - 72 && it <= last + 72 } == true }
 }
 
 private fun JSONArray?.objects(): List<JSONObject> =

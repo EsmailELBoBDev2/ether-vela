@@ -19,7 +19,7 @@ class VelaGuideModule : Module() {
     }
 
     View(VelaGuideTouchView::class) {
-      Events("onWindow", "onProgramme", "onFoldProgress")
+      Events("onWindow", "onProgramme", "onFoldProgress", "onDataApplied")
       Prop("lineup") { view: VelaGuideTouchView, json: String -> view.setLineup(json) }
       Prop("data") { view: VelaGuideTouchView, json: String -> view.setData(json) }
       Prop("command") { view: VelaGuideTouchView, command: Map<String, Any?> -> view.navigate(command) }

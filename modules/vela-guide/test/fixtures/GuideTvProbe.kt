@@ -3,6 +3,16 @@ package app.ether.vela.guide
 private data class Sample(override val start: Double, override val end: Double, val title: String) : GuideInterval
 
 fun main() {
+  val delivery = GuideRowDelivery()
+  val available = setOf("cached", "replaced")
+  val apply = GuideRowDelivery.Decision.Apply
+  check(delivery.accept(1, GuideRowDelta(0, emptyMap()), available.toList(), available::contains) == apply)
+  check(delivery.accept(3, GuideRowDelta(1, mapOf("cached" to 1)), listOf("replaced"), available::contains) == apply)
+  check(delivery.accept(2, GuideRowDelta(1, mapOf("cached" to 1)), emptyList(), available::contains) == GuideRowDelivery.Decision.Skip)
+  check(delivery.accept(4, GuideRowDelta(2, mapOf("replaced" to 2)), emptyList(), available::contains) == GuideRowDelivery.Decision.Full)
+  check(delivery.accept(5, GuideRowDelta(3, mapOf("cached" to 1)), emptyList()) { false } == GuideRowDelivery.Decision.Full)
+  check(delivery.accept(6, GuideRowDelta(0, emptyMap()), available.toList(), available::contains) == apply)
+  check(delivery.accept(7, GuideRowDelta(6, mapOf("cached" to 6, "replaced" to 6)), emptyList(), available::contains) == apply)
   val previous = GuideIntervals(listOf(Sample(0.0, 40.0, "previous"), Sample(40.0, 60.0, "stale")))
   val replacement = GuideIntervals(listOf(Sample(40.0, 80.0, "corrected"), Sample(90.0, 110.0, "new")))
   val merged = mergeGuideIntervals(previous, replacement)
