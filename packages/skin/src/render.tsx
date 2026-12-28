@@ -499,6 +499,9 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
       viewportOnly: homeShelf && liteRender(),
       quietAfterScroll: homeShelf,
       laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
+      // Authored rails left to the document renderer also need a populated
+      // leading viewport before the vertical Home scroll passes them.
+      eagerFirst: homeShelf && node.over === 'row.items' && env.tv && !!nativeCollections,
     };
     if (rail) {
       const positions = contexts.map(context => railFocusable(node.item, context, env));
