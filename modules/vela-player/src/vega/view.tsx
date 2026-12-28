@@ -10,10 +10,11 @@ import { decodedVideoFrame } from '../../web/engine/first-video-frame';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
-import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, titleTime, variantForQuality } from './timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, runningMediaTime, titleTime, variantForQuality } from './timeline';
 import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
+import { createVegaControlsClock } from './controls-clock';
 
 type Path = PlaybackPlan['paths'][number];
 const titleTrack = (track: PlaybackPlan['audioTracks'][number]) => ({
@@ -59,6 +60,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     const originalRefreshPending = () => lostOriginal.current?.sessionId === initial.sessionId &&
       lostOriginal.current.sourceGeneration === initial.sourceGeneration;
     if (originalRefreshPending()) return;
+    let controlsClock: ReturnType<typeof createVegaControlsClock> | undefined;
     const saved = held.current;
     const startingPosition = saved?.session === initial.sessionId && saved.generation === initial.seekGeneration
       ? saved.position : initial.positionSeconds;
@@ -112,6 +114,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let publishedSeekId: number | undefined;
     let clampedSeekId: number | undefined;
     let waitingAt: number | undefined;
+    let previousMediaTime: number | undefined;
+    let lastAdvance = -Infinity;
     const landing = new SeekLanding();
     let renewing: ReturnType<typeof setTimeout> | undefined;
     let pendingRecovery: { command: SessionCommand; sessionId: string } | undefined;
@@ -182,6 +186,13 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         pendingAudioTrackId: null, subtitleTrackId: ready && !subtitleError.current ? selectedSubtitle?.id ?? null : null,
         subtitleClientOnly: Boolean(selectedSubtitle?.delivery?.kind === 'external' || subtitleError.current), failure,
       };
+      if (!latest.current.ambient && !latest.current.preroll) {
+        controlsClock ??= createVegaControlsClock(initial.sessionId, initial.sourceGeneration);
+        controlsClock.publish(snapshot);
+      } else if (controlsClock) {
+        controlsClock.close();
+        controlsClock = undefined;
+      }
       latest.current.onSnapshot?.(snapshot);
       // Keep a paused or rebuffering session alive, including during MSE reads.
       if (latest.current.ambient || (state === 'ended' && reportedState === 'ended')) return;
@@ -242,9 +253,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     function seekPresented() {
       if (seekTarget === null) return false;
       const target = mediaTime(seekTarget, origin);
+      const advancing = runningMediaTime(video) !== undefined && performance.now() - lastAdvance < 1500;
       const playable = ready && !video.seeking && !video.error &&
         (pause.paused ? video.paused && video.readyState >= 2
-          : !video.paused && waitingAt === undefined && video.readyState >= 3);
+          : !video.paused && waitingAt === undefined && (video.readyState >= 3 || advancing));
       if (!landing.sample(video.currentTime, target, playable)) return false;
       if (Math.abs(titleTime(video.currentTime, origin) - seekTarget) >= 1) {
         clampedSeekId = publishedSeekId;
@@ -253,7 +265,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       seekTarget = null;
       if (publishedSeekId !== undefined) lastReport = -Infinity;
       publishedSeekId = undefined;
-      emit(pause.paused ? 'paused' : video.paused || video.readyState < 3 ? 'buffering' : 'playing');
+      emit(pause.paused ? 'paused' : playable ? 'playing' : 'buffering');
       return true;
     }
 
@@ -264,6 +276,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       publishedSeekId = commandId;
       clampedSeekId = undefined;
       landing.reset();
+      previousMediaTime = undefined;
+      lastAdvance = -Infinity;
       if (commandId !== undefined) lastReport = -Infinity;
       try { video.currentTime = mediaTime(target, origin); }
       catch (error) {
@@ -275,6 +289,19 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (seekTarget !== null) emit(pause.paused && commandId === undefined ? 'paused' : 'buffering');
     }
 
+    function samplePlayback() {
+      if (!ready) return;
+      const current = runningMediaTime(video);
+      const advanced = current !== undefined && previousMediaTime !== undefined && current > previousMediaTime;
+      previousMediaTime = current;
+      if (advanced) {
+        lastAdvance = performance.now();
+        waitingAt = undefined;
+        noteFrame('timeupdate');
+      }
+      if (!seekPresented()) emit(advanced && seekTarget === null && state === 'buffering' ? 'playing' : state);
+    }
+
     const listeners = {
       loadedmetadata: () => fileReady?.(),
       loadeddata: () => noteFrame('loadeddata'),
@@ -284,22 +311,22 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       },
       waiting: () => {
         waitingAt = video.currentTime;
+        lastAdvance = -Infinity;
         landing.reset();
         if (ready && !pause.paused) emit('buffering');
       },
       pause: () => { if (ready && pause.paused && !seekPresented()) emit('paused'); },
       seeking: () => {
         landing.reset();
+        previousMediaTime = undefined;
+        lastAdvance = -Infinity;
         noteFrame('seeking');
         if (ready && !pause.paused) emit('buffering');
       },
       seeked: () => { noteFrame('seeked'); if (!seekPresented()) emit(); },
       timeupdate: () => {
         noteFrame('timeupdate');
-        if (!ready) return;
-        if (!video.seeking && video.readyState >= 3 && waitingAt !== undefined && video.currentTime !== waitingAt)
-          waitingAt = undefined;
-        if (!seekPresented()) emit();
+        samplePlayback();
       },
       ended: () => { seekTarget = null; publishedSeekId = undefined; emit('ended'); },
       error: () => {
@@ -561,10 +588,15 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         if ((state as Snapshot['state']) === 'buffering' && seekTarget === null && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
       }
     })().catch(error => recover(error));
-    const tick = setInterval(() => { if (initialized && !failure && !renewing && !originalRefreshPending() && !seekPresented()) emit(); }, 1000);
+    const tick = setInterval(() => {
+      if (!initialized || failure || renewing || originalRefreshPending()) return;
+      if (ready) samplePlayback();
+      else emit();
+    }, 1000);
     return () => {
       savePosition();
       disposed = true;
+      controlsClock?.close();
       clearTimeout(renewing);
       clearInterval(tick);
       engine.current = null;

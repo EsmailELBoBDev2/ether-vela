@@ -451,18 +451,25 @@ test('held time navigation publishes nearby listings before requesting the dista
   }
 });
 
-function listingsHarness(at: string, count: number, delay: (from: string) => number, emptyAfter = Infinity) {
+function listingsHarness(at: string, count: number, delay: (from: string) => number, emptyAfter = Infinity, lineupPage = count) {
   const time = clock(Date.parse(at));
   const channels = Array.from({ length: count }, (_, i) => ({
     id: String(i), name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
   }));
   const calls: { from: string; until: string; ids: string[] }[] = [];
-  let active = 0, peak = 0, landed = 0;
+  let active = 0, peak = 0, landed = 0, lineupReads = 0;
   const controller = new LiveController({
     timing: time.timing, scope: `guide-behaviour-${++sequence}`, memory: { get: () => null, set: () => {} },
     openWatch: () => {}, openCatchUp: () => {}, catchUp: { archive: true, maxDays: 3, timeshift: false },
     source: {
-      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      channels: async cursor => {
+        lineupReads++;
+        const from = Number(cursor ?? 0);
+        const to = from + lineupPage;
+        return { items: channels.slice(from, to), ...(to < count
+          ? { continuation: 'more', nextCursor: String(to) } as const
+          : { continuation: 'exhausted' } as const) };
+      },
       guide: async () => { throw new Error('Unexpected legacy request'); },
       guideWindow: async ({ from, until, channelIds }) => {
         calls.push({ from, until, ids: channelIds });
@@ -480,8 +487,64 @@ function listingsHarness(at: string, count: number, delay: (from: string) => num
       tune: async () => { throw new Error('Unexpected preview'); }, stop: async () => {},
     },
   });
-  return { controller, time, calls, peak: () => peak, landed: () => landed, rows: () => guideClockRows(controller.view().guide!) };
+  return { controller, time, calls, peak: () => peak, landed: () => landed, lineupReads: () => lineupReads,
+    rows: () => guideClockRows(controller.view().guide!) };
 }
+
+test('returning to the guide from Home does not restart pagination before the native landing viewport arrives', async () => {
+  const s = listingsHarness('2026-12-28T10:26:25Z', 15000, () => 0, Infinity, 100);
+  const { controller, time } = s;
+  let close = controller.open('guide', false);
+  try {
+    await time.advance(1000);
+    controller.setGuideViewport(s.rows(), 0, 56);
+    controller.setGuideRange(0, 720);
+    await time.advance(500);
+    controller.setGuideViewport(s.rows(), 72, 88);
+    await time.advance(500);
+    expect(s.rows()[101]?.programmes.length).toBeGreaterThan(0);
+    const pages = s.lineupReads();
+    expect(pages).toBe(150);
+
+    close();
+    // This Home had no live surface, so the guide restarts the local clock on re-entry.
+    await time.advance(45000);
+    close = controller.open('guide', false);
+    await time.advance(100);
+    controller.setGuideViewport(s.rows(), 0, 56);
+    controller.setGuideRange(0, 720);
+    await time.advance(500);
+    expect(s.lineupReads()).toBe(pages);
+    expect(s.rows().slice(0, 4).every(row => row.programmes.length > 0)).toBe(true);
+  } finally { close(); controller.dispose(); }
+});
+
+test('reopening from Home prepares listings for the reported landing viewport', async () => {
+  const s = listingsHarness('2026-11-18T12:00:00Z', 15000, () => 30);
+  s.controller.setGuideRange(540, 900);
+  let close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(2000);
+    s.controller.setGuideViewport(s.rows(), 0, 4);
+    s.controller.setGuideRange(540, 900);
+    await s.time.advance(1000);
+
+    s.controller.setGuideViewport(s.rows(), 40, 8, 'right');
+    s.controller.setGuideRange(900, 1260);
+    await s.time.advance(1000);
+    const home = s.controller.open('home', false);
+    close();
+    await s.time.advance(500);
+
+    s.controller.setGuideViewport(s.rows(), 200, 4);
+    s.controller.setGuideRange(540, 900);
+    await s.time.advance(1000);
+    close = s.controller.open('guide', false);
+    home();
+    await s.time.advance(1000);
+    expect(s.rows().slice(200, 204).every(row => row.programmes.some(p => p.at <= 720 && 720 < p.at + p.span))).toBe(true);
+  } finally { close(); s.controller.dispose(); }
+});
 
 test.each([
   ['18:47', 1127, 1080, false, false],

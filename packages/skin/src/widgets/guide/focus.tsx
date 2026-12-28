@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
-import { capturesTvRemote, remoteEventSource } from '../../tv-focus';
+import { capturesTvRemote, guidedTvFocus, remoteEventSource } from '../../tv-focus';
 import { useDirectionQuiet, useRemote, pressed } from '../player/remote';
 import { heldGuideDirection } from './held-direction';
 import { holdBack } from '../../menu-key';
@@ -187,6 +187,6 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
         (!event.focus || event.focus === 'none')) moveSelection.current?.(key);
   });
   return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>
-    <GuideNativeFocus.Provider value={Platform.OS === 'android' && nativeGuide ? nativeFocus : null}>{children}</GuideNativeFocus.Provider>
+    <GuideNativeFocus.Provider value={guidedTvFocus() && nativeGuide ? nativeFocus : null}>{children}</GuideNativeFocus.Provider>
   </GuideNavigation.Provider></HeldDirection.Provider>;
 }

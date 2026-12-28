@@ -59,7 +59,7 @@ export interface PlayQueue {
 }
 
 export interface PlayerChromeState {
-  NativeControlsVolume?: React.ComponentType<import('./native-controls-contract').NativeControlsVolumeProps>;
+  NativeControlsVolume?: React.ComponentType<import('./native-controls-contract').NativeControlsVolumeProps> & { remoteAdjustable?: true };
   NativeControlsLayer?: React.ComponentType<import('./native-controls-contract').NativeControlsLayerProps>;
   NativeControlsButton?: import('./native-controls-contract').ControlsButtonView;
   NativePlayerControls?: React.ComponentType<import('./native-controls-contract').NativePlayerControlsProps & React.RefAttributes<React.ComponentRef<typeof import('react-native').View>>>;

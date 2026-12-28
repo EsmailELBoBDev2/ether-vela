@@ -94,6 +94,7 @@ type GuideRange = { from: number; to: number };
 
 export class LiveController {
   private disposed = false;
+  private refreshOnStart = true;
   private readonly backoff: ReturnType<typeof guideRetry>;
   private readonly timing: GuideTiming;
   private readonly clockWork: ReturnType<typeof guideClockWork>;
@@ -196,15 +197,22 @@ export class LiveController {
     entry.count++;
     if (preview) entry.previews++;
     this.surfaces.set(surface, entry);
-    if (surface === 'guide' && entry.count === 1) this.guideOpenedAt = this.timing.now();
-    if (surface === 'guide' && entry.count === 1 && this.active && this.timer !== undefined &&
+    const openingGuide = surface === 'guide' && entry.count === 1;
+    const runningClock = this.active && this.timer !== undefined;
+    if (openingGuide) this.guideOpenedAt = this.timing.now();
+    if (openingGuide && runningClock &&
         !this.guide && !this.backoff.remaining(this.timing.now())) {
       // Home's read may be waiting for the complete lineup. Give the visible guide
       // its own projection of the pages available so far.
       if (this.load === 'failed') this.retry();
       else this.fetch();
-    } else this.sync();
-    if (surface === 'guide' && entry.count === 1 && this.reserveLiveDay()) {
+    } else {
+      this.sync();
+      // A native view can report its opening viewport while Home still owns
+      // the live clock. Fetch that viewport once the guide owns the read.
+      if (openingGuide && runningClock && this.guideIds.length) this.scheduleFetch(0);
+    }
+    if (openingGuide && this.reserveLiveDay()) {
       this.rebuildTimeline();
       this.fetch();
       this.emit();
@@ -226,6 +234,7 @@ export class LiveController {
   /** The app is in the foreground (the tab is visible). */
   setVisible(visible: boolean): void {
     this.visible = visible;
+    if (!visible) this.refreshOnStart = true;
     this.sync();
   }
 
@@ -659,8 +668,14 @@ export class LiveController {
   private sync(): void {
     if (this.disposed) return;
     if (this.active && this.timer === undefined) {
-      this.pendingRead = {};
-      this.invalidateReads();
+      // In-app navigation can stop the clock when Home has no live surface.
+      // The saved lineup is still valid for this session and the new viewport
+      // will request its own listings. Revalidate after app backgrounding.
+      if (this.refreshOnStart) {
+        this.refreshOnStart = false;
+        this.pendingRead = {};
+        this.invalidateReads();
+      }
       this.tick(true);
       this.fetch();
     }
