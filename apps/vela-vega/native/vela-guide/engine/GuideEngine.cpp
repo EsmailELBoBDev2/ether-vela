@@ -341,10 +341,14 @@ struct Glide {
     size_t row;
     double minute;
     double position;
+    double loadedEdge = -std::numeric_limits<double>::infinity();
+    int64_t waitingSince = 0;
 };
 
-constexpr double rowsPerSecond = 8;
-constexpr double minutesPerSecond = 70;
+constexpr double rowsPerSecond = 9.2;
+constexpr double minutesPerSecond = 84;
+constexpr double slowdownSeconds = 0.24;
+constexpr int64_t noListingsProgressNs = 600000000;
 
 bool horizontal(Key key) { return key == Key::Left || key == Key::Right; }
 int directionFor(Key key) { return key == Key::Up || key == Key::Left ? -1 : 1; }
@@ -563,6 +567,66 @@ struct GuideEngine::State {
         settleY = bandOffset(target * data.row, data.row, y, body(), maxY());
     }
 
+    // Edges are expressed in the direction of travel so fresher coverage
+    // always raises the limit. The timeout starts when the glide slows down.
+    static double stepWithinListings(Glide& glide, double edge, double at, double speed,
+                                     double seconds, int64_t now) {
+        const double runway = std::max(0.0, edge - at);
+        if (runway >= speed * slowdownSeconds) {
+            glide.waitingSince = 0;
+            glide.loadedEdge = edge;
+            return speed * seconds;
+        }
+        if (!glide.waitingSince || edge > glide.loadedEdge + endInset) {
+            glide.waitingSince = now;
+            glide.loadedEdge = edge;
+        }
+        if (now - glide.waitingSince >= noListingsProgressNs) return speed * seconds;
+        const double velocity = std::clamp(runway / slowdownSeconds, speed / 8, speed);
+        return std::min(runway, velocity * seconds);
+    }
+
+    double loadedRowEdge(int direction) const {
+        const double from = data.origin + x / data.scale;
+        const double to = std::min(data.origin + data.minutes, from + timeline() / data.scale);
+        const int count = static_cast<int>(channels.size());
+        const double visible = body() / data.row;
+        const int last = std::min(count - 1, static_cast<int>(std::ceil(y / data.row + visible)) - 1);
+        const int first = std::max(0, static_cast<int>(std::floor(y / data.row)));
+        int at = direction > 0 ? last : first;
+        const int runwayRows = 1 + static_cast<int>(std::ceil(rowsPerSecond * slowdownSeconds));
+        for (int i = 0; i <= runwayRows && at >= 0 && at < count; ++i, at += direction) {
+            const auto* row = rowFor(channels[static_cast<size_t>(at)]);
+            if (row && covers(row->coverage, from, to)) continue;
+            if (i == 0) return -std::numeric_limits<double>::infinity();
+            // Keep one fully prepared row outside the leading viewport.
+            return direction > 0 ? at - visible - 1 : -(at + 2);
+        }
+        return std::numeric_limits<double>::infinity();
+    }
+
+    double loadedTimeEdge(int direction) const {
+        const double viewFrom = data.origin + x / data.scale;
+        const double viewTo = std::min(data.origin + data.minutes, viewFrom + timeline() / data.scale);
+        const double anchor = direction > 0 ? viewFrom : viewTo;
+        const auto first = static_cast<size_t>(std::floor(y / data.row));
+        const auto last = std::min(channels.size(), static_cast<size_t>(std::ceil((y + body()) / data.row)));
+        double edge = std::numeric_limits<double>::infinity();
+        for (size_t at = first; at < last; ++at) {
+            const auto* row = rowFor(channels[at]);
+            if (!row) return -std::numeric_limits<double>::infinity();
+            const auto range = std::lower_bound(row->coverage.begin(), row->coverage.end(), anchor,
+                [](const Range& r, double value) { return r.to < value; });
+            if (range == row->coverage.end() || range->from > anchor) return -std::numeric_limits<double>::infinity();
+            const double boundary = direction > 0 ? range->to : range->from;
+            if (direction > 0 ? boundary >= data.origin + data.minutes : boundary <= data.origin) continue;
+            const auto* cell = row->at(direction > 0 ? std::nextafter(boundary, -INFINITY) : boundary);
+            const double reserve = cell ? cell->end - cell->start : 30;
+            edge = std::min(edge, direction * (boundary - data.origin) - reserve);
+        }
+        return edge;
+    }
+
     void stepGlide(int64_t ns) {
         if (!held || ns <= held->lastFrame) return;
         auto& glide = *held;
@@ -571,7 +635,13 @@ struct GuideEngine::State {
         const int direction = directionFor(glide.key);
         if (horizontal(glide.key)) {
             const double before = minute;
-            const double target = before + direction * minutesPerSecond * seconds;
+            const double leadingMinute = (x + (direction > 0 ? timeline() : 0)) / data.scale;
+            // At a timeline boundary the cursor can still move without
+            // revealing any additional programme area.
+            const double edge = (direction > 0 ? x >= maxX() : x <= 0)
+                ? std::numeric_limits<double>::infinity() : loadedTimeEdge(direction);
+            const double distance = stepWithinListings(glide, edge, direction * leadingMinute, minutesPerSecond, seconds, ns);
+            const double target = before + direction * distance;
             minute = boundedMinute(target);
             x = std::clamp(x + (minute - before) * data.scale, 0.0, maxX());
             if (minute != target || !available(minute)) requestedMinute = minute == target ? target : nextTime(minute, direction);
@@ -579,7 +649,10 @@ struct GuideEngine::State {
             return;
         }
         const double before = glide.position;
-        glide.position = std::clamp(before + direction * rowsPerSecond * seconds, 0.0,
+        const double edge = (direction > 0 ? y >= maxY() : y <= 0)
+            ? std::numeric_limits<double>::infinity() : loadedRowEdge(direction);
+        const double distance = stepWithinListings(glide, edge, direction * y / data.row, rowsPerSecond, seconds, ns);
+        glide.position = std::clamp(before + direction * distance, 0.0,
                                     static_cast<double>(channels.size() - 1));
         // Start at the current offset, then keep the initial focus position in
         // the viewport. At either bound the cursor keeps moving over the final

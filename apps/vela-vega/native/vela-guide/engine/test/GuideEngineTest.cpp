@@ -292,7 +292,7 @@ void sustainedGlides() {
     GuideEngine engine;
     engine.setChannels(lineup(20000));
     engine.setSize(690, 304, 1);
-    engine.setData(payload(0, 55, 0, 540));
+    engine.setData(payload(0, 65, 0, 600));
     engine.setCommand(R"({"serial":0,"channel":"0","minute":0,"left":0})");
     engine.focus(true);
     engine.advance(second);
@@ -335,16 +335,16 @@ void sustainedGlides() {
     };
     run(Key::Down, second, true);
     const std::string downLanding(engine.accessibilityLabel());
-    CHECK(downLanding == "40-0");
+    CHECK(downLanding == "46-0");
     engine.key(Key::Down, false, 6 * second);
     CHECK(engine.accessibilityLabel() == downLanding);
     const auto selection = eventOf(engine.takeEvents(), Event::Type::Programme);
-    CHECK(selection && selection->channel == "40" && selection->id == downLanding);
+    CHECK(selection && selection->channel == "46" && selection->id == downLanding);
 
     engine.key(Key::Right, true, 6 * second);
     run(Key::Right, 6 * second, false);
     const std::string rightLanding(engine.accessibilityLabel());
-    CHECK(rightLanding == "40-330");
+    CHECK(rightLanding == "46-390");
     engine.key(Key::Right, false, 11 * second);
     CHECK(engine.accessibilityLabel() == rightLanding);
     engine.advance(11 * second + frameNs);
@@ -353,6 +353,63 @@ void sustainedGlides() {
     CHECK(allocations == 0 && maxCalls < 400);
     std::printf("PASS 20,000 channels, 600 changing frames, no blank rows, %zu allocations, %.2f µs/frame, <=%zu sink calls/frame\n",
                 allocations, std::chrono::duration<double, std::micro>(frameCost).count() / totalFrames, maxCalls);
+}
+
+void glidesWaitForListings() {
+    auto prepare = [](GuideEngine& engine, int rows, int through) {
+        engine.setChannels(lineup(100));
+        engine.setSize(690, 304, 1);
+        engine.setData(payload(0, rows, 0, through));
+        engine.setCommand(R"({"serial":0,"channel":"0","minute":0,"left":0})");
+        engine.focus(true);
+        engine.advance(second);
+        engine.takeEvents();
+    };
+    auto step = [](GuideEngine& engine, int first, int last, bool expectFilled = true) {
+        for (int frame = first; frame <= last; ++frame) {
+            engine.advance(second + frame * frameNs);
+            if (expectFilled) {
+                const auto picture = draw(engine);
+                CHECK(picture.rowCount == static_cast<size_t>(picture.rails));
+            }
+        }
+    };
+    auto release = [](GuideEngine& engine, Key key, int frame) {
+        engine.key(key, false, second + frame * frameNs);
+        const auto selection = eventOf(engine.takeEvents(), Event::Type::Programme);
+        CHECK(selection);
+        return *selection;
+    };
+
+    GuideEngine waitingForRows;
+    prepare(waitingForRows, 7, 360);
+    waitingForRows.key(Key::Down, true, second);
+    step(waitingForRows, 1, 29);
+    waitingForRows.setData(payload(7, 55, 0, 360));
+    step(waitingForRows, 30, 300);
+    CHECK(std::stoi(release(waitingForRows, Key::Down, 300).channel) >= 40);
+
+    GuideEngine waitingForTime;
+    prepare(waitingForTime, 12, 180);
+    waitingForTime.key(Key::Right, true, second);
+    step(waitingForTime, 1, 32);
+    CHECK(release(waitingForTime, Key::Right, 32).minute <= 30.01);
+
+    GuideEngine moreTimeArrives;
+    prepare(moreTimeArrives, 12, 180);
+    moreTimeArrives.key(Key::Right, true, second);
+    step(moreTimeArrives, 1, 24);
+    moreTimeArrives.setData(payload(0, 12, 0, 600));
+    step(moreTimeArrives, 25, 300);
+    CHECK(release(moreTimeArrives, Key::Right, 300).minute >= 360);
+
+    GuideEngine deadServer;
+    prepare(deadServer, 7, 360);
+    deadServer.key(Key::Down, true, second);
+    step(deadServer, 1, 32);
+    step(deadServer, 33, 105, false);
+    CHECK(std::stoi(release(deadServer, Key::Down, 105).channel) > 7);
+    std::puts("PASS loaded edges keep held movement in filled rows and time; progress resumes and unavailable transport releases after 600 ms");
 }
 
 void lineupUpdatesAreAtomic() {
@@ -400,6 +457,7 @@ int main(int argc, char** argv) {
     capturedPayload(argv[1]);
     cacheAndNavigation();
     sustainedGlides();
+    glidesWaitForListings();
     lineupUpdatesAreAtomic();
     bounds();
 }
