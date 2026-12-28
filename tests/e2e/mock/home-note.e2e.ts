@@ -140,9 +140,9 @@ test('a long TV owner note leaves the hero controls visible when Resume takes fo
     const note = page.getByTestId('home-announcement');
     const original = await note.boundingBox();
     expect(original?.y).toBeGreaterThan(0);
-    const controls = page.getByTestId(/^(hero-primary|hero-more|hero-segment-0|hero-next)$/);
-    await expect(controls).toHaveCount(4);
-    for (const control of await controls.all()) {
+    const controls = await page.getByTestId(/^(hero-primary|hero-more|hero-segment-0|hero-next)$/).all();
+    expect(controls.length).toBe(4);
+    for (const control of controls) {
       const action = await control.boundingBox();
       expect(action?.y).toBeGreaterThanOrEqual((original?.y ?? 0) + (original?.height ?? 0));
       expect((action?.y ?? 1080) + (action?.height ?? 1)).toBeLessThanOrEqual(1080);
