@@ -236,7 +236,6 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var latestData: [String: Any]?
     private var drawings: [String: [String: Any]] = [:]
     private var drawingOrder: [String] = []
-    private var programmeDrawings: [String: [String: [String: Any]]] = [:]
     private var rails: [GuideRail] = [], ticks: [UILabel] = []
     private var paints: [GuidePaintSlot] = []
     private var paintVersion = 0
@@ -498,7 +497,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         accent = guideColour(chrome["accent"]).cgColor
         probeFrames()
         if paintGeometryChanged {
-            drawings.removeAll(keepingCapacity: true); programmeDrawings.removeAll(keepingCapacity: true)
+            drawings.removeAll(keepingCapacity: true)
             drawingOrder.removeAll(keepingCapacity: true); emptyRows.removeAll(keepingCapacity: true)
         }
         storeDrawings(data)
@@ -540,7 +539,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if let anchor = lineupAnchor {
             collection.layoutIfNeeded()
             let index = anchor.channel.flatMap { channelIndices[$0] }
-            let y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? oldOffset.y
+            let y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? 0
             let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
             let x = (oldOffset.x / oldScale + delta) * layout.scale
             let extent = layout.collectionViewContentSize
@@ -569,23 +568,27 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         emptyLabel = data["emptyLabel"] as? String ?? ""
         watchLabel = data["watchLabel"] as? String ?? ""
         var resolved = Set<String>()
+        var updated: [String] = []
         for row in data["rows"] as? [[String: Any]] ?? [] {
             guard let id = row["id"] as? String else { continue }
             let loaded = row["loaded"] as? Bool == true
             let unavailable = row["unavailable"] as? Bool == true
             if loaded || unavailable {
                 resolved.insert(id)
-                emptyRows[id] = unavailable ? watchLabel : row["listed"] as? Bool == true ? nil : "\(emptyLabel) · \(watchLabel)"
+                let label = unavailable ? watchLabel : row["listed"] as? Bool == true ? nil : "\(emptyLabel) · \(watchLabel)"
+                emptyRows[id] = label
+                if label != nil {
+                    drawings.removeValue(forKey: id)
+                    updated.append(id)
+                }
             }
         }
-        var updated: [String] = []
         for drawing in data["drawings"] as? [[String: Any]] ?? [] {
             guard let id = drawing["channelId"] as? String else { continue }
             let cells = drawing["cells"] as? [[String: Any]] ?? []
             guard !cells.isEmpty || resolved.contains(id) || drawings[id] == nil else { continue }
-            programmeDrawings[id] = Dictionary(cells.map { ($0["id"] as? String ?? "", $0) }, uniquingKeysWith: { _, b in b })
             drawings[id] = drawing
-            updated.append(id)
+            if emptyRows[id] == nil { updated.append(id) }
         }
         let current = Set(updated)
         drawingOrder.removeAll(where: current.contains)
@@ -593,7 +596,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if drawingOrder.count > 256 {
             let excess = drawingOrder.count - 256
             for id in drawingOrder.prefix(excess) {
-                drawings.removeValue(forKey: id); programmeDrawings.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
+                drawings.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
             }
             drawingOrder.removeFirst(excess)
         }
@@ -651,7 +654,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         cell.ring.frame = cell.programmeRect
         let name = channels[p.section]["name"] as? String ?? ""
         let watch = emptyRows[id].map { "\(name), \($0)" }
-        let label = programmeDrawings[id]?[item.id]?["label"] as? String ?? watch ?? name
+        let cells = drawings[id]?["cells"] as? [[String: Any]]
+        let label = cells?.first { $0["id"] as? String == item.id }?["label"] as? String ?? watch ?? name
         if cell.accessibilityLabel != label { cell.accessibilityLabel = label }
     }
 
@@ -837,7 +841,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             let slot = GuidePaintSlot()
             slot.view.onPictureReady = { [weak self, weak slot] in
                 guard let self, let slot else { return }
-                if self.drawings[slot.channel] != nil { slot.placeholder.isHidden = true }
+                if self.drawings[slot.channel] != nil, slot.watch.text == nil { slot.placeholder.isHidden = true }
                 self.revealOpeningPage()
             }
             collection.layer.insertSublayer(slot.placeholder, at: 0)
@@ -847,6 +851,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             paints.append(slot)
         }
         let focusedPath = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
+        let placeholderColor = guideColour(chrome["surface"]).cgColor
         var used = Set<Int>()
         for index in first..<min(channels.count, first + count) {
             let slot = index % count; used.insert(slot)
@@ -855,41 +860,37 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             v.isHidden = false
             v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row - collection.contentOffset.y, width: rail, height: layout.row)
             v.colours(chrome, focused: focusedPath?.section == index); v.show(channel)
-            paint.view.isHidden = false
+            let drawing = drawings[id]
+            paint.view.isHidden = drawing == nil
             paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0
             paint.view.select(focusedPath.flatMap { $0.section == index ? layout.metadata(at: $0).id : nil } ?? "")
             if paint.channel != id || paint.version != paintVersion {
                 paint.channel = id; paint.version = paintVersion
-                var raw = drawings[id] ?? drawings.values.first ?? [:]
-                if drawings[id] == nil { raw["cells"] = [] }
-                raw["channelId"] = id
-                var palette = raw["colours"] as? [String: Any] ?? [:]
-                palette["background"] = chrome["background"]
-                palette["surface"] = chrome["surface"]
-                raw["colours"] = palette
-                let empty = (raw["cells"] as? [Any])?.isEmpty == true ? emptyRows[id] : nil
+                let cells = drawing?["cells"] as? [Any] ?? []
+                let empty = cells.isEmpty ? emptyRows[id] : nil
                 paint.watch.text = empty
                 paint.watch.isHidden = empty == nil
+                let palette = drawing?["colours"] as? [String: Any] ?? [:]
                 if empty != nil {
-                    paint.watch.font = guideFont(raw["font"] as? String, size: (raw["titleSize"] as? NSNumber) ?? 18.2, weight: "600")
-                    paint.watch.textColor = guideColour(palette["ink"])
-                    raw["cells"] = [["id": "gap:\(id)", "x": 2,
-                        "width": max(2, ((raw["width"] as? NSNumber)?.doubleValue ?? 1) - 4)]]
+                    paint.watch.font = guideFont(drawing?["font"] as? String, size: (drawing?["titleSize"] as? NSNumber) ?? 18.2, weight: "600")
+                    paint.watch.textColor = guideColour(palette["ink"] ?? chrome["ink"])
                 }
-                let next = raw as NSDictionary
-                if paint.drawing != next {
-                    paint.drawing = next
-                    paint.view.drawRow(raw)
+                if let drawing {
+                    let next = drawing as NSDictionary
+                    if paint.drawing != next {
+                        paint.drawing = next
+                        paint.view.drawRow(drawing)
+                    }
+                    let x = (drawing["originX"] as? NSNumber)?.doubleValue ?? 0
+                    let width = (drawing["width"] as? NSNumber)?.doubleValue ?? 1
+                    paint.view.frame = CGRect(x: x, y: CGFloat(index) * layout.row, width: width, height: layout.row)
                 }
-                let x = (raw["originX"] as? NSNumber)?.doubleValue ?? 0
-                let width = (raw["width"] as? NSNumber)?.doubleValue ?? 1
-                paint.view.frame = CGRect(x: x, y: CGFloat(index) * layout.row, width: width, height: layout.row)
             }
             let origin = paint.view.frame.origin
-            let missing = drawings[id] == nil || !paint.view.hasPicture
+            let missing = drawing == nil || !paint.view.hasPicture || paint.watch.text != nil
             paint.placeholder.isHidden = !missing
             if missing {
-                paint.placeholder.backgroundColor = guideColour(chrome["surface"]).cgColor
+                paint.placeholder.backgroundColor = placeholderColor
                 paint.placeholder.frame = CGRect(x: collection.contentOffset.x + 2, y: CGFloat(index) * layout.row + 5,
                     width: max(2, collection.bounds.width - 4), height: max(1, layout.row - 11))
             }
@@ -899,9 +900,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 paint.watch.frame = CGRect(x: collection.contentOffset.x + 16, y: CGFloat(index) * layout.row,
                     width: max(0, collection.bounds.width - 32), height: layout.row)
             }
-            paint.view.setVisibleOffset(collection.contentOffset.x, viewport: CGRect(
-                x: collection.contentOffset.x - origin.x, y: collection.contentOffset.y - origin.y,
-                width: collection.bounds.width, height: collection.bounds.height))
+            if drawing != nil {
+                paint.view.setVisibleOffset(collection.contentOffset.x, viewport: CGRect(
+                    x: collection.contentOffset.x - origin.x, y: collection.contentOffset.y - origin.y,
+                    width: collection.bounds.width, height: collection.bounds.height))
+            }
         }
         for i in rails.indices where !used.contains(i) && !rails[i].isHidden {
             rails[i].isHidden = true; rails[i].cancel()
@@ -943,7 +946,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let end = min(channels.count, Int(ceil(collection.bounds.maxY / layout.row)))
         guard first < end, (first..<end).allSatisfy({ index in
             let slot = paints[index % paints.count]
-            return slot.channel == channels[index]["id"] as? String && slot.view.hasPicture
+            return slot.channel == channels[index]["id"] as? String
+                && (emptyRows[slot.channel] != nil || !slot.view.isHidden && slot.view.hasPicture)
         }) else { return }
         openingCover.isHidden = true
         if diagnostics { nativeDiagnostics.firstDraw(rows: end - first) }

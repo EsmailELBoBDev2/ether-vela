@@ -199,19 +199,26 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const top = props.onTop ?? toTop;
   const topRef = useRef(top); topRef.current = top;
   const marks = useRecordingMarks();
+  // The Apple view anchors the old viewport to this channel during lineup replacement.
+  // Include that row's listings in the same generation as the new lineup.
+  const first = nativeGuideWindowStart(viewport, index);
+  const visibleCount = Math.max(1, viewport.last - viewport.first);
+  const appleTV = !touch && !android;
+  let { start: firstRow, end: endRow } = rowWindow(first, rows.length, visibleCount);
+  if (appleTV && reportedWindow.current) {
+    const ahead = rowDirection.current >= 0;
+    const band = prefetchRows(first, rows.length, visibleCount, rowDirection.current);
+    firstRow = ahead ? band.start : Math.max(band.start, band.end - 64);
+    endRow = ahead ? Math.min(band.end, band.start + 64) : band.end;
+  }
+  const drawingFrom = Math.max(0, viewport.from - 60);
+  const drawingTo = Math.min(model.minutes, viewport.to + 60);
   const data = useMemo(() => {
-    // The Apple view anchors the old viewport to this channel during lineup replacement.
-    // Include that row's listings in the same generation as the new lineup.
-    const first = nativeGuideWindowStart(viewport, index);
-    const visibleCount = Math.max(1, viewport.last - viewport.first);
-    const range = !touch && !android && reportedWindow.current
-      ? prefetchRows(first, rows.length, visibleCount, rowDirection.current)
-      : rowWindow(first, rows.length, visibleCount);
-    const window = { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
+    const window = { from: drawingFrom, to: drawingTo };
     // TV can place ruler labels ahead of the reported viewport while focus moves.
     const ticks = android || !touch ? model.ticks : nowList ? []
       : model.ticks.filter(tick => tick.minute >= window.from && tick.minute <= window.to);
-    const visible = rows.slice(range.start, range.end);
+    const visible = rows.slice(firstRow, endRow);
     const touchStyle = touch ? nativeTouchData(visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets) : undefined;
     return { touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
@@ -222,12 +229,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         boldFont: String(look.font(680).fontFamily ?? ''), watch: msg('live.watch'),
         colours: { ruler: look.ruler, cell: look.cell, selected: look.cellHover, track: look.track,
           hourLine: look.hour, halfLine: look.half, nowLine: look.now, nowPill: look.now, nowInk: look.liveInk, edge: look.edge, edgeStrong: look.edgeStrong } } }),
-      drawings: nowList ? [] : visible.map(c => rowDrawing(guideClockChannel(c, epoch),
+      drawings: nowList ? [] : (appleTV ? visible.filter(c => c.programmes.length > 0) : visible).map(c => rowDrawing(guideClockChannel(c, epoch),
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
         scale, row, window, now, look, small, marks, android, touch)),
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current),
       ...(!touch && { loadedRanges: model.loadedRanges }) };
-  }, [rows, index, viewport, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, model.loadedRanges, scale, row, rail, look, small, marks, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
+  }, [rows, firstRow, endRow, drawingFrom, drawingTo, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, model.loadedRanges, scale, row, rail, look, small, marks, appleTV, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const previous = reportedWindow.current;
     reportedWindow.current = v;
