@@ -11,6 +11,7 @@ import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.OverScroller
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -62,7 +63,14 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private val density = resources.displayMetrics.density
   internal fun pixels(points: Float) = (points * density).roundToInt()
 
-  private val outer = RecyclerView(context)
+  private val outer = object : RecyclerView(context) {
+    override fun fling(velocityX: Int, velocityY: Int): Boolean {
+      if (model?.lanes?.firstOrNull()?.available == null || grid == null) return super.fling(velocityX, velocityY)
+      if (abs(velocityY) < minFlingVelocity || !canScrollVertically(if (velocityY > 0) 1 else -1)) return false
+      startGridFling(velocityY.coerceIn(-maxFlingVelocity, maxFlingVelocity))
+      return true
+    }
+  }
   private val pull = SwipeRefreshLayout(context)
   internal var header: View? = null
     private set
@@ -93,9 +101,18 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var handledDirectionTime = -1L
   private var gridHold: GridHold? = null
   private val gridHoldFrame = Runnable { advanceGridHold() }
+  private val gridScroller = OverScroller(context)
+  private val gridFlingFrame = Runnable { advanceGridFling() }
+  private var gridFlingDirection = 0
+  private var gridFlingLast = 0
+  private var gridFlingSpeed = 0f
   private var railHold: RailHold? = null
   private val railHoldFrame = Runnable { advanceRailHold() }
   private val gridArtwork = GridArtworkQueue<Any>()
+  private val gridPosters = GridPosterCache(context)
+  private var gridArtworkDirection = 1
+  private var reportedPosterRange: Pair<IntRange, Int>? = null
+  private var posterWindow: Triple<IntRange, Int, Int>? = null
   private val drainArtwork = Runnable { gridArtwork.drain() }
   private var selectedLong = false
   private var selectedView: CollectionCardView? = null
@@ -164,6 +181,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     addView(pull, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     outer.addOnScrollListener(object : RecyclerView.OnScrollListener() {
       override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+        if (dy != 0) gridArtworkDirection = if (dy > 0) 1 else -1
         outerOffset = scrollOffset() ?: (outerOffset + dy).coerceAtLeast(0)
         positionHeader()
         scheduleVisible()
@@ -212,6 +230,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        finishGridFling()
         touchDownX = event.x
         touchDownY = event.y
         val view = header
@@ -357,7 +376,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val sameGeometry = previous != null && previous.rows == next.rows && previous.horizontal == next.horizontal &&
       previous.rtl == next.rtl && previous.insetTop == next.insetTop && previous.insetBottom == next.insetBottom &&
       (appendedRows || oldRows.size == next.lanes.size) && oldRows.indices.all {
-        oldRows[it].copy(total = 0, heading = null) == next.lanes[it].copy(total = 0, heading = null)
+        oldRows[it].copy(total = 0, heading = null, available = null) ==
+          next.lanes[it].copy(total = 0, heading = null, available = null)
       }
     if (!newGeneration && sameGeometry) {
       for ((index, lane) in next.lanes.withIndex()) {
@@ -370,17 +390,20 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         }
         val before = state.lane
         state.lane = lane
-        if (before.total != lane.total) {
+        if (before.total != lane.total || before.itemCount != lane.itemCount) {
           state.lastRange = null
-          if (lane.total > before.total) state.adapter?.notifyItemRangeInserted(before.total, lane.total - before.total)
-          else {
+          if (lane.total < before.total) {
             for (i in state.cards.size() - 1 downTo 0) if (state.cards.keyAt(i) >= lane.total) state.cards.removeAt(i)
-            state.adapter?.notifyItemRangeRemoved(lane.total, before.total - lane.total)
           }
+          if (lane.itemCount > before.itemCount)
+            state.adapter?.notifyItemRangeInserted(before.itemCount, lane.itemCount - before.itemCount)
+          else if (lane.itemCount < before.itemCount)
+            state.adapter?.notifyItemRangeRemoved(lane.itemCount, before.itemCount - lane.itemCount)
         }
         if (before.heading?.toString() != lane.heading?.toString()) rows?.notifyItemChanged(index)
       }
     } else {
+      finishGridFling()
       if (newGeneration) {
         finishGridHold(restore = false)
         finishRailHold(restore = false)
@@ -403,6 +426,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       outer.visibility = VISIBLE
       outer.setRecycledViewPool(RecyclerView.RecycledViewPool())
       grid = null
+      gridPosters.clear()
+      gridArtworkDirection = 1
+      reportedPosterRange = null
+      posterWindow = null
       rows = null
       val stable = ConcatAdapter.Config.Builder().setStableIdMode(ConcatAdapter.Config.StableIdMode.ISOLATED_STABLE_IDS).build()
       when {
@@ -460,13 +487,15 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
           val card = page.cards[index - page.start]
           if (card == null) state.cards.remove(index) else state.cards.put(index, card)
         }
-        if (end > start) state.adapter?.notifyItemRangeChanged(start, end - start, CARD_UPDATE)
+        val displayedEnd = minOf(end, state.lane.itemCount)
+        if (displayedEnd > start) state.adapter?.notifyItemRangeChanged(start, displayedEnd - start, CARD_UPDATE)
       }
       sequence = patch.sequence
     }
     if (accepted.isNotEmpty()) {
       if (diagnostics) Log.i(TAG, "Vela native ${surface()} patches generation=$generation applied=$sequence received=${accepted.last().sequence}")
       onApplied(mapOf("generation" to generation, "sequence" to sequence))
+      if (grid != null && (!isTelevision || model?.lanes?.firstOrNull()?.available != null)) scheduleVisible()
     }
   }
 
@@ -553,6 +582,34 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       val lane = layout.lanes.firstOrNull() ?: return
       val skip = if (layout.horizontal) 0 else 1
       reportRange(lane.id, first - skip, end - skip + 1)
+      if (grid != null && !layout.horizontal && (!isTelevision || lane.available != null)) {
+        val state = data[lane.id]
+        if (state != null) {
+          val ahead = gridPosterAhead(first - 1, end, lane.columns, lane.itemCount, gridArtworkDirection)
+          val window = Triple(ahead, outer.width, sequence)
+          if (posterWindow != window) {
+            posterWindow = window
+            val widthSamples = IntArray(lane.columns)
+            for (index in maxOf(1, first)..end) {
+              val holder = outer.findViewHolderForAdapterPosition(index)?.itemView as? CollectionCardView ?: continue
+              widthSamples[(index - 1) % lane.columns] = holder.width
+            }
+            val known = ahead.count { state.cards[it] != null }
+            val report = ahead to known
+            if (diagnostics && report != reportedPosterRange) {
+              reportedPosterRange = report
+              val visibleKnown = (maxOf(0, first - 1) until end).count { state.cards[it] != null }
+              Log.i(TAG, "poster ahead from=${ahead.first} through=${ahead.last} known=$known visibleKnown=$visibleKnown visible=${end - maxOf(0, first - 1)}")
+            }
+            val keep = maxOf(lane.columns, end - first + 1) * 4
+            gridPosters.update(ahead, gridArtworkDirection > 0, keep, state.cards::get, { index, card ->
+              val width = widthSamples[index % lane.columns]
+              if (width <= 0) null else
+                drawing.scene(card.rest, width.toFloat(), pixels(lane.cardHeight).toFloat(), rtl).images
+            }, { uri, width -> if (isTelevision) gridArtworkURL(uri, width) else uri })
+          }
+        }
+      }
     } else {
       for (index in maxOf(1, first) .. end) {
         val row = outer.findViewHolderForAdapterPosition(index) as? RowHolder ?: continue
@@ -575,7 +632,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     // Overfetch one short page on both sides. JS aligns this request to its own page boundaries.
     val start = (first - 12).coerceAtLeast(0)
     val holdingForward = gridHold?.let { it.lane == id && it.direction > 0 } == true
-    val speed = if (holdingForward) state.lane.columns * GRID_ROWS_PER_SECOND else 0
+    val stride = pixels(state.lane.cardHeight + state.lane.rowGap).coerceAtLeast(1)
+    val flingRows = if (gridFlingDirection > 0 && state.lane.available != null)
+      (gridFlingSpeed / stride).toInt().coerceIn(0, 40) else 0
+    val speed = state.lane.columns * if (holdingForward) GRID_ROWS_PER_SECOND else flingRows
     val stop = (end + if (holdingForward) maxOf(12, speed) else 12).coerceAtMost(state.lane.total)
     val range = start until stop
     val previous = state.lastRange
@@ -615,6 +675,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val visibleRow = (position.index / lane.columns - first / lane.columns).coerceAtLeast(0)
     val now = SystemClock.uptimeMillis()
     gridHold = GridHold(event.downTime, lane.id, position.index % lane.columns, visibleRow, direction, now)
+    gridArtworkDirection = direction
     outer.isFocusable = true
     outer.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
     if (!outer.requestFocus()) {
@@ -636,15 +697,82 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       finishGridHold(restore = false)
       return
     }
-    if (lane == null || now - hold.lastRepeat > GRID_REPEAT_TIMEOUT || !outer.canScrollVertically(hold.direction)) {
+    val more = hold.direction > 0 && lane != null && lane.itemCount < lane.total
+    if (lane == null || now - hold.lastRepeat > GRID_REPEAT_TIMEOUT ||
+      !more && !outer.canScrollVertically(hold.direction)) {
       finishGridHold()
       return
     }
     val stride = pixels(lane.cardHeight + lane.rowGap)
-    val step = hold.motion.pixels(now, (stride * GRID_ROWS_PER_SECOND).toFloat())
-    if (step != 0) outer.scrollBy(0, step * hold.direction)
+    val speed = (stride * GRID_ROWS_PER_SECOND).toFloat()
+    val step = hold.motion.pixels(now, speed)
+    scrollPreparedGrid(lane, hold.direction, step, speed)
     postOnAnimation(gridHoldFrame)
   }
+
+  private fun startGridFling(velocity: Int) {
+    finishGridFling()
+    gridFlingDirection = if (velocity > 0) 1 else -1
+    gridArtworkDirection = gridFlingDirection
+    gridFlingSpeed = abs(velocity).toFloat()
+    gridFlingLast = 0
+    gridScroller.fling(0, 0, 0, velocity, 0, 0, Int.MIN_VALUE, Int.MAX_VALUE)
+    scheduleVisible()
+    postOnAnimation(gridFlingFrame)
+  }
+
+  private fun advanceGridFling() {
+    val lane = model?.lanes?.firstOrNull()
+    if (lane == null || gridFlingDirection == 0 || !gridScroller.computeScrollOffset()) {
+      finishGridFling()
+      return
+    }
+    val current = gridScroller.currY
+    gridFlingSpeed = gridScroller.currVelocity
+    scrollPreparedGrid(lane, gridFlingDirection, abs(current - gridFlingLast), gridFlingSpeed)
+    gridFlingLast = current
+    postOnAnimation(gridFlingFrame)
+  }
+
+  private fun finishGridFling() {
+    if (gridFlingDirection == 0) return
+    removeCallbacks(gridFlingFrame)
+    gridScroller.forceFinished(true)
+    gridFlingDirection = 0
+  }
+
+  private fun scrollPreparedGrid(lane: Lane, direction: Int, step: Int, speed: Float) {
+    if (step == 0) return
+    if (lane.available == null) {
+      outer.scrollBy(0, direction * step)
+      return
+    }
+    val state = data[lane.id] ?: return
+    val stride = (pixels(lane.cardHeight) + pixels(lane.rowGap)).coerceAtLeast(1)
+    val top = outerOffset - headerHeight
+    val edge = if (direction > 0) top + outer.height - outer.paddingTop - outer.paddingBottom else top
+    val first = if (direction > 0) (edge.toDouble() / stride).toInt().coerceAtLeast(0)
+      else Math.floorDiv(edge - 1, stride)
+    val rowCount = (lane.itemCount + lane.columns - 1) / lane.columns
+    val last = first + direction * 3
+    var remaining = Int.MAX_VALUE
+    for (row in if (direction > 0) first..last else first downTo last) {
+      if (row < 0 || row >= rowCount) break
+      val start = row * lane.columns
+      val end = minOf(start + lane.columns, lane.itemCount)
+      if ((start until end).all { i -> state.cards[i]?.let { gridPosters.ready(i, it) || gridCardPainted(i) } == true }) continue
+      val limit = if (direction > 0) row * stride - edge else edge - (row + 1) * stride
+      // A drag can already have exposed part of this row. Let it leave the viewport.
+      if (limit < 0) continue
+      remaining = limit
+      break
+    }
+    val ready = collectionReadyStep(step, speed, remaining)
+    if (ready > 0) outer.scrollBy(0, direction * ready)
+  }
+
+  private fun gridCardPainted(index: Int): Boolean =
+    (outer.findViewHolderForAdapterPosition(index + 1)?.itemView as? CollectionCardView)?.pictureReady == true
 
   private fun startRailHold(view: CollectionCardView, position: Position, lane: Lane, direction: Int, event: KeyEvent): Boolean {
     val recycler = view.parent as? RecyclerView ?: return false
@@ -1023,6 +1151,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   override fun onDetachedFromWindow() {
+    finishGridFling()
     finishGridHold(restore = false)
     finishRailHold(restore = false)
     viewTreeObserver.removeOnGlobalFocusChangeListener(focusChange)
@@ -1034,6 +1163,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     selectedView = null
     queuedFocus = null
     pendingGridReveal = null
+    gridPosters.clear()
+    posterWindow = null
     super.onDetachedFromWindow()
   }
 
@@ -1050,7 +1181,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private inner class Cards(private val state: LaneState, private val horizontal: Boolean) :
     RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     init { setHasStableIds(true); state.adapter = this }
-    override fun getItemCount() = state.lane.total
+    override fun getItemCount() = state.lane.itemCount
     override fun getItemId(position: Int) = position.toLong()
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
       object : RecyclerView.ViewHolder(CollectionCardView(this@VelaCollectionView)) {}

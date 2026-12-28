@@ -10,9 +10,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import com.bumptech.glide.Glide
-import com.bumptech.glide.load.model.GlideUrl
 import com.bumptech.glide.load.resource.gif.GifDrawable
-import com.bumptech.glide.load.model.LazyHeaders
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import kotlin.math.roundToInt
@@ -27,6 +25,8 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   private var lift: CardDrawing.Lift? = null
   private val targets = mutableListOf<CustomTarget<Drawable>>()
   private val images = mutableMapOf<ImageKey, MutableList<CardDrawing.Layer>>()
+  private val pendingImages = mutableSetOf<ImageKey>()
+  val pictureReady get() = rest != null && pendingImages.isEmpty()
   private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG)
   private val shape = RectF()
   private var radius = 0f
@@ -104,6 +104,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   }
 
   private fun cancelImages() {
+    pendingImages.clear()
     if (targets.isEmpty()) return
     val requests = Glide.with(context.applicationContext)
     for (target in targets) {
@@ -132,18 +133,15 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     collect(rest)
     collect(focus)
     if (images.isEmpty()) return
+    pendingImages.addAll(images.keys)
     val requests = Glide.with(context.applicationContext)
     val gridRow = collection.gridArtworkRow(position)
     for ((key, layers) in images) {
       val headers = layers.first().spec.headers
       val uri = if (gridRow != null) gridArtworkURL(key.uri, key.width) else key.uri
-      val source = if (headers != null && (uri.startsWith("https://") || uri.startsWith("http://"))) {
-        val builder = LazyHeaders.Builder()
-        for (name in headers.keys()) builder.addHeader(name, headers.getString(name))
-        GlideUrl(uri, builder.build())
-      } else uri
       val target = object : CustomTarget<Drawable>(key.width, key.height) {
         override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+          pendingImages.remove(key)
           if (gridRow != null) collection.finishGridArtwork(this)
           val bitmap = when (resource) {
             is BitmapDrawable -> resource.bitmap
@@ -175,6 +173,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
           invalidate()
         }
         override fun onLoadFailed(errorDrawable: Drawable?) {
+          pendingImages.remove(key)
           if (gridRow != null) collection.finishGridArtwork(this)
         }
         override fun onLoadCleared(placeholder: Drawable?) {
@@ -192,10 +191,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
       // Expo Image registers SVG -> Drawable, not SVG -> Bitmap. That transcoder
       // rasterizes SVGs on Glide's decode worker and returns a sized BitmapDrawable.
       val start: () -> Unit = {
-        requests.asDrawable().load(source).override(key.width, key.height)
-          .downsample(if (key.fit == "cover") com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.CENTER_OUTSIDE
-            else com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.FIT_CENTER)
-          .dontTransform().into(target)
+        collectionArtworkRequest(requests, uri, headers, key.width, key.height, key.fit).into(target)
       }
       if (gridRow == null) start() else collection.startGridArtwork(target, gridRow, start)
     }
