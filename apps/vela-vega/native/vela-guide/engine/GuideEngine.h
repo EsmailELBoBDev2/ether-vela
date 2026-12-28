@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../common/Surface.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -8,33 +10,6 @@
 #include <vector>
 
 namespace vela::guide {
-
-// Colours are packed as 0xRRGGBBAA. Coordinates and text sizes are pixels.
-// Text coordinates give the top-left of the layout, not the baseline.
-using RGBA = uint32_t;
-
-enum class Key { Up, Down, Left, Right, Select, Back };
-enum class TextAlign { Left, Center, Right };
-
-struct TextStyle {
-    float size;
-    RGBA rgba;
-    std::string_view font;
-    TextAlign align = TextAlign::Left;
-    int weight = 400;
-};
-
-struct DrawSink {
-    virtual ~DrawSink() = default;
-    virtual void rect(float x, float y, float w, float h, RGBA rgba) = 0;
-    virtual void roundRect(float x, float y, float w, float h, float radius,
-                           RGBA rgba, float strokeWidth) = 0;
-    virtual void line(float x1, float y1, float x2, float y2, RGBA rgba, float width) = 0;
-    virtual void text(float x, float y, float maxWidth, TextStyle style, std::string_view value) = 0;
-    virtual void image(float x, float y, float w, float h, float radius, std::string_view key) = 0;
-    virtual void pushClip(float x, float y, float w, float h) = 0;
-    virtual void popClip() = 0;
-};
 
 struct Event {
     enum class Type { Window, Programme, Exit };
