@@ -105,6 +105,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const touch = touchMetrics !== undefined, nowList = props.nowList === true, android = Surface.selfDrawn === true;
   const web = Surface.web === true;
+  const androidTouch = android && touch && !web;
   const interactive = useContext(LaunchInteractive);
   const controller = useLiveContext()?.controller;
   const directListings = !touch || android && !web && !nowList;
@@ -282,7 +283,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       }
     }
     const touchStyle = touch ? nativeTouchData(visible, epoch, look, small, compact, nowList, phone, reserve,
-      fontScale, still, groups, insets) : undefined;
+      fontScale, still, groups, insets, androidTouch) : undefined;
     return { ...(web && { web: { look, still, small: small || compact } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
       count: nativeTouchChannelCount(rows.length) } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'), rows: nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
@@ -291,12 +292,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         boldFont: String(look.font(680).fontFamily ?? ''), watch: msg('live.watch'),
         colours: { ruler: look.ruler, cell: look.cell, selected: look.cellHover, track: look.track,
           hourLine: look.hour, halfLine: look.half, nowLine: look.now, nowPill: look.now, nowInk: look.liveInk, edge: look.edge, edgeStrong: look.edgeStrong } } }),
-      drawings: nowList ? [] : (appleTV ? visible.filter(c => c.programmes.length > 0) : visible).map(c => rowDrawing(guideClockChannel(c, epoch),
+      drawings: nowList ? [] : (appleTV ? visible.filter(c => c.programmes.length > 0) : visible).map(c => rowDrawing(androidTouch ? c : guideClockChannel(c, epoch),
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
-        scale, row, window, now, look, small, marks, android, touch || web)),
+        scale, row, window, now, look, small, marks, android, touch || web, !androidTouch)),
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current),
       ...((android || !touch) && { loadedRanges: listingModel.loadedRanges }) };
-  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, appleTV, touch, web, directListings, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
+  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, androidTouch, appleTV, touch, web, directListings, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
     const first = nativeGuideWindowStart(v, rowIndex.current);
