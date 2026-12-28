@@ -34,10 +34,13 @@
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewDelegate.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewLifecycleListener.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewModule.h>
+#include <apmf/log.h>
 #include <apmf/process.h>
 
 #include <chrono>
 #include <utility>
+
+APMF_DEFINE_LOGGER(VelaGuideLogger, "org.vela.vega.guide");
 
 namespace vela::guide::kepler {
 using apmf::ApmfBase;
@@ -49,6 +52,7 @@ using namespace apmf::iface::com::amazon::kepler::uitoolkit::react;
 using namespace apmf::iface::com::amazon::kepler::uitoolkit::view;
 using apmf::iface::com::amazon::kepler::input::events::KeyCode;
 using apmf::iface::com::amazon::kepler::input::events::KeyState;
+using namespace apmf::log_levels;
 
 namespace {
 StringView asApmf(std::string_view value) {
@@ -175,6 +179,8 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                 active_ = props->getBool(key);
                 focus_->getFocusState()->setFocusable(view_, active_);
                 if (!active_) onFocusChanged(view_, false);
+            } else if (key == "guideDiagnostics") {
+                diagnostics_ = props->getBool(key);
             }
         }
         // Apply commands after the data and active state regardless of prop order.
@@ -196,8 +202,17 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     bool onFrameEvent(View<IFrameEvent> event) {
         frameRequested_ = false;
         if (!mounted_) return true;
-        const auto time = event->getTimeStamp().time;
-        const auto changed = drawing_->engine.advance(time.seconds * 1000000000LL + time.nanoseconds);
+        // Fire TV Stick 4K Select delivers its display callbacks with a zero SDK timestamp.
+        // Use the monotonic clock shared with the key handler to measure elapsed motion.
+        const auto now = monotonicNow();
+        const auto changed = drawing_->engine.advance(now);
+        if (diagnostics_ && traceFrames_ > 0) {
+            --traceFrames_;
+            const auto time = event->getTimeStamp().time;
+            APMF_LOG(VelaGuideLogger, INFO) << "frame=" << (time.seconds * 1000000000LL + time.nanoseconds)
+                                           << " clock=" << now
+                                           << " dirty=" << changed << " held=" << held_.has_value();
+        }
         if (changed) layer_->invalidate();
         for (auto& event : drawing_->engine.takeEvents()) {
             if (!emitter_) break;
@@ -222,6 +237,12 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     bool dispatchKeyEvent(View<IView> view, View<IUIKeyEvent> event, View<IEventDelegate> fallback) {
         const auto state = event->getKeyStateEvent();
         const auto key = remoteKey(state->keyCode().value);
+        if (diagnostics_ && key && (state->state() == KeyState::UP || held_ != key)) {
+            traceFrames_ = 8;
+            APMF_LOG(VelaGuideLogger, INFO) << "key=" << static_cast<int>(*key)
+                                           << " phase=" << static_cast<int>(state->state())
+                                           << " focused=" << focused_ << " clock=" << monotonicNow();
+        }
         if (!focused_ || !key) return fallback->dispatchKeyEvent(view, event, nullptr);
         const bool down = state->state() != KeyState::UP;
         if (!drawing_->engine.key(*key, down, monotonicNow())) {
@@ -269,6 +290,8 @@ private:
     bool focused_ = false;
     bool wantsFocus_ = false;
     bool frameRequested_ = false;
+    bool diagnostics_ = false;
+    unsigned traceFrames_ = 0;
 };
 
 struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, IContextDelegate, IPropsDelegate> {
@@ -287,6 +310,7 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
         props->stringPropWithDefault("dataJSON", "");
         props->stringPropWithDefault("commandJSON", "");
         props->boolPropWithDefault("guideActive", false);
+        props->boolPropWithDefault("guideDiagnostics", false);
         props->intPropWithDefault("focusRequest", -1);
         return props->build();
     }

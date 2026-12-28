@@ -1,9 +1,11 @@
 import { useMemo, type ComponentType } from 'react';
 import type { NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
 import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/registerGeneratedViewConfig';
+import { config } from './config';
 
 type NativeProps = Pick<NativeGuideProps, 'style' | 'onLayout' | 'onWindow' | 'onProgramme' | 'onExit'> & {
   guideActive: boolean;
+  guideDiagnostics: boolean;
   focusRequest: number;
   channelsJSON: string;
   dataJSON: string;
@@ -22,7 +24,7 @@ const events = Object.fromEntries([
 
 register(name, {
   uiViewClassName: name,
-  validAttributes: { guideActive: true, focusRequest: true, channelsJSON: true, dataJSON: true, commandJSON: true },
+  validAttributes: { guideActive: true, guideDiagnostics: true, focusRequest: true, channelsJSON: true, dataJSON: true, commandJSON: true },
   bubblingEventTypes: events,
 });
 const NativeGuide = name as unknown as ComponentType<NativeProps>;
@@ -38,6 +40,7 @@ export const GuideSurface: NativeGuideSurface = ({ active, channels, data, comma
     onProgramme={props.onProgramme}
     onExit={props.onExit}
     guideActive={active}
+    guideDiagnostics={config.guideDiagnostics || props.diagnostics}
     focusRequest={command.focus ? command.serial : -1}
     channelsJSON={channelsJSON}
     dataJSON={dataJSON}
