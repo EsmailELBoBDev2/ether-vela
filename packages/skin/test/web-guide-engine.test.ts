@@ -54,6 +54,14 @@ test('a partial response and overlapping day window retain previously painted ce
   expect(firstEndingAfter(confirmed.ends, 30120)).toBe(1);
 });
 
+test('a complete empty window removes cancelled cells even if the channel has listings elsewhere', () => {
+  const original = [slot('cancelled', 120), slot('outside', 180)];
+  const row = mergeRow(undefined, raw('c0', original), drawing('c0', original), 30000, 4);
+  const revised = mergeRow(row, raw('c0', []), drawing('c0', [], 60, 180), 30000, 4,
+    [{ from: 60, to: 180 }]);
+  expect(revised.cells.map(cell => cell.id)).toEqual(['outside']);
+});
+
 test('a late listing applies to the pending key step, and lookahead cannot jump selection', () => {
   const guide = engine();
   guide.setData(payload([raw('c0', [], false)], epoch, 1440, 240, 300));

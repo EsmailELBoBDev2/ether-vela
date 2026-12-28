@@ -79,11 +79,10 @@ export function mergeRow(previous: Row | undefined, row: Data['rows'][number], d
   const ids = new Set(incoming.map(cell => cell.id));
   const from = drawing.originX / scale, to = from + drawing.width / scale;
   const source = row;
-  const empty = source.loaded && !source.listed && !source.unavailable;
   const confirm = source.loaded || source.unavailable;
   const cells = (previous?.cells ?? []).filter(cell => {
     if (ids.has(cell.id)) return false;
-    if (!confirm || source.unavailable || (!empty && !incoming.length)) return true;
+    if (!source.loaded || source.unavailable) return true;
     const start = cell.from - origin, end = cell.to - origin;
     return start < from || end > to || !!loaded && !covers(loaded, start, end);
   });
