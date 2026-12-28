@@ -2,14 +2,14 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from './native-data';
+import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
 import { liveGuideLeft, minuteWidth, railWidth, rowHeight, programmeOverlapping, RULER } from './geometry';
-import { guideDayAtMinute, prefetchRows, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
+import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
 import { useRecordingMarks } from './recording';
 import { useOptionalHost } from '../../host';
@@ -214,16 +214,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const marks = useRecordingMarks();
   // The Apple view anchors the old viewport to this channel during lineup replacement.
   // Include that row's listings in the same generation as the new lineup.
-  const first = nativeGuideWindowStart(viewport, index);
-  const visibleCount = Math.max(1, viewport.last - viewport.first);
   const appleTV = !touch && !android;
-  let { start: firstRow, end: endRow } = rowWindow(first, rows.length, visibleCount);
-  if (appleTV && lastPaintRow.current !== undefined) {
-    const ahead = rowDirection.current >= 0;
-    const band = prefetchRows(first, rows.length, visibleCount, rowDirection.current);
-    firstRow = ahead ? band.start : Math.max(band.start, band.end - 64);
-    endRow = ahead ? Math.min(band.end, band.start + 64) : band.end;
-  }
+  const first = appleTV && viewport.channel && !index.has(viewport.channel)
+    ? 0 : nativeGuideWindowStart(viewport, index);
+  const visibleCount = Math.max(1, viewport.last - viewport.first);
+  const { start: firstRow, end: endRow } = appleTV && lastPaintRow.current !== undefined
+    ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
+    : rowWindow(first, rows.length, visibleCount);
   const drawingFrom = Math.max(0, viewport.from - 60);
   const drawingTo = Math.min(model.minutes, viewport.to + 60);
   const pendingTail = !nowList && guideTailPending(model, viewport.from, viewport.to);

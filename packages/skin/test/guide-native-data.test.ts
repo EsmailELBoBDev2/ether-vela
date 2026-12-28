@@ -1,7 +1,22 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from '../src/widgets/guide/native-data';
+import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
+
+test('Apple TV paints the visible rows when motion reaches either end of the lineup', () => {
+  expect(appleGuidePaintRows(0, 150, 9, -1)).toEqual({ start: 0, end: 64 });
+  expect(appleGuidePaintRows(14991, 15000, 9, 1)).toEqual({ start: 14936, end: 15000 });
+  expect(appleGuidePaintRows(0, 12, 9, -1)).toEqual({ start: 0, end: 12 });
+
+  const up = appleGuidePaintRows(660, 15000, 9, -1);
+  const down = appleGuidePaintRows(660, 15000, 9, 1);
+  expect(up.start).toBeLessThan(down.start);
+  for (const range of [up, down]) {
+    expect(range.start).toBeLessThanOrEqual(660);
+    expect(range.end).toBeGreaterThanOrEqual(669);
+    expect(range.end - range.start).toBe(64);
+  }
+});
 
 test('native and RN logo identities agree when a recycled row changes channel or URL', () => {
   const channel = (id: string, logo: string) => ({ id, logo, programmes: [] }) as unknown as GuideChannel;
