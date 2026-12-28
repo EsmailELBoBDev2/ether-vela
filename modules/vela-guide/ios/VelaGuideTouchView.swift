@@ -237,7 +237,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         clockWidth = clock.intrinsicContentSize.width + 16
         timesWidth = times.intrinsicContentSize.width + 12
         line.backgroundColor = style.colour("now")
-        top.backgroundColor = style.colour("popover"); top.layer.borderColor = style.colour("edge").cgColor
+        top.backgroundColor = style.colour("popover").withAlphaComponent(1)
+        top.layer.borderColor = style.colour("edge").cgColor
         top.layer.shadowColor = style.colour("shadow").cgColor
         top.accessibilityLabel = style.label("top")
         top.tintColor = style.colour("ink")
