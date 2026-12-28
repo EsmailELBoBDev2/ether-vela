@@ -53,6 +53,15 @@ export function guideDayStart(model: Pick<GuideModel, 'day' | 'dayStarts'>, day:
   return model.dayStarts ? model.dayStarts[day] : model.day === day ? 0 : undefined;
 }
 
+/** Keep an explicit hand-off on the day chosen by its route while the visible guide catches up. */
+export function guideRenderView<T extends { guide: unknown; day: number; tile: { fullscreen: boolean } }>(
+  current: T, retained: T, handOffDay?: number,
+): T {
+  if (!current.guide || !retained.guide || current.tile.fullscreen !== retained.tile.fullscreen ||
+    handOffDay !== undefined && retained.day !== handOffDay) return current;
+  return retained;
+}
+
 /**
  * The day a guide page asks for as it comes on screen. Pages share the controller, and another one can have
  * left it on its own day: a page keeps the day it last showed, and a new one opens at now.

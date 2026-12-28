@@ -30,7 +30,7 @@ import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
 import { GuideStatus } from './status';
 import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
-import { guideDayStart, guidePageDay } from './timeline';
+import { guideDayStart, guidePageDay, guideRenderView } from './timeline';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 import { phonePreviewHeight } from './phone-layout';
@@ -41,6 +41,7 @@ export interface GuideFocus {
   channelId: string;
   programmeId: string;
   minute: number;
+  day?: number;
 }
 
 export function GuideWidget({ params }: WidgetProps) {
@@ -93,8 +94,7 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   const retained = useDeferredValue(current);
   // The mounted grid can continue to navigate its existing listings while
   // the next response renders. Opening and the full-screen handoff are urgent.
-  const view = !current.guide || !retained.guide || current.tile.fullscreen !== retained.tile.fullscreen
-    ? current : retained;
+  const view = guideRenderView(current, retained, props.focus?.day);
   if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   if (!view.guide) {
     if (view.load === 'failed') {
@@ -219,7 +219,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const tabOn = model.guides.some(g => g.id === tab) ? tab : '';
   // A hand-off shows its channel whatever the filter, on its own day.
   const handOff = focus && focus.channelId ? focus : undefined;
-  const handOffOffset = handOff && handOff.minute >= 0 ? guideDayStart(model, view.day) : 0;
+  const handOffOffset = handOff && handOff.minute >= 0 ? guideDayStart(model, handOff.day ?? view.day) : 0;
   const pageDay = useRef<number>(undefined);
   const wasActive = useRef(false);
   useLayoutEffect(() => {

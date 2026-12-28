@@ -59,7 +59,7 @@ function useHandOff(channelId: string, programmeId: string, at: string): GuideFo
   }, [live, place]);
   if (!channelId) return undefined;
   if (place && (!place.available || place.day !== day)) return undefined;
-  return { channelId, programmeId, minute: place ? place.minute : -1 };
+  return { channelId, programmeId, minute: place ? place.minute : -1, day: place?.day };
 }
 
 const VISUALLY_HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' } as TextStyle;

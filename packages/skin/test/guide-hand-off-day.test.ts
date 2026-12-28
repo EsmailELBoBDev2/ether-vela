@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { VelaError } from '@vela/core';
 import { LiveController } from '../src/widgets/guide/controller';
-import { guideDayStart, guidePageDay } from '../src/widgets/guide/timeline';
+import { guideDayStart, guidePageDay, guideRenderView } from '../src/widgets/guide/timeline';
 
 const DAY = 86400000;
 let sequence = 0;
@@ -58,6 +58,16 @@ test('a guide page opens on its own day, not on the one another page left behind
   expect(guidePageDay(true, 1, 0, false)).toBe(0);
   // While it's on screen the page follows the day the viewer picks.
   expect(guidePageDay(false, 3, 1, true)).toBe(3);
+});
+
+test('a Search hand-off uses the requested day even when the deferred guide already includes it', () => {
+  const today = { day: 0, guide: { day: 0, dayStarts: { 0: 0, 1: 1440 } }, tile: { fullscreen: false } };
+  const tomorrow = { ...today, day: 1, guide: { ...today.guide, day: 1 } };
+  const shown = guideRenderView(tomorrow, today, 1);
+  expect(shown.day).toBe(1);
+  expect(120 + guideDayStart(shown.guide, shown.day)!).toBe(1560);
+  expect(guideRenderView(tomorrow, today)).toBe(today);
+  expect(guideRenderView(tomorrow, tomorrow, 1)).toBe(tomorrow);
 });
 
 test('a day that can\'t be read says so and can be tried again', async () => {
