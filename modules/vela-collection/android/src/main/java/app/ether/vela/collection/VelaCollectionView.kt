@@ -1,10 +1,13 @@
 package app.ether.vela.collection
 
 import android.content.Context
+import android.graphics.Canvas
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -18,7 +21,9 @@ import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -26,6 +31,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private val onRange by EventDispatcher()
   private val onItemFocus by EventDispatcher()
   private val onItemBlur by EventDispatcher()
+  private val onLanePress by EventDispatcher()
   private val onItemPress by EventDispatcher()
   private val onItemLongPress by EventDispatcher()
   private val onReachEdge by EventDispatcher()
@@ -36,6 +42,19 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   internal var patchPayload: String? = null
   internal var commandPayload: String? = null
   internal var diagnostics = false
+    set(value) {
+      if (field == value) return
+      field = value
+      if (isAttachedToWindow) {
+        Choreographer.getInstance().removeFrameCallback(frames)
+        if (value) Choreographer.getInstance().postFrameCallback(frames)
+      }
+    }
+  internal var allowPull = false
+    set(value) {
+      field = value
+      updatePull()
+    }
   internal val drawing = CardDrawing(context)
   internal val placeholder get() = model?.placeholder ?: EMPTY_STYLE
   internal val rtl get() = model?.rtl == true
@@ -47,6 +66,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   internal var header: View? = null
     private set
   private var headerHeight = 0
+  private var lastHeaderFocus: WeakReference<View>? = null
+  private var touchDownX = 0f
+  private var touchDownY = 0f
+  private var draggingHeader = false
+  private var beganOnHeader = false
+  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private val spacer = HeaderAdapter()
   private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 24) }
   private var model: CollectionLayout? = null
@@ -57,6 +82,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var sentCommand: String? = null
   private val data = mutableMapOf<String, LaneState>()
   private var outerOffset = 0
+  private var rowStarts = IntArray(0)
   private var cursor: Position? = null
   private var pendingFocus: Position? = null
   private var grid: Cards? = null
@@ -82,7 +108,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var frameCount = 0
   private var worstFrame = 0L
 
-  private class LaneState(var lane: Lane) {
+  private class LaneState(var lane: Lane, var ordinal: Int) {
     val cards = android.util.SparseArray<Card>()
     var adapter: Cards? = null
     var lastRange: IntRange? = null
@@ -101,7 +127,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     addView(pull, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     outer.addOnScrollListener(object : RecyclerView.OnScrollListener() {
       override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
-        outerOffset = (outerOffset + dy).coerceAtLeast(0)
+        outerOffset = scrollOffset() ?: (outerOffset + dy).coerceAtLeast(0)
         positionHeader()
         scheduleVisible()
       }
@@ -118,6 +144,46 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     view.preserveFocusAfterLayout = false
     view.isFocusable = false
     view.descendantFocusability = FOCUS_AFTER_DESCENDANTS
+  }
+
+  private fun updatePull() {
+    val tv = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
+      android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    pull.isEnabled = allowPull && model?.horizontal != true && !tv
+  }
+
+  override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        touchDownX = event.x
+        touchDownY = event.y
+        val view = header
+        beganOnHeader = view != null && view.visibility == VISIBLE && event.y >= view.translationY &&
+          event.y < headerHeight + view.translationY
+        draggingHeader = false
+      }
+      MotionEvent.ACTION_MOVE -> if (beganOnHeader && !draggingHeader) {
+        val dy = abs(event.y - touchDownY)
+        if (dy > touchSlop && dy > abs(event.x - touchDownX)) {
+          draggingHeader = true
+          val down = MotionEvent.obtain(event.downTime, event.downTime, MotionEvent.ACTION_DOWN, touchDownX, touchDownY, event.metaState)
+          pull.dispatchTouchEvent(down)
+          down.recycle()
+          return true
+        }
+      }
+    }
+    return super.onInterceptTouchEvent(event)
+  }
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (!draggingHeader) return super.onTouchEvent(event)
+    pull.dispatchTouchEvent(event)
+    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+      draggingHeader = false
+      beganOnHeader = false
+    }
+    return true
   }
 
   internal fun refreshing(value: Boolean) { pull.isRefreshing = value }
@@ -167,13 +233,24 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private fun positionHeader() {
     val view = header ?: return
     val holder = outer.findViewHolderForAdapterPosition(0)
-    val y = if (holder?.bindingAdapter === spacer) holder.itemView.top else if (outerOffset > 0)
+    val first = (outer.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+    val y = if (holder?.bindingAdapter === spacer) holder.itemView.top else if (first > 0 || outerOffset > 0)
       -headerHeight else 0
     view.translationY = y.toFloat()
     view.visibility = if (y <= -headerHeight && headerHeight > 0) INVISIBLE else VISIBLE
   }
 
+  @Volatile private var destroyed = false
+
+  internal fun dispose() {
+    destroyed = true
+    outer.adapter = null
+    data.clear()
+    pool.clear()
+  }
+
   internal fun submit() {
+    if (destroyed) return
     val layout = layoutPayload.takeIf { it != sentLayout }
     val patches = patchPayload.takeIf { it != sentPatches }
     val command = commandPayload.takeIf { it != sentCommand }
@@ -183,11 +260,13 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (layout == null && patches == null && command == null) return
     // The executor preserves transport order across independently arriving prop batches.
     parser.execute {
+      if (destroyed) return@execute
       try {
         val next = layout?.let { CollectionLayout(JSONObject(it)) }
         val updates = patches?.let { JSONArray(it).let { list -> list.mapEntries { Patch(list.getJSONObject(it)) } } }.orEmpty()
         val move = command?.let(::JSONObject)
         handler.post {
+          if (destroyed) return@post
           if (next != null) applyLayout(next)
           if (updates.isNotEmpty()) applyPatches(updates)
           if (move != null) applyCommand(move)
@@ -206,13 +285,32 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (previous != null && next.generation < previous.generation) return
     if (previous == next) return
     model = next
+    if (next.rows && !next.horizontal) {
+      var start = 0
+      rowStarts = IntArray(next.lanes.size) { index ->
+        val lane = next.lanes[index]
+        val rowStart = start
+        start += pixels(lane.heading?.float("height") ?: 0f) + pixels(lane.cardHeight + lane.rowGap)
+        rowStart
+      }
+    }
     val newGeneration = next.generation != previous?.generation
+    val oldRows = previous?.lanes.orEmpty()
+    val appendedRows = next.rows && !next.horizontal && next.lanes.size >= oldRows.size
     val sameGeometry = previous != null && previous.rows == next.rows && previous.horizontal == next.horizontal &&
-      previous.rtl == next.rtl && previous.lanes.map { it.copy(total = 0, heading = null) } ==
-      next.lanes.map { it.copy(total = 0, heading = null) }
+      previous.rtl == next.rtl && previous.insetTop == next.insetTop && previous.insetBottom == next.insetBottom &&
+      (appendedRows || oldRows.size == next.lanes.size) && oldRows.indices.all {
+        oldRows[it].copy(total = 0, heading = null) == next.lanes[it].copy(total = 0, heading = null)
+      }
     if (!newGeneration && sameGeometry) {
       for ((index, lane) in next.lanes.withIndex()) {
-        val state = data[lane.id] ?: continue
+        val state = data[lane.id]
+        if (state == null) {
+          val added = LaneState(lane, index)
+          data[lane.id] = added
+          rows?.append(added)
+          continue
+        }
         val before = state.lane
         state.lane = lane
         if (before.total != lane.total) {
@@ -235,9 +333,13 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         data.clear()
         outerOffset = 0
       }
-      for (lane in next.lanes) data.getOrPut(lane.id) { LaneState(lane) }.apply { this.lane = lane; lastRange = null }
+      for ((index, lane) in next.lanes.withIndex()) data.getOrPut(lane.id) { LaneState(lane, index) }.apply {
+        this.lane = lane
+        ordinal = index
+        lastRange = null
+      }
       outer.layoutDirection = if (next.rtl) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
-      outer.setPadding(0, 0, 0, 0)
+      outer.setPadding(0, pixels(next.insetTop), 0, pixels(next.insetBottom))
       outer.visibility = VISIBLE
       outer.setRecycledViewPool(RecyclerView.RecycledViewPool())
       grid = null
@@ -250,7 +352,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         }
         next.rows -> {
           outer.layoutManager = LinearLayoutManager(context)
-          rows = Rows(next.lanes.mapNotNull { data[it.id] }).also { outer.adapter = ConcatAdapter(stable, spacer, it) }
+          rows = Rows(next.lanes.mapNotNull { data[it.id] }.toMutableList()).also { outer.adapter = ConcatAdapter(stable, spacer, it) }
         }
         else -> {
           val state = next.lanes.firstOrNull()?.let { data[it.id] } ?: return
@@ -259,12 +361,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
               override fun getSpanSize(position: Int) = if (position == 0) spanCount else 1
             }
           }
-          outer.setPadding(pixels(if (rtl) state.lane.trailing else state.lane.leading), 0,
-            pixels(if (rtl) state.lane.leading else state.lane.trailing), 0)
+          outer.setPadding(pixels(if (rtl) state.lane.trailing else state.lane.leading), pixels(next.insetTop),
+            pixels(if (rtl) state.lane.leading else state.lane.trailing), pixels(next.insetBottom))
           grid = Cards(state, false).also { outer.adapter = ConcatAdapter(stable, spacer, it) }
         }
       }
-      pull.isEnabled = !next.horizontal && resources.configuration.uiMode and 0x0f != 4
+      updatePull()
     }
     scheduleVisible()
   }
@@ -310,9 +412,25 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     view.layoutManager = manager
     view.setRecycledViewPool(pool)
     view.layoutDirection = if (rtl) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
-    view.setPaddingRelative(pixels(lane.leading), 0, pixels(lane.trailing), 0)
+    view.setPaddingRelative(pixels(lane.leading), view.paddingTop, pixels(lane.trailing), view.paddingBottom)
     view.adapter = Cards(state, true)
     manager.scrollToPositionWithOffset(state.first, state.firstOffset)
+  }
+
+  private fun scrollOffset(): Int? {
+    val layout = model ?: return null
+    if (layout.horizontal) return 0
+    val manager = outer.layoutManager as? LinearLayoutManager ?: return null
+    val first = manager.findFirstVisibleItemPosition()
+    val view = manager.findViewByPosition(first) ?: return null
+    val top = manager.getDecoratedTop(view) - outer.paddingTop
+    if (first == 0) return (-top).coerceAtLeast(0)
+    val index = first - 1
+    val leading = if (layout.rows) rowStarts.getOrNull(index) ?: 0 else {
+      val lane = layout.lanes.firstOrNull() ?: return null
+      index / lane.columns * (pixels(lane.cardHeight) + pixels(lane.rowGap))
+    }
+    return (headerHeight + leading - top).coerceAtLeast(0)
   }
 
   private fun scheduleVisible() {
@@ -440,7 +558,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
     var to = index?.let { Position(from.lane, it) }
     if (to == null && layout.rows && !layout.horizontal && vertical != 0) {
-      val laneNumber = layout.lanes.indexOfFirst { it.id == from.lane }
+      val laneNumber = state.ordinal
       val next = layout.lanes.getOrNull(laneNumber + vertical)
       if (next != null && next.total > 0) to = Position(next.id, minOf(data[next.id]?.remembered ?: 0, next.total - 1))
     }
@@ -453,12 +571,34 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         else -> "down"
       }
       if (event.repeatCount == 0) selection(view)?.let { onReachEdge(it + ("direction" to name)) }
-      return layout.rows && across != 0
+      if (!layout.horizontal && vertical < 0 && returnToHeader()) {
+        handledDirectionTime = event.downTime
+        return true
+      }
+      return (layout.rows && across != 0) || (!layout.rows && layout.letterExit && logical > 0)
     }
     handledDirectionTime = event.downTime
     if (diagnostics && pendingKeyCount < pendingKeys.size) pendingKeys[pendingKeyCount++] = event.eventTime
     move(to, true)
     return true
+  }
+
+  private fun returnToHeader(): Boolean {
+    val view = header ?: return false
+    if (headerHeight == 0) return false
+    view.visibility = VISIBLE
+    val remembered = lastHeaderFocus?.get()
+    val focusables = ArrayList<View>()
+    if (remembered == null || !remembered.isAttachedToWindow) view.addFocusables(focusables, FOCUS_UP)
+    val target = remembered?.takeIf { it.isAttachedToWindow } ?: focusables.lastOrNull()
+    if (target == null) {
+      positionHeader()
+      return false
+    }
+    (outer.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+    outerOffset = 0
+    view.translationY = 0f
+    return target.requestFocus(FOCUS_UP)
   }
 
   private fun move(position: Position, focus: Boolean) {
@@ -467,7 +607,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (position.index !in 0 until state.lane.total) return
     if (focus) pendingFocus = position
     if (layout.rows && !layout.horizontal) {
-      val lane = layout.lanes.indexOfFirst { it.id == position.lane } + 1
+      val lane = state.ordinal + 1
       val holder = outer.findViewHolderForAdapterPosition(lane) as? RowHolder
       if (holder == null) {
         (outer.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(lane, 0)
@@ -506,26 +646,42 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun surface() = if (model?.rows == true) "rows" else "grid"
+  override fun dispatchDraw(canvas: Canvas) {
+    if (diagnostics) {
+      val now = System.nanoTime()
+      if (lastFrame != 0L) worstFrame = maxOf(worstFrame, now - lastFrame)
+      lastFrame = now
+      frameCount++
+    }
+    super.dispatchDraw(canvas)
+  }
+
   private val frames = object : Choreographer.FrameCallback {
     override fun doFrame(frameTimeNanos: Long) {
       if (!isAttachedToWindow) return
       if (diagnostics && isShown) {
         if (frameStart == 0L) frameStart = frameTimeNanos
-        if (lastFrame != 0L) worstFrame = maxOf(worstFrame, frameTimeNanos - lastFrame)
-        lastFrame = frameTimeNanos
-        frameCount++
         if (frameTimeNanos - frameStart >= 1_000_000_000L) {
           Log.i(TAG, "Vela native ${surface()} frames $frameCount worstMs ${worstFrame / 1_000_000f}")
           frameCount = 0
           worstFrame = 0
           frameStart = frameTimeNanos
+          lastFrame = 0L
         }
       }
-      Choreographer.getInstance().postFrameCallback(this)
+      if (diagnostics) Choreographer.getInstance().postFrameCallback(this)
     }
   }
 
   private val focusChange = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { old, next ->
+    var ancestor = old
+    while (ancestor != null && ancestor !== this) {
+      if (ancestor === header && old != null) {
+        lastHeaderFocus = WeakReference(old)
+        break
+      }
+      ancestor = ancestor.parent as? View
+    }
     if (old is CollectionCardView && owns(old) && (next !is CollectionCardView || !owns(next))) {
       reported = null
       model?.let { onItemBlur(mapOf("generation" to it.generation)) }
@@ -544,7 +700,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
-    Choreographer.getInstance().postFrameCallback(frames)
+    if (diagnostics) Choreographer.getInstance().postFrameCallback(frames)
     scheduleVisible()
   }
 
@@ -630,6 +786,17 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       val headingHeight = pixels(heading?.float("height") ?: 0f)
       val style = heading?.optJSONObject("style")
       title.text = heading?.optString("text").orEmpty()
+      title.setOnClickListener(if (heading?.optBoolean("pressable") == true) OnClickListener {
+        model?.let { onLanePress(mapOf("generation" to it.generation, "lane" to lane.id)) }
+      } else null)
+      title.isClickable = heading?.optBoolean("pressable") == true
+      title.isFocusable = false
+      title.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+      if (android.os.Build.VERSION.SDK_INT >= 28) title.isAccessibilityHeading = true
+      val family = style?.optString("fontFamily", "sans-serif") ?: "sans-serif"
+      val weight = style?.optString("fontWeight")?.toIntOrNull() ?: 400
+      title.typeface = com.facebook.react.common.assets.ReactFontManager.getInstance()
+        .getTypeface(family, weight, style?.optString("fontStyle") == "italic", context.assets)
       title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, style?.float("fontSize", 18f) ?: 18f)
       title.setTextColor(drawing.colour(style?.optString("color").orEmpty(), android.graphics.Color.WHITE))
       title.setPaddingRelative(pixels(lane.leading), 0, pixels(lane.trailing), 0)
@@ -666,8 +833,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
-  private inner class Rows(private val lanes: List<LaneState>) : RecyclerView.Adapter<RowHolder>() {
+  private inner class Rows(private val lanes: MutableList<LaneState>) : RecyclerView.Adapter<RowHolder>() {
     init { setHasStableIds(true) }
+    fun append(lane: LaneState) {
+      lanes.add(lane)
+      notifyItemInserted(lanes.lastIndex)
+    }
     override fun getItemCount() = lanes.size
     override fun getItemId(position: Int) = position.toLong()
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = RowHolder()

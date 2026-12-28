@@ -29,7 +29,7 @@ internal data class Card(
   val id: String, val label: String, val testId: String, val rest: List<Draw>, val focused: List<Draw>?,
 ) {
   constructor(value: JSONObject) : this(value.getString("id"), value.getString("label"), value.optString("testId"),
-    Draw.read(value.getJSONArray("rest")), value.optJSONArray("focused")?.let(Draw::read))
+    Draw.read(value.getJSONArray("rest")), value.optJSONArray("focused")?.let { Draw.read(it) })
 }
 
 internal fun JSONObject.float(key: String, fallback: Float = 0f): Float = optDouble(key, fallback.toDouble()).toFloat()
@@ -47,11 +47,11 @@ internal data class Lane(
 
 internal data class CollectionLayout(
   val generation: Int, val rows: Boolean, val horizontal: Boolean, val lanes: List<Lane>, val placeholder: JSONObject,
-  val rtl: Boolean, val reduceMotion: Boolean,
+  val rtl: Boolean, val reduceMotion: Boolean, val insetTop: Float, val insetBottom: Float, val letterExit: Boolean,
 ) {
   constructor(value: JSONObject) : this(value.getInt("generation"), value.getString("mode") == "rows",
     value.optBoolean("horizontal"), value.getJSONArray("lanes").let { list -> list.mapEntries { Lane(list.getJSONObject(it)) } },
-    value.getJSONObject("placeholder"), value.optBoolean("rtl"), value.optBoolean("reduceMotion"))
+    value.getJSONObject("placeholder"), value.optBoolean("rtl"), value.optBoolean("reduceMotion"), value.float("insetTop"), value.float("insetBottom"), value.optBoolean("letterExit"))
 }
 
 internal data class Page(val lane: String, val start: Int, val cards: List<Card?>) {
@@ -62,12 +62,4 @@ internal data class Page(val lane: String, val start: Int, val cards: List<Card?
 internal data class Patch(val generation: Int, val sequence: Int, val pages: List<Page>) {
   constructor(value: JSONObject) : this(value.getInt("generation"), value.getInt("sequence"),
     value.getJSONArray("pages").let { list -> list.mapEntries { Page(list.getJSONObject(it)) } })
-}
-
-internal data class Position(val lane: String, val index: Int)
-
-internal fun gridDestination(index: Int, total: Int, columns: Int, across: Int, vertical: Int): Int? {
-  if (across != 0) return (index + across).takeIf { it in 0 until total && it / columns == index / columns }
-  val start = (index / columns + vertical) * columns
-  return if (start in 0 until total) minOf(start + index % columns, total - 1) else null
 }

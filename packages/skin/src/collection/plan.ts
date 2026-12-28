@@ -1,5 +1,5 @@
-import { drawnAs } from '@vela/core';
-import { I18nManager } from 'react-native';
+import { drawnAs, guideClockChannel, guideClockEpoch, guideClockRows, keepGuideRows } from '@vela/core';
+import { I18nManager, Image } from 'react-native';
 import { fill, fillRow, holds, type RNode } from '../resolve';
 import { items } from '../screen/items';
 import { boxStyle, INHERITED, textStyle } from '../translate';
@@ -21,6 +21,8 @@ export interface LanePlan {
   bind(index: number): CollectionCard | null;
   select(index: number): { context: Ctx; action: NonNullable<Box['press']>['action']; arg: string } | undefined;
   openEnd?(index: number): boolean;
+  openHeading?(): void;
+  itemId(index: number): string | undefined;
   loadNext?(): void;
 }
 
@@ -31,6 +33,8 @@ export interface CollectionPlan {
   lanes: LanePlan[];
   header: readonly RNode[];
   height?: number;
+  insetTop?: number;
+  insetBottom?: number;
   loadMoreRows?(): void;
 }
 
@@ -82,12 +86,27 @@ export function collectionCardHeight(commands: DrawingCommand[], width: number, 
 }
 
 function source(over: string, repeat: Repeat, ctx: Ctx, env: Env): BindSource {
-  const cards = over === 'row.items' ? ctx.row?.items : over === 'library.items' ? env.library?.model?.items
+  const search = over === 'search.titles' && env.search?.titles.state === 'ready' ? env.search.titles.items
+    : over === 'search.sourceCards' ? ctx.searchSource?.items : undefined;
+  const cards = search ?? (over === 'row.items' ? ctx.row?.items : over === 'library.items' ? env.library?.model?.items
     : over === 'collection.items' ? env.collection?.model?.items
-    : over === 'library.collections' ? env.library?.extras?.collections : undefined;
+    : over === 'library.collections' ? env.library?.extras?.collections : undefined);
   const limit = repeat.implicitLimit ? Infinity : repeat.limit;
   if (cards) return { loaded: Math.min(cards.length, limit),
-    context: index => cards[index] && index < limit ? { ...ctx, card: cards[index], index } : undefined };
+    context: index => cards[index] && index < limit
+      ? { ...ctx, card: cards[index], index, searchTitle: over === 'search.titles' || ctx.searchTitle }
+      : undefined };
+  const guide = env.live?.load === 'ready' ? env.live.guide : undefined;
+  if (guide && (over === 'live.channels' || over === 'live.favorites')) {
+    const all = guideClockRows(guide);
+    const channels = over === 'live.favorites' ? keepGuideRows(all, 'favourites|', channel => channel.favorite) : all;
+    const epoch = guideClockEpoch(guide);
+    return { loaded: Math.min(channels.length, limit), context: index => channels[index] && index < limit
+      ? { ...ctx, ch: guideClockChannel(channels[index], epoch), index } : undefined };
+  }
+  const results = over === 'search.sectionResults' ? ctx.searchSection?.results : undefined;
+  if (results) return { loaded: Math.min(results.length, limit),
+    context: index => results[index] && index < limit ? { ...ctx, card: results[index].card, searchResult: results[index], index } : undefined };
   const contexts = items(repeat, ctx, env);
   return { loaded: contexts.length, context: index => contexts[index] };
 }
@@ -95,7 +114,8 @@ function source(over: string, repeat: Repeat, ctx: Ctx, env: Env): BindSource {
 function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: InheritedText,
   available: number, fontScale: number, horizontal: boolean, id: string): LanePlan | undefined {
   const { env } = host;
-  if (repeat.items || repeat.when.length || ctx.screen) return;
+  if (env.route === 'home' && ctx.row?.previewOnFocus && env.trailerPreviews && !env.lite) return;
+  if (repeat.items || !holds(repeat.when, ctx, env) || ctx.screen) return;
   const compiler = compileCollectionCard(repeat.item);
   if ('unsupported' in compiler) return;
   const values = source(repeat.over, repeat, ctx, env);
@@ -106,7 +126,7 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
   const trailing = I18nManager.isRTL ? n(style.paddingLeft) : n(style.paddingRight);
   const usable = Math.max(1, available - leading - trailing);
   const gap = n(style.columnGap);
-  const columns = horizontal ? 1 : (fx.grid?.count ?? Math.max(1, Math.floor((usable + gap) / ((fx.grid?.min || usable) + gap))));
+  const columns = horizontal || !fx.grid ? 1 : (fx.grid.count ?? Math.max(1, Math.floor((usable + gap) / ((fx.grid?.min || usable) + gap))));
   const cardCompiler = (context: Ctx): Compiler | undefined => {
     if (!context.card?.network || env.route !== 'home' || !host.doc.networkTile) return compiler;
     const network = compileCollectionCard(host.doc.networkTile);
@@ -115,23 +135,28 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
   const options = {
     viewport: host.viewport, inherited: parent,
     image: (src: string, server?: string) => {
-      const image = host.image(src, server);
-      return image && typeof image === 'object' && image.uri ? { uri: image.uri, headers: image.headers } : undefined;
+      const value = host.image(src, server);
+      const image = typeof value === 'number' ? Image.resolveAssetSource(value) : value;
+      return image && typeof image === 'object' && image.uri
+        ? { uri: image.uri, headers: 'headers' in image ? image.headers : undefined }
+        : undefined;
     },
   };
+  const identity = (context: Ctx, index: number) => `${context.card?.id ?? context.ch?.id ?? index}:${index}`;
   const bind = (index: number) => {
     const context = values.context(index);
     if (!context) return null;
     const active = cardCompiler(context);
     if (!active || active.targetCount(context, env) !== 1) return null;
-    return active.bind(`${context.card?.id ?? context.ch?.id ?? index}:${index}`, context, env, options);
+    return active.bind(identity(context, index), context, env, options);
   };
   const drawing = bind(0);
   if (!drawing) return;
   const rootWidth = drawing.rest.find(command => typeof command.style.width === 'number')?.style.width;
   const cardWidth = horizontal ? n(rootWidth) : (usable - gap * (columns - 1)) / columns;
   if (cardWidth <= 0) return;
-  const cardHeight = collectionCardHeight(drawing.rest, cardWidth, fontScale);
+  const cardHeight = Math.max(collectionCardHeight(drawing.rest, cardWidth, fontScale),
+    drawing.focused ? collectionCardHeight(drawing.focused, cardWidth, fontScale) : 0);
   if (cardHeight <= 0) return;
   const model = repeat.over === 'library.items' ? env.library?.model : repeat.over === 'collection.items' ? env.collection?.model : undefined;
   const scope = repeat.over === 'library.items' ? 'library' : 'collection';
@@ -151,22 +176,29 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
     } });
     return { id: `end:${ctx.row.id}`, label, rest, focused };
   }
+  const open = ctx.row && seeAll ? () => host.openRow?.({ ...ctx.row!, card: ctx.row!.card ?? env.library?.model?.presentation?.card }) : undefined;
   return {
     lane: { id, total: values.loaded + (seeAll ? 1 : model?.more
       ? Math.max(1, (('total' in model ? model.total : undefined) ?? values.loaded + 24) - (('startOffset' in model ? model.startOffset : 0) ?? 0) - values.loaded) : 0),
       cardWidth, cardHeight, columnGap: gap, rowGap: n(style.rowGap), columns, leading, trailing },
     loaded: values.loaded + (seeAll ? 1 : 0),
     bind: index => index === values.loaded && seeAll ? bindEnd() : bind(index),
+    itemId: index => {
+      if (index === values.loaded && seeAll) return `end:${ctx.row?.id}`;
+      const context = values.context(index);
+      return context ? identity(context, index) : undefined;
+    },
     select: index => {
       const context = values.context(index);
       const press = context && cardCompiler(context)?.press(context, env);
       return context && press ? { context, action: press.action, arg: fill(press.arg, context, env) } : undefined;
     },
-    openEnd: seeAll && ctx.row ? index => {
+    openEnd: open ? index => {
       if (index !== values.loaded) return false;
-      host.openRow?.({ ...ctx.row!, card: ctx.row!.card ?? env.library?.model?.presentation?.card });
+      open();
       return true;
     } : undefined,
+    openHeading: open,
     loadNext: model?.more && env.library?.viewLoad !== 'failed' ? () => host.loadMore(scope, '') : undefined,
   };
 }
@@ -175,33 +207,53 @@ const visible = (node: RNode, c: Ctx, env: Env) => holds(node.when, c, env);
 
 function findRail(node: RNode, ctx: Ctx, env: Env): { box: Box; repeat: Repeat } | undefined {
   if (node.kind !== 'box' || !visible(node, ctx, env)) return;
-  const repeat = node.children.find((child): child is Repeat => child.kind === 'repeat' && child.over === 'row.items');
-  if (repeat) return { box: node, repeat };
+  const repeats = node.children.filter((child): child is Repeat =>
+    child.kind === 'repeat' && child.over === 'row.items' && visible(child, ctx, env));
+  if (repeats.length === 1) return { box: node, repeat: repeats[0]! };
+  if (repeats.length > 1) return;
   for (const child of node.children) {
     const result = findRail(child, ctx, env);
     if (result) return result;
   }
 }
 
-function isSentinel(node: RNode): boolean {
-  return node.kind === 'widget' ? node.widget === 'sentinel' : node.kind === 'box' && node.children.some(child => child.kind === 'widget' && child.widget === 'sentinel');
+function pagingControl(node: RNode): boolean {
+  if (node.kind === 'widget') return node.widget === 'sentinel';
+  if (node.kind !== 'box') return false;
+  if (node.press?.action === 'libraryMore') return true;
+  return node.children.some(pagingControl) && !node.children.some(child => child.kind === 'repeat' ||
+    child.kind === 'box' && child.children.some(grandchild => grandchild.kind === 'repeat'));
 }
 
-type Split = { candidate: Repeat; box: Box; header: RNode[] };
+type Split = { candidate: Repeat; box: Box; header: RNode[]; frames: Box[]; spacers: Box[] };
 function split(node: Box, c: Ctx, env: Env): Split | undefined {
-  // A route can keep its React content above the collection. Mixed results and content below a
-  // collection keep their React layout until the native surface has a corresponding slot.
+  const spacers: Box[] = [];
   for (let i = node.children.length - 1; i >= 0; i--) {
     const child = node.children[i]!;
-    if (!visible(child, c, env) || isSentinel(child)) continue;
+    if (!(child.kind === 'repeat' && rowSources.has(child.over)) && !visible(child, c, env)) continue;
     if (child.kind === 'repeat' && (gridSources.has(child.over) || rowSources.has(child.over))) {
-      return { candidate: child, box: node, header: node.children.slice(0, i) };
+      return { candidate: child, box: node, header: node.children.slice(0, i), frames: [node], spacers };
     }
-    if (child.kind !== 'box' || child.press) return;
-    const nested = split(child, c, env);
-    if (!nested) return;
-    const before = node.children.slice(0, i);
-    return { ...nested, header: nested.header.length ? [...before, { ...child, children: nested.header }] : before };
+    if (child.kind === 'box' && !child.press) {
+      const nested = split(child, c, env);
+      if (nested) {
+        const before = node.children.slice(0, i);
+        return { ...nested, frames: [node, ...nested.frames], spacers: [...nested.spacers, ...spacers],
+          header: nested.header.length ? [...before, { ...child, children: nested.header }] : before };
+      }
+    }
+    if (child.kind === 'repeat' && items(child, c, env).length === 0) continue;
+    if (pagingControl(child)) {
+      if (child.kind === 'box') spacers.push(child);
+      continue;
+    }
+    if (child.kind === 'box' && !child.press && child.children.length === 0 &&
+      Object.keys(child.base.style).every(key => key === 'height' || key === 'padding-bottom')) {
+      spacers.push(child);
+      continue;
+    }
+    // Content below the collection with its own controls stays in the original scroller.
+    return;
   }
 }
 
@@ -227,14 +279,20 @@ export function planCollection(node: Box, ctx: Ctx, host: SkinHost, inherited: I
     if (!lane) return;
     const style = ownStyle(node, ctx, host, inherited).style;
     return { key: lane.lane.id, mode: 'rows', lanes: [lane], horizontal: true, header: [],
-      height: lane.lane.cardHeight + n(style.paddingTop) + n(style.paddingBottom) };
+      height: lane.lane.cardHeight + n(style.paddingTop) + n(style.paddingBottom), insetTop: n(style.paddingTop),
+      insetBottom: n(style.paddingBottom) };
   }
   if (!['home', 'library', 'search', 'collection', 'live', 'title'].includes(env.route)) return;
   const found = split(node, ctx, env);
   if (!found) return;
+  const frames = found.frames.slice(1).map(frame => ownStyle(frame, ctx, host, inherited).style);
+  const insetTop = frames.reduce((sum, style) => sum + n(style.paddingTop), 0);
+  const insetBottom = [...frames, ...found.spacers.map(frame => ownStyle(frame, ctx, host, inherited).style)]
+    .reduce((sum, style) => sum + n(style.paddingBottom) + n(style.height), 0);
   if (rowSources.has(found.candidate.over)) {
     if (!allowRows) return;
-    const rowItems = items(found.candidate, ctx, env, host.doc.document.traits?.progressFirst);
+    const rowItems = items(found.candidate, ctx, env, host.doc.document.traits?.progressFirst)
+      .filter(context => visible(found.candidate, context, env));
     if (!rowItems.length || rowItems.some(item => item.row?.surface)) return;
     const lanes: LanePlan[] = [];
     for (const context of rowItems) {
@@ -249,17 +307,23 @@ export function planCollection(node: Box, ctx: Ctx, host: SkinHost, inherited: I
       const titleStyle = title && ownStyle(title, context, host, rowStyle.inherited);
       const text = title?.kind === 'text' ? fill(title.text, context, env) : context.row.name;
       plan.lane.heading = titleStyle ? { text, style: drawingStyle({ ...titleStyle.text, fontSize: titleStyle.inherited.fontSize }),
-        height: titleStyle.inherited.fontSize * fontScale * 1.3 + n(railStyle.paddingTop) + n(rowStyle.style.rowGap) } : undefined;
+        height: Math.max(plan.openHeading ? 48 : 0, titleStyle.inherited.fontSize * fontScale * 1.3)
+          + n(railStyle.paddingTop) + n(rowStyle.style.rowGap), pressable: !!plan.openHeading } : undefined;
       plan.lane.rowGap = n(railStyle.paddingBottom) + n(rowStyle.style.paddingBottom);
       lanes.push(plan);
     }
-    return { key: `${env.entry}:${found.candidate.over}`, mode: 'rows', lanes, header: found.header,
+    return { key: `${env.entry}:${found.candidate.over}`, mode: 'rows', lanes, header: found.header, insetTop, insetBottom,
       loadMoreRows: env.route === 'home' && env.home?.nextCursor ? () => host.loadMore('home', '') : undefined };
   }
-  const lane = laneFor(found.box, found.candidate, ctx, host, inherited, width, fontScale, false, found.candidate.over);
-  if (!lane || found.box.base.style.display !== 'grid') return;
+  const ancestors = frames.slice(0, -1);
+  const left = ancestors.reduce((sum, style) => sum + n(style.paddingLeft), 0);
+  const right = ancestors.reduce((sum, style) => sum + n(style.paddingRight), 0);
+  const lane = laneFor(found.box, found.candidate, ctx, host, inherited, width - left - right, fontScale, false, found.candidate.over);
+  if (!lane) return;
+  lane.lane.leading = (lane.lane.leading ?? 0) + (I18nManager.isRTL ? right : left);
+  lane.lane.trailing = (lane.lane.trailing ?? 0) + (I18nManager.isRTL ? left : right);
   const m = env.library?.model;
   const key = JSON.stringify([env.entry, found.candidate.over, env.query, m?.id, m?.sort, m?.direction, m?.query,
     m?.kindFilter, m?.genreFilter, m?.facetFilters, m?.playedFilter, m?.favoriteFilter, m?.yearFilter, m?.startOffset]);
-  return { key, mode: 'grid', lanes: [lane], header: found.header };
+  return { key, mode: 'grid', lanes: [lane], header: found.header, insetTop, insetBottom };
 }

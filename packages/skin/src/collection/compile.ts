@@ -22,28 +22,50 @@ const omit = new Set(['animation', 'transition', 'transitionProperty', 'transiti
 export function drawingStyle(style: object): DrawingStyle {
   const output: Record<string, DrawingStyle[string]> = {};
   for (const [key, value] of Object.entries(style)) {
-    if (!omit.has(key) && (typeof value === 'number' || typeof value === 'string' || Array.isArray(value))) output[key] = value;
+    if (!omit.has(key) && (typeof value === 'number' || typeof value === 'string' || Array.isArray(value) ||
+      key === 'textShadowOffset' && typeof value === 'object' && value !== null)) output[key] = value;
   }
   return output;
 }
 const cacheLimit = 64;
 
 function styleBinder(source: CssT | undefined) {
-  const fixed: Css = {};
-  const dynamic = Object.entries(source ?? {}).filter(([row, value]) => {
-    if (typeof value !== 'string') return true;
-    fixed[row] = value;
-    return false;
-  });
-  if (!dynamic.length) return () => fixed;
+  const entries = Object.entries(source ?? {});
+  if (entries.every(([, value]) => typeof value === 'string')) {
+    const styles = Object.fromEntries(entries) as Css;
+    return () => styles;
+  }
   return (c: Ctx, env: Env) => {
-    const css = { ...fixed };
-    for (const [row, value] of dynamic) {
+    const styles: Css = {};
+    for (const [row, value] of entries) {
       const bound = fillRow(row, value, c, env);
-      if (bound !== undefined) css[row] = bound;
+      if (bound !== undefined) styles[row] = bound;
     }
-    return css;
+    return styles;
   };
+}
+
+const styleRows = new Set(`align-content align-items align-self aspect-ratio
+  backdrop-filter background-color background-image border border-bottom-color border-bottom-width
+  border-color border-left-color border-left-width border-radius border-right-color border-right-width
+  border-style border-top-color border-top-width border-width bottom box-shadow box-sizing
+  color corner-shape cursor display filter flex flex-basis flex-direction flex-grow flex-shrink flex-wrap
+  font-family font-size font-style font-variant-numeric font-weight gap height inset justify-content left
+  letter-spacing line-clamp line-height margin margin-bottom margin-left margin-right margin-top
+  mask-image max-height max-width min-height min-width object-fit opacity order outline outline-offset
+  outline-style overflow overflow-x overflow-y padding padding-bottom padding-left padding-right
+  padding-top pointer-events position right rotate row-gap column-gap scale text-align text-overflow
+  text-shadow text-transform top transition translate white-space width z-index`.split(/\s+/).filter(Boolean));
+
+function unsupportedStyle(layer: RNode['base']): string | undefined {
+  for (const styles of [layer.style, layer.focus, layer.groupFocus, layer.hover, layer.groupHover]) {
+    for (const [row, value] of Object.entries(styles ?? {})) {
+      if (!styleRows.has(row)) return row;
+      if (row === 'background-image' && typeof value === 'string' && /url\(/.test(value)) return row;
+      if (row === 'position' && value === 'sticky' || row === 'display' && typeof value === 'string' &&
+        !['none', 'flex'].includes(value) || row.startsWith('overflow') && (value === 'auto' || value === 'scroll')) return row;
+    }
+  }
 }
 
 function layerBinder(layer: RNode['base']) {
@@ -85,6 +107,8 @@ export function compileCollectionCard(root: RNode): CardCompilation {
     if (node.kind === 'box' && node.press) targets.push({ node, when });
     const symbol = node.kind === 'icon' && node.symbol ? SYMBOLS[node.symbol] : undefined;
     if (symbol?.layers && node.kind === 'icon' && !node.paths) unsupported ??= 'multicolour icon';
+    const invalid = [node.base, ...node.states.map(state => state.layer)].map(unsupportedStyle).find(Boolean);
+    if (invalid) unsupported ??= `style ${invalid}`;
     const base = layerBinder(node.base);
     const states = node.states.map(state => ({ when: state.when, source: state.layer, layer: layerBinder(state.layer) }));
     const children = node.kind === 'box' ? node.children.slice().sort((a, b) => a.order - b.order).map(child => compile(child, when)) : [];
@@ -95,14 +119,16 @@ export function compileCollectionCard(root: RNode): CardCompilation {
       if (!holds(node.when, c, env)) return;
       const state = states.find(s => holds(s.when, c, env));
       const ownFocus = focused && node.kind === 'box' && !!node.press;
-      const rows = { ...(state?.layer.style ?? base.style)(c, env),
-        ...(group ? (state?.source?.groupFocus ? state.layer.groupFocus : base.groupFocus)(c, env) : {}),
-        ...(ownFocus ? (state?.source?.focus ? state.layer.focus : node.base.focus ? base.focus : env.tv ? base.hover : base.focus)(c, env) : {}) };
+      const interaction = {
+        ...(group ? (state?.source.groupFocus ? state.layer.groupFocus : base.groupFocus)(c, env) : {}),
+        ...(ownFocus ? (state?.source.focus ? state.layer.focus : node.base.focus ? base.focus : env.tv ? base.hover : base.focus)(c, env) : {}),
+      };
       if (env.still) {
-        delete rows.scale;
-        delete rows.translate;
-        delete rows.rotate;
+        delete interaction.scale;
+        delete interaction.translate;
+        delete interaction.rotate;
       }
+      const rows = { ...(state?.layer.style ?? base.style)(c, env), ...interaction };
       if (viewport !== options.viewport) {
         viewport = options.viewport;
         styles.clear();

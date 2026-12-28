@@ -76,7 +76,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
@@ -596,12 +596,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   // Subscribed here, in the route's own Box, so a grip showing or fading re-renders only this Box.
   const handleOn = route
     ? useSyncExternalStore(libraryLayout?.handleMounted.listen ?? noListen, libraryLayout?.handleMounted.get ?? isOff) : false;
-  if (route) useLayoutEffect(() => {
-    if (!libraryLayout) return;
-    const scrollTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
-    libraryLayout.scrollToTop ??= scrollTop;
-    return () => { if (libraryLayout.scrollToTop === scrollTop) libraryLayout.scrollToTop = undefined; };
-  }, [libraryLayout]);
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = hero ? useRef({}) : null;
   const lastHeroEnd = hero ? useRef<number>(undefined) : null;
@@ -875,7 +869,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const { next, top } = libraryTop(libraryWas.current, librarySettledNow);
     libraryWas.current = next;
     if (!top) return;
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (scrollRef.current) scrollRef.current.scrollTo({ y: 0, animated: false });
+    else libraryLayout?.scrollToTop?.();
     if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
     // A fresh object each render: its fields are what can change.
   }, [librarySettledNow.key, librarySettledNow.status, librarySettledNow.ask]);
@@ -927,10 +922,19 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   // toolbar can then never scroll the titles (Android scrolled a stuck header's laid-out place into
   // view, the route's top, and the grid drew nothing there).
   const pinIndex = routeScroll && isTvFormFactor() ? node.children.findIndex(child => pinnedToolbar(child, ctx, env)) : -1;
-  const nativePlan = host.nativeCollections && !measuring && !unfocusable
-    ? planCollection(node, ctx, host, text, host.viewport.width, PixelRatio.getFontScale(), routeScroll,
-      !route && !!fx.scrollX && !fx.scrollY, env.route !== 'home' || use(HomeSecondaryContent))
+  const nativeRail = !route && !!fx.scrollX && !fx.scrollY;
+  const nativeVertical = routeScroll || !route && !!fx.scrollY && !fx.scrollX && (env.route === 'live' || env.route === 'title');
+  const nativePlan = host.nativeCollections && (nativeVertical || nativeRail) && !measuring && !unfocusable
+    ? planCollection(node, ctx, host, text, host.viewport.width, PixelRatio.getFontScale(), nativeVertical, nativeRail,
+      (env.route !== 'home' || !routeScroll || use(HomeSecondaryContent))
+        && (env.route !== 'title' || !use(SurfaceSlots)?.titlePanels))
     : undefined;
+  if (route) useLayoutEffect(() => {
+    if (!libraryLayout || nativePlan) return;
+    const scrollTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
+    libraryLayout.scrollToTop ??= scrollTop;
+    return () => { if (libraryLayout.scrollToTop === scrollTop) libraryLayout.scrollToTop = undefined; };
+  }, [libraryLayout, !!nativePlan]);
   const pinned = node.children[pinIndex];
   const children = (nativePlan?.header ?? node.children).map((child, i) => {
     if (child === pinned) return null;

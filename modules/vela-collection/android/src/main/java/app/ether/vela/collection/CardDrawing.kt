@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.RadialGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -42,6 +44,8 @@ internal class CardDrawing(private val context: Context) {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private data class TextKey(val text: String, val width: Int, val style: String, val lines: Int, val scale: Float, val rtl: Boolean)
 
+  internal data class Shadow(val dx: Float, val dy: Float, val blur: Float, val spread: Float, val color: Int, val inset: Boolean)
+
   internal class Layer(val spec: Draw, val bounds: RectF) {
     var children: Array<Layer> = emptyArray()
     var fallback: Scene? = null
@@ -51,13 +55,19 @@ internal class CardDrawing(private val context: Context) {
     var border = Color.TRANSPARENT
     var outline = Color.TRANSPARENT
     var borderWidth = 0f
+    var edgeWidths = FloatArray(4)
+    var edgeColors = IntArray(4)
     var outlineWidth = 0f
     var outlineOffset = 0f
     var colour = Color.WHITE
     var radius = 0f
     var clip: Path? = null
+    var roundPath: Path? = null
     var opacity = 255
-    var shader: Shader? = null
+    var shaders: Array<Shader> = emptyArray()
+    var shadows: Array<Shadow> = emptyArray()
+    var rotation = 0f
+    var brightness = 1f
     var text: StaticLayout? = null
     var paths: Array<Path> = emptyArray()
     var vectorBox = floatArrayOf(0f, 0f, 24f, 24f)
@@ -65,10 +75,13 @@ internal class CardDrawing(private val context: Context) {
     var scaleY = 1f
     var offsetX = 0f
     var offsetY = 0f
+    var translateX = 0f
+    var translateY = 0f
     val imageBounds = RectF()
   }
 
-  internal class Scene(val layers: Array<Layer>, val images: Array<Layer>)
+  internal class Scene(val layers: Array<Layer>, val images: Array<Layer>, val order: List<Layer>)
+  internal data class Lift(val x: Float, val y: Float, val scaleX: Float, val scaleY: Float)
 
   fun colour(value: String, default: Int = Color.TRANSPARENT): Int {
     if (value.isEmpty()) return default
@@ -107,6 +120,9 @@ internal class CardDrawing(private val context: Context) {
       val family = style.optString("fontFamily", "sans-serif")
       val weight = style.optString("fontWeight").let { if (it == "bold") 700 else it.toIntOrNull() ?: 400 }
       typeface = ReactFontManager.getInstance().getTypeface(family, weight, style.optString("fontStyle") == "italic", context.assets)
+      val shadow = style.optJSONObject("textShadowOffset")
+      if (shadow != null) setShadowLayer(style.float("textShadowRadius") * dp, shadow.float("width") * dp,
+        shadow.float("height") * dp, colour(style.optString("textShadowColor")))
     }
     val text = when (style.optString("textTransform")) {
       "uppercase" -> draw.text.uppercase()
@@ -189,25 +205,46 @@ internal class CardDrawing(private val context: Context) {
       Layer(draw, bounds).apply {
         offsetX = node.layoutX
         offsetY = node.layoutY
-        radius = minOf(bounds.width(), bounds.height()) / 2f
-        radius = minOf(radius, s.float("borderRadius", s.float("borderTopLeftRadius")) * dp).coerceAtLeast(0f)
+        val maxRadius = minOf(bounds.width(), bounds.height()).coerceAtLeast(0f) / 2f
+        radius = this@CardDrawing.radius(s.opt("borderRadius"), maxRadius)
+        val names = arrayOf("TopLeft", "TopRight", "BottomRight", "BottomLeft")
+        val corners = names.map { side ->
+          if (s.hasValue("border${side}Radius")) this@CardDrawing.radius(s.opt("border${side}Radius"), maxRadius) else radius
+        }
+        if (corners.any { it != radius }) roundPath = Path().apply {
+          addRoundRect(bounds, FloatArray(8) { corners[it / 2] }, Path.Direction.CW)
+        }
         fill = colour(s.optString("backgroundColor"))
         border = colour(s.optString("borderColor"))
         outline = colour(s.optString("outlineColor"))
         outlineWidth = s.float("outlineWidth") * dp
         outlineOffset = s.float("outlineOffset") * dp
         borderWidth = s.float("borderWidth") * dp
-        colour = colour(s.optString("color"), Color.WHITE)
+        colour = this@CardDrawing.colour(s.optString("color"), Color.WHITE)
         opacity = (s.float("opacity", 1f).coerceIn(0f, 1f) * 255).toInt()
-        if (s.optString("overflow") == "hidden") clip = Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) }
-        shader = gradient(s.optString("backgroundImage"), bounds)
+        if (s.optString("overflow") == "hidden") clip = roundPath ?:
+          Path().apply { addRoundRect(bounds, radius, radius, Path.Direction.CW) }
+        val sides = arrayOf("Top", "Right", "Bottom", "Left")
+        for (i in sides.indices) {
+          edgeWidths[i] = s.float("border${sides[i]}Width") * dp
+          edgeColors[i] = colour(s.optString("border${sides[i]}Color"), border)
+        }
+        shaders = splitCss(s.optString("backgroundImage")).mapNotNull { gradient(it, bounds) }.asReversed().toTypedArray()
+        shadows = splitCss(s.optString("boxShadow")).mapNotNull(::shadow).asReversed().toTypedArray()
+        brightness = BRIGHTNESS.find(s.optString("filter"))?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
         s.optJSONArray("transform")?.let { transforms ->
           for (i in 0 until transforms.length()) {
             val value = transforms.getJSONObject(i)
             scaleX *= value.float("scaleX", value.float("scale", 1f))
             scaleY *= value.float("scaleY", value.float("scale", 1f))
-            offsetX += value.float("translateX") * dp
-            offsetY += value.float("translateY") * dp
+            translateX += value.float("translateX") * dp
+            translateY += value.float("translateY") * dp
+            val rotate = value.optString("rotate")
+            rotation += when {
+              rotate.endsWith("turn") -> (rotate.removeSuffix("turn").toFloatOrNull() ?: 0f) * 360f
+              rotate.endsWith("rad") -> Math.toDegrees(rotate.removeSuffix("rad").toDoubleOrNull() ?: 0.0).toFloat()
+              else -> rotate.removeSuffix("deg").toFloatOrNull() ?: 0f
+            }
           }
         }
         when (draw.kind) {
@@ -236,23 +273,70 @@ internal class CardDrawing(private val context: Context) {
     for ((index, layer) in layers.withIndex()) children[list[index].parent + 1].add(layer)
     fun sorted(list: List<Layer>) = list.sortedBy { it.spec.style.float("zIndex") }.toTypedArray()
     for (i in layers.indices) layers[i].children = sorted(children[i + 1])
-    return Scene(sorted(children[0]), images.toTypedArray())
+    return Scene(sorted(children[0]), images.toTypedArray(), layers)
+  }
+
+  /** Keep the larger selection transform on the card's hardware display layer. The Canvas keeps
+   * any resting tilt and draws the focused border, text and fills without changing layout. */
+  fun lift(rest: Scene?, focus: Scene?): Lift? {
+    if (rest == null || focus == null) return null
+    for ((index, layer) in focus.order.withIndex()) {
+      val base = rest.order.getOrNull(index) ?: continue
+      if (base.spec.kind != "box" || layer.spec.kind != "box" || base.spec.parent != layer.spec.parent) continue
+      if (base.scaleX == layer.scaleX && base.scaleY == layer.scaleY &&
+        base.translateX == layer.translateX && base.translateY == layer.translateY) continue
+      if (base.scaleX == 0f || base.scaleY == 0f) continue
+      val result = Lift(layer.translateX - base.translateX, layer.translateY - base.translateY,
+        layer.scaleX / base.scaleX, layer.scaleY / base.scaleY)
+      layer.translateX = base.translateX
+      layer.translateY = base.translateY
+      layer.scaleX = base.scaleX
+      layer.scaleY = base.scaleY
+      return result
+    }
+    return null
+  }
+
+  private fun radius(value: Any?, max: Float): Float {
+    val size = when (value) {
+      is Number -> value.toFloat() * dp
+      is String -> (value.removeSuffix("%").toFloatOrNull() ?: 0f) * max / 50f
+      else -> 0f
+    }
+    return size.coerceIn(0f, max)
+  }
+
+  private fun splitCss(css: String): List<String> {
+    if (css.isBlank()) return emptyList()
+    val parts = mutableListOf<String>()
+    var depth = 0
+    var start = 0
+    for (i in css.indices) {
+      when (css[i]) {
+        '(' -> depth++
+        ')' -> depth--
+        ',' -> if (depth == 0) { parts.add(css.substring(start, i).trim()); start = i + 1 }
+      }
+    }
+    parts.add(css.substring(start).trim())
+    return parts
+  }
+
+  private fun shadow(css: String): Shadow? {
+    val match = SHADOW.matchEntire(css) ?: return null
+    val (inset, x, y, blur, spread, color) = match.destructured
+    return Shadow((x.toFloatOrNull() ?: 0f) * dp, (y.toFloatOrNull() ?: 0f) * dp,
+      (blur.toFloatOrNull() ?: 0f) * dp, (spread.toFloatOrNull() ?: 0f) * dp, colour(color), inset.isNotEmpty())
   }
 
   private fun gradient(css: String, bounds: RectF): Shader? {
-    if (!css.startsWith("linear-gradient(") || bounds.isEmpty) return null
-    val body = css.removePrefix("linear-gradient(").substringBeforeLast(')')
-    val args = mutableListOf<String>()
-    var depth = 0
-    var start = 0
-    for (i in body.indices) {
-      when (body[i]) {
-        '(' -> depth++
-        ')' -> depth--
-        ',' -> if (depth == 0) { args.add(body.substring(start, i).trim()); start = i + 1 }
-      }
-    }
-    args.add(body.substring(start).trim())
+    if (bounds.isEmpty) return null
+    val linear = css.startsWith("linear-gradient(")
+    val radial = css.startsWith("radial-gradient(")
+    if (!linear && !radial) return null
+    val body = css.substringAfter('(').substringBeforeLast(')')
+    val args = splitCss(body).toMutableList()
+    if (args.isEmpty()) return null
     val first = args.first()
     val degrees = first.removeSuffix("deg").toFloatOrNull() ?: when (first) {
       "to top" -> 0f
@@ -260,7 +344,8 @@ internal class CardDrawing(private val context: Context) {
       "to left" -> 270f
       else -> 180f
     }
-    if (first.endsWith("deg") || first.startsWith("to ")) args.removeAt(0)
+    val ellipse = if (radial) ELLIPSE.matchEntire(first) else null
+    if (first.endsWith("deg") || first.startsWith("to ") || ellipse != null) args.removeAt(0)
     if (args.size < 2) return null
     val stop = Regex("^(.*?)(?:\\s+([+-]?[0-9.]+)%)?$")
     val colors = IntArray(args.size)
@@ -269,6 +354,17 @@ internal class CardDrawing(private val context: Context) {
       val match = stop.matchEntire(raw) ?: return null
       colors[i] = colour(match.groupValues[1])
       points[i] = match.groupValues[2].toFloatOrNull()?.div(100f)?.coerceIn(0f, 1f) ?: i.toFloat() / args.lastIndex
+    }
+    if (radial) {
+      val values = ellipse?.groupValues
+      val x = bounds.width() * ((values?.getOrNull(3)?.toFloatOrNull() ?: 50f) / 100f)
+      val y = bounds.height() * ((values?.getOrNull(4)?.toFloatOrNull() ?: 50f) / 100f)
+      val rx = bounds.width() * ((values?.getOrNull(1)?.toFloatOrNull() ?: 65f) / 100f)
+      val ry = bounds.height() * ((values?.getOrNull(2)?.toFloatOrNull() ?: 65f) / 100f)
+      if (rx <= 0f || ry <= 0f) return null
+      return RadialGradient(x, y, rx, colors, points, Shader.TileMode.CLAMP).apply {
+        setLocalMatrix(Matrix().apply { setScale(1f, ry / rx, x, y) })
+      }
     }
     val angle = Math.toRadians(degrees.toDouble())
     val dx = sin(angle).toFloat()
@@ -288,18 +384,29 @@ internal class CardDrawing(private val context: Context) {
     if (opacity == 0) return
     val bounds = layer.bounds
     val save = canvas.save()
-    canvas.translate(layer.offsetX, layer.offsetY)
+    canvas.translate(layer.offsetX + layer.translateX, layer.offsetY + layer.translateY)
+    if (layer.rotation != 0f) canvas.rotate(layer.rotation, bounds.centerX(), bounds.centerY())
     if (layer.scaleX != 1f || layer.scaleY != 1f) canvas.scale(layer.scaleX, layer.scaleY, bounds.centerX(), bounds.centerY())
     paint.style = Paint.Style.FILL
+    for (shadow in layer.shadows) {
+      if (!shadow.inset && shadow.blur > 0f && android.os.Build.VERSION.SDK_INT >= 28) {
+        val spread = shadow.spread
+        paint.color = Color.TRANSPARENT
+        paint.setShadowLayer(shadow.blur, shadow.dx, shadow.dy, shadow.color)
+        canvas.drawRoundRect(-spread, -spread, bounds.right + spread, bounds.bottom + spread,
+          layer.radius, layer.radius, paint)
+        paint.clearShadowLayer()
+      }
+    }
     if (layer.fill != Color.TRANSPARENT) {
       paint.color = layer.fill
       paint.alpha = Color.alpha(layer.fill) * opacity / 255
-      canvas.drawRoundRect(bounds, layer.radius, layer.radius, paint)
+      fillShape(canvas, layer)
     }
-    if (layer.shader != null) {
-      paint.shader = layer.shader
+    for (shader in layer.shaders) {
+      paint.shader = shader
       paint.alpha = opacity
-      canvas.drawRoundRect(bounds, layer.radius, layer.radius, paint)
+      fillShape(canvas, layer)
       paint.shader = null
     }
     val clipSave = canvas.save()
@@ -308,6 +415,11 @@ internal class CardDrawing(private val context: Context) {
     if (bitmap != null && !bitmap.isRecycled) {
       paint.alpha = opacity
       canvas.drawBitmap(bitmap, null, layer.imageBounds, paint)
+      if (layer.brightness < 1f) {
+        paint.color = Color.BLACK
+        paint.alpha = ((1f - layer.brightness.coerceAtLeast(0f)) * opacity).toInt()
+        canvas.drawRect(layer.imageBounds, paint)
+      }
     } else if (!layer.loaded) {
       val fallback = layer.fallback
       if (fallback != null) for (child in fallback.layers) paint(canvas, child, opacity)
@@ -344,6 +456,29 @@ internal class CardDrawing(private val context: Context) {
       val inset = layer.borderWidth / 2f
       canvas.drawRoundRect(inset, inset, bounds.right - inset, bounds.bottom - inset, layer.radius, layer.radius, paint)
     }
+    for (edge in 0..3) {
+      val width = layer.edgeWidths[edge]
+      if (width <= 0f) continue
+      paint.style = Paint.Style.FILL
+      paint.color = layer.edgeColors[edge]
+      paint.alpha = Color.alpha(layer.edgeColors[edge]) * opacity / 255
+      when (edge) {
+        0 -> canvas.drawRect(0f, 0f, bounds.right, width, paint)
+        1 -> canvas.drawRect(bounds.right - width, 0f, bounds.right, bounds.bottom, paint)
+        2 -> canvas.drawRect(0f, bounds.bottom - width, bounds.right, bounds.bottom, paint)
+        3 -> canvas.drawRect(0f, 0f, width, bounds.bottom, paint)
+      }
+    }
+    paint.style = Paint.Style.STROKE
+    for (shadow in layer.shadows) {
+      if (shadow.blur > 0f || shadow.spread <= 0f) continue
+      val outset = shadow.spread / 2f * if (shadow.inset) -1f else 1f
+      paint.color = shadow.color
+      paint.alpha = Color.alpha(shadow.color) * opacity / 255
+      paint.strokeWidth = shadow.spread
+      canvas.drawRoundRect(shadow.dx - outset, shadow.dy - outset, bounds.right + shadow.dx + outset,
+        bounds.bottom + shadow.dy + outset, layer.radius, layer.radius, paint)
+    }
     if (layer.outlineWidth > 0f) {
       paint.color = layer.outline
       paint.alpha = Color.alpha(layer.outline) * opacity / 255
@@ -352,5 +487,18 @@ internal class CardDrawing(private val context: Context) {
       canvas.drawRoundRect(-outset, -outset, bounds.right + outset, bounds.bottom + outset, layer.radius, layer.radius, paint)
     }
     canvas.restoreToCount(save)
+  }
+
+  private fun fillShape(canvas: Canvas, layer: Layer) {
+    val path = layer.roundPath
+    if (path != null) canvas.drawPath(path, paint)
+    else canvas.drawRoundRect(layer.bounds, layer.radius, layer.radius, paint)
+  }
+
+  private companion object {
+    const val PX = "([+-]?[0-9.]+)(?:px)?"
+    val SHADOW = Regex("^(inset )?$PX +$PX(?: +$PX)?(?: +$PX)? +(.+)$")
+    val ELLIPSE = Regex("^(?:ellipse|circle) +([0-9.]+)% +([0-9.]+)% +at +([0-9.]+)% +([0-9.]+)%$")
+    val BRIGHTNESS = Regex("brightness\\(([0-9.]+)\\)")
   }
 }

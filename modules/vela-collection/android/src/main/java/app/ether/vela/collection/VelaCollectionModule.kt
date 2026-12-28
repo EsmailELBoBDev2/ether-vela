@@ -9,13 +9,15 @@ class VelaCollectionModule : Module() {
     Name("VelaCollection")
 
     View(VelaCollectionView::class) {
-      Events("onApplied", "onRange", "onItemFocus", "onItemBlur", "onItemPress", "onItemLongPress",
+      Events("onApplied", "onRange", "onItemFocus", "onItemBlur", "onLanePress", "onItemPress", "onItemLongPress",
         "onReachEdge", "onCollectionScroll", "onPull")
       Prop("layout") { view: VelaCollectionView, layout: String -> view.layoutPayload = layout }
       Prop("patches") { view: VelaCollectionView, patches: String? -> view.patchPayload = patches }
       Prop("command") { view: VelaCollectionView, command: String? -> view.commandPayload = command }
       Prop("diagnostics") { view: VelaCollectionView, enabled: Boolean -> view.diagnostics = enabled }
+      Prop("pullEnabled") { view: VelaCollectionView, allowed: Boolean -> view.allowPull = allowed }
       Prop("refreshing") { view: VelaCollectionView, refreshing: Boolean -> view.refreshing(refreshing) }
+      OnViewDestroys { view: VelaCollectionView -> view.dispose() }
       OnViewDidUpdateProps { view: VelaCollectionView -> view.submit() }
       GroupView<VelaCollectionView> {
         AddChildView<View> { parent, child, _ -> parent.setHeader(child) }

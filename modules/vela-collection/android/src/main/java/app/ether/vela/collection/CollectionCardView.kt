@@ -23,6 +23,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     private set
   private var rest: CardDrawing.Scene? = null
   private var focus: CardDrawing.Scene? = null
+  private var lift: CardDrawing.Lift? = null
   private val targets = mutableListOf<CustomTarget<Bitmap>>()
   private val images = mutableMapOf<ImageKey, MutableList<CardDrawing.Layer>>()
   private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -63,6 +64,8 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     cancelImages()
     rest = null
     focus = null
+    lift = null
+    updatePose(false)
   }
 
   override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -81,6 +84,8 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     focus = if (width > 0 && height > 0) item?.focused?.let {
       collection.drawing.scene(it, shape.width(), shape.height(), collection.rtl)
     } else null
+    lift = collection.drawing.lift(rest, focus)
+    updatePose(isFocused)
     if (isAttachedToWindow) loadImages()
     invalidate()
   }
@@ -170,9 +175,18 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
 
   override fun onFocusChanged(gain: Boolean, direction: Int, previous: Rect?) {
     super.onFocusChanged(gain, direction, previous)
-    translationZ = if (gain) collection.pixels(8f).toFloat() else 0f
+    updatePose(gain)
     if (gain) collection.focused(this)
     invalidate()
+  }
+
+  private fun updatePose(focused: Boolean) {
+    val pose = lift.takeIf { focused }
+    scaleX = pose?.scaleX ?: 1f
+    scaleY = pose?.scaleY ?: 1f
+    translationX = pose?.x ?: 0f
+    translationY = pose?.y ?: 0f
+    translationZ = if (focused) collection.pixels(8f).toFloat() else 0f
   }
 
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =

@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from 'react';
 import type { ViewProps } from 'react-native';
 
 /** Geometry is in React Native points. Percentages refer to the containing box. */
-export type DrawingStyle = Readonly<Record<string, string | number | readonly unknown[]>>;
+export type DrawingStyle = Readonly<Record<string, string | number | readonly unknown[] | Readonly<Record<string, number>>>>;
 
 interface DrawingBase {
   /** Earlier index in this list, or -1 for the root. Children paint in document order. */
@@ -38,7 +38,7 @@ export interface CollectionLane {
   /** The leading and trailing drawing room, in logical order. */
   leading?: number;
   trailing?: number;
-  heading?: { text: string; style: DrawingStyle; height: number };
+  heading?: { text: string; style: DrawingStyle; height: number; pressable?: boolean };
 }
 
 export interface CollectionLayout {
@@ -46,6 +46,10 @@ export interface CollectionLayout {
   mode: 'grid' | 'rows';
   /** One horizontal shelf inside a surrounding native React ScrollView. */
   horizontal?: boolean;
+  /** Extra room outside the cards, including authored route and shelf padding. */
+  insetTop?: number;
+  insetBottom?: number;
+  letterExit?: boolean;
   lanes: CollectionLane[];
   placeholder: DrawingStyle;
   rtl: boolean;
@@ -100,11 +104,13 @@ export interface NativeCollectionProps extends ViewProps {
   command?: string;
   diagnostics?: boolean;
   refreshing?: boolean;
+  pullEnabled?: boolean;
   children?: ReactNode;
   onApplied?: Event<{ generation: number; sequence: number }>;
   onRange?: Event<CollectionRange>;
   onItemFocus?: Event<CollectionSelection>;
   onItemBlur?: Event<{ generation: number }>;
+  onLanePress?: Event<{ generation: number; lane: string }>;
   onItemPress?: Event<CollectionSelection>;
   onItemLongPress?: Event<CollectionSelection>;
   onReachEdge?: Event<CollectionSelection & { direction: 'up' | 'down' | 'left' | 'right' }>;
