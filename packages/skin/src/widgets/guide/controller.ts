@@ -193,15 +193,22 @@ export class LiveController {
     entry.count++;
     if (preview) entry.previews++;
     this.surfaces.set(surface, entry);
-    if (surface === 'guide' && entry.count === 1) this.guideOpenedAt = this.timing.now();
-    if (surface === 'guide' && entry.count === 1 && this.active && this.timer !== undefined &&
+    const openingGuide = surface === 'guide' && entry.count === 1;
+    const runningClock = this.active && this.timer !== undefined;
+    if (openingGuide) this.guideOpenedAt = this.timing.now();
+    if (openingGuide && runningClock &&
         !this.guide && !this.backoff.remaining(this.timing.now())) {
       // Home's read may be waiting for the complete lineup. Give the visible guide
       // its own projection of the pages available so far.
       if (this.load === 'failed') this.retry();
       else this.fetch();
-    } else this.sync();
-    if (surface === 'guide' && entry.count === 1 && this.reserveLiveDay()) {
+    } else {
+      this.sync();
+      // A native view can report its opening viewport while Home still owns
+      // the live clock. Fetch that viewport once the guide owns the read.
+      if (openingGuide && runningClock && this.guideIds.length) this.scheduleFetch(0);
+    }
+    if (openingGuide && this.reserveLiveDay()) {
       this.rebuildTimeline();
       this.fetch();
       this.emit();

@@ -483,6 +483,33 @@ function listingsHarness(at: string, count: number, delay: (from: string) => num
   return { controller, time, calls, peak: () => peak, landed: () => landed, rows: () => guideClockRows(controller.view().guide!) };
 }
 
+test('reopening from Home prepares listings for the reported landing viewport', async () => {
+  const s = listingsHarness('2026-11-18T12:00:00Z', 15000, () => 30);
+  s.controller.setGuideRange(540, 900);
+  let close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(2000);
+    s.controller.setGuideViewport(s.rows(), 0, 4);
+    s.controller.setGuideRange(540, 900);
+    await s.time.advance(1000);
+
+    s.controller.setGuideViewport(s.rows(), 40, 8, 'right');
+    s.controller.setGuideRange(900, 1260);
+    await s.time.advance(1000);
+    const home = s.controller.open('home', false);
+    close();
+    await s.time.advance(500);
+
+    s.controller.setGuideViewport(s.rows(), 200, 4);
+    s.controller.setGuideRange(540, 900);
+    await s.time.advance(1000);
+    close = s.controller.open('guide', false);
+    home();
+    await s.time.advance(1000);
+    expect(s.rows().slice(200, 204).every(row => row.programmes.some(p => p.at <= 720 && 720 < p.at + p.span))).toBe(true);
+  } finally { close(); s.controller.dispose(); }
+});
+
 test.each([
   ['18:47', 1127, 1080, false, false],
   ['22:49', 1369, 1320, true, false],
