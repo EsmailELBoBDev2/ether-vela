@@ -388,6 +388,9 @@ struct Canvas {
                            std::min(radius, std::min(w, h) / 2) * density, colour, stroke * density);
         }
     }
+    void line(float x1, float y1, float x2, float y2, RGBA colour, float width) const {
+        sink.line(x1 * density, y1 * density, x2 * density, y2 * density, colour, width * density);
+    }
     void clip(float x, float y, float w, float h) const {
         sink.pushClip(x * density, y * density, w * density, h * density);
     }
@@ -673,16 +676,52 @@ struct GuideEngine::State {
         const float w = right - left;
         const float h = bottom - top;
         if (w <= 0 || h <= 0) return;
-        canvas.round(left, top, w, h, s.radius, selection ? s.selected : cell.airing ? s.live : s.cell);
+        const double now = data.now + data.origin;
+        const bool airing = cell.airing && now >= cell.start && now < cell.end;
+        canvas.round(left, top, w, h, s.radius, selection ? s.selected : airing ? s.live : s.cell);
+        if (airing) {
+            const float elapsed = std::clamp(timeX(data.now), left, right) - left;
+            if (elapsed > 0) {
+                canvas.clip(left, top, elapsed, h);
+                canvas.round(left, top, w, h, s.radius, s.fill);
+                canvas.rect(left + 2, bottom - 2, w - 4, 2, s.accent);
+                canvas.pop();
+            }
+        }
         if (cell.tone & 255) canvas.round(left, top + 10, 3, h - 20, 2, cell.tone);
         const float middle = (top + bottom) / 2;
         const bool detail = !cell.detail.empty() && w > 44;
+        const float titleY = middle - (detail ? 12 : 0);
         canvas.clip(left, top, w, h);
-        canvas.text(left + 12, middle - (detail ? 12 : 0), w - 22, s.titleSize,
-                    cell.airing ? s.liveInk : s.programmeInk, s.titleFont, cell.title, 600);
+        float labelX = left + 12;
+        if (!cell.title.empty() && cell.replay && w > 29) {
+            drawReplay(canvas, labelX + 5, titleY);
+            labelX += 17;
+        }
+        if (!cell.title.empty() && !cell.recording.empty() && right - labelX > 10) {
+            const bool conflict = cell.recording == "conflict";
+            const float radius = s.small ? 3.5f : 4.f;
+            canvas.round(labelX, titleY - radius, radius * 2, radius * 2, radius,
+                         conflict ? s.secondary : s.nowLine, conflict ? 1.5f : 0);
+            labelX += 13;
+        }
+        canvas.text(labelX, titleY, right - labelX - 10, s.titleSize,
+                    airing ? s.liveInk : s.programmeInk, s.titleFont, cell.title, 600);
         if (detail) canvas.text(left + 12, middle + 12, w - 22, s.detailSize, s.detailInk, s.font, cell.detail);
         canvas.pop();
         if (selection) canvas.round(left, top, w, h, s.radius, s.accent, 2);
+    }
+
+    void drawReplay(const Canvas& canvas, float x, float y) const {
+        static constexpr float arc[][2] = {
+            {-3, -3}, {0, -4}, {3, -3}, {4, 0}, {3, 3}, {0, 4}, {-3, 3}, {-4, 0},
+        };
+        const RGBA accent = data.look.accent;
+        for (size_t i = 1; i < std::size(arc); ++i) {
+            canvas.line(x + arc[i - 1][0], y + arc[i - 1][1], x + arc[i][0], y + arc[i][1], accent, 1.5f);
+        }
+        canvas.line(x - 4, y, x - 6.5f, y + 2, accent, 1.5f);
+        canvas.line(x - 4, y, x - 1.5f, y + 2, accent, 1.5f);
     }
 
     void drawTimeline(const Canvas& canvas, const Row* row, float rowY, bool selection, double from, double to) const {
@@ -703,8 +742,16 @@ struct GuideEngine::State {
             canvas.round(left + 6, top, width - left - 12, bottom - top, s.radius,
                          selection ? s.accent : s.edge, selection ? 2 : 1);
             const bool unavailable = covers(row->unavailable, from, to);
-            canvas.text(left + 22, (top + bottom) / 2, width - left - 32, 16, s.secondary,
-                        s.medium, unavailable ? data.watch : data.emptyLabel);
+            const float labelX = left + 22;
+            const float mid = (top + bottom) / 2;
+            const float w = width - labelX - 10;
+            const float emptyWidth = unavailable ? 0 : std::min(static_cast<float>(data.emptyLabel.size()) * 8, w / 2);
+            if (emptyWidth > 0) {
+                canvas.text(labelX, mid, emptyWidth, 16, s.secondary, s.medium, data.emptyLabel);
+                if (!data.watch.empty()) canvas.round(labelX + emptyWidth + 6, mid - 1, 2, 2, 1, s.secondary);
+            }
+            const float watchOffset = emptyWidth > 0 ? emptyWidth + 14 : 0;
+            canvas.text(labelX + watchOffset, mid, w - watchOffset, 16, s.ink, s.medium, data.watch, 620);
         }
         const Cell* active = selection && row ? row->at(data.origin + minute) : nullptr;
         if (row) {
@@ -736,10 +783,16 @@ struct GuideEngine::State {
         const float tileTop = mid - tileHeight / 2;
         canvas.round(tileLeft, tileTop, tileWidth, tileHeight, s.logoRadius, s.logo);
         canvas.round(tileLeft, tileTop, tileWidth, tileHeight, s.logoRadius, s.separator, 1);
-        canvas.text(tileLeft, mid, tileWidth, 18, s.ink, s.bold, channel.monogram, 680, TextAlign::Center);
-        if (!channel.logo.empty() && tileWidth > 12 && tileHeight > 12) {
+        if (channel.logo.empty()) {
+            canvas.text(tileLeft, mid, tileWidth, 18, s.ink, s.bold, channel.monogram, 680, TextAlign::Center);
+        } else if (tileWidth > 12 && tileHeight > 12) {
             canvas.sink.image((tileLeft + 6) * density, (tileTop + 6) * density, (tileWidth - 12) * density,
                               (tileHeight - 12) * density, s.logoRadius * density, channel.logo);
+        }
+        const bool favourite = row ? row->favourite.value_or(channel.favourite) : channel.favourite;
+        if (favourite) {
+            canvas.text(rail() - 22, s.small ? rowY + 11 : mid - 12, 16, 14, s.accent,
+                        {}, "★", 600, TextAlign::Center);
         }
         if (s.small) {
             canvas.text(tileLeft, tileTop + tileHeight - 8, tileWidth - 3, 12, s.secondary,
@@ -747,9 +800,16 @@ struct GuideEngine::State {
             return;
         }
         canvas.text(16, mid, 42, 18, s.secondary, s.medium, channel.number, 620, TextAlign::Right);
-        canvas.text(140, mid - 12, rail() - 154, 18, s.ink, s.bold, channel.name, 680);
-        const std::string_view group = row && !row->group.empty() ? row->group : channel.group;
-        canvas.text(140, mid + 13, rail() - 154, 15, s.secondary, s.font, group);
+        const float nameWidth = rail() - 154 - (favourite ? 16 : 0);
+        canvas.text(140, mid - 12, nameWidth, 18, s.ink, s.bold, channel.name, 680);
+        if (row && row->progress) {
+            const float barWidth = rail() - 154;
+            canvas.round(140, mid + 7, barWidth, 2, 1, s.track);
+            canvas.round(140, mid + 7, barWidth * *row->progress, 2, 1, s.accent);
+        } else {
+            const std::string_view group = row && !row->group.empty() ? row->group : channel.group;
+            canvas.text(140, mid + 13, rail() - 154, 15, s.secondary, s.font, group);
+        }
     }
 
     void draw(DrawSink& sink) const {
@@ -771,6 +831,11 @@ struct GuideEngine::State {
         const auto tickEnd = std::lower_bound(tickStart, data.ticks.end(), to,
             [](const Tick& tick, double value) { return tick.minute < value; });
 
+        const float nowX = timeX(data.now);
+        const bool nowVisible = data.now >= 0 && nowX >= rail() && nowX <= width;
+        const float pillWidth = std::min(static_cast<float>(timeline()), data.nowLabel.size() * 8.f + 16.f);
+        const float pillX = std::clamp(nowX - pillWidth / 2, rail(), std::max(rail(), width - pillWidth));
+
         canvas.clip(rail(), ruler(), static_cast<float>(timeline()), static_cast<float>(body()));
         for (auto tick = tickStart; tick != tickEnd; ++tick) {
             canvas.rect(timeX(tick->minute), ruler(), 1, static_cast<float>(body()), tick->hour ? s.hourLine : s.halfLine);
@@ -779,6 +844,7 @@ struct GuideEngine::State {
             drawTimeline(canvas, rowFor(channels[i]), static_cast<float>(ruler() + i * static_cast<double>(data.row) - y),
                          focused && i == selected, from + data.origin, std::min(to, data.minutes) + data.origin);
         }
+        if (nowVisible) canvas.rect(nowX, ruler(), 1, static_cast<float>(body()), s.nowLine);
         canvas.pop();
 
         canvas.rect(0, 0, width, ruler(), over(s.ruler, s.background));
@@ -795,10 +861,17 @@ struct GuideEngine::State {
             const float at = timeX(tick->minute);
             const float mark = tick->hour ? 10 : 6;
             canvas.rect(at, ruler() - mark, 1, mark, tick->hour ? s.edgeStrong : s.edge);
-            if (at + 92 <= width) {
+            const bool overlapsNow = nowVisible && !data.nowLabel.empty() && at + 92 > pillX && at + 10 < pillX + pillWidth;
+            if (!overlapsNow && at + 92 <= width) {
                 canvas.text(at + 10, ruler() / 2, 82, 16, tick->hour ? s.ink : s.secondary,
                             tick->hour ? s.bold : s.font, tick->label, tick->hour ? 680 : 400);
             }
+        }
+        if (nowVisible && !data.nowLabel.empty()) {
+            const float top = ruler() - 30;
+            canvas.round(pillX, top, pillWidth, 23, 12, s.nowPill);
+            canvas.text(pillX + 4, top + 11.5f, pillWidth - 8, 15, s.nowInk, s.bold,
+                        data.nowLabel, 680, TextAlign::Center);
         }
         canvas.pop();
         const float dayX = s.small ? 12.f : 20.f;
