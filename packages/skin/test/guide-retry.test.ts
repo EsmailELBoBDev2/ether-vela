@@ -645,6 +645,7 @@ test.each([[300, 31], [1500, 12]])('held Down at 18 rows/s over 320 rows with a 
   s.controller.setGuideRange(720, 750);
   const close = s.controller.open('guide', false);
   try {
+    await waitForGuidePublication(s.time, () => s.controller.view().guide?.channels.length === 20_000);
     await s.time.advance(2 * latency + 200);
     const before = s.calls.length;
     const landed = s.landed();
