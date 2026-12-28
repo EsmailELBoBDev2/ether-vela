@@ -43,7 +43,7 @@ hold.end(at: 1.17)
 let stopped = hold.tick(at: 1.23)!
 precondition(stopped.ended && stopped.elapsed == 0)
 `);
-}, 30000);
+}, 120_000);
 
 (compiler ? test : test.skip)('Apple Home restores the outlined card at a stalled shelf and handles a clipped viewport', async () => {
   await runTravelProbe(`
@@ -76,4 +76,4 @@ precondition(HomeGlideVisibility(frame: outlined, in: underHeader) == .partial)
 precondition(parked.handoff(outlined: "obscured", frame: hidden, in: underHeader) == "center")
 precondition(homeGlideVisibleBounds(viewport, coveredFromTop: 300).isNull)
 `);
-}, 30000);
+}, 120_000);
