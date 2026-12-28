@@ -189,6 +189,7 @@ export class LiveController {
   private tvRunwayQueued: TvGuideRunway | undefined;
   private tvRunwayModels: { request: TvGuideRunway; model: GuideRunwayModel }[] = [];
   private tvRunwayPartial: GuideRunwayModel | undefined;
+  private tvViewport: { rows: Channel[]; at: number; backward: boolean } | undefined;
   private tvVerticalPage: number | undefined;
   private tvBackward = false;
   private tvTimeHold: { done: Promise<void>; release(): void } | undefined;
@@ -301,6 +302,7 @@ export class LiveController {
         this.tvRunwayQueued = undefined;
         this.tvRunwayModels = [];
         this.tvRunwayPartial = undefined;
+        this.tvViewport = undefined;
         this.tvVerticalPage = undefined;
         this.tvBackward = false;
         this.releaseTvTimeHold();
@@ -481,6 +483,7 @@ export class LiveController {
       // The vertical lookahead already fetches the rows in a held direction.
       // A day of listings per viewport would compete with those near reads.
       if (!pageTurn) {
+        this.tvViewport = undefined;
         this.tvRunwayQueued = undefined;
         return;
       }
@@ -492,6 +495,7 @@ export class LiveController {
     const channels = tvRunwayRows(rows, first, last).map(row => ({
       id: row.id, kind: 'tv' as const, name: row.name, number: row.number, favorite: row.favorite, artwork: [], archiveDays: row.archiveDays,
     }));
+    this.tvViewport = { rows: channels, at, backward: this.tvBackward };
     this.requestTvRunway(channels, at, this.tvBackward);
   }
 
@@ -515,7 +519,7 @@ export class LiveController {
       anchor >= request.from && anchor <= request.until && Math.abs(anchor - request.anchor) < TV_RUNWAY_REFRESH &&
       (backward ? anchor - request.from >= TV_RUNWAY_REFRESH : request.until - anchor >= TV_RUNWAY_REFRESH) &&
       rows.every(row => request.rows.some(previous => previous.id === row.id));
-    if (this.tvRunwayModels.some(entry => covered(entry.request))) {
+    if (this.tvRunwayModels.some(entry => this.timing.now() < entry.model.runwayValidUntil && covered(entry.request))) {
       this.tvRunwayQueued = undefined;
       return Promise.resolve();
     }
@@ -538,7 +542,9 @@ export class LiveController {
         } }, this.options.images).then(model => {
       if (cancelled()) return;
       this.tvRunwayPartial = undefined;
-      this.tvRunwayModels = [...this.tvRunwayModels.slice(-3), { request, model }];
+      this.tvRunwayModels = [...this.tvRunwayModels.slice(-3), {
+        request, model: { ...model, runwayValidUntil: Math.max(now + MINUTE, model.runwayValidUntil) },
+      }];
       this.emit();
       measure?.();
     }, error => {
@@ -1098,6 +1104,8 @@ export class LiveController {
       this.scheduleFetch();
     }
     this.prefetchClock();
+    const viewport = this.tvViewport;
+    if (viewport) this.requestTvRunway(viewport.rows, viewport.at, viewport.backward);
     this.emit();
     measure?.();
   }
@@ -1125,6 +1133,7 @@ export class LiveController {
     this.tvRunwayQueued = undefined;
     this.tvRunwayModels = [];
     this.tvRunwayPartial = undefined;
+    this.tvViewport = undefined;
     this.tvVerticalPage = undefined;
     this.openingLineupReady = false;
     this.openingTuneOrder = undefined;

@@ -89,7 +89,7 @@ export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
-interface Listings { channels: Channel[]; archiveDays: Map<string, number>; programmes: Programme[]; loaded: Set<string>; unavailable: Set<string>; retryAt?: number }
+interface Listings { channels: Channel[]; archiveDays: Map<string, number>; programmes: Programme[]; loaded: Set<string>; unavailable: Set<string>; retryAt?: number; validUntil: number }
 // Viewport channel sets overlap. Reuse each channel's completed pages within
 // the same window, so expanding the initial 30 channels to 48 does not reissue
 // the first 30 channels' listings (and their image grants).
@@ -178,13 +178,14 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
       }
     }
     const wanted = requested ?? channels.map(channel => channel.id);
-    for (const id of wanted) if (!entries.has(id)) {
+    for (const id of wanted) if (!runwayRows && !entries.has(id)) {
       const retained = retainedListings(scope, id, from, until, read);
       if (retained) entries.set(id, { at: now, expires: retained.expires, lastReady: retained.programmes, ready: true, read, value: Promise.resolve(retained) });
     }
     const missing = wanted.filter(id => {
       const hit = entries.get(id);
-      return !hit || Boolean(read && hit.read !== read) || hit.ready === false && now >= hit.expires;
+      return !hit || Boolean(read && hit.read !== read) ||
+        now >= hit.expires && (hit.ready === false || !!runwayRows && hit.ready === true);
     });
     const batches = Array.from({ length: Math.ceil(missing.length / 100) }, (_, i) => missing.slice(i * 100, (i + 1) * 100));
     // Preserve the server's unfiltered query when no channel filter was requested.
@@ -273,7 +274,8 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
         deadline = performance.now() + budget;
       }
     }
-    const result = { channels, archiveDays, programmes, loaded, unavailable, retryAt: Number.isFinite(retryAt) ? retryAt : undefined };
+    const validUntil = answers.reduce((earliest, answer) => Math.min(earliest, answer.expires), Infinity);
+    const result = { channels, archiveDays, programmes, loaded, unavailable, validUntil, retryAt: Number.isFinite(retryAt) ? retryAt : undefined };
     measure?.();
     return result;
   })();
@@ -696,7 +698,7 @@ export function guideOpeningFrame(channels: Channel[], now: number, day: number,
 
 interface GuideRunwayRead { channels: Channel[]; from: number; until: number }
 interface GuideRunwayWindow extends GuideRunwayRead { parts: readonly { from: number; until: number }[] }
-export type GuideRunwayModel = GuideModel & { travelStartAt: number; travelEndAt: number };
+export type GuideRunwayModel = GuideModel & { travelStartAt: number; travelEndAt: number; runwayValidUntil: number };
 
 /** Project a small group of known rows across midnight without waiting for the lineup or day reads. */
 export async function loadGuideRunway(api: GuideApi, scope: string, now: number, day: number, read: GuideRunwayRead & { backward?: boolean },
@@ -711,7 +713,9 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
   const parts = Array.from({ length: Math.ceil((until - from) / limit) }, (_, i) => read.backward
     ? { from: Math.max(from, until - (i + 1) * limit), until: until - i * limit }
     : { from: from + i * limit, until: Math.min(until, from + (i + 1) * limit) });
-  const atBounds = (model: GuideModel): GuideRunwayModel => ({ ...guideClockSource(model), travelStartAt, travelEndAt });
+  const atBounds = (model: GuideModel & { runwayValidUntil?: number }): GuideRunwayModel => ({
+    ...guideClockSource(model), travelStartAt, travelEndAt, runwayValidUntil: model.runwayValidUntil ?? from,
+  });
   const runwayApi = api.guideWindow ? {
     ...api,
     guideWindow: async (query: GuideWindowRequest) => {
@@ -928,7 +932,7 @@ function attachBudgetedGuideClock(model: GuideModel, range: {
   return snapshot;
 }
 
-async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions, runway?: GuideRunwayWindow): Promise<GuideModel> {
+async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions, runway?: GuideRunwayWindow): Promise<GuideModel & { runwayValidUntil?: number }> {
   const checkCancelled = () => {
     if (options?.cancelled?.()) throw new VelaError({
       class: 'transient', code: 'guide_closed', message: 'Guide view no longer needs these listings', retry: { allowed: false },
@@ -1128,6 +1132,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     const frame = {
       retryAt: Number.isFinite(retryAt) ? retryAt : undefined, currentUntil: coverageEnd, startsAt: start,
       loadedRanges,
+      ...(runway && { runwayValidUntil: Math.min(...windows.map(window => window.validUntil)) }),
       ...(partialLineup ? { partialLineup } : {}),
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.

@@ -1039,3 +1039,42 @@ test('Android TV verifies a saved opening channel against the current lineup', a
     expect(requested).not.toContain(removed.id);
   } finally { finish(); close(); controller.dispose(); }
 });
+
+test('Android TV refreshes an expired runway without waiting for the viewer to scroll', async () => {
+  const time = clock();
+  const channels = [{ id: 'one', name: 'One', kind: 'tv' as const, favorite: false, artwork: [] }];
+  const start = time.timing.now();
+  let cancelled = false;
+  let wideReads = 0;
+  const controller = new LiveController({
+    timing: time.timing, nativeTvGuide: true, scope: `guide-tv-expiry-${++sequence}`,
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guideWindowCapacity: () => ({ maxChannels: 64, maxWindowMinutes: 1560 }),
+      guideWindow: async query => {
+        if (Date.parse(query.until) - Date.parse(query.from) > 3 * 60 * MINUTE) wideReads++;
+        const programmes = cancelled ? [] : [{
+          id: 'programme', name: 'Programme', channelId: 'one', summary: '', artwork: [],
+          start: new Date(start).toISOString(), end: new Date(start + MINUTE).toISOString(),
+        }];
+        return { ...query, revision: String(wideReads), validUntil: new Date(time.timing.now() + MINUTE).toISOString(),
+          channels: [{ channelId: 'one', state: 'ready', programmes }] };
+      },
+      guide: async query => ({ ...query, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(200);
+    const read = () => guideClockRows(controller.tvGuideRunways().at(-1)!)[0]!.programmes.map(p => p.id);
+    const rows = guideClockRows(controller.view().guide!);
+    controller.setTvGuideViewport(rows, 0, 1, start, 'rest');
+    expect(read()).toEqual(['programme']);
+    cancelled = true;
+    await time.advance(2 * MINUTE);
+    expect(wideReads).toBe(2);
+    expect(read()).toEqual([]);
+  } finally { close(); controller.dispose(); }
+});
