@@ -2,7 +2,7 @@ sub startPlayer(detail as object, position as double)
     m.playing = {
         detail: detail, position: position, sequence: 0, elapsed: 0
         message: "Preparing playback…", operation: "start playback"
-        index: 0, menu: "", offset: 0, visible: true, retries: 0
+        index: 0, menu: "", offset: 0, subtitleDelay: 0.0, visible: true, retries: 0
         closing: false, finalSent: false, started: false, failed: false, completed: false, foundEpisode: false
     }
     if detail.title.kind = "episode"
@@ -379,6 +379,12 @@ function playerActions() as object
             end if
             entries.Push(action(name, "track", command))
         end for
+        if player.menu = "subtitles" and m.captionTrack <> invalid
+            delay = player.subtitleDelay
+            if delay > -600 then entries.Push(action("Earlier  0.5 s", "subtitle-delay", delay - 0.5))
+            if delay < 600 then entries.Push(action("Later  0.5 s", "subtitle-delay", delay + 0.5))
+            entries.Push(action("Reset subtitle delay (" + Str(delay).Trim() + " s)", "subtitle-delay", 0.0))
+        end if
         entries.Push(action("Back to controls", "controls"))
         return entries
     end if
@@ -462,6 +468,11 @@ function playerKey(key as string) as boolean
                 finishPlayer(entry.kind = "finish-next", true)
             else if entry.kind = "exit"
                 finishPlayer(player.completed = true, false)
+            else if entry.kind = "subtitle-delay"
+                player.subtitleDelay = entry.data
+                clearPartialCaptions()
+                fetchCaptions()
+                captionPosition()
             else if entry.kind = "track"
                 player.menu = ""
                 player.index = 0
