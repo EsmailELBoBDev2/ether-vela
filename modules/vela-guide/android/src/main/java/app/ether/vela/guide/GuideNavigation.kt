@@ -125,25 +125,41 @@ internal class GuideRunwayGate {
   private var frontier = Double.NEGATIVE_INFINITY
   private var advancedAt = 0L
   private var nextUncoveredStep = 0L
+  private var blockedAt: Long? = null
 
   fun reset(now: Long) {
     frontier = Double.NEGATIVE_INFINITY
     advancedAt = now
     nextUncoveredStep = now
+    blockedAt = null
   }
 
-  fun waiting(now: Long, covered: Double, hasCoverage: Boolean): Boolean {
+  private fun observe(now: Long, covered: Double, hasCoverage: Boolean) {
     if (hasCoverage && covered > frontier + 0.01) {
       frontier = covered
       advancedAt = now
     }
+  }
+
+  fun waiting(now: Long, covered: Double, hasCoverage: Boolean): Boolean {
+    observe(now, covered, hasCoverage)
     return now - advancedAt < 600
   }
 
-  /** Once the timeout expires, inch forward so a late batch can still catch the viewport. */
+  fun waitingAtEdge(now: Long, covered: Double, hasCoverage: Boolean, blocked: Boolean): Boolean {
+    observe(now, covered, hasCoverage)
+    if (!blocked) {
+      blockedAt = null
+      return true
+    }
+    val since = blockedAt ?: now.also { blockedAt = it }
+    return now - maxOf(since, advancedAt) < 600
+  }
+
+  /** Probe one row at a time while the server catches up, including during a long hold. */
   fun takeUncoveredRow(now: Long): Boolean {
     if (now < nextUncoveredStep) return false
-    nextUncoveredStep = now + 180
+    nextUncoveredStep = now + 600
     return true
   }
 }
