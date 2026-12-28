@@ -55,6 +55,9 @@ internal class GuideCanvas(private val context: Context) {
   private var empty: Run? = null
   private var watch: Run? = null
 
+  /** Diagnostic builds: leave a part out to measure it. */
+  var trial = ""
+
   var firstRow = 0
     private set
   val lastRow get() = firstRow + rowCount
@@ -195,6 +198,7 @@ internal class GuideCanvas(private val context: Context) {
   }
 
   fun draw(canvas: Canvas) {
+    if (trial.contains("empty")) return canvas.drawColor(style.colours.background)
     val colours = style.colours
     val saved = canvas.save()
     canvas.scale(density, density)
@@ -406,6 +410,7 @@ internal class GuideCanvas(private val context: Context) {
 
   private fun round(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float, colour: Int) {
     paint.color = colour
+    if (trial.contains("square")) return canvas.drawRect(left, top, right, bottom, paint)
     canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint)
   }
 
@@ -440,12 +445,13 @@ internal class GuideCanvas(private val context: Context) {
 
   private data class TextKey(val value: String, val paint: TextPaint, val width: Int, val lines: Int)
 
-  private class Run(private val label: String, private val paint: TextPaint, private val layout: StaticLayout? = null) {
+  private inner class Run(private val label: String, private val paint: TextPaint, private val layout: StaticLayout? = null) {
     val width = if (layout == null) paint.measureText(label) else (0 until layout.lineCount).maxOfOrNull(layout::getLineWidth) ?: 0f
     val height = layout?.height?.toFloat() ?: (paint.descent() - paint.ascent())
     private val baseline = -(paint.ascent() + paint.descent()) / 2f
 
     fun draw(canvas: Canvas, x: Float, centre: Float) {
+      if (trial.contains("notext")) return
       if (layout == null) {
         canvas.drawText(label, x, centre + baseline, paint)
       } else {

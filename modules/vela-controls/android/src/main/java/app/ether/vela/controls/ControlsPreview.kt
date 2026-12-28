@@ -40,13 +40,13 @@ internal class ControlsPreview(private val context: Context, private val redraw:
     drawHeight = drawWidth * frame.height / frame.width
     val target = object : CustomTarget<Bitmap>(minOf(4096, width * frame.columns), minOf(4096, drawHeight.toInt() * frame.rows).coerceAtLeast(1)) {
       override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-        if (request === this) {
+        if (this@ControlsPreview.request === this) {
           bitmap = resource
           redraw()
         }
       }
       override fun onLoadCleared(placeholder: Drawable?) {
-        if (request === this) bitmap = null
+        if (this@ControlsPreview.request === this) bitmap = null
       }
     }
     request = target

@@ -39,7 +39,7 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
   private var appliedColumns = 1
   override val shouldUseAndroidLayout = true
   private val recycler: RecyclerView = object : RecyclerView(context) {
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = handleListKey(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent?): Boolean = event != null && handleListKey(event) || super.dispatchKeyEvent(event)
     override fun onFocusChanged(focused: Boolean, direction: Int, previous: android.graphics.Rect?) {
       super.onFocusChanged(focused, direction, previous)
       if (focused && autoFocus) claimedFocus = true

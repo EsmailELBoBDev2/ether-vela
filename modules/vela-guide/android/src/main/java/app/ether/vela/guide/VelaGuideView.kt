@@ -79,6 +79,21 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   /** Called by the Activity before its React remote pipeline. Back stays with the page. */
   fun hasGuideFocus(): Boolean = active && isFocused
 
+  /** Diagnostic builds: what the page behind the guide paints, and switches to measure each part's cost. */
+  private fun measureLayers() {
+    val mode = runCatching {
+      Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.vela.guide") as String
+    }.getOrDefault("")
+    renderer.trial = mode
+    var view: android.view.View? = parent as? android.view.View
+    while (view != null) {
+      Log.i("VelaGuide", "layer ${view.javaClass.simpleName} ${view.width}x${view.height} bg=${view.background?.javaClass?.simpleName} " +
+        "alpha=${view.alpha} layer=${view.layerType} clip=${view.clipToOutline} scale=${view.scaleX}")
+      if (mode.contains("nobg")) view.background = null
+      view = view.parent as? android.view.View
+    }
+  }
+
   fun setLineup(json: String) {
     pendingLineup = json
     if (active) lineupDecoder.submit(json)
@@ -251,6 +266,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
     if (!active) return
     if (gainFocus) {
+      if (diagnostics) measureLayers()
       refocusPending = true
       if (ready) selectionChanged(trailing = true)
     } else {
