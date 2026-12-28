@@ -120,9 +120,26 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     private var lastFrame = 0.0
     var diagnostics = false { didSet { updateDisplayLink() } }
 
+    #if os(tvOS)
+    private let upGuide = UIFocusGuide()
+    private weak var hostContext: AppContext?
+    private var nextUp: Int?
+    #endif
+
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
         backgroundColor = .clear
+        #if os(tvOS)
+        hostContext = appContext
+        addLayoutGuide(upGuide)
+        NSLayoutConstraint.activate([
+            upGuide.bottomAnchor.constraint(equalTo: topAnchor),
+            upGuide.leadingAnchor.constraint(equalTo: leadingAnchor),
+            upGuide.trailingAnchor.constraint(equalTo: trailingAnchor),
+            upGuide.heightAnchor.constraint(equalToConstant: 1),
+        ])
+        upGuide.isEnabled = false
+        #endif
         for item in [track, buffered, played, markers, segmentLayer, liveDot, halo, thumb, previewImage] { layer.addSublayer(item) }
         for label in [elapsed, duration, finish] {
             addSubview(label)
@@ -427,6 +444,17 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     #if os(tvOS)
     override var canBecomeFocused: Bool { active && model != nil }
 
+    func setNextUp(_ value: Int?) {
+        nextUp = value
+        updateUpGuide()
+    }
+
+    private func updateUpGuide() {
+        let destination = isFocused ? nextUp.flatMap { hostContext?.findView(withTag: $0, ofType: UIView.self) } : nil
+        upGuide.preferredFocusEnvironments = destination.map { [$0] } ?? []
+        upGuide.isEnabled = destination != nil
+    }
+
     private func claimFocus() {
         if preferredPending { requestPlaybackFocus() }
     }
@@ -439,6 +467,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        updateUpGuide()
         if context.nextFocusedView === self {
             preferredPending = false
             reportFocus(true)

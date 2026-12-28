@@ -368,6 +368,17 @@ const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : l
 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
+  const latestLive = useRef(props.live);
+  latestLive.current = props.live;
+  const liveActions = useMemo(() => ({
+    backToLive: () => latestLive.current.backToLive(),
+    leftLive: () => latestLive.current.leftLive(),
+    startOver: () => latestLive.current.startOver?.(),
+    zap: (step: -1 | 1) => latestLive.current.zap(step),
+  }), []);
+  const toolbarLive = state.NativePlayerControls
+    ? { ...props.live, ...liveActions, startOver: props.live.startOver ? liveActions.startOver : null }
+    : props.live;
   const next = state.nextEpisode;
   const phoneNext = look.phoneRow && !props.live.live && next?.episode.kind === 'episode';
   const confirmKey = phoneNext && visible && !blocked && !opened
@@ -517,7 +528,7 @@ export function BottomBar(props: BottomProps) {
           <Timeline {...props} />
         )}
         <RowFocus.Provider value={noteRowFocus}>
-          <SteadyControls {...props} nextTab={nextTab ?? undefined} phoneNext={phoneNext ? pressNext : undefined} />
+          <SteadyControls {...props} live={toolbarLive} nextTab={nextTab ?? undefined} phoneNext={phoneNext ? pressNext : undefined} />
         </RowFocus.Provider>
         </View>
         </NativeButtons.Provider>

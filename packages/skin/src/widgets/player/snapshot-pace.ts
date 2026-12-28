@@ -122,10 +122,13 @@ export function clockMoved(drawn: Snapshot | null, next: Snapshot): boolean {
 
 /** Native transport draws the clock itself. React still needs the edges that change a card or action. */
 export function nativeClockMoved(shown: Snapshot | null, next: Snapshot,
-  markers: Parameters<typeof markerAt>[0], upNext?: UpNextPacing): boolean {
+  markers: Parameters<typeof markerAt>[0], upNext?: UpNextPacing, chapters?: readonly { startSeconds: number }[]): boolean {
   if (!shown || shown.duration !== next.duration) return true;
   if (next.state !== 'playing') return clockMoved(shown, next);
   if (markerAt(markers, shown.position) !== markerAt(markers, next.position)) return true;
+  const before = Math.min(shown.position, next.position);
+  const after = Math.max(shown.position, next.position);
+  if (chapters?.some(chapter => chapter.startSeconds > before && chapter.startSeconds <= after)) return true;
   return !!upNext && fallbackUpNextDue(upNext.plan, next, upNext.countdownSeconds) !==
     fallbackUpNextDue(upNext.plan, shown, upNext.countdownSeconds);
 }

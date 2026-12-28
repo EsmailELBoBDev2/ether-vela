@@ -933,7 +933,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const same = !!drawn && drawn.facts === paced.current?.facts;
       // A report due only for the clock, with the clock where it was (a paused title), draws nothing new.
       if (drawn && same && !(nativeControls && !statsPinned && plan && !plan.live && !plan.catchUp
-        ? nativeClockMoved(shownSnapshot.current, next, plan.markers, upNext)
+        ? nativeClockMoved(shownSnapshot.current, next, plan.markers, upNext, plan.chapters)
         : clockMoved(shownSnapshot.current, next))) paced.current = drawn;
       else if (drawn) {
         const shown = withClock(shownSnapshot.current, next, same);

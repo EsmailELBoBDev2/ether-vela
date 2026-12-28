@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
 import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, nativeClockMoved, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
 import { sameNativeControlsSource } from '../src/widgets/player/native-controls-contract';
+import { sameControls, type ControlProps } from '../src/widgets/player/steady-controls';
 import { present } from '../src/widgets/player/present';
 import { UP_NEXT_LEAD_MAX_SECONDS } from '../src/widgets/player/up-next-model';
 import { pictureProgress } from '../src/widgets/player/picture-progress';
@@ -243,4 +244,24 @@ test('native controls drop late events after replacing the source or the watch',
   expect(sameNativeControlsSource(plan, { session: 'watch', source: 0 })).toBe(false);
   expect(sameNativeControlsSource(plan, { session: 'other', source: 1 })).toBe(false);
   expect(sameNativeControlsSource(plan, { session: 'watch' })).toBe(false);
+});
+
+test('native controls update the React chapter selection only at a chapter boundary', () => {
+  const chapters = [{ startSeconds: 0 }, { startSeconds: 10 }];
+  expect(nativeClockMoved(snapshot({ position: 8 }), snapshot({ position: 9 }), undefined, undefined, chapters)).toBe(false);
+  expect(nativeClockMoved(snapshot({ position: 9 }), snapshot({ position: 10 }), undefined, undefined, chapters)).toBe(true);
+});
+
+test('native live toolbars keep React menu data while only the rewind clock changes', () => {
+  const base = {
+    state: { NativePlayerControls: () => null },
+    view: { position: 10, chapters: [] },
+    opened: 'audio',
+    live: { live: true, behind: 5, channelId: '3', window: { start: 0, edge: 30, seekable: true } },
+  } as unknown as ControlProps;
+  const next = { ...base, view: { ...base.view, position: 11 },
+    live: { ...base.live, behind: 6, window: { ...base.live.window!, start: 1, edge: 31 } } };
+  expect(sameControls(base, next)).toBe(true);
+  expect(sameControls(base, { ...next, live: { ...next.live, behind: 0 } })).toBe(false);
+  expect(sameControls(base, { ...next, live: { ...next.live, channelId: '4' } })).toBe(false);
 });
