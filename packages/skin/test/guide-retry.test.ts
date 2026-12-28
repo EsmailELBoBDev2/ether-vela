@@ -376,6 +376,10 @@ test('native guide chrome can retain its view across listing-only deliveries', a
     expect(guide).not.toBeNull();
     expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, channels: [...guideClockRows(guide)] },
       tile: { ...ready.tile } })).toBe(true);
+    expect(sameGuideChrome(ready, { ...ready, clock: 'next minute',
+      guide: { ...guide, nowMinute: guide.nowMinute + 1, days: guide.days.map(day => ({ ...day })) } }, true)).toBe(true);
+    expect(sameGuideChrome(ready, { ...ready,
+      guide: { ...guide, days: guide.days.map(day => ({ ...day, label: 'new label' })) } }, true)).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, minutes: guide.minutes + 30 } })).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, tile: { ...ready.tile, fullscreen: true } })).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, tuneOrder: [...guide.tuneOrder] } })).toBe(false);

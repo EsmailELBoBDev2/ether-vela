@@ -26,6 +26,11 @@ export function trackGuideChannel(channel: GuideChannel, clock: (now: number) =>
   return channel;
 }
 
+export function copyGuideChannelClock(from: GuideChannel, to: GuideChannel): GuideChannel {
+  const clock = channels.get(from);
+  return clock ? trackGuideChannel(to, clock) : to;
+}
+
 // The timeline translates geometry across days. Carry the original absolute times with it.
 export function placeGuideProgramme(programme: GuideProgramme, offset: number): GuideProgramme {
   const placed = Object.defineProperties({} as GuideProgramme, Object.getOwnPropertyDescriptors(programme));
@@ -35,16 +40,18 @@ export function placeGuideProgramme(programme: GuideProgramme, offset: number): 
 }
 
 export function placeGuideChannel(channel: GuideChannel, listed: boolean, entries: GuideProgramme[]): GuideChannel {
-  const placed = { ...channel, listed, programmes: entries };
-  const clock = channels.get(channel);
-  return clock ? trackGuideChannel(placed, clock) : placed;
+  const placed = Object.defineProperties({} as GuideChannel, {
+    ...Object.getOwnPropertyDescriptors(channel),
+    ...Object.getOwnPropertyDescriptors({ listed, programmes: entries }),
+  });
+  return copyGuideChannelClock(channel, placed);
 }
 
 export function guideClockProgramme(programme: GuideProgramme, now: number | undefined): GuideProgramme {
   const clock = programmes.get(programme);
   if (!clock || now === undefined) return programme;
   const current = clock(now);
-  return {
+  return trackGuideProgramme({
     id: programme.id, name: programme.name, summary: programme.summary,
     at: programme.at, span: programme.span, rating: programme.rating, genre: programme.genre, tone: programme.tone,
     get startLabel() { return programme.startLabel; },
@@ -57,9 +64,9 @@ export function guideClockProgramme(programme: GuideProgramme, now: number | und
     get remainingLabel() { return current.remainingLabel; },
     get startsInLabel() { return current.startsInLabel; },
     get startsLabel() { return current.startsLabel; },
-    replay: current.replay,
+    replay: current.replay, seriesEligible: programme.seriesEligible,
     archiveRange: current.archiveRange,
-  };
+  }, clock, rawProgrammes.get(programme));
 }
 
 export function guideClockChannel(channel: GuideChannel, now: number | undefined): GuideChannel {
@@ -70,8 +77,7 @@ export function guideClockChannel(channel: GuideChannel, now: number | undefined
   let current: ChannelClock | undefined;
   let entries: GuideProgramme[] | undefined;
   const read = () => current ??= clock(now);
-  const value = {
-    ...channel,
+  const fields = {
     get now() { return read().now; },
     get next() { return read().next; },
     get nowId() { return read().nowId; },
@@ -85,6 +91,10 @@ export function guideClockChannel(channel: GuideChannel, now: number | undefined
     get nowStartOver() { return read().nowStartOver; },
     get programmes() { return entries ??= channel.programmes.map(programme => guideClockProgramme(programme, now)); },
   };
+  const value = Object.defineProperties({} as GuideChannel, {
+    ...Object.getOwnPropertyDescriptors(channel),
+    ...Object.getOwnPropertyDescriptors(fields),
+  });
   channelViews.set(channel, { now, value });
   return value;
 }

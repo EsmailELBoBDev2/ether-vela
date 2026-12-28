@@ -1,5 +1,5 @@
 import { calendarDay, dateText } from '../i18n/date';
-import { guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme, type GuideProgrammeFacts } from './guide-clock';
+import { copyGuideChannelClock, guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme, type GuideProgrammeFacts } from './guide-clock';
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
@@ -94,6 +94,18 @@ interface Listings { channels: Channel[]; archiveDays: Map<string, number>; prog
 // the same window, so expanding the initial 30 channels to 48 does not reissue
 // the first 30 channels' listings (and their image grants).
 interface ListingEntry { at: number; expires: number; lastReady?: Programme[]; archiveDays?: number; ready?: boolean; read?: object; value: Promise<ChannelListings> }
+
+// Some adapters return fresh objects for identical JSON, even when a listing
+// envelope only changed its validity time. Keep the facts and projections.
+function sameGuideWireValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((value, i) => sameGuideWireValue(value, b[i]));
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameGuideWireValue(left[key], right[key]));
+}
+
 class GuideScope {
   lineup?: LineupEntry;
   readonly cache = new Map<string, { at: number; read?: object; value: Promise<Listings> }>();
@@ -201,7 +213,12 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
         const value = page.then(rows => {
           const answer = rows.get(id);
           if (!answer) throw new Error('Missing channel in guide window');
-          if (answer.ready || !previous?.lastReady?.length) return answer;
+          if (answer.ready) {
+            const prior = previous?.lastReady;
+            return prior && prior !== answer.programmes && sameGuideWireValue(prior, answer.programmes)
+              ? { ...answer, programmes: prior } : answer;
+          }
+          if (!previous?.lastReady?.length) return answer;
           const programmes = new Map([...previous.lastReady, ...answer.programmes].map(p => [guideProgrammeKey(p), p]));
           return { ...answer, programmes: [...programmes.values()].sort(byStart) };
         });
@@ -320,12 +337,26 @@ function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: o
   entry.value = readLineup(api, channels => {
     guideModelTrace('first lineup page', channels.length);
     opening?.update(channels);
-  }, opening ? channels => opening.update(channels) : undefined).then(channels => {
+  }, opening ? channels => opening.update(channels) : undefined).then(async channels => {
     guideModelTrace('whole lineup', channels.length);
     entry.opening = undefined;
-    entry.refreshing = undefined;
     const previous = hit?.last;
-    entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
+    let unchanged = previous?.length === channels.length;
+    let reused: Channel[] | undefined;
+    if (previous) {
+      let deadline = performance.now() + 8;
+      for (let i = 0; i < Math.min(channels.length, previous.length); i++) {
+        if (channels[i] === previous[i]) continue;
+        if (sameGuideWireValue(previous[i], channels[i])) (reused ??= channels.slice())[i] = previous[i]!;
+        else unchanged = false;
+        if (i % 64 === 63 && performance.now() >= deadline) {
+          await yieldGuideRows();
+          deadline = performance.now() + 8;
+        }
+      }
+    }
+    entry.refreshing = undefined;
+    entry.last = unchanged && previous ? previous : reused ?? channels;
     return entry.last;
   }, error => {
     if (scope.lineup === entry) {
@@ -953,18 +984,28 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
       const live = (currentByChannel.get(channel.id) ?? []);
       const loaded = window.loaded.has(channel.id);
       const archiveDays = window.archiveDays.get(channel.id) ?? channel.archiveDays;
-      const previous = projected.get(channel.id);
-      if (previous && previous.channel === channel && previous.images === images && previous.locale === projectionLocale
-        && previous.archive === offer.archive && previous.archiveDays === archiveDays && previous.loaded === loaded
-        && previous.value.listingsUnavailable === window.unavailable.has(channel.id)
-        && (!compactFacts || previous.compactFacts)
-        && sameListings(previous.entries, entries) && sameListings(previous.live, live)) return previous.value;
-      const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
+      const cached = projected.get(channel.id);
+      const previous = cached && cached.channel === channel && cached.images === images && cached.locale === projectionLocale
+        && cached.archive === offer.archive && cached.archiveDays === archiveDays && (!compactFacts || cached.compactFacts)
+        ? cached : undefined;
+      const sameCells = previous && sameListings(previous.entries, entries);
+      const sameLive = previous && sameListings(previous.live, live);
+      const unavailable = window.unavailable.has(channel.id);
+      if (sameCells && sameLive && previous.loaded === loaded && previous.value.listingsUnavailable === unavailable) return previous.value;
+      // A longer/different window often overlaps the previous answer. The
+      // earlier cells already have their labels, geometry and clock facts.
+      const painted = !sameCells && previous
+        ? new Map(previous.entries.map((programme, i) => [programme, previous.value.programmes[i]!])) : undefined;
       const value = Object.assign(guideRow(channel, images, archiveDays), {
-        listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: loaded,
-        programmes: entries.map(p => projectGuideProgramme(p, facts(p), programmeClock, archiveDays)),
+        listingsUnavailable: unavailable, listed: entries.length > 0, listingsLoaded: loaded,
+        programmes: sameCells ? previous.value.programmes
+          : entries.map(p => painted?.get(p) ?? projectGuideProgramme(p, facts(p), programmeClock, archiveDays)),
       });
-      if (entries.length || live.length) trackGuideChannel(value, guideChannelClock(liveEntries, archiveDays, offer, locale));
+      if (sameLive) copyGuideChannelClock(previous.value, value);
+      else if (entries.length || live.length) {
+        const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
+        trackGuideChannel(value, guideChannelClock(liveEntries, archiveDays, offer, locale));
+      }
       projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, archiveDays, compactFacts, loaded, entries, live, value });
       return value;
     };

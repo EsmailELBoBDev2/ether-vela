@@ -1,5 +1,6 @@
 #include "GuideDrawing.h"
 
+#include <chrono>
 #include <apmf/component.h>
 #include <apmf/iface/com/amazon/apmf/InvalidArgumentError.h>
 #include <apmf/iface/com/amazon/kepler/input/events/KeyCode.h>
@@ -316,6 +317,8 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         // Fire TV Stick 4K Select delivers its display callbacks with a zero SDK timestamp.
         // Use the monotonic clock shared with the key handler to measure elapsed motion.
         const auto now = monotonicNow();
+        using namespace std::chrono;
+        drawing_->engine.setWallTime(duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
         const auto changed = drawing_->engine.advance(now);
         if (changed && diagnostics_) drawing_->traceAdvance(now, monotonicNow());
         if (diagnostics_ && traceFrames_ > 0) {
@@ -336,6 +339,10 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         }
         if (changed || held_ || decoding) requestFrame();
         return true;
+    }
+
+    void dispatchClock() {
+        if (active_) requestFrame();
     }
 
     void dispatchData(View<IJsArray> args) {
@@ -482,6 +489,7 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
         if (name == "artwork") guide->dispatchArtwork(args);
         else if (name == "data") guide->dispatchData(args);
         else if (name == "lineup") guide->dispatchLineup(args);
+        else if (name == "clock") guide->dispatchClock();
     }
 
     void updateLayout(View<IView> view, View<ILayout> layout) {

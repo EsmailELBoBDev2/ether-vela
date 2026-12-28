@@ -424,6 +424,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         look={look}
         channel={picked.channel}
         programme={picked.programme}
+        localClock={Surface?.compactListings === true}
         small={small}
         still={still}
         side={landscape ? 12 : side}

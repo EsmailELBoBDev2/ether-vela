@@ -172,6 +172,7 @@ struct Data {
     double minutes = 1;
     double now = -1;
     std::optional<double> clockMinute;
+    Json clockFormat;
     float scale = 4, row = 96, rail = 320, ruler = 44;
     std::vector<Tick> ticks;
     std::vector<Range> loaded;
@@ -679,7 +680,8 @@ struct GuideEngine::State {
     }
 
     // Edges are expressed in the direction of travel so fresher coverage
-    // always raises the limit. The timeout starts when the glide slows down.
+    // always raises the limit. Horizontal travel spends the loaded runway
+    // before starting its grace period at the blocked edge.
     static double stepWithinListings(Glide& glide, double edge, double at, double speed,
                                      double seconds, int64_t now) {
         const double runway = std::max(0.0, edge - at);
@@ -688,11 +690,11 @@ struct GuideEngine::State {
             glide.loadedEdge = edge;
             return speed * seconds;
         }
-        if (!glide.waitingSince || edge > glide.loadedEdge + endInset) {
-            glide.waitingSince = now;
-            glide.loadedEdge = edge;
-        }
-        if (now - glide.waitingSince >= noListingsProgressNs) return speed * seconds;
+        if (edge > glide.loadedEdge + endInset) glide.waitingSince = 0;
+        glide.loadedEdge = edge;
+        if (horizontal(glide.key) && runway > endInset) glide.waitingSince = 0;
+        else if (!glide.waitingSince) glide.waitingSince = now;
+        if (glide.waitingSince && now - glide.waitingSince >= noListingsProgressNs) return speed * seconds;
         const double velocity = std::clamp(runway / slowdownSeconds, speed / 8, speed);
         return std::min(runway, velocity * seconds);
     }
@@ -1110,6 +1112,7 @@ std::shared_ptr<GuideEngine::DataPacket> GuideEngine::decodeData(std::string_vie
         }
         static const Json missing;
         const auto& format = packet->raw.get("format");
+        packet->data.clockFormat = format;
         packet->data.digits = format.get("digits").array;
         for (const auto& row : packet->raw.get("rows").array) {
             const auto drawing = packet->drawings.find(row.get("id").string);
@@ -1118,6 +1121,24 @@ std::shared_ptr<GuideEngine::DataPacket> GuideEngine::decodeData(std::string_vie
         }
         return packet;
     } catch (...) { return {}; }
+}
+
+void GuideEngine::setWallTime(int64_t epochMilliseconds) noexcept {
+    if (!state || !state->hasData) return;
+    auto& s = *state;
+    auto& data = s.data;
+    if (data.clockFormat.kind != Json::Kind::Object) return;
+    const auto minute = std::floor(epochMilliseconds / millisecondsPerMinute);
+    if (data.clockMinute == minute && !data.nowLabel.empty()) return;
+    try {
+        auto label = localTime(epochMilliseconds, data.clockFormat);
+        if (label.empty()) return;
+        data.clockMinute = minute;
+        const double relative = minute - data.origin;
+        data.now = relative >= 0 && relative < data.minutes ? relative : -1;
+        data.nowLabel = std::move(label);
+        s.dirty = true;
+    } catch (...) {}
 }
 
 std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) noexcept {

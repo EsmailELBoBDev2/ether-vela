@@ -68,6 +68,17 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
   const onArtwork = useSurfaceArtwork(ref);
   const tracedListings = useRef(false);
   useLineup(ref, channels, active);
+  useEffect(() => {
+    if (!active) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wake = () => {
+      // This only requests a frame. The native view reads and renders its own clock.
+      sendSurfaceCommand(ref, 'clock', []);
+      timer = setTimeout(wake, 60_000 - Date.now() % 60_000 + 50);
+    };
+    wake();
+    return () => clearTimeout(timer);
+  }, [active]);
   const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
   const previous = useRef<readonly unknown[]>([]);
   const [recovery, recover] = useReducer((serial: number) => serial + 1, 0);

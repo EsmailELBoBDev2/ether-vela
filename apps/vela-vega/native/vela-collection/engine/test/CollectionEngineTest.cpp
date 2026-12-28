@@ -301,6 +301,35 @@ void patchBeforeLane() {
     std::puts("PASS ordered patches and focus commands arriving before a lane");
 }
 
+void shelfGlideWaitsForArtwork() {
+    CollectionEngine engine;
+    engine.setSize(300, 195, 1);
+    engine.setLayout(R"({"generation":1,"mode":"rows","lanes":[
+        {"id":"first","total":2,"cardHeight":200,"cardWidth":140},
+        {"id":"next","total":2,"cardHeight":200,"cardWidth":140},
+        {"id":"last","total":2,"cardHeight":200,"cardWidth":140}]})");
+    engine.setPatches(patch(1, "first", 0, 2));
+    engine.setPatches(patch(2, "next", 0, 2, true));
+    engine.setPatches(patch(3, "last", 0, 2));
+    engine.focus(true);
+    engine.advance(second);
+    std::array<ImageRequest, 48> requests{};
+    const auto count = engine.imageRequests(requests.data(), requests.size());
+    CHECK(count == 2);
+    const std::string first(requests[0].key), secondPoster(requests[1].key);
+    engine.key(Key::Down, true, second);
+    for (int i = 1; i <= 45; ++i) engine.advance(second + i * frame);
+    CHECK(engine.headerOffset() >= -5.01f);
+    engine.setImageReady(first, true);
+    for (int i = 46; i <= 60; ++i) engine.advance(second + i * frame);
+    CHECK(engine.headerOffset() >= -5.01f);
+    engine.setImageUnavailable(secondPoster);
+    for (int i = 61; i <= 115; ++i) engine.advance(second + i * frame);
+    CHECK(engine.headerOffset() < -200.f);
+    engine.key(Key::Down, false, 3 * second);
+    std::puts("PASS Home waits for approaching posters and resumes the same hold");
+}
+
 struct DelayedPages {
     std::array<int, 835> due{};
     std::array<bool, 835> sent{};
@@ -388,6 +417,7 @@ int main() {
     menus();
     wrappedCardPaint();
     patchBeforeLane();
+    shelfGlideWaitsForArtwork();
     scale(Key::Down);
     scale(Key::Right);
 }

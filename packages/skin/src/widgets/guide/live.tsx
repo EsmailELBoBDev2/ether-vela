@@ -120,7 +120,7 @@ export function useLiveView(active = true, chromeOnly = false): LiveView {
   const read = useCallback(() => {
     if (active) {
       const next = controller?.view() ?? IDLE;
-      if (!chromeOnly || controller?.guideView.filter === 'listed' || !sameGuideChrome(retained.current.view, next)) {
+      if (!chromeOnly || controller?.guideView.filter === 'listed' || !sameGuideChrome(retained.current.view, next, true)) {
         retained.current.view = next;
       }
     }

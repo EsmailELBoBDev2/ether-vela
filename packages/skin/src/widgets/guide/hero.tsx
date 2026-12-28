@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import { memo, useDeferredValue, useLayoutEffect, useState } from 'react';
-import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme, type LiveRecordings } from '@vela/core';
+import { catchUpRefusalMessage, guideClockProgramme, msg, type GuideChannel, type GuideProgramme, type LiveRecordings } from '@vela/core';
 import { controlHeight } from '../../control-height';
 import { PagePaint } from '../../page-paint';
 import { guideHeroPaint } from './hero-paint';
@@ -15,6 +15,7 @@ import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
 import { RecordingPills } from './recording';
+import { useGuideClockEpoch } from './clock';
 
 interface HeroProps {
   look: GuideLook;
@@ -35,6 +36,7 @@ interface HeroProps {
   sidebar?: boolean;
   phone?: boolean;
   tileMarksLive?: boolean;
+  localClock?: boolean;
   onWatch(channelId: string): void;
   /** The server offers catch-up: Start over and Replay act here, and a past programme says why it cannot. */
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
@@ -42,9 +44,10 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false }: HeroProps) {
   const lightweight = useGuideLightweight();
   const deferArtwork = useDeferredValue(lightweight);
+  const epoch = useGuideClockEpoch(localClock && !lightweight);
   if (lightweight) return null;
   const fitCopy = spacious && !compact && !!programme;
   const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;
@@ -96,7 +99,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
             <PhoneProgrammeCopy look={look} channel={channel} programme={programme} tileMarksLive={tileMarksLive}
               onWatch={onWatch} onReplay={onReplay} recordings={recordings} />
           ) : programme ? (
-            <ProgrammeCopy height={height - top - bottom} onRequiredHeight={onRequiredHeight} look={look} channel={channel} programme={programme} small={small || compact} onWatch={onWatch} onReplay={onReplay} recordings={recordings} spacious={spacious} compact={compact} sidebar={sidebar} />
+            <ProgrammeCopy height={height - top - bottom} onRequiredHeight={onRequiredHeight} look={look} channel={channel} programme={guideClockProgramme(programme, epoch)} small={small || compact} onWatch={onWatch} onReplay={onReplay} recordings={recordings} spacious={spacious} compact={compact} sidebar={sidebar} />
           ) : (
             <ChannelCopy look={look} channel={channel} small={small} sidebar={sidebar} onWatch={onWatch} />
           )}

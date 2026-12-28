@@ -199,6 +199,9 @@ private:
     Point origin_;
 };
 
+struct CollectionView;
+std::vector<CollectionView*> mountedCollections;
+
 struct CollectionView : ApmfBase<CollectionView, IViewDelegate, IViewLifecycleListener,
                                  IFocusChangeListener, IFrameEventListener, IEventDelegate, IAccessibilityDelegate> {
     CollectionView(bool list, View<IGraphicsModule> graphics, View<IFocusManager> focus,
@@ -218,15 +221,32 @@ struct CollectionView : ApmfBase<CollectionView, IViewDelegate, IViewLifecycleLi
 
     void onMount(View<IView>) {
         mounted_ = true;
+        if (!list_) mountedCollections.push_back(this);
         focus_->getFocusState()->setFocusable(view_, active_);
         requestFocus();
         requestFrame();
     }
 
     void onUnmount(View<IView>) {
+        mountedCollections.erase(std::remove(mountedCollections.begin(), mountedCollections.end(), this),
+                                 mountedCollections.end());
         mounted_ = frameRequested_ = focused_ = false;
         held_.reset();
         drawing_->engine.focus(false);
+    }
+
+    std::optional<float> unpaintedShelfEdge(View<IView> scroll, float top, float bottom, float advance) const {
+        if (!active_ || !shelves_) return {};
+        const auto frame = view_.TryQueryInterface<IView4>();
+        if (!frame) return {};
+        const float edge = frame->getGlobalLocation().y;
+        if (edge + frame->getSize().height <= top || edge >= bottom + advance) return {};
+        for (auto parent = view_->getParent(); parent; parent = parent->getParent()) {
+            if (parent != scroll) continue;
+            if (!drawing_->engine.visibleShelfReady()) return std::max(0.f, edge - bottom);
+            break;
+        }
+        return {};
     }
 
     void resize(Size size) {
@@ -292,6 +312,7 @@ struct CollectionView : ApmfBase<CollectionView, IViewDelegate, IViewLifecycleLi
             const auto key = args->getString(0);
             const auto bytes = args->getString(1);
             if (drawing_->artwork.receive(asStd(key), asStd(bytes))) drawing_->engine.setImageReady(asStd(key), true);
+            else if (drawing_->artwork.unavailable(asStd(key))) drawing_->engine.setImageUnavailable(asStd(key));
             requestFrame();
         } else if (name == "activate") {
             drawing_->engine.activate();
@@ -475,6 +496,19 @@ struct CollectionFactory : ApmfBase<CollectionFactory, IViewManagerFactory> {
         return Ptr<CollectionManager>::Make(name == "VelaList", view, graphics);
     }
 };
+}
+
+namespace vela::collection::kepler {
+float homePosterRunway(View<IView> scroll, float advance) {
+    const auto frame = scroll.TryQueryInterface<IView4>();
+    if (!frame) return advance;
+    const float top = frame->getGlobalLocation().y;
+    const float bottom = top + frame->getSize().height;
+    for (const auto* shelf : mountedCollections) {
+        if (const auto edge = shelf->unpaintedShelfEdge(scroll, top, bottom, advance)) advance = std::min(advance, *edge);
+    }
+    return advance;
+}
 }
 
 APMF_COMPONENT("/org.vela.vega.collection", vela::collection::kepler::CollectionFactory);
