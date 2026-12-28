@@ -88,17 +88,36 @@ export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
 interface Listings { channels: Channel[]; archiveDays: Map<string, number>; programmes: Programme[]; loaded: Set<string>; unavailable: Set<string>; retryAt?: number }
-const cache = new Map<string, { at: number; read?: object; value: Promise<Listings> }>();
 // Viewport channel sets overlap. Reuse each channel's completed pages within
 // the same window, so expanding the initial 30 channels to 48 does not reissue
 // the first 30 channels' listings (and their image grants).
 interface ListingEntry { at: number; expires: number; lastReady?: Programme[]; archiveDays?: number; ready?: boolean; read?: object; value: Promise<ChannelListings> }
-const channelListings = new Map<string, Map<string, ListingEntry>>();
-function retainedListings(scope: string, id: string, from: number, until: number, read?: object): ChannelListings | undefined {
+class GuideScope {
+  lineup?: LineupEntry;
+  readonly cache = new Map<string, { at: number; read?: object; value: Promise<Listings> }>();
+  readonly listings = new Map<string, Map<string, ListingEntry>>();
+  readonly projections = new Map<number, Map<string, Projection>>();
+}
+
+const guideScopes = new Map<string, GuideScope>();
+function guideScope(id: string): GuideScope {
+  const scope = guideScopes.get(id) ?? new GuideScope();
+  guideScopes.delete(id);
+  guideScopes.set(id, scope);
+  if (guideScopes.size > 2) guideScopes.delete(guideScopes.keys().next().value!);
+  return scope;
+}
+
+/** Pending work holds its original cache object and cannot restore a dropped scope. */
+export function dropGuideScopes(serverId?: string): void {
+  if (serverId === undefined) guideScopes.clear();
+  else for (const id of guideScopes.keys()) if (id.startsWith(`${serverId}|`)) guideScopes.delete(id);
+}
+
+function retainedListings(scope: GuideScope, id: string, from: number, until: number, read?: object): ChannelListings | undefined {
   const pieces: { from: number; until: number; row: ListingEntry }[] = [];
-  for (const [key, rows] of channelListings) {
-    if (!key.startsWith(`${scope}|`)) continue;
-    const [a, b] = key.split('|').slice(-2).map(Number);
+  for (const [key, rows] of scope.listings) {
+    const [a, b] = key.split('|').map(Number);
     const row = rows.get(id);
     if (a === undefined || b === undefined || !row?.ready || read && row.read !== read || b <= from || a >= until) continue;
     pieces.push({ from: a, until: b, row });
@@ -117,8 +136,9 @@ function retainedListings(scope: string, id: string, from: number, until: number
   }
 }
 /** Every page of one window, shared by the minute-by-minute re-projections of that window. */
-function listings(api: GuideApi, scope: string, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: { channels: Channel[]; anchor?: string }): Promise<Listings> {
-  const key = `${scope}|${from}|${until}|${ids?.join(",") ?? "*"}|${initialLineup}|${opening ? 'opening' : ''}`;
+function listings(api: GuideApi, scope: GuideScope, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: { channels: Channel[]; anchor?: string }): Promise<Listings> {
+  const { cache, listings: channelListings } = scope;
+  const key = `${from}|${until}|${ids?.join(",") ?? "*"}|${initialLineup}|${opening ? 'opening' : ''}`;
   const hit = cache.get(key);
   if (!opening && ids === undefined && hit && (!read || hit.read === read)) return hit.value;
   const value = (async () => {
@@ -132,7 +152,7 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
     const requested = opening
       ? [...new Set([...firstRows, ...(ids ?? []).filter(id => lineup.index.has(id))])]
       : ids && [...new Set([...firstRows, ...ids.filter(id => lineup.index.has(id))])];
-    const windowKey = `${scope}|${from}|${until}`;
+    const windowKey = `${from}|${until}`;
     let entries = channelListings.get(windowKey);
     if (!entries) {
       entries = new Map();
@@ -254,11 +274,10 @@ class OpeningLineup {
 }
 
 type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object; dirty?: boolean };
-const channelCache = new Map<string, LineupEntry>();
 
 /** Keep only a small screenful of channel metadata around a previously focused row. */
 export function guideOpeningRows(scope: string, anchor: string, group?: string): Channel[] | undefined {
-  const channels = channelCache.get(scope)?.last;
+  const channels = guideScopes.get(scope)?.lineup?.last;
   if (!channels) return undefined;
   const lineup = guideLineup(channels);
   const index = lineup.index.get(anchor);
@@ -268,8 +287,8 @@ export function guideOpeningRows(scope: string, anchor: string, group?: string):
   const start = Math.max(0, Math.min(position - 8, rows.length - 30));
   return rows.length ? rows.slice(start, start + 30) : undefined;
 }
-function channelMetadata(api: GuideApi, scope: string, now: number, read?: object): Promise<Channel[]> {
-  const hit = channelCache.get(scope);
+function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: object): Promise<Channel[]> {
+  const hit = scope.lineup;
   if (hit && !hit.dirty && (!read || hit.read === read)) return hit.value;
   // Ether revalidates each page with If-None-Match. An unchanged list keeps its
   // identity, and a transient revalidation failure cannot erase a usable lineup.
@@ -285,38 +304,40 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
     entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
     return entry.last;
   }, error => {
-    if (channelCache.get(scope) === entry) {
-      if (hit?.last && (guideRetryable(error) || guidePagesExpired(error))) channelCache.set(scope, { at: now - FRESH, value: Promise.resolve(hit.last), last: hit.last, dirty: true });
-      else channelCache.delete(scope);
+    if (scope.lineup === entry) {
+      if (hit?.last && (guideRetryable(error) || guidePagesExpired(error))) scope.lineup = { at: now - FRESH, value: Promise.resolve(hit.last), last: hit.last, dirty: true };
+      else scope.lineup = undefined;
     }
     throw error;
   });
-  channelCache.set(scope, entry);
+  scope.lineup = entry;
   return entry.value;
 }
 
 /** Revalidate metadata alone. An unchanged lineup leaves the programme windows intact. */
 export async function refreshGuideLineup(api: GuideApi, scope: string, clock: () => number,
   schedule: GuideReadOptions['scheduleRequest']): Promise<boolean> {
-  const previous = channelCache.get(scope)?.last;
+  if (!guideScopes.get(scope)?.lineup?.last) return false;
+  const retained = guideScope(scope);
+  const previous = retained.lineup?.last;
   if (!previous) return false;
   const current = await guideRetry(scope).run(api, clock,
-    guarded => channelMetadata(guarded, scope, clock(), {}), schedule);
-  return current !== previous && channelCache.get(scope)?.last === current;
+    guarded => channelMetadata(guarded, retained, clock(), {}), schedule);
+  return current !== previous && guideScopes.get(scope) === retained && retained.lineup?.last === current;
 }
 
 /** Open as soon as the pages read so far can show the requested channel and its neighbours. */
-async function openingLineup(api: GuideApi, scope: string, now: number, needs: string[], read?: object): Promise<Channel[]> {
+async function openingLineup(api: GuideApi, scope: GuideScope, now: number, needs: string[], read?: object): Promise<Channel[]> {
   const whole = channelMetadata(api, scope, now, read);
-  return channelCache.get(scope)?.opening?.read(whole, needs) ?? whole;
+  return scope.lineup?.opening?.read(whole, needs) ?? whole;
 }
 
-function cachedOpeningLineup(api: GuideApi, scope: string, now: number, rows: Channel[], read?: object): Promise<Channel[]> {
+function cachedOpeningLineup(api: GuideApi, scope: GuideScope, now: number, rows: Channel[], read?: object): Promise<Channel[]> {
   const whole = channelMetadata(api, scope, now, read);
   // The partial projection can finish first. The controller requests the whole
   // lineup again after publishing it and shares this already running read.
-  if (!channelCache.get(scope)?.last) void whole.catch(() => {});
-  return channelCache.get(scope)?.last ? whole : Promise.resolve(rows);
+  if (!scope.lineup?.last) void whole.catch(() => {});
+  return scope.lineup?.last ? whole : Promise.resolve(rows);
 }
 
 const midnightCache = new Map<string, number>();
@@ -387,32 +408,40 @@ const picture = (artwork: ArtworkRef[], kinds: ArtworkRef['kind'][], width: numb
 };
 
 // Channel objects are shared by the metadata cache. Keep image-provider variants separate.
-const channelLogos = new WeakMap<Channel, Map<Images | undefined, string>>();
+// Connections can supply a new image provider on each visit. Keep only variants
+// still referenced by a live model, along with the variant without a provider.
+const noGuideImages = {};
+const channelLogos = new WeakMap<Channel, WeakMap<object, string>>();
 function channelLogo(channel: Channel, images?: Images): string {
   let variants = channelLogos.get(channel);
-  if (!variants) { variants = new Map(); channelLogos.set(channel, variants); }
-  if (!variants.has(images)) variants.set(images, picture(channel.artwork, ['logo', 'channel'], 160, 90, images).url);
-  return variants.get(images)!;
+  if (!variants) { variants = new WeakMap(); channelLogos.set(channel, variants); }
+  const key = images ?? noGuideImages;
+  const cached = variants.get(key);
+  if (cached !== undefined) return cached;
+  const logo = picture(channel.artwork, ['logo', 'channel'], 160, 90, images).url;
+  variants.set(key, logo);
+  return logo;
 }
 
 interface Projection {
   channel: Channel; images: Images | undefined; locale: string; archive: boolean; archiveDays: number | undefined; loaded: boolean;
   entries: Programme[]; live: Programme[]; value: GuideChannel;
 }
-const projections = new Map<string, Map<string, Projection>>();
+
 /** Rows kept for channels the viewport has left, per day. */
 const KEPT_ROWS = 512;
 
 // Every channel as a row without listings, shared by all days and answers of one lineup.
-const blankRows = new WeakMap<Channel[], Map<Images | undefined, Promise<GuideChannel[]>>>();
+const blankRows = new WeakMap<Channel[], WeakMap<object, Promise<GuideChannel[]>>>();
 function blankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>): Promise<GuideChannel[]> {
   let variants = blankRows.get(channels);
-  if (!variants) { variants = new Map(); blankRows.set(channels, variants); }
-  let rows = variants.get(images);
+  if (!variants) { variants = new WeakMap(); blankRows.set(channels, variants); }
+  const key = images ?? noGuideImages;
+  let rows = variants.get(key);
   if (!rows) {
     const prepared = prepareBlankGuideRows(channels, images, visible);
-    variants.set(images, prepared);
-    void prepared.catch(() => variants.delete(images));
+    variants.set(key, prepared);
+    void prepared.catch(() => variants.delete(key));
     rows = prepared;
   }
   return rows;
@@ -543,10 +572,10 @@ export function advanceGuideClock(model: GuideModel, now: number): GuideModel {
 export async function loadGuide(api: GuideApi, day: number, now: number, scope: string, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions): Promise<GuideModel> {
   const started = Date.now();
   return guideRetry(scope).run(api, options?.clock ?? (() => now + Date.now() - started),
-    guarded => projectGuide(guarded, day, now, scope, images, localeJSON, channelIds, range, options), options?.scheduleRequest);
+    guarded => projectGuide(guarded, day, now, guideScope(scope), images, localeJSON, channelIds, range, options), options?.scheduleRequest);
 }
 
-async function projectGuide(api: GuideApi, day: number, now: number, scope: string, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions): Promise<GuideModel> {
+async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions): Promise<GuideModel> {
   const firstDay = -Math.max(0, Math.min(30, Math.floor(options?.archiveDays ?? 0)));
   const prelude = day === -1 && options?.previousHalfHour && firstDay === 0;
   if (!Number.isInteger(day) || (day < firstDay && !prelude) || day >= DAYS) throw new Error('Invalid guide day');
@@ -599,7 +628,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     .map(window => ({ ...window, until: Math.min(window.until, currentLimit) }))
     .filter(window => window.from < window.until);
   const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening)));
-  const partialLineup = !!opening && window.channels !== channelCache.get(scope)?.last;
+  const partialLineup = !!opening && window.channels !== scope.lineup?.last;
   const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
   const grouped = group(window.programmes.filter(p => times(p).from < end && times(p).until > start));
@@ -663,11 +692,11 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     });
     const nowMinute = now >= start && now < end ? (now - start) / MINUTE : -1;
     const lineup = guideLineup(window.channels);
-    const projectionKey = `${scope}|${start}`;
-    let projected = projections.get(projectionKey);
+    const { projections } = scope;
+    let projected = projections.get(start);
     if (!projected) {
-      projected = new Map(); projections.set(projectionKey, projected);
-      for (const key of projections.keys()) if (projections.size > 8 && key !== projectionKey) projections.delete(key);
+      projected = new Map(); projections.set(start, projected);
+      for (const key of projections.keys()) if (projections.size > 8 && key !== start) projections.delete(key);
     }
     const locale = localeContext();
     const projectionLocale = JSON.stringify(locale);
@@ -844,17 +873,16 @@ export function guideFocus(at: string, now: number, localeJSON?: string, archive
 export async function liveIdentity(api: GuideApi, channelId: string, now: number, localeJSON?: string, scope?: string) {
   if (scope) {
     const started = Date.now();
-    return guideRetry(scope).run(api, () => now + Date.now() - started, guarded => identity(guarded, channelId, now, localeJSON, scope));
+    return guideRetry(scope).run(api, () => now + Date.now() - started, guarded => identity(guarded, channelId, now, localeJSON, guideScope(scope)));
   }
   return identity(api, channelId, now, localeJSON);
 }
 
-async function identity(api: GuideApi, channelId: string, now: number, localeJSON?: string, scope?: string) {
-  const known = scope && channelCache.get(scope)?.last?.find(channel => channel.id === channelId);
+async function identity(api: GuideApi, channelId: string, now: number, localeJSON?: string, scope?: GuideScope) {
+  const known = scope && scope.lineup?.last?.find(channel => channel.id === channelId);
   if (known && scope) {
-    for (const [key, entries] of channelListings) {
-      if (!key.startsWith(`${scope}|`)) continue;
-      const [until, from] = key.split('|').slice(-2).reverse().map(Number);
+    for (const [key, entries] of scope.listings) {
+      const [from, until] = key.split('|').map(Number);
       const row = entries.get(channelId);
       if (!row?.ready || from === undefined || until === undefined || now < from || now >= until) continue;
       const programme = row.lastReady?.find(p => Date.parse(p.start) <= now && now < Date.parse(p.end));

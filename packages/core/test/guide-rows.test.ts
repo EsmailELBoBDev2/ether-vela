@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test';
-import { guideOpeningRows, loadGuide } from '../src/live/guide';
+import { dropGuideScopes, guideOpeningRows, loadGuide } from '../src/live/guide';
+import { Auth, initialAuth } from '../src/store/auth';
+import { Session } from '../src/store/session';
+import { StateBox } from '../src/store/state';
+import type { VelaState } from '../src/store';
+import { MemoryStore } from './helpers';
 import { guideClockRows } from '../src/live/guide-clock';
 import { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows } from '../src/live/guide-rows';
 import type { Channel, GuideWindowRequest } from '../src/wire';
@@ -204,3 +209,57 @@ test('two known channels do not gate or replace the first provider page', async 
     expect(guideRowById(guideClockRows(complete), 'c2')?.listed).toBe(true);
   } finally { finish(); }
 }, 3000);
+
+test('only the current and previous large guide scopes stay warm', async () => {
+  const loadScope = (scope: string) => load(scope, ['c1'], makeChannels(15_000));
+  await loadScope('large-a|viewer');
+  await loadScope('large-b|viewer');
+  expect(guideOpeningRows('large-a|viewer', 'c1')).toHaveLength(30);
+  await loadScope('large-c|viewer');
+  expect(guideOpeningRows('large-a|viewer', 'c1')).toBeUndefined();
+  expect(guideOpeningRows('large-b|viewer', 'c1')).toHaveLength(30);
+  expect(guideOpeningRows('large-c|viewer', 'c1')).toHaveLength(30);
+  await loadScope('large-b|viewer');
+  await loadScope('large-d|viewer');
+  expect(guideOpeningRows('large-c|viewer', 'c1')).toBeUndefined();
+  expect(guideOpeningRows('large-b|viewer', 'c1')).toHaveLength(30);
+});
+
+test('forgetting a server and signing out drop the retained guide lineups', async () => {
+  const platform = {
+    secrets: new MemoryStore(), device: { name: 'Test', platform: 'web' as const }, appVersion: 'test', artWidth: 640,
+    media: { containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hls: false, mse: false },
+  };
+  const session = new Session(platform);
+  const first = session.servers.add('ether', 'One', 'https://one.example');
+  const second = session.servers.add('ether', 'Two', 'https://two.example');
+  await load(`${first.id}|viewer`, ['c1'], makeChannels(15_000));
+  await load(`${second.id}|viewer`, ['c1'], makeChannels(15_000));
+  session.forget(first.id);
+  expect(guideOpeningRows(`${first.id}|viewer`, 'c1')).toBeUndefined();
+  expect(guideOpeningRows(`${second.id}|viewer`, 'c1')).toHaveLength(30);
+  await load('other-server|viewer', ['c1'], makeChannels(15_000));
+  session.selected = () => session.connection(second.id);
+  session.tokens = async () => null;
+  const auth = new Auth(new StateBox({ auth: initialAuth } as VelaState), session, platform);
+  // Sign-out clears the guide before refreshing public server options.
+  session.resetSession = () => {};
+  await auth.signOut();
+  expect(guideOpeningRows(`${second.id}|viewer`, 'c1')).toBeUndefined();
+  expect(guideOpeningRows('other-server|viewer', 'c1')).toBeUndefined();
+});
+
+test('a dropped scope is not restored by a pending 15,000-channel reply', async () => {
+  let requested!: () => void;
+  let complete!: (rows: Channel[]) => void;
+  const started = new Promise<void>(resolve => { requested = resolve; });
+  const response = new Promise<Channel[]>(resolve => { complete = resolve; });
+  const scope = 'large-delayed|viewer';
+  const source = { ...api(), guideLineup: () => { requested(); return response; } };
+  const pending = loadGuide(source as never, 0, NOW, scope, undefined, undefined, ['c1'], { from: 600, to: 780 }, { clock: () => NOW });
+  await started;
+  dropGuideScopes('large-delayed');
+  complete(makeChannels(15_000));
+  expect(guideClockRows(await pending)).toHaveLength(15_000);
+  expect(guideOpeningRows(scope, 'c1')).toBeUndefined();
+});
