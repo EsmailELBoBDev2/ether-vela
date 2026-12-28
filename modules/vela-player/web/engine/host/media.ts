@@ -70,9 +70,11 @@ export async function activateSource(
   retry?: DecoderRetry,
   joinsLive?: boolean,
 ) {
-  if (joinsLive === undefined && context.session.current?.live)
-    joinsLive = usesLivePlaylistStart(context.session.current, position,
-      context.session.presentedLiveSession !== context.session.current.id);
+  if (joinsLive === undefined && context.session.current?.live) {
+    // Local source reloads of presented media already have a cursor from the actual stream.
+    joinsLive = context.session.presentedLiveSession !== context.session.current.id &&
+      usesLivePlaylistStart(context.session.current, position);
+  }
   if (initial && originalRefreshPending(context, context.session.controller.token())) {
     context.session.controller.suspend();
     return;
