@@ -34,13 +34,15 @@ export function appleGuidePaintRows(first: number, count: number, visible: numbe
   return { start: from, end: from + size };
 }
 
-/** Prepare a bounded window in the direction requested by the native touch gesture. */
-export function nativeTouchDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null }, minutes: number) {
+/** Keep programme drawings on both sides, plus the native gesture's predicted edge. */
+export function nativeTouchDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null },
+  minutes: number, wide = false) {
   const { from, to, requestedMinute } = viewport;
   const ahead = Math.min(120, to - from);
   const first = requestedMinute == null ? from : Math.min(from, Math.max(from - ahead, requestedMinute));
   const last = requestedMinute == null ? to : Math.max(to, Math.min(to + ahead, requestedMinute));
-  return { from: Math.max(0, first - 60), to: Math.min(minutes, last + 60) };
+  const gutter = wide ? 120 : 60;
+  return { from: Math.max(0, first - gutter), to: Math.min(minutes, last + gutter) };
 }
 
 type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite?: boolean };

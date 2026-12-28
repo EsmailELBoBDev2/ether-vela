@@ -136,6 +136,15 @@ test('touch preparation extends toward the fling within the timeline and a bound
   expect(nativeTouchDrawingWindow({ ...viewport, requestedMinute: 300 }, 720)).toEqual({ from: 180, to: 480 });
 });
 
+test('wide Android touch keeps prepared columns on both sides of a predicted edge', () => {
+  expect(nativeTouchDrawingWindow({ from: 300, to: 480, requestedMinute: 660 }, 1440, true))
+    .toEqual({ from: 180, to: 720 });
+  expect(nativeTouchDrawingWindow({ from: 300, to: 480, requestedMinute: 180 }, 1440, true))
+    .toEqual({ from: 60, to: 600 });
+  expect(nativeTouchDrawingWindow({ from: 30, to: 210, requestedMinute: 240 }, 300, true))
+    .toEqual({ from: 0, to: 300 });
+});
+
 test('native touch time commands keep the viewport row while channel commands still target a row', () => {
   const index = new Map([['visible', 18000], ['selected', 12]]);
   expect(nativeGuideCommandChannel(undefined, true, true, false, 'visible', 'selected', index)).toBe('');

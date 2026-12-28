@@ -236,7 +236,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       rows[row.id] = if (!row.unavailable && previous?.loaded == true &&
         (oldWindow || !row.loaded && row.intervals.cells.isEmpty()))
         previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
-      else retainDrawing(row, previous)
+      else retainDrawing(row, previous, visible)
     }
     if (old?.list != next.list) facts.clear()
     facts.putAll(next.facts)
@@ -271,14 +271,17 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       row.intervals.cells.filter { it.end > coverage.from && it.start < coverage.to }))
   }
 
-  private fun retainDrawing(row: GuideRow, previous: GuideRow?): GuideRow {
-    if (!row.loaded || row.unavailable || previous?.loaded != true || previous.startsAt != row.startsAt ||
-      previous.to < row.from || previous.from > row.to) return row
-    val from = minOf(row.from, maxOf(previous.from, row.from - 120))
-    val to = maxOf(row.to, minOf(previous.to, row.to + 120))
-    if (from == row.from && to == row.to) return row
-    return row.copy(from = from, to = to, intervals = GuideIntervals(
-      guideTouchRetainCells(previous.intervals.cells, row.intervals.cells, row.from, row.to, from, to)))
+  private fun retainDrawing(row: GuideRow, previous: GuideRow?, visible: GuideTimeRange): GuideRow {
+    if (!row.loaded || row.unavailable || previous?.loaded != true || previous.startsAt != row.startsAt) return row
+    val drawing = GuideTimeRange(row.from, row.to)
+    val old = GuideTimeRange(previous.from, previous.to)
+    val retained = guideTouchRetainedRange(drawing, old, visible)
+    if (retained == drawing) return row
+    if (old.to < drawing.from || old.from > drawing.to) {
+      return previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
+    }
+    return row.copy(from = retained.from, to = retained.to, intervals = GuideIntervals(
+      guideTouchRetainCells(previous.intervals.cells, row.intervals.cells, row.from, row.to, retained.from, retained.to)))
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -371,6 +374,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       from = maxOf(from, row.from + shift)
       to = minOf(to, row.to + shift)
     }
+    val retainedWidth = (to - from) * g.scale
     val covered = guideTouchCoveredOffset(x, target, (if (from.isFinite()) from else prepared?.from ?: 0.0) * g.scale,
       (if (to.isFinite()) to else prepared?.to ?: g.minutes) * g.scale, g.timeline)
     if (pointer >= 0 && nextX != x) {
@@ -378,7 +382,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       requestedMinute = g.requestedMinute(x, (target + ahead).coerceIn(0.0, g.maxX))
     }
     val scale = g.scale.toDouble()
-    val listed = guideTouchListingOffset(x / scale, covered / scale, g.timeline / scale, grid.loadedRanges)
+    val listed = if (from.isFinite() && to.isFinite() && retainedWidth >= g.timeline) covered / scale
+      else guideTouchListingOffset(x / scale, covered / scale, g.timeline / scale, grid.loadedRanges)
     move(listed * scale, y)
   }
 

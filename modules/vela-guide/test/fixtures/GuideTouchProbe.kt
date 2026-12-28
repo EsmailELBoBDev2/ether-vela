@@ -36,6 +36,14 @@ fun main() {
   check(!guideTouchFolded(24.0, true, false))
   check(!guideTouchFolded(2.0, true, true))
 
+  check(guideTouchRetainedRange(GuideTimeRange(0.0, 180.0), GuideTimeRange(150.0, 450.0),
+    GuideTimeRange(235.0, 415.0)) == GuideTimeRange(0.0, 450.0))
+  check(guideTouchRetainedRange(GuideTimeRange(270.0, 600.0), GuideTimeRange(0.0, 300.0),
+    GuideTimeRange(30.0, 210.0)) == GuideTimeRange(0.0, 600.0))
+  check(guideTouchRetainedRange(GuideTimeRange(600.0, 900.0), GuideTimeRange(0.0, 300.0),
+    GuideTimeRange(80.0, 260.0)) == GuideTimeRange(0.0, 300.0))
+  check(guideTouchRetainedRange(GuideTimeRange(600.0, 900.0), GuideTimeRange(0.0, 300.0),
+    GuideTimeRange(660.0, 860.0)) == GuideTimeRange(600.0, 900.0))
   check(guideTouchCoveredOffset(300.0, 570.0, 240.0, 540.0, 120f) == 420.0)
   check(guideTouchCoveredOffset(300.0, 100.0, 240.0, 540.0, 120f) == 240.0)
   check(guideTouchCoveredOffset(300.0, 360.0, 240.0, 540.0, 120f) == 360.0)

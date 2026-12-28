@@ -255,7 +255,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const { start: firstRow, end: endRow } = appleTV && lastPaintRow.current !== undefined
     ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
     : rowWindow(first, rows.length, visibleCount, touch ? undefined : 12);
-  const { from: drawingFrom, to: drawingTo } = web || android && touch ? nativeTouchDrawingWindow(viewport, model.minutes)
+  const wideTouch = android && touch && !web && !phone;
+  const { from: drawingFrom, to: drawingTo } = web || android && touch ? nativeTouchDrawingWindow(viewport, model.minutes, wideTouch)
     : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
   const pendingTail = !nowList && guideTailPending(listingModel, viewport.from, viewport.to);
   const data = useMemo(() => {
@@ -307,8 +308,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     setViewport(old => {
       if (old.first !== v.first || old.last !== v.last || old.from !== v.from || old.to !== v.to || old.channel !== v.channel) return v;
       if ((!web && (!android || !touch)) || p.nowList || old.requestedMinute === v.requestedMinute) return old;
-      const before = nativeTouchDrawingWindow(old, p.model.minutes);
-      const after = nativeTouchDrawingWindow(v, p.model.minutes);
+      const wide = android && touch && !web && !p.phone;
+      const before = nativeTouchDrawingWindow(old, p.model.minutes, wide);
+      const after = nativeTouchDrawingWindow(v, p.model.minutes, wide);
       return before.from === after.from && before.to === after.to ? old : v;
     });
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
