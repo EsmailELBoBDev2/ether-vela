@@ -229,11 +229,14 @@ internal class Media3Engine(
       }
       val cadence = LivePlaylistCadence()
       liveCadence = cadence
+      val pacedItem = item.buildUpon().setLiveConfiguration(
+        item.liveConfiguration.buildUpon().setMinPlaybackSpeed(0.95f).build(),
+      ).build()
       return HlsMediaSource.Factory(mediaDataSource)
         .setSubtitleParserFactory(subtitleParsers)
         .setLoadErrorHandlingPolicy(mediaErrors)
         .setPlaylistParserFactory(cadence)
-        .createMediaSource(item)
+        .createMediaSource(pacedItem)
     }
   }
 
@@ -699,11 +702,11 @@ internal class Media3Engine(
       }
       builder.setMediaId(id)
     }
-    // The custom controller only varies speed for HLS with a normalized short cadence.
+    // Keep the normal live path at source speed. The HLS factory enables pacing for eligible sources.
     if (plan?.live == true) builder.setLiveConfiguration(
       MediaItem.LiveConfiguration.Builder()
         .setTargetOffsetMs(plan.lowLatencySeconds?.times(1000)?.toLong()?.coerceAtLeast(250) ?: 18_000)
-        .setMinPlaybackSpeed(0.95f).setMaxPlaybackSpeed(1f).build())
+        .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
 
     if (plan?.selectedPath?.transport == "hls") {
       builder.setMimeType(MimeTypes.APPLICATION_M3U8)
