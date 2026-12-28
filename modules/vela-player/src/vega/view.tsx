@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { randomId } from '@vela/core';
 import type { Command, Failure, PlaybackPlan, PlaybackSound, RecoveryRefusal, SessionCommand, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
+import { updateSubtitlePreference } from '../../web/engine/universal/subtitles/preferences';
+import { vegaCaptionDocument } from './caption-window';
 import { defaultSubtitlePreferences } from '../../web/engine/universal/subtitles/types';
 import { SeekLanding } from '../../web/engine/seek-landing';
 import { observation } from '../../web/engine/protocol';
@@ -30,6 +32,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const url = appActive && props.active !== false && !props.serverError && path?.readiness === 'ready' ? path.url : undefined;
   const [surface, setSurface] = useState<{ video: VideoPlayer; position(): number } | null>(null);
   const [captionSeek, setCaptionSeek] = useState(0);
+  const subtitleTiming = useRef(defaultSubtitlePreferences);
+  const [captionDelay, setCaptionDelay] = useState(0);
   const engine = useRef<{ command(command: Command): void; updateSound(): void; updateRecovery(result?: RecoveryRefusal): void } | null>(null);
   const commandId = useRef(-1);
   const sequence = useRef(0);
@@ -176,7 +180,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         currentBitrateBps: active?.bandwidth ?? null, requiredBandwidthBps: quality?.bitrate ?? null,
         bufferAheadSeconds: bufferedEnd === undefined ? null : bufferedEnd - at,
         throughputHistory: [], speed: 1, speeds: [1], pendingSubtitleTrackId: null, chapters: plan.chapters,
-        subtitleError: subtitleError.current, subtitleStyle: defaultSubtitlePreferences, subtitleStyleAvailable: false, live,
+        subtitleError: subtitleError.current, subtitleStyle: vegaCaptionDocument(plan) ? subtitleTiming.current : null, subtitleStyleAvailable: false, live,
         // Startup suppression is temporary and must not become the watch's saved sound.
         seekTarget, waiting: state === 'buffering' || state === 'loading', ...vegaSound(sound, !!latest.current.ambient),
         preparation: state === 'loading' ? 'media-metadata' : null, position: at,
@@ -468,6 +472,14 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 }
                 send({ kind: 'tracks', subtitleTrackId: command.trackId }, command.id);
                 break;
+              case 'subtitleStyle': {
+                if (!vegaCaptionDocument(plan) || !command.value.startsWith('subtitleOffset='))
+                  throw new Error('Subtitle delay is unavailable for this track');
+                subtitleTiming.current = updateSubtitlePreference(subtitleTiming.current, command.value);
+                setCaptionDelay(subtitleTiming.current.offsetSeconds);
+                emit();
+                break;
+              }
               case 'switchPath':
                 send({ kind: 'switch', pathId: command.pathId, atSeconds: position() }, command.id);
                 break;
@@ -636,7 +648,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     <>
       <KeplerVideoView videoPlayer={surface.video} showControls={false} showCaptions={false}
         style={StyleSheet.absoluteFill} scalingmode={props.videoFill ? 'fill' : 'fit'} />
-      <VegaCaptions key={captionSeek} position={surface.position} plan={props.plan} insets={props.captionInsets}
+      <VegaCaptions key={captionSeek} position={surface.position} delay={captionDelay} plan={props.plan} insets={props.captionInsets}
         onError={message => { subtitleError.current = message; }} />
     </>
   )}</View>;

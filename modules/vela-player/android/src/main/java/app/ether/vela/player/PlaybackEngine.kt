@@ -212,7 +212,11 @@ internal class Media3Engine(
   @Volatile private var liveCadence: LivePlaylistCadence? = null
   private var appliedLivePace = 1f
   private var hasManualSpeed = false
-  private val liveSpeed = object : LivePlaybackSpeedControl by DefaultLivePlaybackSpeedControl.Builder().build() {
+  private val liveOffsetControl = DefaultLivePlaybackSpeedControl.Builder().build()
+  private val liveSpeed = object : LivePlaybackSpeedControl by liveOffsetControl {
+    override fun getTargetLiveOffsetUs(): Long =
+      if (liveCadence?.pace != null) liveOffsetControl.targetLiveOffsetUs else C.TIME_UNSET
+
     override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float =
       liveCadence?.pace?.speed(bufferedDurationUs) ?: 1f
   }

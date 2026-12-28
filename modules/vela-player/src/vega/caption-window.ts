@@ -1,5 +1,20 @@
+import type { PlaybackPlan } from '@vela/player-api';
 import { parseTextSubtitles, SubtitleCueIndex } from '../../web/engine/universal/subtitles/text';
 import { mediaReference, mediaRequest } from './media-access';
+
+export function vegaCaptionDocument(plan?: PlaybackPlan) {
+  const track = plan?.subtitleTracks.find(track => track.id === plan.selectedSubtitleTrackId);
+  const delivery = track?.delivery;
+  if (delivery?.kind === 'external') {
+    if (delivery.format !== 'webvtt' && delivery.format !== 'webvtt-window') return;
+    return { url: delivery.url, format: delivery.format };
+  }
+  if (delivery?.kind !== 'burn-in' && track?.url) return { url: track.url, format: 'webvtt' as const };
+}
+
+export function vegaCaptionTime(titleTime: number, delay: number): number {
+  return titleTime - delay;
+}
 
 /** Window cursors and cue timestamps are both on the title timeline. */
 export async function readCaptionWindow(url: string, fromSeconds: number | null, signal: AbortSignal) {
