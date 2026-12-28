@@ -96,6 +96,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var railHold: RailHold? = null
   private val railHoldFrame = Runnable { advanceRailHold() }
   private val gridArtwork = GridArtworkQueue<Any>()
+  private val gridPosters = GridPosterCache(context)
+  private var gridArtworkDirection = 1
+  private var reportedPosterRange: Pair<IntRange, Int>? = null
+  private var posterWindow: Triple<IntRange, Int, Int>? = null
   private val drainArtwork = Runnable { gridArtwork.drain() }
   private var selectedLong = false
   private var selectedView: CollectionCardView? = null
@@ -164,6 +168,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     addView(pull, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     outer.addOnScrollListener(object : RecyclerView.OnScrollListener() {
       override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+        if (dy != 0) gridArtworkDirection = if (dy > 0) 1 else -1
         outerOffset = scrollOffset() ?: (outerOffset + dy).coerceAtLeast(0)
         positionHeader()
         scheduleVisible()
@@ -403,6 +408,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       outer.visibility = VISIBLE
       outer.setRecycledViewPool(RecyclerView.RecycledViewPool())
       grid = null
+      gridPosters.clear()
+      gridArtworkDirection = 1
+      reportedPosterRange = null
+      posterWindow = null
       rows = null
       val stable = ConcatAdapter.Config.Builder().setStableIdMode(ConcatAdapter.Config.StableIdMode.ISOLATED_STABLE_IDS).build()
       when {
@@ -467,6 +476,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (accepted.isNotEmpty()) {
       if (diagnostics) Log.i(TAG, "Vela native ${surface()} patches generation=$generation applied=$sequence received=${accepted.last().sequence}")
       onApplied(mapOf("generation" to generation, "sequence" to sequence))
+      if (grid != null) scheduleVisible()
     }
   }
 
@@ -553,6 +563,35 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       val lane = layout.lanes.firstOrNull() ?: return
       val skip = if (layout.horizontal) 0 else 1
       reportRange(lane.id, first - skip, end - skip + 1)
+      if (grid != null && !layout.horizontal) {
+        val state = data[lane.id]
+        if (state != null) {
+          val ahead = gridPosterAhead(first - 1, end, lane.columns, lane.total, gridArtworkDirection)
+          val window = Triple(ahead, outer.width, sequence)
+          if (posterWindow != window) {
+            posterWindow = window
+            val widthSamples = IntArray(lane.columns)
+            for (index in maxOf(1, first)..end) {
+              val holder = outer.findViewHolderForAdapterPosition(index)?.itemView as? CollectionCardView ?: continue
+              widthSamples[(index - 1) % lane.columns] = holder.width
+            }
+            val known = ahead.count { state.cards[it] != null }
+            val report = ahead to known
+            if (diagnostics && report != reportedPosterRange) {
+              reportedPosterRange = report
+              val visibleKnown = (maxOf(0, first - 1) until end).count { state.cards[it] != null }
+              Log.i(TAG, "poster ahead from=${ahead.first} through=${ahead.last} known=$known visibleKnown=$visibleKnown visible=${end - maxOf(0, first - 1)}")
+            }
+            val keep = maxOf(lane.columns, end - first + 1) * 4
+            gridPosters.update(ahead, gridArtworkDirection > 0, keep, state.cards::get, { index, card ->
+              val width = widthSamples[index % lane.columns]
+              if (width <= 0) null else
+                drawing.scene(card.rest, width.toFloat(), pixels(lane.cardHeight).toFloat(), rtl).images
+                  .firstOrNull { it.spec.uri.isNotEmpty() }
+            }, { uri, width -> if (isTelevision) gridArtworkURL(uri, width) else uri })
+          }
+        }
+      }
     } else {
       for (index in maxOf(1, first) .. end) {
         val row = outer.findViewHolderForAdapterPosition(index) as? RowHolder ?: continue
@@ -1034,6 +1073,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     selectedView = null
     queuedFocus = null
     pendingGridReveal = null
+    gridPosters.clear()
+    posterWindow = null
     super.onDetachedFromWindow()
   }
 
