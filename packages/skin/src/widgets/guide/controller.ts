@@ -181,7 +181,8 @@ export class LiveController {
         !this.guide && !this.backoff.remaining(this.timing.now())) {
       // Home's read may be waiting for the complete lineup. Give the visible guide
       // its own projection of the pages available so far.
-      this.retry();
+      if (this.load === 'failed') this.retry();
+      else this.fetch(true);
     } else this.sync();
     return () => {
       entry.count--;
@@ -627,7 +628,7 @@ export class LiveController {
   }
 
   /** Load missing coverage or explicitly revalidate an open/resume; never a clock tick. */
-  private fetch(): void {
+  private fetch(openingFromHome = false): void {
     if (this.disposed || !this.now || !this.active) return;
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     const generation = ++this.loadGeneration;
@@ -733,7 +734,7 @@ export class LiveController {
         if (generation !== this.loadGeneration) return;
         guideFailure(error);
         console.warn('Vela could not load the guide', error);
-        if (!this.guide && !readingGuide && this.surfaces.has('guide') && this.active
+        if (!this.guide && (!readingGuide || openingFromHome) && this.surfaces.has('guide') && this.active
             && !retryDelay) {
           this.retry();
           return;
