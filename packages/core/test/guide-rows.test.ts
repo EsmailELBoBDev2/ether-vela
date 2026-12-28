@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { dropGuideScopes, guideOpeningRows, loadGuide, refreshGuideLineup } from '../src/live/guide';
 import { Auth, initialAuth } from '../src/store/auth';
 import { Session } from '../src/store/session';
@@ -28,6 +28,17 @@ function api(rows = channels) {
   };
 }
 const load = (scope: string, ids: string[], rows?: Channel[]) => loadGuide(api(rows) as never, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 }, { clock: () => NOW });
+
+test('blank lineup construction yields through the caller’s scheduler', async () => {
+  let wall = 0, yields = 0;
+  const timer = spyOn(performance, 'now').mockImplementation(() => wall += 15);
+  try {
+    const model = await loadGuide(api(makeChannels(130)), 0, NOW, 'rows-scheduler', undefined, undefined, ['c0'],
+      { from: 600, to: 780 }, { clock: () => NOW, yieldRows: async () => { yields++; } });
+    expect(yields).toBe(1);
+    expect(guideClockRows(model)).toHaveLength(130);
+  } finally { timer.mockRestore(); }
+});
 
 test('a background lineup refresh leaves the guide free to load newly visible rows', async () => {
   const scope = 'rows-background-refresh';
