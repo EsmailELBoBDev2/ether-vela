@@ -168,7 +168,6 @@ final class VelaGuideCollectionView: ExpoView {
             self?.onDataApplied(["delivery": delivery, "needsFull": needsFull])
         })
     private var emptyLabel = "", watchLabel = ""
-    private var chrome: [String: String] = [:]
     private var colours: [String: UIColor] = [:]
     private var colourVersion = 0
     private var previousCells: [String: NSArray] = [:]
@@ -447,10 +446,9 @@ final class VelaGuideCollectionView: ExpoView {
             (Int((tick["minute"] as? NSNumber)?.doubleValue ?? 0), (tick["label"] as? String ?? "", tick["hour"] as? Bool ?? false))
         }, uniquingKeysWith: { _, b in b })
         dayLabel.text = data["dayLabel"] as? String; nowPill.text = data["nowLabel"] as? String
-        let palette = (data["chrome"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
-        let coloursChanged = palette != chrome
-        if coloursChanged {
-            chrome = palette; colours = palette.mapValues { guideColour($0) }; colourVersion += 1
+        let palette = (data["chrome"] as? [String: Any] ?? [:]).mapValues { guideColour($0) }
+        if palette != colours {
+            colours = palette; colourVersion += 1
             backgroundColor = colours["background"]
             canvas.backgroundColor = backgroundColor
             if !openingCover.isHidden { openingCover.backgroundColor = backgroundColor }
@@ -1196,7 +1194,7 @@ final class VelaGuideCollectionView: ExpoView {
                 let palette = drawing?["colours"] as? [String: Any] ?? [:]
                 if empty != nil {
                     paint.watch.font = guideFont(drawing?["font"] as? String, size: (drawing?["titleSize"] as? NSNumber) ?? 18.2, weight: "600")
-                    paint.watch.textColor = guideColour(palette["ink"] ?? chrome["ink"])
+                    paint.watch.textColor = palette["ink"].map { guideColour($0) } ?? colours["ink"]
                 }
                 if let drawing {
                     let next = drawing as NSDictionary
