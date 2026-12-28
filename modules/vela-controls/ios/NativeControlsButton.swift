@@ -45,6 +45,9 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
 
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
+        // Fabric can mount the glyph at subview index zero after these layers.
+        // Keep the opaque face behind that content in either mount order.
+        face.zPosition = -1
         layer.insertSublayer(face, at: 0)
         layer.insertSublayer(outline, above: face)
         isAccessibilityElement = true
