@@ -1,7 +1,7 @@
 import { BaseNavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createVegaStack } from './stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { VelaProvider } from '../../vela/src/vela';
 import { SurfaceProvider, SurfaceToastLayer } from '../../vela/src/surfaces';
@@ -32,8 +32,23 @@ import { isSectionScreen } from './route-path';
 const Stack = createVegaStack();
 appRenderTier();
 
+let bundleReadyAt = 0;
+export function markBundleReady() {
+  bundleReadyAt = Date.now();
+}
+
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const sectionReached = useRef(false);
+  const storageTiming = useRef<{ began: number; ready: number }>(undefined);
+  const traceSection = () => {
+    if (!config.guideDiagnostics || sectionReached.current) return;
+    const route = navigation.getCurrentRoute();
+    if (!route || !isSectionScreen(route.name)) return;
+    sectionReached.current = true;
+    const timing = storageTiming.current;
+    console.info(`VelaVega phase signedInSection bundle_at_ms=${bundleReadyAt} storage_at_ms=${timing?.began ?? 0} ready_at_ms=${timing?.ready ?? 0} section_at_ms=${Date.now()}`);
+  };
   // BaseNavigationContainer leaves the remote to the shared Back dispatcher.
   // Consume Back even if navigation has no history, to suppress the OS default exit.
   useEffect(() => holdBack(() => {
@@ -41,16 +56,24 @@ export function App() {
     return true;
   }, { unhandled: true }), []);
   useEffect(() => {
+    const storageStartedAt = config.guideDiagnostics ? Date.now() : 0;
     if (config.probeMedia) void reportMediaProbe().catch(() => console.info('Vela Vega media probe unavailable'));
     void Promise.all([loadPreferences(config.skin), loadSecrets()])
-      .then(() => setState('ready'), () => setState('error'));
+      .then(() => {
+        if (config.guideDiagnostics) {
+          const ready = Date.now();
+          storageTiming.current = { began: storageStartedAt, ready };
+          console.info(`VelaVega phase storageReady bundle_at_ms=${bundleReadyAt} storage_at_ms=${storageStartedAt} ready_at_ms=${ready}`);
+        }
+        setState('ready');
+      }, () => setState('error'));
   }, []);
   if (state !== 'ready') return <View style={{ flex: 1, backgroundColor: '#111' }}>
     {state === 'error' && <Text style={{ color: '#fff' }}>Vela could not read device storage.</Text>}
   </View>;
   return (
     <SafeAreaProvider>
-      <BaseNavigationContainer ref={navigation} theme={DarkTheme}>
+      <BaseNavigationContainer ref={navigation} theme={DarkTheme} onReady={traceSection} onStateChange={traceSection}>
         <VelaProvider>
           <SurfaceProvider>
             <Stack.Navigator initialRouteName="/sign-in" screenLayout={({ route, children }: { route: { name: string }; children: ReactNode }) => isSectionScreen(route.name)

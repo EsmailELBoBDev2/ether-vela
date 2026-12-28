@@ -1,0 +1,405 @@
+#include "../GuideEngine.h"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <limits>
+#include <new>
+#include <sstream>
+
+using namespace vela::guide;
+
+namespace {
+
+size_t allocations = 0;
+bool countAllocations = false;
+
+void* allocate(size_t size) {
+    if (countAllocations) ++allocations;
+    if (void* memory = std::malloc(size == 0 ? 1 : size)) return memory;
+    throw std::bad_alloc();
+}
+
+} // namespace
+
+void* operator new(size_t size) { return allocate(size); }
+void* operator new[](size_t size) { return allocate(size); }
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete[](void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, size_t) noexcept { std::free(memory); }
+void operator delete[](void* memory, size_t) noexcept { std::free(memory); }
+
+namespace {
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        std::exit(1); \
+    } \
+} while (false)
+
+constexpr int64_t second = 1000000000;
+constexpr int64_t frameNs = second / 60;
+constexpr RGBA fixtureAccent = 0xdcb998ff;
+constexpr RGBA fixtureNow = 0xe8513fff;
+constexpr RGBA testTick = 0x112233ff;
+
+struct Probe : DrawSink {
+    int depth = 0;
+    int calls = 0;
+    int cells = 0;
+    int favs = 0;
+    int conflicts = 0;
+    int recordings = 0;
+    int replayLines = 0;
+    int nowLines = 0;
+    int nowLabels = 0;
+    int rails = 0;
+    int selectedOutlines = 0;
+    bool railProgress = false;
+    bool emptyLabel = false;
+    float firstTick = std::numeric_limits<float>::infinity();
+    float firstRail = std::numeric_limits<float>::infinity();
+    std::array<float, 32> rowY{};
+    size_t rowCount = 0;
+    std::string_view airingTitle;
+
+    void rect(float x, float, float w, float h, RGBA colour) override {
+        ++calls;
+        if (colour == testTick && w == 1 && h > 100) firstTick = std::min(firstTick, x);
+        if (colour == fixtureNow && w == 1 && h > 100) ++nowLines;
+    }
+    void roundRect(float x, float, float w, float h, float, RGBA colour, float stroke) override {
+        ++calls;
+        if (colour == fixtureAccent && h == 2 && w > 0 && x == 140) railProgress = true;
+        if (colour == fixtureAccent && stroke == 2) ++selectedOutlines;
+        if (w == 8 && h == 8 && stroke == 1.5f) ++conflicts;
+        if (w == 8 && h == 8 && stroke == 0 && colour == fixtureNow) ++recordings;
+    }
+    void line(float, float, float, float, RGBA colour, float) override {
+        ++calls;
+        if (colour == fixtureAccent) ++replayLines;
+    }
+    void text(float, float y, float, TextStyle, std::string_view value) override {
+        ++calls;
+        if (value == "Listing") {
+            ++cells;
+            // Every test row uses one font and title baseline.
+            const auto end = rowY.begin() + rowCount;
+            if (std::find(rowY.begin(), end, y) == end) {
+                CHECK(rowCount < rowY.size());
+                rowY[rowCount++] = y;
+            }
+        }
+        if (value == "★") ++favs;
+        if (value == "10:20 AM") ++nowLabels;
+        if (value == "No listings") emptyLabel = true;
+        if (value == "Scale 00001 · 10:00") airingTitle = value;
+        if (value == "Channel") {
+            firstRail = std::min(firstRail, y);
+            ++rails;
+        }
+    }
+    void image(float, float, float, float, float, std::string_view) override { ++calls; }
+    void pushClip(float, float, float w, float h) override { CHECK(w >= 0 && h >= 0); ++depth; ++calls; }
+    void popClip() override { --depth; CHECK(depth >= 0); ++calls; }
+};
+
+Probe draw(GuideEngine& engine) {
+    Probe probe;
+    engine.draw(probe);
+    CHECK(probe.depth == 0);
+    return probe;
+}
+
+std::optional<Event> eventOf(const std::vector<Event>& events, Event::Type type) {
+    const auto it = std::find_if(events.begin(), events.end(), [type](const Event& event) { return event.type == type; });
+    if (it == events.end()) return std::nullopt;
+    return *it;
+}
+
+void replace(std::string& text, std::string_view before, std::string_view after) {
+    const auto found = text.find(before);
+    CHECK(found != std::string::npos);
+    text.replace(found, before.size(), after);
+}
+
+// This capture uses the dense mock source, loadGuide, nativeGuideChannels and
+// rowDrawing. The three lines are the actual lineup, data and command props.
+void capturedPayload(const char* path) {
+    std::ifstream input(path);
+    std::string channels, data, command;
+    CHECK(static_cast<bool>(std::getline(input, channels)));
+    CHECK(static_cast<bool>(std::getline(input, data)));
+    CHECK(static_cast<bool>(std::getline(input, command)));
+    GuideEngine engine;
+    engine.setCommand(command);
+    engine.setChannels(channels);
+    engine.setData(data);
+    engine.setSize(960, 340, 1);
+    engine.focus(true);
+    CHECK(engine.advance(second));
+    auto probe = draw(engine);
+    CHECK(!probe.airingTitle.empty());
+    CHECK(probe.favs == 2 && probe.conflicts == 2);
+    CHECK(probe.nowLines == 1 && probe.nowLabels >= 1 && probe.railProgress);
+    CHECK(probe.selectedOutlines == 1);
+    CHECK(engine.accessibilityLabel().find("10:00") != std::string_view::npos);
+    auto events = engine.takeEvents();
+    auto programme = eventOf(events, Event::Type::Programme);
+    CHECK(programme && programme->channel == "scale-0" && programme->focused && programme->minute == 620);
+    CHECK(programme->startsAt == 1798416000000.0 && !programme->id.empty());
+    auto window = eventOf(events, Event::Type::Window);
+    CHECK(window && window->first == 0 && window->last == 2 && window->from == 570 && window->to == 750);
+
+    replace(data, "\"replay\":false", "\"replay\":true");
+    replace(data, "\"recording\":\"conflict\"", "\"recording\":\"recording\"");
+    engine.setData(data);
+    probe = draw(engine);
+    CHECK(probe.replayLines == 9 && probe.recordings == 1 && probe.conflicts == 1);
+    engine.setData("{\"startsAt\":");
+    CHECK(!draw(engine).airingTitle.empty());
+
+    CHECK(engine.key(Key::Select, true, second));
+    CHECK(engine.key(Key::Select, true, second + 1));
+    CHECK(engine.key(Key::Select, false, second + 2));
+    events = engine.takeEvents();
+    CHECK(events.size() == 1 && events[0].press && events[0].id == programme->id);
+    CHECK(engine.key(Key::Up, true, second + 3));
+    CHECK(engine.key(Key::Up, true, second + 4));
+    CHECK(engine.key(Key::Up, false, second + 5));
+    events = engine.takeEvents();
+    CHECK(events.size() == 1 && events[0].navigation && !events[0].toolbar);
+    CHECK(!engine.key(Key::Back, true, second + 6));
+    CHECK(!engine.key(Key::Menu, true, second + 6));
+    engine.focus(false);
+    const auto exit = eventOf(engine.takeEvents(), Event::Type::Exit);
+    CHECK(exit && !exit->navigation);
+    CHECK(!engine.key(Key::Right, true, second + 7));
+    std::puts("PASS real payload, marks, programme and exit events");
+}
+
+std::string lineup(int count) {
+    std::ostringstream json;
+    json << '[';
+    for (int i = 0; i < count; ++i) {
+        if (i) json << ',';
+        json << "{\"id\":\"" << i << "\",\"name\":\"Channel\",\"number\":\"" << i << "\"}";
+    }
+    json << ']';
+    return json.str();
+}
+
+std::string payload(int first, int count, int from, int to, int64_t start = 0, bool prepared = true,
+                    int minutes = 1440, bool loaded = true, bool includeTicks = true) {
+    std::ostringstream rows, drawings, tick;
+    for (int i = first; i < first + count; ++i) {
+        if (i != first) { rows << ','; drawings << ','; }
+        rows << "{\"id\":\"" << i << "\",\"loaded\":" << (loaded ? "true" : "false")
+             << ",\"listed\":" << (prepared ? "true" : "false") << ",\"cells\":[";
+        drawings << "{\"channelId\":\"" << i << "\",\"originX\":" << from * 4
+                 << ",\"width\":" << (to - from) * 4 << ",\"cells\":[";
+        if (prepared) {
+            for (int at = from; at < to; at += 30) {
+                if (at != from) { rows << ','; drawings << ','; }
+                std::ostringstream id;
+                id << i << '-' << start / 60000 + at;
+                rows << "{\"id\":\"" << id.str() << "\",\"at\":" << at << ",\"span\":30}";
+                drawings << "{\"id\":\"" << id.str()
+                         << "\",\"android\":{\"title\":\"Listing\",\"label\":\"" << id.str() << "\"}}";
+            }
+        }
+        rows << "]}";
+        drawings << "]}";
+    }
+    if (includeTicks) {
+        for (int at = 0; at < minutes; at += 30) {
+            if (at) tick << ',';
+            tick << "{\"minute\":" << at << ",\"hour\":true,\"label\":\"Time\"}";
+        }
+    }
+    std::ostringstream json;
+    json << "{\"startsAt\":" << start << ",\"minutes\":" << minutes
+         << ",\"scale\":4,\"row\":64,\"rail\":210,\"emptyLabel\":\"No listings\",\"watchLabel\":\"Watch\","
+         << "\"chrome\":{\"accent\":\"#dcb998\"},"
+         << "\"android\":{\"ruler\":44,\"colours\":{\"hourLine\":\"#112233\"}},"
+         << "\"loadedRanges\":[{\"from\":" << from << ",\"to\":" << to << "}],\"rows\":[" << rows.str()
+         << "],\"drawings\":[" << drawings.str() << "],\"ticks\":[" << tick.str() << "]}";
+    return json.str();
+}
+
+void cacheAndNavigation() {
+    GuideEngine engine;
+    engine.setChannels(lineup(30));
+    engine.setSize(690, 304, 1);
+    engine.setData(payload(0, 9, 0, 180));
+    engine.setCommand(R"({"serial":0,"channel":"0","minute":32,"left":0,"focus":true})");
+    engine.focus(true);
+    engine.advance(second);
+    engine.takeEvents();
+    CHECK(engine.accessibilityLabel() == "0-30");
+
+    engine.key(Key::Down, true, second);
+    engine.key(Key::Down, false, second + 50000000);
+    CHECK(engine.accessibilityLabel() == "1-30");
+    engine.key(Key::Right, true, second + 60000000);
+    engine.key(Key::Right, false, second + 110000000);
+    CHECK(engine.accessibilityLabel() == "1-60");
+    engine.key(Key::Left, true, second + 120000000);
+    engine.key(Key::Left, false, second + 170000000);
+    CHECK(engine.accessibilityLabel() == "1-30");
+
+    engine.setData(payload(0, 9, 0, 180, 0, false, 1440, false));
+    CHECK(engine.accessibilityLabel() == "1-30" && draw(engine).cells > 0 && !draw(engine).emptyLabel);
+    engine.setData(payload(0, 9, 180, 360));
+    engine.setCommand(R"({"serial":1,"channel":"1","minute":225,"left":180})");
+    CHECK(engine.accessibilityLabel() == "1-210");
+    engine.setCommand(R"({"serial":2,"channel":"1","minute":32,"left":0})");
+    CHECK(engine.accessibilityLabel() == "1-30" && !draw(engine).emptyLabel);
+    engine.setData(payload(0, 9, 0, 180, 86400000, false, 1440, false));
+    CHECK(!draw(engine).emptyLabel && draw(engine).cells == 0);
+    engine.setData(payload(0, 9, 0, 180, 0, false, 1440, false));
+    engine.setCommand(R"({"serial":3,"channel":"1","minute":32,"left":0})");
+    CHECK(engine.accessibilityLabel() == "1-30" && draw(engine).cells > 0);
+    engine.setCommand(R"({"serial":4,"channel":"15","minute":32,"left":0})");
+    CHECK(!draw(engine).emptyLabel && draw(engine).selectedOutlines == 1);
+    engine.setData(payload(13, 9, 0, 180, 0, false));
+    CHECK(draw(engine).emptyLabel);
+
+    engine.setData(payload(0, 9, 0, 180));
+    engine.setCommand(R"({"serial":5,"channel":"0","minute":151,"left":30})");
+    engine.key(Key::Right, true, 2 * second);
+    engine.key(Key::Right, false, 2 * second + 50000000);
+    engine.advance(2 * second + 50000000);
+    auto edge = eventOf(engine.takeEvents(), Event::Type::Window);
+    // If the view is still settling, the exact edge is reported on the trailing frame.
+    for (int i = 1; !edge && i <= 30; ++i) {
+        engine.advance(2 * second + 50000000 + i * frameNs);
+        edge = eventOf(engine.takeEvents(), Event::Type::Window);
+    }
+    CHECK(edge && edge->requestedMinute && *edge->requestedMinute == 180);
+    CHECK(engine.accessibilityLabel() == "0-150");
+    engine.setData(payload(0, 9, 180, 360));
+    CHECK(engine.accessibilityLabel() == "0-180");
+    std::puts("PASS taps, cache across windows/days, unloaded and confirmed empty rows");
+}
+
+void sustainedGlides() {
+    GuideEngine engine;
+    engine.setChannels(lineup(20000));
+    engine.setSize(690, 304, 1);
+    engine.setData(payload(0, 55, 0, 540));
+    engine.setCommand(R"({"serial":0,"channel":"0","minute":0,"left":0})");
+    engine.focus(true);
+    engine.advance(second);
+    engine.takeEvents();
+    auto previous = draw(engine);
+    engine.key(Key::Down, true, second);
+    size_t maxCalls = 0;
+    size_t totalFrames = 0;
+    std::chrono::steady_clock::duration frameCost{};
+    auto run = [&](Key key, int64_t start, bool vertical) {
+        for (int frame = 1; frame <= 300; ++frame) {
+            const int64_t now = start + frame * frameNs;
+            const auto before = std::chrono::steady_clock::now();
+            countAllocations = true;
+            // Model instances with repeats and instances with just down/up.
+            if (frame % 4 == 0 && vertical) CHECK(engine.key(key, true, now));
+            CHECK(engine.advance(now));
+            const auto frameDraw = draw(engine);
+            countAllocations = false;
+            frameCost += std::chrono::steady_clock::now() - before;
+            CHECK(frameDraw.rails >= 4 && frameDraw.rowCount == static_cast<size_t>(frameDraw.rails));
+            if (frameDraw.emptyLabel || frameDraw.selectedOutlines != 1) {
+                std::fprintf(stderr, "%s frame %d: %d outlines, empty=%d, focus=%.*s\n",
+                             vertical ? "Down" : "Right", frame, frameDraw.selectedOutlines, frameDraw.emptyLabel,
+                             static_cast<int>(engine.accessibilityLabel().size()), engine.accessibilityLabel().data());
+            }
+            CHECK(!frameDraw.emptyLabel && frameDraw.selectedOutlines == 1);
+            if (vertical) CHECK(frameDraw.firstRail != previous.firstRail);
+            else CHECK(std::isfinite(frameDraw.firstTick) && frameDraw.firstTick != previous.firstTick);
+            previous = frameDraw;
+            maxCalls = std::max(maxCalls, static_cast<size_t>(frameDraw.calls));
+            ++totalFrames;
+            const auto events = engine.takeEvents();
+            CHECK(!eventOf(events, Event::Type::Programme));
+            for (const auto& event : events) {
+                CHECK(event.type == Event::Type::Window && event.last - event.first <= 12);
+                CHECK(vertical ? !event.timeDirection : event.timeDirection == key);
+            }
+        }
+    };
+    run(Key::Down, second, true);
+    const std::string downLanding(engine.accessibilityLabel());
+    CHECK(downLanding == "40-0");
+    engine.key(Key::Down, false, 6 * second);
+    CHECK(engine.accessibilityLabel() == downLanding);
+    const auto selection = eventOf(engine.takeEvents(), Event::Type::Programme);
+    CHECK(selection && selection->channel == "40" && selection->id == downLanding);
+
+    engine.key(Key::Right, true, 6 * second);
+    run(Key::Right, 6 * second, false);
+    const std::string rightLanding(engine.accessibilityLabel());
+    CHECK(rightLanding == "40-330");
+    engine.key(Key::Right, false, 11 * second);
+    CHECK(engine.accessibilityLabel() == rightLanding);
+    engine.advance(11 * second + frameNs);
+    const auto stopped = eventOf(engine.takeEvents(), Event::Type::Window);
+    CHECK(stopped && !stopped->timeDirection);
+    CHECK(allocations == 0 && maxCalls < 400);
+    std::printf("PASS 20,000 channels, 600 changing frames, no blank rows, %zu allocations, %.2f µs/frame, <=%zu sink calls/frame\n",
+                allocations, std::chrono::duration<double, std::micro>(frameCost).count() / totalFrames, maxCalls);
+}
+
+void lineupUpdatesAreAtomic() {
+    GuideEngine engine;
+    engine.setSize(490, 172, 1);
+    engine.setData(payload(0, 7, 0, 120));
+    engine.setChannels(R"({"channels":[{"id":"wrapped","name":"Wrapped channel"}]})");
+    CHECK(engine.accessibilityLabel() == "Wrapped channel");
+    engine.setChannels(R"([{"id":"partial","name":"Partial channel"},)");
+    CHECK(engine.accessibilityLabel() == "Wrapped channel");
+    engine.setChannels(R"([{"id":"valid","name":"Valid channel"}])");
+    CHECK(engine.accessibilityLabel() == "Valid channel");
+    std::puts("PASS streamed and wrapped lineups, malformed updates retain the previous lineup");
+}
+
+void bounds() {
+    GuideEngine engine;
+    engine.setChannels(lineup(6));
+    engine.setSize(490, 172, 1);
+    engine.setData(payload(0, 6, 0, 120, 0, true, 120));
+    engine.setCommand(R"({"serial":0,"channel":"0","minute":30,"left":0})");
+    engine.focus(true);
+    engine.advance(second);
+    engine.key(Key::Down, true, second);
+    for (int i = 1; i <= 120; ++i) engine.advance(second + i * frameNs);
+    auto last = draw(engine);
+    CHECK(engine.accessibilityLabel() == "5-30");
+    engine.key(Key::Down, false, 3 * second);
+    engine.advance(3 * second);
+    CHECK(last.firstRail == draw(engine).firstRail);
+    engine.key(Key::Right, true, 3 * second);
+    for (int i = 1; i <= 120; ++i) engine.advance(3 * second + i * frameNs);
+    last = draw(engine);
+    CHECK(engine.accessibilityLabel() == "5-90");
+    engine.key(Key::Right, false, 5 * second);
+    engine.advance(5 * second);
+    CHECK(last.firstTick == draw(engine).firstTick && engine.accessibilityLabel() == "5-90");
+    std::puts("PASS terminal boundaries and no release jump");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    CHECK(argc == 2);
+    capturedPayload(argv[1]);
+    cacheAndNavigation();
+    sustainedGlides();
+    lineupUpdatesAreAtomic();
+    bounds();
+}

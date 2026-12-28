@@ -143,6 +143,7 @@ export interface NativeCollections {
   NativeRows: ComponentType<NativeCollectionProps>;
   NativeGrid: ComponentType<NativeCollectionProps>;
   HomeGlide?: ComponentType<ViewProps & { reduceMotion: boolean }>;
+  clampHomeScroll?: true;
 }
 
 export function collectionPageBounds(total: number, first: number, end: number, size = 24) {
