@@ -1,6 +1,8 @@
 package app.ether.vela.guide
 
+import android.graphics.drawable.Drawable
 import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.sharedobjects.SharedRef
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class VelaGuideModule : Module() {
@@ -25,6 +27,12 @@ class VelaGuideModule : Module() {
       Prop("selection") { view: VelaGuideTouchView, selection: Map<String, String> -> view.setSelection(selection) }
       Prop("active") { view: VelaGuideTouchView, active: Boolean -> view.setActive(active) }
       Prop("diagnostics") { view: VelaGuideTouchView, enabled: Boolean -> view.diagnostics = enabled }
+    }
+
+    View(VelaPagePaintView::class) {
+      Prop("paint") { view: VelaPagePaintView, paint: String -> view.setPaint(paint) }
+      Prop("image") { view: VelaPagePaintView, image: SharedRef<Drawable>? -> view.artwork = image?.ref }
+      OnViewDidUpdateProps { view: VelaPagePaintView -> view.refresh() }
     }
 
     View(GuideTouchGroupStrip::class) {

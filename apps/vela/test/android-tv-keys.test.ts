@@ -67,3 +67,16 @@ test('native collection focus uses the platform key path for directions, select 
   expect(bypass).toContain('return super.dispatchKeyEvent(event)');
   expect(bypass).not.toContain('"playPause"');
 });
+
+test('the native guide and collections refresh preview activity without forwarding navigation', async () => {
+  const source = await mainActivity();
+  const activity = body(source, 'noteVelaNativeRemoteActivity');
+  expect(activity).toContain('ACTION_UP');
+  expect(activity).toContain('ACTION_DOWN && event.repeatCount == 0');
+  expect(activity).toContain('emitDeviceEvent("velaAndroidTVActivity", null)');
+  expect(activity).not.toContain('velaAndroidTVKey');
+  const guide = source.slice(source.indexOf('val owned = velaGuidePresses'), source.indexOf('if (type in listOf'));
+  const collection = source.slice(source.indexOf('"vela-native-collection-card"'), source.indexOf('if (!isVelaTelevision())'));
+  expect(guide).toContain('noteVelaNativeRemoteActivity(event)');
+  expect(collection).toContain('noteVelaNativeRemoteActivity(event)');
+});

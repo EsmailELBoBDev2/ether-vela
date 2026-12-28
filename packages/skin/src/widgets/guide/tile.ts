@@ -6,7 +6,7 @@ import type { Command, Snapshot } from '@vela/player-api';
 import { audioClockProgress, type AudioClock, startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
 import type { LivePreviewMode, PlaybackPlan } from '@vela/protocol/types';
 import type { LiveSource } from './source';
-import { previewFailure } from './diagnostics';
+import { previewFailure, previewTiming } from './diagnostics';
 
 export type TileState = 'off' | 'tune-in' | 'connecting' | 'playing' | 'unavailable' | 'stuck';
 export type TileSurface = 'preview' | 'watch';
@@ -191,6 +191,7 @@ export class Tile {
     this.requesting = generation;
     const request = new AbortController();
     this.pendingTune = request;
+    if (!this.fullscreen) previewTiming('requested', channelId);
     this.source.tune(channelId, request.signal).then(
       plan => {
         this.pendingTune = undefined;

@@ -170,6 +170,8 @@ private final class GuidePaintSlot {
         watch.isAccessibilityElement = false
         watch.isUserInteractionEnabled = false
         watch.lineBreakMode = .byTruncatingTail
+        // Keep the transparent label above the raised drawing for the focused row.
+        watch.layer.zPosition = 3
     }
 }
 

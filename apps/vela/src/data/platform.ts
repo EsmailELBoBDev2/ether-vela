@@ -94,8 +94,10 @@ if (Platform.isTV) {
     noteInput('remote');
     notePreviewActivity();
   };
-  if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
-  else TVEventHandler.addListener(noteRemote);
+  if (androidTv) {
+    DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
+    DeviceEventEmitter.addListener('velaAndroidTVActivity', notePreviewActivity);
+  } else TVEventHandler.addListener(noteRemote);
 }
 // Lab remote trace: the native host's own lines, then every remote event as it reaches JavaScript,
 // before any screen's handler. Flushed lines align to native with the bracketed clock line.

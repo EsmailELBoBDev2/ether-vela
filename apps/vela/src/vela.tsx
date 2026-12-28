@@ -42,7 +42,7 @@ import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth'
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { NativeList } from '../../../modules/vela-list/src';
 import { NativeListContext } from '@vela/skin/src/native-list';
-import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
+import { GuideRowDrawing, GuideSurface, PagePaintSurface } from '@vela/guide-native';
 import { useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
 import { adjacentSeasonIds, warmSeasons } from './detail-season';
@@ -881,6 +881,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       image,
       tileArtwork: env.lite ? tileArtwork : undefined,
       nativeCollections,
+      pagePaint: PagePaintSurface,
       collectionDiagnostics: process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1',
       openRow: previous?.host.openRow ?? (row => {
         if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
