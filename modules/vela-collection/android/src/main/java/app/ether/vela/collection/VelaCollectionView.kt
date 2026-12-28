@@ -2,6 +2,7 @@ package app.ether.vela.collection
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -607,7 +608,17 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         val first = (manager.findFirstVisibleItemPosition() - 1).coerceIn(0, lane.total - 1)
         val last = (manager.findLastVisibleItemPosition() - 1).coerceIn(first, lane.total - 1)
         val index = ((first / lane.columns + hold.visibleRow) * lane.columns + hold.column).coerceIn(first, last)
-        move(Position(hold.lane, index), true)
+        val target = Position(hold.lane, index)
+        move(target, true)
+        outer.postOnAnimation {
+          val card = outer.focusedChild as? CollectionCardView ?: return@postOnAnimation
+          if (card.position != target || outer.layoutManager !== manager) return@postOnAnimation
+          // The focused card can be larger than its layout bounds.
+          val bounds = Rect()
+          manager.getTransformedBoundingBox(card, false, bounds)
+          bounds.offset(-card.left, -card.top)
+          outer.requestChildRectangleOnScreen(card, bounds, true)
+        }
       }
       scheduleVisible()
     }
