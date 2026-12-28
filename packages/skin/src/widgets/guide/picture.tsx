@@ -41,7 +41,7 @@ function PreviewPictures({ silent }: { silent: boolean }) {
       {pictures.map((picture, index) => {
         const active = picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
         const plan = active ? tile.plan! : picture.plan;
-        return <PictureLayer key={picture.key} active={active} still={env.still}
+        return <PictureLayer key={picture.key} active={active} crossfade={!env.still && pictures.length > 1}
           onRevealed={() => {
             if (sequence.current !== picture.key) return;
             displayed.current = picture.key;
@@ -64,8 +64,8 @@ function PreviewPictures({ silent }: { silent: boolean }) {
   );
 }
 
-function PictureLayer({ active, still, onRevealed, children }: {
-  active: boolean; still: boolean; onRevealed(): void; children(reveal: () => void): React.ReactNode;
+function PictureLayer({ active, crossfade, onRevealed, children }: {
+  active: boolean; crossfade: boolean; onRevealed(): void; children(reveal: () => void): React.ReactNode;
 }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const revealed = useRef(false);
@@ -75,9 +75,14 @@ function PictureLayer({ active, still, onRevealed, children }: {
   const reveal = () => {
     if (revealed.current) return;
     revealed.current = true;
-    const animation = Animated.timing(opacity, { toValue: 1, duration: still ? 0 : 200, useNativeDriver: true });
-    animation.start(({ finished }) => { if (finished) done.current(); });
     setReady(true);
+    if (crossfade) {
+      const animation = Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true });
+      animation.start(({ finished }) => { if (finished) done.current(); });
+    } else {
+      opacity.setValue(1);
+      done.current();
+    }
   };
   return <Animated.View testID={active && ready ? 'live-preview-playing' : undefined} style={[StyleSheet.absoluteFill, { opacity }]}>{children(reveal)}</Animated.View>;
 }
