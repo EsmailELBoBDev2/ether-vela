@@ -508,9 +508,32 @@ ${focusAwareClipping}
     consumesDialogKey(keyCode) || super.onDialogKeyUp(keyCode, event)
 
   private val velaGuidePresses = android.util.SparseLongArray()
+  private var velaListSelectDown = false
 
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
+      val listSelect = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+          event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+          event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+      val releaseListSelect = listSelect && event.action == android.view.KeyEvent.ACTION_UP && velaListSelectDown
+      if (releaseListSelect) velaListSelectDown = false
+      var listOwner = currentFocus
+      while (listOwner != null) {
+        if (listOwner is app.ether.vela.list.VelaListView) {
+          if (listOwner.handleListKey(event)) {
+            if (listSelect && event.action == android.view.KeyEvent.ACTION_DOWN) velaListSelectDown = true
+            return true
+          }
+          if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return super.dispatchKeyEvent(event)
+          break
+        }
+        listOwner = listOwner.parent as? android.view.View
+      }
+      // The down can close its list synchronously. Its up still belongs to the old selection.
+      if (releaseListSelect || (listSelect && velaListSelectDown && event.repeatCount > 0)) return true
       if (dispatchVelaSearchKey(event)) return true
       val type = when (event.keyCode) {
         android.view.KeyEvent.KEYCODE_DPAD_UP -> "up"

@@ -15,6 +15,7 @@
     "@vela/core": "workspace:*",
     "@vela/fold": "workspace:*",
     "@vela/guide-native": "workspace:*",
+    "@vela/list-native": "workspace:*",
     "@vela/player": "workspace:*",
     "@vela/search-native": "workspace:*",
     "@vela/skin": "workspace:*",

@@ -16,6 +16,7 @@
         "@vela/core": "workspace:*",
         "@vela/fold": "workspace:*",
         "@vela/guide-native": "workspace:*",
+        "@vela/list-native": "workspace:*",
         "@vela/player": "workspace:*",
         "@vela/protocol": "workspace:*",
         "@vela/search-native": "workspace:*",
@@ -71,6 +72,19 @@
     },
     "modules/vela-guide": {
       "name": "@vela/guide-native",
+      "version": "0.1.0",
+      "dependencies": {
+        "@vela/skin": "workspace:*",
+      },
+      "peerDependencies": {
+        "expo": "*",
+        "expo-modules-core": "*",
+        "react": "*",
+        "react-native": "*",
+      },
+    },
+    "modules/vela-list": {
+      "name": "@vela/list-native",
       "version": "0.1.0",
       "dependencies": {
         "@vela/skin": "workspace:*",
@@ -708,6 +722,8 @@
     "@vela/fold": ["@vela/fold@workspace:modules/vela-fold"],
 
     "@vela/guide-native": ["@vela/guide-native@workspace:modules/vela-guide"],
+
+    "@vela/list-native": ["@vela/list-native@workspace:modules/vela-list"],
 
     "@vela/player": ["@vela/player@workspace:modules/vela-player"],
 
