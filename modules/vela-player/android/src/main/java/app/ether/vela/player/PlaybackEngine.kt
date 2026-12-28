@@ -180,31 +180,31 @@ internal class Media3Engine(
   @Volatile private var previewStartup: PreviewStartup? = null
   private val sidecars = SidecarFiles { file -> main.post { sidecarFailed(file) } }
   private val mediaDataSource = ScopedMediaDataSource.Factory(grant, received,
-      bodyTransfer = { spec ->
-        val startup = previewStartup
-        if (startup != null && !startup.segmentLogged) {
-          MediaBodyTransfer(onFirstByte = {
-            if (startup.firstBytes.size < 24) {
-              startup.firstBytes.putIfAbsent(spec.uri to spec.position, SystemClock.elapsedRealtime())
-            }
-          }) { _, _, _, _ -> }
-        } else adaptiveVod.item?.let {
-          it.ladder.initRequested(spec.uri.path)
-          it.throughput.open(spec)
-        }
-      },
-      isOriginal = { it == originalUri },
-      sidecars = sidecars,
-    )
+    bodyTransfer = { spec ->
+      val startup = previewStartup
+      if (startup != null && !startup.segmentLogged) {
+        MediaBodyTransfer(onFirstByte = {
+          if (startup.firstBytes.size < 24) {
+            startup.firstBytes.putIfAbsent(spec.uri to spec.position, SystemClock.elapsedRealtime())
+          }
+        }) { _, _, _, _ -> }
+      } else adaptiveVod.item?.let {
+        it.ladder.initRequested(spec.uri.path)
+        it.throughput.open(spec)
+      }
+    },
+    isOriginal = { it == originalUri },
+    sidecars = sidecars,
+  )
   private val subtitleParsers = SidecarSubtitleParsers(unreadable = { id -> main.post { subtitleUnavailable(id) } })
   private val mediaErrors = object : DefaultLoadErrorHandlingPolicy() {
-        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-          if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
-          val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
-          // The controller owns bounded retries for HTTP refusals, including Retry-After.
-          return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
-        }
-      }
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+      if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
+      val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
+      // The controller owns bounded retries for HTTP refusals, including Retry-After.
+      return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
+  }
   private val defaultMediaSources = DefaultMediaSourceFactory(mediaDataSource, extractors)
     .setSubtitleParserFactory(subtitleParsers)
     .setLoadErrorHandlingPolicy(mediaErrors)
