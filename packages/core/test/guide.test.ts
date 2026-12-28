@@ -81,6 +81,34 @@ test('stops deferred runway projection when the caller closes the visible window
   expect(visible).toBe(true);
 });
 
+test('a budgeted guide clock releases the preceding viewport snapshots', async () => {
+  const channels = Array.from({ length: 20 }, (_, index) => channel(index));
+  const { api } = fakeApi(channels, channels.map(({ id }) => programme(id, id, NOW, NOW + HOUR)));
+  const key = scope();
+  async function scroll() {
+    const previous: WeakRef<Awaited<ReturnType<typeof loadGuide>>>[] = [];
+    let current: Awaited<ReturnType<typeof loadGuide>> | undefined;
+    for (const { id } of channels) {
+      if (current) previous.push(new WeakRef(current));
+      current = await loadGuide(api, 0, NOW, key, undefined, undefined, [id], undefined, {
+        rowBudgetMs: 8, projectRequestedChannels: true, retain: current,
+      });
+    }
+    return { current: current!, previous };
+  }
+  const { current, previous } = await scroll();
+  for (let poll = 0; poll < 4; poll++) {
+    await Bun.sleep(0);
+    Bun.gc(true);
+  }
+  // The runtime can still hold a recently completed promise. It must not keep
+  // the chain of earlier viewports alive through the latest model's clock.
+  expect(previous.filter(ref => ref.deref() !== undefined).length).toBeLessThan(3);
+  const later = advanceGuideClock(current, NOW + MINUTE);
+  expect(guideClockRows(later)).toBe(guideClockRows(current));
+  expect(later.channels[19]?.nowRemaining).toBe('59 min left');
+});
+
 test('a skipped Santiago midnight starts at the first instant of the selected date', async () => {
   const { api } = fakeApi([channel(1)], []);
   const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'America/Santiago', utcOffset: -180 });

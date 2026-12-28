@@ -637,6 +637,164 @@ export async function warmGuideListings(api: GuideApi, scope: string, now: numbe
   }, scheduleRequest);
 }
 
+type GuideProgrammeDescription = ReturnType<typeof describeGuideProgramme>;
+type GuideReplayOffer = { archive: boolean; timeshift: boolean };
+type GuideProgrammeClock = {
+  start: number; end: number; offer: GuideReplayOffer; locale: LocaleContext;
+  compactFacts: boolean; weekday: Intl.DateTimeFormat; calendarAt: ReturnType<typeof guideCalendar>;
+};
+
+function guideMinutesLeft(ms: number) {
+  return msg('live.minutesLeft', { minutes: number(Math.max(1, Math.ceil(ms / MINUTE))) });
+}
+
+function describeGuideProgramme(programme: Programme, locale: LocaleContext, images?: Images) {
+  const { from, until } = times(programme);
+  const genre = programme.genres?.[0] ?? '';
+  let startLabel: string | undefined, endLabel: string | undefined, durationLabel: string | undefined;
+  let episode: string | undefined;
+  let art: ReturnType<typeof picture> | undefined;
+  const artwork = () => art ??= picture(programme.artwork, ['still', 'backdrop', 'poster'], 640, 360, images);
+  return {
+    from, until,
+    labels: {
+      id: guideProgrammeKey(programme), name: programme.name, summary: programme.summary,
+      get startLabel() { return startLabel ??= withLocale(locale, () => time(from)); },
+      get endLabel() { return endLabel ??= withLocale(locale, () => time(until)); },
+      get durationLabel() { return durationLabel ??= withLocale(locale, () => minute(Math.round((until - from) / MINUTE))); },
+      get episode() {
+        return episode ??= withLocale(locale, () => [
+          programme.seasonNumber && programme.episodeNumber ? msg('live.seasonEpisode', { season: number(programme.seasonNumber), episode: number(programme.episodeNumber) }) : '',
+          programme.episodeTitle ?? '',
+        ].filter(Boolean).join(' · '));
+      },
+      // Ether's legacy guide omits media type. Use the classification evidence it does send.
+      seriesEligible: programme.seriesEligible ?? ((programme.episodeNumber ?? 0) > 0 ||
+        !programme.genres?.some(value => ['movie', 'movies', 'film'].includes(value.trim().toLowerCase()))),
+      rating: programme.rating ?? '', genre, tone: tone(genre),
+      get art() { return artwork().url; },
+      get artFit() { return artwork().fit; },
+    },
+  };
+}
+
+function guideCalendar(today: number, now: number, locale: LocaleContext) {
+  let calendar = { today, tomorrow: midnight(now, 1), dayAfterTomorrow: midnight(now, 2) };
+  return (at: number) => {
+    if (at < calendar.today || at >= calendar.tomorrow) {
+      calendar = withLocale(locale, () => ({
+        today: midnight(at, 0), tomorrow: midnight(at, 1), dayAfterTomorrow: midnight(at, 2),
+      }));
+    }
+    return calendar;
+  };
+}
+
+function visibleGuideDays(at: number, firstDay: number, weekday: Intl.DateTimeFormat, date: Intl.DateTimeFormat) {
+  return Array.from({ length: DAYS - firstDay }, (_, index) => {
+    const offset = firstDay + index;
+    const noon = midnight(at, offset) + 12 * HOUR;
+    const label = offset === 0 ? msg('live.today') : offset === 1 ? msg('live.tomorrow') : weekday.format(noon);
+    return { offset, label, date: date.format(noon) };
+  });
+}
+
+function guideChannelClock(liveEntries: (GuideProgrammeDescription & { programme: Programme })[],
+  archiveDays: number | undefined, offer: GuideReplayOffer, locale: LocaleContext) {
+  return (at: number) => {
+    let index = 0;
+    while (index < liveEntries.length && liveEntries[index]!.from <= at) index++;
+    const next = liveEntries[index];
+    // Preserve provider ordering when listings overlap.
+    const airing = liveEntries.find(entry => entry.from <= at && at < entry.until);
+    return {
+      now: airing?.programme.name ?? '', next: next?.programme.name ?? '', nowId: airing?.labels.id ?? '',
+      nowProgress: airing ? Math.round((at - airing.from) / (airing.until - airing.from) * 1000) / 10 : 0,
+      get nowRemaining() { return airing ? withLocale(locale, () => guideMinutesLeft(airing.until - at)) : ''; },
+      get nextLabel() { return next ? withLocale(locale, () => msg('live.nextAt', { time: next.labels.startLabel, programme: next.programme.name })) : ''; },
+      get nowArt() { return airing?.labels.art ?? ''; },
+      get nowEpisode() { return airing?.labels.episode ?? ''; }, get nowEnds() { return airing?.labels.endLabel ?? ''; }, nowGenre: airing?.labels.genre ?? '',
+      nowStartOver: !!airing?.programme.id && programmeCatchUp(airing.programme, archiveDays, at, offer) === 'startOver',
+    };
+  };
+}
+
+function projectGuideProgramme(p: Programme, { from: a, until: b, labels }: GuideProgrammeDescription,
+  { start, end, offer, locale, compactFacts, weekday, calendarAt }: GuideProgrammeClock, archiveDays: number | undefined) {
+  let raw: GuideProgrammeFacts | undefined;
+  if (compactFacts) {
+    const depth = Math.max(0, archiveDays ?? 0);
+    const limit = a + depth * DAY;
+    const indefinite = p.catchUp === true || p.catchUp == null && !depth && p.startOver === true;
+    const replay = !offer.archive || p.catchUp === false ? 0
+      : indefinite ? Number.MAX_SAFE_INTEGER : limit >= b ? limit : 0;
+    raw = [a, b, p.episodeTitle ?? '', p.seasonNumber ?? 0, p.episodeNumber ?? 0, replay];
+  }
+  const clockProgramme = (at: number) => {
+    const airing = a <= at && at < b;
+    const replay = programmeCatchUp(p, archiveDays, at, offer);
+    const archiveRange = !p.id && replay === 'catchUp' ? { startAt: p.start, durationSeconds: (b - a) / 1000 } : undefined;
+    return {
+      airing, ended: b <= at,
+      get startsInLabel() { return withLocale(locale, () => number(Math.max(0, Math.ceil((a - at) / MINUTE)))); },
+      progress: airing ? Math.round((at - a) / (b - a) * 1000) / 10 : 0,
+      get remainingLabel() { return airing ? withLocale(locale, () => guideMinutesLeft(b - at)) : ''; },
+      get startsLabel() {
+        if (a <= at) return '';
+        const { tomorrow, dayAfterTomorrow } = calendarAt(at);
+        return withLocale(locale, () => a - at < HOUR ? msg('live.startsIn', { minutes: number(Math.ceil((a - at) / MINUTE)) })
+          : a < tomorrow ? msg('live.startsAt', { time: labels.startLabel }) : a < dayAfterTomorrow
+            ? msg('live.startsTomorrow', { time: labels.startLabel }) : msg('live.startsOn', { day: weekday.format(a), time: labels.startLabel }));
+      },
+      replay: replay && (p.id || archiveRange) ? replay : '' as const,
+      ...(archiveRange ? { archiveRange } : {}),
+    };
+  };
+  return trackGuideProgramme({
+    id: labels.id, name: labels.name, summary: labels.summary, rating: labels.rating, genre: labels.genre, tone: labels.tone,
+    get startLabel() { return labels.startLabel; },
+    get endLabel() { return labels.endLabel; },
+    get durationLabel() { return labels.durationLabel; },
+    get episode() { return labels.episode; },
+    get art() { return labels.art; },
+    get artFit() { return labels.artFit; },
+    airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
+    at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
+  }, clockProgramme, raw);
+}
+
+// A budgeted read can hand off hundreds of windows during a hold. Its live
+// clock only needs the published rows and their locale. Capturing the read's
+// projection would also keep its previous snapshot and the requests it replaced.
+function attachBudgetedGuideClock(model: GuideModel, range: {
+  start: number; end: number; firstDay: number; locale: LocaleContext;
+}, at: number): GuideModel {
+  const { start, end, firstDay, locale } = range;
+  const todayAt = (now: number) => withLocale(locale, () => midnight(now, 0));
+  let today = todayAt(at);
+  let { day, dayLabel, days } = model;
+  const update = (now: number) => withLocale(locale, () => {
+    const currentDay = midnight(now, 0);
+    if (today !== currentDay) {
+      today = currentDay;
+      day = Math.round((start - today) / DAY);
+      const options = { timeZone: locale.timeZone };
+      const weekday = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'short' });
+      const date = new Intl.DateTimeFormat(locale.formatLocale, { ...options, month: 'short', day: 'numeric' });
+      const long = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'long', month: 'long', day: 'numeric' });
+      dayLabel = day === 0 ? msg('live.today') : long.format(start);
+      days = visibleGuideDays(now, firstDay, weekday, date);
+    }
+    return guideClockSnapshot(model, now, {
+      day, dayLabel, days, nowMinute: now >= start && now < end ? (now - start) / MINUTE : -1,
+      nowLabel: time(now), landing: Math.max(0, Math.min(model.minutes, (now - today) / MINUTE)),
+    });
+  });
+  const snapshot = guideClockSnapshot(model, at, model);
+  clockModels.set(snapshot, { at, sameDay: now => todayAt(now) === today, update });
+  return snapshot;
+}
+
 async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions): Promise<GuideModel> {
   const checkCancelled = () => {
     if (options?.cancelled?.()) throw new VelaError({
@@ -745,39 +903,10 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
   const currentByChannel = budget === undefined ? group(collect([window, ...currentParts]))
     : await byChannel(await unique([window, ...currentParts]), false);
   checkCancelled();
-  const describe = (programme: Programme, locale: LocaleContext) => {
-    const { from, until } = times(programme);
-    const genre = programme.genres?.[0] ?? '';
-    let startLabel: string | undefined, endLabel: string | undefined, durationLabel: string | undefined;
-    let episode: string | undefined;
-    let art: ReturnType<typeof picture> | undefined;
-    const artwork = () => art ??= picture(programme.artwork, ['still', 'backdrop', 'poster'], 640, 360, images);
-    return {
-      from, until,
-      labels: {
-        id: guideProgrammeKey(programme), name: programme.name, summary: programme.summary,
-        get startLabel() { return startLabel ??= withLocale(locale, () => time(from)); },
-        get endLabel() { return endLabel ??= withLocale(locale, () => time(until)); },
-        get durationLabel() { return durationLabel ??= withLocale(locale, () => minute(Math.round((until - from) / MINUTE))); },
-        get episode() {
-          return episode ??= withLocale(locale, () => [
-            programme.seasonNumber && programme.episodeNumber ? msg('live.seasonEpisode', { season: number(programme.seasonNumber), episode: number(programme.episodeNumber) }) : '',
-            programme.episodeTitle ?? '',
-          ].filter(Boolean).join(' · '));
-        },
-        // Ether's legacy guide omits media type. Use the classification evidence it does send.
-        seriesEligible: programme.seriesEligible ?? ((programme.episodeNumber ?? 0) > 0 ||
-          !programme.genres?.some(value => ['movie', 'movies', 'film'].includes(value.trim().toLowerCase()))),
-        rating: programme.rating ?? '', genre, tone: tone(genre),
-        get art() { return artwork().url; },
-        get artFit() { return artwork().fit; },
-      },
-    };
-  };
   const base = await blankGuideRows(window.channels, images, window.loaded, options?.yieldRows);
   checkCancelled();
   let factsLocale: string | undefined;
-  let programmeFacts = new WeakMap<Programme, ReturnType<typeof describe>>();
+  let programmeFacts = new WeakMap<Programme, GuideProgrammeDescription>();
   const project = (now: number): GuideModel => {
     const work = projectRows(now);
     const complete = withLocale(localeJSON, () => work.next());
@@ -788,27 +917,11 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     const today = midnight(now, 0);
     const day = Math.round((start - today) / DAY);
     const minutes = Math.round((end - start) / MINUTE);
-    const left = (ms: number) => msg('live.minutesLeft', { minutes: number(Math.max(1, Math.ceil(ms / MINUTE))) });
     const weekday = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'short' });
     const date = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, month: 'short', day: 'numeric' });
     const long = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'long', month: 'long', day: 'numeric' });
-    const dayName = (offset: number, at: number) => offset === 0 ? msg('live.today') : offset === 1 ? msg('live.tomorrow') : weekday.format(at);
-    // Computing a zoned midnight constructs several Intl formatters; do it once per
-    // projection, not once per programme in a potentially very large lineup.
-    let calendar = { today, tomorrow: midnight(now, 1), dayAfterTomorrow: midnight(now, 2) };
-    const calendarAt = (at: number) => {
-      if (at < calendar.today || at >= calendar.tomorrow) {
-        calendar = withLocale(localeJSON, () => ({
-          today: midnight(at, 0), tomorrow: midnight(at, 1), dayAfterTomorrow: midnight(at, 2),
-        }));
-      }
-      return calendar;
-    };
-    const visibleDays = (at: number) => Array.from({ length: DAYS - firstDay }, (_, index) => {
-      const offset = firstDay + index;
-      const noon = midnight(at, offset) + 12 * HOUR;
-      return { offset, label: dayName(offset, noon), date: date.format(noon) };
-    });
+    const calendarAt = guideCalendar(today, now, localeContext());
+    const visibleDays = (at: number) => visibleGuideDays(at, firstDay, weekday, date);
     const nowMinute = now >= start && now < end ? (now - start) / MINUTE : -1;
     const lineup = guideLineup(window.channels);
     const { projections } = scope;
@@ -828,12 +941,13 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     const facts = (programme: Programme) => {
       const saved = programmeFacts.get(programme);
       if (saved) return saved;
-      const description = describe(programme, locale);
+      const description = describeGuideProgramme(programme, locale, images);
       programmeFacts.set(programme, description);
       return description;
     };
     const offer = { archive: !!options?.archive, timeshift: false };
-    const compactFacts = options?.rowBudgetMs !== undefined;
+    const compactFacts = budget !== undefined;
+    const programmeClock = { start, end, offer, locale, compactFacts, weekday, calendarAt };
     const projectRow = (channel: Channel): GuideChannel => {
       const entries = grouped.get(channel.id) ?? [];
       const live = (currentByChannel.get(channel.id) ?? []);
@@ -846,69 +960,11 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
         && (!compactFacts || previous.compactFacts)
         && sameListings(previous.entries, entries) && sameListings(previous.live, live)) return previous.value;
       const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
-      const clockChannel = (at: number) => {
-        let index = 0;
-        while (index < liveEntries.length && liveEntries[index]!.from <= at) index++;
-        const next = liveEntries[index];
-        // Preserve provider ordering when listings overlap.
-        const airing = liveEntries.find(entry => entry.from <= at && at < entry.until);
-        return {
-          now: airing?.programme.name ?? '', next: next?.programme.name ?? '', nowId: airing?.labels.id ?? '',
-          nowProgress: airing ? Math.round((at - airing.from) / (airing.until - airing.from) * 1000) / 10 : 0,
-          get nowRemaining() { return airing ? withLocale(locale, () => left(airing.until - at)) : ''; },
-          get nextLabel() { return next ? withLocale(locale, () => msg('live.nextAt', { time: next.labels.startLabel, programme: next.programme.name })) : ''; },
-          get nowArt() { return airing?.labels.art ?? ''; },
-          get nowEpisode() { return airing?.labels.episode ?? ''; }, get nowEnds() { return airing?.labels.endLabel ?? ''; }, nowGenre: airing?.labels.genre ?? '',
-          nowStartOver: !!airing?.programme.id && programmeCatchUp(airing.programme, archiveDays, at, offer) === 'startOver',
-        };
-      };
       const value = Object.assign(guideRow(channel, images, archiveDays), {
         listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: loaded,
-        programmes: entries.map(p => {
-          const { from: a, until: b, labels } = facts(p);
-          let raw: GuideProgrammeFacts | undefined;
-          if (compactFacts) {
-            const depth = Math.max(0, archiveDays ?? 0);
-            const limit = a + depth * DAY;
-            const indefinite = p.catchUp === true || p.catchUp == null && !depth && p.startOver === true;
-            const replay = !offer.archive || p.catchUp === false ? 0
-              : indefinite ? Number.MAX_SAFE_INTEGER : limit >= b ? limit : 0;
-            raw = [a, b, p.episodeTitle ?? '', p.seasonNumber ?? 0, p.episodeNumber ?? 0, replay];
-          }
-          const clockProgramme = (at: number) => {
-            const airing = a <= at && at < b;
-            const replay = programmeCatchUp(p, archiveDays, at, offer);
-            const archiveRange = !p.id && replay === 'catchUp' ? { startAt: p.start, durationSeconds: (b - a) / 1000 } : undefined;
-            return {
-              airing, ended: b <= at,
-              get startsInLabel() { return withLocale(locale, () => number(Math.max(0, Math.ceil((a - at) / MINUTE)))); },
-              progress: airing ? Math.round((at - a) / (b - a) * 1000) / 10 : 0,
-              get remainingLabel() { return airing ? withLocale(locale, () => left(b - at)) : ''; },
-              get startsLabel() {
-                if (a <= at) return '';
-                const { tomorrow, dayAfterTomorrow } = calendarAt(at);
-                return withLocale(locale, () => a - at < HOUR ? msg('live.startsIn', { minutes: number(Math.ceil((a - at) / MINUTE)) })
-                  : a < tomorrow ? msg('live.startsAt', { time: labels.startLabel }) : a < dayAfterTomorrow
-                    ? msg('live.startsTomorrow', { time: labels.startLabel }) : msg('live.startsOn', { day: weekday.format(a), time: labels.startLabel }));
-              },
-              replay: replay && (p.id || archiveRange) ? replay : '' as const,
-              ...(archiveRange ? { archiveRange } : {}),
-            };
-          };
-          return trackGuideProgramme({
-            id: labels.id, name: labels.name, summary: labels.summary, rating: labels.rating, genre: labels.genre, tone: labels.tone,
-            get startLabel() { return labels.startLabel; },
-            get endLabel() { return labels.endLabel; },
-            get durationLabel() { return labels.durationLabel; },
-            get episode() { return labels.episode; },
-            get art() { return labels.art; },
-            get artFit() { return labels.artFit; },
-            airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
-            at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
-          }, clockProgramme, raw);
-        }),
+        programmes: entries.map(p => projectGuideProgramme(p, facts(p), programmeClock, archiveDays)),
       });
-      if (entries.length || live.length) trackGuideChannel(value, clockChannel);
+      if (entries.length || live.length) trackGuideChannel(value, guideChannelClock(liveEntries, archiveDays, offer, locale));
       projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, archiveDays, compactFacts, loaded, entries, live, value });
       return value;
     };
@@ -943,6 +999,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
       }
       setGuideRowsBasis(channels, { base, changed, index: lineup.index });
       const model: GuideModel = { ...frame, channels };
+      if (compactFacts) return attachBudgetedGuideClock(model, { start, end, firstDay, locale }, now);
       let shown = { today, day, dayLabel: model.dayLabel, days: model.days };
       const update = (now: number) => {
         if (!localeJSON && localeContext() !== locale) return project(now);
