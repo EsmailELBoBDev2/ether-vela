@@ -23,12 +23,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -175,6 +179,53 @@ internal class Media3Engine(
   @Volatile private var videoEnded = false
   @Volatile private var previewStartup: PreviewStartup? = null
   private val sidecars = SidecarFiles { file -> main.post { sidecarFailed(file) } }
+  private val mediaDataSource = ScopedMediaDataSource.Factory(grant, received,
+      bodyTransfer = { spec ->
+        val startup = previewStartup
+        if (startup != null && !startup.segmentLogged) {
+          MediaBodyTransfer(onFirstByte = {
+            if (startup.firstBytes.size < 24) {
+              startup.firstBytes.putIfAbsent(spec.uri to spec.position, SystemClock.elapsedRealtime())
+            }
+          }) { _, _, _, _ -> }
+        } else adaptiveVod.item?.let {
+          it.ladder.initRequested(spec.uri.path)
+          it.throughput.open(spec)
+        }
+      },
+      isOriginal = { it == originalUri },
+      sidecars = sidecars,
+    )
+  private val subtitleParsers = SidecarSubtitleParsers(unreadable = { id -> main.post { subtitleUnavailable(id) } })
+  private val mediaErrors = object : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+          if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
+          val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
+          // The controller owns bounded retries for HTTP refusals, including Retry-After.
+          return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        }
+      }
+  private val defaultMediaSources = DefaultMediaSourceFactory(mediaDataSource, extractors)
+    .setSubtitleParserFactory(subtitleParsers)
+    .setLoadErrorHandlingPolicy(mediaErrors)
+
+  private val mediaSources = object : MediaSource.Factory by defaultMediaSources {
+    override fun createMediaSource(item: MediaItem): MediaSource {
+      val config = item.localConfiguration
+      if (plan?.live != true || config?.mimeType != MimeTypes.APPLICATION_M3U8 ||
+          plan?.lowLatencySeconds != null) return defaultMediaSources.createMediaSource(item)
+      val primary = HlsMediaSource.Factory(mediaDataSource)
+        .setSubtitleParserFactory(subtitleParsers)
+        .setLoadErrorHandlingPolicy(mediaErrors)
+        .setPlaylistParserFactory(LivePlaylistCadence())
+        .createMediaSource(item)
+      val sidecars = config.subtitleConfigurations
+      if (sidecars.isEmpty()) return primary
+      val factory = SingleSampleMediaSource.Factory(mediaDataSource).setLoadErrorHandlingPolicy(mediaErrors)
+      return MergingMediaSource(primary, *sidecars.map { factory.createMediaSource(it, C.TIME_UNSET) }.toTypedArray())
+    }
+  }
+
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
       preferDolbyVision = !preview && !output.baseLayer,
@@ -214,32 +265,7 @@ internal class Media3Engine(
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(startupSelector ?: selector)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received,
-      bodyTransfer = { spec ->
-        val startup = previewStartup
-        if (startup != null && !startup.segmentLogged) {
-          MediaBodyTransfer(onFirstByte = {
-            if (startup.firstBytes.size < 24) {
-              startup.firstBytes.putIfAbsent(spec.uri to spec.position, SystemClock.elapsedRealtime())
-            }
-          }) { _, _, _, _ -> }
-        } else adaptiveVod.item?.let {
-          it.ladder.initRequested(spec.uri.path)
-          it.throughput.open(spec)
-        }
-      },
-      isOriginal = { it == originalUri },
-      sidecars = sidecars,
-    ), extractors)
-      .setSubtitleParserFactory(SidecarSubtitleParsers(unreadable = { id -> main.post { subtitleUnavailable(id) } }))
-      .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
-        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-          if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
-          val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
-          // The controller owns bounded retries for HTTP refusals, including Retry-After.
-          return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
-        }
-      }))
+    .setMediaSourceFactory(mediaSources)
     .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs))
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
