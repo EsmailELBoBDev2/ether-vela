@@ -29,6 +29,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var flingClock: CFTimeInterval = 0
     private var flingSpeed: CGFloat = 0
     private var flingWait = GuideRunwayWait()
+    private var dragPosition: CGPoint?
+    private var dragTarget: CGPoint?
+    private var dragWait = GuideRunwayWait()
     private var labels: [Int: (String, Bool)] = [:]
     private var style = GuideTouchStyle()
     private var minutes: CGFloat = 1440, scale: CGFloat = 6, row: CGFloat = 58, rail: CGFloat = 84
@@ -230,6 +233,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             let nextOffset = clamped(CGPoint(x: (oldOffset.x / oldScale + delta) * scale,
                 y: rowTop(index) + max(0, min(rowHeight(index) - 1, inset))))
             if nextOffset != scroll.contentOffset { scroll.setContentOffset(nextOffset, animated: false) }
+            if dragPosition != nil, nextOffset != oldOffset { dragPosition = nextOffset }
         }
         lineupChanged = false; lineupAnchor = nil
         applying = false
@@ -369,6 +373,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard ready, !applying else { return }
+        limitDrag()
         if style.phone {
             let next = folded ? scroll.contentOffset.y > 2 : scroll.contentOffset.y >= 48
             if next != folded {
@@ -397,12 +402,45 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         stopFling()
+        dragPosition = scrollView.contentOffset
+        dragTarget = nil
+        dragWait.reset()
         hovered = nil
+    }
+
+    private func limitDrag() {
+        guard scroll.isDragging, let previous = dragPosition else { return }
+        let proposed = scroll.contentOffset
+        let dx = proposed.x - previous.x, dy = proposed.y - previous.y
+        guard max(abs(dx), abs(dy)) > 0.01 else { return }
+        let horizontal = !style.nowList && abs(dx) > abs(dy)
+        let position = horizontal ? previous.x : previous.y
+        let change = horizontal ? dx : dy
+        let forward = change > 0
+        let edge = horizontal ? loadedTimeEdge(previous, forward: forward) : loadedRowEdge(previous, forward: forward)
+        let room = max(0, edge.map { forward ? $0 - position : position - $0 } ?? 0)
+        dragTarget = proposed
+        if room >= abs(change) {
+            dragWait.reset()
+            dragPosition = proposed
+        } else if dragWait.mayPass(edge: edge, now: CACurrentMediaTime()) {
+            dragPosition = proposed
+        } else {
+            let limited = position + (forward ? room : -room)
+            let next = horizontal ? CGPoint(x: limited, y: previous.y) : CGPoint(x: previous.x, y: limited)
+            dragPosition = next
+            guard next != proposed else { return }
+            applying = true
+            scroll.setContentOffset(next, animated: false)
+            applying = false
+        }
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         let position = scrollView.contentOffset
+        dragPosition = nil
+        dragTarget = nil
         let natural = clamped(targetContentOffset.pointee)
         let dx = abs(natural.x - position.x), dy = abs(natural.y - position.y)
         guard max(dx, dy) > 4 else { return }
@@ -516,7 +554,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let x = scroll.contentOffset.x / scale
         let width = timeline.bounds.width / scale
         var requestedMinute: CGFloat?, drive: String?
-        if let goal = flingGoal {
+        if let goal = flingGoal ?? dragTarget {
             let target = goal.x / scale
             if abs(target - x) > 0.5 {
                 drive = target > x ? "right" : "left"
