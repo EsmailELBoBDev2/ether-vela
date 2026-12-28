@@ -7,9 +7,12 @@ import { prefetchRows } from './navigation';
 
 /** Programme geometry crosses the bridge only for the retained time window. */
 export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
-  return rows.map(c => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, logoKey: logoIdentity(c.id, c.logo), loaded: c.listingsLoaded, listed: c.listed, unavailable: Boolean(c.listingsUnavailable),
-    ...(android && { android: nativeGuideRail(c, android.epoch) }),
-    cells: c.programmes.filter(p => p.at + p.span > from && p.at < to).map(p => ({ id: p.id, at: p.at, span: p.span })) }));
+  return rows.map(c => {
+    const logo = c.logo;
+    return { id: c.id, name: c.name, number: c.number, logo, logoKey: logoIdentity(c.id, logo), loaded: c.listingsLoaded, listed: c.listed, unavailable: Boolean(c.listingsUnavailable),
+      ...(android && { android: nativeGuideRail(c, android.epoch) }),
+      cells: c.programmes.filter(p => p.at + p.span > from && p.at < to).map(p => ({ id: p.id, at: p.at, span: p.span })) };
+  });
 }
 
 export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number) {
@@ -125,12 +128,12 @@ export function appleGuidePaintRows(first: number, count: number, visible: numbe
   return { start: from, end: from + size };
 }
 
-/** Keep a tvOS row raster at the same origin across nearby focus steps. */
-export function appleGuideDrawingWindow(viewport: { from: number; to: number }, minutes: number) {
+/** Keep a TV row raster at the same origin across nearby focus steps. */
+export function tvGuideDrawingWindow(viewport: { from: number; to: number }, minutes: number, gutter = 60) {
   const bucket = 180;
   return {
-    from: Math.max(0, Math.floor((viewport.from - 60) / bucket) * bucket),
-    to: Math.min(minutes, Math.ceil((viewport.to + 60) / bucket) * bucket),
+    from: Math.max(0, Math.floor((viewport.from - gutter) / bucket) * bucket),
+    to: Math.min(minutes, Math.ceil((viewport.to + gutter) / bucket) * bucket),
   };
 }
 
@@ -180,11 +183,11 @@ const compareGuideRows = (core as typeof core & { guideRowsBetween?: CompareGuid
 
 /** Programme/cache updates preserve the native lineup when the rail facts and order agree. */
 export function nativeGuideLineup(rows: readonly GuideChannel[], previous: NativeChannel[] = [], android = false,
-  previousRows?: readonly GuideChannel[], compare = compareGuideRows): NativeChannel[] {
+  previousRows?: readonly GuideChannel[], compare = compareGuideRows, windowLogos = false): NativeChannel[] {
   if (rows === previousRows) return previous;
   const matches = (row: GuideChannel, i: number) => {
     const old = previous[i]!;
-    return row.id === old.id && row.name === old.name && row.number === old.number && row.logo === old.logo
+    return row.id === old.id && row.name === old.name && row.number === old.number && (windowLogos || row.logo === old.logo)
       && (!android || row.group === old.group && row.favorite === old.favourite);
   };
   if (rows.length === previous.length) {
@@ -197,8 +200,11 @@ export function nativeGuideLineup(rows: readonly GuideChannel[], previous: Nativ
       if (same) return previous;
     } else if (rows.every(matches)) return previous;
   }
-  return rows.map(c => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, logoKey: logoIdentity(c.id, c.logo),
-    ...(android && { group: c.group, favourite: c.favorite }) }));
+  return rows.map(c => {
+    const logo = windowLogos ? '' : c.logo;
+    return { id: c.id, name: c.name, number: c.number, logo, logoKey: windowLogos ? '' : logoIdentity(c.id, logo),
+      ...(android && { group: c.group, favourite: c.favorite }) };
+  });
 }
 
 /** Add already-fetched forward and backward rows before the viewport catches up. */

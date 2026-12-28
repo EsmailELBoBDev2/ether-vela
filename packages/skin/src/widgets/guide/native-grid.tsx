@@ -2,7 +2,7 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { androidGuideRowCache, androidTVGuideDrawingWindow, appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from './native-data';
+import { androidGuideRowCache, androidTVGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -25,6 +25,10 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   GroupStrip?: ComponentType<NativeGuideGroupStripProps>;
   /** The view keeps its own ruler, focus and listings of the channels it has left, on the whole timeline. */
   selfDrawn?: boolean;
+  /** Logos arrive with the bounded paint rows instead of the lineup. */
+  windowLogos?: boolean;
+  /** Keep extra prepared programme time on both sides of a TV viewport. */
+  timePaintGutter?: number;
   /** The canvas host uses the desktop grid's dimensions and DOM focus. */
   web?: boolean;
   /** Accepts stable programme geometry and applies the frame clock on the native canvas. */
@@ -139,13 +143,14 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const selection = useMemo(() => touch ? { ...props.selected, times: props.phone?.times ?? '' } : undefined,
     [touch, props.selected.channel, props.selected.programme, props.phone?.times]);
   const scale = minuteWidth(small, zoom, (measuredWidth || props.initialWidth) - rail);
+  const windowLogos = Surface.windowLogos === true;
   const previousLineup = useRef<{ rows: typeof rows; channels: ReturnType<typeof nativeGuideLineup> } | undefined>(undefined);
   const channels = useMemo(() => {
     const previous = previousLineup.current;
-    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows);
+    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows, undefined, windowLogos);
     previousLineup.current = { rows, channels: next };
     return next;
-  }, [rows, android, web]);
+  }, [rows, android, web, windowLogos]);
   const setFocusTarget = useContext(GuideNativeFocus)?.setTarget;
   const onNativeLayout: NonNullable<NativeGuideProps['onLayout']> = useCallback(event => {
     const target = event.currentTarget;
@@ -271,8 +276,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
     : rowWindow(first, rows.length, visibleCount, touch ? undefined : 12);
   const horizontalTravel = viewport.drive === 'left' || viewport.drive === 'right';
-  const drawingWindow = appleTV && horizontalTravel ? appleGuideDrawingWindow(viewport, model.minutes)
-    : deliverDirect ? androidTVGuideDrawingWindow(viewport, model.minutes)
+  const drawingWindow = deliverDirect ? androidTVGuideDrawingWindow(viewport, model.minutes)
+    : Surface.timePaintGutter !== undefined || appleTV && horizontalTravel
+      ? tvGuideDrawingWindow(viewport, model.minutes, Surface.timePaintGutter)
     : touch || web ? nativeTouchDrawingWindow(viewport, model.minutes, androidTouch && !phone)
       : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
   const { from: drawingFrom, to: drawingTo } = drawingWindow;

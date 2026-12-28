@@ -827,8 +827,13 @@ test('returning to the guide refreshes changed lineup metadata without polling o
     channels = [{ id: 'two', favorite: true }];
     await time.advance(60_000);
     expect(lineupReads).toBe(1);
-    close(); close = controller.open('guide', false);
-    await time.advance(1000);
+    const seen: boolean[] = [];
+    const unsubscribe = controller.subscribe(() => seen.push(Boolean(controller.view().guide)));
+    try {
+      close(); close = controller.open('guide', false);
+      await time.advance(1000);
+      expect(seen).not.toContain(false);
+    } finally { unsubscribe(); }
     expect(lineupReads).toBe(2);
     expect(controller.view().guide?.channels.map(c => [c.id, c.favorite])).toEqual([['two', true]]);
     expect(programmeReads).toHaveLength(reads);

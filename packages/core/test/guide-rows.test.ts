@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { dropGuideScopes, guideOpeningRows, loadGuide } from '../src/live/guide';
+import { expect, spyOn, test } from 'bun:test';
+import { dropGuideScopes, guideOpeningRows, loadGuide, refreshGuideLineup } from '../src/live/guide';
 import { Auth, initialAuth } from '../src/store/auth';
 import { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
@@ -28,6 +28,47 @@ function api(rows = channels) {
   };
 }
 const load = (scope: string, ids: string[], rows?: Channel[]) => loadGuide(api(rows) as never, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 }, { clock: () => NOW });
+
+test('blank lineup construction yields through the caller’s scheduler', async () => {
+  let wall = 0, yields = 0;
+  const timer = spyOn(performance, 'now').mockImplementation(() => wall += 15);
+  try {
+    const model = await loadGuide(api(makeChannels(130)), 0, NOW, 'rows-scheduler', undefined, undefined, ['c0'],
+      { from: 600, to: 780 }, { clock: () => NOW, yieldRows: async () => { yields++; } });
+    expect(yields).toBe(1);
+    expect(guideClockRows(model)).toHaveLength(130);
+  } finally { timer.mockRestore(); }
+});
+
+test('a background lineup refresh leaves the guide free to load newly visible rows', async () => {
+  const scope = 'rows-background-refresh';
+  const original = makeChannels(4);
+  const updated = original.map(channel => ({ ...channel, name: `Updated ${channel.name}` }));
+  const pending = Promise.withResolvers<Channel[]>();
+  const refreshStarted = Promise.withResolvers<void>();
+  let reads = 0;
+  const source = { ...api(original), guideLineup: () => {
+    if (++reads === 1) return Promise.resolve(original);
+    refreshStarted.resolve();
+    return pending.promise;
+  } };
+  const window = (ids: string[]) =>
+    loadGuide(source, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 }, { clock: () => NOW });
+  await window(['c0']);
+  const refresh = refreshGuideLineup(source, scope, () => NOW, undefined);
+  await refreshStarted.promise;
+  let visibleRow: ReturnType<typeof guideRowById>;
+  const scroll = window(['c1']).then(model => { visibleRow = guideRowById(guideClockRows(model), 'c1'); });
+  try {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(visibleRow).toMatchObject({ name: 'Channel 1', listingsLoaded: true });
+  } finally {
+    pending.resolve(updated);
+    await Promise.all([refresh, scroll]);
+  }
+  expect(await refresh).toBe(true);
+  expect(guideRowById(guideClockRows(await window(['c1'])), 'c1')?.name).toBe('Updated Channel 1');
+});
 
 test('opening a 20,000-channel lineup resolves artwork only for rows read by the viewport', async () => {
   const firstRowsRead: number[] = [];

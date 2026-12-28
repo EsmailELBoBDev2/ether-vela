@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { androidGuideRowCache, androidTVGuideDrawingWindow, appleGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTVGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -70,10 +70,12 @@ test('Apple TV paints the visible rows when motion reaches either end of the lin
 });
 
 test('Apple TV keeps its raster bounds across nearby moves and clamps them to the timeline', () => {
-  expect(appleGuideDrawingWindow({ from: 270, to: 450 }, 1440)).toEqual({ from: 180, to: 540 });
-  expect(appleGuideDrawingWindow({ from: 300, to: 480 }, 1440)).toEqual({ from: 180, to: 540 });
-  expect(appleGuideDrawingWindow({ from: 330, to: 510 }, 1440)).toEqual({ from: 180, to: 720 });
-  expect(appleGuideDrawingWindow({ from: 0, to: 180 }, 200)).toEqual({ from: 0, to: 200 });
+  expect(tvGuideDrawingWindow({ from: 270, to: 450 }, 1440)).toEqual({ from: 180, to: 540 });
+  expect(tvGuideDrawingWindow({ from: 300, to: 480 }, 1440)).toEqual({ from: 180, to: 540 });
+  expect(tvGuideDrawingWindow({ from: 330, to: 510 }, 1440)).toEqual({ from: 180, to: 720 });
+  expect(tvGuideDrawingWindow({ from: 0, to: 180 }, 200)).toEqual({ from: 0, to: 200 });
+  expect(tvGuideDrawingWindow({ from: 330, to: 510 }, 1440, 120)).toEqual({ from: 180, to: 720 });
+  expect(tvGuideDrawingWindow({ from: 270, to: 450 }, 1440, 120)).toEqual({ from: 0, to: 720 });
 });
 
 test('native and RN logo identities agree when a recycled row changes channel or URL', () => {
@@ -105,6 +107,22 @@ test('native lineup keeps its identity across programme loads and changes image 
   const changed = nativeGuideLineup([{ ...a[0]!, logo: '/new' }], first);
   expect(changed).not.toBe(first);
   expect(changed[0]!.logoKey).not.toBe(first[0]!.logoKey);
+});
+
+test('a native lineup with window logos reads artwork only in its paint rows', () => {
+  const reads: number[] = [];
+  const rows = Array.from({ length: 20_000 }, (_, i) => ({
+    id: `channel-${i}`, name: `Channel ${i}`, number: String(i + 1), programmes: [],
+    get logo() { reads.push(i); return `/logo/${i}`; },
+  })) as unknown as GuideChannel[];
+  const lineup = nativeGuideLineup(rows, [], true, undefined, undefined, true);
+  expect(lineup).toHaveLength(20_000);
+  expect(lineup[400]?.logo).toBe('');
+  expect(nativeGuideLineup(rows.slice(), lineup, true, rows, undefined, true)).toBe(lineup);
+  expect(reads).toHaveLength(0);
+  const window = nativeGuideChannels(rows.slice(400, 405), 0, 180);
+  expect(window.map(row => row.logo)).toEqual([400, 401, 402, 403, 404].map(i => `/logo/${i}`));
+  expect(reads).toEqual([400, 401, 402, 403, 404]);
 });
 
 test('a shared lineup basis restricts metadata comparisons to changed listing rows', () => {

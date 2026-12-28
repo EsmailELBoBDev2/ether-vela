@@ -5,10 +5,10 @@ import { cellId, gapId, railId } from '../geometry';
 import { firstEndingAfter, GuideEngine, type Direction } from './engine';
 import { GuidePainter } from './paint';
 
-type Target = { id: string; label: string; index: number; minute: number; programme?: string; selected?: boolean; replay?: string;
+type Target = { id: string; label: string; channel: string; index: number; minute: number; programme?: string; selected?: boolean; replay?: string;
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
-  buttons: HTMLDivElement; rail: HTMLDivElement; top: HTMLButtonElement };
+  buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
 const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
 const REST_WINDOW = 120;
 const WINDOW_INTERVAL = 100;
@@ -17,7 +17,7 @@ const layer: CSSProperties = { position: 'absolute', inset: 0 };
 const buttonStyle = 'position:absolute;background:transparent;color:transparent;outline:none;border:0;margin:0;padding:0;cursor:pointer;box-sizing:border-box;';
 
 function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuideProps) {
-  const { root, canvas, scroll, spacer, buttons, rail, top } = nodes;
+  const { root, canvas, scroll, spacer, buttons, textSize, top } = nodes;
   const view = root.ownerDocument.defaultView!;
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) return;
@@ -26,6 +26,9 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   let windowKey = '', selectionKey = '', left = 0, scrollTop = 0;
   let selectionPending = false, firstKeyFrame = false;
   let held: string | undefined;
+  let focusRail = false;
+  let tabStop: HTMLButtonElement | undefined;
+  let movingButton: HTMLButtonElement | undefined;
   let motion = false;
   let nativeScroll = false;
   let wheelAt = -Infinity, wheelSteps = false;
@@ -40,17 +43,24 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   const metrics = { frames: 0, changedOffsets: 0, lastInput: 0, inputToDraw: 0, lastKey: '',
     samples: [] as { at: number; changed: boolean; pendingRows: number; blankRows: number; paintMs: number }[] };
   let paintedX = NaN, paintedY = NaN;
+  let rtl = false;
+  let contentWidth = 0;
+  const scrollDirection = () => rtl ? -1 : 1;
 
   function layout() {
     const width = root.clientWidth, height = root.clientHeight;
     if (width <= 0 || height <= 0) return;
     ratio = Math.max(1, (view.devicePixelRatio || 1) * root.getBoundingClientRect().width / width);
-    engine.resize(width, height);
-    const railWidth = `${engine.rail}px`, rulerHeight = `${engine.ruler}px`;
-    scroll.style.left = railWidth;
-    scroll.style.top = rulerHeight;
-    rail.style.width = railWidth;
-    spacer.style.width = `${Math.ceil((engine.data?.minutes ?? 0) * engine.scale)}px`;
+    rtl = view.getComputedStyle(root).direction === 'rtl';
+    scroll.dir = rtl ? 'rtl' : 'ltr';
+    const textScale = Math.max(0.5, textSize.offsetHeight / 16);
+    engine.resize(width, height, textScale);
+    painter.setLayout(rtl, textScale);
+    scroll.style.top = `${engine.ruler}px`;
+    // The rail and programmes share a scroll ancestor for native panning
+    // and for row-major reading order. Rail buttons are pinned when at rest.
+    contentWidth = Math.max(width, engine.rail + Math.ceil((engine.data?.minutes ?? 0) * engine.scale));
+    spacer.style.width = `${contentWidth}px`;
     spacer.style.height = `${engine.channels.length * engine.rowHeight}px`;
     painter.invalidateRows();
     if (!motion) moveScroller();
@@ -60,14 +70,15 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function moveScroller() {
     // Read back the clamped native offsets, but retain the engine's subpixel
     // position for the canvas. Some browsers expose integer scroll offsets.
-    if (Math.abs(scroll.scrollLeft - engine.x) >= 0.75) scroll.scrollLeft = engine.x;
+    const target = engine.x * scrollDirection();
+    if (Math.abs(scroll.scrollLeft - target) >= 0.75) scroll.scrollLeft = target;
     if (Math.abs(scroll.scrollTop - engine.y) >= 0.75) scroll.scrollTop = engine.y;
-    left = scroll.scrollLeft;
+    left = scroll.scrollLeft * scrollDirection();
     scrollTop = scroll.scrollTop;
   }
 
   function scrollChanged() {
-    const nextLeft = scroll.scrollLeft, nextTop = scroll.scrollTop;
+    const nextLeft = scroll.scrollLeft * scrollDirection(), nextTop = scroll.scrollTop;
     if (!read().active || root.clientHeight === 0 || nextLeft === left && nextTop === scrollTop) return;
     if (!nativeScroll) {
       // A focus or layout update can nudge the browser's scroll offset. A
@@ -89,16 +100,22 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     motion = next;
     if (next) painter.hover(undefined);
     buttons.style.pointerEvents = next ? 'none' : '';
-    rail.style.pointerEvents = next ? 'none' : '';
     const active = activeButton();
     for (const node of pool.values()) setParked(node, next && node !== active);
   }
 
   function setParked(node: HTMLButtonElement, parked: boolean) {
-    const tabIndex = parked ? -1 : 0;
+    const tabIndex = !parked && node === tabStop ? 0 : -1;
     if (node.tabIndex !== tabIndex) node.tabIndex = tabIndex;
     if (parked && !node.hasAttribute('aria-hidden')) node.setAttribute('aria-hidden', 'true');
     if (!parked && node.hasAttribute('aria-hidden')) node.removeAttribute('aria-hidden');
+  }
+
+  function setTabStop(node: HTMLButtonElement | undefined) {
+    const previous = tabStop;
+    tabStop = node;
+    if (previous && previous !== node) previous.tabIndex = -1;
+    if (node) setParked(node, false);
   }
 
   function activeButton() {
@@ -106,22 +123,21 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     return element && metadata.has(element) ? element : undefined;
   }
 
-  function programme(index: number, minute: number, selected = false): Target | undefined {
+  function programme(index: number, minute: number, selected = false, cell = engine.cell(index, minute)): Target | undefined {
     const channel = engine.channels[index];
     if (!channel) return;
     const row = engine.rows.get(channel.id);
-    const cell = engine.cell(index, minute);
     const rowTop = index * engine.rowHeight + 5;
     const top = Math.max(rowTop, engine.y);
     const height = Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top);
     const bounds = (start: number, end: number) => {
       const left = Math.max(engine.x + 6, Math.min(engine.x + engine.timeline - 7, start * engine.scale + 2));
       const right = Math.min(engine.x + engine.timeline - 6, end * engine.scale - 2);
-      return { left, width: Math.max(1, right - left) };
+      return { left: left + engine.rail, width: Math.max(1, right - left) };
     };
     if (cell) {
       const start = cell.from - engine.origin, end = cell.to - engine.origin;
-      return { id: cellId(cell.id, channel.id), label: cell.label, index, minute: selected ? minute : Math.max(0, start),
+      return { id: cellId(cell.id, channel.id), label: cell.label, channel: channel.id, index, minute: selected ? minute : Math.max(0, start),
         programme: cell.id, selected, replay: cell.replay && cell.title ? cell.id : undefined,
         recording: cell.title ? cell.recording : undefined,
         ...bounds(start, end), top, height };
@@ -129,9 +145,9 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (engine.pending(index, minute) && !engine.unavailable(index, minute)) return;
     const watch = msg('ui.watchChannel', { channel: channel.name });
     if (!row?.listed || engine.unavailable(index, minute)) return { id: `guide-empty-${channel.id}`, label: watch,
-      index, minute, left: engine.x + 6, top, width: Math.max(1, engine.timeline - 12), height };
+      channel: channel.id, index, minute, left: engine.x + engine.rail + 6, top, width: Math.max(1, engine.timeline - 12), height };
     const gap = engine.gap(index, minute);
-    if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, index, minute,
+    if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, channel: channel.id, index, minute,
       ...bounds(gap.from, gap.to), top, height };
   }
 
@@ -141,26 +157,25 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const element = previous ?? root.ownerDocument.createElement('span');
     element.dataset.guideMark = mark;
     element.dataset.testid = testId;
-    element.style.cssText = `position:absolute;left:${left}px;top:12px;width:12px;height:12px;pointer-events:none;`;
+    element.style.cssText = `position:absolute;inset-inline-start:${left}px;top:12px;width:12px;height:12px;pointer-events:none;`;
     element.setAttribute('aria-hidden', 'true');
     if (!previous) node.append(element);
   }
 
-  function place(node: HTMLButtonElement, target: Target, parkedPosition = false) {
+  function place(node: HTMLButtonElement, target: Target) {
     const before = metadata.get(node);
     metadata.set(node, target);
     if (before?.id !== target.id) { node.id = target.id; node.dataset.testid = target.id; }
     if (before?.label !== target.label) node.setAttribute('aria-label', target.label);
     if (before?.selected !== target.selected) {
-      if (target.selected === undefined) node.removeAttribute('aria-selected');
-      else node.setAttribute('aria-selected', String(target.selected));
+      if (target.selected) node.setAttribute('aria-current', 'true');
+      else node.removeAttribute('aria-current');
     }
     if (before?.replay !== target.replay) marker(node, 'replay', target.replay ? `replay-${target.replay}` : undefined, 12);
     if (before?.recording !== target.recording || before?.replay !== target.replay)
       marker(node, 'recording', target.recording ? `record-dot-${target.recording}` : undefined, target.replay ? 29 : 12);
-    if (parkedPosition) return;
     const { left, top, width, height } = target;
-    node.style.left = `${left}px`; node.style.top = `${top}px`;
+    node.style.left = `${rtl ? contentWidth - left - width : left}px`; node.style.top = `${top}px`;
     node.style.width = `${width}px`; node.style.height = `${height}px`;
   }
 
@@ -169,94 +184,133 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (!node) {
       node = root.ownerDocument.createElement('button');
       node.type = 'button';
+      node.tabIndex = -1;
       node.style.cssText = buttonStyle;
       pool.set(target.id, node);
-      (target.rail ? rail : buttons).append(node);
+      buttons.append(node);
     }
     place(node, target);
     return node;
   }
 
-  function syncFocus(selected: Target | undefined) {
+  function railTarget(index: number): Target | undefined {
+    const channel = engine.channels[index];
+    if (!channel) return;
+    return { id: railId(channel.id), label: msg('ui.watchChannel', { channel: channel.name }),
+      channel: channel.id, index, minute: engine.minute, rail: true,
+      left: scroll.scrollLeft * scrollDirection(), top: index * engine.rowHeight, width: engine.rail, height: engine.rowHeight };
+  }
+
+  function focusButton(target: HTMLButtonElement, active = activeButton()) {
+    setTabStop(target);
+    if (target === active) return;
+    restoringFocus = true;
+    target.focus({ preventScroll: true });
+    restoringFocus = false;
+    if (active && motion) setParked(active, true);
+  }
+
+  function selectedTarget() {
+    return focusRail ? railTarget(engine.index) : programme(engine.index, engine.minute, true);
+  }
+
+  function syncMovingFocus() {
     const active = activeButton();
-    if (!selected || (!focusRequest && (!active || metadata.get(active)?.rail))) return;
-    if (active && !metadata.get(active)?.rail && motion && !focusRequest) {
-      // Keep the focused real button connected during a glide. Its identity
-      // and label follow selection even though other hit targets stay parked.
-      const previous = metadata.get(active);
-      const duplicate = pool.get(selected.id);
-      if (duplicate && duplicate !== active) duplicate.remove();
-      if (previous) pool.delete(previous.id);
-      pool.set(selected.id, active);
-      place(active, selected, true);
-      return;
+    if (nativeScroll || !active) return;
+    const selected = selectedTarget();
+    if (!selected) return;
+    const existing = pool.get(selected.id);
+    if (existing === active) return;
+    const node = realButton(selected);
+    focusButton(node, active);
+    if (movingButton && movingButton !== node) {
+      pool.delete(metadata.get(movingButton)!.id);
+      movingButton.remove();
     }
-    const target = realButton(selected);
-    if (target !== active) {
-      if (active && motion) setParked(active, true);
-      setParked(target, false);
-      restoringFocus = true;
-      target.focus({ preventScroll: true });
-      restoringFocus = false;
-    }
-    focusRequest = false;
+    // Keep the last resting window and at most one extra button during a glide.
+    if (movingButton !== node) movingButton = existing ? undefined : node;
   }
 
   function syncButtons() {
+    movingButton = undefined;
     const window = engine.window();
-    const keep = new Set<string>();
+    const ordered: Target[] = [];
     const selected = programme(engine.index, engine.minute, true);
     for (let i = window.first; i < window.last; i++) {
       const channel = engine.channels[i]!;
-      const watch = msg('ui.watchChannel', { channel: channel.name });
-      const railCell = { id: railId(channel.id), label: watch, index: i, minute: engine.minute,
-        left: 0, top: engine.ruler + i * engine.rowHeight - engine.y, width: engine.rail, height: engine.rowHeight, rail: true };
-      realButton(railCell);
-      keep.add(railCell.id);
+      const targets: Target[] = [];
       const row = engine.rows.get(channel.id);
       const from = window.from + engine.origin, to = window.to + engine.origin;
-      let count = 0;
       if (row) for (let c = firstEndingAfter(row.ends, from); c < row.cells.length; c++) {
         const cell = row.cells[c]!;
         if (cell.from >= to) break;
-        const target = programme(i, Math.max(from, cell.from) - engine.origin);
-        if (!target) continue;
-        realButton(target);
-        keep.add(target.id);
-        count++;
+        const target = programme(i, Math.max(from, cell.from) - engine.origin, false, cell);
+        if (target) targets.push(target.id === selected?.id ? selected : target);
       }
-      if (!count) {
+      if (!targets.length) {
         const target = programme(i, Math.max(window.from, Math.min(window.to - 0.01, engine.minute)));
-        if (target) { realButton(target); keep.add(target.id); }
+        if (target) targets.push(target.id === selected?.id ? selected : target);
       }
+      if (selected?.index === i && engine.minute >= engine.x / engine.scale &&
+          engine.minute < (engine.x + engine.timeline) / engine.scale && !targets.some(target => target.id === selected.id)) {
+        targets.push(selected);
+        targets.sort((a, b) => a.left - b.left);
+      }
+      const rail = railTarget(i)!;
+      ordered.push(rail, ...targets);
     }
-    if (selected) {
-      realButton(selected);
-      keep.add(selected.id);
-    }
-    syncFocus(selected);
-    // Focus the destination before removing the old hosts. Keep an externally
-    // focused rail button until a programme or the toolbar takes focus.
-    for (const [id, node] of pool) if (!keep.has(id) && node !== activeButton()) {
+
+    const keep = new Set(ordered.map(target => target.id));
+    const active = activeButton();
+    const selectedId = focusRail ? engine.channel && railId(engine.channel.id) : selected?.id;
+    const entry = ordered.find(target => target.id === selectedId)
+      ?? ordered.find(target => !!target.rail === focusRail) ?? ordered[0];
+    for (const target of ordered) realButton(target);
+    const destination = entry && pool.get(entry.id);
+    if (destination && (focusRequest || active && (!nativeScroll || !keep.has(metadata.get(active)!.id)))) {
+      focusButton(destination, active);
+      focusRequest = false;
+    } else setTabStop(active && keep.has(metadata.get(active)!.id) ? active : destination);
+
+    for (const [id, node] of pool) if (!keep.has(id)) {
       pool.delete(id);
       node.remove();
     }
+    // Move siblings around the focused node so DOM reordering never blurs it.
+    const focused = activeButton();
+    const orderedNodes = ordered.map(target => pool.get(target.id)!);
+    const pivot = focused ? orderedNodes.indexOf(focused) : -1;
+    let next = focused && pivot >= 0 ? focused : null;
+    for (let i = (pivot >= 0 ? pivot : orderedNodes.length) - 1; i >= 0; i--) {
+      const node = orderedNodes[i]!;
+      if (node.nextSibling !== next) buttons.insertBefore(node, next);
+      next = node;
+    }
+    if (focused && pivot >= 0) {
+      let before = focused;
+      for (let i = pivot + 1; i < orderedNodes.length; i++) {
+        const node = orderedNodes[i]!;
+        if (before.nextSibling !== node) buttons.insertBefore(node, before.nextSibling);
+        before = node;
+      }
+    }
+    for (const node of orderedNodes) setParked(node, motion && node !== activeButton());
     top.hidden = engine.y < engine.body;
   }
 
   function sendSelection(press = false, target?: Target) {
     const props = read();
-    const focus = target ?? programme(engine.index, engine.minute, true);
-    const channel = focus ? engine.channels[focus.index] : engine.channel;
+    const focus = target ?? selectedTarget();
+    const channel = focus?.channel ?? engine.channel?.id;
     if (!channel) return;
     const minute = focus?.minute ?? engine.minute;
-    const key = `${channel.id}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
+    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
     if (!press && key === selectionKey) return;
     selectionKey = key;
     // The hit target and its airing time belong to the same painted listings.
     // A newer controller read can arrive between drawing the button and Select.
-    const watch = focus && (focus.rail || press && engine.airing(focus.index, minute));
-    props.onProgramme({ nativeEvent: { channel: channel.id, minute, id: focus?.programme,
+    const watch = press && focus && !focus.programme;
+    props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
       press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt,
       action: watch ? 'watch' : !press ? 'details' : undefined } });
   }
@@ -292,6 +346,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     // alongside the canvas makes the browser composite two scrolling layers.
     if ((!moving && !firstPicture) || focusRequest) moveScroller();
     const changed = x !== engine.x || y !== engine.y;
+    painter.focusRail(focusRail);
     const repaint = dirty || changed || index !== engine.index || minute !== engine.minute;
     if (repaint) {
       const diagnostics = read().diagnostics;
@@ -324,7 +379,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     }
     setMotion(moving);
     if (((repaint || wasMoving) && !moving) || focusRequest) syncButtons();
-    else if (moving && repaint) syncFocus(programme(engine.index, engine.minute, true));
+    else if (moving && repaint) syncMovingFocus();
     if (!moving && selectionPending && !engine.waitingForStep && !engine.waitingForOpening) {
       selectionPending = false;
       sendSelection();
@@ -337,8 +392,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function focusIn(event: FocusEvent) {
     if (restoringFocus) return;
     const target = metadata.get(event.target as HTMLButtonElement);
-    if (!target || target.rail) return;
-    engine.select(target.index, target.minute);
+    if (!target) return;
+    const index = engine.indexOf(target.channel);
+    if (index === undefined) return;
+    focusRail = !!target.rail;
+    setTabStop(event.target as HTMLButtonElement);
+    engine.select(index, focusRail ? engine.minute : target.minute);
     selectionPending = true;
     invalidate();
   }
@@ -352,8 +411,17 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   function keyDown(event: KeyboardEvent) {
     const target = metadata.get(event.target as HTMLButtonElement);
-    if (!read().active || !target || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (!read().active || event.altKey || event.metaKey || event.ctrlKey) return;
     const key = event.key;
+    if (key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      engine.stop();
+      held = undefined;
+      read().onExit({ nativeEvent: { toolbar: false, escape: true } });
+      return;
+    }
+    if (!target) return;
     if (key === 'Enter') {
       // Activate the programme on this keydown. The next listings frame can
       // move a transparent button before the browser dispatches its click.
@@ -362,23 +430,32 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       if (!event.repeat) activate(target);
       return;
     }
-    if (key === 'Escape' || key === 'ArrowUp' && engine.index === 0) {
+    if (key === 'ArrowUp' && engine.index === 0) {
       event.preventDefault();
       engine.stop();
       held = undefined;
-      read().onExit({ nativeEvent: { toolbar: key !== 'Escape', escape: key === 'Escape' } });
+      read().onExit({ nativeEvent: { toolbar: true } });
       return;
     }
-    if (!directions.has(key)) return;
-    if (target.rail && key === 'ArrowRight') {
-      engine.select(target.index, engine.minute);
+    const startKey = rtl ? 'ArrowRight' : 'ArrowLeft', endKey = rtl ? 'ArrowLeft' : 'ArrowRight';
+    const toRail = !target.rail && (key === 'Home' || key === startKey && engine.minute <= 0);
+    const toProgramme = target.rail && key === endKey;
+    if (toRail || toProgramme) {
+      const index = engine.indexOf(target.channel);
+      if (index === undefined) return;
+      engine.stop();
+      held = undefined;
+      nativeScroll = false;
+      engine.select(index, engine.minute);
+      focusRail = toRail;
       focusRequest = true;
       selectionPending = true;
       invalidate();
       event.preventDefault();
+      event.stopPropagation();
       return;
     }
-    if (target.rail) return;
+    if (!directions.has(key) || target.rail && key === startKey) return;
     event.preventDefault();
     event.stopPropagation();
     if (held === key) return;
@@ -387,7 +464,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const now = view.performance.now();
     if (read().diagnostics) { metrics.lastInput = now; metrics.lastKey = key; }
     firstKeyFrame = !motion;
-    engine.keyDown(key as Direction, now);
+    const direction = key === startKey ? 'ArrowLeft' : key === endKey ? 'ArrowRight' : key;
+    engine.keyDown(direction as Direction, now);
     selectionPending = true;
     invalidate();
   }
@@ -395,7 +473,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function keyUp(event: KeyboardEvent) {
     if (held !== event.key) return;
     held = undefined;
-    engine.keyUp(event.key);
+    engine.keyUp();
     invalidate();
   }
 
@@ -406,7 +484,6 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   }
 
   function activate(target: Target) {
-    if (!target.rail) engine.select(target.index, target.minute);
     sendSelection(true, target);
   }
 
@@ -431,7 +508,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (wheelSteps) {
       event.preventDefault();
       nativeScroll = false;
-      engine.wheel(event.deltaX * unit, event.deltaY * unit);
+      engine.wheel(event.deltaX * unit * scrollDirection(), event.deltaY * unit);
       setMotion(true);
       invalidate();
       return;
@@ -450,8 +527,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     nativeScroll = true;
     wheelAt = -Infinity;
     engine.stop();
-    if (event.button !== 0 || event.pointerType !== 'mouse' && !rail.contains(event.target as Node)) return;
     suppressClick = false;
+    if (event.button !== 0 || event.pointerType !== 'mouse') return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, scrollX: scroll.scrollLeft, scrollY: scroll.scrollTop, active: false };
   }
 
@@ -496,6 +573,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   view.addEventListener('resize', layout);
   const observer = new ResizeObserver(layout);
   observer.observe(root);
+  observer.observe(textSize);
+  const directionObserver = new MutationObserver(layout);
+  for (let node: HTMLElement | null = root; node; node = node.parentElement)
+    directionObserver.observe(node, { attributes: true, attributeFilter: ['dir'] });
 
   return {
     update(props: NativeGuideProps) {
@@ -512,6 +593,9 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       if (engine.setCommand(props.command)) {
         if (!props.command.retainPosition) nativeScroll = false;
         focusRequest = props.command.focus;
+        // A retained opening command may arrive after the viewer has already
+        // entered the rail. Keep the lane while a grid button holds focus.
+        if (focusRequest && (!props.command.retainPosition || !activeButton())) focusRail = false;
         if (focusRequest || props.command.serial > 0 && !props.command.retainPosition) selectionPending = true;
       }
       if (props.diagnostics) {
@@ -526,6 +610,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       engine.stop();
       if (frame) view.cancelAnimationFrame(frame);
       observer.disconnect();
+      directionObserver.disconnect();
       view.removeEventListener('resize', layout);
       scroll.removeEventListener('scroll', scrollChanged);
       root.removeEventListener('keydown', keyDown);
@@ -550,7 +635,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 function CanvasGuide(props: NativeGuideProps) {
   const root = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const scroll = useRef<HTMLDivElement>(null), spacer = useRef<HTMLDivElement>(null), buttons = useRef<HTMLDivElement>(null);
-  const rail = useRef<HTMLDivElement>(null), top = useRef<HTMLButtonElement>(null);
+  const top = useRef<HTMLButtonElement>(null), textSize = useRef<HTMLSpanElement>(null);
   const surface = useRef<ReturnType<typeof createSurface>>(undefined);
   // React disconnects effects while a retained section is covered. Keep its location and
   // last command with the mounted guide even when the canvas listeners are disconnected.
@@ -559,28 +644,32 @@ function CanvasGuide(props: NativeGuideProps) {
   latest.current = props;
   const look = props.data.web?.look;
   useLayoutEffect(() => {
-    if (!root.current || !canvas.current || !scroll.current || !spacer.current || !buttons.current || !rail.current || !top.current) return;
+    if (!root.current || !canvas.current || !scroll.current || !spacer.current || !buttons.current || !textSize.current || !top.current) return;
     surface.current = createSurface({ root: root.current, canvas: canvas.current, scroll: scroll.current,
-      spacer: spacer.current, rail: rail.current, buttons: buttons.current, top: top.current }, engine, () => latest.current);
+      spacer: spacer.current, buttons: buttons.current, textSize: textSize.current, top: top.current }, engine, () => latest.current);
     return () => surface.current?.dispose();
   }, [engine]);
   useLayoutEffect(() => { surface.current?.update(props); });
-  return <div ref={root} data-vela-guide-surface="" aria-label={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
+  return <div ref={root} data-vela-guide-surface=""
     style={{ position: 'relative', flex: 1, minHeight: 0, isolation: 'isolate', overflow: 'hidden',
       borderRadius: 8, background: look?.page }}>
-    <div ref={scroll} className="vela-guide-canvas-scroll"
-      style={{ ...layer, overflow: 'auto', overflowAnchor: 'none', scrollbarWidth: 'none',
-        overscrollBehavior: 'contain', touchAction: 'pan-x pan-y' }}>
-      <div ref={spacer} style={{ position: 'relative' }}>
-        <div ref={buttons} style={layer} />
+    <div role="group" aria-keyshortcuts="Home"
+      aria-label={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')} style={layer}>
+      <div ref={scroll} className="vela-guide-canvas-scroll"
+        style={{ ...layer, overflow: 'auto', overflowAnchor: 'none', scrollbarWidth: 'none',
+          overscrollBehavior: 'contain', touchAction: 'pan-x pan-y' }}>
+        <div ref={spacer} style={{ position: 'relative' }}>
+          <div ref={buttons} style={layer} />
+        </div>
       </div>
+      <span ref={textSize} aria-hidden="true" style={{ position: 'absolute', visibility: 'hidden',
+        top: 0, left: 0, pointerEvents: 'none', fontSize: '1rem', lineHeight: 1 }}>M</span>
+      <canvas ref={canvas} aria-hidden="true"
+        style={{ ...layer, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, transform: 'translateZ(0)' }} />
     </div>
-    <canvas ref={canvas} aria-hidden="true"
-      style={{ ...layer, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, transform: 'translateZ(0)' }} />
-    <div ref={rail} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, zIndex: 2, touchAction: 'none' }} />
     <button ref={top} type="button" hidden data-testid="guide-back-to-top" aria-label={msg('live.backToTop')}
-      style={{ position: 'absolute', bottom: 16, right: 16, zIndex: 3, borderRadius: look?.radiusControl ?? 20,
-        padding: '9px 14px', cursor: 'pointer', color: look?.ink, background: look?.ui.popover,
+      style={{ position: 'absolute', bottom: 16, insetInlineEnd: 16, zIndex: 3, borderRadius: look?.radiusControl ?? 20,
+        padding: '9px 14px', fontSize: '0.875rem', cursor: 'pointer', color: look?.ink, background: look?.ui.popover,
         border: `1px solid ${look?.edge ?? 'transparent'}`, fontFamily: String(look?.font(600).fontFamily ?? '') }}>
       ↑ {msg('live.backToTop')}
     </button>

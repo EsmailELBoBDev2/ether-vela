@@ -817,11 +817,10 @@ export class LiveController {
     void refreshGuideLineup(this.options.source, this.options.scope, () => this.timing.now(), this.scheduleRequest).then(changed => {
       if (!changed || this.disposed) return;
       this.invalidateReads();
+      // Keep the painted guide mounted until the new lineup has a listings
+      // model. Old read completions are already fenced by the new epoch.
       this.blocks.clear();
-      this.guide = null;
-      this.load = 'loading';
       this.fetch();
-      this.emit();
     }, () => { if (!this.disposed) this.armRetry(); });
   }
 
@@ -883,6 +882,8 @@ export class LiveController {
   private rebuildTimeline(): void {
     if (this.blocks.size) this.guide = timeline(this.blocks, this.day, this.pendingDay, this.precedingDay);
   }
+
+  private yieldRows = (): Promise<void> => new Promise(resolve => this.timing.set(resolve, 0));
 
   /** Bound adapter calls as well as day reads. One day read can span several three-hour windows. */
   private scheduleRequest = <T>(request: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
@@ -990,7 +991,8 @@ export class LiveController {
         { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
           archiveDays: this.catchUpOffer.maxDays, initialLineup, opening: cached ? [openingChannel] : opening, openingRows: cached,
           onOpeningLineup, projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
-          separateDays: readingGuide, scheduleRequest: this.scheduleRequest, retain: done && !revalidate ? block : undefined,
+          separateDays: readingGuide, scheduleRequest: this.scheduleRequest, yieldRows: this.yieldRows,
+          retain: done && !revalidate ? block : undefined,
         });
       void readDay(openingRows).catch(error => {
         if (!openingRows || !(error instanceof VelaError) || error.status !== 400) throw error;

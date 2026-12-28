@@ -31,12 +31,17 @@ struct Event {
 };
 
 struct GuideEngine {
+    struct DataPacket;
+    struct Delivery { int serial; bool needsFull; };
     GuideEngine() noexcept;
     ~GuideEngine();
     GuideEngine(const GuideEngine&) = delete;
     GuideEngine& operator=(const GuideEngine&) = delete;
 
     void setData(std::string_view json) noexcept;
+    // Decode the immutable bridge payload on a worker, apply it on the render thread.
+    static std::shared_ptr<DataPacket> decodeData(std::string_view json) noexcept;
+    std::optional<Delivery> applyData(DataPacket& packet) noexcept;
     // NativeGuideProps supplies the full lineup separately from data.rows.
     void setChannels(std::string_view json) noexcept;
     // The surface handles the command’s focus request and calls focus on host focus changes.
@@ -50,6 +55,7 @@ struct GuideEngine {
     std::vector<Event> takeEvents() noexcept;
     // Borrowed until the next prop update or engine destruction.
     std::string_view accessibilityLabel() const noexcept;
+    std::string accessibilityDescription() const;
 
 private:
     struct State;

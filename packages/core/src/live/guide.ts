@@ -273,7 +273,8 @@ class OpeningLineup {
   }
 }
 
-type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object; dirty?: boolean };
+type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object;
+  dirty?: boolean; refreshing?: boolean };
 
 /** Keep only a small screenful of channel metadata around a previously focused row. */
 export function guideOpeningRows(scope: string, anchor: string, group?: string): Channel[] | undefined {
@@ -287,19 +288,23 @@ export function guideOpeningRows(scope: string, anchor: string, group?: string):
   const start = Math.max(0, Math.min(position - 8, rows.length - 30));
   return rows.length ? rows.slice(start, start + 30) : undefined;
 }
-function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: object): Promise<Channel[]> {
+function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: object, refreshing = false): Promise<Channel[]> {
   const hit = scope.lineup;
+  // The visible window can use the last verified ordering while the background
+  // refresh reads every page. Explicit revalidation still waits for its own read.
+  if (!read && hit?.refreshing && hit.last) return Promise.resolve(hit.last);
   if (hit && !hit.dirty && (!read || hit.read === read)) return hit.value;
   // Ether revalidates each page with If-None-Match. An unchanged list keeps its
   // identity, and a transient revalidation failure cannot erase a usable lineup.
   const opening = hit?.last ? undefined : new OpeningLineup();
-  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening };
+  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening, refreshing };
   entry.value = readLineup(api, channels => {
     guideModelTrace('first lineup page', channels.length);
     opening?.update(channels);
   }, opening ? channels => opening.update(channels) : undefined).then(channels => {
     guideModelTrace('whole lineup', channels.length);
     entry.opening = undefined;
+    entry.refreshing = undefined;
     const previous = hit?.last;
     entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
     return entry.last;
@@ -322,7 +327,7 @@ export async function refreshGuideLineup(api: GuideApi, scope: string, clock: ()
   const previous = retained.lineup?.last;
   if (!previous) return false;
   const current = await guideRetry(scope).run(api, clock,
-    guarded => channelMetadata(guarded, retained, clock(), {}), schedule);
+    guarded => channelMetadata(guarded, retained, clock(), {}, true), schedule);
   return current !== previous && guideScopes.get(scope) === retained && retained.lineup?.last === current;
 }
 
@@ -433,13 +438,14 @@ const KEPT_ROWS = 512;
 
 // Every channel as a row without listings, shared by all days and answers of one lineup.
 const blankRows = new WeakMap<Channel[], WeakMap<object, Promise<GuideChannel[]>>>();
-function blankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>): Promise<GuideChannel[]> {
+function blankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>,
+  yieldRows = () => new Promise<void>(resolve => setTimeout(resolve, 0))): Promise<GuideChannel[]> {
   let variants = blankRows.get(channels);
   if (!variants) { variants = new WeakMap(); blankRows.set(channels, variants); }
   const key = images ?? noGuideImages;
   let rows = variants.get(key);
   if (!rows) {
-    const prepared = prepareBlankGuideRows(channels, images, visible);
+    const prepared = prepareBlankGuideRows(channels, images, visible, yieldRows);
     variants.set(key, prepared);
     void prepared.catch(() => variants.delete(key));
     rows = prepared;
@@ -447,7 +453,8 @@ function blankGuideRows(channels: Channel[], images: Images | undefined, visible
   return rows;
 }
 
-async function prepareBlankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>): Promise<GuideChannel[]> {
+async function prepareBlankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>,
+  yieldRows: () => Promise<void>): Promise<GuideChannel[]> {
   const { ordered, index } = guideLineup(channels);
   const rows = new Array<GuideChannel>(ordered.length);
   const began = performance.now();
@@ -471,7 +478,7 @@ async function prepareBlankGuideRows(channels: Channel[], images: Images | undef
       if (elapsed >= 12) {
         longest = Math.max(longest, elapsed);
         slices++;
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        await yieldRows();
         sliceStarted = performance.now();
       }
     }
@@ -531,6 +538,8 @@ export interface GuideReadOptions {
   /** Keep previously published rows with the same day and time coverage. */
   retain?: GuideModel;
   scheduleRequest?: <T>(request: () => Promise<T>) => Promise<T>;
+  /** Use the caller's scheduler for cooperative lineup construction. */
+  yieldRows?: () => Promise<void>;
   /** One shared identity per explicit open/resume revalidation, never a timer tick. */
   revalidate?: object;
   /** Retain now/next data through this epoch time, for one ahead-of-clock window. */
@@ -662,7 +671,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
       },
     };
   };
-  const base = await blankGuideRows(window.channels, images, window.loaded);
+  const base = await blankGuideRows(window.channels, images, window.loaded, options?.yieldRows);
   let factsLocale: string | undefined;
   let programmeFacts = new WeakMap<Programme, ReturnType<typeof describe>>();
   const project = (now: number): GuideModel => withLocale(localeJSON, () => {
