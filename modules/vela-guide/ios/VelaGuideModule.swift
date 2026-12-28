@@ -98,7 +98,7 @@ private struct Cell {
     }
 }
 
-private final class ProgrammeElement: UIAccessibilityElement {
+final class ProgrammeElement: UIAccessibilityElement {
     var focus: (() -> Void)?
     var press: (() -> Void)?
     override func accessibilityElementDidBecomeFocused() { super.accessibilityElementDidBecomeFocused(); focus?() }

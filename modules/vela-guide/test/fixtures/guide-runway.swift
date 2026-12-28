@@ -28,8 +28,33 @@ struct GuideRunwayProbe {
         waiting.reset()
         precondition(!waiting.mayPass(edge: nil, now: 2))
         precondition(waiting.mayPass(edge: nil, now: 2.61))
+        televisionTravel()
         rowDeliveries()
         listingClock()
+    }
+
+    static func televisionTravel() {
+        let row: CGFloat = 96, scale: CGFloat = 6
+        for frames in [60, 120] {
+            let elapsed = 1 / Double(frames)
+            var down: CGFloat = 0, right: CGFloat = 0
+            for frame in 0..<(frames * 5) {
+                let heldFor = Double(frame) * elapsed
+                down += GuideTVDirection.down.distance(elapsed: elapsed, heldFor: heldFor, row: row, scale: scale)
+                right += GuideTVDirection.right.distance(elapsed: elapsed, heldFor: heldFor, row: row, scale: scale)
+            }
+            precondition(down / row >= 40, "Cover at least eight rows per second")
+            precondition(right / scale >= 360, "Cover at least six hours in five seconds")
+        }
+        let up = GuideTVDirection.up.distance(elapsed: 1, heldFor: 1, row: row, scale: scale)
+        precondition(abs(up + 38.4) < 0.001, "A delayed frame cannot advance an entire row")
+        precondition(GuideTVDirection.left.step == -1 && !GuideTVDirection.right.vertical)
+        let content = CGSize(width: 9600, height: 1000000)
+        let viewport = CGSize(width: 1600, height: 600)
+        let left: CGFloat = 2473.5
+        let next = guideViewportOffset(CGPoint(x: left, y: 2000000), content: content, viewport: viewport)
+        precondition(next.x == left, "Vertical motion keeps the clock position")
+        precondition(next.y == 999400, "Clamp to the last full viewport")
     }
 
     static func rowDeliveries() {
