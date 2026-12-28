@@ -38,6 +38,7 @@
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IUIKeyEvent.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IUIPointerEvent.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IView.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IView11.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewContext.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewDelegate.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewLifecycleListener.h>
@@ -193,7 +194,12 @@ struct ControlsView : ApmfBase<ControlsView, IViewDelegate, IViewLifecycleListen
         context_ = context;
         view_->addLifecycleListener(*this);
         if (drawing_) {
-            context_->getAttachmentLayer()->addChild(offset_);
+            // Buttons paint their face behind the React icon and label.
+            if (const auto layers = part_ == Part::Button ? view_.TryQueryInterface<IView11>() : nullptr) {
+                layers->attachLayerBeforeChildren(offset_);
+            } else {
+                context_->getAttachmentLayer()->addChild(offset_);
+            }
             context_->addFrameEventListener(*this);
             focus_->addFocusChangeListener(view_, *this);
             accessibility_->setDelegate(view_, *this);
