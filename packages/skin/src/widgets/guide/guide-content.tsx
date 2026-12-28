@@ -236,6 +236,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   useLayoutEffect(() => setFolded(false), [gridInstance, showGrid]);
   const [previewHeight, setPreviewHeight] = useState(0);
   const fold = useSharedValue(0);
+  const nativeFold = useLiveContext()?.GuideSurface?.nativeFold === true;
+  useLayoutEffect(() => { if (nativeFold) fold.value = 0; }, [nativeFold, fold, gridInstance, showGrid, phone]);
   const picked = guideHeroSelection(rows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
@@ -247,9 +249,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     height: (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value,
   }));
   useLayoutEffect(() => {
+    if (nativeFold) return;
     const next = Number(phoneFolded);
     fold.value = still ? next : withTiming(next, { duration: 160 });
-  }, [fold, phoneFolded, still]);
+  }, [fold, nativeFold, phoneFolded, still]);
   useLayoutEffect(() => {
     if (!phone || !rows.length) setFolded(false);
     if (!phone || !previewAvailable) setPreviewHeight(0);
@@ -258,8 +261,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const phoneTimes = phone && chosen ? msg('ui.startEnd', { start: chosen.startLabel, end: chosen.endLabel }) : '';
   const phoneGrid = useMemo<GridProps['phone']>(() => phone ? ({
     times: phoneTimes,
-    previewReserve, nativePreviewHeight: previewAvailable ? previewHeight : 0, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
-  }) : undefined, [phone, phoneTimes, previewReserve, previewAvailable, previewHeight, viewport.insets.bottom, groupPanel.gestures.rail]);
+    previewReserve, nativeFoldProgress: nativeFold ? fold : undefined, nativePreviewHeight: previewAvailable ? previewHeight : 0, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
+  }) : undefined, [phone, phoneTimes, previewReserve, nativeFold, fold, previewAvailable, previewHeight, viewport.insets.bottom, groupPanel.gestures.rail]);
   const previewChannel = followsPreview ? picked?.channel.id : undefined;
   const previewFocus = useCallback((channelId: string) => {
     if (followsPreview) controller.focusGuideSelection(channelId);

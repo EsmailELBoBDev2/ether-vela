@@ -36,6 +36,7 @@ internal data class GuideCell(
   val airing: Boolean,
   val replay: Boolean,
   val recording: String,
+  val id: String = "",
 ) : GuideInterval
 
 internal data class GuideRow(
@@ -165,7 +166,7 @@ internal fun decodeData(json: String): GuideData {
       val opacity = if (flags.optBoolean("dimTone")) 0.5f else 0.9f
       val dimmedTone = (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24)
       GuideCell(at, at + span, flags.text("title"), label.text("detail"), flags.text("label"),
-        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"))
+        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), cell.getString("id"))
     }.sortedBy { it.start }
     GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
       rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),

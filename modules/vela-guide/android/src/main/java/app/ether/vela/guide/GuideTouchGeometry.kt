@@ -1,0 +1,47 @@
+package app.ether.vela.guide
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+
+internal enum class GuideTouchAxis { Pending, Horizontal, Vertical, Groups }
+
+internal fun guideTouchAxis(dx: Float, dy: Float, slop: Float, fromRail: Boolean, list: Boolean): GuideTouchAxis {
+  if (maxOf(abs(dx), abs(dy)) < slop) return GuideTouchAxis.Pending
+  if (fromRail && dx > slop && dx > abs(dy) * 1.5f) return GuideTouchAxis.Groups
+  return if (list || abs(dy) >= abs(dx)) GuideTouchAxis.Vertical else GuideTouchAxis.Horizontal
+}
+
+internal fun guideTouchGroupsOpen(distance: Float, velocity: Float, width: Float): Boolean =
+  velocity > -450 && (distance >= width * 0.35f || distance >= 12 && velocity >= 450)
+
+internal class GuideTouchGeometry {
+  var width = 0f
+  var height = 0f
+  var rail = 0f
+  var header = 0f
+  var row = 1f
+  var footer = 0f
+  var count = 0
+  var minutes = 1.0
+  var scale = 1f
+  var list = false
+  var rtl = false
+
+  val timeline get() = maxOf(0f, width - rail)
+  val body get() = maxOf(0f, height - header)
+  val maxX get() = if (list) 0.0 else maxOf(0.0, minutes * scale - timeline)
+  val maxY get() = maxOf(0.0, rowTop(count) + footer - body)
+
+  fun rowAt(offset: Double) = floor(offset / row).toInt()
+  fun rowTop(index: Int) = index * row.toDouble()
+  fun logicalX(x: Float) = if (rtl) width - x else x
+  fun minute(x: Float, offset: Double) = (logicalX(x) - rail + offset) / scale
+
+  fun window(x: Double, y: Double): GuideWindow {
+    val first = rowAt(y).coerceIn(0, maxOf(0, count - 1)) / 4 * 4
+    val last = minOf(count, (ceil((y + body) / row / 4).toInt()) * 4)
+    return GuideWindow(first, last, if (list) 0 else floor(x / scale / 30).toInt() * 30,
+      if (list) 0 else minOf(ceil(minutes).toInt(), ceil((x + timeline) / scale / 30).toInt() * 30))
+  }
+}

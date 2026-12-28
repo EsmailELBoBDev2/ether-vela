@@ -59,6 +59,8 @@ internal class GuideCanvas(private val context: Context) {
 
   /** Diagnostic builds: leave a part out to measure it. */
   var trial = ""
+  var touch = false
+  var rtl = false
 
   var firstRow = 0
     private set
@@ -110,7 +112,8 @@ internal class GuideCanvas(private val context: Context) {
       frame.favourite = row?.favourite ?: channel.favourite
       val nameWidth = rail - 16f - 42f - 12f - 58f - 12f - 14f - if (frame.favourite) 15f else 0f
       frame.number = text(channel.number, if (style.small) fonts.smallNumber else fonts.number, 42f)
-      frame.name = if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
+      frame.name = if (touch) text(channel.name, fonts.name, rail - 10f)
+        else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
       val progress = row?.progress
       frame.progress = if (progress != null) (progress / 100f).coerceIn(0f, 1f) else -1f
       val subtitle = if (row?.loaded == true && !row.listed) data.style.emptyLabel else row?.group ?: channel.group
@@ -313,6 +316,7 @@ internal class GuideCanvas(private val context: Context) {
   private fun drawRail(canvas: Canvas, row: RowFrame) {
     if (trial.contains("norail")) return
     val colours = style.colours
+    if (touch) { drawTouchRail(canvas, row); return }
     val small = style.small
     val y = row.y
     val middle = y + rowHeight / 2f
@@ -360,6 +364,40 @@ internal class GuideCanvas(private val context: Context) {
       round(canvas, 140f, under + 7f, 140f + barWidth * row.progress, under + 9f, 1f, colours.accent)
     } else {
       row.subtitle?.draw(canvas, 140f, under + 14f)
+    }
+  }
+
+  private fun drawTouchRail(canvas: Canvas, row: RowFrame) {
+    val colours = style.colours
+    val y = row.y
+    if (row.selected) rect(canvas, 0f, y, rail, y + rowHeight, colours.railOn)
+    rect(canvas, 0f, y + rowHeight - 1f, rail, y + rowHeight, colours.separator)
+    val tileWidth = minOf(48f, rail - 10f)
+    val tileHeight = minOf(27f, rowHeight * 0.48f)
+    val left = (rail - tileWidth) / 2
+    val centre = y + 3f + tileHeight / 2
+    round(canvas, left, y + 3f, left + tileWidth, y + 3f + tileHeight, style.logoRadius, colours.logo)
+    val bitmap = row.bitmap
+    if (bitmap != null) {
+      val fit = minOf((tileWidth - 4f) / bitmap.width, (tileHeight - 4f) / bitmap.height)
+      val halfWidth = bitmap.width * fit / 2
+      val halfHeight = bitmap.height * fit / 2
+      imageRect.set(rail / 2 - halfWidth, centre - halfHeight, rail / 2 + halfWidth, centre + halfHeight)
+      paint.color = -1
+      val saved = canvas.save()
+      if (rtl) canvas.scale(-1f, 1f, rail / 2, centre)
+      canvas.drawBitmap(bitmap, null, imageRect, paint)
+      canvas.restoreToCount(saved)
+    } else {
+      row.monogram?.let { it.draw(canvas, (rail - it.width) / 2, centre) }
+    }
+    row.name?.let { it.draw(canvas, (rail - it.width) / 2, y + rowHeight - it.height / 2 - 3f) }
+    if (row.favourite) {
+      val saved = canvas.save()
+      canvas.translate(rail - 8f, y + 9f)
+      paint.color = colours.accent
+      canvas.drawPath(star, paint)
+      canvas.restoreToCount(saved)
     }
   }
 
@@ -463,6 +501,8 @@ internal class GuideCanvas(private val context: Context) {
 
     fun draw(canvas: Canvas, x: Float, centre: Float) {
       if (trial.contains("notext")) return
+      val mirrored = if (rtl) canvas.save() else -1
+      if (rtl) canvas.scale(-1f, 1f, x + width / 2, centre)
       if (layout == null) {
         canvas.drawText(label, x, centre + baseline, paint)
       } else {
@@ -471,6 +511,7 @@ internal class GuideCanvas(private val context: Context) {
         layout.draw(canvas)
         canvas.restoreToCount(saved)
       }
+      if (mirrored >= 0) canvas.restoreToCount(mirrored)
     }
   }
 
@@ -480,7 +521,7 @@ internal class GuideCanvas(private val context: Context) {
     val liveTitle = face(style.boldFont, 680, style.titleSize, c.programmeInk)
     val detail = face(style.detailFont, 400, style.detailSize, c.programmeSecondary, true)
     val liveDetail = face(style.detailFont, 400, style.detailSize, c.programmeLiveInk, true)
-    val name = face(style.mediumFont, 620, 14f * 1.3f, c.ink, multiline = true)
+    val name = face(style.mediumFont, 620, if (touch) 11f else 14f * 1.3f, c.ink, multiline = true)
     val monogram = face(style.boldFont, 750, 13f * 1.3f, c.secondary)
     val number = face(style.font, 400, 12f * 1.3f, c.secondary, true)
     val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)
@@ -497,7 +538,7 @@ internal class GuideCanvas(private val context: Context) {
         color = ink
         val display = context.resources.displayMetrics
         val fontScale = display.scaledDensity / display.density
-        textSize = size * if (multiline) fontScale else minOf(fontScale, 1.5f)
+        textSize = size * if (touch || multiline) fontScale else minOf(fontScale, 1.5f)
         typeface = ReactFontManager.getInstance().getTypeface(family.ifEmpty { "sans-serif" }, weight, false, context.assets)
         if (tabular) fontFeatureSettings = "tnum"
       }

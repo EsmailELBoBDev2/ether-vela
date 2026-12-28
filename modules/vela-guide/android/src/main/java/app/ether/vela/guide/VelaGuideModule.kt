@@ -15,5 +15,16 @@ class VelaGuideModule : Module() {
       Prop("active") { view: VelaGuideView, active: Boolean -> view.setActive(active) }
       Prop("diagnostics") { view: VelaGuideView, enabled: Boolean -> view.diagnostics = enabled }
     }
+
+    View(VelaGuideTouchView::class) {
+      Events("onWindow", "onProgramme", "onFoldProgress")
+      Prop("lineup") { view: VelaGuideTouchView, json: String -> view.setLineup(json) }
+      Prop("data") { view: VelaGuideTouchView, json: String -> view.setData(json) }
+      Prop("command") { view: VelaGuideTouchView, command: Map<String, Any?> -> view.navigate(command) }
+      Prop("selection") { view: VelaGuideTouchView, selection: Map<String, String> -> view.setSelection(selection) }
+      Prop("active") { view: VelaGuideTouchView, active: Boolean -> view.setActive(active) }
+      Prop("diagnostics") { view: VelaGuideTouchView, enabled: Boolean -> view.diagnostics = enabled }
+    }
+
   }
 }

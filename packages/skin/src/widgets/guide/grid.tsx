@@ -66,6 +66,7 @@ export interface GridProps {
     times: string;
     previewReserve: SharedValue<number>;
     nativePreviewHeight?: number;
+    nativeFoldProgress?: SharedValue<number>;
     bottomInset: number;
     onFold(folded: boolean): void;
     railGesture: PanResponderInstance['panHandlers'];

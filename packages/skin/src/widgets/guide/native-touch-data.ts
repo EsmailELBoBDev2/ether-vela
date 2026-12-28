@@ -3,6 +3,7 @@ import { RULER } from './geometry';
 import type { GuideLook } from './look';
 
 export interface TouchGuideStyle {
+  count?: string;
   nowList: boolean;
   small: boolean;
   phone: boolean;
