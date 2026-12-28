@@ -33,6 +33,28 @@ internal fun guideTouchCoveredOffset(current: Double, target: Double, from: Doub
   return target.coerceIn(minOf(current, from), maxOf(current, last))
 }
 
+internal fun guideTouchListingRanges(ranges: List<GuideTimeRange>): List<GuideTimeRange> {
+  val merged = mutableListOf<GuideTimeRange>()
+  for (range in ranges.sortedBy { it.from }) {
+    val previous = merged.lastOrNull()
+    if (previous != null && range.from <= previous.to) {
+      merged[merged.lastIndex] = GuideTimeRange(previous.from, maxOf(previous.to, range.to))
+    } else merged.add(range)
+  }
+  return merged
+}
+
+/** Keep the visible part of a confirmed listings window on screen while the next part loads. */
+internal fun guideTouchListingOffset(current: Double, target: Double, width: Double,
+  ranges: List<GuideTimeRange>?): Double {
+  if (ranges == null || current == target) return target
+  val right = current + width
+  val range = ranges.maxByOrNull { minOf(it.to, right) - maxOf(it.from, current) } ?: return current
+  if (range.from >= right || range.to <= current) return current
+  val end = range.to - width
+  return target.coerceIn(minOf(current, range.from, end), maxOf(current, range.from, end))
+}
+
 internal data class GuideTouchFlight(val distance: Int, val duration: Int)
 
 /** Give the next drawing window time to arrive before a fast fling reaches its edge. */

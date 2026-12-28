@@ -25,6 +25,15 @@ export function nativeGuideWindowStart(window: { first: number; channel?: string
   return window.channel ? index.get(window.channel) ?? window.first : window.first;
 }
 
+/** Prepare a bounded window in the direction requested by the native touch gesture. */
+export function nativeTouchDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null }, minutes: number) {
+  const { from, to, requestedMinute } = viewport;
+  const ahead = Math.min(120, to - from);
+  const first = requestedMinute == null ? from : Math.min(from, Math.max(from - ahead, requestedMinute));
+  const last = requestedMinute == null ? to : Math.max(to, Math.min(to + ahead, requestedMinute));
+  return { from: Math.max(0, first - 60), to: Math.min(minutes, last + 60) };
+}
+
 type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite?: boolean };
 type CompareGuideRows = (previous: readonly GuideChannel[], next: readonly GuideChannel[]) => Iterable<number> | undefined;
 

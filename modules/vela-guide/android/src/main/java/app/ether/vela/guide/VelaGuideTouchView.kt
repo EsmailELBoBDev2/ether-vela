@@ -240,8 +240,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val target = anchor?.let(lineup.value.index::get) ?: oldIndex
     val opening = pendingOpeningLeft?.plus(delta)
     val prepared = next.grid.rows.firstOrNull { it.loaded && it.listed }
+    val visibleMinutes = g.timeline.toDouble() / g.scale
     val openingReady = opening != null && opening >= 0 && prepared != null &&
-      opening >= prepared.from && opening + g.timeline / g.scale <= prepared.to
+      opening >= prepared.from && opening + visibleMinutes <= prepared.to &&
+      next.grid.loadedRanges?.any { opening >= it.from && opening + visibleMinutes <= it.to } != false
     pendingOpeningLeft = opening.takeUnless { openingReady }
     if (openingReady || replacement != null || old?.grid?.scale != next.grid.scale || old?.grid?.row != next.grid.row || delta != 0.0) {
       scroller.forceFinished(true)
@@ -353,8 +355,13 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     }
     val covered = guideTouchCoveredOffset(x, target, (if (from.isFinite()) from else prepared?.from ?: 0.0) * g.scale,
       (if (to.isFinite()) to else prepared?.to ?: g.minutes) * g.scale, g.timeline)
-    if (pointer >= 0) requestedMinute = g.requestedMinute(covered, target)
-    move(covered, y)
+    if (pointer >= 0 && nextX != x) {
+      val ahead = if (nextX > x) g.timeline else -g.timeline
+      requestedMinute = g.requestedMinute(x, (target + ahead).coerceIn(0.0, g.maxX))
+    }
+    val scale = g.scale.toDouble()
+    val listed = guideTouchListingOffset(x / scale, covered / scale, g.timeline / scale, grid.loadedRanges)
+    move(listed * scale, y)
   }
 
   private fun requestFrame() {

@@ -2,7 +2,7 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from './native-data';
+import { nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -215,7 +215,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     // Include that row's listings in the same generation as the new lineup.
     const first = nativeGuideWindowStart(viewport, index);
     const range = rowWindow(first, rows.length, Math.max(1, viewport.last - viewport.first), 12);
-    const window = { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
+    const window = android && touch ? nativeTouchDrawingWindow(viewport, model.minutes)
+      : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
     // The native viewport rounds out to half-hour slots. Its boundary labels can be
     // partially outside the ruler, so render only ticks known to fit within that window.
     const ticks = android ? model.ticks : nowList ? [] : model.ticks.filter(tick => touch
@@ -238,17 +239,23 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
         scale, row, window, now, look, small, marks, android, touch)),
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current),
-      ...(android && !touch && { loadedRanges: model.loadedRanges }) };
+      ...(android && { loadedRanges: model.loadedRanges }) };
   }, [rows, index, viewport, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, model.loadedRanges, model.dayStarts, scale, row, rail, look, small, marks, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
-    setViewport(old => old.first === v.first && old.last === v.last && old.from === v.from && old.to === v.to && old.channel === v.channel ? old : v);
     const p = latest.current;
+    setViewport(old => {
+      if (old.first !== v.first || old.last !== v.last || old.from !== v.from || old.to !== v.to || old.channel !== v.channel) return v;
+      if (!android || !touch || p.nowList || old.requestedMinute === v.requestedMinute) return old;
+      const before = nativeTouchDrawingWindow(old, p.model.minutes);
+      const after = nativeTouchDrawingWindow(v, p.model.minutes);
+      return before.from === after.from && before.to === after.to ? old : v;
+    });
     const first = nativeGuideWindowStart(v, rowIndex.current);
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
     p.onViewport(p.rows, first, v.last - v.first);
     if (!p.nowList) p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
       Math.max(v.to, v.requestedMinute ?? v.to) + 120);
-  }, []);
+  }, [android, touch]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
     if (e.action === 'filter') {
