@@ -243,6 +243,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
     private let fill = UIView(), underline = UIView(), tone = UIView()
     private let title = UILabel(), detail = UILabel(), replay = UIImageView(), record = UIView()
     private(set) var cell = GuideTouchCell([:])
+    private(set) var coveredLeadingWidth: CGFloat = 0
     private var normal = UIColor.clear, hover = UIColor.clear
     private var titleHeight: CGFloat = 0, detailHeight: CGFloat = 0, titleGap: CGFloat = 0
 
@@ -255,9 +256,10 @@ private final class GuideTouchProgramme: GuideTouchButton {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-    func configure(_ cell: GuideTouchCell, drawing: [String: Any], palette: [String: UIColor], style: GuideTouchStyle,
-                   rtl: Bool, activate: @escaping () -> Void) {
+    func configure(_ cell: GuideTouchCell, coveredLeadingWidth: CGFloat, drawing: [String: Any],
+                   palette: [String: UIColor], style: GuideTouchStyle, rtl: Bool, activate: @escaping () -> Void) {
         self.cell = cell
+        self.coveredLeadingWidth = coveredLeadingWidth
         self.activate = activate
         accessibilityLabel = cell.label
         title.text = cell.title; detail.text = cell.detail
@@ -297,7 +299,8 @@ private final class GuideTouchProgramme: GuideTouchButton {
         replay.frame = inside(leading + 12, titleY + (titleHeight - 12) / 2, 12, 12)
         record.frame = inside(leading + (replay.isHidden ? 12 : 29), titleY + (titleHeight - 8) / 2, 8, 8)
         tone.frame = inside(0, 10, 3, max(0, height - 20))
-        let elapsed = min(width, cell.elapsed), fillStart = min(elapsed, max(0, -logicalLeft + 6))
+        let elapsed = min(width, max(0, cell.elapsed - coveredLeadingWidth))
+        let fillStart = min(elapsed, max(0, -logicalLeft + 6))
         fill.frame = inside(fillStart, 0, elapsed - fillStart, height)
         underline.frame = CGRect(x: 0, y: height - 2, width: fill.bounds.width, height: 2)
         let colour = hovered ? hover : normal
@@ -396,8 +399,9 @@ final class GuideTouchRow {
         let top = min(5, floor((frame.height - 40) / 2)), height = max(0, frame.height - 2 * top - 1)
         for i in 0..<used {
             let view = cells[i]
-            let x = origin + view.cell.x - offset, width = view.cell.width
-            view.isHidden = x + width <= 0 || x >= frame.width
+            let x = origin + view.cell.x + view.coveredLeadingWidth - offset
+            let width = view.cell.width - view.coveredLeadingWidth
+            view.isHidden = width <= 0 || x + width <= 0 || x >= frame.width
             if !view.isHidden {
                 view.place(CGRect(x: guideX(x, width, frame.width, rtl), y: top, width: width, height: height),
                     logicalLeft: x, viewportWidth: frame.width, rtl: rtl, selected: selected == view.cell.id, hovered: hovered == view.cell.id)
@@ -426,9 +430,15 @@ final class GuideTouchRow {
             cells.append(view)
         }
         used = next.count
+        // Programme hit testing gives priority to the first listing covering a
+        // minute. Use the same order when drawing overlapping listings.
+        var coveredUntil = -CGFloat.infinity
         for i in next.indices {
             let cell = GuideTouchCell(next[i])
-            cells[i].configure(cell, drawing: raw, palette: palette, style: style, rtl: rtl, activate: { [weak self] in
+            let coveredLeadingWidth = max(0, min(cell.width, coveredUntil - cell.x))
+            coveredUntil = max(coveredUntil, cell.x + cell.width + 4)
+            cells[i].configure(cell, coveredLeadingWidth: coveredLeadingWidth, drawing: raw,
+                palette: palette, style: style, rtl: rtl, activate: { [weak self] in
                 guard let self else { return }
                 self.activateProgramme(self.index, cell, self.origin)
             })
@@ -441,7 +451,7 @@ final class GuideTouchRow {
         placeholder.isAccessibilityElement = empty; placeholder.accessibilityTraits = .button
         placeholder.accessibilityLabel = facts?["watch"] as? String; placeholder.activate = watch
         placeholder.layer.cornerRadius = guideNumber(raw["radius"], 8)
-        placeholder.backgroundColor = empty ? .clear : style.colour("cell").withAlphaComponent(0.5)
+        placeholder.backgroundColor = empty ? .clear : style.colour("cell")
         let emptyText = facts?["unavailable"] as? Bool == true ? "" : style.label("empty") + "  ·  "
         placeholderLabel.text = empty ? emptyText + style.label("watch") : nil
         placeholderLabel.font = style.font(13, 600); placeholderLabel.textColor = style.colour("secondary")
