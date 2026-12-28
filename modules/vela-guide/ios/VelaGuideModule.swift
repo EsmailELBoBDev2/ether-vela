@@ -100,6 +100,7 @@ final class VelaGuideRowView: ExpoView {
     private weak var scroll: UIScrollView?
     private var observation: NSKeyValueObservation?
     private var work: DispatchWorkItem?
+    var usesExternalViewport = false
 
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
@@ -125,7 +126,7 @@ final class VelaGuideRowView: ExpoView {
 
     private func observeScroll() {
         observation?.invalidate(); observation = nil; scroll = nil
-        guard window != nil else { return }
+        guard !usesExternalViewport, window != nil else { return }
         var parent = superview
         while let view = parent {
             if let candidate = view as? UIScrollView, candidate.contentSize.width > candidate.bounds.width + 1 { scroll = candidate }
@@ -136,6 +137,7 @@ final class VelaGuideRowView: ExpoView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard !usesExternalViewport else { return }
         if scroll == nil { observeScroll() }
         positionLabels()
     }
@@ -290,7 +292,7 @@ final class VelaGuideRowView: ExpoView {
             let background = image.preparingForDisplay()?.cgImage ?? image.cgImage
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == token else { return }
-                if self.scroll == nil { self.observeScroll() }
+                if !self.usesExternalViewport, self.scroll == nil { self.observeScroll() }
                 CATransaction.begin(); CATransaction.setDisableActions(true)
                 self.picture.contents = background
                 for entry in self.labelPool { entry.clip.isHidden = true; entry.text.contents = nil }

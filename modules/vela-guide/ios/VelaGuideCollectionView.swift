@@ -175,7 +175,11 @@ private final class GuidePaintSlot {
     var drawing: NSDictionary?
     init() {
         view.accessibilityElementsHidden = true
+        view.isUserInteractionEnabled = false
+        view.usesExternalViewport = true
         placeholder.cornerRadius = 8
+        placeholder.borderWidth = 1
+        placeholder.zPosition = 0.25
         watch.isAccessibilityElement = false
         watch.isUserInteractionEnabled = false
         watch.lineBreakMode = .byTruncatingTail
@@ -248,6 +252,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var paintVersion = 0
     private var emptyRows: [String: String] = [:]
     private var accent: CGColor = UIColor.white.cgColor
+    private var placeholderColor = guideInitialSurface.cgColor
+    private var placeholderBorder = UIColor.lightGray.withAlphaComponent(0.22).cgColor
     private let ruler = UIView(), railHost = UIView()
     private let openingCover = UIView()
     private let dayLabel = UILabel(), nowPill = UILabel()
@@ -506,6 +512,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             ruler.backgroundColor = colours["rail"]; dayLabel.textColor = colours["secondary"]
             nowPill.backgroundColor = colours["now"]; nowLine.backgroundColor = colours["now"]; nowPill.textColor = colours["ink"]
             accent = (colours["accent"] ?? .white).cgColor
+            placeholderColor = (colours["surface"] ?? guideInitialSurface).cgColor
+            placeholderBorder = (colours["secondary"] ?? .lightGray).withAlphaComponent(0.22).cgColor
         }
         probeFrames()
         if paintGeometryChanged {
@@ -857,31 +865,31 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     }
     private func updateChrome() {
         guard !channels.isEmpty else { return }
+        let offset = collection.contentOffset, size = collection.bounds.size
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let count = Int(ceil(collection.bounds.height / layout.row)) + 2
+        let count = Int(ceil(size.height / layout.row)) + 2
         while rails.count < count { let v = GuideRail(); railHost.addSubview(v); rails.append(v) }
-        let first = max(0, min(channels.count, Int(collection.contentOffset.y / layout.row)))
+        let first = max(0, min(channels.count, Int(offset.y / layout.row)))
         while paints.count < count {
             let slot = GuidePaintSlot()
             if !openingCover.isHidden { slot.view.onPictureReady = { [weak self] in self?.revealOpeningPage() } }
-            collection.layer.insertSublayer(slot.view.layer, at: 0)
-            collection.layer.insertSublayer(slot.placeholder, at: 0)
+            collection.layer.addSublayer(slot.placeholder)
+            collection.addSubview(slot.view)
             collection.addSubview(slot.watch)
             paints.append(slot)
         }
-        let focusedPath = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
-        let placeholderColor = colours["surface"]?.cgColor
+        let focusedPath = target.flatMap { collection.cellForItem(at: $0)?.isFocused == true ? $0 : nil }
         var used = Set<Int>()
         for index in first..<min(channels.count, first + count) {
             let slot = index % count; used.insert(slot)
             let v = rails[slot], paint = paints[slot], channel = channels[index]
             let id = channel["id"] as? String ?? ""
             v.isHidden = false
-            v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row - collection.contentOffset.y, width: rail, height: layout.row)
+            v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row - offset.y, width: rail, height: layout.row)
             v.colours(colours, version: colourVersion, focused: focusedPath?.section == index); v.show(channel)
             let drawing = drawings[id]
-            paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0
+            paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0.5
             paint.view.select(focusedPath.flatMap { $0.section == index ? layout.metadata(at: $0).id : nil } ?? "")
             if paint.channel != id || paint.version != paintVersion {
                 paint.channel = id; paint.version = paintVersion
@@ -906,22 +914,22 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 }
             }
             let origin = paint.view.frame.origin
-            let viewport = CGRect(x: collection.contentOffset.x - origin.x, y: collection.contentOffset.y - origin.y,
-                width: collection.bounds.width, height: collection.bounds.height)
+            let viewport = CGRect(x: offset.x - origin.x, y: offset.y - origin.y, width: size.width, height: size.height)
             let showsProgrammes = drawing != nil && paint.view.hasProgrammes(in: viewport)
             paint.view.isHidden = !showsProgrammes
             paint.placeholder.isHidden = false
             paint.placeholder.backgroundColor = placeholderColor
-            paint.placeholder.frame = CGRect(x: collection.contentOffset.x + 2, y: CGFloat(index) * layout.row + 5,
-                width: max(2, collection.bounds.width - 4), height: max(1, layout.row - 11))
+            paint.placeholder.borderColor = placeholderBorder
+            paint.placeholder.frame = CGRect(x: offset.x + 2, y: CGFloat(index) * layout.row + 5,
+                width: max(2, size.width - 4), height: max(1, layout.row - 11))
             // This label belongs to the visible viewport even between listings windows.
             if paint.watch.text != nil {
                 paint.watch.isHidden = false
-                paint.watch.frame = CGRect(x: collection.contentOffset.x + 16, y: CGFloat(index) * layout.row,
-                    width: max(0, collection.bounds.width - 32), height: layout.row)
+                paint.watch.frame = CGRect(x: offset.x + 16, y: CGFloat(index) * layout.row,
+                    width: max(0, size.width - 32), height: layout.row)
             }
             if showsProgrammes {
-                paint.view.setVisibleOffset(collection.contentOffset.x, viewport: viewport)
+                paint.view.setVisibleOffset(offset.x, viewport: viewport)
             }
         }
         for i in rails.indices where !used.contains(i) && !rails[i].isHidden {
