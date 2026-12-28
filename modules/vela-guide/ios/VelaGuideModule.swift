@@ -307,11 +307,15 @@ final class VelaGuideRowView: ExpoView {
                     self.labels.append((cell, clip, text))
                 }
                 self.positionLabels(); self.select(self.selected, refresh: true); CATransaction.commit()
+                self.onPictureReady?()
             }
         }
         work = job
         DispatchQueue.global(qos: .userInitiated).async(execute: job)
     }
+
+    var onPictureReady: (() -> Void)?
+    var hasPicture: Bool { picture.contents != nil }
 
     var frameState: [String: Any] {
         ["channel": channel, "generation": generation, "ready": picture.contents != nil,

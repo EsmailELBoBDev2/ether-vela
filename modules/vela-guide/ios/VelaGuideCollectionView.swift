@@ -233,6 +233,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var emptyRows: [String: String] = [:]
     private var accent: CGColor = UIColor.white.cgColor
     private let ruler = UIView(), railHost = UIView()
+    private let openingCover = UIView()
     private let dayLabel = UILabel(), nowPill = UILabel()
     private var timeLabels: [Int: (String, Bool)] = [:]
     private var rail: CGFloat = 320, rulerHeight: CGFloat = 44
@@ -262,7 +263,6 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var focusMinute: CGFloat = -1
     var diagnostics = false { didSet { layout.diagnostics = diagnostics; traceMount() } }
     private var tracedMount = false
-    private var tracedDraw = false
     private var traceLineupLayout = false
     private var enabled = true
     private var hasPosition = false
@@ -317,6 +317,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         ruler.backgroundColor = guideInitialBackground; ruler.clipsToBounds = true
         railHost.clipsToBounds = true
         nowLine.backgroundColor = .systemRed; nowLine.isUserInteractionEnabled = false; collection.addSubview(nowLine)
+        openingCover.backgroundColor = guideInitialBackground
+        openingCover.isUserInteractionEnabled = false
+        addSubview(openingCover)
     }
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -382,6 +385,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         ruler.frame = CGRect(x: rail, y: 0, width: max(0, bounds.width - rail), height: rulerHeight)
         dayLabel.frame = CGRect(x: 20, y: 0, width: max(0, rail - 30), height: rulerHeight)
         railHost.frame = CGRect(x: 0, y: rulerHeight, width: rail, height: max(0, bounds.height - rulerHeight))
+        if !openingCover.isHidden { openingCover.frame = bounds }
         if let command = pendingCommand, bounds.width > 0 { pendingCommand = nil; navigate(command) }
         updateChrome(); reportWindow(); fulfillFocus()
         if traceLineupLayout {
@@ -453,6 +457,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         chrome = data["chrome"] as? [String: Any] ?? [:]
         backgroundColor = guideColour(chrome["background"])
         collection.backgroundColor = backgroundColor
+        if !openingCover.isHidden { openingCover.backgroundColor = backgroundColor }
         railHost.backgroundColor = guideColour(chrome["rail"])
         ruler.backgroundColor = guideColour(chrome["rail"]); dayLabel.textColor = guideColour(chrome["secondary"])
         nowPill.backgroundColor = guideColour(chrome["now"]); nowLine.backgroundColor = guideColour(chrome["now"]); nowPill.textColor = guideColour(chrome["ink"])
@@ -691,6 +696,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let first = max(0, min(channels.count, Int(collection.contentOffset.y / layout.row)))
         while paints.count < count {
             let slot = GuidePaintSlot()
+            if !openingCover.isHidden { slot.view.onPictureReady = { [weak self] in self?.revealOpeningPage() } }
             collection.layer.insertSublayer(slot.view.layer, at: 0)
             collection.addSubview(slot.watch)
             paints.append(slot)
@@ -751,17 +757,6 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         for i in paints.indices where !used.contains(i) {
             paints[i].view.isHidden = true; paints[i].watch.isHidden = true
         }
-        if diagnostics, !tracedDraw, hasPosition, window != nil, collection.bounds.height > 0 {
-            let drawnRows = (first..<min(channels.count, first + count)).filter { index in
-                guard CGFloat(index) * layout.row < collection.bounds.maxY,
-                      let id = channels[index]["id"] as? String else { return false }
-                return programmeDrawings[id]?.isEmpty == false || emptyRows[id] != nil
-            }.count
-            if drawnRows > 0 {
-                tracedDraw = true
-                nativeDiagnostics.firstDraw(rows: drawnRows)
-            }
-        }
         let tickCount = Int(ceil(collection.bounds.width / layout.scale / 30)) + 2
         while ticks.count < tickCount { let v = UILabel(); v.font = .systemFont(ofSize: 15, weight: .semibold); v.textColor = .lightGray; ruler.addSubview(v); ticks.append(v) }
         let start = floor(collection.contentOffset.x / layout.scale / 30) * 30
@@ -784,6 +779,21 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         nowLine.frame = CGRect(x: now * layout.scale, y: 0, width: 1, height: CGFloat(channels.count) * layout.row)
         nowLine.isHidden = now < 0; collection.bringSubviewToFront(nowLine)
+        revealOpeningPage()
+    }
+
+    private func revealOpeningPage() {
+        guard !openingCover.isHidden, hasPosition, window != nil, !paints.isEmpty,
+              collection.bounds.height > 0 else { return }
+        let first = max(0, Int(floor(collection.bounds.minY / layout.row)))
+        let end = min(channels.count, Int(ceil(collection.bounds.maxY / layout.row)))
+        guard first < end, (first..<end).allSatisfy({ index in
+            let slot = paints[index % paints.count]
+            return slot.channel == channels[index]["id"] as? String && slot.view.hasPicture
+        }) else { return }
+        openingCover.isHidden = true
+        for slot in paints { slot.view.onPictureReady = nil }
+        if diagnostics { nativeDiagnostics.firstDraw(rows: end - first) }
     }
 }
 
