@@ -310,6 +310,36 @@ void compactListingsUseViewerTimeAndNativeEpisodeText() {
     CHECK(engine.accessibilityDescription() == "Channel, Night market, 6:00–7:30 · S2 E3 · Lanterns");
 }
 
+void compactRemainingMinutesUseTheViewerDigits() {
+    GuideEngine engine;
+    engine.setChannels(lineup(1));
+    engine.setSize(690, 200, 1);
+    auto frame = payload(0, 1, 0, 30);
+    std::string hours = "[";
+    for (int hour = 0; hour < 24; ++hour) {
+        if (hour) hours += ",";
+        hours += R"(["١٢:",""])";
+    }
+    hours += "]";
+    const std::string timing = R"("clockAt":600000,"androidClock":{"minutesLeft":"{minutes} min left"},)";
+    const auto format = R"("format":{"digits":["٠","١","٢","٣","٤","٥","٦","٧","٨","٩"],)"
+        R"("interval":"{start}–{end}","episode":"S{season} E{episode}","offsets":[[-1440,0]],"hours":)" +
+        hours + "},";
+    replace(frame, R"("startsAt":)",
+        R"("delivery":1,"rowDelta":{"base":0,"keep":{}},)" + timing + format + R"("startsAt":)");
+    replace(frame, R"("id":"0-0","at":0,"span":30)",
+        R"("id":"0-0","at":0,"span":30,"name":"مهرجان \uD83C\uDFAC","facts":[600000,2400000,"",2,13,0])");
+    engine.setData(frame);
+    CHECK(engine.accessibilityDescription() == "Channel, مهرجان 🎬, ١٢:١٠–١٢:٤٠ · S٢ E١٣");
+    CHECK(draw(engine).minutesLeft == "٢٠ min left");
+
+    auto retained = payload(0, 0, 0, 30);
+    replace(retained, R"("startsAt":)",
+        R"("delivery":2,"rowDelta":{"base":1,"keep":{"0":1}},)" + timing + R"("startsAt":)");
+    engine.setData(retained);
+    CHECK(draw(engine).minutesLeft == "20 min left");
+}
+
 void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {
     GuideEngine engine;
     engine.setChannels(R"([{"id":"0","name":"Old lineup"}])");
@@ -558,6 +588,7 @@ int main(int argc, char** argv) {
     logosFollowThePaintRows();
     rowDeltasKeepConfirmedRowsAndTickNatively();
     compactListingsUseViewerTimeAndNativeEpisodeText();
+    compactRemainingMinutesUseTheViewerDigits();
     stagedLineupPublishesOnlyWhenItsLastChunkArrives();
     cacheAndNavigation();
     sustainedGlides();

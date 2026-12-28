@@ -115,8 +115,6 @@ struct Cell {
     bool replay = false;
     struct Clock { std::string name, startLabel; double replayUntil; bool details; };
     std::optional<Clock> clock;
-    mutable int remaining = -1;
-    mutable std::string remainingLabel;
 };
 
 struct Row {
@@ -179,6 +177,8 @@ struct Data {
     std::vector<Range> loaded;
     bool hasLoadedRanges = false;
     std::string dayLabel, nowLabel, emptyLabel, watch, minutesLeft;
+    std::vector<Json> digits;
+    mutable std::unordered_map<int, std::string> remainingLabels;
     Style look;
 };
 
@@ -271,9 +271,8 @@ std::string substitute(std::string text, std::string_view token, std::string_vie
     return text;
 }
 
-std::string localizedDigits(int number, const Json& format) {
+std::string localizedDigits(int number, const std::vector<Json>& digits) {
     auto plain = std::to_string(number);
-    const auto& digits = format.get("digits").array;
     if (digits.size() != 10) return plain;
     std::string localized;
     for (const char digit : plain) {
@@ -296,8 +295,9 @@ std::string localTime(double time, const Json& format) {
     const auto& hour = hours[wall / 60].array;
     if (hour.size() != 2) return {};
     const auto rest = wall % 60;
-    return hour[0].string + (rest < 10 ? localizedDigits(0, format) : "") +
-        localizedDigits(rest, format) + hour[1].string;
+    const auto& digits = format.get("digits").array;
+    return hour[0].string + (rest < 10 ? localizedDigits(0, digits) : "") +
+        localizedDigits(rest, digits) + hour[1].string;
 }
 
 std::vector<Cell> readCells(const Json& raw, const Json& drawing, const Json& format, const Data& data) {
@@ -325,8 +325,8 @@ std::vector<Cell> readCells(const Json& raw, const Json& drawing, const Json& fo
                 if (season > 0 && episode > 0 && season <= 1000000 && episode <= 1000000) {
                     if (!detail.empty()) detail += " · ";
                     detail += substitute(substitute(format.get("episode").string, "{season}",
-                        localizedDigits(static_cast<int>(season), format)), "{episode}",
-                        localizedDigits(static_cast<int>(episode), format));
+                        localizedDigits(static_cast<int>(season), data.digits)), "{episode}",
+                        localizedDigits(static_cast<int>(episode), data.digits));
                 }
                 if (!facts[2].string.empty()) {
                     if (!detail.empty()) detail += " · ";
@@ -337,7 +337,7 @@ std::vector<Cell> readCells(const Json& raw, const Json& drawing, const Json& fo
             tone = (tone & 0xffffff00) | ((tone & 255) * 9 / 10);
             incoming.push_back({start, end, id, end - start >= 10 ? name : "", std::move(detail), "",
                 geometry.get("recording").string, tone, false, false,
-                Cell::Clock{name, first, facts[5].numeric() / millisecondsPerMinute, details}, -1, {}});
+                Cell::Clock{name, first, facts[5].numeric() / millisecondsPerMinute, details}});
             continue;
         }
         const auto it = labels.find(id);
@@ -349,7 +349,7 @@ std::vector<Cell> readCells(const Json& raw, const Json& drawing, const Json& fo
         incoming.push_back({start, end, id, (android ? flags : label).get("title").string,
             label.get("detail").string, (android ? flags : label).get("label").string,
             (android ? flags : label).get("recording").string, tone, label.get("airing").flag(),
-            (android ? flags : label).get("replay").flag(), {}, -1, {}});
+            (android ? flags : label).get("replay").flag(), {}});
         const auto& clock = label.get("clock");
         if (clock.kind == Json::Kind::Object) {
             incoming.back().clock = Cell::Clock{clock.get("name").string, clock.get("startLabel").string,
@@ -876,16 +876,13 @@ struct GuideEngine::State {
         if (tone & 255) canvas.round(left, top + 10, 3, h - 20, 2, tone);
         const float middle = (top + bottom) / 2;
         const std::string* detailText = &cell.detail;
-        if (clocked && airing && cell.clock->details) {
+        if (clocked && airing && cell.clock->details && !data.minutesLeft.empty()) {
             const int minutes = static_cast<int>(std::ceil(std::min(cell.end - now, 1440.0)));
-            if (minutes != cell.remaining) {
-                cell.remaining = minutes;
-                cell.remainingLabel = data.minutesLeft;
-                if (const auto position = cell.remainingLabel.find("{minutes}"); position != std::string::npos) {
-                    cell.remainingLabel.replace(position, 9, std::to_string(minutes));
-                }
+            auto [label, added] = data.remainingLabels.try_emplace(minutes);
+            if (added) {
+                label->second = substitute(data.minutesLeft, "{minutes}", localizedDigits(minutes, data.digits));
             }
-            if (!cell.remainingLabel.empty()) detailText = &cell.remainingLabel;
+            if (!label->second.empty()) detailText = &label->second;
         }
         const bool detail = !detailText->empty() && w > 44;
         const float titleY = middle - (detail ? 12 : 0);
@@ -1113,6 +1110,7 @@ std::shared_ptr<GuideEngine::DataPacket> GuideEngine::decodeData(std::string_vie
         }
         static const Json missing;
         const auto& format = packet->raw.get("format");
+        packet->data.digits = format.get("digits").array;
         for (const auto& row : packet->raw.get("rows").array) {
             const auto drawing = packet->drawings.find(row.get("id").string);
             packet->cells.push_back(readCells(row, drawing == packet->drawings.end() ? missing : *drawing->second,
