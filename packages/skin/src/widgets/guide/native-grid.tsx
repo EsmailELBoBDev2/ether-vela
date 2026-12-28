@@ -203,7 +203,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     // The Apple view anchors the old viewport to this channel during lineup replacement.
     // Include that row's listings in the same generation as the new lineup.
     const first = nativeGuideWindowStart(viewport, index);
-    const range = rowWindow(first, rows.length, Math.max(1, viewport.last - viewport.first), 12);
+    const visibleCount = Math.max(1, viewport.last - viewport.first);
+    const range = !touch && !android && reportedWindow.current
+      ? prefetchRows(first, rows.length, visibleCount, rowDirection.current)
+      : rowWindow(first, rows.length, visibleCount);
     const window = { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
     // The native viewport rounds out to half-hour slots. Its boundary labels can be
     // partially outside the ruler, so render only ticks known to fit within that window.
