@@ -402,7 +402,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       }
       sequence = patch.sequence
     }
-    if (accepted.isNotEmpty()) onApplied(mapOf("generation" to generation, "sequence" to sequence))
+    if (accepted.isNotEmpty()) {
+      if (diagnostics) Log.i(TAG, "Vela native ${surface()} patches generation=$generation applied=$sequence received=${accepted.last().sequence}")
+      onApplied(mapOf("generation" to generation, "sequence" to sequence))
+    }
   }
 
   /** Logical horizontal offset, including the real lengths of mixed tracks. */
@@ -515,7 +518,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (range.isEmpty() || previous != null && first >= previous.first + 3 && end <= previous.last - 2) return
     if (range == previous) return
     state.lastRange = range
-    onRange(mapOf("generation" to (model?.generation ?: return), "lane" to id, "start" to start, "end" to stop))
+    val generation = model?.generation ?: return
+    if (diagnostics) Log.i(TAG, "Vela native ${surface()} range generation=$generation start=$start end=$stop")
+    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop))
   }
 
   internal fun focused(view: CollectionCardView) {

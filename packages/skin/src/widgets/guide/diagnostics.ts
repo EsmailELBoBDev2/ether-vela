@@ -7,7 +7,7 @@ export function previewFailure(operation: 'tune' | 'stop', error: unknown) {
 }
 
 /** The preview is visible once the current session's picture has finished its reveal. */
-export function previewTiming(stage: 'focused' | 'retiring' | 'retired' | 'requested' | 'dispatched' | 'plan' | 'presented' | 'playing' | 'visible', channel: string) {
+export function previewTiming(stage: 'focused' | 'retiring' | 'retired' | 'requested' | 'dispatched' | 'plan' | 'presented' | 'playing' | 'visible' | `gate ${string}`, channel: string) {
   if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
   const id = /^[a-zA-Z0-9_.-]{1,80}$/.test(channel) ? channel : 'unknown';
   console.info(`Vela preview ${stage} ${id} ${Date.now()}`);
