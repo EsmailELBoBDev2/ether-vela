@@ -67,8 +67,10 @@ struct Event {
     int index = 0;
     int start = 0;
     int end = 0;
+    int first = 0;
+    int last = 0;
     float left = 0, top = 0, right = 0, bottom = 0;
-    float offset = 0, width = 0, contentWidth = 0;
+    float offset = 0, width = 0, height = 0, contentWidth = 0;
     bool hasRect = false;
 };
 

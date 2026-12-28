@@ -990,7 +990,7 @@ void GuideEngine::setSize(float w, float h, float density) noexcept {
 }
 
 bool GuideEngine::key(Key key, bool down, int64_t ns) noexcept {
-    if (!state || !state->focused || key == Key::Back) return false;
+    if (!state || !state->focused || key == Key::Back || key == Key::Menu) return false;
     auto& s = *state;
     if (!s.ready()) return true;
     try {

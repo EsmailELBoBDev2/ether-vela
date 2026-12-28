@@ -194,6 +194,8 @@ struct CollectionEngine::State {
     int64_t lastFrame = 0, lastReport = -reportInterval;
     float width = 0, height = 0, density = 1, header = 0, topInset = 0, bottomInset = 0, content = 0;
     float y = 0, fontScale = 1;
+    float listTop = 0, listBottom = 0, listFontScale = 1;
+    bool listRtl = false, listStill = false, listActive = true;
     int listColumns = 1;
     RGBA placeholder = 0x252830ff;
     float placeholderRadius = 8;
@@ -270,8 +272,7 @@ struct CollectionEngine::State {
                 lane.height = lane.headingHeight + cardBand + (shelves && !horizontal ? lane.gapY : 0);
                 if (!horizontal) top += lane.height;
                 else top = std::max(top, topInset + lane.height);
-                const float spare = std::max(0.f, width - lane.contentWidth(shelves));
-                lane.padStart = lane.leading + (lane.align == Flow::Center ? spare / 2 : lane.align == Flow::End ? spare : 0);
+                lane.padStart = lane.leading;
                 lane.offset = std::clamp(lane.offset, 0.f, lane.maximumX(shelves, width));
                 if (lane.target) *lane.target = std::clamp(*lane.target, 0.f, lane.maximumX(shelves, width));
                 if (prepare) {
@@ -296,8 +297,10 @@ struct CollectionEngine::State {
         if (pos.index < 0) return {0, top, width, lane.headingHeight};
         const auto size = lane.extent(pos.index);
         const float x = lane.padStart + (shelves ? lane.before(pos.index) : pos.index % lane.columns * lane.strideX()) - lane.offset;
-        return {rtl ? width - x - size.w : x, top + lane.headingHeight + (shelves ? 0 : pos.index / lane.columns * lane.strideY()),
-                size.w, size.h};
+        const float room = std::max(0.f, lane.trackHeight - size.h);
+        const float inset = lane.align == Flow::Center ? room / 2 : lane.align == Flow::End ? room : 0;
+        return {rtl ? width - x - size.w : x,
+                top + lane.headingHeight + (shelves ? inset : pos.index / lane.columns * lane.strideY()), size.w, size.h};
     }
 
     Span listVisible(float from, float to) const {
@@ -328,7 +331,7 @@ struct CollectionEngine::State {
 
     float centerX(Position p) const {
         if (list) return (p.index % listColumns + .5f) * (width / listColumns);
-        return lanes[p.lane].center(p.index, shelves);
+        return p.index < 0 ? lanes[p.lane].padStart : lanes[p.lane].center(p.index, shelves);
     }
 
     void select(Position p) {
@@ -419,6 +422,7 @@ struct CollectionEngine::State {
 
     void applyCommand() {
         if (!command || list || !measured() || command->generation != generation) return;
+        if (!command->lane.empty() && laneIndex(command->lane) == lanes.size()) return;
         const auto next = std::move(*command);
         command.reset();
         if (next.serial <= commandSerial) return;
@@ -514,6 +518,7 @@ struct CollectionEngine::State {
             event.index = cursor.index;
             const auto b = itemBox(cursor);
             event.left = b.x; event.top = b.y; event.right = b.x + b.w; event.bottom = b.y + b.h;
+            event.width = b.w; event.height = b.h;
             event.hasRect = true;
             if (list) event.id = rowAt(cursor.index).id;
             else {
@@ -666,12 +671,14 @@ struct CollectionEngine::State {
             const auto& lane = lanes[i];
             const auto span = visible(i, y, y + height, lane.offset, lane.offset + width);
             if (lane.headingHeight > 0 && lane.top + lane.headingHeight > y) visit(Position{i, -1});
-            for (int index = span.start; index < span.end; ++index) {
-                if (!shelves) {
-                    const float x = lane.padStart + index % lane.columns * lane.strideX() - lane.offset;
-                    if (x + lane.cardWidth <= 0 || x >= width) continue;
+            if (shelves) {
+                for (int index = span.start; index < span.end; ++index) visit(Position{i, index});
+            } else if (!span.empty()) {
+                const int colStart = std::clamp(static_cast<int>(std::floor((lane.offset - lane.padStart) / lane.strideX())), 0, lane.columns);
+                const int colEnd = std::clamp(static_cast<int>(std::ceil((lane.offset + width - lane.padStart) / lane.strideX())), 0, lane.columns);
+                for (int base = span.start; base < span.end; base += lane.columns) {
+                    for (int at = base + colStart; at < std::min(span.end, base + colEnd); ++at) visit(Position{i, at});
                 }
-                visit(Position{i, index});
             }
             if (horizontal) break;
         }
@@ -695,14 +702,14 @@ struct CollectionEngine::State {
             return;
         }
         const auto* card = lane.at(pos.index);
-        if (!card || card->rest.nodes.empty()) {
+        const Scene* scene = card ? &(selected && card->focused.nodes.size() > 1 ? card->focused : card->rest) : nullptr;
+        if (!scene || scene->nodes.size() <= 1) {
             canvas.round(box, placeholderRadius, placeholder);
             if (selected) canvas.round(box, placeholderRadius, 0xffffffff, 2);
             return;
         }
-        const auto& scene = selected && !card->focused.nodes.empty() ? card->focused : card->rest;
-        paint(canvas, scene.nodes, 0, box, fontScale);
-        if (selected && !scene.authoredFocus && card->focused.nodes.empty()) canvas.round(box, placeholderRadius, 0xffffffff, 2);
+        paint(canvas, scene->nodes, 0, box, fontScale);
+        if (selected && !scene->authoredFocus && scene == &card->rest) canvas.round(box, placeholderRadius, 0xffffffff, 2);
     }
 
     void draw(DrawSink& sink, PaintExtras* extras) const {
@@ -728,6 +735,15 @@ struct CollectionEngine::State {
             for (size_t j = 0; j < count; ++j) if (out[j].key == art.key) return;
             out[count++] = {art.key, art.uri, art.fit, &art.headers};
         };
+        const auto addScene = [&](auto&& visit, const std::vector<Node>& nodes, unsigned depth) -> void {
+            if (depth >= 64) return;
+            for (const auto& node : nodes) {
+                if (count >= capacity) break;
+                if (node.kind != Kind::Image) continue;
+                add(node.art);
+                if (!node.fallback.empty() && ready.find(node.art.key) == ready.end()) visit(visit, node.fallback, depth + 1);
+            }
+        };
         const auto addAt = [&](Position pos) {
             if (pos.index < 0 || count >= capacity) return;
             if (list) {
@@ -735,7 +751,7 @@ struct CollectionEngine::State {
             } else if (const auto* card = lanes[pos.lane].at(pos.index)) {
                 const bool chosen = focused && cursor == pos && !card->focused.nodes.empty();
                 const auto& scene = chosen ? card->focused : card->rest;
-                for (const auto& node : scene.nodes) if (node.kind == Kind::Image) add(node.art);
+                addScene(addScene, scene.nodes, 0);
             }
         };
         visitVisible(addAt);
@@ -880,11 +896,24 @@ void CollectionEngine::setPatches(std::string_view json) noexcept {
         if (raw.kind != Json::Kind::Array) return;
         auto& s = *state;
         bool wait = false;
+        const auto priorSequence = s.applied;
         for (const auto& batch : raw.array) {
             const auto gen = serial(batch, "generation");
             const auto seq = serial(batch, "sequence");
             if (s.list || gen > s.generation) { wait |= gen >= 0; continue; }
             if (gen != s.generation || seq <= s.applied) continue;
+            const auto& pages = batch.get("pages").array;
+            const bool missingLane = std::any_of(pages.begin(), pages.end(), [&](const Json& page) {
+                const auto index = s.laneIndex(page.get("lane").string);
+                return index == s.lanes.size() && std::any_of(page.get("cards").array.begin(), page.get("cards").array.end(),
+                    [](const Json& value) { return value.kind == Json::Kind::Object; });
+            });
+            if (missingLane) {
+                // A same-generation layout may append lanes before the props are
+                // committed. Do not acknowledge any later patch out of order.
+                wait = true;
+                break;
+            }
             for (const auto& page : batch.get("pages").array) {
                 const auto index = s.laneIndex(page.get("lane").string);
                 if (index >= s.lanes.size()) continue;
@@ -911,7 +940,7 @@ void CollectionEngine::setPatches(std::string_view json) noexcept {
             s.dirty = true;
         }
         if (wait) s.pendingPatches = json;
-        if (s.applied >= 0) {
+        if (s.applied > priorSequence) {
             Event ack{};
             ack.type = Event::Type::Applied;
             ack.generation = s.generation;
@@ -958,6 +987,12 @@ void CollectionEngine::setListData(std::string_view json) noexcept {
         }
         s.list = true;
         s.horizontal = false;
+        s.active = s.listActive;
+        s.rtl = s.listRtl;
+        s.still = s.listStill;
+        s.fontScale = s.listFontScale;
+        s.topInset = s.listTop;
+        s.bottomInset = s.listBottom;
         s.lanes.clear();
         s.rangeCount = 0;
         s.baseRows = std::move(lineup);
@@ -992,17 +1027,28 @@ void CollectionEngine::setListUpdates(std::string_view json) noexcept {
         if (!s.list || base > s.generation) { s.pendingUpdates = json; return; }
         if (base != s.generation || gen <= s.updateSerial) return;
         std::unordered_map<int, ListRow> next;
-        // Overrides affect rendered rows independently of the base lineup.
-        // Like Android they must keep the row ID and selectable kind at that index.
+        // Overrides affect rendered rows independently of the base lineup
+        // and cannot change the row identity at their index.
         for (const auto& update : raw.get("updates").array) {
             const auto index = integer(update, "index", -1);
             if (index < 0 || index >= s.rowCount()) continue;
             auto row = listRowFrom(update.get("row"));
-            if (row.id == s.baseRows[index].id && row.selectable() == s.baseRows[index].selectable()) {
-                next.insert_or_assign(index, std::move(row));
+            if (row.id == s.baseRows[index].id) next.insert_or_assign(index, std::move(row));
+        }
+        const bool rebuild = std::any_of(next.begin(), next.end(), [&](const auto& update) {
+            return update.second.selectable() != s.baseRows[update.first].selectable();
+        }) || std::any_of(s.updates.begin(), s.updates.end(), [&](const auto& update) {
+            return update.second.selectable() != s.baseRows[update.first].selectable();
+        });
+        s.updates = std::move(next);
+        if (rebuild) {
+            s.indexList();
+            if (!s.hasCursor()) {
+                s.stop();
+                s.select(s.first());
+                if (s.hasCursor()) s.reveal(s.cursor);
             }
         }
-        s.updates = std::move(next);
         s.updateSerial = gen;
         s.dirty = true;
     } catch (...) {}
@@ -1028,19 +1074,29 @@ void CollectionEngine::setListOptions(std::string_view json) noexcept {
         const auto previous = s.initialFocus;
         if (raw.get("initialFocus").kind == Json::Kind::String) s.initialFocus = raw.get("initialFocus").string;
         if (raw.get("selected").kind == Json::Kind::String) s.chosen = raw.get("selected").string;
-        s.active = raw.get("active").flag(s.active);
+        s.listActive = raw.get("active").flag(s.listActive);
         s.trap = raw.get("trap").flag(s.trap);
-        s.rtl = raw.get("rtl").flag(s.rtl);
-        s.still = raw.get("still").flag(s.still);
+        s.listRtl = raw.get("rtl").flag(s.listRtl);
+        s.listStill = raw.get("still").flag(s.listStill);
         s.dismissible = raw.get("dismissible").flag(s.dismissible);
         s.hasRowMenu = raw.get("hasRowMenu").flag(s.hasRowMenu);
         s.observeFocus = raw.get("observeFocus").flag(s.observeFocus);
         s.observeWindow = raw.get("observeWindow").flag(s.observeWindow);
         s.listColumns = std::clamp(integer(raw, "columns", s.listColumns), 1, 4096);
-        s.bottomInset = nonnegative(raw, "bottomPadding", s.bottomInset);
-        s.topInset = nonnegative(raw, "topInset", s.topInset);
-        s.fontScale = std::clamp(number(raw, "fontScale", s.fontScale), .5f, 4.f);
+        s.listBottom = nonnegative(raw, "bottomPadding", s.listBottom);
+        s.listTop = nonnegative(raw, "topInset", s.listTop);
+        s.listFontScale = std::clamp(number(raw, "fontScale", s.listFontScale), .5f, 4.f);
         const auto toTop = serial(raw, "toTop", s.toTop);
+        if (!s.list) {
+            s.toTop = toTop;
+            return;
+        }
+        s.active = s.listActive;
+        s.rtl = s.listRtl;
+        s.still = s.listStill;
+        s.bottomInset = s.listBottom;
+        s.topInset = s.listTop;
+        s.fontScale = s.listFontScale;
         if (!s.active) {
             s.stop();
             s.focused = false;
@@ -1065,10 +1121,12 @@ void CollectionEngine::setListOptions(std::string_view json) noexcept {
 void CollectionEngine::setSize(float width, float height, float density) noexcept {
     if (!state || !std::isfinite(width) || !std::isfinite(height) || !std::isfinite(density) || density <= 0) return;
     auto& s = *state;
+    const bool wasMeasured = s.measured();
     s.density = density;
     s.width = std::clamp(width / density, 0.f, 100000.f);
     s.height = std::clamp(height / density, 0.f, 100000.f);
     s.updateGeometry();
+    if (!wasMeasured && s.list && s.hasCursor()) s.reveal(s.cursor, false);
     s.applyCommand();
 }
 
@@ -1108,7 +1166,7 @@ bool CollectionEngine::key(Key key, bool down, int64_t ns) noexcept {
         if (!s.hasCursor()) return s.trap;
         if (s.edgeDown == key) {
             if (!down) s.edgeDown.reset();
-            return true;
+            return s.trap || !s.list;
         }
         if (!down) {
             if (!s.glide || s.glide->held.key != key) return false;
@@ -1201,9 +1259,10 @@ std::vector<Event> CollectionEngine::takeEvents() noexcept {
             event.generation = s.generation;
             event.offset = note.offset;
             event.index = note.index;
-            event.start = note.index;
-            event.end = note.last;
-            event.width = note.viewport;
+            event.first = note.index;
+            event.last = note.last;
+            if (s.list) event.height = note.viewport;
+            else event.width = note.viewport;
             event.contentWidth = note.content;
             events.push_back(std::move(event));
             s.pendingScroll.reset();

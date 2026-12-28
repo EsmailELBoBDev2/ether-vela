@@ -8,7 +8,7 @@ struct ListRow {
     std::string id, title, kind, detail, extra, leading, trailing, label, initials, accessory, album, favourite;
     Art art;
     std::vector<std::string> paths;
-    float progress = 0;
+    float progress = -1;
     bool checked = false, marked = false, warning = false, pending = false, disabled = false, stroke = false;
 
     bool selectable() const { return !disabled && kind != "heading"; }
@@ -33,38 +33,25 @@ inline ListRow listRowFrom(const Json& raw) {
     row.warning = raw.get("warning").flag();
     row.pending = raw.get("pending").flag();
     row.disabled = raw.get("disabled").flag();
-    row.progress = std::clamp(number(raw, "progress"), 0.f, 1.f);
+    row.progress = std::clamp(number(raw, "progress", -1), -1.f, 1.f);
     row.art = artFrom(raw.get("image").string, "cover");
     const auto& icon = raw.get("icon");
     row.stroke = icon.get("stroke").flag();
     for (const auto& path : icon.get("paths").array) row.paths.push_back(path.string);
     const auto& title = raw.get("title").string;
-    bool start = true;
-    for (size_t i = 0; i < title.size();) {
-        const unsigned char c = title[i];
-        const size_t next = title.find_first_not_of(" \t", i);
-        if (next == std::string::npos) break;
-        if (next != i) { i = next; start = true; continue; }
-        if (start) {
-            if (c < 128) row.initials.push_back(static_cast<char>(std::toupper(c)));
-            else {
-                size_t end = i + 1;
-                while (end < title.size() && (static_cast<unsigned char>(title[end]) & 0xc0) == 0x80) ++end;
-                row.initials.append(title, i, end - i);
-                i = end - 1;
-            }
-            start = false;
-            if (!row.initials.empty() && title.find_first_not_of(" \t", title.find_first_of(" \t", i)) == std::string::npos) break;
+    size_t at = 0;
+    for (int word = 0; word < 2; ++word) {
+        at = title.find_first_not_of(" \t", at);
+        if (at == std::string::npos) break;
+        const unsigned char first = title[at];
+        if (first < 128) row.initials.push_back(static_cast<char>(std::toupper(first)));
+        else {
+            size_t end = at + 1;
+            while (end < title.size() && (static_cast<unsigned char>(title[end]) & 0xc0) == 0x80) ++end;
+            row.initials.append(title, at, end - at);
         }
-        ++i;
-    }
-    // At most two word initials, including multibyte codepoints.
-    unsigned letters = 0;
-    for (size_t i = 0; i < row.initials.size(); ++i) {
-        if ((static_cast<unsigned char>(row.initials[i]) & 0xc0) != 0x80 && ++letters == 3) {
-            row.initials.resize(i);
-            break;
-        }
+        at = title.find_first_of(" \t", at);
+        if (at == std::string::npos) break;
     }
     return row;
 }
@@ -168,7 +155,11 @@ inline void paintList(const Canvas& canvas, const ListLook& p, const ListRow& ro
           p.weight, row.detail.empty() && row.extra.empty() ? p.lines : 1);
     label(row.detail, start, end - start, y + step, detail, p.secondary);
     label(row.extra, start, end - start, y + step * (lines - 1), detail, p.secondary);
-    if (row.progress > 0) canvas.round(place(p.padding, box.h - 2, std::max(0.f, box.w - 2 * p.padding) * row.progress, 2), 1, p.accent);
+    if (row.progress >= 0) {
+        const float w = std::max(0.f, box.w - 2 * p.padding);
+        canvas.round(place(p.padding, box.h - 2, w, 2), 1, p.imageBackground);
+        canvas.round(place(p.padding, box.h - 2, w * row.progress, 2), 1, p.accent);
+    }
     canvas.round({box.x, box.y + box.h - 1, box.w, 1}, 0, p.separator);
 }
 

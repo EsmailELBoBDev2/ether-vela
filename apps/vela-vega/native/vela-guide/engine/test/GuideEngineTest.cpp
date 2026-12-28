@@ -175,6 +175,7 @@ void capturedPayload(const char* path) {
     events = engine.takeEvents();
     CHECK(events.size() == 1 && events[0].navigation && !events[0].toolbar);
     CHECK(!engine.key(Key::Back, true, second + 6));
+    CHECK(!engine.key(Key::Menu, true, second + 6));
     engine.focus(false);
     const auto exit = eventOf(engine.takeEvents(), Event::Type::Exit);
     CHECK(exit && !exit->navigation);
