@@ -7,3 +7,17 @@ internal fun gridDestination(index: Int, total: Int, columns: Int, across: Int, 
   val start = (index / columns + vertical) * columns
   return if (start in 0 until total) minOf(start + index % columns, total - 1) else null
 }
+
+/** Carry subpixel movement between display frames and bound recovery after a dropped frame. */
+internal class CollectionHoldMotion(start: Long) {
+  private var lastFrame = start
+  private var remainder = 0f
+
+  fun pixels(now: Long, pixelsPerSecond: Float): Int {
+    val distance = remainder + (now - lastFrame).coerceIn(0L, 40L) * pixelsPerSecond / 1000f
+    val whole = distance.toInt()
+    remainder = distance - whole
+    lastFrame = now
+    return whole
+  }
+}

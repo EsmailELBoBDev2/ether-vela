@@ -1,0 +1,36 @@
+package app.ether.vela.collection
+
+fun main() {
+  val started = mutableListOf<String>()
+  val queue = GridArtworkQueue<String>(2)
+  queue.enqueue("old", 1) { started += "old" }
+  queue.enqueue("near-a", 2) { started += "near-a" }
+  queue.enqueue("near-b", 2) { started += "near-b" }
+  queue.enqueue("gone", 3) { started += "gone" }
+  queue.finish("gone")
+  queue.drain()
+  check(started == listOf("near-a", "near-b"))
+  queue.enqueue("next", 3) { started += "next" }
+  queue.drain()
+  check(started.size == 2)
+  queue.finish("near-a")
+  queue.drain()
+  check(started.last() == "next")
+  queue.finish("near-b")
+  queue.drain()
+  check(started.last() == "old")
+
+  val artwork = "http://server:7867/vela/v0/images/poster?asset=one&w=600#card"
+  check(gridArtworkURL(artwork, 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card")
+  check(gridArtworkURL(artwork, 700) == artwork)
+  check(gridArtworkURL("$artwork&w=400", 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card&w=400")
+  val other = "http://server:7867/artwork/one?w=600"
+  check(gridArtworkURL(other, 238) == other)
+  val ambiguous = "http://server:7867/vela/v0/images/poster?w=600&w=400"
+  check(gridArtworkURL(ambiguous, 238) == ambiguous)
+
+  val motion = CollectionHoldMotion(0)
+  check(motion.pixels(10, 150f) == 1)
+  check(motion.pixels(20, 150f) == 2)
+  check(motion.pixels(120, 150f) == 6)
+}

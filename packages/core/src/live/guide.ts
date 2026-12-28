@@ -377,17 +377,20 @@ function blankGuideRows(channels: Channel[], images?: Images): GuideChannel[] {
   if (!variants) { variants = new Map(); blankRows.set(channels, variants); }
   let rows = variants.get(images);
   if (!rows) {
-    rows = guideLineup(channels).ordered.map(channel => guideRow(channel, channelLogo(channel, images), channel.archiveDays));
+    rows = guideLineup(channels).ordered.map(channel => guideRow(channel, images, channel.archiveDays));
     variants.set(images, rows);
   }
   return rows;
 }
 
-function guideRow(channel: Channel, logo: string, archiveDays: number | undefined): GuideChannel {
+function guideRow(channel: Channel, images: Images | undefined, archiveDays: number | undefined): GuideChannel {
+  let guideIds: string[] | undefined;
   return {
     id: channel.id, number: channel.number, name: channel.name, favorite: channel.favorite, group: channel.group ?? '',
-    guideIds: channel.guides?.length ? [...new Set(channel.guides.map(guide => guide.id))] : [],
-    logo, listed: false, listingsLoaded: false, listingsUnavailable: false,
+    // Outside the painted window, most rows need only their place in the lineup.
+    get guideIds() { return guideIds ??= channel.guides?.length ? [...new Set(channel.guides.map(guide => guide.id))] : []; },
+    get logo() { return channelLogo(channel, images); },
+    listed: false, listingsLoaded: false, listingsUnavailable: false,
     now: '', next: '', nowId: '', nowProgress: 0, nowRemaining: '', nextLabel: '',
     nowArt: '', nowEpisode: '', nowEnds: '', nowGenre: '', nowStartOver: false, archiveDays: archiveDays ?? 0,
     programmes: [],
@@ -638,8 +641,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
           nowStartOver: !!airing?.programme.id && programmeCatchUp(airing.programme, archiveDays, at, offer) === 'startOver',
         };
       };
-      const value: GuideChannel = {
-        ...guideRow(channel, channelLogo(channel, images), archiveDays),
+      const value = Object.assign(guideRow(channel, images, archiveDays), {
         listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: loaded,
         programmes: entries.map(p => {
           const { from: a, until: b, labels } = facts(p);
@@ -675,7 +677,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
             at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
           }, clockProgramme);
         }),
-      };
+      });
       if (entries.length || live.length) trackGuideChannel(value, clockChannel);
       projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, archiveDays, loaded, entries, live, value });
       return value;
