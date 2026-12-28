@@ -160,6 +160,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         if window != nil {
             updateDiagnostics()
             acquireFocus()
+            requestWindow()
         } else {
             #if os(tvOS)
             finishGlide()
@@ -168,8 +169,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
             displayLink = nil
             focusWork?.cancel()
             focusWork = nil
-            windowWork?.cancel()
-            windowWork = nil
+            cancelWindow()
         }
     }
 
@@ -277,6 +277,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         if !active { restoreFocus() }
         updateDiagnostics()
         acquireFocus()
+        if observesAttachedWindow { requestWindow() }
+        else { cancelWindow() }
     }
 
     func toTop(_ serial: Int) {
@@ -596,8 +598,16 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         let offset: CGFloat, height: CGFloat
     }
 
+    private var observesAttachedWindow: Bool { active && observeWindow && window != nil }
+
+    private func cancelWindow() {
+        windowWork?.cancel()
+        windowWork = nil
+        visibleRange = nil
+    }
+
     private func requestWindow() {
-        guard observeWindow, windowWork == nil, !rows.isEmpty else { return }
+        guard observesAttachedWindow, windowWork == nil, !rows.isEmpty else { return }
         let work = DispatchWorkItem { [weak self] in self?.reportWindow() }
         windowWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 0.1 - (CACurrentMediaTime() - lastWindow)), execute: work)
@@ -605,7 +615,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     private func reportWindow() {
         windowWork = nil
-        guard observeWindow, !rows.isEmpty, collection.bounds.height > 0 else { return }
+        guard observesAttachedWindow, !rows.isEmpty, collection.bounds.height > 0 else { return }
         let y = max(0, collection.contentOffset.y)
         let first = min(rows.count - 1, Int(y / listLayout.rowHeight) * columns)
         let last = max(first, min(rows.count - 1, Int((y + collection.bounds.height) / listLayout.rowHeight) * columns + columns - 1))
