@@ -1,20 +1,691 @@
 #include "GuideEngine.h"
+#include "GuideJson.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <limits>
+#include <new>
+#include <optional>
+#include <unordered_set>
+#include <utility>
 
 namespace vela::guide {
+namespace {
 
-struct GuideEngine::State {};
+using detail::Json;
+using detail::JsonReader;
 
-GuideEngine::GuideEngine() noexcept = default;
+constexpr double millisecondsPerMinute = 60000.0;
+constexpr double endInset = 0.01;
+
+struct Range {
+    double from;
+    double to;
+};
+
+void include(std::vector<Range>& ranges, Range incoming) {
+    if (incoming.to <= incoming.from) return;
+    const auto first = std::lower_bound(ranges.begin(), ranges.end(), incoming.from,
+        [](const Range& range, double from) { return range.to < from; });
+    auto last = first;
+    while (last != ranges.end() && last->from <= incoming.to) {
+        incoming.from = std::min(incoming.from, last->from);
+        incoming.to = std::max(incoming.to, last->to);
+        ++last;
+    }
+    if (first == last) ranges.insert(first, incoming);
+    else {
+        ranges.erase(std::next(first), last);
+        *first = incoming;
+    }
+}
+
+bool covers(const std::vector<Range>& ranges, double from, double to) {
+    const auto it = std::upper_bound(ranges.begin(), ranges.end(), from,
+        [](double minute, const Range& range) { return minute < range.from; });
+    return it != ranges.begin() && std::prev(it)->to >= to;
+}
+
+RGBA colour(const Json& value, RGBA fallback) {
+    // The Vega surface can send the raw CSS strings. Android's bridge also
+    // serializes processColor as signed ARGB.
+    if (value.kind == Json::Kind::Number && value.number >= -2147483648.0 && value.number <= 4294967295.0) {
+        const auto argb = static_cast<RGBA>(static_cast<int64_t>(value.number));
+        return (argb << 8) | (argb >> 24);
+    }
+    std::string_view css = value.string;
+    if (css == "transparent") return 0;
+    if (css == "white") return 0xffffffff;
+    if (css == "black") return 0x000000ff;
+    if (!css.empty() && css.front() == '#') {
+        css.remove_prefix(1);
+        if (css.size() != 3 && css.size() != 4 && css.size() != 6 && css.size() != 8) return fallback;
+        RGBA result = 0;
+        const bool shortHex = css.size() <= 4;
+        for (char c : css) {
+            const int digit = c >= '0' && c <= '9' ? c - '0' :
+                c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (digit < 0) return fallback;
+            result = shortHex ? (result << 8) | (digit * 17) : (result << 4) | digit;
+        }
+        return css.size() == 3 || css.size() == 6 ? (result << 8) | 255 : result;
+    }
+    const bool hasAlpha = css.substr(0, 5) == "rgba(";
+    if (!hasAlpha && css.substr(0, 4) != "rgb(") return fallback;
+    const char* cursor = value.string.c_str() + (hasAlpha ? 5 : 4);
+    RGBA result = 0;
+    for (int i = 0; i < (hasAlpha ? 4 : 3); ++i) {
+        char* end = nullptr;
+        const double number = std::strtod(cursor, &end);
+        if (end == cursor || !std::isfinite(number)) return fallback;
+        const double component = i == 3 ? std::clamp(number, 0.0, 1.0) * 255 : std::clamp(number, 0.0, 255.0);
+        result = (result << 8) | static_cast<RGBA>(std::lround(component));
+        while (*end == ' ') ++end;
+        if (i + 1 < (hasAlpha ? 4 : 3) && *end++ != ',') return fallback;
+        cursor = end;
+    }
+    if (*cursor != ')') return fallback;
+    return hasAlpha ? result : (result << 8) | 255;
+}
+
+RGBA over(RGBA foreground, RGBA background) {
+    const unsigned alpha = foreground & 255;
+    RGBA result = 255;
+    for (const int shift : {8, 16, 24}) {
+        const auto a = (foreground >> shift) & 255;
+        const auto b = (background >> shift) & 255;
+        result |= ((a * alpha + b * (255 - alpha) + 127) / 255) << shift;
+    }
+    return result;
+}
+
+struct Channel {
+    std::string id, name, number, logo, group, monogram;
+    bool favourite = false;
+};
+
+Channel channelFrom(const Json& raw) {
+    Channel result;
+    result.id = raw.get("id").string;
+    result.name = raw.get("name").string;
+    result.number = raw.get("number").string;
+    result.logo = raw.get("logo").string;
+    result.group = raw.get("group").string;
+    result.favourite = raw.get("favourite").flag();
+    // Keep UTF-8 codepoints intact in channel initials.
+    size_t count = 0;
+    for (unsigned char byte : result.name) {
+        if ((byte & 0xc0) != 0x80 && ++count > 2) break;
+        result.monogram.push_back(static_cast<char>(byte < 128 ? std::toupper(byte) : byte));
+    }
+    return result;
+}
+
+struct Cell {
+    double start, end;
+    std::string id, title, detail, label, recording;
+    RGBA tone = 0;
+    bool airing = false;
+    bool replay = false;
+};
+
+struct Row {
+    std::vector<Cell> cells;
+    std::vector<double> ends;
+    std::vector<Range> coverage;
+    std::vector<Range> unavailable;
+    std::string group;
+    std::optional<float> progress;
+    std::optional<bool> favourite;
+
+    size_t firstEndingAfter(double absoluteMinute) const {
+        return std::upper_bound(ends.begin(), ends.end(), absoluteMinute) - ends.begin();
+    }
+
+    const Cell* at(double absoluteMinute) const {
+        for (size_t i = firstEndingAfter(absoluteMinute); i < cells.size(); ++i) {
+            if (cells[i].start > absoluteMinute) break;
+            if (cells[i].end > absoluteMinute) return &cells[i];
+        }
+        return nullptr;
+    }
+
+    void indexCells() {
+        std::stable_sort(cells.begin(), cells.end(), [](const Cell& a, const Cell& b) { return a.start < b.start; });
+        ends.resize(cells.size());
+        double end = -std::numeric_limits<double>::infinity();
+        for (size_t i = 0; i < cells.size(); ++i) ends[i] = end = std::max(end, cells[i].end);
+    }
+};
+
+struct Tick {
+    double minute;
+    std::string label;
+    bool hour;
+};
+
+struct Style {
+    RGBA background = 0x090b0eff, surface = 0x15191eff, rail = background, railOn = surface;
+    RGBA ruler = background, ink = 0xffffffff, secondary = 0xb3b7baff, accent = ink;
+    RGBA separator = 0xffffff18, logo = separator, cell = separator, selected = 0xffffff32;
+    RGBA hourLine = 0xffffff16, halfLine = 0xffffff08, edge = separator, edgeStrong = edge;
+    RGBA nowLine = 0xef4444ff, nowPill = nowLine, nowInk = ink, track = separator;
+    RGBA live = cell, fill = 0xffffff20, programmeInk = ink, liveInk = ink, detailInk = secondary;
+    float radius = 8, logoRadius = 8, titleSize = 18.2f, detailSize = 15.6f;
+    bool small = false;
+    std::string font, medium, bold, titleFont;
+};
+
+struct Data {
+    double startsAt = 0;
+    double origin = 0; // Absolute minutes keep cached cells stable across prepends and day changes.
+    double minutes = 1;
+    double now = -1;
+    float scale = 4, row = 96, rail = 320, ruler = 44;
+    std::vector<Tick> ticks;
+    std::vector<Range> loaded;
+    bool hasLoadedRanges = false;
+    std::string dayLabel, nowLabel, emptyLabel, watch;
+    Style look;
+};
+
+float dimension(const Json& raw, float fallback, double low = 0, double high = 100000) {
+    return static_cast<float>(std::clamp(raw.numeric(fallback), low, high));
+}
+
+Data dataFrom(const Json& raw) {
+    Data data;
+    data.startsAt = raw.get("startsAt").numeric();
+    data.origin = data.startsAt / millisecondsPerMinute;
+    data.minutes = std::clamp(raw.get("minutes").numeric(1), 1.0, 1e7);
+    data.now = raw.get("now").numeric(-1);
+    data.row = dimension(raw.get("row"), 96, 1);
+    data.rail = dimension(raw.get("rail"), 320);
+    data.scale = dimension(raw.get("scale"), 4, 0.01);
+    data.dayLabel = raw.get("dayLabel").string;
+    for (char& c : data.dayLabel) {
+        if (static_cast<unsigned char>(c) < 128) c = static_cast<char>(std::toupper(c));
+    }
+    data.nowLabel = raw.get("nowLabel").string;
+    data.emptyLabel = raw.get("emptyLabel").string;
+    const Json& chrome = raw.get("chrome");
+    const Json& options = raw.get("android");
+    const Json& extra = options.get("colours");
+    const auto& drawings = raw.get("drawings").array;
+    static const Json missing;
+    const Json& sample = drawings.empty() ? missing : drawings.front();
+    const Json& drawing = sample.get("colours");
+
+    auto& s = data.look;
+    s.background = colour(chrome.get("background"), s.background);
+    s.surface = colour(chrome.get("surface"), s.surface);
+    s.rail = colour(chrome.get("rail"), s.background);
+    s.railOn = colour(chrome.get("railOn"), s.surface);
+    s.separator = colour(chrome.get("separator"), s.separator);
+    s.logo = colour(chrome.get("logo"), s.logo);
+    s.ink = colour(chrome.get("ink"), s.ink);
+    s.secondary = colour(chrome.get("secondary"), s.secondary);
+    s.accent = colour(chrome.get("accent"), s.ink);
+    s.ruler = colour(extra.get("ruler"), s.background);
+    s.cell = colour(extra.get("cell"), colour(drawing.get("cell"), s.cell));
+    s.selected = colour(extra.get("selected"), s.selected);
+    s.track = colour(extra.get("track"), s.separator);
+    s.hourLine = colour(extra.get("hourLine"), s.hourLine);
+    s.halfLine = colour(extra.get("halfLine"), s.halfLine);
+    s.edge = colour(extra.get("edge"), s.separator);
+    s.edgeStrong = colour(extra.get("edgeStrong"), s.edge);
+    s.nowLine = colour(extra.get("nowLine"), colour(chrome.get("now"), s.nowLine));
+    s.nowPill = colour(extra.get("nowPill"), s.nowLine);
+    s.nowInk = colour(extra.get("nowInk"), s.nowInk);
+    s.live = colour(drawing.get("live"), s.cell);
+    s.fill = colour(drawing.get("fill"), s.fill);
+    s.programmeInk = colour(drawing.get("ink"), s.ink);
+    s.liveInk = colour(drawing.get("accent"), s.ink);
+    s.detailInk = colour(drawing.get("secondary"), s.secondary);
+    s.small = options.get("small").flag();
+    s.radius = dimension(options.get("radius"), dimension(sample.get("radius"), 8));
+    s.logoRadius = dimension(options.get("logoRadius"), 8);
+    s.font = options.get("font").string;
+    s.medium = options.get("mediumFont").string;
+    s.bold = options.get("boldFont").string;
+    s.titleFont = sample.get("font").string;
+    if (s.titleFont.empty()) s.titleFont = s.medium;
+    s.titleSize = dimension(sample.get("titleSize"), s.titleSize, 1);
+    s.detailSize = dimension(sample.get("detailSize"), s.detailSize, 1);
+    data.ruler = dimension(options.get("ruler"), 44);
+    data.watch = options.get("watch").string;
+    if (data.watch.empty()) data.watch = raw.get("watchLabel").string;
+
+    for (const auto& tick : raw.get("ticks").array) {
+        data.ticks.push_back({tick.get("minute").numeric(), tick.get("label").string, tick.get("hour").flag()});
+    }
+    std::sort(data.ticks.begin(), data.ticks.end(), [](const Tick& a, const Tick& b) { return a.minute < b.minute; });
+    const auto& ranges = raw.get("loadedRanges");
+    data.hasLoadedRanges = ranges.kind == Json::Kind::Array;
+    for (const auto& range : ranges.array) include(data.loaded, {range.get("from").numeric(), range.get("to").numeric()});
+    return data;
+}
+
+void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data) {
+    const auto& rail = raw.get("android");
+    if (rail.get("favourite").kind == Json::Kind::Boolean) row.favourite = rail.get("favourite").flag();
+    if (rail.get("group").kind == Json::Kind::String) row.group = rail.get("group").string;
+    if (rail.get("progress").kind == Json::Kind::Number) {
+        row.progress = static_cast<float>(std::clamp(rail.get("progress").numeric() / 100.0, 0.0, 1.0));
+    } else {
+        row.progress.reset();
+    }
+
+    std::unordered_map<std::string, const Json*> labels;
+    for (const auto& cell : drawing.get("cells").array) labels.emplace(cell.get("id").string, &cell);
+    std::vector<Cell> incoming;
+    std::unordered_set<std::string> ids;
+    static const Json missing;
+    for (const auto& geometry : raw.get("cells").array) {
+        const auto& id = geometry.get("id").string;
+        const double start = geometry.get("at").numeric() + data.origin;
+        const double end = start + geometry.get("span").numeric();
+        if (id.empty() || end <= start || !std::isfinite(end)) continue;
+        const auto it = labels.find(id);
+        const auto& label = it == labels.end() ? missing : *it->second;
+        const auto& flags = label.get("android");
+        const bool android = flags.kind == Json::Kind::Object;
+        RGBA tone = colour(label.get("tone"), 0);
+        tone = (tone & 0xffffff00) | static_cast<RGBA>((tone & 255) * (flags.get("dimTone").flag() ? 0.5 : 0.9));
+        incoming.push_back({start, end, id, (android ? flags : label).get("title").string,
+            label.get("detail").string, (android ? flags : label).get("label").string,
+            (android ? flags : label).get("recording").string, tone, label.get("airing").flag(),
+            (android ? flags : label).get("replay").flag()});
+        ids.insert(id);
+    }
+
+    const double from = drawing.get("originX").numeric() / data.scale;
+    const double to = from + drawing.get("width").numeric() / data.scale;
+    const bool unavailable = rail.get("unavailable").flag(raw.get("unavailable").flag());
+    const bool loaded = raw.get("loaded").flag() || unavailable;
+    // A pending response can contain partial listings. Keep previously prepared
+    // cells and only replace entries actually supplied by that response.
+    if (!incoming.empty() || (loaded && !row.cells.empty() && to > from)) {
+        row.cells.erase(std::remove_if(row.cells.begin(), row.cells.end(), [&](const Cell& cell) {
+            if (ids.count(cell.id) && cell.end > data.origin + from && cell.start < data.origin + to) return true;
+            // Only a confirmed interior replacement can invalidate previous cells.
+            // Retain boundary programmes because the payload is a sliding window.
+            return loaded && cell.start >= data.origin + from && cell.end <= data.origin + to &&
+                (!data.hasLoadedRanges || covers(data.loaded, cell.start - data.origin, cell.end - data.origin));
+        }), row.cells.end());
+        row.cells.insert(row.cells.end(), std::make_move_iterator(incoming.begin()), std::make_move_iterator(incoming.end()));
+        row.indexCells();
+    }
+    if (!loaded) return;
+    if (!data.hasLoadedRanges) {
+        include(row.coverage, {data.origin + from, data.origin + to});
+        if (unavailable) include(row.unavailable, {data.origin + from, data.origin + to});
+    } else {
+        for (const auto& range : data.loaded) {
+            const Range overlap{data.origin + std::max(from, range.from), data.origin + std::min(to, range.to)};
+            include(row.coverage, overlap);
+            if (unavailable) include(row.unavailable, overlap);
+        }
+    }
+}
+
+struct Command {
+    std::string channel;
+    double minute;
+    double startsAt;
+    std::optional<double> left;
+    bool retain;
+};
+
+struct Canvas {
+    DrawSink& sink;
+    float density;
+
+    void rect(float x, float y, float w, float h, RGBA colour) const {
+        if (w > 0 && h > 0) sink.rect(x * density, y * density, w * density, h * density, colour);
+    }
+    void round(float x, float y, float w, float h, float radius, RGBA colour, float stroke = 0) const {
+        if (w > 0 && h > 0) {
+            sink.roundRect(x * density, y * density, w * density, h * density,
+                           std::min(radius, std::min(w, h) / 2) * density, colour, stroke * density);
+        }
+    }
+    void clip(float x, float y, float w, float h) const {
+        sink.pushClip(x * density, y * density, w * density, h * density);
+    }
+    void pop() const { sink.popClip(); }
+    void text(float x, float middle, float w, float size, RGBA rgba, std::string_view font,
+              std::string_view value, int weight = 400, TextAlign align = TextAlign::Left) const {
+        if (w > 1 && !value.empty()) {
+            sink.text(x * density, (middle - size / 2) * density, w * density,
+                      {size * density, rgba, font, align, weight}, value);
+        }
+    }
+};
+
+} // namespace
+
+struct GuideEngine::State {
+    std::vector<Channel> channels;
+    std::unordered_map<std::string, size_t> index;
+    std::unordered_map<std::string, Row> rows;
+    Data data;
+    bool hasData = false;
+    bool hasChannels = false;
+    bool positioned = false;
+    bool focused = false;
+    bool dirty = true;
+    float width = 0, height = 0, density = 1;
+    double x = 0, y = 0, minute = 0;
+    size_t selected = 0;
+    double serial = -std::numeric_limits<double>::infinity();
+    std::optional<Command> command;
+
+    bool ready() const { return hasData && !channels.empty() && width > 0 && height > 0; }
+    float rail() const { return std::min(width, data.rail); }
+    float ruler() const { return std::min(height, data.ruler); }
+    double timeline() const { return std::max(0.f, width - rail()); }
+    double body() const { return std::max(0.f, height - ruler()); }
+    double maxX() const { return std::max(0.0, data.minutes * data.scale - timeline()); }
+    double maxY() const { return std::max(0.0, channels.size() * static_cast<double>(data.row) - body()); }
+    double boundedMinute(double value) const { return std::clamp(value, 0.0, data.minutes - endInset); }
+    float timeX(double value) const { return static_cast<float>(rail() + value * data.scale - x); }
+
+    const Row* rowFor(const Channel& channel) const {
+        const auto it = rows.find(channel.id);
+        return it == rows.end() ? nullptr : &it->second;
+    }
+    const Cell* selectedCell() const {
+        if (channels.empty()) return nullptr;
+        const auto* row = rowFor(channels[selected]);
+        return row ? row->at(data.origin + minute) : nullptr;
+    }
+    std::string_view label() const {
+        if (const auto* cell = selectedCell(); cell && !cell->label.empty()) return cell->label;
+        return channels.empty() ? std::string_view{} : std::string_view(channels[selected].name);
+    }
+
+    void setLineup(std::vector<Channel> next) {
+        auto old = channels.empty() ? std::string() : channels[selected].id;
+        index.clear();
+        for (size_t i = 0; i < next.size(); ++i) index.try_emplace(next[i].id, i);
+        channels = std::move(next);
+        const auto match = index.find(old);
+        selected = match != index.end() ? match->second : std::min(selected, channels.empty() ? 0 : channels.size() - 1);
+        if (positioned && !channels.empty()) {
+            if (selected * data.row < y) y = selected * data.row;
+            if ((selected + 1) * data.row > y + body()) y = (selected + 1) * data.row - body();
+        }
+        layout();
+    }
+
+    void layout() {
+        dirty = true;
+        if (!ready()) return;
+        if (command && (!command->retain || !positioned)) {
+            const auto found = index.find(command->channel);
+            const double delta = (command->startsAt - data.startsAt) / millisecondsPerMinute;
+            const double target = command->minute + (std::isfinite(delta) ? delta : 0);
+            selected = found == index.end() ? 0 : found->second;
+            minute = boundedMinute(target);
+            x = (command->left ? *command->left + (std::isfinite(delta) ? delta : 0)
+                               : minute - timeline() / data.scale / 3) * data.scale;
+            y = (selected > 0 ? selected - 1 : 0) * data.row;
+            positioned = true;
+            if (minute == target && (command->channel.empty() || found != index.end() || hasChannels)) command.reset();
+        } else if (!positioned) {
+            minute = boundedMinute(data.now);
+            x = std::floor((minute - 30) / 30) * 30 * data.scale;
+            positioned = true;
+        } else {
+            command.reset();
+        }
+        minute = boundedMinute(minute);
+        x = std::clamp(x, 0.0, maxX());
+        y = std::clamp(y, 0.0, maxY());
+    }
+
+    void drawCell(const Canvas& canvas, const Cell& cell, float left, float right, float top, float bottom,
+                  bool selection) const {
+        const auto& s = data.look;
+        const float w = right - left;
+        const float h = bottom - top;
+        if (w <= 0 || h <= 0) return;
+        canvas.round(left, top, w, h, s.radius, selection ? s.selected : cell.airing ? s.live : s.cell);
+        if (cell.tone & 255) canvas.round(left, top + 10, 3, h - 20, 2, cell.tone);
+        const float middle = (top + bottom) / 2;
+        const bool detail = !cell.detail.empty() && w > 44;
+        canvas.clip(left, top, w, h);
+        canvas.text(left + 12, middle - (detail ? 12 : 0), w - 22, s.titleSize,
+                    cell.airing ? s.liveInk : s.programmeInk, s.titleFont, cell.title, 600);
+        if (detail) canvas.text(left + 12, middle + 12, w - 22, s.detailSize, s.detailInk, s.font, cell.detail);
+        canvas.pop();
+        if (selection) canvas.round(left, top, w, h, s.radius, s.accent, 2);
+    }
+
+    void drawTimeline(const Canvas& canvas, const Row* row, float rowY, bool selection, double from, double to) const {
+        const auto& s = data.look;
+        const float left = rail();
+        const float top = rowY + 5, bottom = rowY + data.row - 6;
+        if (bottom <= top) return;
+        const bool pending = !row || !covers(row->coverage, from, to);
+        size_t first = row ? row->firstEndingAfter(from) : 0;
+        bool hasCells = false;
+        if (row) {
+            for (size_t i = first; i < row->cells.size() && row->cells[i].start < to; ++i) {
+                if (row->cells[i].end > from) { hasCells = true; break; }
+            }
+        }
+        if (pending) canvas.round(left + 6, top, width - left - 12, bottom - top, s.radius, s.cell);
+        if (!pending && !hasCells) {
+            canvas.round(left + 6, top, width - left - 12, bottom - top, s.radius,
+                         selection ? s.accent : s.edge, selection ? 2 : 1);
+            const bool unavailable = covers(row->unavailable, from, to);
+            canvas.text(left + 22, (top + bottom) / 2, width - left - 32, 16, s.secondary,
+                        s.medium, unavailable ? data.watch : data.emptyLabel);
+        }
+        const Cell* active = selection && row ? row->at(data.origin + minute) : nullptr;
+        if (row) {
+            for (size_t i = first; i < row->cells.size(); ++i) {
+                const auto& cell = row->cells[i];
+                if (cell.start >= to) break;
+                if (cell.end <= from) continue;
+                const float start = timeX(cell.start - data.origin);
+                drawCell(canvas, cell, std::max(left, start + 2),
+                         std::min(width, std::max(start + 4, timeX(cell.end - data.origin) - 2)),
+                         top, bottom, &cell == active);
+            }
+        }
+        if (selection && !active && (pending || hasCells)) {
+            const float cursor = std::clamp(timeX(minute) - 12, left, std::max(left, width - 24));
+            canvas.round(cursor, top, std::min(24.f, width - cursor), bottom - top, s.radius, s.accent, 2);
+        }
+        canvas.rect(left, rowY + data.row - 1, width - left, 1, s.separator);
+    }
+
+    void drawRail(const Canvas& canvas, const Channel& channel, const Row* row, float rowY, bool selection) const {
+        const auto& s = data.look;
+        const float mid = rowY + data.row / 2;
+        if (selection) canvas.rect(0, rowY, rail(), data.row, s.railOn);
+        canvas.rect(0, rowY + data.row - 1, rail(), 1, s.separator);
+        const float tileWidth = std::min(rail(), s.small ? 64.f : 58.f);
+        const float tileHeight = std::min(data.row, s.small ? 40.f : 36.f);
+        const float tileLeft = s.small ? (rail() - tileWidth) / 2 : 70;
+        const float tileTop = mid - tileHeight / 2;
+        canvas.round(tileLeft, tileTop, tileWidth, tileHeight, s.logoRadius, s.logo);
+        canvas.round(tileLeft, tileTop, tileWidth, tileHeight, s.logoRadius, s.separator, 1);
+        canvas.text(tileLeft, mid, tileWidth, 18, s.ink, s.bold, channel.monogram, 680, TextAlign::Center);
+        if (!channel.logo.empty() && tileWidth > 12 && tileHeight > 12) {
+            canvas.sink.image((tileLeft + 6) * density, (tileTop + 6) * density, (tileWidth - 12) * density,
+                              (tileHeight - 12) * density, s.logoRadius * density, channel.logo);
+        }
+        if (s.small) {
+            canvas.text(tileLeft, tileTop + tileHeight - 8, tileWidth - 3, 12, s.secondary,
+                        s.font, channel.number, 400, TextAlign::Right);
+            return;
+        }
+        canvas.text(16, mid, 42, 18, s.secondary, s.medium, channel.number, 620, TextAlign::Right);
+        canvas.text(140, mid - 12, rail() - 154, 18, s.ink, s.bold, channel.name, 680);
+        const std::string_view group = row && !row->group.empty() ? row->group : channel.group;
+        canvas.text(140, mid + 13, rail() - 154, 15, s.secondary, s.font, group);
+    }
+
+    void draw(DrawSink& sink) const {
+        Canvas canvas{sink, density};
+        const auto& s = data.look;
+        canvas.clip(0, 0, width, height);
+        canvas.rect(0, 0, width, height, over(s.surface, s.background));
+        if (ready()) drawGrid(canvas);
+        canvas.pop();
+    }
+
+    void drawGrid(const Canvas& canvas) const {
+        const auto& s = data.look;
+        const double from = x / data.scale, to = (x + timeline()) / data.scale;
+        const auto first = std::min(channels.size(), static_cast<size_t>(std::floor(y / data.row)));
+        const auto last = std::min(channels.size(), static_cast<size_t>(std::ceil((y + body()) / data.row)));
+        const auto tickStart = std::lower_bound(data.ticks.begin(), data.ticks.end(), from,
+            [](const Tick& tick, double value) { return tick.minute < value; });
+        const auto tickEnd = std::lower_bound(tickStart, data.ticks.end(), to,
+            [](const Tick& tick, double value) { return tick.minute < value; });
+
+        canvas.clip(rail(), ruler(), static_cast<float>(timeline()), static_cast<float>(body()));
+        for (auto tick = tickStart; tick != tickEnd; ++tick) {
+            canvas.rect(timeX(tick->minute), ruler(), 1, static_cast<float>(body()), tick->hour ? s.hourLine : s.halfLine);
+        }
+        for (size_t i = first; i < last; ++i) {
+            drawTimeline(canvas, rowFor(channels[i]), static_cast<float>(ruler() + i * static_cast<double>(data.row) - y),
+                         focused && i == selected, from + data.origin, std::min(to, data.minutes) + data.origin);
+        }
+        canvas.pop();
+
+        canvas.rect(0, 0, width, ruler(), over(s.ruler, s.background));
+        canvas.rect(0, 0, rail(), height, over(s.rail, s.background));
+        canvas.clip(0, ruler(), rail(), static_cast<float>(body()));
+        for (size_t i = first; i < last; ++i) {
+            drawRail(canvas, channels[i], rowFor(channels[i]), static_cast<float>(ruler() + i * static_cast<double>(data.row) - y),
+                     i == selected);
+        }
+        canvas.pop();
+
+        canvas.clip(rail(), 0, static_cast<float>(timeline()), ruler());
+        for (auto tick = tickStart; tick != tickEnd; ++tick) {
+            const float at = timeX(tick->minute);
+            const float mark = tick->hour ? 10 : 6;
+            canvas.rect(at, ruler() - mark, 1, mark, tick->hour ? s.edgeStrong : s.edge);
+            if (at + 92 <= width) {
+                canvas.text(at + 10, ruler() / 2, 82, 16, tick->hour ? s.ink : s.secondary,
+                            tick->hour ? s.bold : s.font, tick->label, tick->hour ? 680 : 400);
+            }
+        }
+        canvas.pop();
+        const float dayX = s.small ? 12.f : 20.f;
+        canvas.text(dayX, ruler() / 2, rail() - dayX * 2, 16, s.secondary, s.bold, data.dayLabel, 680);
+        canvas.rect(0, ruler() - 1, width, 1, s.edge);
+        if (rail() > 0) canvas.rect(rail() - 1, 0, 1, height, s.edge);
+    }
+};
+
+GuideEngine::GuideEngine() noexcept : state(new (std::nothrow) State) {}
 GuideEngine::~GuideEngine() = default;
-void GuideEngine::setData(std::string_view) noexcept {}
-void GuideEngine::setChannels(std::string_view) noexcept {}
-void GuideEngine::setCommand(std::string_view) noexcept {}
-void GuideEngine::setSize(float, float, float) noexcept {}
+
+void GuideEngine::setData(std::string_view json) noexcept {
+    if (!state) return;
+    try {
+        const Json raw = JsonReader(json).parse();
+        if (raw.kind != Json::Kind::Object || raw.get("minutes").kind != Json::Kind::Number) return;
+        auto next = dataFrom(raw);
+        auto& s = *state;
+        if (s.hasData) {
+            const double delta = (s.data.startsAt - next.startsAt) / millisecondsPerMinute;
+            s.minute += delta;
+            s.x = (s.x / s.data.scale + delta) * next.scale;
+            s.y = s.y / s.data.row * next.row;
+        }
+        s.data = std::move(next);
+        s.hasData = true;
+        std::unordered_map<std::string, const Json*> drawings;
+        for (const auto& drawing : raw.get("drawings").array) {
+            drawings.emplace(drawing.get("channelId").string, &drawing);
+        }
+        static const Json missing;
+        std::vector<Channel> fallback;
+        for (const auto& row : raw.get("rows").array) {
+            const auto& id = row.get("id").string;
+            if (id.empty()) continue;
+            const auto drawing = drawings.find(id);
+            updateRow(s.rows[id], row, drawing == drawings.end() ? missing : *drawing->second, s.data);
+            if (!s.hasChannels) fallback.push_back(channelFrom(row));
+        }
+        if (!s.hasChannels && !fallback.empty()) s.setLineup(std::move(fallback));
+        else s.layout();
+    } catch (...) {
+        // Invalid bridge payloads must never propagate into a host callback.
+    }
+}
+
+void GuideEngine::setChannels(std::string_view json) noexcept {
+    if (!state) return;
+    try {
+        const Json raw = JsonReader(json).parse();
+        const Json& lineup = raw.kind == Json::Kind::Object ? raw.get("channels") : raw;
+        if (lineup.kind != Json::Kind::Array) return;
+        std::vector<Channel> channels;
+        channels.reserve(lineup.array.size());
+        for (const auto& row : lineup.array) {
+            if (!row.get("id").string.empty()) channels.push_back(channelFrom(row));
+        }
+        state->hasChannels = true;
+        state->setLineup(std::move(channels));
+    } catch (...) {}
+}
+
+void GuideEngine::setCommand(std::string_view json) noexcept {
+    if (!state) return;
+    try {
+        const Json raw = JsonReader(json).parse();
+        const auto serial = raw.get("serial").numeric(-std::numeric_limits<double>::infinity());
+        if (serial <= state->serial) return;
+        const auto& left = raw.get("left");
+        state->command = Command{raw.get("channel").string, raw.get("minute").numeric(),
+            raw.get("startsAt").numeric(std::numeric_limits<double>::quiet_NaN()),
+            left.kind == Json::Kind::Number ? std::optional<double>(left.number) : std::nullopt,
+            raw.get("retainPosition").flag()};
+        state->serial = serial;
+        state->layout();
+    } catch (...) {}
+}
+
+void GuideEngine::setSize(float w, float h, float density) noexcept {
+    if (!state || !std::isfinite(w) || !std::isfinite(h) || !std::isfinite(density) || density <= 0) return;
+    state->density = density;
+    state->width = std::clamp(w / density, 0.f, 100000.f);
+    state->height = std::clamp(h / density, 0.f, 100000.f);
+    state->layout();
+}
+
 bool GuideEngine::key(Key, bool, int64_t) noexcept { return false; }
-void GuideEngine::focus(bool) noexcept {}
-bool GuideEngine::advance(int64_t) noexcept { return false; }
-void GuideEngine::draw(DrawSink&) noexcept {}
+
+void GuideEngine::focus(bool focused) noexcept {
+    if (!state || state->focused == focused) return;
+    state->focused = focused;
+    state->dirty = true;
+}
+
+bool GuideEngine::advance(int64_t) noexcept {
+    return state && std::exchange(state->dirty, false);
+}
+
+void GuideEngine::draw(DrawSink& sink) noexcept {
+    if (!state) return;
+    try { state->draw(sink); } catch (...) {}
+}
+
 std::vector<Event> GuideEngine::takeEvents() noexcept { return {}; }
-std::string_view GuideEngine::accessibilityLabel() const noexcept { return {}; }
+
+std::string_view GuideEngine::accessibilityLabel() const noexcept {
+    return state ? state->label() : std::string_view{};
+}
 
 } // namespace vela::guide
