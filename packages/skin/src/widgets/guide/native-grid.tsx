@@ -282,7 +282,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     minutesLeft: msg('live.minutesLeft', { minutes: '{minutes}' }),
     watchChannel: msg('ui.watchChannel', { channel: '{channel}' }),
   } : undefined, [deltaRows, locale]);
+  const channelCount = useMemo(() => Surface.nativeFold ? nativeTouchChannelCount(rows.length) : undefined,
+    [Surface.nativeFold, rows.length, locale]);
   const data = useMemo(() => {
+    const started = prepared && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? performance.now() : undefined;
     const window = { from: drawingFrom, to: drawingTo };
     // TV can place ruler labels ahead of the reported viewport while focus moves.
     const ticks = android || !touch ? model.ticks : nowList ? []
@@ -307,9 +310,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const cached = prepared && payload.map(channel => prepared(channel, window.from, window.to, pendingTail, marks));
     const touchStyle = touch ? nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets, androidTouch) : undefined;
-    return { ...(web && { web: { look, still, small: small || compact } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
+    const result = { ...(web && { web: { look, still, small: small || compact } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
-      count: nativeTouchChannelCount(rows.length) } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
+      count: channelCount } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
       rows: cached ? cached.map(entry => entry.row) : nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
       ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,
@@ -322,7 +325,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         scale, row, window, now, look, small, marks, android, touch || web, !androidTouch)),
       minutes: model.minutes, scale, row, rail, now, startsAt,
       ...((android || !touch) && { loadedRanges: listingModel.loadedRanges }) };
-  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, androidTouch, androidClock, prepared, appleTV, touch, web, directListings, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
+    if (started !== undefined) guideModelTrace('android row preparation', Math.round((performance.now() - started) * 10) / 10, payload.length);
+    return result;
+  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, androidTouch, androidClock, prepared, appleTV, touch, web, directListings, nowList, fontScale, compact, phone, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
     const first = nativeGuideWindowStart(v, rowIndex.current);
