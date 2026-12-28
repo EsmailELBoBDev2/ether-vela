@@ -178,7 +178,11 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         guard let lane, first >= 0, last < lane.total else { return }
         let oldWarm = warming
         let window = first..<(last + 1)
+        #if os(tvOS)
+        let lead = max(12, min(42, abs(direction)))
+        #else
         let lead = max(12, min(30, abs(direction)))
+        #endif
         defer { previousFirst = first }
         if direction > 0 || (direction == 0 && first > (previousFirst ?? first)) {
             warming = (last + 1)..<min(lane.total, last + 1 + lead)

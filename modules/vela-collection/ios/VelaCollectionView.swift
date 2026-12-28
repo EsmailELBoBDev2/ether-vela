@@ -508,6 +508,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private func reportRange() {
         rangeQueued = false
         guard let model, window != nil else { return }
+        let interval = collectionSignposts.beginInterval("Prepare catalogue range", id: collectionSignposts.makeSignpostID())
+        defer { collectionSignposts.endInterval("Prepare catalogue range", interval) }
         for rail in visibleRails() {
             guard let lane = rail.lane else { continue }
             #if os(tvOS)
@@ -521,7 +523,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             var speed = 0
             #if os(tvOS)
             if glideView === rail && glideReleased == nil {
-                if glideHeading == .down { speed = max(1, lane.columns) * 5 }
+                if glideHeading == .down { speed = max(1, lane.columns) * 7 }
                 if glideHeading == .right { speed = model.rtl ? -4 : 4 }
             }
             #else
@@ -667,9 +669,10 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         let bounds = scroll.bounds
         let origin = across ? bounds.minX : bounds.minY
         let maximum = across ? scroll.contentSize.width - bounds.width : scroll.contentSize.height - bounds.height
-        let proposed = min(maximum, origin + speed * elapsed * throttle)
-        guard proposed > origin else { return }
-        let offset = loadedOffset(before: proposed, in: scroll, across: across)
+        let runway = min(maximum, origin + speed * 0.35)
+        guard runway > origin else { return }
+        let ready = loadedOffset(before: runway, in: scroll, across: across)
+        let offset = collectionGlideOffset(from: origin, through: ready, at: speed, elapsed: elapsed * throttle)
         guard offset > origin else { return }
         let next = across ? bounds.offsetBy(dx: offset - origin, dy: 0) : bounds.offsetBy(dx: 0, dy: offset - origin)
         let frame = scroll.convert(focus.bounds, from: focus)
