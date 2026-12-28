@@ -23,6 +23,12 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var selectedChannel = "", selectedProgramme = ""
     private var retainedRows: [String: Int] = [:]
     private var details: [String: [String: Any]] = [:], drawings: [String: [String: Any]] = [:]
+    private var coverage: [String: GuideLoadedSpans] = [:]
+    private var flingGoal: CGPoint?
+    private var flingLink: CADisplayLink?
+    private var flingClock: CFTimeInterval = 0
+    private var flingSpeed: CGFloat = 0
+    private var flingWait = GuideRunwayWait()
     private var labels: [Int: (String, Bool)] = [:]
     private var style = GuideTouchStyle()
     private var minutes: CGFloat = 1440, scale: CGFloat = 6, row: CGFloat = 58, rail: CGFloat = 84
@@ -55,6 +61,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat, folded: Bool
+        let requestedMinute: CGFloat?, drive: String?
     }
 
     required init(appContext: AppContext? = nil) {
@@ -102,6 +109,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         super.didMoveToWindow()
         if window == nil {
             diagnosticsProbe.stop()
+            stopFling()
             stopRepeating()
             windowWork?.cancel(); windowWork = nil
             focusWork?.cancel(); focusWork = nil
@@ -119,6 +127,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             oldWindow = nil
             reportWindow(rest: true)
         } else {
+            stopFling()
             stopRepeating()
             if isFirstResponder { resignFirstResponder() }
             windowWork?.cancel(); windowWork = nil
@@ -172,7 +181,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         startsAt = (data["startsAt"] as? NSNumber)?.doubleValue ?? 0
         now = guideNumber(data["now"], -1)
         if oldStart != startsAt || oldScale != scale || oldRow != row || styleVersion != oldVersion {
-            drawings.removeAll(keepingCapacity: true)
+            drawings.removeAll(keepingCapacity: true); coverage.removeAll(keepingCapacity: true)
             labels.removeAll(keepingCapacity: true)
         }
         for tick in data["ticks"] as? [[String: Any]] ?? [] {
@@ -187,17 +196,25 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             if style.nowList, let index = indices[id] { rowOffsets.update(index, height: style.nowHeight(raw)) }
         }
         for raw in data["drawings"] as? [[String: Any]] ?? [] {
-            if let id = raw["channelId"] as? String { drawings[id] = raw }
+            if let id = raw["channelId"] as? String {
+                drawings[id] = raw
+                coverage[id] = GuideLoadedSpans(raw)
+            }
         }
         if retainedRows.count > 256 {
             let evicted = retainedRows.sorted { $0.value < $1.value }.prefix(retainedRows.count - 256)
-            for (id, _) in evicted { retainedRows.removeValue(forKey: id); details.removeValue(forKey: id); drawings.removeValue(forKey: id) }
+            for (id, _) in evicted { retainedRows.removeValue(forKey: id); details.removeValue(forKey: id); drawings.removeValue(forKey: id); coverage.removeValue(forKey: id) }
         }
         updateDayLabel((data["dayLabel"] as? String)?.uppercased() ?? "")
         clock.text = data["nowLabel"] as? String
         accessibilityLabel = style.label("guide")
         applyStyle()
         let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
+        if lineupChanged || oldMode != style.nowList { stopFling() }
+        else if let goal = flingGoal, oldStart != startsAt || oldScale != scale {
+            flingGoal = CGPoint(x: (goal.x / oldScale + delta) * scale, y: goal.y)
+            flingWait.reset()
+        }
         ready = true
         if oldMode != style.nowList { oldWindow = nil; folded = false }
         updateGeometry()
@@ -326,6 +343,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     func navigate(_ command: [String: Any]) {
         guard ready, bounds.width > 0, !channels.isEmpty else { pendingCommand = command; return }
+        stopFling()
         position(command)
         render()
         scrollSettled()
@@ -378,15 +396,108 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        stopFling()
         hovered = nil
     }
 
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { scrollSettled() }
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+                                  targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        let position = scrollView.contentOffset
+        let natural = clamped(targetContentOffset.pointee)
+        let dx = abs(natural.x - position.x), dy = abs(natural.y - position.y)
+        guard max(dx, dy) > 4 else { return }
+        targetContentOffset.pointee = position
+        guard !style.reduceMotion, !UIAccessibility.isReduceMotionEnabled else { return }
+        flingGoal = !style.nowList && dx > dy
+            ? CGPoint(x: natural.x, y: position.y) : CGPoint(x: position.x, y: natural.y)
+        flingWait.reset()
     }
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { scrollSettled() }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if flingGoal != nil {
+            let link = CADisplayLink(target: self, selector: #selector(advanceFling(_:)))
+            flingClock = CACurrentMediaTime()
+            flingLink = link
+            link.add(to: .main, forMode: .common)
+            reportWindow(rest: true)
+        } else if !decelerate { scrollSettled() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if flingLink == nil { scrollSettled() }
+    }
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { scrollSettled() }
     func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { scrollSettled() }
+
+    @objc private func advanceFling(_ link: CADisplayLink) {
+        guard ready, enabled, window != nil, !style.reduceMotion, !UIAccessibility.isReduceMotionEnabled,
+              let target = flingGoal else { stopFling(); return }
+        let offset = scroll.contentOffset
+        let goal = clamped(target)
+        let horizontal = abs(goal.x - offset.x) > 0.5
+        let distance = horizontal ? goal.x - offset.x : goal.y - offset.y
+        guard abs(distance) > 0.5 else { stopFling(); scrollSettled(); return }
+        let forward = distance > 0
+        let elapsed = min(0.04, max(0, link.timestamp - flingClock))
+        flingClock = link.timestamp
+        let speed = max(horizontal ? scale * 55 : row * 4, abs(distance) * 3.5)
+        let edge = horizontal ? loadedTimeEdge(offset, forward: forward) : loadedRowEdge(offset, forward: forward)
+        let position = horizontal ? offset.x : offset.y
+        let room = max(0, edge.map { forward ? $0 - position : position - $0 } ?? 0)
+        let unrestricted: Bool
+        if room >= min(abs(distance), speed * 0.1) {
+            flingWait.reset()
+            unrestricted = false
+        } else {
+            unrestricted = flingWait.mayPass(edge: edge, now: link.timestamp)
+        }
+        let wantedSpeed = unrestricted ? speed : min(speed, room * 12)
+        flingSpeed += (wantedSpeed - flingSpeed) * min(1, elapsed * 16)
+        let allowed = min(abs(distance), flingSpeed * elapsed, unrestricted ? .infinity : room)
+        let next = position + (forward ? allowed : -allowed)
+        let proposed = horizontal ? CGPoint(x: next, y: offset.y) : CGPoint(x: offset.x, y: next)
+        if proposed != offset { scroll.setContentOffset(proposed, animated: false) }
+        reportWindow()
+    }
+
+    private func loadedTimeEdge(_ offset: CGPoint, forward: Bool) -> CGFloat? {
+        let width = timeline.bounds.width
+        let visible = offset.x + (forward ? width : 0)
+        let first = firstRow, end = min(channels.count, rowAt(offset.y + scroll.bounds.height) + 1)
+        var sharedEdge: CGFloat?
+        for index in first..<end {
+            guard let id = channels[index]["id"] as? String else { return nil }
+            if details[id]?["empty"] as? Bool == true || details[id]?["unavailable"] as? Bool == true { continue }
+            guard let edge = coverage[id]?.edge(at: visible, forward: forward) else { return nil }
+            sharedEdge = sharedEdge.map { forward ? min($0, edge) : max($0, edge) } ?? edge
+        }
+        return sharedEdge.map { $0 - (forward ? width : 0) }
+    }
+
+    private func loadedRowEdge(_ offset: CGPoint, forward: Bool) -> CGFloat? {
+        let height = scroll.bounds.height
+        let right = offset.x + timeline.bounds.width
+        func loaded(_ index: Int) -> Bool {
+            guard let id = channels[index]["id"] as? String, let facts = details[id] else { return false }
+            if style.nowList { return facts["loading"] as? Bool == false }
+            if facts["empty"] as? Bool == true || facts["unavailable"] as? Bool == true { return true }
+            return coverage[id]?.intersects(offset.x, right) == true
+        }
+        if forward {
+            let start = min(channels.count, rowAt(offset.y + height))
+            let missing = (start..<min(channels.count, start + 16)).first { !loaded($0) }
+            return missing.map { rowTop($0) - height - rowHeight(max(0, $0 - 1)) }
+                ?? min(scroll.contentSize.height - height, rowTop(min(channels.count, start + 15)) - height)
+        }
+        let start = firstRow
+        let missing = stride(from: start, through: max(0, start - 15), by: -1).first { !loaded($0) }
+        return missing.map { rowTop($0) + 2 * rowHeight($0) } ?? rowTop(max(0, start - 14))
+    }
+
+    private func stopFling() {
+        flingLink?.invalidate(); flingLink = nil
+        flingGoal = nil; flingSpeed = 0; flingWait.reset()
+    }
 
     private func scrollSettled() {
         reportWindow(rest: true)
@@ -403,16 +514,32 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         guard enabled, ready, window != nil, timeline.bounds.width > 0, !channels.isEmpty else { return }
         let y = firstRow / 4 * 4
         let x = scroll.contentOffset.x / scale
+        let width = timeline.bounds.width / scale
+        var requestedMinute: CGFloat?, drive: String?
+        if let goal = flingGoal {
+            let target = goal.x / scale
+            if abs(target - x) > 0.5 {
+                drive = target > x ? "right" : "left"
+                requestedMinute = target > x ? min(minutes, ceil((x + width + 120) / 30) * 30)
+                    : max(0, floor((x - 120) / 30) * 30)
+            } else if abs(goal.y - scroll.contentOffset.y) > 0.5 {
+                drive = goal.y > scroll.contentOffset.y ? "down" : "up"
+            }
+        }
         let next = Window(first: y, last: min(channels.count, rowAt(scroll.contentOffset.y + scroll.bounds.height) + 1),
-            from: floor(x / 30) * 30, to: min(minutes, ceil((x + timeline.bounds.width / scale) / 30) * 30), folded: folded)
+            from: floor(x / 30) * 30, to: min(minutes, ceil((x + width) / 30) * 30), folded: folded,
+            requestedMinute: requestedMinute, drive: drive)
         if rest { windowWork?.cancel(); windowWork = nil }
         guard next != oldWindow else { return }
         let time = CACurrentMediaTime()
         if rest || time - lastWindowTime >= 0.1 {
             windowWork?.cancel(); windowWork = nil
             oldWindow = next; lastWindowTime = time
-            onWindow(["first": next.first, "last": next.last, "from": next.from, "to": next.to, "folded": next.folded,
-                      "channel": channels[next.first]["id"] as? String ?? ""])
+            var event: [String: Any] = ["first": next.first, "last": next.last, "from": next.from, "to": next.to,
+                "folded": next.folded, "channel": channels[next.first]["id"] as? String ?? ""]
+            if let requestedMinute { event["requestedMinute"] = requestedMinute }
+            if let drive { event["drive"] = drive }
+            onWindow(event)
         } else if windowWork == nil {
             let work = DispatchWorkItem { [weak self] in self?.windowWork = nil; self?.reportWindow(rest: true) }
             windowWork = work

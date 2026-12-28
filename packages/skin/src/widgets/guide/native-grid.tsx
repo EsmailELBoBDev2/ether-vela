@@ -108,7 +108,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const androidTouch = android && touch && !web;
   const interactive = useContext(LaunchInteractive);
   const controller = useLiveContext()?.controller;
-  const directListings = !touch || android && !web && !nowList;
+  const directListings = !touch || !web && !nowList;
   const readListings = useCallback(() => directListings && props.active ? props.liveView().guide : null,
     [directListings, props.active, props.liveView]);
   const latestListings = useSyncExternalStore(directListings && props.active ? controller?.subscribe ?? subscribeIdle : subscribeIdle,
@@ -258,7 +258,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     : rowWindow(first, rows.length, visibleCount, touch ? undefined : 12);
   const horizontalTravel = viewport.drive === 'left' || viewport.drive === 'right';
   const drawingWindow = appleTV && horizontalTravel ? appleGuideDrawingWindow(viewport, model.minutes)
-    : web || android && touch ? nativeTouchDrawingWindow(viewport, model.minutes, androidTouch && !phone)
+    : touch || web ? nativeTouchDrawingWindow(viewport, model.minutes, androidTouch && !phone)
       : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
   const { from: drawingFrom, to: drawingTo } = drawingWindow;
   const pendingTail = !nowList && guideTailPending(listingModel, viewport.from, viewport.to);
@@ -310,14 +310,14 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     }
     setViewport(old => {
       if (old.first !== v.first || old.last !== v.last || old.from !== v.from || old.to !== v.to || old.channel !== v.channel) return v;
-      if ((!web && (!android || !touch)) || p.nowList || old.requestedMinute === v.requestedMinute) return old;
+      if ((!touch && !web) || p.nowList || old.requestedMinute === v.requestedMinute) return old;
       const wide = android && touch && !web && !p.phone;
       const before = nativeTouchDrawingWindow(old, p.model.minutes, wide);
       const after = nativeTouchDrawingWindow(v, p.model.minutes, wide);
       return before.from === after.from && before.to === after.to ? old : v;
     });
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
-    p.onViewport(p.rows, first, v.last - v.first, touch && !android ? undefined : v.drive);
+    p.onViewport(p.rows, first, v.last - v.first, touch && web ? undefined : v.drive);
     if (!p.nowList) {
       if (!touch && (v.drive === 'left' || v.drive === 'right')) {
         // Stable three-hour buckets share earlier requests while the view moves
@@ -325,7 +325,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         const from = Math.floor(v.from / 180) * 180;
         const to = Math.ceil(v.to / 180) * 180;
         p.onRange(from - (v.drive === 'left' ? 360 : 0), to + (v.drive === 'right' ? 360 : 0));
-      } else if (android && touch && !web && (v.drive === 'left' || v.drive === 'right')) {
+      } else if (touch && !web && (v.drive === 'left' || v.drive === 'right')) {
         const { from, to } = nativeTouchTimeRead(v, v.drive);
         p.onRange(from, to);
       } else p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
