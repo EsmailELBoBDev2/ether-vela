@@ -29,6 +29,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var flingLink: CADisplayLink?
     private var flingClock: CFTimeInterval = 0
     private var flingSpeed: CGFloat = 0
+    private var flingStart: (offset: CGPoint, time: CFTimeInterval)?
+    private var flingBlocked: CFTimeInterval = 0
     private var flingWait = GuideRunwayWait()
     private var dragPosition: CGPoint?
     private var dragTarget: CGPoint?
@@ -476,6 +478,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         if flingGoal != nil {
             let link = CADisplayLink(target: self, selector: #selector(advanceFling(_:)))
             flingClock = CACurrentMediaTime()
+            if diagnostics { flingStart = (scroll.contentOffset, flingClock) }
             flingLink = link
             link.add(to: .main, forMode: .common)
             reportWindow(rest: true)
@@ -515,6 +518,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let wantedSpeed = unrestricted ? speed : min(speed, room * 12)
         flingSpeed += (wantedSpeed - flingSpeed) * min(1, elapsed * 16)
         let allowed = min(abs(distance), flingSpeed * elapsed, unrestricted ? .infinity : room)
+        if diagnostics, !unrestricted, room < 1 { flingBlocked += elapsed }
         let next = position + (forward ? allowed : -allowed)
         let proposed = horizontal ? CGPoint(x: next, y: offset.y) : CGPoint(x: offset.x, y: next)
         if proposed != offset { scroll.setContentOffset(proposed, animated: false) }
@@ -557,6 +561,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private func stopFling() {
         flingLink?.invalidate(); flingLink = nil
+        if let start = flingStart {
+            let offset = scroll.contentOffset
+            GuideNativeDiagnostics.trace("Vela native guide glide touch rows=\((offset.y - start.offset.y) / row) minutes=\((offset.x - start.offset.x) / scale) blockedMs=\(flingBlocked * 1000) duration=\(CACurrentMediaTime() - start.time)")
+        }
+        flingStart = nil; flingBlocked = 0
         flingGoal = nil; flingSpeed = 0; flingWait.reset()
     }
 
@@ -587,8 +596,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                 drive = goal.y > scroll.contentOffset.y ? "down" : "up"
             }
         }
+        // Keep an extra time buffer ready to paint on a fast phone fling.
+        // The ruler and hit testing still use the real scroll viewport.
+        let forwardRead: CGFloat = style.phone && drive == "right" ? 180 : 0
         let next = Window(first: y, last: min(channels.count, rowAt(scroll.contentOffset.y + scroll.bounds.height) + 1),
-            from: floor(x / 30) * 30, to: min(minutes, ceil((x + width) / 30) * 30), folded: folded,
+            from: floor(x / 30) * 30, to: min(minutes, ceil((x + width) / 30) * 30 + forwardRead), folded: folded,
             requestedMinute: requestedMinute, drive: drive)
         if rest { windowWork?.cancel(); windowWork = nil }
         guard next != oldWindow else { return }
