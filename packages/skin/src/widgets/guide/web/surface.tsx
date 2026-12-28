@@ -5,7 +5,7 @@ import { cellId, gapId, railId } from '../geometry';
 import { firstEndingAfter, GuideEngine, type Direction } from './engine';
 import { GuidePainter } from './paint';
 
-type Target = { id: string; label: string; index: number; minute: number; programme?: string; selected?: boolean; replay?: string;
+type Target = { id: string; label: string; channel: string; index: number; minute: number; programme?: string; selected?: boolean; replay?: string;
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; rail: HTMLDivElement; top: HTMLButtonElement };
@@ -121,7 +121,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     };
     if (cell) {
       const start = cell.from - engine.origin, end = cell.to - engine.origin;
-      return { id: cellId(cell.id, channel.id), label: cell.label, index, minute: selected ? minute : Math.max(0, start),
+      return { id: cellId(cell.id, channel.id), label: cell.label, channel: channel.id, index, minute: selected ? minute : Math.max(0, start),
         programme: cell.id, selected, replay: cell.replay && cell.title ? cell.id : undefined,
         recording: cell.title ? cell.recording : undefined,
         ...bounds(start, end), top, height };
@@ -129,9 +129,9 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (engine.pending(index, minute) && !engine.unavailable(index, minute)) return;
     const watch = msg('ui.watchChannel', { channel: channel.name });
     if (!row?.listed || engine.unavailable(index, minute)) return { id: `guide-empty-${channel.id}`, label: watch,
-      index, minute, left: engine.x + 6, top, width: Math.max(1, engine.timeline - 12), height };
+      channel: channel.id, index, minute, left: engine.x + 6, top, width: Math.max(1, engine.timeline - 12), height };
     const gap = engine.gap(index, minute);
-    if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, index, minute,
+    if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, channel: channel.id, index, minute,
       ...bounds(gap.from, gap.to), top, height };
   }
 
@@ -209,7 +209,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     for (let i = window.first; i < window.last; i++) {
       const channel = engine.channels[i]!;
       const watch = msg('ui.watchChannel', { channel: channel.name });
-      const railCell = { id: railId(channel.id), label: watch, index: i, minute: engine.minute,
+      const railCell = { id: railId(channel.id), label: watch, channel: channel.id, index: i, minute: engine.minute,
         left: 0, top: engine.ruler + i * engine.rowHeight - engine.y, width: engine.rail, height: engine.rowHeight, rail: true };
       realButton(railCell);
       keep.add(railCell.id);
@@ -247,16 +247,16 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function sendSelection(press = false, target?: Target) {
     const props = read();
     const focus = target ?? programme(engine.index, engine.minute, true);
-    const channel = focus ? engine.channels[focus.index] : engine.channel;
+    const channel = focus?.channel ?? engine.channel?.id;
     if (!channel) return;
     const minute = focus?.minute ?? engine.minute;
-    const key = `${channel.id}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
+    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
     if (!press && key === selectionKey) return;
     selectionKey = key;
     // The hit target and its airing time belong to the same painted listings.
     // A newer controller read can arrive between drawing the button and Select.
-    const watch = focus && (focus.rail || press && engine.airing(focus.index, minute));
-    props.onProgramme({ nativeEvent: { channel: channel.id, minute, id: focus?.programme,
+    const watch = press && focus && !focus.programme;
+    props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
       press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt,
       action: watch ? 'watch' : !press ? 'details' : undefined } });
   }
@@ -406,7 +406,6 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   }
 
   function activate(target: Target) {
-    if (!target.rail) engine.select(target.index, target.minute);
     sendSelection(true, target);
   }
 
