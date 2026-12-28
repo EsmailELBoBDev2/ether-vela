@@ -5,7 +5,8 @@
 import type { Snapshot } from '@vela/player-api';
 import { calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideListedRows, guideRowById, guideRowIndex } from '@vela/core';
-import { advanceGuideClock, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
+import { advanceGuideClock, guideOpeningRows, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
+import type { Channel } from '@vela/protocol/types';
 import type { LiveSource } from './source';
 import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
@@ -67,6 +68,7 @@ export interface LiveOptions {
   previewMode?: import('@vela/protocol/types').LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
+  openingMemory?: { read(): string | null; write(value: string): void };
   /** This viewer's remembered guide view on this server, if any (defaults when absent). */
   guideView?: GuideViewChoice;
   /** A guide view change made on screen, to be remembered for this viewer on this server. */
@@ -254,6 +256,7 @@ export class LiveController {
     if (previous.filter !== this.guideViewState.filter || previous.tab !== this.guideViewState.tab) {
       this.invalidateReads();
       this.setGuideChannels([]);
+      this.rememberOpening(this.options.memory.get(this.rememberKey) ?? '');
     }
     if (previous.zoom !== this.guideViewState.zoom) this.updateLiveWidth();
     this.options.onGuideView?.(change);
@@ -602,7 +605,39 @@ export class LiveController {
 
   private remember(channelId: string): void {
     const key = this.rememberKey;
-    if (this.options.memory.get(key) !== channelId) this.options.memory.set(key, channelId);
+    if (this.options.memory.get(key) !== channelId) {
+      this.options.memory.set(key, channelId);
+      this.rememberOpening(channelId);
+    }
+  }
+
+  private openingFilter(): string | undefined {
+    const { filter, tab } = this.guideViewState;
+    if (!tab && (filter === 'all' || filter.startsWith('group:'))) return filter;
+  }
+
+  private rememberOpening(anchor: string): void {
+    const storage = this.options.openingMemory;
+    const filter = this.openingFilter();
+    if (!storage || !filter) return;
+    const rows = guideOpeningRows(this.options.scope, anchor, filter === 'all' ? undefined : filter.slice(6));
+    if (!rows) return;
+    const value = JSON.stringify({ scope: this.options.scope, filter, anchor, rows });
+    if (storage.read() !== value) storage.write(value);
+  }
+
+  private rememberedOpening(anchor: string): Channel[] | undefined {
+    const storage = this.options.openingMemory;
+    const filter = this.openingFilter();
+    if (!storage || !filter) return;
+    try {
+      const saved = JSON.parse(storage.read() ?? 'null') as {
+        scope?: string; filter?: string; anchor?: string; rows?: Channel[];
+      } | null;
+      if (saved?.scope === this.options.scope && saved.filter === filter && saved.anchor === anchor &&
+          Array.isArray(saved.rows) && saved.rows.length > 0 && saved.rows.length <= 30 &&
+          saved.rows.every(row => typeof row?.id === 'string' && typeof row.name === 'string' && Array.isArray(row.artwork))) return saved.rows;
+    } catch { /* A damaged cache cannot prevent opening the server's lineup. */ }
   }
 
   private watchNow(channelId: string, replace: boolean): void {
@@ -817,6 +852,7 @@ export class LiveController {
     // The second day can use the same early lineup page as today.
     const opening = readingGuide && (!this.guide || this.guide.partialLineup && !this.blocks.has(this.day)) && view.filter === 'all' && !view.tab
       ? (openingChannel ? [openingChannel] : []) : undefined;
+    const openingRows = readingGuide && !this.guide ? this.rememberedOpening(openingChannel) : undefined;
     const previousGuide = this.guide;
     const lookahead = this.guideLookahead;
     const projectRequestedChannels = readingGuide && this.guideIds.length > 0;
@@ -870,11 +906,16 @@ export class LiveController {
           this.scheduleFetch(0);
         }
       } : undefined;
-      void loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
+      const readDay = (cached: Channel[] | undefined) => loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
         { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
-          archiveDays: this.catchUpOffer.maxDays, initialLineup, opening, projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
+          archiveDays: this.catchUpOffer.maxDays, initialLineup, opening: cached ? [openingChannel] : opening, openingRows: cached,
+          projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
           separateDays: readingGuide, scheduleRequest: this.scheduleRequest, retain: done && !revalidate ? block : undefined,
-        }).then(model => {
+        });
+      void readDay(openingRows).catch(error => {
+        if (!openingRows || !(error instanceof VelaError) || error.status !== 400) throw error;
+        return readDay(undefined);
+      }).then(model => {
           if (epoch !== this.readEpoch || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
           const now = this.timing.now();
           if (calendar !== calendarDay(now, localeContext().timeZone)) {
@@ -896,6 +937,9 @@ export class LiveController {
           this.clockUntil = Math.max(this.clockUntil, model.currentUntil ?? 0);
           if (offset === this.day && this.pendingRead === read) this.pendingRead = undefined;
           this.updateTile();
+          if (!model.partialLineup && offset === this.day && (revalidate || !previousGuide || previousGuide.partialLineup)) {
+            this.rememberOpening(this.options.memory.get(this.rememberKey) ?? '');
+          }
           if (model.partialLineup || !base.length && guideClockRows(model).length) this.scheduleFetch();
           this.armUnavailableRows();
           if (offset === this.day) this.advanceLookahead(lookahead, previousGuide);

@@ -6,6 +6,11 @@ public final class VelaGuideModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaGuide")
         Function("writeGuideTrace") { (line: String) in GuideNativeDiagnostics.trace(line) }
+        Function("readOpeningLineup") { UserDefaults.standard.string(forKey: "vela.guide.opening-lineup") }
+        Function("writeOpeningLineup") { (value: String) in
+            guard value.utf8.count <= 64 * 1024 else { return }
+            UserDefaults.standard.set(value, forKey: "vela.guide.opening-lineup")
+        }
         View(VelaGuideRowView.self) {
             Events("onFocusProgramme", "onPressProgramme")
             Prop("drawing") { (view: VelaGuideRowView, drawing: [String: Any]) in view.drawRow(drawing) }

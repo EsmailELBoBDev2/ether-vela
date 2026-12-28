@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { loadGuide } from '../src/live/guide';
+import { guideOpeningRows, loadGuide } from '../src/live/guide';
 import { guideClockRows } from '../src/live/guide-clock';
 import { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows } from '../src/live/guide-rows';
 import type { Channel, GuideWindowRequest } from '../src/wire';
@@ -111,6 +111,28 @@ test('the saved opening channel can appear before a paginated lineup is complete
   } finally { complete(); }
 });
 
+
+test('a saved group at the end of a lineup gets fresh listings before the provider pages arrive', async () => {
+  const anchor = 'c14999';
+  await load('rows-before-relaunch', [anchor]);
+  const openingRows = guideOpeningRows('rows-before-relaunch', anchor, 'Group 99')!;
+  expect(openingRows).toHaveLength(30);
+  expect(openingRows.every(row => row.group === 'Group 99')).toBe(true);
+  expect(openingRows.at(-1)?.id).toBe(anchor);
+  let complete!: () => void;
+  const tail = new Promise<void>(resolve => { complete = resolve; });
+  const source = { ...api(), guideLineup: async () => { await tail; return channels; } };
+  const open = (rows?: Channel[]) => loadGuide(source, 0, NOW, 'rows-after-relaunch', undefined, undefined,
+    [anchor], { from: 600, to: 780 }, { clock: () => NOW, opening: rows ? [anchor] : undefined, openingRows: rows });
+  try {
+    const first = await open(openingRows);
+    expect(first.partialLineup).toBe(true);
+    expect(guideClockRows(first)).toHaveLength(30);
+    expect(guideRowById(guideClockRows(first), anchor)?.programmes).toHaveLength(1);
+    complete();
+    expect(guideClockRows(await open())).toHaveLength(15_000);
+  } finally { complete(); }
+});
 
 test('two known channels do not gate or replace the first provider page', async () => {
   let finish!: () => void;
