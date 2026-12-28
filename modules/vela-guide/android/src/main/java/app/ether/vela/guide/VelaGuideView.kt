@@ -96,17 +96,22 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       layer?.visibility = View.INVISIBLE
       Log.i("VelaGuide", "diagnostic $mode applied=${layer != null}")
     }
-    if (mode in setOf("scrims-off", "scrims-cache", "art-off")) post {
+    if (mode in setOf("scrims-off", "scrims-cache", "scrims-no-dither", "art-off")) post {
       val hero = ReactFindViewUtil.findView(rootView, "vela-guide-hero") as? ViewGroup ?: return@post
       val layers = List(hero.childCount, hero::getChildAt)
       val targets = if (mode == "art-off") {
         layers.filter { it.getTag(com.facebook.react.R.id.react_test_id) == "guide-programme-art" }
       } else {
-        layers.filter { it.javaClass.simpleName == "LinearGradientView" }
+        layers.filterIsInstance<ViewGroup>()
+          .mapNotNull { if (it.childCount == 1) it.getChildAt(0) else null }
+          .filter { it.javaClass.simpleName == "LinearGradientView" }
       }
       targets.forEach { layer ->
-        if (mode == "scrims-cache") layer.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-        else layer.visibility = View.INVISIBLE
+        when (mode) {
+          "scrims-cache" -> layer.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+          "scrims-no-dither" -> runCatching { layer.javaClass.getMethod("setDither", Boolean::class.javaPrimitiveType).invoke(layer, false) }
+          else -> layer.visibility = View.INVISIBLE
+        }
       }
       Log.i("VelaGuide", "diagnostic $mode applied=${targets.size}")
     }
