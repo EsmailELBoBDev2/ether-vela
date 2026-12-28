@@ -379,7 +379,16 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         }
         else -> {
           val state = next.lanes.firstOrNull()?.let { data[it.id] } ?: return
-          outer.layoutManager = GridLayoutManager(context, state.lane.columns).apply {
+          outer.layoutManager = object : GridLayoutManager(context, state.lane.columns) {
+            override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
+              super.calculateExtraLayoutSpace(state, extraLayoutSpace)
+              val hold = gridHold ?: return
+              // Attach the next screen just outside the viewport so Glide can
+              // finish its sized decodes before those cards move into view.
+              val edge = if (hold.direction > 0) 1 else 0
+              extraLayoutSpace[edge] = maxOf(extraLayoutSpace[edge], outer.height)
+            }
+          }.apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
               override fun getSpanSize(position: Int) = if (position == 0) spanCount else 1
             }
@@ -569,6 +578,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val hold = gridHold ?: return
     val lane = data[hold.lane]?.lane
     val now = SystemClock.uptimeMillis()
+    if (!outer.isFocused || !hasWindowFocus()) {
+      finishGridHold(restore = false)
+      return
+    }
     if (lane == null || now - hold.lastRepeat > GRID_REPEAT_TIMEOUT || !outer.canScrollVertically(hold.direction)) {
       finishGridHold()
       return
@@ -987,7 +1000,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
   private companion object {
     const val TAG = "VelaCollection"
-    const val GRID_ROWS_PER_SECOND = 6
+    const val GRID_ROWS_PER_SECOND = 5
     const val GRID_REPEAT_TIMEOUT = 170L
     val EMPTY_STYLE = JSONObject()
     val CARD_UPDATE = Any()
