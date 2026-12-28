@@ -174,7 +174,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var accent: CGColor = UIColor.white.cgColor
     private var placeholderColor = guideInitialSurface.cgColor
     private var placeholderBorder = UIColor.lightGray.withAlphaComponent(0.22).cgColor
-    private let ruler = UIView(), railHost = UIView()
+    private let ruler = UIView(), railHost = GuideCanvas()
     private let openingCover = UIView()
     private var openingFallback: DispatchWorkItem?
     private var openingPainted = false
@@ -220,6 +220,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var accessibilitySnapshot: (revision: Int, elements: [ProgrammeElement])?
 
     private var selecting = false
+    private var lastActivation: CFTimeInterval = -.infinity
     private var repeatRow: CGFloat?
     private var held: GuideTVDirection?
     private var remoteHold: GuideTVDirection?
@@ -277,6 +278,10 @@ final class VelaGuideCollectionView: ExpoView {
         pan.allowedPressTypes = []
         pan.cancelsTouchesInView = false
         addGestureRecognizer(pan)
+        let select = UITapGestureRecognizer(target: self, action: #selector(selectProgramme))
+        select.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        select.allowedTouchTypes = []
+        addGestureRecognizer(select)
 
         addSubview(canvas); addSubview(railHost); addSubview(ruler)
         dayLabel.font = .systemFont(ofSize: 14, weight: .semibold); addSubview(dayLabel)
@@ -312,6 +317,10 @@ final class VelaGuideCollectionView: ExpoView {
         GuideNativeDiagnostics.trace("Vela native guide opening mounted")
     }
     override var canBecomeFocused: Bool { enabled && hasPosition && target != nil }
+    override var canBecomeFirstResponder: Bool { canBecomeFocused && isFocused }
+    override var keyCommands: [UIKeyCommand]? {
+        [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(selectProgramme))]
+    }
 
     private func fulfillFocus() {
         guard let ticket = pendingFocus, enabled, window != nil, canBecomeFocused else { return }
@@ -349,6 +358,7 @@ final class VelaGuideCollectionView: ExpoView {
             reportWindow()
             fulfillFocus()
         } else {
+            resignFirstResponder()
             windowWork?.cancel(); windowWork = nil
             stopGlide()
             resetDrive()
@@ -582,9 +592,13 @@ final class VelaGuideCollectionView: ExpoView {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         if context.nextFocusedView === self, let target {
+            becomeFirstResponder()
             emit(target, press: false)
         } else if context.previouslyFocusedView === self {
+            resignFirstResponder()
             stopGlide()
+            resetDrive()
+            reportWindow()
             flushProgramme()
             onExit(["toolbar": false])
         }
@@ -599,8 +613,15 @@ final class VelaGuideCollectionView: ExpoView {
         return nil
     }
 
-    private func direction(for press: UIPress.PressType) -> GuideTVDirection? {
-        switch press {
+    private func direction(for press: UIPress) -> GuideTVDirection? {
+        switch press.key?.keyCode {
+        case .keyboardUpArrow: return .up
+        case .keyboardDownArrow: return .down
+        case .keyboardLeftArrow: return .left
+        case .keyboardRightArrow: return .right
+        default: break
+        }
+        switch press.type {
         case .upArrow: return .up
         case .downArrow: return .down
         case .leftArrow: return .left
@@ -615,15 +636,28 @@ final class VelaGuideCollectionView: ExpoView {
         return layout.horizontalNeighbour(of: target, step: direction.step) == nil
     }
 
+    private func isSelect(_ press: UIPress) -> Bool {
+        press.type == .select || press.key?.keyCode == .keyboardReturnOrEnter || press.key?.keyCode == .keypadEnter
+    }
+
+    @objc private func selectProgramme() {
+        guard enabled, isFocused, let target else { return }
+        let clock = CACurrentMediaTime()
+        guard clock - lastActivation > 0.15 else { return }
+        lastActivation = clock
+        if diagnostics { nativeDiagnostics.key(clock) }
+        emit(target, press: true)
+    }
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         let unhandled = presses.filter { press in
             guard isFocused, enabled, lineupAnchor == nil else { return true }
-            if press.type == .select, target != nil {
+            if isSelect(press), target != nil {
                 selecting = true
                 if diagnostics { nativeDiagnostics.key(press.timestamp) }
                 return false
             }
-            guard let direction = direction(for: press.type), !atEdge(direction) else { return true }
+            guard let direction = direction(for: press), !atEdge(direction) else { return true }
             pressDirections.insert(direction)
             beginGlide(direction, time: press.timestamp)
             return false
@@ -643,12 +677,12 @@ final class VelaGuideCollectionView: ExpoView {
 
     private func endPresses(_ presses: Set<UIPress>, activate: Bool) -> Set<UIPress> {
         presses.filter { press in
-            if press.type == .select, selecting {
+            if isSelect(press), selecting {
                 selecting = false
-                if activate, isFocused, let target { emit(target, press: true) }
+                if activate { selectProgramme() }
                 return false
             }
-            guard let direction = direction(for: press.type), pressDirections.remove(direction) != nil else { return true }
+            guard let direction = direction(for: press), pressDirections.remove(direction) != nil else { return true }
             lastInput = (direction, CACurrentMediaTime())
             if remoteHold != direction { endHold(direction) }
             return false
@@ -730,7 +764,7 @@ final class VelaGuideCollectionView: ExpoView {
         requestedMinute = nil
         held = direction
         let now = CACurrentMediaTime()
-        repeatAt = now + 0.19
+        repeatAt = now + 0.15
         lastInput = (direction, now)
         startMotion(at: now)
         if diagnostics { nativeDiagnostics.key(time) }
@@ -741,6 +775,13 @@ final class VelaGuideCollectionView: ExpoView {
     private func endHold(_ direction: GuideTVDirection) {
         guard held == direction else { return }
         held = nil
+        if direction.vertical, repeatRow != nil {
+            let offset = canvas.offset
+            let y = (offset.y / layout.row).rounded() * layout.row
+            let settled = clamped(CGPoint(x: offset.x, y: y))
+            if settled != offset { destination = settled }
+        }
+        if let target { emit(target, press: false) }
         flushProgramme()
         if destination == nil { cancelMotion() }
     }
@@ -793,8 +834,14 @@ final class VelaGuideCollectionView: ExpoView {
 
     private func setCursor(_ next: IndexPath) {
         guard next != target else { return }
+        let previous = target
         target = next
         focusMinute = CGFloat(next.item)
+        if let previous, previous.section == next.section {
+            let oldItem = layout.metadata(at: previous)
+            let newItem = layout.metadata(at: next)
+            if oldItem.id == newItem.id, oldItem.minute == newItem.minute { return }
+        }
         emit(next, press: false)
     }
 
@@ -880,10 +927,14 @@ final class VelaGuideCollectionView: ExpoView {
             // Updating bounds translates the existing layers directly. Drawing
             // and focus feedback use the same offset in this frame.
             canvas.offset = next
+            if next.y != offset.y { railHost.offset = CGPoint(x: 0, y: next.y) }
             probeFrames()
             if diagnostics { nativeDiagnostics.sample() }
         }
-        if next != offset || target != previous { updateChrome() }
+        let rowChanged = Int(next.y / layout.row) != Int(offset.y / layout.row)
+        if next.x != offset.x || rowChanged || target != previous {
+            updateChrome()
+        }
         reportWindow()
         if held == nil, destination == nil { cancelMotion() }
     }
@@ -1061,7 +1112,11 @@ final class VelaGuideCollectionView: ExpoView {
         let first = max(0, Int(canvas.offset.y / layout.row / 4) * 4)
         let last = min(channels.count, first + Int(ceil(canvas.bounds.height / layout.row)) + 4)
         let from = max(0, floor(canvas.offset.x / layout.scale / 30) * 30)
-        let to = min(layout.minutes, ceil((canvas.offset.x + canvas.bounds.width) / layout.scale / 30) * 30)
+        // The read window may look ahead during a hold, while the painted
+        // window remains at the offset used by the ruler. A row at the far
+        // edge must be able to keep an extra loaded programme in reserve.
+        let forwardRead: CGFloat = drive == .right ? 180 : 0
+        let to = min(layout.minutes, ceil((canvas.offset.x + canvas.bounds.width) / layout.scale / 30) * 30 + forwardRead)
         let next = Window(first: first, last: last, from: from, to: to, requestedMinute: requestedMinute, drive: drive)
         guard next != lastWindow else { return }
         let time = CACurrentMediaTime()
@@ -1083,9 +1138,9 @@ final class VelaGuideCollectionView: ExpoView {
         guard !channels.isEmpty else { return }
         let offset = canvas.offset, size = canvas.bounds.size
         let visibleLeft = offset.x
-        let visibleRight = offset.x + size.width
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        railHost.offset = CGPoint(x: 0, y: offset.y)
         // Warm two recycled rasters ahead in either direction. Only the
         // visible slice is clipped into the viewport and exposed to VoiceOver.
         let overscan = 2
@@ -1107,7 +1162,7 @@ final class VelaGuideCollectionView: ExpoView {
             if paint.view.layer.superlayer !== canvas.layer { canvas.layer.addSublayer(paint.view.layer) }
             let id = channel["id"] as? String ?? ""
             v.isHidden = false
-            v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row - offset.y, width: rail, height: layout.row)
+            v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row, width: rail, height: layout.row)
             v.colours(colours, version: colourVersion, focused: focusedPath?.section == index); v.show(channel)
             let drawing = drawings[id]
             paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0.5
@@ -1137,10 +1192,12 @@ final class VelaGuideCollectionView: ExpoView {
                 }
             }
             let origin = paint.view.frame.origin
-            let viewport = CGRect(x: offset.x - origin.x, y: offset.y - origin.y, width: size.width, height: size.height)
-            let paintViewport = CGRect(x: visibleLeft - origin.x, y: viewport.minY,
-                width: visibleRight - visibleLeft, height: viewport.height)
-            let showsProgrammes = drawing != nil && paint.view.hasProgrammes(in: paintViewport)
+            // Clamp selection clipping to this row. Interior rows can keep
+            // their layers unchanged throughout a vertical translation.
+            let top = max(-3, offset.y - origin.y)
+            let bottom = min(layout.row + 3, offset.y - origin.y + size.height)
+            let viewport = CGRect(x: offset.x - origin.x, y: top, width: size.width, height: max(0, bottom - top))
+            let showsProgrammes = drawing != nil && paint.view.hasProgrammes(in: viewport)
             paint.view.isHidden = !showsProgrammes
             paint.placeholder.isHidden = false
             paint.placeholder.backgroundColor = placeholderColor
