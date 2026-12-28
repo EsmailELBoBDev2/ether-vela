@@ -37,12 +37,12 @@ export function appleGuidePaintRows(first: number, count: number, visible: numbe
   return { start: from, end: from + size };
 }
 
-/** Keep a tvOS row raster at the same origin across nearby focus steps. */
-export function appleGuideDrawingWindow(viewport: { from: number; to: number }, minutes: number) {
+/** Keep a TV row raster at the same origin across nearby focus steps. */
+export function tvGuideDrawingWindow(viewport: { from: number; to: number }, minutes: number, gutter = 60) {
   const bucket = 180;
   return {
-    from: Math.max(0, Math.floor((viewport.from - 60) / bucket) * bucket),
-    to: Math.min(minutes, Math.ceil((viewport.to + 60) / bucket) * bucket),
+    from: Math.max(0, Math.floor((viewport.from - gutter) / bucket) * bucket),
+    to: Math.min(minutes, Math.ceil((viewport.to + gutter) / bucket) * bucket),
   };
 }
 

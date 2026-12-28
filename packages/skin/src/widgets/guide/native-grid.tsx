@@ -2,7 +2,7 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from './native-data';
+import { tvGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -27,6 +27,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   selfDrawn?: boolean;
   /** Logos arrive with the bounded paint rows instead of the lineup. */
   windowLogos?: boolean;
+  /** Keep extra prepared programme time on both sides of a TV viewport. */
+  timePaintGutter?: number;
   /** The canvas host uses the desktop grid's dimensions and DOM focus. */
   web?: boolean;
   /** This host frees the covered guide views while the full-screen live decoder is active. */
@@ -266,7 +268,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
     : rowWindow(first, rows.length, visibleCount, touch ? undefined : 12);
   const horizontalTravel = viewport.drive === 'left' || viewport.drive === 'right';
-  const drawingWindow = appleTV && horizontalTravel ? appleGuideDrawingWindow(viewport, model.minutes)
+  const drawingWindow = Surface.timePaintGutter !== undefined || appleTV && horizontalTravel
+    ? tvGuideDrawingWindow(viewport, model.minutes, Surface.timePaintGutter)
     : web || android && touch ? nativeTouchDrawingWindow(viewport, model.minutes, androidTouch && !phone)
       : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
   const { from: drawingFrom, to: drawingTo } = drawingWindow;

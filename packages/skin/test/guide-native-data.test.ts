@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
+import { tvGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
 
@@ -20,10 +20,12 @@ test('Apple TV paints the visible rows when motion reaches either end of the lin
 });
 
 test('Apple TV keeps its raster bounds across nearby moves and clamps them to the timeline', () => {
-  expect(appleGuideDrawingWindow({ from: 270, to: 450 }, 1440)).toEqual({ from: 180, to: 540 });
-  expect(appleGuideDrawingWindow({ from: 300, to: 480 }, 1440)).toEqual({ from: 180, to: 540 });
-  expect(appleGuideDrawingWindow({ from: 330, to: 510 }, 1440)).toEqual({ from: 180, to: 720 });
-  expect(appleGuideDrawingWindow({ from: 0, to: 180 }, 200)).toEqual({ from: 0, to: 200 });
+  expect(tvGuideDrawingWindow({ from: 270, to: 450 }, 1440)).toEqual({ from: 180, to: 540 });
+  expect(tvGuideDrawingWindow({ from: 300, to: 480 }, 1440)).toEqual({ from: 180, to: 540 });
+  expect(tvGuideDrawingWindow({ from: 330, to: 510 }, 1440)).toEqual({ from: 180, to: 720 });
+  expect(tvGuideDrawingWindow({ from: 0, to: 180 }, 200)).toEqual({ from: 0, to: 200 });
+  expect(tvGuideDrawingWindow({ from: 330, to: 510 }, 1440, 120)).toEqual({ from: 180, to: 720 });
+  expect(tvGuideDrawingWindow({ from: 270, to: 450 }, 1440, 120)).toEqual({ from: 0, to: 720 });
 });
 
 test('native and RN logo identities agree when a recycled row changes channel or URL', () => {

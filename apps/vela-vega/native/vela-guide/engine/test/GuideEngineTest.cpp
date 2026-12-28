@@ -425,6 +425,16 @@ void glidesWaitForListings() {
     step(moreTimeArrives, 25, 300);
     CHECK(release(moreTimeArrives, Key::Right, 300).minute >= 360);
 
+    GuideEngine partiallyReady;
+    prepare(partiallyReady, 12, 180);
+    partiallyReady.key(Key::Right, true, second);
+    step(partiallyReady, 1, 24);
+    partiallyReady.setData(payload(0, 12, 0, 600, 0, true, 1440, false));
+    step(partiallyReady, 25, 57);
+    CHECK(partiallyReady.accessibilityLabel() == "0-60");
+    step(partiallyReady, 58, 300);
+    CHECK(release(partiallyReady, Key::Right, 300).minute >= 360);
+
     GuideEngine deadServer;
     prepare(deadServer, 7, 360);
     deadServer.key(Key::Down, true, second);

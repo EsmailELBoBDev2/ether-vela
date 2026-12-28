@@ -293,6 +293,9 @@ void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data)
     const bool unavailable = rail.get("unavailable").flag(raw.get("unavailable").flag());
     const bool loaded = raw.get("loaded").flag() || unavailable;
     const bool knownEmpty = loaded && !unavailable && !raw.get("listed").flag(rail.get("listed").flag());
+    // A time window can still be pending at its far edge with cells already prepared inside it.
+    // These cells are safe to approach while the rest of the window stays pending.
+    if (!loaded) for (const auto& cell : incoming) include(row.coverage, {cell.start, cell.end});
     // A pending response can contain partial listings. Keep previously prepared
     // cells and only replace entries actually supplied by that response.
     if (!incoming.empty() || (knownEmpty && !row.cells.empty() && to > from)) {
