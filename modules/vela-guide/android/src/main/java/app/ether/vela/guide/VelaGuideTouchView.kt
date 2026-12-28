@@ -25,6 +25,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private val onWindow by EventDispatcher<Map<String, Any?>>()
   private val onProgramme by EventDispatcher<Map<String, Any?>>()
   private val onFoldProgress by EventDispatcher<Map<String, Any?>>(coalescingKey = { 0 })
+  private val onDataApplied by EventDispatcher<Map<String, Any>>()
 
   private val renderer = GuideCanvas(context).apply { touch = true }
   private val chrome = GuideTouchChrome(context)
@@ -43,6 +44,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   // A slow decoder may always have a newer viewport queued. Apply each completed generation
   // in order so the rows it prepared can be retained before the finger reaches them.
   private val dataDecoder = GuideDecoder(::decodeTouchData, applyCompleted = true) { pendingData = it; applyPending() }
+  private val deliveries = GuideRowDelivery()
   private val groupsDecoder = GuideDecoder(::decodeTouchGroups, ::applyGroups)
   private var groupChoices: GuideTouchGroups? = null
   private var groupJson: String? = null
@@ -212,6 +214,15 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val replacement = incoming?.takeIf { it.generation == next.lineup && it.generation > lineup.generation }
     if (next.lineup != lineup.generation && replacement == null) return
     pendingData = null
+    val frameData = next.grid
+    when (deliveries.accept(frameData.delivery, frameData.delta, frameData.rows.map { it.id }, rows::containsKey)) {
+      GuideRowDelivery.Decision.Skip -> return
+      GuideRowDelivery.Decision.Full -> {
+        onDataApplied(mapOf("delivery" to frameData.delivery, "needsFull" to true))
+        return
+      }
+      GuideRowDelivery.Decision.Apply -> Unit
+    }
     val old = data
     val oldIndex = g.rowAt(y).coerceIn(0, maxOf(0, channels.lastIndex))
     val anchor = channels.getOrNull(oldIndex)?.id
@@ -241,14 +252,15 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
       else retainDrawing(row, previous, visible)
     }
+    trimGuideRows(rows, frameData, lineup.value)
+    if (frameData.delivery > 0) onDataApplied(mapOf("delivery" to frameData.delivery))
     if (old?.list != next.list) facts.clear()
     facts.putAll(next.facts)
     updateGeometry()
     val target = anchor?.let(lineup.value.index::get) ?: oldIndex
     val opening = pendingOpeningLeft?.plus(delta)
-    val prepared = next.grid.rows.firstNotNullOfOrNull { rows[it.id]?.takeIf { row ->
-      row.loaded && row.listed && row.startsAt == next.grid.startsAt
-    } }
+    val prepared = (frameData.rows.asSequence().map { it.id } + frameData.delta?.keep?.keys.orEmpty().asSequence())
+      .firstNotNullOfOrNull { id -> rows[id]?.takeIf { it.loaded && it.listed && it.startsAt == frameData.startsAt } }
     val visibleMinutes = g.timeline.toDouble() / g.scale
     val openingReady = opening != null && opening >= 0 && prepared != null &&
       opening >= prepared.from && opening + visibleMinutes <= prepared.to &&
@@ -744,7 +756,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       val fact = facts[channel.id]
       val watch = Hit(channel.id, current.grid.now, current.grid.startsAt)
       val label = if (g.list) listOf(fact?.watch ?: channel.name, fact?.now, fact?.remaining, fact?.next)
-        .filterNot { it.isNullOrEmpty() }.joinToString(", ") else fact?.watch ?: channel.name
+        .filterNot { it.isNullOrEmpty() }.joinToString(", ")
+      else current.grid.clockCopy?.watch(channel.name) ?: fact?.watch ?: channel.name
       targets.add(GuideTouchAccessibility.Target(channel.id, "rail", label,
         bounds(0f, top, if (g.list) g.width else g.rail, bottom), selectedChannel == channel.id && selectedProgramme.isEmpty(),
         { activate(watch) }, { showContext(watch) }))
@@ -769,7 +782,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         if (right <= left) continue
         val hit = Hit(channel.id, maxOf(cell.start, from) + offset, current.grid.startsAt, cell)
         targets.add(GuideTouchAccessibility.Target(channel.id, "programme:${cell.id}",
-          cell.label.ifEmpty { channel.name }, bounds(left, cellTop, right, cellBottom),
+          cell.accessibilityLabel(channel.name), bounds(left, cellTop, right, cellBottom),
           selectedChannel == channel.id && selectedProgramme == cell.id, { activate(hit) }, { showContext(hit) }))
       }
     }

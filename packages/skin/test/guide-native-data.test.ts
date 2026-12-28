@@ -1,8 +1,55 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { tvGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, tvGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from '../src/widgets/guide/native-data';
+import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
+
+test('an Android delta formats and sends only replaced rows, even when the frame clock changes', () => {
+  let formatted = 0;
+  const look = { ui: {}, font: () => ({}), tone: () => { formatted++; return '#abc'; } } as unknown as GuideLook;
+  const read = androidGuideRowCache(look, true, true, 6, 64, 0);
+  const make = (i: number) => ({
+    id: String(i), name: `Channel ${i}`, listingsLoaded: true, listed: true, logo: '',
+    programmes: [{ id: String(i), at: 0, span: 30, name: 'Programme', startLabel: '8:00 PM', endLabel: '8:30 PM', tone: 1 }],
+  }) as unknown as GuideChannel;
+  const before = Array.from({ length: 60 }, (_, i) => make(i));
+  const after = before.map((channel, i) => i < 30 ? channel : make(i));
+  const sender = guideRowDelivery<ReturnType<typeof read>['row']>();
+  const render = (channels: GuideChannel[], now: number) => ({
+    now, ...sender.send(channels.map(channel => read(channel, 0, 60, false, undefined).row)),
+  });
+  const first = render(before, 2);
+  expect(first.rows).toHaveLength(60);
+  expect(formatted).toBe(60);
+  expect(sender.acknowledge(first.delivery, false)).toBe(false);
+  const next = render(after, 3);
+  expect(next.rows).toHaveLength(30);
+  expect(Object.keys(next.keep)).toHaveLength(30);
+  expect(formatted).toBe(90);
+  expect(sender.acknowledge(next.delivery, false)).toBe(false);
+  const clock = render(after, 4);
+  expect(clock.rows).toHaveLength(0);
+  expect(formatted).toBe(90);
+  expect(sender.acknowledge(clock.delivery, true)).toBe(true);
+  const full = render(after, 5);
+  expect(full.base).toBe(0);
+  expect(full.rows).toHaveLength(60);
+  expect(formatted).toBe(90);
+});
+
+test('an Android delta resends a row reverting while a newer write may still apply', () => {
+  const sender = guideRowDelivery<{ id: string; loaded: boolean }>();
+  const previous = { id: 'row', loaded: false };
+  const first = sender.send([previous]);
+  sender.acknowledge(first.delivery, false);
+  const intermediate = sender.send([{ ...previous, loaded: true }]);
+  const newest = sender.send([previous]);
+  expect(newest.base).toBe(first.delivery);
+  expect(newest.rows).toEqual([previous]);
+  expect(sender.acknowledge(newest.delivery, false)).toBe(false);
+  expect(sender.acknowledge(intermediate.delivery, true)).toBe(false);
+});
 
 test('Apple TV paints the visible rows when motion reaches either end of the lineup', () => {
   expect(appleGuidePaintRows(0, 150, 9, -1)).toEqual({ start: 0, end: 64 });
@@ -121,7 +168,8 @@ test('a listings answer reuses a 20,000-channel native lineup without walking it
   setGuideRowsBasis(base, { base, changed: new Set(), index });
   const first = nativeGuideLineup(base);
   const updated = base.slice();
-  updated[19_997] = { ...updated[19_997]!, listed: true, listingsLoaded: true };
+  const changed = new Set(Array.from({ length: 30 }, (_, i) => 19_968 + i));
+  for (const at of changed) updated[at] = { ...updated[at]!, listed: true, listingsLoaded: true };
   let reads = 0;
   const measured = new Proxy(updated, {
     get(target, key, receiver) {
@@ -129,9 +177,11 @@ test('a listings answer reuses a 20,000-channel native lineup without walking it
       return Reflect.get(target, key, receiver);
     },
   });
-  setGuideRowsBasis(measured, { base, changed: new Set([19_997]), index });
-  expect(nativeGuideLineup(measured, first, false, base)).toBe(first);
-  expect(reads).toBe(1);
+  setGuideRowsBasis(measured, { base, changed, index });
+  const next = nativeGuideLineup(measured, first, false, base);
+  expect(next).toBe(first);
+  expect(nativeGuideIndex(next)).toBe(nativeGuideIndex(first));
+  expect(reads).toBe(30);
 
   const filter = (row: GuideChannel) => row.group === 'odd';
   const before = keepGuideRows(base, 'odd', filter);
