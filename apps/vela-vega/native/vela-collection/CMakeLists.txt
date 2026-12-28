@@ -5,6 +5,7 @@ kepler_add_library(vela-collection SHARED
   engine/CollectionEngine.cpp
   kepler/AutoLinkInit.cpp
   kepler/CollectionDrawing.cpp
+  kepler/HomeScroll.cpp
 )
 target_compile_features(vela-collection PRIVATE cxx_std_17)
 target_link_libraries(vela-collection PRIVATE vela-surface-renderer)

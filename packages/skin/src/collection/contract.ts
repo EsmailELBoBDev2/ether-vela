@@ -142,6 +142,7 @@ export interface NativeCollectionProps extends ViewProps {
 export interface NativeCollections {
   NativeRows: ComponentType<NativeCollectionProps>;
   NativeGrid: ComponentType<NativeCollectionProps>;
+  HomeScroll?: ComponentType<ViewProps>;
   clampHomeScroll?: true;
 }
 

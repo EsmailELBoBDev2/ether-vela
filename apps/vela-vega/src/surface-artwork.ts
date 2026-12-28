@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { findNodeHandle, UIManager, type NativeSyntheticEvent, type View } from 'react-native';
+import { maxArtworkBytes, readSurfaceArtwork } from './artwork-download';
 
 export interface ArtworkRequest {
   key: string;
   uri: string;
   headers?: Record<string, string>;
-}
-
-const maxBytes = 2 * 1024 * 1024;
-
-function encodeBytes(bytes: Uint8Array): string {
-  let binary = '';
-  for (let at = 0; at < bytes.length; at += 8192) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 8192));
-  }
-  return btoa(binary);
 }
 
 export function sendSurfaceCommand(ref: RefObject<View | null>, command: string, args: string[] = []) {
@@ -44,14 +35,12 @@ export function useSurfaceArtwork(ref: RefObject<View | null>) {
       try {
         if (uri.startsWith('data:')) {
           const data = /^data:image\/(?:png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(uri)?.[1];
-          if (data && data.length <= Math.ceil(maxBytes / 3) * 4) encoded = data;
-        } else if (/^https?:\/\//i.test(uri)) {
-          const response = await fetch(uri, { headers, signal: controller.signal });
-          const size = Number(response.headers.get('content-length') ?? 0);
-          if (response.ok && size <= maxBytes) {
-            const bytes = new Uint8Array(await response.arrayBuffer());
-            if (bytes.length <= maxBytes) encoded = encodeBytes(bytes);
+          if (data) {
+            const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+            if (data.length % 4 === 0 && data.length / 4 * 3 - padding <= maxArtworkBytes) encoded = data;
           }
+        } else if (/^https?:\/\//i.test(uri)) {
+          encoded = await readSurfaceArtwork(uri, headers, controller.signal);
         }
       } catch {
         // An unavailable poster keeps its prepared artwork placeholder.
