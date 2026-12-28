@@ -498,6 +498,8 @@ struct GuideEngine::DataPacket {
 
 struct GuideEngine::State {
     std::vector<Channel> channels;
+    std::vector<Channel> stagedChannels;
+    std::string stagedVersion;
     std::unordered_map<std::string, size_t> index;
     std::unordered_map<std::string, Row> rows;
     int latestDelivery = 0;
@@ -549,6 +551,14 @@ struct GuideEngine::State {
             if (cell->clock) return cell->clock->name;
         }
         return channels.empty() ? std::string_view{} : std::string_view(channels[selected].name);
+    }
+
+    void publishLineup(std::vector<Channel> next) {
+        const auto oldChannel = channels.empty() ? std::string() : channels[selected].id;
+        const auto oldMinute = minute;
+        hasChannels = true;
+        setLineup(std::move(next));
+        if (ready() && (oldChannel != channels[selected].id || oldMinute != minute)) programme(false);
     }
 
     void setLineup(std::vector<Channel> next) {
@@ -1217,14 +1227,35 @@ void GuideEngine::setChannels(std::string_view json) noexcept {
             channels.reserve(lineup.array.size());
             for (const auto& row : lineup.array) append(row);
         }
-        const auto oldChannel = state->channels.empty() ? std::string() : state->channels[state->selected].id;
-        const auto oldMinute = state->minute;
-        state->hasChannels = true;
-        state->setLineup(std::move(channels));
-        if (state->ready() && (oldChannel != state->channels[state->selected].id || oldMinute != state->minute)) {
-            state->programme(false);
-        }
+        state->publishLineup(std::move(channels));
     } catch (...) {}
+}
+
+void GuideEngine::stageChannels(std::string_view version, std::string_view json, bool first, bool last) noexcept {
+    if (!state || version.empty()) return;
+    auto& s = *state;
+    try {
+        if (first) {
+            s.stagedChannels.clear();
+            s.stagedVersion = version;
+        }
+        if (s.stagedVersion != version) return;
+        const auto append = [&](const Json& row) {
+            if (!row.get("id").string.empty()) s.stagedChannels.push_back(channelFrom(row));
+        };
+        if (!JsonReader(json).visitArray(append)) {
+            s.stagedChannels.clear();
+            s.stagedVersion.clear();
+            return;
+        }
+        if (last) {
+            s.stagedVersion.clear();
+            s.publishLineup(std::exchange(s.stagedChannels, {}));
+        }
+    } catch (...) {
+        s.stagedChannels.clear();
+        s.stagedVersion.clear();
+    }
 }
 
 void GuideEngine::setCommand(std::string_view json) noexcept {

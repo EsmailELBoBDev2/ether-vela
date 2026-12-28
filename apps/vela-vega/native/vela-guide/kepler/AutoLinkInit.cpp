@@ -345,6 +345,16 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         invalidate();
     }
 
+    void dispatchLineup(View<IJsArray> args) {
+        if (!active_ || args->getElementCount() != 4) return;
+        const auto version = args->getString(0);
+        const auto json = args->getString(1);
+        const auto first = args->getString(2);
+        const auto last = args->getString(3);
+        drawing_->engine.stageChannels(asStd(version), asStd(json), asStd(first) == "1", asStd(last) == "1");
+        invalidate();
+    }
+
     void dispatchArtwork(View<IJsArray> args) {
         if (args->getElementCount() != 2) return;
         const auto key = args->getString(0);
@@ -471,6 +481,7 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
         const auto guide = view->getViewDelegate().ImplCast<GuideView>();
         if (name == "artwork") guide->dispatchArtwork(args);
         else if (name == "data") guide->dispatchData(args);
+        else if (name == "lineup") guide->dispatchLineup(args);
     }
 
     void updateLayout(View<IView> view, View<ILayout> layout) {

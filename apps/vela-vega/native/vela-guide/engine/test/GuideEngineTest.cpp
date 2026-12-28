@@ -310,6 +310,18 @@ void compactListingsUseViewerTimeAndNativeEpisodeText() {
     CHECK(engine.accessibilityDescription() == "Channel, Night market, 6:00–7:30 · S2 E3 · Lanterns");
 }
 
+void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {
+    GuideEngine engine;
+    engine.setChannels(R"([{"id":"0","name":"Old lineup"}])");
+    engine.stageChannels("1", R"([{"id":"1","name":"Abandoned"}])", true, false);
+    CHECK(engine.accessibilityLabel() == "Old lineup");
+    engine.stageChannels("2", R"([{"id":"0","name":"New lineup"}])", true, false);
+    engine.stageChannels("1", R"([{"id":"2","name":"Outdated"}])", false, true);
+    CHECK(engine.accessibilityLabel() == "Old lineup");
+    engine.stageChannels("2", R"([{"id":"3","name":"Later channel"}])", false, true);
+    CHECK(engine.accessibilityLabel() == "New lineup");
+}
+
 void cacheAndNavigation() {
     GuideEngine engine;
     engine.setChannels(lineup(30));
@@ -546,6 +558,7 @@ int main(int argc, char** argv) {
     logosFollowThePaintRows();
     rowDeltasKeepConfirmedRowsAndTickNatively();
     compactListingsUseViewerTimeAndNativeEpisodeText();
+    stagedLineupPublishesOnlyWhenItsLastChunkArrives();
     cacheAndNavigation();
     sustainedGlides();
     glidesWaitForListings();

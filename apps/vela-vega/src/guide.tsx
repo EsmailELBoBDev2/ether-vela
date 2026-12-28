@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentType, type RefAttributes } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type ComponentType, type RefAttributes, type RefObject } from 'react';
 import { guideModelTrace, localeContext } from '@vela/core';
 import type { NativeSyntheticEvent, View } from 'react-native';
 import { guideRowDelivery } from '@vela/skin/src/widgets/guide/native-data';
@@ -16,7 +16,6 @@ type NativeProps = Pick<NativeGuideProps, 'style' | 'onLayout' | 'onWindow' | 'o
   guideActive: boolean;
   guideDiagnostics: boolean;
   focusRequest: number;
-  channelsJSON: string;
   commandJSON: string;
 };
 
@@ -35,45 +34,40 @@ const events = Object.fromEntries([
 const available = hasVegaSurface('guideAvailable');
 if (available) register(name, {
   uiViewClassName: name,
-  validAttributes: { guideActive: true, guideDiagnostics: true, focusRequest: true, channelsJSON: true, commandJSON: true },
+  validAttributes: { guideActive: true, guideDiagnostics: true, focusRequest: true, commandJSON: true },
   bubblingEventTypes: events,
 });
 const NativeGuide = name as unknown as ComponentType<NativeProps & RefAttributes<View>>;
 
-const encodedLineups = new WeakMap<NativeGuideProps['channels'], string>();
-function useLineupJSON(channels: NativeGuideProps['channels'], active: boolean) {
-  const [encoded, setEncoded] = useState(() => encodedLineups.get(channels) ?? '[]');
+function useLineup(ref: RefObject<View | null>, channels: NativeGuideProps['channels'], active: boolean) {
+  const sent = useRef<NativeGuideProps['channels'] | undefined>(undefined);
+  const generation = useRef(0);
   useEffect(() => {
-    if (!active) return;
-    const cached = encodedLineups.get(channels);
-    if (cached !== undefined) { setEncoded(cached); return; }
-    const parts: string[] = [];
+    if (!active || channels === sent.current) return;
+    const version = String(++generation.current);
     let index = 0;
     let timer: ReturnType<typeof setTimeout>;
     const slice = () => {
       const start = performance.now();
-      while (index < channels.length) {
-        const chunk = JSON.stringify(channels.slice(index, index + 128));
-        parts.push(chunk.slice(1, -1));
-        index += 128;
-        if (performance.now() - start >= 8) break;
-      }
+      do {
+        const end = Math.min(channels.length, index + 128);
+        const chunk = JSON.stringify(channels.slice(index, end));
+        sendSurfaceCommand(ref, 'lineup', [version, chunk, index === 0 ? '1' : '0', end === channels.length ? '1' : '0']);
+        index = end;
+      } while (index < channels.length && performance.now() - start < 8);
       if (index < channels.length) { timer = setTimeout(slice, 0); return; }
-      const value = `[${parts.join(',')}]`;
-      encodedLineups.set(channels, value);
-      setEncoded(value);
+      sent.current = channels;
     };
     timer = setTimeout(slice, 0);
     return () => clearTimeout(timer);
-  }, [channels, active]);
-  return encodedLineups.get(channels) ?? encoded;
+  }, [ref, channels, active]);
 }
 
 const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscribeData, command, onWindow, ...props }: NativeGuideProps) => {
   const ref = useRef<View>(null);
   const onArtwork = useSurfaceArtwork(ref);
   const tracedListings = useRef(false);
-  const channelsJSON = useLineupJSON(channels, active);
+  useLineup(ref, channels, active);
   const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
   const previous = useRef<readonly unknown[]>([]);
   const [recovery, recover] = useReducer((serial: number) => serial + 1, 0);
@@ -143,7 +137,6 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
     guideActive={active}
     guideDiagnostics={config.guideDiagnostics || props.diagnostics}
     focusRequest={command.focus ? command.serial : -1}
-    channelsJSON={channelsJSON}
     commandJSON={commandJSON}
   />;
 };
