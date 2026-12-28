@@ -478,6 +478,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
                 root.reactPreferredFocusedView = view
                 root.setNeedsFocusUpdate()
                 root.updateFocusIfNeeded()
+                if root.reactPreferredFocusedView === view { root.reactPreferredFocusedView = nil }
                 break
             }
             ancestor = current.superview
