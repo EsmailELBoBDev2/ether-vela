@@ -76,6 +76,14 @@ internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>
 internal fun guideTravelSpeed(repeatMs: Long): Double =
   6_000.0 / repeatMs.coerceIn(45L, 100L)
 
+/** The confirmed leading and trailing edges within the painted time range. */
+internal fun guidePaintCoverage(from: Double, to: Double, ranges: List<GuideTimeRange>?): GuideTimeRange? {
+  if (ranges == null) return GuideTimeRange(from, to)
+  val first = ranges.firstOrNull { it.to > from && it.from < to } ?: return null
+  val last = ranges.last { it.to > from && it.from < to }
+  return GuideTimeRange(maxOf(from, first.from), minOf(to, last.to))
+}
+
 /** How much already-loaded time lies beyond the moving edge of the picture. */
 internal fun guideTimeRunway(edge: Double, direction: Double, ranges: List<GuideTimeRange>?): Double {
   if (ranges == null) return Double.POSITIVE_INFINITY
