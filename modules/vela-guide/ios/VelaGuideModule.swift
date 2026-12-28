@@ -241,6 +241,7 @@ final class VelaGuideRowView: ExpoView {
         let displayScale = max(1, scale ?? window?.screen.scale ?? 2)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         backgroundColor = showsPendingFrame ? .clear : colors["background"] ?? guideInitialBackground
+        lifted.backgroundColor = showsPendingFrame ? (colors["background"] ?? guideInitialBackground).cgColor : nil
         // withAlphaComponent(0.5) used to turn the skin's 4.5% white tint into
         // 50% white every time a bitmap was replaced. Placeholders are opaque surface.
         if !retainPicture { picture.contents = nil }
