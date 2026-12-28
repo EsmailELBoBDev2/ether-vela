@@ -1,8 +1,31 @@
 import { Platform, processColor, useWindowDimensions } from 'react-native';
 import Animated, { useEvent } from 'react-native-reanimated';
 import { requireNativeViewManager } from 'expo-modules-core';
+import { useImage, type ImageRef } from 'expo-image';
 import { createElement, memo, useMemo, type ComponentType } from 'react';
 import type { GuideRowDrawingProps, RowDrawing } from '@vela/skin/src/widgets/guide/drawing';
+
+import type { PagePaintSurface as PagePaintComponent } from '@vela/skin/src/page-paint';
+import type { ViewProps } from 'react-native';
+
+const AndroidPagePaint = Platform.OS === 'android' && Platform.isTV
+  ? requireNativeViewManager<ViewProps & { paint: string; image: ImageRef | null }>('VelaGuide', 'VelaPagePaintView') : undefined;
+const ignorePageArtworkError = () => {};
+
+export const PagePaintSurface: PagePaintComponent | undefined = AndroidPagePaint && memo(function PagePaintSurface(props) {
+  return createElement(PagePaintImage, { ...props, key: props.composition.uri });
+});
+
+function PagePaintImage({ composition, ...view }: React.ComponentProps<PagePaintComponent>) {
+  const image = useImage(composition.uri, { maxWidth: 1600, maxHeight: 900, onError: ignorePageArtworkError });
+  const paint = useMemo(() => JSON.stringify({
+    fill: processColor(composition.fill),
+    layers: composition.layers.map(layer => 'colors' in layer
+      ? { ...layer, colors: layer.colors.map(processColor) }
+      : layer),
+  }), [composition]);
+  return createElement(AndroidPagePaint!, { ...view, paint, image });
+}
 
 type NativeDrawing = Omit<RowDrawing, 'colours' | 'cells'> & {
   colours: Record<string, ReturnType<typeof processColor>>;

@@ -451,6 +451,14 @@ ${focusAwareClipping}
 
   private val velaNavigationPresses = android.util.SparseLongArray()
 
+  private fun noteVelaNativeRemoteActivity(event: android.view.KeyEvent) {
+    if (!event.isCanceled && hasWindowFocus() &&
+      (event.action == android.view.KeyEvent.ACTION_UP ||
+        event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0)) {
+      reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVActivity", null)
+    }
+  }
+
   private fun dispatchVelaNavigationKey(event: android.view.KeyEvent, type: String): Boolean {
     val context = reactHost?.currentReactContext ?: return false
     val key = event.keyCode
@@ -579,6 +587,7 @@ ${focusAwareClipping}
       // Media keys and Back keep their existing dispatch paths.
       if (currentFocus?.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-native-collection-card" &&
         (type == "up" || type == "down" || type == "left" || type == "right" || type == "select" || type == "discMenu")) {
+        noteVelaNativeRemoteActivity(event)
         return super.dispatchKeyEvent(event)
       }
       if (!isVelaTelevision()) {
@@ -610,10 +619,14 @@ ${focusAwareClipping}
             val owned = velaGuidePresses.get(key, -1L) == event.downTime
             if (!down) velaGuidePresses.delete(key)
             if (guide?.hasGuideFocus() == true) {
+              noteVelaNativeRemoteActivity(event)
               super.dispatchKeyEvent(event)
               return true
             }
-            if (owned) return true
+            if (owned) {
+              noteVelaNativeRemoteActivity(event)
+              return true
+            }
           }
         }
         // Keep Vela's directional navigation out of the input method's key path.
