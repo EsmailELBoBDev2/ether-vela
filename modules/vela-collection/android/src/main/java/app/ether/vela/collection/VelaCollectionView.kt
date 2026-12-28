@@ -168,7 +168,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     addView(pull, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     outer.addOnScrollListener(object : RecyclerView.OnScrollListener() {
       override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
-        if (dy != 0) gridArtworkDirection = if (dy > 0) 1 else -1
+        if (dy != 0 && !isTelevision) gridArtworkDirection = if (dy > 0) 1 else -1
         outerOffset = scrollOffset() ?: (outerOffset + dy).coerceAtLeast(0)
         positionHeader()
         scheduleVisible()
@@ -476,7 +476,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     if (accepted.isNotEmpty()) {
       if (diagnostics) Log.i(TAG, "Vela native ${surface()} patches generation=$generation applied=$sequence received=${accepted.last().sequence}")
       onApplied(mapOf("generation" to generation, "sequence" to sequence))
-      if (grid != null) scheduleVisible()
+      if (grid != null && !isTelevision) scheduleVisible()
     }
   }
 
@@ -563,7 +563,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       val lane = layout.lanes.firstOrNull() ?: return
       val skip = if (layout.horizontal) 0 else 1
       reportRange(lane.id, first - skip, end - skip + 1)
-      if (grid != null && !layout.horizontal) {
+      if (grid != null && !layout.horizontal && !isTelevision) {
         val state = data[lane.id]
         if (state != null) {
           val ahead = gridPosterAhead(first - 1, end, lane.columns, lane.total, gridArtworkDirection)
