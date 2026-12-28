@@ -8,6 +8,12 @@ internal fun gridDestination(index: Int, total: Int, columns: Int, across: Int, 
   return if (start in 0 until total) minOf(start + index % columns, total - 1) else null
 }
 
+/** Row coordinates for the visible edge when the RecyclerView draws through its padding. */
+internal fun gridVisibleEdge(scrolledIntoRows: Int, viewportHeight: Int, paddingTop: Int, forward: Boolean): Int {
+  val top = scrolledIntoRows - paddingTop
+  return if (forward) top + viewportHeight else top
+}
+
 /** Keep 350 ms of braking distance before the first unpainted row. */
 internal fun collectionReadyStep(step: Int, speed: Float, remaining: Int): Int {
   if (step <= 0 || remaining <= 0) return 0

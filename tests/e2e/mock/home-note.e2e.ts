@@ -61,7 +61,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 390, height: 844
     await page.addInitScript(() => {
       const sample = () => {
         const capsule = document.querySelector<HTMLElement>('[data-testid="home-announcement"]');
-        if (capsule && !capsule.hasAttribute('data-first-top')) {
+        if (capsule && !document.querySelector('[data-testid="vela-launch"]') && !capsule.hasAttribute('data-first-top')) {
           const { top, height } = capsule.getBoundingClientRect();
           if (height > 0) capsule.setAttribute('data-first-top', String(top));
         }
@@ -105,3 +105,56 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 390, height: 844
     }
   });
 }
+
+test('a long TV owner note leaves the hero controls visible when Resume takes focus', async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.addInitScript(() => {
+    // Read the TV layout facts on startup while retaining the same-origin mock sign-in.
+    Object.defineProperty(window, '__VELA_WEB_APP_HOST__', {
+      configurable: true,
+      get() {
+        Reflect.deleteProperty(window, '__VELA_WEB_APP_HOST__');
+        return { tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false, staticDocumentMotion: true } };
+      },
+    });
+    localStorage.setItem('vela.pref.tv-interface-size', 'large');
+  });
+
+  let announcement = NOTE;
+  await page.route('**/vela/v0/appearance', async route => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+    await route.fulfill({ response, json: { ...await response.json(), announcement } });
+  });
+  const open = async () => {
+    await app.open('/vela/?skin=cinematic-doc');
+    await page.getByText(announcement, { exact: true }).waitFor();
+    await expect(screen.getByTestId('vela-launch')).toBeHidden();
+    const primary = page.getByTestId('hero-primary').first();
+    await primary.waitFor();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const note = page.getByTestId('home-announcement');
+    const original = await note.boundingBox();
+    expect(original?.y).toBeGreaterThan(0);
+    const controls = await page.getByTestId(/^(hero-primary|hero-more|hero-segment-0|hero-next)$/).all();
+    expect(controls.length).toBe(4);
+    for (const control of controls) {
+      const action = await control.boundingBox();
+      expect(action?.y).toBeGreaterThanOrEqual((original?.y ?? 0) + (original?.height ?? 0));
+      expect((action?.y ?? 1080) + (action?.height ?? 1)).toBeLessThanOrEqual(1080);
+    }
+    await primary.evaluate(node => (node as HTMLElement).focus());
+    expect(await note.boundingBox()).toEqual(original);
+    await app.screenshot(announcement === NOTE ? 'short-tv-note' : 'long-tv-note');
+    return original?.height ?? 0;
+  };
+
+  const short = await open();
+  announcement = NOTE + '. The screening starts in the living room. If you are joining from another room, start a few minutes early so everyone can watch together. The documentary and two bonus features will stay available through Sunday night. The final screening starts at 9 on Sunday.';
+  const long = await open();
+  expect(long).toBeGreaterThan(short);
+});

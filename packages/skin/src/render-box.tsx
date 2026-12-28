@@ -17,6 +17,7 @@ import { paintBackground } from './background-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
+import { fitHomeHero, homeLiveMonitor, usesHeroViewport } from './home-lead';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
@@ -28,8 +29,8 @@ import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widget
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
-import { pageViewport, usePageTopForRows } from './page-header';
-import { clearFilledLabel, clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
+import { PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
+import { clearFilledLabel, clearHeaderPaint, headerFill, hasHomeHero, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
 import { isHeroControl, isHeroSegment, isPointerRow } from './hero-pager';
 import { holdHero } from './hero-hold';
 import { HERO_OFFSCREEN, HERO_RAIL_FOCUSED } from './hero-rotation';
@@ -39,7 +40,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, findNodeHandle, PixelRatio, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import type { Viewport } from './css';
+import { documentScale, type Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
@@ -76,7 +77,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeLeadLayout, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
@@ -332,17 +333,26 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   </RNAnimated.View>;
 });
 
-function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, ctx: Ctx, headerTop?: number) {
+function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, ctx: Ctx, headerTop?: number, hero?: boolean) {
   const parentText = useContext(Inherited);
   const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
   const parentDirection = useContext(Direction);
   const pageBottom = usePageTopForRows(own, host);
+  const tvHome = host.env.isTV && host.env.route === 'home' && node !== host.doc.routes.home && !ctx.row && !ctx.card;
+  const heroFrame = tvHome && own.position !== 'absolute' && (own.height !== undefined || own['min-height'] !== undefined)
+    && (hero || hasHomeHero(node) || (!!ctx.hero && usesHeroViewport(own)));
+  const measuredHeader = heroFrame ? use(PageHeaderBottom) : undefined;
+  const liveMonitor = tvHome && !!own['aspect-ratio'] && homeLiveMonitor(node);
+  const lead = heroFrame || liveMonitor ? use(HomeLeadLayout) : undefined;
+  // The lead already carries the page's header clearance.
+  const heroPageTop = heroFrame && lead?.height && pageBottom !== undefined
+    ? Math.max(0, pageBottom - lead.height) : pageBottom;
   // A shelf card's fluid size grows with its text and changes how many cards fit.
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node), !!ctx.row && !!ctx.card);
   const translated = selectViewport(host, 'box-style', headerTop !== undefined
     ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
-    : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
+    : heroPageTop === undefined ? translate : v => translate(pageViewport(v, heroPageTop)));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const backing = node === host.doc.shell && liteRender() && host.env.route === 'home' ? use(ShellBacking) : undefined;
@@ -362,6 +372,25 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
     if (backgroundColor !== style.backgroundColor) style = { ...style, backgroundColor };
   }
   style = usePreviewArtworkStyle(node, style);
+  if (lead?.height) {
+    if (heroFrame) {
+      // An inner artwork frame only gives up the note itself. Its parent already
+      // accounts for the shell clearance outside that frame.
+      const nestedHeight = ctx.hero && !hero ? Math.max(0, lead.height - (measuredHeader ?? 0)) : lead.height;
+      style = fitHomeHero(style, rows, nestedHeight, lead.viewportHeight) as typeof style;
+      // A literal top inset can reserve the same clearance as the header token.
+      if (!ctx.hero && pageBottom === undefined && typeof measuredHeader === 'number' && typeof style.paddingTop === 'number') {
+        style = { ...style, paddingTop: Math.max(0, style.paddingTop - Math.min(measuredHeader, lead.height)) };
+      }
+    }
+    if (liveMonitor) {
+      // The live monitor's station heading and controls sit outside the picture.
+      const chrome = 144 * documentScale(host.viewport);
+      const picture = Math.max(0, lead.viewportHeight - lead.height - chrome);
+      const limit = typeof style.maxHeight === 'number' ? Math.min(style.maxHeight, picture) : picture;
+      style = { ...style, maxHeight: limit };
+    }
+  }
   let posterRadius: number | undefined;
   if (node.cardFrame && ctx.row && host.env.route === 'home' && host.env.lite) {
     posterRadius = posterBitmapRadius(style);
@@ -526,6 +555,13 @@ const FocusWithin = createContext<ReturnType<typeof focusWithinTracker> | undefi
 /** What a box that is neither the page nor the hero has to report: nothing. */
 const skip = () => {};
 
+function FixedHeaderLayout({ height, report }: {
+  height: number; report(y: number, height: number, overlapsHome: boolean, overlay: boolean): void;
+}) {
+  useLayoutEffect(() => { report(0, height, true, false); }, [height, report]);
+  return null;
+}
+
 export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtwork: artwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
   const measuring = useContext(Measuring);
@@ -642,6 +678,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const homeRoute = !!route && env.route === 'home';
+  const tvHomeLead = homeRoute && env.isTV ? use(HomeLeadLayout) : undefined;
   const parentPosterOutline = useContext(HomePosterOutline);
   const usePosterOutline = homeRoute && liteRender() && env.tv;
   const posterOutline = !route ? null : useMemo(() => usePosterOutline
@@ -761,9 +798,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   }
   if (inHeader) clearFilledLabel(rows, colorAlpha);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
-  const { own, text, fx, style: baseStyle, parentDirection, posterRadius } = useBoxLayout(node, rows, host, ctx, headerTop);
+  const { own, text, fx, style: baseStyle, parentDirection, posterRadius } = useBoxLayout(node, rows, host, ctx, headerTop, hero);
   let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
   if (reflowAction) style = reflowTitleActionStyle(style as ViewStyle);
+  // An in-flow, fixed-height bar already has its final height in the resolved style.
+  // Publish the overlap in this commit so the opening lead does not wait for a native layout event.
+  const fixedHeaderHeight = env.isTV && env.route === 'home' && mainHeader && sharesHero && style.position === 'relative'
+    && style.flexShrink === 0 && typeof style.height === 'number' && style.minHeight === undefined
+    && style.maxHeight === undefined ? style.height : undefined;
   if (largeMenuText && node.press) {
     style = { ...style, minHeight: Math.max(Number(style.height) || 0, Number(style.minHeight) || 0), height: undefined,
       paddingLeft: Math.max(8, Number(style.paddingLeft) || 0), paddingRight: Math.max(8, Number(style.paddingRight) || 0),
@@ -965,7 +1007,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     return () => { if (libraryLayout.scrollToTop === scrollTop) libraryLayout.scrollToTop = undefined; };
   }, [libraryLayout, !!nativePlan]);
   const pinned = node.children[pinIndex];
-  const children = (nativePlan?.header ?? node.children).map((child, i) => {
+  const children = (tvHomeLead?.height === null ? [] : nativePlan?.header ?? node.children).map((child, i) => {
     if (child === pinned) return null;
     if (overHero && headerFill(child)) return null;
     if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} artwork={artwork} /></InHeader.Provider>;
@@ -1598,6 +1640,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
   const ownReveal = routeReveal ?? (hero ? reveal : null);
   let provided: ReactNode = ownReveal ? <RevealContext.Provider value={ownReveal}>{element}</RevealContext.Provider> : element;
+  if (fixedHeaderHeight !== undefined && header) {
+    provided = <><FixedHeaderLayout height={fixedHeaderHeight} report={header.setLayout} />{provided}</>;
+  }
   if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}><SectionBodyEntry.Provider value={null}>{provided}</SectionBodyEntry.Provider></SectionBodyFocus.Provider>;
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
