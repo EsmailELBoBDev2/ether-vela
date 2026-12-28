@@ -346,6 +346,36 @@ Console.WriteLine("Windows security and playback checks passed.");
 }
 
 {
+    // A channel is timeshifted by its current plan: the one it opens with has nothing published yet.
+    foreach (var (plan, expected) in new[]
+    {
+        ("""{"channelId":"c1","live":{"mode":"adaptive"}}""", false),
+        ("""{"channelId":"c1","live":{"mode":"adaptive","timeshift":{"maxMinutes":60},"liveEdgeSeconds":56}}""", true),
+        ("""{"live":{"mode":"startOver","timeshift":{"maxMinutes":60}}}""", false),
+        ("{}", false),
+    })
+    {
+        using var json = JsonDocument.Parse(plan);
+        Expect(LiveTimeline.IsTimeshifted(json.RootElement) == expected, $"Timeshifted: {plan}");
+    }
+    // The live latency follows the segments published, not the ceiling announced.
+    static string Playlist(params string[] seconds) => "#EXTM3U\n#EXT-X-TARGETDURATION:5\n" + string.Concat(seconds.Select(s => $"#EXTINF:{s},\na.m4s\n"));
+    using var bare = JsonDocument.Parse("{}");
+    foreach (var (listing, segment, latency) in new (string, double?, double)[]
+    {
+        (Playlist("5.000", "1.000", "2.000000000", "2.002000000"), 2.002, 6.006),
+        (Playlist("1.000", "2.000"), 2, 6),
+        (Playlist("4", "5", "4"), 5, 15),
+        (Playlist(), 5, 15),
+        ("#EXTM3U\n", null, 6),
+    })
+    {
+        var measured = LiveTimeline.SegmentSeconds(listing);
+        Expect(measured == segment && Math.Abs(LiveTimeline.Latency(bare.RootElement, measured) - latency) < 0.001, $"Live latency for {listing}");
+    }
+}
+
+{
     // A server move of a timeshifted channel lands inside what mpv holds, or reopens the stream.
     var held = new LiveWindow(0, 56, 12, 4, "buffer");
     foreach (var (window, position, wanted, edge, expected, what) in new (LiveWindow?, double, double, double, double?, string)[]

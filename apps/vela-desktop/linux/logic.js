@@ -152,12 +152,25 @@ function liveClockOrigin(landing, firstClock) {
   return offset > 0 && Math.abs(firstClock - offset) < Math.abs(firstClock) ? segmentStart - offset : segmentStart;
 }
 
+/** A channel the server can move (Go live, a seek). The plan a channel opens with may not say so yet: the server
+ * names the rewind window once it has published media, so ask the current plan. */
+function isTimeshifted(plan) { return !!plan?.live?.timeshift && !isStartOver(plan); }
+
+/** How long a live playlist's newest segments run: the longest of the three FFmpeg joins behind.
+ * EXT-X-TARGETDURATION is only a ceiling (a server may announce 5 s and publish 2 s), so it counts only for a
+ * playlist without segments. Null when neither can be read. */
+function playlistSegmentSeconds(playlist) {
+  const newest = [...playlist.matchAll(/^#EXTINF:\s*(\d+(?:\.\d+)?)/gm)].slice(-3).map(match => Number(match[1]));
+  const longest = newest.length ? Math.max(...newest) : Number(/^#EXT-X-TARGETDURATION:\s*(\d+(?:\.\d+)?)\s*$/m.exec(playlist)?.[1]);
+  return longest > 0 && longest <= 60 ? longest : null;
+}
+
 /** How far behind the edge live normally plays: the plan's target (else 6 s), and never closer than the
  * three segments FFmpeg joins behind the newest one, or the viewer would be told of a lag that is normal. */
-function liveLatency(plan, targetDuration) {
+function liveLatency(plan, segmentSeconds) {
   const wanted = plan?.livePolicy?.targetLatencySeconds;
   const base = Number.isFinite(wanted) && wanted > 0 ? wanted : 6;
-  return Number.isFinite(targetDuration) && targetDuration > 0 ? Math.max(base, 3 * targetDuration) : base;
+  return Number.isFinite(segmentSeconds) && segmentSeconds > 0 ? Math.max(base, 3 * segmentSeconds) : base;
 }
 
 /**
@@ -166,10 +179,10 @@ function liveLatency(plan, targetDuration) {
  * and can seek in: the newest of its cached seekable ranges. Start over's starts at the programme's
  * start; its edge is the plan's, grown in real time since the plan arrived, or the cache's when newer.
  */
-function liveWindow({ plan, cacheState, origin = 0, receivedAt, now, targetDuration }) {
+function liveWindow({ plan, cacheState, origin = 0, receivedAt, now, segmentSeconds }) {
   if (!isLive(plan)) return null;
-  const latency = liveLatency(plan, targetDuration);
-  const segment = Number.isFinite(targetDuration) && targetDuration > 0 ? targetDuration : 2;
+  const latency = liveLatency(plan, segmentSeconds);
+  const segment = Number.isFinite(segmentSeconds) && segmentSeconds > 0 ? segmentSeconds : 2;
   const ranges = (Array.isArray(cacheState?.['seekable-ranges']) ? cacheState['seekable-ranges'] : [])
     .filter(r => Number.isFinite(r?.start) && Number.isFinite(r?.end) && r.end >= r.start);
   const newest = ranges.reduce((best, r) => !best || r.end > best.end ? r : best, null);
@@ -238,7 +251,7 @@ function liveSnapshot(window, position, wasBehind, reconnecting) {
   return { behind, live: { edgeSeconds: window?.edge ?? null, windowStartSeconds: window?.start ?? null, driftSeconds: behind ? lag : 0,
     edgeSource: window?.source ?? null, reconnecting, delivery: window?.edge != null && !reconnecting ? 'available' : 'unknown', canCatchUp: behind } };
 }
-Object.assign(module.exports, { isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveClockOrigin, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, liveSnapshot });
+Object.assign(module.exports, { isTimeshifted, playlistSegmentSeconds, isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveClockOrigin, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, liveSnapshot });
 
 /** Apply a subtitle selection once per change, and only cache a successful mpv command. */
 async function applySubtitle(applied, track, nativeTracks, command, mediaSource) {

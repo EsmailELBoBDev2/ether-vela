@@ -218,8 +218,7 @@ internal sealed class Playback : IDisposable
                 && Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand;
             double start = retry ? vodSeekTarget ?? lastPosition : Num(plan, "positionSeconds");
             // The server moved a timeshifted channel: follow it inside mpv's buffer, or open the stream there.
-            bool moved = source == key && attachmentKey == nextAttachment && seek != seekKey && liveStartup != null
-                && LiveTimeline.IsLive(plan) && !LiveTimeline.IsStartOver(plan);
+            bool moved = source == key && attachmentKey == nextAttachment && seek != seekKey && LiveTimeline.IsTimeshifted(plan);
             double livePosition = moved ? Read("time-pos") + offset : 0;
             double? moveTo = moved ? LiveTimeline.ServerSeekTarget(ReadLiveWindow(), livePosition, plan) : null;
             bool opening = retry || source != key || attachmentKey != nextAttachment || moved && moveTo == null;
@@ -243,7 +242,7 @@ internal sealed class Playback : IDisposable
                 // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
                 var live = Get(plan, "live");
                 var sessionId = Str(plan, "sessionId");
-                liveStartup = Str(path, "transport") == "hls" && Get(live, "timeshift").ValueKind == JsonValueKind.Object && !LiveTimeline.IsStartOver(plan)
+                liveStartup = Str(path, "transport") == "hls" && LiveTimeline.IsTimeshifted(plan)
                     ? new(live, LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
@@ -481,7 +480,7 @@ internal sealed class Playback : IDisposable
 
     /// <summary>The live window now, on the axis of the reported position.</summary>
     LiveWindow? ReadLiveWindow() =>
-        LiveTimeline.Read(plan, mpv.Node("demuxer-cache-state"), offset, planReceivedAt, DateTime.UtcNow, proxy?.TargetDurationSeconds);
+        LiveTimeline.Read(plan, mpv.Node("demuxer-cache-state"), offset, planReceivedAt, DateTime.UtcNow, proxy?.SegmentSeconds);
 
     /// <summary>A live plan's play, pause, seek and catchUp stay in mpv, inside the window it holds; none becomes
     /// a session command (positions here are on mpv's timeline, not the server's). A refusal, or null when done.</summary>
