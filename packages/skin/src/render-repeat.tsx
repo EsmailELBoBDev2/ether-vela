@@ -418,8 +418,9 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
   const count = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap))), fontScale, width, gap);
   const budget = search ? Math.max(count, drawn) : drawn;
-  const wideAndroidTouch = Platform.OS === 'android' && !Platform.isTV && Math.min(windowWidth, windowHeight) >= 600;
-  const { reach, batch } = search ? searchGridAhead(count, wideAndroidTouch)
+  const androidTouch = Platform.OS === 'android' && !Platform.isTV;
+  const wideAndroidTouch = androidTouch && Math.min(windowWidth, windowHeight) >= 600;
+  const { reach, batch } = search ? searchGridAhead(count, wideAndroidTouch, androidTouch && !wideAndroidTouch)
     : { reach: GRID_REACH, batch: GRID_BATCH };
   const [rowHeight, setRowHeight] = useState(0);
   // On Android TV a Down press past the drawn rows waits on its card for the row (grid-focus.ts): the

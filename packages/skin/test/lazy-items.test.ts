@@ -158,6 +158,12 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(gridDrawn(6, 6, 40, 1800, 1000, touch.reach, touch.batch)).toBe(6);
   });
 
+  test('narrow Android touch search prepares three rows while the spacer is still offscreen', () => {
+    const ahead = searchGridAhead(2, false, true);
+    expect(gridDrawn(2, 2, 40, 2000, 1000, ahead.reach, ahead.batch)).toBe(8);
+    expect(gridDrawn(8, 8, 40, 2800, 1000, ahead.reach, ahead.batch)).toBe(8);
+  });
+
   test('a grid that grows (Show more: 50 titles to 100) draws on from where it stopped', () => {
     // At 50 titles the grid drew 72 slots and was complete; at 100 the spacer is on screen again.
     expect(gridDrawn(72, 72, 100, 400, 1000, 1.5, 24)).toBe(96);
