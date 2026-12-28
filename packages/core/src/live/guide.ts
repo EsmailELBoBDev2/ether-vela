@@ -197,13 +197,17 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
         const bulk = batch && (runwayRows || warmOnly || until - from <= 3 * HOUR) ? await readGuideWindow(api, { channelIds: batch, from: fromISO, until: untilISO }) : null;
         if (bulk) return new Map(bulk.channels.map(row => [row.channelId, { archiveDays: row.archiveDays, programmes: row.programmes, ready: row.state === 'ready', expires: Date.parse(bulk.validUntil) }]));
         if (warmOnly) throw new VelaError({ class: 'request', code: 'guide_window_unavailable', message: 'Guide window unavailable for background prefetch', retry: { allowed: false } }, 400);
-        const programmes = await readGuidePages(cursor => {
-          if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
-            const root = globalThis as typeof globalThis & { __velaGuideQueries?: number };
-            root.__velaGuideQueries = (root.__velaGuideQueries ?? 0) + 1;
-          }
-          return api.guide({ from: fromISO, until: untilISO, cursor, limit: 100, channelIds: batch });
-        });
+        const windows = runwayRows ? guideWindows(from, until, from, until, 6 * HOUR) : [{ from, until }];
+        const programmes: Programme[] = [];
+        for (const window of windows) {
+          programmes.push(...await readGuidePages(cursor => {
+            if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
+              const root = globalThis as typeof globalThis & { __velaGuideQueries?: number };
+              root.__velaGuideQueries = (root.__velaGuideQueries ?? 0) + 1;
+            }
+            return api.guide({ from: new Date(window.from).toISOString(), until: new Date(window.until).toISOString(), cursor, limit: 100, channelIds: batch });
+          }));
+        }
         const byChannel = group(programmes);
         return new Map(ids.map(id => [id, { programmes: byChannel.get(id) ?? [], ready: true, expires: now + FRESH }]));
       })();
@@ -708,7 +712,18 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
     ? { from: Math.max(from, until - (i + 1) * limit), until: until - i * limit }
     : { from: from + i * limit, until: Math.min(until, from + (i + 1) * limit) });
   const atBounds = (model: GuideModel): GuideRunwayModel => ({ ...guideClockSource(model), travelStartAt, travelEndAt });
-  return guideRetry(scope).run(api, options.clock ?? Date.now, async guarded => {
+  const runwayApi = api.guideWindow ? {
+    ...api,
+    guideWindow: async (query: GuideWindowRequest) => {
+      try { return await api.guideWindow!(query); }
+      catch (error) {
+        // A rejected optional wide request must not back off the working paged endpoint.
+        if (error instanceof VelaError && (error.status === 404 || error.status === 503)) return null;
+        throw error;
+      }
+    },
+  } : api;
+  return guideRetry(scope).run(runwayApi, options.clock ?? Date.now, async guarded => {
     const retained = guideScope(scope);
     const ids = read.channels.map(channel => channel.id);
     const projectWindow = (window: GuideRunwayWindow) =>
