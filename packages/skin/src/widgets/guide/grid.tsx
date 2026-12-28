@@ -1200,7 +1200,7 @@ const TimeLines = memo(function TimeLines({ look, model, scale, window }: { look
 });
 
 const NowLine = memo(function NowLine({ look, model, scale }: { look: GuideLook; model: GuideModel; scale: number }) {
-  const minute = useGuideMinute(model.nowMinute);
+  const minute = useGuideMinute(model);
   const counts = guideRender('marker');
   if (minute < 0) return null;
   return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: minute * scale }}>

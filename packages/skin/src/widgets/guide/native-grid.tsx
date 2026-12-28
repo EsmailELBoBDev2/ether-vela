@@ -120,7 +120,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const { model, rows, look, small, zoom, Surface, touchMetrics } = props;
   const navigation = useGuideNavigation();
   const nativeClock = Surface.compactListings === true;
-  const now = useGuideMinute(model.nowMinute, !nativeClock);
+  const now = useGuideMinute(model, !nativeClock);
   const epoch = useGuideClockEpoch(!nativeClock);
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const touch = touchMetrics !== undefined, nowList = props.nowList === true, android = Surface.selfDrawn === true;

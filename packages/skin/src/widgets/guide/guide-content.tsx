@@ -325,7 +325,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const listed = guide && guideRowById(guideClockRows(guide), channel.id)?.programmes.find(p => p.id === programme.id);
     const epoch = guideClockEpoch(guide);
     const fromTvRunway = Surface?.selfDrawn && !Surface.touch && !Surface.web;
-    const current = fromTvRunway && Platform.OS === 'android' && Platform.isTV
+    // With confirmed day-ahead listings the pressed programme is the server's latest answer.
+    const current = fromTvRunway && controller.tvGuideRunways().length > 0
       ? guideClockProgramme(programme, epoch ?? Date.now())
       : listed ? guideClockProgramme(listed, epoch)
       : fromTvRunway ? guideClockProgramme(programme, epoch ?? Date.now()) : undefined;
