@@ -7,7 +7,7 @@ import { LetterFacts, RouteLayout, ShellHeader, uiOf } from '../render-shared';
 import { useRouteFocusContext } from '../route-focus';
 import { CardContextMenu } from '../widgets/card-context-menu';
 import { useLibraryCard } from '../widgets/library/back';
-import { collectionPageBounds, type CollectionCommand, type CollectionLayout,
+import { collectionFetchEnd, collectionPageBounds, type CollectionCommand, type CollectionLayout,
   type CollectionScroll, type CollectionPage, type CollectionPatch, type CollectionRange, type CollectionSelection } from './contract';
 import type { CollectionPlan, LanePlan } from './plan';
 
@@ -103,7 +103,7 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
     }
     setRanges(previous => {
       const old = previous.get(range.lane);
-      if (old?.start === range.start && old.end === range.end) return previous;
+      if (old?.start === range.start && old.end === range.end && old.speed === range.speed) return previous;
       const next = new Map(previous);
       next.delete(range.lane);
       next.set(range.lane, range);
@@ -120,7 +120,7 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
     const lanes = new Map(plan.lanes.map(lane => [lane.lane.id, lane]));
     const wanted = new Set<string>();
     const initial = plan.lanes[0];
-    const requests = ranges.size ? [...ranges.values()] : initial ? [{
+    const requests: CollectionRange[] = ranges.size ? [...ranges.values()] : initial ? [{
       generation, lane: initial.lane.id, start: 0, end: Math.min(initial.lane.total, pageSize),
     }] : [];
     for (const range of requests) {
@@ -151,7 +151,8 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
         cache.delete(key);
         cache.set(key, { page, bodies });
       }
-      if (lane.loadNext && range.end >= lane.loaded - 8 && pendingRequests.current.get(range.lane) !== lane.loaded) {
+      if (lane.loadNext && collectionFetchEnd(range.end, range.speed) >= lane.loaded &&
+          pendingRequests.current.get(range.lane) !== lane.loaded) {
         pendingRequests.current.set(range.lane, lane.loaded);
         lane.loadNext();
       }

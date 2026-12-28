@@ -1,0 +1,399 @@
+import { msg } from '@vela/core';
+import { SYMBOLS } from '../../../icons';
+import { firstEndingAfter, type Cell, type Channel, type GuideEngine, type Row } from './engine';
+import { monogram, nowPillOffset, rulerLabelVisible } from '../geometry';
+import type { GuideLook } from '../look';
+
+type Context = CanvasRenderingContext2D;
+type Hover = { index: number; programme?: string; rail?: boolean };
+
+function rect(ctx: Context, colour: string, x: number, y: number, width: number, height: number) {
+  if (width <= 0 || height <= 0) return;
+  ctx.fillStyle = colour;
+  ctx.fillRect(x, y, width, height);
+}
+
+function round(ctx: Context, x: number, y: number, width: number, height: number, radius: number) {
+  ctx.beginPath();
+  const r = Math.min(radius, width / 2, height / 2);
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, width, height, r);
+  else {
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+  }
+}
+
+function clip(ctx: Context, x: number, y: number, width: number, height: number) {
+  ctx.beginPath();
+  ctx.rect(x, y, Math.max(0, width), Math.max(0, height));
+  ctx.clip();
+}
+
+export function guideFont(look: GuideLook, weight: number, size: number) {
+  const font = look.font(weight);
+  return `${font.fontWeight ?? weight} ${size}px ${font.fontFamily || 'sans-serif'}`;
+}
+
+const CACHE_ROWS = 24;
+
+export class GuidePainter {
+  private readonly textCache = new Map<string, string>();
+  private readonly widths = new Map<string, number>();
+  private readonly images = new Map<string, HTMLImageElement>();
+  private readonly decoded = new WeakSet<HTMLImageElement>();
+  private readonly rows = new Map<string, { bitmap: HTMLCanvasElement; channel: Channel; row?: Row; logo?: HTMLImageElement }>();
+  private readonly replayGlyph = typeof Path2D === 'function' ? new Path2D(SYMBOLS.replay!.paths[0]) : undefined;
+  private look: GuideLook | undefined;
+  private key = '';
+  private fontsReady = false;
+  private generation = 0;
+  private hovered: Hover | undefined;
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly ctx: Context,
+    private readonly paintAgain: () => void) {}
+
+  prepare(look: GuideLook) {
+    if (this.look === look) return;
+    this.look = look;
+    this.rows.clear();
+    this.textCache.clear();
+    this.widths.clear();
+    const fonts = [[400, 12], [500, 12], [600, 13], [620, 14], [650, 12], [680, 14], [700, 14]];
+    const loads = fonts.map(([weight, size]) => this.canvas.ownerDocument.fonts?.load(guideFont(look, weight!, size!)));
+    const generation = ++this.generation;
+    this.fontsReady = loads.every(load => !load);
+    if (!this.fontsReady) void Promise.allSettled(loads).then(() => {
+      if (this.generation !== generation) return;
+      this.fontsReady = true;
+      this.paintAgain();
+    });
+  }
+
+  hover(target: Hover | undefined) {
+    const before = this.hovered;
+    if (before?.index === target?.index && before?.programme === target?.programme && before?.rail === target?.rail) return;
+    this.hovered = target;
+    this.paintAgain();
+  }
+
+  invalidateRows() { this.rows.clear(); }
+  dispose() {
+    this.generation++;
+    this.rows.clear();
+    this.images.clear();
+  }
+
+  private measure(ctx: Context, text: string) {
+    const key = `${ctx.font}\n${text}`;
+    const cached = this.widths.get(key);
+    if (cached !== undefined) return cached;
+    const width = ctx.measureText(text).width;
+    if (this.widths.size >= 3500) this.widths.clear();
+    this.widths.set(key, width);
+    return width;
+  }
+
+  private text(ctx: Context, value: string, x: number, y: number, width: number, colour: string, size = 14, weight = 400) {
+    if (!value || width <= 4) return;
+    const font = guideFont(this.look!, weight, size);
+    if (ctx.font !== font) ctx.font = font;
+    const key = `${font}\n${Math.floor(width)}\n${value}`;
+    let text = this.textCache.get(key);
+    if (text === undefined) {
+      text = value;
+      if (this.measure(ctx, text) > width) {
+        const chars = Array.from(text);
+        let low = 0, high = chars.length;
+        while (low < high) {
+          const mid = Math.ceil((low + high) / 2);
+          if (this.measure(ctx, chars.slice(0, mid).join('') + '…') <= width) low = mid;
+          else high = mid - 1;
+        }
+        text = chars.slice(0, low).join('') + '…';
+      }
+      if (this.textCache.size > 3500) this.textCache.clear();
+      this.textCache.set(key, text);
+    }
+    ctx.fillStyle = colour;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+  }
+
+  private image(url: string) {
+    if (!url) return;
+    let image = this.images.get(url);
+    if (!image) {
+      if (this.images.size >= 160) this.images.delete(this.images.keys().next().value!);
+      image = this.canvas.ownerDocument.createElement('img');
+      this.images.set(url, image);
+      const item = image;
+      item.decoding = 'async';
+      item.onload = () => {
+        const ready = () => {
+          this.decoded.add(item);
+          // Only bitmaps that used this logo's placeholder need rebuilding.
+          this.paintAgain();
+        };
+        if (typeof item.decode === 'function') void item.decode().then(ready, ready);
+        else ready();
+      };
+      image.src = url;
+    }
+    if (this.decoded.has(image) && image.naturalWidth) return image;
+  }
+
+  private rail(ctx: Context, engine: GuideEngine, index: number, row: Row | undefined) {
+    const look = this.look!;
+    const channel = engine.channels[index]!;
+    const { rail, rowHeight } = engine;
+    const hovered = this.hovered?.index === index && this.hovered.rail;
+    rect(ctx, index === engine.index || hovered ? look.railOn : look.rail, 0, 0, rail, rowHeight);
+    rect(ctx, look.hairline, 0, rowHeight - 1, rail, 1);
+    const small = engine.data?.web?.small;
+    const logoWidth = small ? 64 : 58, logoHeight = small ? 40 : 36;
+    const logoX = small ? (rail - logoWidth) / 2 : 70, logoY = (rowHeight - logoHeight) / 2;
+    if (!small) {
+      ctx.font = guideFont(look, 400, 12);
+      this.text(ctx, channel.number, 58 - this.measure(ctx, channel.number), rowHeight / 2, 42, look.inkQuiet, 12);
+    }
+    round(ctx, logoX + 0.5, logoY + 0.5, logoWidth - 1, logoHeight - 1, 8);
+    ctx.fillStyle = look.logoTile;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = look.hairline;
+    ctx.stroke();
+    const image = this.image(channel.logo);
+    if (image) {
+      const scale = Math.min((logoWidth - 12) / image.naturalWidth, (logoHeight - 12) / image.naturalHeight);
+      const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+      ctx.drawImage(image, logoX + (logoWidth - width) / 2, logoY + (logoHeight - height) / 2, width, height);
+    } else {
+      const letters = monogram(channel.name);
+      ctx.font = guideFont(look, 750, 13);
+      this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, rowHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
+    }
+    if (small) {
+      ctx.font = guideFont(look, 700, 12);
+      this.text(ctx, channel.number, logoX + logoWidth - this.measure(ctx, channel.number) - 3,
+        logoY + logoHeight - 8, logoWidth - 6, look.ink, 12, 700);
+      return;
+    }
+    const nameX = 140, room = rail - nameX - 14;
+    const nameWidth = room - (row?.favourite ? 16 : 0);
+    this.text(ctx, channel.name, nameX, rowHeight / 2 - 4, nameWidth, look.ink, 14, 620);
+    if (row?.favourite) this.text(ctx, '★', nameX + Math.min(nameWidth, this.measure(ctx, channel.name)) + 5,
+      rowHeight / 2 - 4, 11, look.accent, 10, 600);
+    if (row?.progress != null) {
+      rect(ctx, look.track, nameX, rowHeight / 2 + 9, room, 2);
+      rect(ctx, look.accent, nameX, rowHeight / 2 + 9, room * row.progress, 2);
+    } else {
+      const subtitle = row && !row.listed && !engine.pending(index, engine.minute)
+        ? engine.data?.emptyLabel : channel.group;
+      this.text(ctx, subtitle ?? '', nameX, rowHeight / 2 + 12, room, look.inkQuiet, 12);
+    }
+  }
+
+  private programme(ctx: Context, engine: GuideEngine, cell: Cell, selected: boolean, hovered: boolean) {
+    const look = this.look!;
+    const x = engine.rail + (cell.from - engine.origin) * engine.scale - engine.x + 2;
+    const width = (cell.to - cell.from) * engine.scale - 4;
+    const left = Math.max(engine.rail + 6, x);
+    const right = Math.min(engine.width - 6, x + width);
+    const shown = right - left;
+    const height = engine.rowHeight - 11;
+    if (shown <= 1) return;
+    round(ctx, left, 5, shown, height, look.radiusCell);
+    ctx.fillStyle = selected || hovered ? look.cellHover : cell.airing ? look.live : look.cell;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    if (cell.airing) {
+      const fill = Math.min(shown, Math.max(0, cell.elapsed - (left - x)));
+      rect(ctx, look.liveFill, left, 5, fill, height);
+      rect(ctx, look.accent, left, height + 3, fill, 2);
+    }
+    if (cell.tone) {
+      ctx.globalAlpha = cell.ended ? 0.5 : 0.9;
+      rect(ctx, cell.tone, left, 10, 3, height - 10);
+      ctx.globalAlpha = 1;
+    }
+    let textX = left + 12;
+    const title = cell.android?.title ?? cell.title;
+    const labelY = engine.rowHeight / 2 + (width > 110 ? -9 : 0);
+    if (title) {
+      if (cell.android?.replay ?? cell.replay) {
+        if (this.replayGlyph) {
+          ctx.save();
+          ctx.translate(textX, labelY - 6);
+          ctx.scale(0.5, 0.5);
+          ctx.lineWidth = 1.8;
+          ctx.lineCap = ctx.lineJoin = 'round';
+          ctx.strokeStyle = look.accent;
+          ctx.stroke(this.replayGlyph);
+          ctx.restore();
+        } else this.text(ctx, '↺', textX, labelY, 13, look.accent, 12, 650);
+        textX += 17;
+      }
+      const recording = cell.android?.recording ?? cell.recording;
+      if (recording) {
+        ctx.beginPath();
+        ctx.arc(textX + 4, labelY, 4, 0, Math.PI * 2);
+        ctx.fillStyle = recording === 'conflict' ? look.inkQuiet : look.now;
+        ctx.fill();
+        textX += 13;
+      }
+    }
+    const room = right - textX - 12;
+    this.text(ctx, title, textX, labelY,
+      room, look.programmeInk, 14, cell.airing ? 680 : 600);
+    if (width > 110 && title)
+      this.text(ctx, cell.detail, textX, engine.rowHeight / 2 + 11, room,
+        cell.airing ? look.programmeLiveInk : look.programmeSecondary, 12);
+    ctx.restore();
+    if (selected) {
+      round(ctx, left + 1, 6, shown - 2, height - 2, look.radiusCell);
+      ctx.strokeStyle = look.accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  private empty(ctx: Context, engine: GuideEngine, left: number, right: number, label: string, focused: boolean, gap = false) {
+    const look = this.look!;
+    if (right <= left + 4) return;
+    round(ctx, left + 0.5, 5.5, right - left - 1, engine.rowHeight - 12, look.radiusCell);
+    if (gap) { ctx.fillStyle = look.cell; ctx.fill(); }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = focused ? look.accent : look.edge;
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    this.text(ctx, label, left + 16, engine.rowHeight / 2, right - left - 25, look.inkSecondary, 13);
+  }
+
+  private row(ctx: Context, engine: GuideEngine, index: number) {
+    const data = engine.data!;
+    const look = this.look!;
+    const row = engine.rows.get(engine.channels[index]!.id);
+    const from = engine.x / engine.scale, to = (engine.x + engine.timeline) / engine.scale;
+    rect(ctx, look.hairline, engine.rail, engine.rowHeight - 1, engine.timeline, 1);
+    this.rail(ctx, engine, index, row);
+    const selected = index === engine.index ? engine.cell() : undefined;
+    if (engine.pending(index, from, to)) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      rect(ctx, look.cell, engine.rail + 2, 5, engine.timeline - 4, engine.rowHeight - 11);
+      ctx.restore();
+    }
+    if (row) {
+      for (let i = firstEndingAfter(row.ends, from + engine.origin); i < row.cells.length; i++) {
+        const cell = row.cells[i]!;
+        if (cell.from >= to + engine.origin) break;
+        const hovered = this.hovered?.index === index && this.hovered.programme === cell.id;
+        this.programme(ctx, engine, cell, selected === cell, hovered);
+      }
+    }
+    const unavailable = engine.unavailable(index, from);
+    if (!selected && (unavailable || !row?.listed && !engine.pending(index, from))) {
+      this.empty(ctx, engine, engine.rail + 6, engine.width - 6,
+        unavailable ? msg('live.watch') : `${data.emptyLabel} · ${msg('live.watch')}`, index === engine.index);
+    } else if (!selected && index === engine.index) {
+      const gap = engine.gap(index, engine.minute);
+      if (gap) this.empty(ctx, engine,
+        Math.max(engine.rail + 6, engine.rail + gap.from * engine.scale - engine.x + 2),
+        Math.min(engine.width - 6, engine.rail + gap.to * engine.scale - engine.x - 2),
+        data.emptyLabel, true, true);
+    }
+  }
+
+  paint(engine: GuideEngine, dpr: number) {
+    const { ctx, canvas, look } = this;
+    if (!engine.data || !look || engine.width <= 0 || engine.height <= 0) return false;
+    const { width, height, rail, ruler, x, y, rowHeight } = engine;
+    const physicalWidth = Math.ceil(width * dpr), physicalHeight = Math.ceil(height * dpr);
+    if (canvas.width !== physicalWidth || canvas.height !== physicalHeight) {
+      canvas.width = physicalWidth;
+      canvas.height = physicalHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rect(ctx, look.page, 0, 0, width, height);
+    rect(ctx, look.panel, 0, 0, width, height);
+    if (!this.fontsReady) return false;
+    const data = engine.data;
+    const key = `${width}:${dpr}:${x}:${data.now}:${data.scale}:${engine.origin}:${rail}:${rowHeight}:${data.emptyLabel}`;
+    const horizontal = this.key !== key;
+    if (horizontal) { this.key = key; this.invalidateRows(); }
+    const window = engine.window();
+    for (let i = Math.max(0, window.first - 3); i < Math.min(engine.channels.length, window.last + 3); i++) {
+      this.image(engine.channels[i]!.logo);
+    }
+    ctx.save();
+    clip(ctx, 0, ruler, width, height - ruler);
+    for (const tick of data.ticks) {
+      const at = rail + tick.minute * engine.scale - x;
+      if (at >= rail && at < width) rect(ctx, tick.hour ? look.hour : look.half, at, ruler, 1, height - ruler);
+    }
+    for (let i = window.first; i < window.last; i++) {
+      const top = ruler + i * rowHeight - y;
+      const channel = engine.channels[i]!;
+      if (horizontal) {
+        ctx.save();
+        ctx.translate(0, top);
+        this.row(ctx, engine, i);
+        ctx.restore();
+        continue;
+      }
+      // During vertical motion, only the departing and arriving selections
+      // need a different row bitmap.
+      const selection = i === engine.index ? engine.cell()?.id ?? engine.gap(i, engine.minute)?.from ?? 'empty' : '';
+      const hover = this.hovered?.index === i ? this.hovered.programme ?? (this.hovered.rail ? 'rail' : '') : '';
+      const cacheKey = `${channel.id}:${selection}:${hover}`;
+      const row = engine.rows.get(channel.id);
+      const logo = this.image(channel.logo);
+      let cached = this.rows.get(cacheKey);
+      if (cached?.row !== row || cached?.channel !== channel || cached?.logo !== logo) {
+        const bitmap = canvas.ownerDocument.createElement('canvas');
+        bitmap.width = physicalWidth;
+        bitmap.height = Math.ceil(rowHeight * dpr);
+        const rowContext = bitmap.getContext('2d')!;
+        rowContext.scale(dpr, dpr);
+        this.row(rowContext, engine, i);
+        if (this.rows.size >= CACHE_ROWS && !cached) this.rows.delete(this.rows.keys().next().value!);
+        cached = { bitmap, channel, row, logo };
+        this.rows.set(cacheKey, cached);
+      }
+      ctx.drawImage(cached.bitmap, 0, top, width, rowHeight);
+    }
+    const nowX = data.now * engine.scale - x;
+    if (data.now >= 0 && nowX >= 0 && nowX < width - rail) rect(ctx, look.now, rail + nowX, ruler, 1, height - ruler);
+    ctx.restore();
+    rect(ctx, look.ruler, 0, 0, width, ruler);
+    rect(ctx, look.rail, 0, 0, rail, ruler);
+    rect(ctx, look.edge, rail - 1, 0, 1, height);
+    rect(ctx, look.edge, 0, ruler - 1, width, 1);
+    this.text(ctx, data.dayLabel.toLocaleUpperCase(), 20, ruler / 2, rail - 30, look.inkSecondary, 12, 650);
+    const pin = nowPillOffset(nowX, width - rail, 88);
+    for (const tick of data.ticks) {
+      const at = tick.minute * engine.scale - x;
+      if (at < 0 || at >= width - rail) continue;
+      rect(ctx, tick.hour ? look.edgeStrong : look.edge, rail + at, ruler - (tick.hour ? 10 : 6), 1, tick.hour ? 10 : 6);
+      if (data.now < 0 || rulerLabelVisible(at + 10, 82, pin, 88))
+        this.text(ctx, tick.label, rail + at + 10, ruler / 2, Math.min(82, width - rail - at - 10),
+          tick.hour ? look.ink : look.inkQuiet, 12, tick.hour ? 650 : 500);
+    }
+    if (data.now >= 0 && nowX >= 0 && nowX < width - rail) {
+      ctx.font = guideFont(look, 650, 12);
+      const size = this.measure(ctx, data.nowLabel);
+      const pill = nowPillOffset(nowX, width - rail, size + 16);
+      round(ctx, rail + pill, (ruler - 23) / 2, size + 16, 23, 12);
+      ctx.fillStyle = look.now;
+      ctx.fill();
+      this.text(ctx, data.nowLabel, rail + pill + 8, ruler / 2, size + 1, look.liveInk, 12, 650);
+    }
+    return true;
+  }
+}

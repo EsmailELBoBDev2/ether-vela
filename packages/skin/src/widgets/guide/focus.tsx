@@ -144,6 +144,7 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
       rewind() { stopRepeat(); escaping.current.rewind(); },
     };
     return { navigation, deactivate() { current = ''; blurredFrom = ''; pending = ''; gridOwned = false; holdGridBack(false); leaving.current(); }, externalFocus(target: EventTarget | null) {
+      if (target instanceof Element && target.closest('[data-vela-guide-surface]')) return;
       if (target === document.body || [...entries.values()].some(entry => entry.target === target)) return;
       if (gridOwned || current || blurredFrom) { pending = ''; leaving.current(); } current = ''; blurredFrom = ''; gridOwned = false;
     }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number, repeat?: boolean) {
