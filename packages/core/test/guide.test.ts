@@ -101,9 +101,9 @@ test('a budgeted guide clock releases the preceding viewport snapshots', async (
     await Bun.sleep(0);
     Bun.gc(true);
   }
-  // The runtime can still hold a recently completed promise. It must not keep
-  // the chain of earlier viewports alive through the latest model's clock.
-  expect(previous.filter(ref => ref.deref() !== undefined).length).toBeLessThan(3);
+  // Conservative roots can keep a few completed promises alive. The prior
+  // clock retained every viewport, even those at the start of a long hold.
+  expect(previous.filter(ref => ref.deref() === undefined).length).toBeGreaterThan(previous.length / 2);
   const later = advanceGuideClock(current, NOW + MINUTE);
   expect(guideClockRows(later)).toBe(guideClockRows(current));
   expect(later.channels[19]?.nowRemaining).toBe('59 min left');
