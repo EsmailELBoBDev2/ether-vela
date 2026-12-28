@@ -857,7 +857,9 @@ export class Screens {
     const before = this.box.get().screens.settings[id];
     this.set('settings', settings => ({ ...settings, [id]: enabled }));
     try {
-      await (await this.api()).setSurfaceSetting(id, enabled, { idempotencyKey: this.session.key() });
+      const api = await this.api();
+      if (epoch !== this.session.epoch) return;
+      await api.setSurfaceSetting(id, enabled, { idempotencyKey: this.session.key() });
     } catch (error) {
       if (epoch === this.session.epoch) this.set('settings', settings => {
         const { [id]: _gone, ...rest } = settings;
