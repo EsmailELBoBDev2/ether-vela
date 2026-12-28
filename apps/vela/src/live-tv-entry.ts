@@ -37,7 +37,11 @@ const GUIDE_ON_SHOW_MS = 2500;
 export function openLiveTv(live: LiveController | null, entry: LiveTvEntry, here: () => string): void {
   const guide = () => switchSection(options => router.push('/live', options));
   const attempt = ++attempts;
-  if (!live || entry !== 'last-channel') { guide(); return; }
+  if (!live || entry !== 'last-channel') {
+    live?.warmGuide();
+    guide();
+    return;
+  }
   const from = here();
   const open = (channel?: string) => {
     if (attempt !== attempts || here() !== from) return;

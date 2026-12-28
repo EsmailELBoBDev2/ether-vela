@@ -15,13 +15,14 @@ const home = () => { if (events.includes('push:/live')) shown = '/live'; return 
 const fakeLive = (destination: { kind: string; id?: string }) => ({
   liveTvDestination: async () => destination,
   holdGuide: () => { events.push('hold'); },
+  warmGuide: () => { events.push('warm'); },
   watchOverGuide: (id: string) => { events.push(`watch:${id}`); },
 }) as unknown as Live;
 
-test('the guide choice opens the guide at once without deciding a channel', () => {
+test('the guide choice warms listings before routing without deciding a channel', () => {
   events.length = 0; shown = '/';
   openLiveTv(fakeLive({ kind: 'channel', id: 'second' }), 'guide', home);
-  expect(events).toEqual(['push:/live']);
+  expect(events).toEqual(['warm', 'push:/live']);
 });
 
 test('the last-channel choice opens the channel full screen with the guide underneath it', async () => {
