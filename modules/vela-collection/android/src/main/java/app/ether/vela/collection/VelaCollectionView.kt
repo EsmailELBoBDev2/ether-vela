@@ -427,12 +427,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   /** Logical horizontal offset, including the real lengths of mixed tracks. */
-  private fun railOffset(state: LaneState, first: Int): Int? {
-    val manager = outer.layoutManager as? LinearLayoutManager ?: return null
+  private fun railOffset(state: LaneState, first: Int, recycler: RecyclerView = outer): Int? {
+    val manager = recycler.layoutManager as? LinearLayoutManager ?: return null
     val item = manager.findViewByPosition(first) ?: return null
     val before = state.widthBefore(first)
-    val leading = if (rtl) outer.width - outer.paddingRight - manager.getDecoratedRight(item)
-      else manager.getDecoratedLeft(item) - outer.paddingLeft
+    val leading = if (rtl) recycler.width - recycler.paddingRight - manager.getDecoratedRight(item)
+      else manager.getDecoratedLeft(item) - recycler.paddingLeft
     return (before + first * pixels(state.lane.columnGap) - leading).coerceAtLeast(0)
   }
 
@@ -755,23 +755,38 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       if (holder == null) {
         (outer.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(lane, 0)
         if (!focus) state.first = position.index
-      } else moveCard(holder.rail, position.index, focus, 0)
+      } else moveCard(holder.rail, state, position.index, focus, 0)
     } else {
-      moveCard(outer, position.index, focus, if (layout.horizontal) 0 else 1)
+      moveCard(outer, state, position.index, focus, if (layout.horizontal) 0 else 1)
     }
   }
 
-  private fun moveCard(recycler: RecyclerView, index: Int, focus: Boolean, prefix: Int) {
+  private fun moveCard(recycler: RecyclerView, state: LaneState, index: Int, focus: Boolean, prefix: Int) {
     val position = index + prefix
     val card = recycler.findViewHolderForAdapterPosition(position)?.itemView as? CollectionCardView
     if (focus && card != null && card.requestFocus()) return
     val manager = recycler.layoutManager as? LinearLayoutManager ?: return
     val before = manager.findFirstVisibleItemPosition()
-    val lane = pendingFocus?.lane?.let { data[it]?.lane } ?: model?.lanes?.firstOrNull()
+    val lane = state.lane
+    val gap = pixels(lane.columnGap)
     val stride = if (manager.orientation == RecyclerView.HORIZONTAL)
-      lane?.let { pixels((it.tracks?.getOrNull(index)?.width ?: it.cardWidth) + it.columnGap) } ?: 0
-    else lane?.let { pixels(it.cardHeight + it.rowGap) } ?: 0
+      pixels(lane.tracks?.getOrNull(index)?.width ?: lane.cardWidth) + gap
+    else pixels(lane.cardHeight + lane.rowGap)
     val extent = if (manager.orientation == RecyclerView.HORIZONTAL) recycler.width else recycler.height
+    if (focus && manager.orientation == RecyclerView.HORIZONTAL && before >= 0 && !recycler.isComputingLayout) {
+      // scrollToPositionWithOffset queues a layout that can be delayed while a
+      // TV rail is embedded in the outer route scroll. Fill the next cards
+      // synchronously so repeats keep a real focus target.
+      val current = railOffset(state, before, recycler)
+      if (current != null) {
+        val viewport = extent - recycler.paddingLeft - recycler.paddingRight
+        val start = state.widthBefore(index) + gap * index
+        val target = if (index < before) start else maxOf(current, start + stride - gap - viewport)
+        recycler.scrollBy((target - current) * if (rtl) -1 else 1, 0)
+        tryPending(recycler, prefix)
+        if (pendingFocus == null) return
+      }
+    }
     manager.scrollToPositionWithOffset(position, if (!focus || position < before) 0 else (extent - stride).coerceAtLeast(0))
     if (focus) recycler.postOnAnimation { tryPending(recycler, prefix) }
   }
@@ -957,7 +972,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       wrapper.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT,
         headingHeight + pixels(lane.cardHeight + lane.rowGap))
       configureRail(rail, next)
-      pendingFocus?.takeIf { it.lane == lane.id }?.let { moveCard(rail, it.index, true, 0) }
+      pendingFocus?.takeIf { it.lane == lane.id }?.let { moveCard(rail, next, it.index, true, 0) }
     }
 
     fun save() {
