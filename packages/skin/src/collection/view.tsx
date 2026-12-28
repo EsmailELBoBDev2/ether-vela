@@ -86,6 +86,7 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
   const patchJson = useMemo(() => JSON.stringify(patches), [patches]);
   const ask = ({ nativeEvent: range }: { nativeEvent: CollectionRange }) => {
     if (range.generation !== generation) return;
+    if (host.collectionDiagnostics) console.info(`Vela collection range generation=${generation} start=${range.start} end=${range.end}`);
     setRanges(previous => {
       const old = previous.get(range.lane);
       if (old?.start === range.start && old.end === range.end) return previous;
