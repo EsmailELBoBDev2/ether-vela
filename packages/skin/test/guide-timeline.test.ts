@@ -52,3 +52,15 @@ test('prefetching one channel in another day reuses every unchanged timeline row
   expect(first.channels[0]!.programmes.map(p => p.at)).toEqual([0, 1440]);
   expect(second.channels[1]!.programmes).toHaveLength(1);
 });
+
+test('a day landing before an intervening day keeps its absolute position', () => {
+  const start = Date.parse('2026-11-01T04:00:00Z');
+  const today = { ...block(0, 1500), startsAt: start };
+  const tomorrow = { ...block(1), startsAt: start + 1500 * 60000 };
+  const after = { ...block(2), startsAt: start + (1500 + 1440) * 60000 };
+  const first = timeline(new Map([[0, today], [2, after]]), 0);
+  const complete = timeline(new Map([[0, today], [1, tomorrow], [2, after]]), 0);
+  expect(first.dayStarts[2]).toBe(2940);
+  expect(first.dayStarts[2]).toBe(complete.dayStarts[2]);
+  expect(first.minutes).toBe(complete.minutes);
+});

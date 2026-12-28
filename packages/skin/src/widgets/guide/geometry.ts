@@ -12,6 +12,8 @@ export function isLandscapePhone(width: number, height: number, largeDevice = fa
   return !largeDevice && width > height && width <= 1000 && height > 0 && height < 500;
 }
 
+export const GUIDE_TIME_RESERVE = 120;
+
 const ZOOM_MINUTES = [270, 180, 120] as const;
 
 export function minuteWidth(small: boolean, zoom: Zoom, timelineWidth: number): number {
@@ -30,6 +32,21 @@ export function railWidth(small: boolean, tv = false): number {
 /** The page gutter: 16 on phones, else 4% of the width, at least 28. */
 export function gutter(small: boolean, width: number): number {
   return small ? 16 : Math.max(28, width * 0.04);
+}
+
+/** The largest visible time span at a zoom, before a surface reports its measured width. */
+export function guideVisibleMinutes(zoom: Zoom, width = 640): number {
+  return width < 640 ? Math.max(30, (width - railWidth(true)) / minuteWidth(true, zoom, width)) : ZOOM_MINUTES[zoom];
+}
+
+/** Only channels near the viewport are drawn; reads lead movement by a full queued round trip. */
+export function guideReadRows(first: number, count: number, visible: number, speed: number, latency: number) {
+  const lead = Math.min(Math.max(12, 79 - visible), Math.max(12, Math.ceil(Math.abs(speed) * (2 * latency + 200) / 1000)));
+  const anchor = (speed < 0 ? Math.ceil(first / 10) : Math.floor(first / 10)) * 10;
+  return {
+    start: Math.max(0, anchor - (speed < 0 ? lead : 12)),
+    end: Math.min(count, anchor + visible + (speed > 0 ? lead : 12) + 9),
+  };
 }
 
 /** The minute to show at the panel's left edge so `minute` sits a third of the way across. */
