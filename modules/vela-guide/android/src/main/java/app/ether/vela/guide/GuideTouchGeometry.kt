@@ -54,6 +54,11 @@ internal class GuideTouchGeometry {
   fun rowTop(index: Int) = index * row.toDouble()
   fun logicalX(x: Float) = if (rtl) width - x else x
   fun minute(x: Float, offset: Double) = (logicalX(x) - rail + offset) / scale
+  fun requestedMinute(from: Double, target: Double): Int? = when {
+    target > from -> minOf(ceil(minutes).toInt(), ceil((target + timeline) / scale / 30).toInt() * 30)
+    target < from -> floor(target / scale / 30).toInt() * 30
+    else -> null
+  }
 
   fun window(x: Double, y: Double): GuideWindow {
     val first = rowAt(y).coerceIn(0, maxOf(0, count - 1)) / 4 * 4

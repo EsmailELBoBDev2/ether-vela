@@ -312,11 +312,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val prepared = grid.rows.firstOrNull()
     val covered = if (prepared == null) target
       else guideTouchCoveredOffset(x, target, prepared.from * g.scale, prepared.to * g.scale, g.timeline)
-    requestedMinute = when {
-      covered < target -> kotlin.math.ceil((target + g.timeline) / g.scale / 30).toInt() * 30
-      covered > target -> kotlin.math.floor(target / g.scale / 30).toInt() * 30
-      else -> null
-    }
+    if (pointer >= 0) requestedMinute = g.requestedMinute(covered, target)
     move(covered, y)
   }
 
@@ -502,6 +498,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     if (maxOf(kotlin.math.abs(vx), kotlin.math.abs(vy)) < config.scaledMinimumFlingVelocity) return
     scroller.fling((x * density).roundToInt(), (y * density).roundToInt(), vx.roundToInt(), vy.roundToInt(),
       0, (g.maxX * density).roundToInt(), 0, (g.maxY * density).roundToInt())
+    if (axis == GuideTouchAxis.Horizontal) {
+      // Ask for the kinetic destination before the viewport reaches the edge of the drawing.
+      requestedMinute = g.requestedMinute(x, scroller.finalX / density.toDouble())
+    }
   }
 
   private fun endTouch() {

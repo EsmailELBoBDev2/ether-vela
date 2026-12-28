@@ -55,6 +55,10 @@ fun main() {
   }
   check(layout.timeline == 276f)
   check(layout.maxX == 5484.0)
+  check(layout.requestedMinute(120.0, 480.0) == 210)
+  check(layout.requestedMinute(480.0, 120.0) == 30)
+  check(layout.requestedMinute(480.0, 480.0) == null)
+  check(layout.requestedMinute(480.0, layout.maxX) == 1440)
   check(layout.rowAt(layout.rowTop(19_998) + 1) == 19_998)
   val nearEnd = layout.window(layout.maxX, layout.maxY)
   check(nearEnd == GuideWindow(19_992, 20_000, 1350, 1440))
