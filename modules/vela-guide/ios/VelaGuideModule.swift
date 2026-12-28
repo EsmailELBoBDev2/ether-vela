@@ -119,6 +119,7 @@ final class VelaGuideRowView: ExpoView {
     private var visibleViewport: CGRect?
     private var externalScrollX: CGFloat?
     private var originX: CGFloat = 0
+    private var paintedOriginX: CGFloat = 0
     private var radius: CGFloat = 0
     private weak var scroll: UIScrollView?
     private var observation: NSKeyValueObservation?
@@ -242,12 +243,11 @@ final class VelaGuideRowView: ExpoView {
         let width = max(1, (raw["width"] as? NSNumber)?.doubleValue ?? 1)
         let height = max(1, (raw["height"] as? NSNumber)?.doubleValue ?? 1)
         let nextOrigin = (raw["originX"] as? NSNumber)?.doubleValue ?? 0
-        let retainPicture = channel == (raw["channelId"] as? String ?? "") && originX == nextOrigin
-            && picture.bounds.size == CGSize(width: width, height: height) && picture.contents != nil
+        let nextChannel = raw["channelId"] as? String ?? ""
+        let retainPicture = channel == nextChannel && picture.bounds.height == height && picture.contents != nil
         originX = nextOrigin
         radius = (raw["radius"] as? NSNumber)?.doubleValue ?? 0
         let r = radius
-        let nextChannel = raw["channelId"] as? String ?? ""
         let palette = raw["colours"] as? [String: Any] ?? [:]
         let colors = palette.mapValues(guideColour)
         let nextCells = (raw["cells"] as? [[String: Any]] ?? []).map { Cell($0, height: height) }
@@ -262,10 +262,16 @@ final class VelaGuideRowView: ExpoView {
         lifted.backgroundColor = showsPendingFrame ? (colors["background"] ?? guideInitialBackground).cgColor : nil
         // withAlphaComponent(0.5) used to turn the skin's 4.5% white tint into
         // 50% white every time a bitmap was replaced. Placeholders are opaque surface.
-        if !retainPicture { picture.contents = nil }
         picture.backgroundColor = (showsPendingFrame ? UIColor.clear : colors["surface"] ?? guideInitialSurface).cgColor
-        picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        if !retainPicture {
+        if retainPicture {
+            // A new drawing window can have a different origin. Keep the
+            // current programme pixels at their absolute time until it paints.
+            let shift = paintedOriginX - nextOrigin
+            picture.frame.origin.x = shift
+            for entry in labels { entry.clip.frame = entry.cell.rect.offsetBy(dx: shift, dy: 0) }
+        } else {
+            picture.contents = nil
+            picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
             for entry in labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
             labels.removeAll(keepingCapacity: true)
         }
@@ -318,6 +324,8 @@ final class VelaGuideRowView: ExpoView {
                 guard let self, self.generation == token else { return }
                 if self.scroll == nil { self.observeScroll() }
                 CATransaction.begin(); CATransaction.setDisableActions(true)
+                self.paintedOriginX = nextOrigin
+                self.picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
                 self.picture.contents = background
                 for entry in self.labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
                 self.labels.removeAll(keepingCapacity: true)
@@ -358,11 +366,12 @@ final class VelaGuideRowView: ExpoView {
     }
 
     func hasProgrammes(in viewport: CGRect) -> Bool {
-        cells.contains { $0.rect.maxX > viewport.minX && $0.rect.minX < viewport.maxX }
+        if cells.contains(where: { $0.rect.maxX > viewport.minX && $0.rect.minX < viewport.maxX }) { return true }
+        return labels.contains { $0.clip.frame.maxX > viewport.minX && $0.clip.frame.minX < viewport.maxX }
     }
 
     private func positionLabels() {
-        let left = (externalScrollX ?? scroll?.contentOffset.x ?? originX) - originX
+        let left = (externalScrollX ?? scroll?.contentOffset.x ?? originX) - paintedOriginX
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for entry in labels {
             let shift = min(max(0, left - entry.cell.rect.minX), max(0, entry.cell.rect.width - 1))
