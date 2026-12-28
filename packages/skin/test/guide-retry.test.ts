@@ -46,35 +46,6 @@ function setup(retryAfter: string | null = null) {
     fail: (value: boolean) => { failing = value; }, permanent: () => { permanent = true; } };
 }
 
-test('an abandoned opening warm-up stops its retry clock', async () => {
-  const s = setup();
-  try {
-    s.controller.warmGuide();
-    s.controller.warmGuide();
-    await s.time.settle();
-    expect(s.reads()).toBe(1);
-    await s.time.advance(MINUTE);
-    expect(s.reads()).toBe(1);
-  } finally { s.controller.dispose(); }
-});
-
-test('the visible guide takes over the in-flight warm-up and closes it once', async () => {
-  const s = setup();
-  try {
-    s.controller.warmGuide();
-    await s.time.settle();
-    expect(s.reads()).toBe(1);
-    const close = s.open();
-    s.fail(false);
-    await s.time.advance(30000);
-    expect(s.reads()).toBe(2);
-    expect(s.controller.view().load).toBe('ready');
-    close();
-    await s.time.advance(MINUTE);
-    expect(s.reads()).toBe(2);
-  } finally { s.controller.dispose(); }
-});
-
 test('initial failures wait 30s then 60s; clock ticks and manual retry cannot form bursts', async () => {
   const s = setup(); s.open();
   try {

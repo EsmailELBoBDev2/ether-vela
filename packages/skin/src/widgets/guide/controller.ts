@@ -89,7 +89,6 @@ const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
 const GUIDE_ZAP_WAIT = 350;
 const GUIDE_HOLD_MS = 3000;
-const GUIDE_WARMUP_MS = 5000;
 const ROW_REST_MS = 450;
 const LINEUP_REFRESH_MS = 60_000;
 type GuideRange = { from: number; to: number };
@@ -139,7 +138,6 @@ export class LiveController {
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: (GuideRange & { blockMinutes?: number }) | undefined;
   private guideOpenedAt: number | undefined;
-  private guideWarmup: ReturnType<typeof setTimeout> | undefined;
   private lastLineupCheck: number | undefined;
   private openingTuneOrder: readonly string[] | undefined;
   private retainedIds: string[] = [];
@@ -195,31 +193,14 @@ export class LiveController {
 
   view = (): LiveView => this.current;
 
-  /** Start the guide read alongside routing. The mounted screen takes over this
-   * preview-free hold, or it expires if routing was interrupted. */
-  warmGuide(): void {
-    if (this.disposed || !this.visible || this.surfaces.has('guide')) return;
-    const close = this.open('guide', false);
-    this.guideWarmup = this.timing.set(() => {
-      this.guideWarmup = undefined;
-      close();
-    }, GUIDE_WARMUP_MS);
-  }
-
   /** A surface is on screen until the returned function runs. */
   open(surface: Surface, preview = true): () => void {
     if (this.disposed) return () => {};
     const entry = this.surfaces.get(surface) ?? { count: 0, previews: 0 };
-    const warmed = surface === 'guide' && this.guideWarmup !== undefined;
-    if (warmed) {
-      this.timing.clear(this.guideWarmup);
-      this.guideWarmup = undefined;
-    } else {
-      entry.count++;
-    }
+    entry.count++;
     if (preview) entry.previews++;
     this.surfaces.set(surface, entry);
-    const openingGuide = surface === 'guide' && !warmed && entry.count === 1;
+    const openingGuide = surface === 'guide' && entry.count === 1;
     const runningClock = this.active && this.timer !== undefined;
     if (openingGuide) {
       const now = this.guideOpenedAt = this.timing.now();
@@ -629,7 +610,6 @@ export class LiveController {
 
   dispose(): void {
     clearTimeout(this.heldTimer);
-    this.timing.clear(this.guideWarmup);
     this.clockWork.clear();
     this.disposed = true;
     for (const request of this.transportQueue.splice(0)) request();
