@@ -42,6 +42,25 @@ function fakeApi(channels: V.Channel[], programmes: V.Programme[], pageSize = 10
 let scopes = 0;
 const scope = () => `test-${++scopes}`;
 
+test('a skipped Santiago midnight starts at the first instant of the selected date', async () => {
+  const { api } = fakeApi([channel(1)], []);
+  const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'America/Santiago', utcOffset: -180 });
+  const now = Date.parse('2026-09-06T15:00:00Z');
+  const today = await loadGuide(api, 0, now, scope(), undefined, locale);
+  const yesterday = await loadGuide(api, -1, now, scope(), undefined, locale, undefined, undefined, { archiveDays: 1 });
+  expect(today.startsAt).toBe(Date.parse('2026-09-06T04:00:00Z'));
+  expect(today.minutes).toBe(1380);
+  expect(yesterday.startsAt! + yesterday.minutes * MINUTE).toBe(today.startsAt!);
+});
+
+test('a repeated Havana midnight starts at its first occurrence', async () => {
+  const { api } = fakeApi([channel(1)], []);
+  const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'America/Havana', utcOffset: -300 });
+  const guide = await loadGuide(api, 0, Date.parse('2020-11-01T15:00:00Z'), scope(), undefined, locale);
+  expect(guide.startsAt).toBe(Date.parse('2020-11-01T04:00:00Z'));
+  expect(guide.minutes).toBe(1500);
+});
+
 describe('loadGuide window', () => {
   test('today spans the local day, with now, landing, ticks and a week of days', async () => {
     const { api, guideQueries } = fakeApi([channel(1)], []);

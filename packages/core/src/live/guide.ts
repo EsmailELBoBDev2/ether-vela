@@ -329,8 +329,20 @@ function midnight(ms: number, days: number): number {
     const p = Object.fromEntries(formatter.formatToParts(at).map(q => [q.type, Number(q.value)]));
     return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - at;
   };
-  const guess = wall - offset(wall);
-  const result = wall - offset(guess);
+  const before = wall - offset(wall - 36 * HOUR);
+  const after = wall - offset(wall + 36 * HOUR);
+  let first = Math.min(before, after), last = Math.max(before, after);
+  // At a repeated midnight both candidates match. Use the earlier one.
+  if (first + offset(first) < wall) {
+    // When midnight is skipped, find the first representable second of the date.
+    while (last - first > 1000) {
+      const middle = Math.floor((first + last) / 2000) * 1000;
+      if (middle + offset(middle) < wall) first = middle;
+      else last = middle;
+    }
+    first = last;
+  }
+  const result = first;
   midnightCache.set(key, result);
   if (midnightCache.size > 64) midnightCache.delete(midnightCache.keys().next().value!);
   return result;
