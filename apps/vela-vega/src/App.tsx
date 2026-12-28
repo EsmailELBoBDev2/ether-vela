@@ -40,7 +40,7 @@ export function markBundleReady() {
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const sectionReached = useRef(false);
-  const storageTiming = useRef<{ began: number; ready: number }>();
+  const storageTiming = useRef<{ began: number; ready: number }>(undefined);
   const traceSection = () => {
     if (!config.guideDiagnostics || sectionReached.current) return;
     const route = navigation.getCurrentRoute();
