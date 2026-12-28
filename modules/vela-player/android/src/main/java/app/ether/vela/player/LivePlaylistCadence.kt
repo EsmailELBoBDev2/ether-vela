@@ -9,12 +9,6 @@ import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory
 import androidx.media3.exoplayer.upstream.ParsingLoadable
 import java.util.concurrent.ConcurrentHashMap
 
-internal fun livePlaylistTargetUs(advertisedUs: Long, longestUs: Long): Long {
-  if (advertisedUs <= 0 || longestUs <= 0) return advertisedUs
-  val rounded = ((longestUs - 1) / 1_000_000 + 1) * 1_000_000
-  return minOf(advertisedUs, rounded)
-}
-
 /** Preserve the longest complete segment observed for each rendition over rolling reloads. */
 internal class LivePlaylistCadence : HlsPlaylistParserFactory {
   private val delegate = DefaultHlsPlaylistParserFactory()
