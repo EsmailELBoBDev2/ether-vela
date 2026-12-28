@@ -228,6 +228,13 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        #if os(tvOS)
+        let events = Notification.Name("RCTTVNavigationEventNotification")
+        NotificationCenter.default.removeObserver(self, name: events, object: nil)
+        if window != nil {
+            NotificationCenter.default.addObserver(self, selector: #selector(remoteHoldEvent(_:)), name: events, object: nil)
+        }
+        #endif
         if window == nil { cancel() }
         schedule()
         claimFocus()
@@ -283,7 +290,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         placeTimeline()
     }
 
-    private func placeTimeline() {
+    private func placeTimeline(layoutLabels: Bool = true) {
         guard let model, let clock else { return }
         let selected = isFocused || target != nil
         let bar = selected ? model.focusThickness : model.barThickness
@@ -337,6 +344,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
             preview.position(head: head, above: previewLabel.frame.minY, width: min(bounds.width, model.previewWidth), available: bounds.width)
         }
         CATransaction.commit()
+        guard layoutLabels else { return }
         let leftWidth = min(bounds.width / 2, elapsed.intrinsicContentSize.width)
         let rightWidth = min(bounds.width / 2, duration.intrinsicContentSize.width)
         let finishWidth = max(0, finish.intrinsicContentSize.width)
@@ -351,17 +359,19 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
                               y: model.trackHeight, width: finishWidth, height: model.labelHeight)
     }
 
-    private func step(_ direction: Double, held: Double = 0) {
+    private func step(_ direction: Double) {
         guard let model, let clock, end > start else { return }
         let amount = direction > 0 ? model.forward : -model.back
-        showTarget(min(end, max(start, (target ?? clock.position) + amount * min(10, 1 + floor(held / 0.5)))))
-        if !grabbed {
-            settle?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.commit() }
-            settle = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: work)
-        }
+        showTarget(min(end, max(start, (target ?? clock.position) + amount)))
+        if !grabbed { scheduleCommit() }
         refresh()
+    }
+
+    private func scheduleCommit() {
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.commit() }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: work)
     }
 
     func submitPreview(_ payload: String) {
@@ -380,6 +390,15 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         preview.clear()
         previewDelay?.cancel()
         previewRequest += 1
+        if let model, model.live {
+            // Live has no thumbnail request. Use the preview lifecycle to keep
+            // the controls visible from the first movement until commit or cancel.
+            if !requestedPreview {
+                requestedPreview = true
+                onPreview(["request": previewRequest, "seconds": seconds, "session": model.session, "source": model.source])
+            }
+            return
+        }
         schedulePreview()
     }
 
@@ -431,8 +450,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
             }
         }
         #if os(tvOS)
-        hold?.invalidate()
-        hold = nil
+        stopRemoteHold()
         #endif
         grabbed = false
     }
@@ -488,25 +506,85 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         return super.shouldUpdateFocus(in: context)
     }
 
-    private var hold: Timer?
-    private func remoteStep(_ direction: Double, stamp: Double) {
-        hold?.invalidate()
-        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let side = rtl ? -direction : direction
-        pendingKey = stamp
-        let update = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.step(side, held: ProcessInfo.processInfo.systemUptime - stamp) }
+    private var hold: CADisplayLink?
+    private var holdPress: UIPress.PressType?
+    private var holdRecognized = false
+    private var holdDirection = 0.0
+    private var holdStart = 0.0
+    private var holdFrame = 0.0
+
+    private func remoteStep(_ direction: Double, press: UIPress) {
+        guard holdPress != press.type else { return }
+        startRemoteHold(direction, type: press.type, timestamp: press.timestamp)
+    }
+
+    @objc private func remoteHoldEvent(_ note: Notification) {
+        guard let event = note.object as? [String: Any], let key = event["eventType"] as? String,
+              let action = event["eventKeyAction"] as? Int, key == "longLeft" || key == "longRight" else { return }
+        let type: UIPress.PressType = key == "longLeft" ? .leftArrow : .rightArrow
+        if action == 0 {
+            guard isFocused, active, window != nil else { return }
+            if holdPress != type {
+                startRemoteHold(type == .leftArrow ? -1 : 1, type: type, timestamp: CACurrentMediaTime())
+            }
+            holdRecognized = true
+        } else if holdPress == type, holdRecognized {
+            finishRemoteHold()
         }
-        hold = update
-        step(side)
-        RunLoop.main.add(update, forMode: .common)
+    }
+
+    private func startRemoteHold(_ direction: Double, type: UIPress.PressType, timestamp: CFTimeInterval) {
+        stopRemoteHold()
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        holdDirection = rtl ? -direction : direction
+        holdPress = type
+        holdStart = CACurrentMediaTime()
+        holdFrame = holdStart
+        pendingKey = timestamp
+        let link = CADisplayLink(target: self, selector: #selector(advanceRemoteHold(_:)))
+        hold = link
+        step(holdDirection)
+        settle?.cancel()
+        settle = nil
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func advanceRemoteHold(_ link: CADisplayLink) {
+        guard isFocused, active, window != nil, let model, let position = target else {
+            finishRemoteHold()
+            return
+        }
+        let now = link.timestamp
+        let held = now - holdStart
+        let elapsed = now - holdFrame
+        holdFrame = now
+        guard held >= 0.15 else { return }
+        let delta = holdDirection > 0 ? model.forward : -model.back
+        let next = scrubTravel(position: position, start: start, end: end, step: delta, held: held, elapsed: elapsed)
+        guard position != next else { return }
+        target = next
+        if second(position) != second(next) { previewLabel.text = label(next) }
+        placeTimeline(layoutLabels: false)
+    }
+
+    private func stopRemoteHold() {
+        hold?.invalidate()
+        hold = nil
+        holdPress = nil
+        holdRecognized = false
+    }
+
+    private func finishRemoteHold() {
+        stopRemoteHold()
+        schedulePreview()
+        if !grabbed, target != nil { scheduleCommit() }
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         guard let press = presses.first, isFocused, active else { super.pressesBegan(presses, with: event); return }
         switch press.type {
-        case .leftArrow: remoteStep(-1, stamp: press.timestamp)
-        case .rightArrow: remoteStep(1, stamp: press.timestamp)
+        case .leftArrow: remoteStep(-1, press: press)
+        case .rightArrow: remoteStep(1, press: press)
         case .select: break
         default: super.pressesBegan(presses, with: event)
         }
@@ -515,9 +593,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         switch presses.first?.type {
         case .leftArrow, .rightArrow:
-            hold?.invalidate()
-            hold = nil
-            schedulePreview()
+            if presses.first?.type == holdPress, !holdRecognized { finishRemoteHold() }
         case .select:
             pendingKey = presses.first?.timestamp
             if target != nil { commit() }
@@ -527,8 +603,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        hold?.invalidate()
-        hold = nil
+        if !holdRecognized, presses.contains(where: { $0.type == holdPress }) { cancel(); refresh() }
         super.pressesCancelled(presses, with: event)
     }
     #else
@@ -540,7 +615,9 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
               end > start else { return }
         let fraction = min(1, max(0, x / bounds.width))
         showTarget(start + (end - start) * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 - fraction : fraction))
-        if finish { commit() } else { refresh() }
+        if finish { commit() }
+        else if model?.live == true { placeTimeline(layoutLabels: false) }
+        else { refresh() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { drag(touches, finish: false) }
