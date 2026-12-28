@@ -329,6 +329,7 @@ void sustainedGlides() {
             CHECK(!eventOf(events, Event::Type::Programme));
             for (const auto& event : events) {
                 CHECK(event.type == Event::Type::Window && event.last - event.first <= 12);
+                CHECK(vertical ? !event.timeDirection : event.timeDirection == key);
             }
         }
     };
@@ -346,6 +347,9 @@ void sustainedGlides() {
     CHECK(rightLanding == "40-330");
     engine.key(Key::Right, false, 11 * second);
     CHECK(engine.accessibilityLabel() == rightLanding);
+    engine.advance(11 * second + frameNs);
+    const auto stopped = eventOf(engine.takeEvents(), Event::Type::Window);
+    CHECK(stopped && !stopped->timeDirection);
     CHECK(allocations == 0 && maxCalls < 400);
     std::printf("PASS 20,000 channels, 600 changing frames, no blank rows, %zu allocations, %.2f µs/frame, <=%zu sink calls/frame\n",
                 allocations, std::chrono::duration<double, std::micro>(frameCost).count() / totalFrames, maxCalls);

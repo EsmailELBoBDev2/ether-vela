@@ -21,6 +21,7 @@ struct Event {
     double from = 0;
     double to = 0;
     std::optional<double> requestedMinute;
+    std::optional<Key> timeDirection;
     double minute = 0;
     double startsAt = 0;
     bool press = false;

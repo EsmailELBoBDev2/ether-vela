@@ -356,11 +356,12 @@ struct Window {
     int first, last;
     double from, to;
     std::optional<double> requested;
+    std::optional<Key> timeDirection;
 };
 
 bool sameWindow(const Window& a, const Window& b) {
     return a.first == b.first && a.last == b.last && a.from == b.from &&
-        a.to == b.to && a.requested == b.requested;
+        a.to == b.to && a.requested == b.requested && a.timeDirection == b.timeDirection;
 }
 
 struct Canvas {
@@ -636,6 +637,7 @@ struct GuideEngine::State {
             std::floor(left / 30) * 30,
             std::ceil(right / 30) * 30,
             requestedMinute,
+            held && horizontal(held->key) ? std::optional<Key>{held->key} : std::nullopt,
         };
         const bool trailing = windowAtRest && !held && !settleX && !settleY;
         if (held && window.requested) {
@@ -1066,6 +1068,7 @@ std::vector<Event> GuideEngine::takeEvents() noexcept {
             event.from = window.from;
             event.to = window.to;
             event.requestedMinute = window.requested;
+            event.timeDirection = window.timeDirection;
             s.events.push_back(std::move(event));
             s.pendingWindow.reset();
         }

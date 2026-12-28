@@ -103,6 +103,7 @@ struct GuidePayload : ApmfBase<GuidePayload, IPayloadDelegate> {
             out->setDouble("from", event_.from);
             out->setDouble("to", event_.to);
             if (event_.requestedMinute) out->setDouble("requestedMinute", *event_.requestedMinute);
+            if (event_.timeDirection) out->setString("drive", *event_.timeDirection == Key::Left ? "left" : "right");
             break;
         case Event::Type::Programme:
             out->setString("channel", asApmf(event_.channel));
