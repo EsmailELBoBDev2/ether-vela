@@ -34,6 +34,15 @@ fun main() {
   val confirmedEmpty = listOf(GuideTimeRange(40.0, 90.0))
   val afterCancellation = mergeGuideIntervals(merged, GuideIntervals(emptyList()), confirmedEmpty)
   check(afterCancellation.cells.map { it.title } == listOf("previous", "new"))
+  val moved = GuideIntervals(listOf(Sample(120.0, 150.0, "previous")))
+  check(mergeGuideIntervals(previous, moved, listOf(GuideTimeRange(110.0, 160.0)), Sample::title)
+    .cells.map { it.start } == listOf(40.0, 120.0))
+  val full = Sample(20.0, 50.0, "show")
+  val clipped = Sample(30.0, 50.0, "show")
+  check(guideClippedProgramme(full, clipped, "12:20", "12:50", "12:20", "12:50") == GuideTimeRange(20.0, 50.0))
+  check(guideClippedProgramme(full, clipped, "12:20", "12:50", "12:30", "12:50") == null)
+  check(guideClippedProgramme(Sample(1420.0, 1440.0, "show"), Sample(1440.0, 1450.0, "show"),
+    "23:40", "00:10", "23:40", "00:10") == GuideTimeRange(1420.0, 1450.0))
 
   val coverage = listOf(GuideTimeRange(0.0, 180.0), GuideTimeRange(180.0, 360.0), GuideTimeRange(540.0, 720.0))
   check(guideTimeRunway(130.0, 1.0, coverage) == 230.0)

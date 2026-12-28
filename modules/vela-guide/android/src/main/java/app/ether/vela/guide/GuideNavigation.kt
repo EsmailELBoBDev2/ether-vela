@@ -101,14 +101,22 @@ internal fun guideTimeAvailable(minute: Double, total: Double, ranges: List<Guid
 
 /** Keep earlier windows outside the confirmed answer, including across pending deliveries. */
 internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>, current: GuideIntervals<T>,
-  confirmed: List<GuideTimeRange> = emptyList()): GuideIntervals<T> {
+  confirmed: List<GuideTimeRange> = emptyList(), key: ((T) -> String)? = null): GuideIntervals<T> {
   if (current.cells.isEmpty() && confirmed.isEmpty()) return previous
+  val replaced = key?.let { current.cells.mapTo(hashSetOf(), it) }
   val old = previous.cells.filter { cell ->
     val next = current.cells.getOrNull(current.firstEndingAfter(cell.start))
-    (next == null || next.start >= cell.end) && confirmed.none { it.from < cell.end && it.to > cell.start }
+    (replaced == null || key(cell) !in replaced) &&
+      (next == null || next.start >= cell.end) && confirmed.none { it.from < cell.end && it.to > cell.start }
   }
   return if (old.isEmpty()) current else GuideIntervals((old + current.cells).sortedBy { it.start })
 }
+
+internal fun guideClippedProgramme(previous: GuideInterval, current: GuideInterval,
+  previousStart: String?, previousEnd: String?, start: String?, end: String?): GuideTimeRange? =
+  if (start != null && end != null && start == previousStart && end == previousEnd &&
+    previous.start <= current.end + 0.01 && current.start <= previous.end + 0.01)
+    GuideTimeRange(minOf(previous.start, current.start), maxOf(previous.end, current.end)) else null
 
 internal fun guideTravelSpeed(repeatMs: Long): Double =
   6_000.0 / repeatMs.coerceIn(45L, 100L)
