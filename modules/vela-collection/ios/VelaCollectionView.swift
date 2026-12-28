@@ -116,7 +116,6 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private weak var lastHeaderTarget: UIView?
     private var focusRedirect = false
     private var edge: String?
-    private lazy var downHold = UILongPressGestureRecognizer(target: self, action: #selector(heldDown(_:)))
     private weak var gliding: UICollectionView?
     private var glideLink: CADisplayLink?
     private var glideTime: CFTimeInterval = 0
@@ -138,10 +137,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         outer.scrollsToTop = false
         refresh.addTarget(self, action: #selector(pulled), for: .valueChanged)
         #else
-        downHold.allowedPressTypes = [NSNumber(value: UIPress.PressType.downArrow.rawValue)]
-        downHold.minimumPressDuration = 0.4
-        downHold.cancelsTouchesInView = false
-        addGestureRecognizer(downHold)
+        NotificationCenter.default.addObserver(self, selector: #selector(remoteGlide(_:)),
+            name: Notification.Name("RCTTVNavigationEventNotification"), object: nil)
         #endif
         addSubview(outer)
         addSubview(single)
@@ -490,23 +487,21 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     #if os(tvOS)
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [scroller] }
 
-    @objc private func heldDown(_ gesture: UILongPressGestureRecognizer) {
-        switch gesture.state {
-        case .began:
-            guard let model, model.horizontal != true, !model.reduceMotion, !UIAccessibility.isReduceMotionEnabled,
-                  let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
-                  focus.isDescendant(of: self) else { return }
-            let scroll = scroller
-            guard scroll.contentOffset.y < scroll.contentSize.height - scroll.bounds.height else { return }
-            gliding = scroll
-            scroll.isScrollEnabled = false
-            glideTime = CACurrentMediaTime()
-            let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
-            link.add(to: .main, forMode: .common)
-            glideLink = link
-        case .ended, .cancelled, .failed: finishGlide()
-        default: break
-        }
+    @objc private func remoteGlide(_ note: Notification) {
+        guard let event = note.object as? [String: Any], event["eventType"] as? String == "longDown",
+              let action = event["eventKeyAction"] as? Int else { return }
+        guard action == 0 else { finishGlide(); return }
+        guard glideLink == nil, let model, model.horizontal != true, !model.reduceMotion, !UIAccessibility.isReduceMotionEnabled,
+              let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
+              focus.isDescendant(of: self) else { return }
+        let scroll = scroller
+        guard scroll.contentOffset.y < scroll.contentSize.height - scroll.bounds.height else { return }
+        gliding = scroll
+        scroll.isScrollEnabled = false
+        glideTime = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
+        link.add(to: .main, forMode: .common)
+        glideLink = link
     }
 
     @objc private func advanceGlide(_ link: CADisplayLink) {
