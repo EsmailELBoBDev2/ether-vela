@@ -43,6 +43,10 @@ fun main() {
   check(guideTouchCoveredOffset(600.0, 540.0, 240.0, 540.0, 120f) == 540.0)
   check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 540.0, 120f) == 600.0)
   check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 300.0, 120f) == 660.0)
+  check(guideTouchHorizontalFlight(1200, 400) == GuideTouchFlight(500, 720))
+  check(guideTouchHorizontalFlight(-1200, 400) == GuideTouchFlight(-500, 720))
+  check(guideTouchHorizontalFlight(250, 400) == GuideTouchFlight(250, 360))
+  check(guideTouchHorizontalFlight(1, 400) == GuideTouchFlight(1, 120))
 
   val before = TouchCell(30.0, 60.0)
   val replacement = TouchCell(75.0, 120.0)

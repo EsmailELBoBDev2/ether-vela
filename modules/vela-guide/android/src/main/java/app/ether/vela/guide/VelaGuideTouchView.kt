@@ -12,6 +12,7 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
 import android.app.AlertDialog
 import expo.modules.kotlin.AppContext
@@ -30,7 +31,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private val g = GuideTouchGeometry()
   private val accessibility = GuideTouchAccessibility(this, ::accessibilityTargets, ::accessibilityScroll)
   private var announceAccessibility = true
-  private val scroller = OverScroller(context)
+  private val scroller = OverScroller(context, DecelerateInterpolator())
   private val config = ViewConfiguration.get(context)
   private val logos = GuideLogos(context, ::requestFrame)
   private val clock = Choreographer.getInstance()
@@ -537,9 +538,13 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val vx = if (axis == GuideTouchAxis.Horizontal) -direction * (tracker?.getXVelocity(pointer) ?: 0f) else 0f
     val vy = if (axis == GuideTouchAxis.Vertical) -(tracker?.getYVelocity(pointer) ?: 0f) else 0f
     if (maxOf(kotlin.math.abs(vx), kotlin.math.abs(vy)) < config.scaledMinimumFlingVelocity) return
-    scroller.fling((x * density).roundToInt(), (y * density).roundToInt(), vx.roundToInt(), vy.roundToInt(),
+    val startX = (x * density).roundToInt()
+    val startY = (y * density).roundToInt()
+    scroller.fling(startX, startY, vx.roundToInt(), vy.roundToInt(),
       0, (g.maxX * density).roundToInt(), 0, (g.maxY * density).roundToInt())
     if (axis == GuideTouchAxis.Horizontal) {
+      val flight = guideTouchHorizontalFlight(scroller.finalX - startX, (g.timeline * density).roundToInt())
+      scroller.startScroll(startX, startY, flight.distance, 0, flight.duration)
       // Ask for the kinetic destination before the viewport reaches the edge of the drawing.
       requestedMinute = g.requestedMinute(x, scroller.finalX / density.toDouble())
     }

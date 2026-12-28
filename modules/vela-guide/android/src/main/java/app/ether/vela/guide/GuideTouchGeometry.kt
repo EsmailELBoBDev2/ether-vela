@@ -3,6 +3,7 @@ package app.ether.vela.guide
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 internal enum class GuideTouchAxis { Pending, Horizontal, Vertical, Groups }
 
@@ -30,6 +31,17 @@ internal fun guideTouchCoveredOffset(current: Double, target: Double, from: Doub
   val last = to - width
   if (last < from) return target
   return target.coerceIn(minOf(current, from), maxOf(current, last))
+}
+
+internal data class GuideTouchFlight(val distance: Int, val duration: Int)
+
+/** Give the next drawing window time to arrive before a fast fling reaches its edge. */
+internal fun guideTouchHorizontalFlight(distance: Int, viewport: Int): GuideTouchFlight {
+  val extent = maxOf(1, viewport)
+  val limit = extent + extent / 4
+  val bounded = distance.coerceIn(-limit, limit)
+  val duration = (abs(bounded) * (720.0 / limit)).roundToInt().coerceAtLeast(120)
+  return GuideTouchFlight(bounded, duration)
 }
 
 /** Keep cells beyond the replaced drawing window, with at most two hours of overlap on either side. */
