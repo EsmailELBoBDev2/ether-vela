@@ -177,7 +177,8 @@ export async function activateSource(
       pipeline.openingBudget = source.openingBudget ?? 0;
       pipeline.adaptiveVod = !live && source.adaptive === true;
       pipeline.startupPositionPending = 'ManagedMediaSource' in globalThis &&
-        (live ? !!context.session.pendingSeek : position === 0);
+        // A live join has no seek to settle, but WebKit can still freeze when play starts before its first media.
+        (live ? !!context.session.pendingSeek || !!joinsLive : position === 0);
       const run = (positioned?: () => void) => pipeline.run(source.renditions ?? [], joinsLive ? 0 : position, live, token.signal, source.url, positioned);
       if (pipeline.startupPositionPending) {
         initialPosition = new Promise<void>((resolve, reject) => {
