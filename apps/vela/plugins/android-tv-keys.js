@@ -6,6 +6,7 @@
 const { withMainActivity } = require('expo/config-plugins');
 const nativeFocusOutline = require('./android-native-focus-outline');
 const focusAwareClipping = require('./android-focus-aware-clipping');
+const homeScroll = require('./android-home-scroll');
 
 module.exports = function withAndroidTVKeys(config) {
   return withMainActivity(config, mod => {
@@ -34,6 +35,7 @@ module.exports = function withAndroidTVKeys(config) {
 ${navigationTrace}
 ${nativeFocusOutline}
 ${focusAwareClipping}
+${homeScroll}
   private fun isVelaHeroButton(view: android.view.View?): Boolean {
     val id = view?.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
     return id?.startsWith("vela-hero-action:") == true
@@ -520,6 +522,7 @@ ${focusAwareClipping}
 
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
+      if (velaDispatchHomeScroll(event)) return true
       val listSelect = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
           event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
           event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
