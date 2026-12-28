@@ -314,6 +314,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     }
     setViewport(old => {
       if (old.first !== v.first || old.last !== v.last || old.from !== v.from || old.to !== v.to || old.channel !== v.channel) return v;
+      if (appleTV) return old.drive === v.drive && old.requestedMinute === v.requestedMinute ? old : v;
       if ((!touch && !web) || p.nowList || old.requestedMinute === v.requestedMinute) return old;
       const wide = android && touch && !web && !p.phone;
       const before = nativeTouchDrawingWindow(old, p.model.minutes, wide);
