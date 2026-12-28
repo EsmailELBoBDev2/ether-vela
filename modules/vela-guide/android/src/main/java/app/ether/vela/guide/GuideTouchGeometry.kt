@@ -24,6 +24,14 @@ internal fun guideTouchFoldProgress(offset: Double, phone: Boolean, reduceMotion
 internal fun guideTouchFolded(offset: Double, phone: Boolean, wasFolded: Boolean): Boolean =
   phone && if (wasFolded) offset > 2 else offset >= 48
 
+/** Keep the viewport on the prepared drawing window while the next one arrives. A resize or
+ * explicit day jump can already be outside that window, so allow movement back towards it. */
+internal fun guideTouchCoveredOffset(current: Double, target: Double, from: Double, to: Double, width: Float): Double {
+  val last = to - width
+  if (last < from) return target
+  return target.coerceIn(minOf(current, from), maxOf(current, last))
+}
+
 internal class GuideTouchGeometry {
   var width = 0f
   var height = 0f

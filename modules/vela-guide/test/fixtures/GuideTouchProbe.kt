@@ -34,6 +34,14 @@ fun main() {
   check(!guideTouchFolded(24.0, true, false))
   check(!guideTouchFolded(2.0, true, true))
 
+  check(guideTouchCoveredOffset(300.0, 570.0, 240.0, 540.0, 120f) == 420.0)
+  check(guideTouchCoveredOffset(300.0, 100.0, 240.0, 540.0, 120f) == 240.0)
+  check(guideTouchCoveredOffset(300.0, 360.0, 240.0, 540.0, 120f) == 360.0)
+  // A jump beyond the current drawing can still pan back towards it.
+  check(guideTouchCoveredOffset(600.0, 540.0, 240.0, 540.0, 120f) == 540.0)
+  check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 540.0, 120f) == 600.0)
+  check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 300.0, 120f) == 660.0)
+
   val layout = GuideTouchGeometry().apply {
     width = 360f
     height = 540f

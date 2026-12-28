@@ -56,6 +56,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var command: Command? = null
   private var serial = Long.MIN_VALUE
   private var lastWindow: GuideWindow? = null
+  private var requestedMinute: Int? = null
+  private var lastRequestedMinute: Int? = null
   private var folded = false
   private var reportedFold = false
   private var foldProgress = 0f
@@ -180,6 +182,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     popup?.dismiss()
     popup = null
     scroller.forceFinished(true)
+    requestedMinute = null
     preferHighRefresh(false)
     removeCallbacks(trailingWindow)
     windowReportScheduled = false
@@ -285,6 +288,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val row = lineup.value.index[next.channel]
     val left = (next.left?.plus(delta) ?: (minute - g.timeline / g.scale / 3)) * g.scale
     scroller.forceFinished(true)
+    requestedMinute = null
     move(left, if (row == null) y else g.rowTop(maxOf(0, row - if (g.list) 0 else 1)))
   }
 
@@ -300,6 +304,22 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
+  private fun moveAcrossTime(nextX: Double) {
+    val target = nextX.coerceIn(0.0, g.maxX)
+    val grid = data?.grid ?: return
+    // Each row in this payload is prepared for the same time window. Older cached rows may have
+    // a different origin, so use the current payload rather than the retained row map.
+    val prepared = grid.rows.firstOrNull()
+    val covered = if (prepared == null) target
+      else guideTouchCoveredOffset(x, target, prepared.from * g.scale, prepared.to * g.scale, g.timeline)
+    requestedMinute = when {
+      covered < target -> kotlin.math.ceil((target + g.timeline) / g.scale / 30).toInt() * 30
+      covered > target -> kotlin.math.floor(target / g.scale / 30).toInt() * 30
+      else -> null
+    }
+    move(covered, y)
+  }
+
   private fun requestFrame() {
     if (!active || scheduled || !isAttachedToWindow) return
     scheduled = true
@@ -312,7 +332,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val current = data ?: return
     if (!ready) return
     val moving = scroller.computeScrollOffset()
-    if (moving) move(scroller.currX / density.toDouble(), scroller.currY / density.toDouble())
+    if (moving) {
+      if (axis == GuideTouchAxis.Horizontal) moveAcrossTime(scroller.currX / density.toDouble())
+      else move(x, scroller.currY / density.toDouble())
+    }
     val first = g.rowAt(y).coerceIn(0, channels.size)
     val last = (g.rowAt(y + g.body) + 1).coerceIn(first, channels.size)
     val prefetchFirst = maxOf(0, first - 2)
@@ -369,7 +392,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private fun reportWindow(rest: Boolean) {
     if (!ready || channels.isEmpty()) return
     val window = g.window(x, y)
-    if (window == lastWindow && folded == reportedFold) return
+    if (window == lastWindow && folded == reportedFold && requestedMinute == lastRequestedMinute) return
     if (!windowGate.take(SystemClock.uptimeMillis(), rest)) {
       if (!windowReportScheduled) {
         windowReportScheduled = true
@@ -381,8 +404,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     windowReportScheduled = false
     lastWindow = window
     reportedFold = folded
+    lastRequestedMinute = requestedMinute
     onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-      "channel" to channels[window.first].id, "folded" to folded))
+      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute))
   }
 
   private var windowReportScheduled = false
@@ -403,6 +427,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         lastRawX = downRawX
         lastRawY = downRawY
         axis = GuideTouchAxis.Pending
+        requestedMinute = null
         held = false
         interruptedFling = !scroller.isFinished
         scroller.forceFinished(true)
@@ -423,7 +448,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
           }
         }
         if (!held) when (axis) {
-          GuideTouchAxis.Horizontal -> { move(x - direction * (event.rawX - lastRawX) / density, y); lastRawX = event.rawX }
+          GuideTouchAxis.Horizontal -> { moveAcrossTime(x - direction * (event.rawX - lastRawX) / density); lastRawX = event.rawX }
           GuideTouchAxis.Vertical -> { move(x, y - (event.rawY - lastRawY) / density); lastRawY = event.rawY }
           else -> Unit
         }
