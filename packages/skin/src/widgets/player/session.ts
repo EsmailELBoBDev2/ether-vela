@@ -13,6 +13,7 @@ import type { BufferedSeek, Command, Failure, PlaybackSound, RecoveryRefusal, Sn
 import { playbackTimeline } from './timeline';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, reopenAutomatic, confirmedQuality, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type ConfirmedQuality, type PendingPick } from './present';
+import { pictureProgress } from './picture-progress';
 import { clockMoved, clockRedrawMs, nativeClockMoved, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
@@ -201,6 +202,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setRefused('');
   }, []);
   const reported = useRef<Snapshot | null>(null);
+  /** The source whose picture React has seen move: until then the native clock is not enough (the start card waits for it). */
+  const pictureSeen = useRef('');
   const { kind, id } = target;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
@@ -931,12 +934,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         ? { plan, shown: shownSnapshot.current, countdownSeconds: settings.upNextSeconds } : undefined;
       const drawn = paceSnapshot(seekLanded ? null : paced.current, next, Date.now(), redraw, upNext);
       const same = !!drawn && drawn.facts === paced.current?.facts;
+      const picture = `${next.sessionId}/${next.sourceGeneration}/${next.seekGeneration}`;
       // A report due only for the clock, with the clock where it was (a paused title), draws nothing new.
-      if (drawn && same && !(nativeControls && !statsPinned && plan && !plan.live && !plan.catchUp
+      if (drawn && same && !(nativeControls && !statsPinned && plan && !plan.live && !plan.catchUp && pictureSeen.current === picture
         ? nativeClockMoved(shownSnapshot.current, next, plan.markers, upNext, plan.chapters)
         : clockMoved(shownSnapshot.current, next))) paced.current = drawn;
       else if (drawn) {
         const shown = withClock(shownSnapshot.current, next, same);
+        if (pictureProgress(shownSnapshot.current, shown, -Infinity, 0) === 0) pictureSeen.current = picture;
         paced.current = drawn;
         shownSnapshot.current = shown;
         setSnapshot(shown);
