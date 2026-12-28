@@ -254,7 +254,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const { start: firstRow, end: endRow } = appleTV && lastPaintRow.current !== undefined
     ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
     : rowWindow(first, rows.length, visibleCount, touch ? undefined : 12);
-  const drawingWindow = appleTV ? appleGuideDrawingWindow(viewport, model.minutes)
+  const horizontalTravel = viewport.drive === 'left' || viewport.drive === 'right';
+  const drawingWindow = appleTV && horizontalTravel ? appleGuideDrawingWindow(viewport, model.minutes)
     : web || android && touch ? nativeTouchDrawingWindow(viewport, model.minutes)
       : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
   const { from: drawingFrom, to: drawingTo } = drawingWindow;

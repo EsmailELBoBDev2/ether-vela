@@ -264,15 +264,15 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat
         let requestedMinute: CGFloat?
-        let drive: Drive
+        let drive: Drive?
     }
-    private enum Drive: String { case rest, up, down, left, right }
+    private enum Drive: String { case left, right }
     private var lastWindow: Window?, serial = -1
     private var requestedMinute: CGFloat?
     private var loadedTime: [Range<CGFloat>]?
     private var lastWindowTime: CFTimeInterval = 0
     private var windowWork: DispatchWorkItem?
-    private var drive: Drive = .rest
+    private var drive: Drive?
     private var driveUntil: CFTimeInterval = 0
     private var driveWork: DispatchWorkItem?
     private var lastScrollOffset = CGPoint.zero
@@ -851,9 +851,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let offset = scrollView.contentOffset
         let verticalDelta = offset.y - lastScrollOffset.y
         lastScrollOffset = offset
-        if hasPosition, lineupAnchor == nil, abs(verticalDelta) > 1 {
-            trackDrive(verticalDelta > 0 ? .down : .up)
-        }
+        if drive != nil, abs(verticalDelta) > 1 { resetDrive() }
         probeFrames()
         updateChrome(); reportWindow()
         guard diagnostics else { return }
@@ -877,7 +875,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     }
     private func resetDrive() {
         driveWork?.cancel(); driveWork = nil
-        drive = .rest
+        drive = nil
         lastScrollOffset = collection.contentOffset
     }
     private func scheduleDriveRest() {
@@ -885,7 +883,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             guard let self else { return }
             self.driveWork = nil
             if CACurrentMediaTime() < self.driveUntil { self.scheduleDriveRest(); return }
-            self.drive = .rest
+            self.drive = nil
             self.reportWindow()
         }
         driveWork = work
@@ -904,8 +902,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             windowWork?.cancel(); windowWork = nil
             lastWindow = next; lastWindowTime = time
             let channel = channels.indices.contains(first) ? channels[first]["id"] as? String ?? "" : ""
-            var event: [String: Any] = ["first": first, "last": last, "from": from, "to": to,
-                                        "channel": channel, "drive": drive.rawValue]
+            var event: [String: Any] = ["first": first, "last": last, "from": from, "to": to, "channel": channel]
+            if let drive { event["drive"] = drive.rawValue }
             if let requestedMinute { event["requestedMinute"] = requestedMinute }
             onWindow(event)
         } else if windowWork == nil {
