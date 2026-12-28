@@ -276,7 +276,11 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
             drawing_->traceInput(input <= delivery ? input : 0, delivery, deliveryWall, handled);
         }
         if (down) held_ = key;
-        else if (held_ == key) held_.reset();
+        else if (held_ == key) {
+            held_.reset();
+            // The release resolves a tap to its final cell. Queue that paint now.
+            layer_->invalidate();
+        }
         requestFrame();
         return true;
     }
