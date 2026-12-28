@@ -2,7 +2,7 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from './native-data';
+import { appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -258,8 +258,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const { start: firstRow, end: endRow } = appleTV && lastPaintRow.current !== undefined
     ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
     : rowWindow(first, rows.length, visibleCount, touch ? undefined : 12);
-  const { from: drawingFrom, to: drawingTo } = web || android && touch ? nativeTouchDrawingWindow(viewport, model.minutes)
-    : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
+  const horizontalTravel = viewport.drive === 'left' || viewport.drive === 'right';
+  const drawingWindow = appleTV && horizontalTravel ? appleGuideDrawingWindow(viewport, model.minutes)
+    : web || android && touch ? nativeTouchDrawingWindow(viewport, model.minutes)
+      : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
+  const { from: drawingFrom, to: drawingTo } = drawingWindow;
   const pendingTail = !nowList && guideTailPending(listingModel, viewport.from, viewport.to);
   const data = useMemo(() => {
     const window = { from: drawingFrom, to: drawingTo };
