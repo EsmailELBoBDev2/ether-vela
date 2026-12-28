@@ -661,7 +661,12 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         glideOffset = scroll.contentOffset
         scroll.isScrollEnabled = false
         glideLane = (scroll as? CollectionRail)?.lane?.id
-        guard glideAnchor.park(in: self) else { stopGlide(); return }
+        glideAnchor.interrupt = { [weak self] press in
+            guard let self, press.type == .menu || press.type == .select else { return false }
+            let selected = self.stopGlide(restore: true)
+            return press.type == .select && self.press(selected, menu: false)
+        }
+        guard glideAnchor.park(in: self, coverShell: true) else { stopGlide(); return }
         poseGlide(focus)
         glideClock = BrowseHoldClock(start: CACurrentMediaTime())
         if BrowseGlideTrace.enabled { glideTrace = BrowseGlideTrace(direction.horizontal ? "rail" : layered ? "shelves" : "grid") }
@@ -672,7 +677,9 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     }
 
     override func focusItems(in rect: CGRect) -> [any UIFocusItem] {
-        if glideDirection != nil { return rect.intersects(glideAnchor.frame) ? [glideAnchor] : [] }
+        if glideDirection != nil {
+            return glideAnchor.superview === self && rect.intersects(glideAnchor.frame) ? [glideAnchor] : []
+        }
         return super.focusItems(in: rect)
     }
 
@@ -784,7 +791,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         return Int(ceil(width / max(1, cardWidth + lane.columnGap))) + 1
     }
 
-    private func stopGlide(restore: Bool = false) {
+    @discardableResult
+    private func stopGlide(restore: Bool = false) -> CollectionCell? {
         var target: CollectionCell?
         if restore, glideAnchor.isFocused, let scroll = glideView, let direction = glideDirection {
             let outlined = glideCard.flatMap { cell -> CollectionCell? in
@@ -809,6 +817,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         poseGlide(nil)
         if let target { requestFocus(target) }
         glideAnchor.removeFromSuperview()
+        return target
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [scroller] }

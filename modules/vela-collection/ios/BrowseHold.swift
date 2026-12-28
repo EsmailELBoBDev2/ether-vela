@@ -67,11 +67,12 @@ public enum BrowseDirection: String {
 /// separate operation, performed when travel ends.
 public final class BrowseFocusAnchor: UIView {
     private weak var shell: VelaHomeFocusScope?
+    var interrupt: ((UIPress) -> Bool)?
     public override var canBecomeFocused: Bool { true }
     public override var canBecomeFirstResponder: Bool { isFocused }
 
     public override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let unhandled = presses.filter { BrowseDirection(press: $0) == nil }
+        let unhandled = presses.filter { interrupt?($0) != true && BrowseDirection(press: $0) == nil }
         if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
     }
 
@@ -80,9 +81,7 @@ public final class BrowseFocusAnchor: UIView {
         if !unhandled.isEmpty { super.pressesChanged(unhandled, with: event) }
     }
 
-    public func park(in viewport: UIView) -> Bool {
-        frame = viewport.bounds
-        viewport.addSubview(self)
+    public func park(in viewport: UIView, coverShell: Bool = false) -> Bool {
         var ancestor = viewport.superview
         while let view = ancestor {
             if let scope = view as? VelaHomeFocusScope {
@@ -92,7 +91,16 @@ public final class BrowseFocusAnchor: UIView {
             }
             ancestor = view.superview
         }
-        Self.request(self)
+        // A focus search starts at the edge of the focused view. When the
+        // shell owns the viewport, include its fixed controls in that area.
+        let host = coverShell ? (shell ?? viewport) : viewport
+        frame = host.bounds
+        host.addSubview(self)
+        if let system = UIFocusSystem.focusSystem(for: self) {
+            system.requestFocusUpdate(to: self)
+            system.updateFocusIfNeeded()
+        }
+        if !isFocused { Self.request(self) }
         if isFocused { becomeFirstResponder(); return true }
         return false
     }
@@ -100,7 +108,13 @@ public final class BrowseFocusAnchor: UIView {
     public func unpark() {
         if shell?.parkedAnchor === self { shell?.parkedAnchor = nil }
         shell = nil
+        interrupt = nil
         resignFirstResponder()
+    }
+
+    public override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        if context.previouslyFocusedView === self, !context.focusHeading.isEmpty { return false }
+        return super.shouldUpdateFocus(in: context)
     }
 
     public static func request(_ view: UIView) {
