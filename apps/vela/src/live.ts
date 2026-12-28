@@ -11,8 +11,10 @@ import { LiveController, liveSource } from '@vela/skin/src/widgets/guide';
 import { preferences } from './data/preferences';
 
 const openingLineup = Platform.OS === 'ios' ? requireOptionalNativeModule<{
-  readOpeningLineup(): string | null;
-  writeOpeningLineup(value: string): void;
+  readOpeningLineup?(): string | null;
+  writeOpeningLineup?(value: string): void;
+  readScopedOpeningLineup?(scope: string): string | null;
+  writeScopedOpeningLineup?(scope: string, value: string): void;
 }>('VelaGuide') : null;
 
 // A player action updates the current route. Each request can start a fresh session even when it
@@ -67,8 +69,11 @@ export function useLiveController(store: Store, session: number | null, offered?
           previewMode: access.previewMode,
           memory: preferences,
           ...(openingLineup ? { openingMemory: {
-            read: () => openingLineup.readOpeningLineup(),
-            write: (value: string) => openingLineup.writeOpeningLineup(value),
+            read: () => openingLineup.readScopedOpeningLineup?.(access.scope) ?? openingLineup.readOpeningLineup?.() ?? null,
+            write: (value: string) => {
+              if (openingLineup.writeScopedOpeningLineup) openingLineup.writeScopedOpeningLineup(access.scope, value);
+              else openingLineup.writeOpeningLineup?.(value);
+            },
           } } : {}),
           guideView: viewerGuideView(store.getState()),
           onGuideView: change => store.guideViews.remember(change),

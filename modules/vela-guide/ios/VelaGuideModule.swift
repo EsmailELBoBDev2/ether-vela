@@ -2,14 +2,31 @@ import ExpoModulesCore
 import UIKit
 import React
 
+private let openingKey = "vela.guide.opening-lineup"
+private let recentOpeningScopes = "vela.guide.recent-opening-scopes"
+
 public final class VelaGuideModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaGuide")
         Function("writeGuideTrace") { (line: String) in GuideNativeDiagnostics.trace(line) }
-        Function("readOpeningLineup") { UserDefaults.standard.string(forKey: "vela.guide.opening-lineup") }
+        Function("readOpeningLineup") { UserDefaults.standard.string(forKey: openingKey) }
         Function("writeOpeningLineup") { (value: String) in
             guard value.utf8.count <= 64 * 1024 else { return }
-            UserDefaults.standard.set(value, forKey: "vela.guide.opening-lineup")
+            UserDefaults.standard.set(value, forKey: openingKey)
+        }
+        Function("readScopedOpeningLineup") { (scope: String) -> String? in
+            guard scope.utf8.count <= 512 else { return nil }
+            return UserDefaults.standard.string(forKey: "\(openingKey).viewer.\(scope)")
+        }
+        Function("writeScopedOpeningLineup") { (scope: String, value: String) in
+            guard scope.utf8.count <= 512, value.utf8.count <= 64 * 1024 else { return }
+            let storage = UserDefaults.standard
+            let recent = storage.stringArray(forKey: recentOpeningScopes) ?? []
+            storage.set(value, forKey: "\(openingKey).viewer.\(scope)")
+            guard recent.last != scope else { return }
+            let scopes = recent.filter { $0 != scope } + [scope]
+            for expired in scopes.dropLast(4) { storage.removeObject(forKey: "\(openingKey).viewer.\(expired)") }
+            storage.set(Array(scopes.suffix(4)), forKey: recentOpeningScopes)
         }
         View(VelaGuideRowView.self) {
             Events("onFocusProgramme", "onPressProgramme")
