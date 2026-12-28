@@ -36,6 +36,7 @@ export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): 
     guideLineup: adapter.guideLineup?.bind(adapter),
     guide: query => adapter.guide(query),
     guideWindow: adapter.guideWindow?.bind(adapter),
+    guideWindowCapacity: adapter.guideWindowCapacity?.bind(adapter),
     async tune(channelId, signal) {
       const mark = process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? (event: string) => {
         if (event === 'http_dispatch') previewTiming('dispatched', channelId);

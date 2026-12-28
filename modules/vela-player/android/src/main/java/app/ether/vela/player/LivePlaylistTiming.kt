@@ -6,6 +6,19 @@ internal fun livePlaylistTargetUs(advertisedUs: Long, longestUs: Long): Long {
   return minOf(advertisedUs, rounded)
 }
 
-/** A short startup segment can be followed by longer segments as the relay settles. */
-internal fun livePlaylistStartupReserveUs(advertisedUs: Long, targetUs: Long): Long =
-  if (targetUs in 1..3_000_000 && targetUs < advertisedUs) 7_000_000L else 0L
+internal const val LIVE_START_BUFFER_US = 3_500_000L
+
+internal fun buildsLiveReserve(advertisedUs: Long, targetUs: Long): Boolean =
+  targetUs in 1..3_000_000 && targetUs < advertisedUs
+
+/** Let a paced relay build reserve during playback. Once filled, tolerate the ordinary
+ * segment-to-segment drop without changing speed again at every playlist refresh. */
+internal class LiveBufferPace {
+  private var building = true
+
+  @Synchronized fun speed(bufferedUs: Long): Float {
+    if (bufferedUs >= 7_500_000L) building = false
+    if (bufferedUs < LIVE_START_BUFFER_US) building = true
+    return if (building) 0.95f else 1f
+  }
+}

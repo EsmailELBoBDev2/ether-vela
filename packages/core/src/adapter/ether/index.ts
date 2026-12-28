@@ -1188,6 +1188,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.GuideResponse>('GET', path, undefined, CACHED);
   }
 
+  guideWindowCapacity(): V.ServerCapabilities['liveGuideWindow'] {
+    return this.guideWindowLimits;
+  }
+
   async guideWindow(request: V.GuideWindowRequest): Promise<V.GuideWindowResponse | null> {
     const limits = this.guideWindowLimits;
     if (!limits || request.channelIds.length > limits.maxChannels || Date.parse(request.until) - Date.parse(request.from) > limits.maxWindowMinutes * 60000) return null;

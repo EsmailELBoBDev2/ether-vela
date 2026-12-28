@@ -18,8 +18,10 @@ import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LivePlaybackSpeedControl
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
@@ -208,6 +210,13 @@ internal class Media3Engine(
     .setLoadErrorHandlingPolicy(mediaErrors)
 
   @Volatile private var liveCadence: LivePlaylistCadence? = null
+  private var appliedLivePace = 1f
+  private var hasManualSpeed = false
+  private val liveSpeed = object : LivePlaybackSpeedControl by DefaultLivePlaybackSpeedControl.Builder().build() {
+    override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float =
+      liveCadence?.pace?.speed(bufferedDurationUs) ?: 1f
+  }
+
   private val mediaSources = object : MediaSource.Factory by defaultMediaSources {
     override fun createMediaSource(item: MediaItem): MediaSource {
       val config = item.localConfiguration
@@ -220,11 +229,14 @@ internal class Media3Engine(
       }
       val cadence = LivePlaylistCadence()
       liveCadence = cadence
+      val pacedItem = item.buildUpon().setLiveConfiguration(
+        item.liveConfiguration.buildUpon().setMinPlaybackSpeed(0.95f).build(),
+      ).build()
       return HlsMediaSource.Factory(mediaDataSource)
         .setSubtitleParserFactory(subtitleParsers)
         .setLoadErrorHandlingPolicy(mediaErrors)
         .setPlaylistParserFactory(cadence)
-        .createMediaSource(item)
+        .createMediaSource(pacedItem)
     }
   }
 
@@ -268,8 +280,9 @@ internal class Media3Engine(
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(startupSelector ?: selector)
     .setMediaSourceFactory(mediaSources)
+    .setLivePlaybackSpeedControl(liveSpeed)
     .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs) {
-      if (preview || shared) 0L else liveCadence?.fullScreenStartupReserveUs ?: 0L
+      if (liveCadence?.pace != null) LIVE_START_BUFFER_US else 0L
     })
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
@@ -648,6 +661,11 @@ internal class Media3Engine(
     windowedSubtitle(null)
     imageWindow.set(null)
     this.plan = plan
+    liveCadence = null
+    if (appliedLivePace != 1f) {
+      appliedLivePace = 1f
+      player.playbackParameters = PlaybackParameters.DEFAULT
+    }
     tracedVideoLoad = false
     originalUri = url.takeIf { plan?.selectedPath?.isOriginalFile == true }
     timeline = MediaTimeline.of(plan)
@@ -684,7 +702,7 @@ internal class Media3Engine(
       }
       builder.setMediaId(id)
     }
-    // Disable Media3's automatic live offset correction; explicit seeks still work.
+    // Keep the normal live path at source speed. The HLS factory enables pacing for eligible sources.
     if (plan?.live == true) builder.setLiveConfiguration(
       MediaItem.LiveConfiguration.Builder()
         .setTargetOffsetMs(plan.lowLatencySeconds?.times(1000)?.toLong()?.coerceAtLeast(250) ?: 18_000)
@@ -856,6 +874,18 @@ internal class Media3Engine(
     state.adaptiveBody = adaptive?.throughput?.latestBody?.let { mapOf("bytes" to it.bytes, "bps" to it.rateBps) }
     state.warmRung = adaptive?.ladder?.warmHint?.let { mapOf("variant" to it.variant, "attempt" to it.attempt) }
     val window = if (plan?.live == true) currentWindow() else null
+    // Media3 cannot invoke its live speed controller without PROGRAM-DATE-TIME.
+    // The same buffer-based rule works without a wall clock on those playlists.
+    if (!hasManualSpeed) {
+      val pace = liveCadence?.pace
+      val speed = if (pace != null && window?.isDynamic == true && window.windowStartTimeMs == C.TIME_UNSET) {
+        if (player.isPlaying) pace.speed(player.totalBufferedDuration * 1000L) else appliedLivePace
+      } else 1f
+      if (speed != appliedLivePace) {
+        appliedLivePace = speed
+        player.playbackParameters = PlaybackParameters(speed)
+      }
+    }
     val requested = timeshiftSeek
     if (requested != null) {
       if (window == null || window.durationMs <= 0) return
@@ -1100,6 +1130,8 @@ internal class Media3Engine(
   }
 
   override fun speed(value: Double) {
+    hasManualSpeed = value != 1.0
+    appliedLivePace = 1f
     updateTunneling(value.toFloat())
     player.playbackParameters = PlaybackParameters(value.toFloat())
   }

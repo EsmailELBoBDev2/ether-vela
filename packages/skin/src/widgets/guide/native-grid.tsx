@@ -373,12 +373,14 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       return before.from === after.from && before.to === after.to ? old : v;
     });
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
-    p.onViewport(p.rows, first, v.last - v.first, touch && web ? undefined : v.drive);
+    const retainRows = deliverDirect && !touch &&
+      controller?.setAndroidGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive);
+    if (!retainRows) p.onViewport(p.rows, first, v.last - v.first, touch && web ? undefined : v.drive);
     if (!p.nowList) {
       if (deliverDirect && !touch) {
         const { from, to } = androidTVGuideDrawingWindow(v, p.model.minutes);
         const near = androidTVGuideDrawingWindow({ ...v, drive: 'rest' }, p.model.minutes);
-        if (v.drive === 'left' || v.drive === 'right') p.onRange(from, to, { ...near, blockMinutes: 180 });
+        if (v.drive === 'left' || v.drive === 'right') p.onRange(from, to, { ...near, blockMinutes: v.drive === 'right' ? 360 : 180 });
         else p.onRange(from, to);
       } else if (!touch && (v.drive === 'left' || v.drive === 'right')) {
         // Stable three-hour buckets share earlier requests while the view moves
@@ -392,7 +394,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       } else p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
         Math.max(v.to, v.requestedMinute ?? v.to) + 120);
     }
-  }, [android, appleTV, deliverDirect, touch, web]);
+  }, [android, appleTV, controller, deliverDirect, touch, web]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
     if (e.action === 'filter') {

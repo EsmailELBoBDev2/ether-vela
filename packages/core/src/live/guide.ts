@@ -8,8 +8,9 @@ import { guideLineup, guideRowsBasis, setGuideRowsBasis } from './guide-rows';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
 import { guidePagesExpired, readGuidePages } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
+import { VelaError } from '../adapter/errors';
 import { localeContext, minute, msg, number, time, withLocale, type LocaleContext } from '../i18n';
-import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme } from '../wire';
+import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme, ServerCapabilities } from '../wire';
 
 /** A single bounded guide window. Times remain the server's original timestamps. */
 export interface GuideApi {
@@ -18,6 +19,7 @@ export interface GuideApi {
   guideLineup?(first?: (channels: Channel[]) => void, prefix?: (channels: readonly Channel[]) => void): Promise<Channel[] | null>;
   guide(query: GuideQuery): Promise<GuideResponse>;
   guideWindow?(query: GuideWindowRequest): Promise<GuideWindowResponse | null>;
+  guideWindowCapacity?(): ServerCapabilities['liveGuideWindow'];
 }
 
 export interface GuideProgramme {
@@ -136,7 +138,7 @@ function retainedListings(scope: GuideScope, id: string, from: number, until: nu
   }
 }
 /** Every page of one window, shared by the minute-by-minute re-projections of that window. */
-function listings(api: GuideApi, scope: GuideScope, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: { channels: Channel[]; anchor?: string }): Promise<Listings> {
+function listings(api: GuideApi, scope: GuideScope, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: { channels: Channel[]; anchor?: string }, warmOnly = false): Promise<Listings> {
   const { cache, listings: channelListings } = scope;
   const key = `${from}|${until}|${ids?.join(",") ?? "*"}|${initialLineup}|${opening ? 'opening' : ''}`;
   const hit = cache.get(key);
@@ -179,8 +181,9 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
       const ids = batch ?? wanted;
       const page = (async (): Promise<Map<string, ChannelListings>> => {
         const fromISO = new Date(from).toISOString(), untilISO = new Date(until).toISOString();
-        const bulk = batch && until - from <= 3 * HOUR ? await readGuideWindow(api, { channelIds: batch, from: fromISO, until: untilISO }) : null;
+        const bulk = batch && (warmOnly || until - from <= 3 * HOUR) ? await readGuideWindow(api, { channelIds: batch, from: fromISO, until: untilISO }) : null;
         if (bulk) return new Map(bulk.channels.map(row => [row.channelId, { archiveDays: row.archiveDays, programmes: row.programmes, ready: row.state === 'ready', expires: Date.parse(bulk.validUntil) }]));
+        if (warmOnly) throw new VelaError({ class: 'request', code: 'guide_window_unavailable', message: 'Guide window unavailable for background prefetch', retry: { allowed: false } }, 400);
         const programmes = await readGuidePages(cursor => {
           if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
             const root = globalThis as typeof globalThis & { __velaGuideQueries?: number };
@@ -582,6 +585,33 @@ export async function loadGuide(api: GuideApi, day: number, now: number, scope: 
   const started = Date.now();
   return guideRetry(scope).run(api, options?.clock ?? (() => now + Date.now() - started),
     guarded => projectGuide(guarded, day, now, guideScope(scope), images, localeJSON, channelIds, range, options), options?.scheduleRequest);
+}
+
+/** Warm listing rows without building another lineup or guide snapshot. */
+export async function warmGuideListings(api: GuideApi, scope: string, now: number, from: number, until: number,
+  ids: string[], scheduleRequest: GuideReadOptions['scheduleRequest'], clock: () => number, moving = false): Promise<void> {
+  const capacity = api.guideWindowCapacity?.();
+  const endOfGuide = Math.min(until, midnight(now, DAYS));
+  if (!capacity || capacity.maxWindowMinutes <= 0 || !ids.length || ids.length > capacity.maxChannels || endOfGuide <= from) return;
+  await guideRetry(scope).run(api, clock, async guarded => {
+    const cache = guideScope(scope);
+    if (capacity.maxWindowMinutes >= 720 && endOfGuide - from <= capacity.maxWindowMinutes * MINUTE) {
+      await listings(guarded, cache, from, endOfGuide, now, ids, undefined, false, undefined, true);
+      return;
+    }
+    const windows = [];
+    for (let day = from; day < endOfGuide;) {
+      const start = midnight(day, 0);
+      const end = midnight(day, 1);
+      windows.push(...guideWindows(day, Math.min(end, endOfGuide), start, end, capacity.maxWindowMinutes * MINUTE));
+      day = end;
+    }
+    const batchSize = moving ? 2 : 1;
+    for (let at = 0; at < windows.length; at += batchSize) {
+      await Promise.all(windows.slice(at, at + batchSize).map(({ from, until }) =>
+        listings(guarded, cache, from, until, now, ids, undefined, false, undefined, true)));
+    }
+  }, scheduleRequest);
 }
 
 async function projectGuide(api: GuideApi, day: number, now: number, scope: GuideScope, images?: Images, localeJSON?: string, channelIds?: string[], range?: { from: number; to: number }, options?: GuideReadOptions): Promise<GuideModel> {

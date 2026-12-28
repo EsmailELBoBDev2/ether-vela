@@ -487,6 +487,7 @@ export interface LiveTv {
   channels(cursor?: string, limit?: number, signal?: AbortSignal): Promise<V.Page<V.Channel>>;
   guide(query: V.GuideQuery): Promise<V.GuideResponse>;
   guideWindow?(query: V.GuideWindowRequest): Promise<V.GuideWindowResponse | null>;
+  guideWindowCapacity?(): V.ServerCapabilities['liveGuideWindow'];
 }
 
 /** Server-pushed events: a playback session's changes, and the viewer's (appearance first).
