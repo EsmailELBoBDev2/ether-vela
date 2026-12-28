@@ -54,10 +54,12 @@ import { guideRowDelivery } from '@vela/skin/src/widgets/guide/native-data';
 import type { NativeGuideGroupStripProps, NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
 type WireProps = Omit<NativeGuideProps, 'channels' | 'data' | 'groups' | 'foldProgress' | 'subscribeData'> & { lineup: string; data: string };
 type GuideDeliveryEvent = { nativeEvent: { delivery: number; needsFull?: boolean } };
+type GuideDeliveryView = { deliverData(json: string): Promise<void> };
 const AndroidSurface = Platform.OS === 'android' && Platform.isTV
-  ? requireNativeViewManager<Omit<WireProps, 'data'> & { ref?: React.Ref<{ deliverData(json: string): Promise<void> }>; onDataApplied(event: GuideDeliveryEvent): void }>('VelaGuide') : undefined;
+  ? requireNativeViewManager<Omit<WireProps, 'data'> & { ref?: React.Ref<GuideDeliveryView>; onDataApplied(event: GuideDeliveryEvent): void }>('VelaGuide') : undefined;
 const AndroidTouchSurface = Platform.OS === 'android' && !Platform.isTV
-  ? Animated.createAnimatedComponent(requireNativeViewManager<Omit<WireProps, 'onExit'> & {
+  ? Animated.createAnimatedComponent(requireNativeViewManager<Omit<WireProps, 'onExit' | 'data'> & {
+    ref?: React.Ref<GuideDeliveryView>;
     groups?: string;
     onFoldProgress?: (event: { nativeEvent: { progress: number } }) => void;
     onDataApplied(event: GuideDeliveryEvent): void;
@@ -121,7 +123,7 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
     return { generation, json: JSON.stringify({ generation, channels: props.channels }) };
   }, [props.channels]);
   const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
-  const view = useRef<{ deliverData(json: string): Promise<void> }>(null);
+  const view = useRef<GuideDeliveryView>(null);
   const { channels: _channels, data, subscribeData, foldProgress: _fold, groups: _groups, ...surface } = props;
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
@@ -156,7 +158,7 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
     return { generation, json: JSON.stringify({ generation, channels }) };
   }, [channels]);
   const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
-  const view = useRef<{ deliverData(json: string): Promise<void> }>(null);
+  const view = useRef<GuideDeliveryView>(null);
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
       const target = view.current;
