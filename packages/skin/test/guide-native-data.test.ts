@@ -1,9 +1,21 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
+
+test('Android TV carries through listings outside the confirmed priority answer for the same row', () => {
+  const base = { id: 'one', logo: 'channel-logo', listed: true, programmes: [
+    { id: 'earlier', at: 0, span: 30 }, { id: 'cancelled', at: 90, span: 30 }, { id: 'later', at: 240, span: 30 },
+  ] } as GuideChannel;
+  const runway = { ...base, logo: '', listingsLoaded: true, programmes: [
+    { id: 'replacement', at: 120, span: 30 },
+  ] } as GuideChannel;
+  const painted = mergeNativeTvGuideRow(base, runway, [{ from: 90, to: 210 }]);
+  expect(painted.programmes.map(p => p.id)).toEqual(['earlier', 'replacement', 'later']);
+  expect(painted.logo).toBe('channel-logo');
+});
 
 test('an Android delta formats and sends only replaced rows, even when the frame clock changes', () => {
   let formatted = 0;

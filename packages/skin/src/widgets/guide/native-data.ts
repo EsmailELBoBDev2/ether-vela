@@ -35,6 +35,23 @@ export function nativeTvRunwayAt(model: GuideModel, origin: number) {
   return value;
 }
 
+const tvPaintRows = new WeakMap<GuideChannel, { runway: GuideChannel; coverage: GuideModel['loadedRanges']; row: GuideChannel }>();
+export function mergeNativeTvGuideRow(base: GuideChannel | undefined, runway: GuideChannel,
+  coverage: NonNullable<GuideModel['loadedRanges']>): GuideChannel {
+  if (!base) return runway;
+  const cached = tvPaintRows.get(base);
+  if (cached?.runway === runway && cached.coverage === coverage) return cached.row;
+  const ids = new Set(runway.programmes.map(programme => programme.id));
+  const outside = base.programmes.filter(programme => !ids.has(programme.id) &&
+    !coverage.some(range => range.from < programme.at + programme.span && range.to > programme.at));
+  const programmes = [...outside, ...runway.programmes].sort((a, b) => a.at - b.at);
+  const row = core.placeGuideChannel(base, programmes.length > 0, programmes);
+  row.listingsLoaded = runway.listingsLoaded;
+  row.listingsUnavailable = runway.listingsUnavailable;
+  tvPaintRows.set(base, { runway, coverage, row });
+  return row;
+}
+
 export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number,
   compact = false, reuseDrawings = false) {
   const draw = androidGuideDrawing(look, small, touch, scale, height, startsAt);

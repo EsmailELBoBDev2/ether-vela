@@ -2,7 +2,7 @@ import { guideTailPending } from './timeline';
 import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTvRunwayAt, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTvRunwayAt, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -337,6 +337,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const runway = runwayModel ? nativeTvRunwayAt(runwayModel, startsAt) : undefined;
     const priorityRows = runway ? [...runway.rows.values()].filter(nearby) : [];
     const priorityIds = runway && new Set(priorityRows.filter(channel => channel.listingsLoaded).map(channel => channel.id));
+    const ordinaryRows = runway && new Map(payload.map(channel => [channel.id, channel]));
     const ticks = runway ? [...new Map([...runway.ticks, ...baseTicks].map(tick => [tick.minute, tick])).values()]
       .sort((a, b) => a.minute - b.minute) : baseTicks;
     const visible = prepared ? payload : payload.map(channel =>
@@ -358,7 +359,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       ...(priorityIds ? payload.filter(channel => !priorityIds.has(channel.id)) : payload)
         .map(channel => prepared(channel, window.from, window.to, pendingTail, marks)),
       ...priorityRows.filter(channel => channel.listingsLoaded)
-        .map(channel => prepared(channel, runway!.from, runway!.to, false, marks, runway!.coverage)),
+        .map(channel => {
+          const ordinary = ordinaryRows?.get(channel.id);
+          const row = mergeNativeTvGuideRow(ordinary, channel, runway!.coverage);
+          return prepared(row, ordinary ? Math.min(window.from, runway!.from) : runway!.from,
+            ordinary ? Math.max(window.to, runway!.to) : runway!.to, false, marks, runway!.coverage);
+        }),
     ];
     const touchStyle = touch ? nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets, androidTouch) : undefined;
