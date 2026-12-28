@@ -57,11 +57,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val frame = Choreographer.FrameCallback(::advance)
   private val logoQuiet = Runnable(::loadVisibleLogos)
 
-  private val programmeGate = GuideEventGate(100)
   private val windowGate = GuideEventGate(150)
   private var lastWindow: GuideWindow? = null
   private var heldKey = KeyEvent.KEYCODE_UNKNOWN
-  private var programmePending = false
   private var refocusPending = false
 
   var diagnostics = false
@@ -229,7 +227,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val wasFocused = isFocused
     pendingFocus = next.focus && !wasFocused
     fulfillFocus()
-    if (wasFocused || !isFocused) selectionChanged(trailing = true)
+    if (wasFocused || !isFocused) selectionChanged()
     windowAtRest = true
     requestFrame()
     return true
@@ -246,7 +244,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     isFocusable = value
     importantForAccessibility = if (value) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     if (value) {
-      programmeGate.reset()
       windowGate.reset()
       lastWindow = null
       pendingLineup?.let(lineupDecoder::submit)
@@ -303,9 +300,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (gainFocus) {
       if (diagnostics) measureLayers()
       refocusPending = true
-      if (ready) selectionChanged(trailing = true)
+      if (ready) selectionChanged()
     } else {
-      if (heldKey != KeyEvent.KEYCODE_UNKNOWN || programmePending) endDirection(wasFocused = true)
+      if (heldKey != KeyEvent.KEYCODE_UNKNOWN) endDirection(wasFocused = true)
       refocusPending = false
       onExit(mapOf("toolbar" to false))
     }
@@ -321,10 +318,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         if (event.repeatCount == 0) performClick()
       }
       else -> {
-        if (heldKey == KeyEvent.KEYCODE_UNKNOWN) {
-          programmeGate.reset()
-          windowGate.reset()
-        }
+        if (heldKey == KeyEvent.KEYCODE_UNKNOWN) windowGate.reset()
         heldKey = keyCode
         val current = data ?: return true
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0) {
@@ -386,7 +380,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun endDirection(wasFocused: Boolean = isFocused) {
     val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
     heldKey = KeyEvent.KEYCODE_UNKNOWN
-    if (hadInput || programmePending) selectionChanged(trailing = true, focused = wasFocused)
+    if (hadInput) selectionChanged(focused = wasFocused)
     windowAtRest = windowAtRest || hadInput
     requestFrame()
   }
@@ -440,19 +434,16 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (announce && accessibility.isEnabled) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED)
   }
 
-  private fun selectionChanged(trailing: Boolean = false, focused: Boolean = isFocused) {
-    if (!ready || !isAttachedToWindow) return
-    if (heldKey == KeyEvent.KEYCODE_UNKNOWN || programmeGate.take(SystemClock.uptimeMillis(), trailing)) {
-      emitProgramme(press = false, focused = focused)
-      updateAccessibility(announce = heldKey == KeyEvent.KEYCODE_UNKNOWN)
-    } else {
-      programmePending = true
-    }
+  private fun selectionChanged(focused: Boolean = isFocused) {
+    // The grid draws and prefetches while the key is held. Publish the selection on release
+    // so the programme header and preview never chase intermediate rows.
+    if (!ready || !isAttachedToWindow || heldKey != KeyEvent.KEYCODE_UNKNOWN) return
+    emitProgramme(press = false, focused = focused)
+    updateAccessibility(announce = true)
   }
 
   private fun emitProgramme(press: Boolean, focused: Boolean) {
     val channel = lineup.channels.getOrNull(selected) ?: return
-    programmePending = false
     refocusPending = false
     onProgramme(mapOf("channel" to channel.id, "minute" to minute, "startsAt" to data?.startsAt,
       "press" to press, "focused" to focused))
@@ -516,8 +507,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
     val moving = horizontal.moving || vertical.moving
     val held = heldKey != KeyEvent.KEYCODE_UNKNOWN
-    if (refocusPending && isFocused) selectionChanged(trailing = true)
-    if (programmePending && held) selectionChanged()
+    if (refocusPending && isFocused && !held) selectionChanged()
     if (movingBefore && !moving) windowAtRest = true
     reportWindow(current, windowAtRest && !moving && !held)
     removeCallbacks(logoQuiet)
@@ -562,7 +552,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     lastFrame = 0L
     removeCallbacks(logoQuiet)
     heldKey = KeyEvent.KEYCODE_UNKNOWN
-    programmePending = false
     refocusPending = false
     metrics.reset()
     renderer.clearFocusAndLogos()
