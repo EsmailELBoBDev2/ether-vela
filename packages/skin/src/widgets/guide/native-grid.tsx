@@ -340,7 +340,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       fontScale, still, groups, insets, androidTouch) : undefined;
     const result = { ...(web && { web: { look, still, small: small || compact } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
-      count: channelCount } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
+      count: channelCount } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
       rows: cached ? cached.map(entry => entry.row) : nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
       ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,

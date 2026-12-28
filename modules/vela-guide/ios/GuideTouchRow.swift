@@ -308,7 +308,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
             interior = next
             placeContents(next)
         }
-        let colour = hovered ? hover : normal
+        let colour = selected || hovered ? hover : normal
         if backgroundColor != colour { backgroundColor = colour }
         let traits: UIAccessibilityTraits = selected ? [.button, .selected] : .button
         if accessibilityTraits != traits { accessibilityTraits = traits }

@@ -105,6 +105,7 @@ private final class GuidePaintSlot {
 /// The rail is recycled separately from programme focus, and follows native scrolling per frame.
 private final class GuideRail: UIView {
     let image = UIImageView(), title = UILabel(), number = UILabel()
+    private let favourite = UIImageView(image: UIImage(systemName: "star.fill"))
     private let separator = CALayer(), logoTile = UIView()
     private lazy var logo = GuideLogoRequest(image)
     private var colourVersion = -1
@@ -117,7 +118,9 @@ private final class GuideRail: UIView {
         title.font = .systemFont(ofSize: 18, weight: .semibold); title.textColor = .white
         number.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); number.textColor = .lightGray
         logoTile.layer.cornerRadius = 10; logoTile.clipsToBounds = true
-        addSubview(logoTile); [image, title, number].forEach(addSubview)
+        favourite.contentMode = .scaleAspectFit
+        favourite.isHidden = true
+        addSubview(logoTile); [image, title, number, favourite].forEach(addSubview)
         layer.addSublayer(separator)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -128,8 +131,13 @@ private final class GuideRail: UIView {
         backgroundColor = palette[focused ? "railOn" : "rail"]; image.backgroundColor = .clear
         logoTile.backgroundColor = palette["logo"]; separator.backgroundColor = palette["separator"]?.cgColor
         title.textColor = palette["ink"]; number.textColor = palette["secondary"]
+        favourite.tintColor = palette["accent"]
     }
-    func show(_ channel: [String: Any]) {
+    func show(_ channel: [String: Any], starred: Bool) {
+        if favourite.isHidden == starred {
+            favourite.isHidden = !starred
+            setNeedsLayout()
+        }
         let nextTitle = channel["name"] as? String, nextNumber = channel["number"] as? String
         if title.text != nextTitle { title.text = nextTitle }; if number.text != nextNumber { number.text = nextNumber }
         logo.show(channel, size: CGSize(width: 52, height: 36), scale: window?.screen.scale ?? traitCollection.displayScale)
@@ -140,7 +148,9 @@ private final class GuideRail: UIView {
         logoTile.frame = CGRect(x: 62, y: (bounds.height - 48) / 2, width: 64, height: 48)
         image.frame = logoTile.frame.insetBy(dx: 6, dy: 6)
         separator.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
-        title.frame = CGRect(x: 132, y: 0, width: max(0, bounds.width - 140), height: bounds.height)
+        favourite.frame = CGRect(x: max(132, bounds.width - 24), y: (bounds.height - 14) / 2, width: 14, height: 14)
+        let right = favourite.isHidden ? bounds.width - 8 : favourite.frame.minX - 6
+        title.frame = CGRect(x: 132, y: 0, width: max(0, right - 132), height: bounds.height)
     }
 }
 
@@ -171,6 +181,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var paints: [GuidePaintSlot] = []
     private var paintVersion = 0
     private var emptyRows: [String: String] = [:]
+    private var favourites = Set<String>()
     private var accent: CGColor = UIColor.white.cgColor
     private var placeholderColor = guideInitialSurface.cgColor
     private var placeholderBorder = UIColor.lightGray.withAlphaComponent(0.22).cgColor
@@ -398,6 +409,7 @@ final class VelaGuideCollectionView: ExpoView {
         channels = lineup.channels; channelIndices = lineup.indices
         lastWindow = nil; pendingProgramme = nil; requestedMinute = nil
         resetDrive()
+        favourites.removeAll()
         previousCells.removeAll(); cacheOrder.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
         target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
@@ -444,7 +456,9 @@ final class VelaGuideCollectionView: ExpoView {
             if !openingCover.isHidden { openingCover.backgroundColor = backgroundColor }
             railHost.backgroundColor = colours["rail"]
             ruler.backgroundColor = colours["rail"]; dayLabel.textColor = colours["secondary"]
-            nowPill.backgroundColor = colours["now"]; nowLine.backgroundColor = colours["now"]; nowPill.textColor = colours["ink"]
+            nowPill.backgroundColor = colours["liveNow"] ?? colours["now"]
+            nowLine.backgroundColor = nowPill.backgroundColor
+            nowPill.textColor = colours["liveNowInk"] ?? colours["ink"]
             accent = (colours["accent"] ?? .white).cgColor
             placeholderColor = (colours["surface"] ?? guideInitialSurface).cgColor
             placeholderBorder = (colours["secondary"] ?? .lightGray).withAlphaComponent(0.22).cgColor
@@ -517,6 +531,10 @@ final class VelaGuideCollectionView: ExpoView {
         var updated: [String] = []
         for row in data["rows"] as? [[String: Any]] ?? [] {
             guard let id = row["id"] as? String else { continue }
+            let facts = row["android"] as? [String: Any]
+            if let starred = facts?["favourite"] as? Bool {
+                if starred { favourites.insert(id) } else { favourites.remove(id) }
+            }
             let loaded = row["loaded"] as? Bool == true
             let unavailable = row["unavailable"] as? Bool == true
             if loaded || unavailable {
@@ -545,6 +563,7 @@ final class VelaGuideCollectionView: ExpoView {
             let excess = drawingOrder.count - 256
             for id in drawingOrder.prefix(excess) {
                 drawings.removeValue(forKey: id); coverage.removeValue(forKey: id); emptyRows.removeValue(forKey: id)
+                favourites.remove(id)
             }
             drawingOrder.removeFirst(excess)
         }
@@ -1163,11 +1182,13 @@ final class VelaGuideCollectionView: ExpoView {
             let id = channel["id"] as? String ?? ""
             v.isHidden = false
             v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row, width: rail, height: layout.row)
-            v.colours(colours, version: colourVersion, focused: focusedPath?.section == index); v.show(channel)
+            v.colours(colours, version: colourVersion, focused: target?.section == index)
+            v.show(channel, starred: favourites.contains(id))
             let drawing = drawings[id]
             paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0.5
             if paint.channel != id || paint.version != paintVersion {
                 paint.channel = id; paint.version = paintVersion
+                if let focusFill = colours["focusFill"] { paint.view.focusFill = focusFill.cgColor }
                 let cells = drawing?["cells"] as? [Any] ?? []
                 let empty = cells.isEmpty ? emptyRows[id] : nil
                 paint.watch.text = empty
