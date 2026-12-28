@@ -220,7 +220,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     for (row in next.grid.rows) {
       val previous = rows[row.id]
       rows[row.id] = if (!row.loaded && !row.unavailable && previous?.loaded == true && row.intervals.cells.isEmpty())
-        previous.copy(favourite = row.favourite, group = row.group, progress = row.progress) else row
+        previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
+      else retainDrawing(row, previous)
     }
     if (old?.list != next.list) facts.clear()
     facts.putAll(next.facts)
@@ -234,6 +235,16 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     } else move(x, y)
     applyCommand()
     requestFrame()
+  }
+
+  private fun retainDrawing(row: GuideRow, previous: GuideRow?): GuideRow {
+    if (!row.loaded || row.unavailable || previous?.loaded != true || previous.startsAt != row.startsAt ||
+      previous.to < row.from || previous.from > row.to) return row
+    val from = minOf(row.from, maxOf(previous.from, row.from - 120))
+    val to = maxOf(row.to, minOf(previous.to, row.to + 120))
+    if (from == row.from && to == row.to) return row
+    return row.copy(from = from, to = to, intervals = GuideIntervals(
+      guideTouchRetainCells(previous.intervals.cells, row.intervals.cells, row.from, row.to, from, to)))
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -307,11 +318,19 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private fun moveAcrossTime(nextX: Double) {
     val target = nextX.coerceIn(0.0, g.maxX)
     val grid = data?.grid ?: return
-    // Each row in this payload is prepared for the same time window. Older cached rows may have
-    // a different origin, so use the current payload rather than the retained row map.
     val prepared = grid.rows.firstOrNull()
-    val covered = if (prepared == null) target
-      else guideTouchCoveredOffset(x, target, prepared.from * g.scale, prepared.to * g.scale, g.timeline)
+    var from = Double.NEGATIVE_INFINITY
+    var to = Double.POSITIVE_INFINITY
+    val first = g.rowAt(y).coerceIn(0, channels.size)
+    val last = (g.rowAt(y + g.body) + 1).coerceIn(first, channels.size)
+    for (index in first until last) {
+      val row = rows[channels[index].id] ?: continue
+      if (!row.loaded || !row.listed || row.unavailable || row.startsAt != grid.startsAt) continue
+      from = maxOf(from, row.from)
+      to = minOf(to, row.to)
+    }
+    val covered = guideTouchCoveredOffset(x, target, (if (from.isFinite()) from else prepared?.from ?: 0.0) * g.scale,
+      (if (to.isFinite()) to else prepared?.to ?: g.minutes) * g.scale, g.timeline)
     if (pointer >= 0) requestedMinute = g.requestedMinute(covered, target)
     move(covered, y)
   }

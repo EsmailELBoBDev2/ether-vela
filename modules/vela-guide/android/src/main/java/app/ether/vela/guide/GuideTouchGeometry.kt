@@ -32,6 +32,14 @@ internal fun guideTouchCoveredOffset(current: Double, target: Double, from: Doub
   return target.coerceIn(minOf(current, from), maxOf(current, last))
 }
 
+/** Keep cells beyond the replaced drawing window, with at most two hours of overlap on either side. */
+internal fun <T : GuideInterval> guideTouchRetainCells(previous: List<T>, incoming: List<T>,
+  from: Double, to: Double, keepFrom: Double, keepTo: Double): List<T> = buildList {
+  addAll(previous.filter { it.end > keepFrom && it.end <= from })
+  addAll(incoming)
+  addAll(previous.filter { it.start >= to && it.start < keepTo })
+}
+
 internal class GuideTouchGeometry {
   var width = 0f
   var height = 0f

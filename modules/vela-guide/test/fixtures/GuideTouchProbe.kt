@@ -1,5 +1,7 @@
 package app.ether.vela.guide
 
+private data class TouchCell(override val start: Double, override val end: Double) : GuideInterval
+
 fun main() {
   // A prepended day or different surface scale must keep the same wall-clock time at the left.
   val openingX = guideTimeOffset(1080.0, 6f, 1080.0, 1440.0)
@@ -41,6 +43,13 @@ fun main() {
   check(guideTouchCoveredOffset(600.0, 540.0, 240.0, 540.0, 120f) == 540.0)
   check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 540.0, 120f) == 600.0)
   check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 300.0, 120f) == 660.0)
+
+  val before = TouchCell(30.0, 60.0)
+  val replacement = TouchCell(75.0, 120.0)
+  val after = TouchCell(120.0, 150.0)
+  val previous = listOf(TouchCell(0.0, 30.0), before, TouchCell(60.0, 90.0), after, TouchCell(150.0, 180.0))
+  check(guideTouchRetainCells(previous, listOf(replacement), 60.0, 120.0, 30.0, 150.0) ==
+    listOf(before, replacement, after))
 
   val layout = GuideTouchGeometry().apply {
     width = 360f
