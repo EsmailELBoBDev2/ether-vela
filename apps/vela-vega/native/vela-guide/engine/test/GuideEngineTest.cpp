@@ -290,6 +290,26 @@ void rowDeltasKeepConfirmedRowsAndTickNatively() {
     CHECK(draw(engine).minutesLeft == "5 min left");
 }
 
+void compactListingsUseViewerTimeAndNativeEpisodeText() {
+    GuideEngine engine;
+    engine.setChannels(lineup(1));
+    engine.setSize(690, 200, 1);
+    auto frame = payload(0, 1, 0, 30);
+    std::string hours = "[";
+    for (int h = 0; h < 24; ++h) {
+        if (h) hours += ",";
+        hours += "[\"" + std::to_string(h) + ":\",\"\"]";
+    }
+    hours += "]";
+    const auto format = R"("format":{"interval":"{start}–{end}","episode":"S{season} E{episode}","offsets":[[-1440,360],[15,420]],"digits":["0","1","2","3","4","5","6","7","8","9"],"hours":)" + hours + "},\"startsAt\":";
+    replace(frame, "\"startsAt\":", format);
+    replace(frame, R"("id":"0-0","at":0,"span":30)", R"("id":"0-0","at":0,"span":30,"name":"Night market","facts":[0,1800000,"Lanterns",2,3,0])");
+    auto packet = GuideEngine::decodeData(frame);
+    CHECK(packet);
+    engine.applyData(*packet);
+    CHECK(engine.accessibilityDescription() == "Channel, Night market, 6:00–7:30 · S2 E3 · Lanterns");
+}
+
 void cacheAndNavigation() {
     GuideEngine engine;
     engine.setChannels(lineup(30));
@@ -525,6 +545,7 @@ int main(int argc, char** argv) {
     capturedPayload(argv[1]);
     logosFollowThePaintRows();
     rowDeltasKeepConfirmedRowsAndTickNatively();
+    compactListingsUseViewerTimeAndNativeEpisodeText();
     cacheAndNavigation();
     sustainedGlides();
     glidesWaitForListings();

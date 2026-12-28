@@ -1,5 +1,5 @@
 import { calendarDay, dateText } from '../i18n/date';
-import { guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme } from './guide-clock';
+import { guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme, type GuideProgrammeFacts } from './guide-clock';
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
@@ -449,6 +449,7 @@ function channelLogo(channel: Channel, images?: Images): string {
 
 interface Projection {
   channel: Channel; images: Images | undefined; locale: string; archive: boolean; archiveDays: number | undefined; loaded: boolean;
+  compactFacts: boolean;
   entries: Programme[]; live: Programme[]; value: GuideChannel;
 }
 
@@ -744,7 +745,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     if (!complete.done) throw new Error('Unexpected guide projection yield');
     return complete.value;
   };
-  function* projectRows(now: number, budget?: number): Generator<void, GuideModel> {
+  function* projectRows(now: number, budget?: number): Generator<GuideModel | undefined, GuideModel> {
     const today = midnight(now, 0);
     const day = Math.round((start - today) / DAY);
     const minutes = Math.round((end - start) / MINUTE);
@@ -793,6 +794,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
       return description;
     };
     const offer = { archive: !!options?.archive, timeshift: false };
+    const compactFacts = options?.rowBudgetMs !== undefined;
     const projectRow = (channel: Channel): GuideChannel => {
       const entries = grouped.get(channel.id) ?? [];
       const live = (currentByChannel.get(channel.id) ?? []);
@@ -802,6 +804,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
       if (previous && previous.channel === channel && previous.images === images && previous.locale === projectionLocale
         && previous.archive === offer.archive && previous.archiveDays === archiveDays && previous.loaded === loaded
         && previous.value.listingsUnavailable === window.unavailable.has(channel.id)
+        && (!compactFacts || previous.compactFacts)
         && sameListings(previous.entries, entries) && sameListings(previous.live, live)) return previous.value;
       const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
       const clockChannel = (at: number) => {
@@ -824,6 +827,15 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
         listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: loaded,
         programmes: entries.map(p => {
           const { from: a, until: b, labels } = facts(p);
+          let raw: GuideProgrammeFacts | undefined;
+          if (compactFacts) {
+            const depth = Math.max(0, archiveDays ?? 0);
+            const limit = a + depth * DAY;
+            const indefinite = p.catchUp === true || p.catchUp == null && !depth && p.startOver === true;
+            const replay = !offer.archive || p.catchUp === false ? 0
+              : indefinite ? Number.MAX_SAFE_INTEGER : limit >= b ? limit : 0;
+            raw = [a, b, p.episodeTitle ?? '', p.seasonNumber ?? 0, p.episodeNumber ?? 0, replay];
+          }
           const clockProgramme = (at: number) => {
             const airing = a <= at && at < b;
             const replay = programmeCatchUp(p, archiveDays, at, offer);
@@ -854,11 +866,11 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
             get artFit() { return labels.artFit; },
             airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
             at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
-          }, clockProgramme);
+          }, clockProgramme, raw);
         }),
       });
       if (entries.length || live.length) trackGuideChannel(value, clockChannel);
-      projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, archiveDays, loaded, entries, live, value });
+      projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, archiveDays, compactFacts, loaded, entries, live, value });
       return value;
     };
     const covered = new Set([...window.loaded, ...window.unavailable, ...grouped.keys(), ...currentByChannel.keys()]);
@@ -931,8 +943,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
         changed.add(at);
       }
       if (--remaining === 0 && priority.size < covered.size && options?.onVisible) {
-        options.onVisible(snapshot(channels.slice(), new Set(changed)));
-        yield;
+        yield snapshot(channels.slice(), new Set(changed));
       } else if (budget !== undefined && performance.now() >= deadline) {
         yield;
       } else {
@@ -959,6 +970,13 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     slice?.();
     if (step.done) { measure?.(); return step.value; }
     await yieldGuideRows(options);
+    if (step.value) {
+      checkCancelled();
+      const publish = guideTiming('publish visible rows');
+      options?.onVisible?.(step.value);
+      publish?.();
+      await yieldGuideRows(options);
+    }
   }
 }
 

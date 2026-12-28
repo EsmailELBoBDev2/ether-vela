@@ -265,28 +265,81 @@ Data dataFrom(const Json& raw) {
     return data;
 }
 
-void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data) {
-    const auto& logo = raw.get("logo");
-    if (logo.kind == Json::Kind::String) row.logo = logo.string;
-    const auto& rail = raw.get("android");
-    if (rail.get("favourite").kind == Json::Kind::Boolean) row.favourite = rail.get("favourite").flag();
-    if (rail.get("group").kind == Json::Kind::String) row.group = rail.get("group").string;
-    if (rail.get("progress").kind == Json::Kind::Number) {
-        row.progress = static_cast<float>(std::clamp(rail.get("progress").numeric() / 100.0, 0.0, 1.0));
-    } else {
-        row.progress.reset();
-    }
+std::string substitute(std::string text, std::string_view token, std::string_view value) {
+    const auto at = text.find(token);
+    if (at != std::string::npos) text.replace(at, token.size(), value);
+    return text;
+}
 
+std::string localizedDigits(int number, const Json& format) {
+    auto plain = std::to_string(number);
+    const auto& digits = format.get("digits").array;
+    if (digits.size() != 10) return plain;
+    std::string localized;
+    for (const char digit : plain) {
+        if (digit >= '0' && digit <= '9') localized += digits[digit - '0'].string;
+        else localized += digit;
+    }
+    return localized;
+}
+
+std::string localTime(double time, const Json& format) {
+    const auto& hours = format.get("hours").array;
+    if (hours.size() != 24 || !std::isfinite(time)) return {};
+    const auto minute = std::floor(time / millisecondsPerMinute);
+    double offset = 0;
+    for (const auto& change : format.get("offsets").array) {
+        if (change.array.size() != 2 || change.array[0].numeric() > minute) break;
+        offset = change.array[1].numeric();
+    }
+    const auto wall = static_cast<int>(std::fmod(std::fmod(minute + offset, 1440.0) + 1440.0, 1440.0));
+    const auto& hour = hours[wall / 60].array;
+    if (hour.size() != 2) return {};
+    const auto rest = wall % 60;
+    return hour[0].string + (rest < 10 ? localizedDigits(0, format) : "") +
+        localizedDigits(rest, format) + hour[1].string;
+}
+
+std::vector<Cell> readCells(const Json& raw, const Json& drawing, const Json& format, const Data& data) {
     std::unordered_map<std::string, const Json*> labels;
     for (const auto& cell : drawing.get("cells").array) labels.emplace(cell.get("id").string, &cell);
     std::vector<Cell> incoming;
-    std::unordered_set<std::string> ids;
     static const Json missing;
     for (const auto& geometry : raw.get("cells").array) {
         const auto& id = geometry.get("id").string;
         const double start = geometry.get("at").numeric() + data.origin;
         const double end = start + geometry.get("span").numeric();
         if (id.empty() || end <= start || !std::isfinite(end)) continue;
+        const auto& facts = geometry.get("facts").array;
+        if (facts.size() == 6) {
+            const auto& name = geometry.get("name").string;
+            const auto first = localTime(facts[0].numeric(), format);
+            const bool details = (end - start) * data.scale > 110;
+            std::string detail;
+            if (details) {
+                const auto last = localTime(facts[1].numeric(), format);
+                if (!first.empty() && !last.empty()) {
+                    detail = substitute(substitute(format.get("interval").string, "{start}", first), "{end}", last);
+                }
+                const auto season = facts[3].numeric(), episode = facts[4].numeric();
+                if (season > 0 && episode > 0 && season <= 1000000 && episode <= 1000000) {
+                    if (!detail.empty()) detail += " · ";
+                    detail += substitute(substitute(format.get("episode").string, "{season}",
+                        localizedDigits(static_cast<int>(season), format)), "{episode}",
+                        localizedDigits(static_cast<int>(episode), format));
+                }
+                if (!facts[2].string.empty()) {
+                    if (!detail.empty()) detail += " · ";
+                    detail += facts[2].string;
+                }
+            }
+            auto tone = colour(geometry.get("tone"), 0);
+            tone = (tone & 0xffffff00) | ((tone & 255) * 9 / 10);
+            incoming.push_back({start, end, id, end - start >= 10 ? name : "", std::move(detail), "",
+                geometry.get("recording").string, tone, false, false,
+                Cell::Clock{name, first, facts[5].numeric() / millisecondsPerMinute, details}, -1, {}});
+            continue;
+        }
         const auto it = labels.find(id);
         const auto& label = it == labels.end() ? missing : *it->second;
         const auto& flags = label.get("android");
@@ -302,9 +355,23 @@ void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data)
             incoming.back().clock = Cell::Clock{clock.get("name").string, clock.get("startLabel").string,
                 clock.get("replayUntil").numeric() / millisecondsPerMinute, clock.get("details").flag()};
         }
-        ids.insert(id);
     }
+    return incoming;
+}
 
+void updateRow(Row& row, const Json& raw, const Json& drawing, const Data& data, std::vector<Cell> incoming) {
+    const auto& logo = raw.get("logo");
+    if (logo.kind == Json::Kind::String) row.logo = logo.string;
+    const auto& rail = raw.get("android");
+    if (rail.get("favourite").kind == Json::Kind::Boolean) row.favourite = rail.get("favourite").flag();
+    if (rail.get("group").kind == Json::Kind::String) row.group = rail.get("group").string;
+    if (rail.get("progress").kind == Json::Kind::Number) {
+        row.progress = static_cast<float>(std::clamp(rail.get("progress").numeric() / 100.0, 0.0, 1.0));
+    } else {
+        row.progress.reset();
+    }
+    std::unordered_set<std::string_view> ids;
+    for (const auto& cell : incoming) ids.insert(cell.id);
     const double from = drawing.get("originX").numeric() / data.scale;
     const double to = from + drawing.get("width").numeric() / data.scale;
     const bool unavailable = rail.get("unavailable").flag(raw.get("unavailable").flag());
@@ -426,6 +493,7 @@ struct GuideEngine::DataPacket {
     Json raw;
     Data data;
     std::unordered_map<std::string_view, const Json*> drawings;
+    std::vector<std::vector<Cell>> cells;
 };
 
 struct GuideEngine::State {
@@ -1033,6 +1101,13 @@ std::shared_ptr<GuideEngine::DataPacket> GuideEngine::decodeData(std::string_vie
         for (const auto& drawing : packet->raw.get("drawings").array) {
             packet->drawings.emplace(drawing.get("channelId").string, &drawing);
         }
+        static const Json missing;
+        const auto& format = packet->raw.get("format");
+        for (const auto& row : packet->raw.get("rows").array) {
+            const auto drawing = packet->drawings.find(row.get("id").string);
+            packet->cells.push_back(readCells(row, drawing == packet->drawings.end() ? missing : *drawing->second,
+                format, packet->data));
+        }
         return packet;
     } catch (...) { return {}; }
 }
@@ -1079,12 +1154,15 @@ std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) 
         if (base == 0) for (auto& entry : s.rows) entry.second.revision = 0;
         static const Json missing;
         std::vector<Channel> fallback;
-        for (const auto& row : raw.get("rows").array) {
+        const auto& rows = raw.get("rows").array;
+        for (size_t index = 0; index < rows.size(); ++index) {
+            const auto& row = rows[index];
             const auto& id = row.get("id").string;
             if (id.empty()) continue;
             const auto drawing = packet.drawings.find(id);
             auto& stored = s.rows[id];
-            updateRow(stored, row, drawing == packet.drawings.end() ? missing : *drawing->second, s.data);
+            updateRow(stored, row, drawing == packet.drawings.end() ? missing : *drawing->second, s.data,
+                std::move(packet.cells[index]));
             stored.revision = delivery;
             if (!s.hasChannels) fallback.push_back(channelFrom(row));
         }

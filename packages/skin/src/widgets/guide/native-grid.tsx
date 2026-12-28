@@ -36,6 +36,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   directRowDelivery?: boolean;
   /** Budget background listing projection on this host's JS thread. */
   rowBudgetMs?: number;
+  /** A native worker formats raw listings and prepares their cell labels. */
+  compactListings?: true;
   /** This host frees the covered guide views while the full-screen live decoder is active. */
   releaseDuringPlayback?: boolean;
 };
@@ -288,8 +290,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const locale = localeContext();
   const startsAt = model.startsAt ?? fallbackStart.current;
   const deltaRows = Surface.rowDeltas === true && !nowList;
-  const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt) : undefined,
-    [deltaRows, look, small, touch, scale, row, startsAt, locale]);
+  const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings) : undefined,
+    [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings]);
   const androidClock = useMemo(() => deltaRows ? {
     locale: locale.formatLocale,
     minutesLeft: msg('live.minutesLeft', { minutes: '{minutes}' }),

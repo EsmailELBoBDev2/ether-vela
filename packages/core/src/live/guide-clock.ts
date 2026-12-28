@@ -3,14 +3,22 @@ import { guideRowById } from './guide-rows';
 
 type ProgrammeClock = Pick<GuideProgramme, 'airing' | 'ended' | 'progress' | 'remainingLabel' | 'startsLabel' | 'startsInLabel' | 'replay' | 'archiveRange'>;
 type ChannelClock = Pick<GuideChannel, 'now' | 'next' | 'nowId' | 'nowEnds' | 'nowProgress' | 'nowRemaining' | 'nextLabel' | 'nowArt' | 'nowEpisode' | 'nowGenre' | 'nowStartOver'>;
+export type GuideProgrammeFacts = readonly [start: number, end: number, episode: string, season: number, episodeNumber: number, replayUntil: number];
 const programmes = new WeakMap<GuideProgramme, (now: number) => ProgrammeClock>();
+const rawProgrammes = new WeakMap<GuideProgramme, GuideProgrammeFacts>();
 const channels = new WeakMap<GuideChannel, (now: number) => ChannelClock>();
 const channelViews = new WeakMap<GuideChannel, { now: number; value: GuideChannel }>();
 const snapshots = new WeakMap<GuideModel, { source: GuideModel; now: number }>();
 
-export function trackGuideProgramme(programme: GuideProgramme, clock: (now: number) => ProgrammeClock): GuideProgramme {
+export function trackGuideProgramme(programme: GuideProgramme, clock: (now: number) => ProgrammeClock,
+  facts?: GuideProgrammeFacts): GuideProgramme {
   programmes.set(programme, clock);
+  if (facts) rawProgrammes.set(programme, facts);
   return programme;
+}
+
+export function guideProgrammeFacts(programme: GuideProgramme): GuideProgrammeFacts | undefined {
+  return rawProgrammes.get(programme);
 }
 
 export function trackGuideChannel(channel: GuideChannel, clock: (now: number) => ChannelClock): GuideChannel {
@@ -23,7 +31,7 @@ export function placeGuideProgramme(programme: GuideProgramme, offset: number): 
   const placed = Object.defineProperties({} as GuideProgramme, Object.getOwnPropertyDescriptors(programme));
   placed.at += offset;
   const clock = programmes.get(programme);
-  return clock ? trackGuideProgramme(placed, clock) : placed;
+  return clock ? trackGuideProgramme(placed, clock, rawProgrammes.get(programme)) : placed;
 }
 
 export function placeGuideChannel(channel: GuideChannel, listed: boolean, entries: GuideProgramme[]): GuideChannel {

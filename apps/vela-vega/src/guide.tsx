@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { guideModelTrace } from '@vela/core';
+import { guideModelTrace, localeContext } from '@vela/core';
 import type { NativeSyntheticEvent, View } from 'react-native';
 import { guideRowDelivery } from '@vela/skin/src/widgets/guide/native-data';
 import type { NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
 import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/registerGeneratedViewConfig';
 import { config } from './config';
+import { vegaGuideFormat, type VegaGuideFormat } from './guide-format';
 import { vegaGuideReadWindow } from './guide-window';
 import { sendSurfaceCommand, useSurfaceArtwork, type ArtworkRequest } from './surface-artwork';
 import { hasVegaSurface } from './surface-availability';
@@ -76,7 +77,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
   const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
   const previous = useRef<readonly unknown[]>([]);
   const [recovery, recover] = useReducer((serial: number) => serial + 1, 0);
-  const encode = useCallback((data: NativeGuideProps['data']) => {
+  const encode = useCallback((data: NativeGuideProps['data'], format?: VegaGuideFormat) => {
     const started = props.diagnostics ? performance.now() : undefined;
     const { rows, drawings, ...frame } = data;
     const identity = [channels, active, data.startsAt, data.scale, data.row, recovery];
@@ -85,11 +86,11 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
     const packet = sender.send(rows, full);
     const changed = new Set(packet.rows.map(row => row.id));
     const sample = drawings[0];
-    const json = JSON.stringify({ ...frame, delivery: packet.delivery, rowDelta: { base: packet.base, keep: packet.keep },
+    const json = JSON.stringify({ ...frame, format, delivery: packet.delivery, rowDelta: { base: packet.base, keep: packet.keep },
       rows: packet.rows, drawings: drawings.filter(row => changed.has(row.channelId)),
       drawingStyle: sample && { colours: sample.colours, font: sample.font, titleSize: sample.titleSize, detailSize: sample.detailSize } });
     if (started !== undefined) guideModelTrace('native row encoding', Math.round((performance.now() - started) * 10) / 10, packet.rows.length, rows.length, packet.base);
-    if (config.guideDiagnostics && !tracedListings.current && drawings.some(row => row.cells.length)) {
+    if (config.guideDiagnostics && !tracedListings.current && rows.some(row => row.cells.length)) {
       tracedListings.current = true;
       console.info('VelaVega phase guideListingsReady');
     }
@@ -102,9 +103,14 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
   }, [sender]);
   useLayoutEffect(() => {
     if (!active) return;
-    const deliver = (value: NativeGuideProps['data']) => {
-      if (!ref.current) return;
-      const { json, delivery } = encode(value);
+    let listening = true;
+    let deliveryVersion = 0;
+    const deliver = async (value: NativeGuideProps['data']) => {
+      const version = ++deliveryVersion;
+      const cancelled = () => !listening || version !== deliveryVersion;
+      const format = await vegaGuideFormat(localeContext(), value.startsAt, value.minutes, cancelled);
+      if (!ref.current || cancelled()) return;
+      const { json, delivery } = encode(value, format);
       inFlight.current?.settle();
       return new Promise<void>(resolve => {
         const settle = () => {
@@ -119,7 +125,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
     };
     const unsubscribe = subscribeData ? subscribeData(deliver) : undefined;
     if (!subscribeData) void deliver(data);
-    return () => { unsubscribe?.(); inFlight.current?.settle(); };
+    return () => { listening = false; unsubscribe?.(); inFlight.current?.settle(); };
   }, [active, data, encode, subscribeData]);
   const commandJSON = useMemo(() => JSON.stringify(command), [command]);
   const readWindow: NativeGuideProps['onWindow'] = useCallback(({ nativeEvent }) => {
@@ -146,6 +152,7 @@ VegaGuideSurface.windowLogos = true;
 VegaGuideSurface.timePaintGutter = 120;
 VegaGuideSurface.rowDeltas = true;
 VegaGuideSurface.directRowDelivery = true;
+VegaGuideSurface.compactListings = true;
 VegaGuideSurface.rowBudgetMs = 8;
 VegaGuideSurface.releaseDuringPlayback = true;
 export const GuideSurface = available ? VegaGuideSurface : undefined;

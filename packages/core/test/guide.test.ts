@@ -56,8 +56,8 @@ test('publishes visible listings before the runway and retains their projected r
   const rows = guideClockRows(result);
   expect(first?.filter(row => row.listingsLoaded).map(row => row.id)).toEqual(['c2', 'c3']);
   expect(rows.every(row => row.listingsLoaded)).toBe(true);
-  expect(rows[2]).toBe(first?.[2]);
-  expect(rows[3]).toBe(first?.[3]);
+  expect(rows[2] === first?.[2]).toBe(true);
+  expect(rows[3] === first?.[3]).toBe(true);
   expect(yielded).toBeGreaterThanOrEqual(2);
   const reads = guideQueries.length;
   const repeated = await loadGuide(api, 0, NOW, cache, undefined, undefined, channels.map(c => c.id));
