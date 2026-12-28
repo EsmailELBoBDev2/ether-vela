@@ -107,14 +107,16 @@ function NativeChromeButton({
         else if (onActivate) onActivate(event as unknown as GestureResponderEvent);
         else onPress?.();
       }}>
-      <View collapsable={false} pointerEvents="none" aria-hidden style={{
-        flexDirection: 'row', alignItems: 'center', gap: look.size(roomy ? 10 : 6),
-        paddingHorizontal: text ? look.size(roomy ? 20 : 12) : 0, opacity: primary ? 0 : 1,
-      }}>{contents(look.ink)}</View>
-      <View collapsable={false} pointerEvents="none" aria-hidden style={{
-        position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center',
-        alignItems: 'center', flexDirection: 'row', gap: look.size(roomy ? 10 : 6), opacity: primary ? 1 : 0,
-      }}>{contents(look.inkInverse)}</View>
+      <View collapsable={false} pointerEvents="none" aria-hidden style={{ alignSelf: 'stretch', height: box, justifyContent: 'center' }}>
+        <View collapsable={false} style={{
+          flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: look.size(roomy ? 10 : 6),
+          paddingHorizontal: text ? look.size(roomy ? 20 : 12) : 0, opacity: primary ? 0 : 1,
+        }}>{contents(look.ink)}</View>
+        <View collapsable={false} style={{
+          position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center',
+          alignItems: 'center', flexDirection: 'row', gap: look.size(roomy ? 10 : 6), opacity: primary ? 1 : 0,
+        }}>{contents(look.inkInverse)}</View>
+      </View>
     </Surface>
   );
 }

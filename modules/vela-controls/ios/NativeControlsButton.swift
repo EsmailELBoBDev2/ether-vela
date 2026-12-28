@@ -115,9 +115,10 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
         outline.borderWidth = isFocused ? model.outlineWidth : 0
         outline.borderColor = ControlsModel.color(model.accent).cgColor
         CATransaction.commit()
-        if subviews.count >= 2 {
-            subviews[0].alpha = filled ? 0 : 1
-            subviews[1].alpha = filled ? 1 : 0
+        let faces = subviews.count == 1 ? subviews[0].subviews : subviews
+        if faces.count >= 2 {
+            faces[0].alpha = filled ? 0 : 1
+            faces[1].alpha = filled ? 1 : 0
         }
         transform = model.tv && isFocused && !model.still ? CGAffineTransform(scaleX: 1.1, y: 1.1) : .identity
     }
