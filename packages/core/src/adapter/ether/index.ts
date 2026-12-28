@@ -1227,7 +1227,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async setSurfaceSetting(id: string, enabled: boolean, mutation: V.Mutation): Promise<void> {
-    await this.http.request<unknown>('PUT', `/surfaces/${segment(id)}/setting`, { enabled, idempotencyKey: mutation.idempotencyKey }, { headers: { ...this.screenHeaders, 'Idempotency-Key': mutation.idempotencyKey } });
+    // Ether refuses any field but `enabled` here, so the key travels in the header only.
+    await this.http.request<unknown>('PUT', `/surfaces/${segment(id)}/setting`, { enabled }, { headers: { ...this.screenHeaders, 'Idempotency-Key': mutation.idempotencyKey } });
   }
 
   streamScreens(live: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
