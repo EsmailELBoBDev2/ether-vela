@@ -7,7 +7,7 @@ import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
 import { allowsOfflineRoute, isPlayableDownload, opensMediaPage, searchServers } from '@vela/core';
-import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
+import { appearanceAsset, installedDigest, installedDocumentInSteps, chosenSkin, packDocument } from '@vela/skin/src/installed';
 import type { SkinDocument } from '@vela/protocol/skin';
 // The app's state for its routes: the core store (sessions, servers, catalogue, search, playback,
 // live TV) under core's provider, the built-in skin documents, and the host each route draws
@@ -536,22 +536,36 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     };
   }, [store, session]);
   useEffect(() => {
-    let cancelled = false;
+    const abort = new AbortController();
     setInstalled([]);
-    void Promise.all((appearance?.docs ?? []).filter(ref => !DOCUMENTS.some(d => d.id === ref.id)).map(async ref => {
-      try {
-        const value = await store.appearance.document(ref.url);
-        // A document resolved on this device before is not resolved at every width again.
-        const known = `skin-resolved.${ref.id}`;
-        const digest = installedDigest(JSON.stringify(value) ?? '', RENDERER_VERSION);
-        const resolved = preferences.get(known) === digest;
-        const doc = installedDocument(value, origin, resolved);
-        if (doc.id !== ref.id) throw new Error('Skin id mismatch');
-        if (!resolved) void preferences.set(known, digest);
-        return doc;
-      } catch { console.info('Ignored invalid installed skin', ref.id); return null; }
-    })).then(docs => { if (!cancelled) setInstalled(docs.filter((d): d is SkinDocument => d !== null)); });
-    return () => { cancelled = true; };
+    const downloads = (appearance?.docs ?? []).filter(ref => !DOCUMENTS.some(d => d.id === ref.id)).map(ref =>
+      store.appearance.document(ref.url).then(value => ({ ref, value }), () => null));
+    // Keep downloads concurrent but validate one skin at a time. A burst of
+    // synchronous viewport resolutions can starve the TV's JS watchdog.
+    void (async () => {
+      const docs: SkinDocument[] = [];
+      for (const download of downloads) {
+        const entry = await download;
+        if (abort.signal.aborted) return;
+        if (!entry) continue;
+        const { ref, value } = entry;
+        try {
+          const known = `skin-resolved.${ref.id}`;
+          const digest = installedDigest(JSON.stringify(value) ?? '', RENDERER_VERSION);
+          const resolved = preferences.get(known) === digest;
+          const doc = await installedDocumentInSteps(value, origin, { resolved, signal: abort.signal });
+          if (abort.signal.aborted) return;
+          if (doc.id !== ref.id) throw new Error('Skin id mismatch');
+          if (!resolved) void preferences.set(known, digest);
+          docs.push(doc);
+        } catch {
+          if (abort.signal.aborted) return;
+          console.info('Ignored invalid installed skin', ref.id);
+        }
+      }
+      if (!abort.signal.aborted) setInstalled(docs);
+    })();
+    return () => abort.abort();
   }, [appearance, origin, store]);
   const documents = useMemo(() => [...DOCUMENTS, ...installed, ...(appearance?.packs ?? []).flatMap(pack => {
     const base = DOCUMENTS.find(d => d.id === pack.engine || (pack.engine === 'cinematic' && d === DOCUMENTS[0]));
