@@ -68,6 +68,7 @@ struct CollectionEngine {
     size_t imageRequests(ImageRequest* requests, size_t capacity) const noexcept;
     void setImageReady(std::string_view key, bool ready) noexcept;
     void setImageUnavailable(std::string_view key) noexcept;
+    bool visibleShelfReady() const noexcept;
     std::string_view accessibilityLabel() const noexcept;
     float headerOffset() const noexcept;
 

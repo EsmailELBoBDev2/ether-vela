@@ -32,6 +32,8 @@ using namespace apmf::iface::com::amazon::kepler::uitoolkit::view;
 using apmf::iface::com::amazon::kepler::input::events::KeyCode;
 using apmf::iface::com::amazon::kepler::input::events::KeyState;
 
+float homePosterRunway(View<IView> scroll, float advance);
+
 namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
@@ -99,10 +101,17 @@ struct HomeScrollView : ApmfBase<HomeScrollView, IViewDelegate, IViewLifecycleLi
             prepareShelf(focused, now);
         }
         if (next_) {
-            // Repeats keep the glide alive. Only this frame clock advances it.
-            const auto progress = std::min(1.f, std::chrono::duration<float, std::milli>(now - started_).count() / 200.f);
-            scroll_->scrollTo(start_ + stride_ * progress);
-            if (progress >= 1.f) {
+            // The frame clock supplies speed. Time spent waiting for artwork
+            // never accumulates into a jump when the shelf finishes loading.
+            const float elapsed = std::clamp(std::chrono::duration<float, std::milli>(now - lastFrame_).count(), 0.f, 50.f);
+            lastFrame_ = now;
+            const float remaining = stride_ - advanced_;
+            const float step = homePosterRunway(scroll_, std::min(remaining, stride_ * elapsed / 200.f));
+            if (step > 0) {
+                advanced_ += step;
+                scroll_->scrollTo(start_ + advanced_);
+            }
+            if (stride_ - advanced_ < .25f) {
                 focusShelf();
                 next_ = nullptr;
                 if (releasing_) finish();
@@ -145,9 +154,10 @@ private:
         // SDK focus can skip to a much farther control when the adjacent shelf
         // has not mounted. Wait by the loaded edge instead of jumping there.
         if (stride <= 1 || stride > scroll_->getSize().height) return;
-        started_ = now;
+        lastFrame_ = now;
         start_ = scroll_->getScrollPosition();
         stride_ = stride;
+        advanced_ = 0;
         next_ = candidate;
         findAfter_ = {};
     }
@@ -174,8 +184,8 @@ private:
     View<IViewContext> context_;
     Ptr<IScrollableView> scroll_;
     Ptr<IView> next_;
-    Clock::time_point lastRepeat_, started_, findAfter_;
-    float start_ = 0, stride_ = 0;
+    Clock::time_point lastRepeat_, lastFrame_, findAfter_;
+    float start_ = 0, stride_ = 0, advanced_ = 0;
     bool downHeld_ = false, releasing_ = false;
 };
 

@@ -218,7 +218,7 @@ export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, chil
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       const lite = liteRender();
-      const reach = windowShelves ? 1 : viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite, !rowMoved.current, restReach);
+      const reach = windowShelves ? (moving ? 1.5 : 1) : viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite, !rowMoved.current, restReach);
       const visible = lazyNear(axis, rect, screen, reach);
       const nextShelf = () => cursor?.needs(slot, at, x, screen.width);
       const near = visible || nextShelf();
@@ -327,14 +327,26 @@ const WindowedShelf = memo(function WindowedShelf({ children }: { children: Reac
   const top = useRef<number | undefined>(undefined);
   const [shown, setShown] = useState(true);
   const mounted = useRef(shown);
+  const motion = useRef({ offset: 0, at: 0, lead: 0 });
   const scroll = route?.scrollY;
   const check = useCallback(() => {
     const contentY = top.current;
     if (contentY === undefined || !scroll) return;
     const screen = Dimensions.get('window').height;
-    const y = contentY - scroll.get();
+    const offset = scroll.get();
+    const y = contentY - offset;
+    const now = performance.now();
+    const sample = motion.current;
+    const elapsed = now - sample.at;
+    if (offset !== sample.offset || elapsed > 180) {
+      sample.lead = elapsed > 0 && elapsed < 180
+        ? Math.max(-screen / 2, Math.min(screen / 2, (offset - sample.offset) * 500 / elapsed)) : 0;
+      sample.offset = offset;
+      sample.at = now;
+    }
     const margin = screen * (mounted.current ? 2 : 1);
-    const near = y + height.current > -margin && y < screen + margin;
+    const near = y + height.current > -margin + Math.min(0, sample.lead) &&
+      y < screen + margin + Math.max(0, sample.lead);
     if (near !== mounted.current) {
       mounted.current = near;
       setShown(near);

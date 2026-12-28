@@ -1345,6 +1345,11 @@ void CollectionEngine::setImageUnavailable(std::string_view key) noexcept {
     try { state->unavailable.emplace(key); } catch (...) {}
 }
 
+bool CollectionEngine::visibleShelfReady() const noexcept {
+    return !state || !state->horizontal || state->lanes.empty() ||
+        (state->measured() && state->shelfReady(0));
+}
+
 std::string_view CollectionEngine::accessibilityLabel() const noexcept {
     if (!state || !state->hasCursor()) return {};
     const auto& s = *state;
