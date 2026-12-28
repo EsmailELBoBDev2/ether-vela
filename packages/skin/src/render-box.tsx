@@ -65,7 +65,7 @@ import { itemKey as vocabularyKey, type Card, type Ctx, type Env } from './vocab
 import { itemKey, items } from './screen/items';
 import { luminance } from './screen/colour';
 import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
-import { GEOMETRY, guidedScrollStyles, partition, rowGuideStyles, scrollGuide, scrollStyles } from './scroll-styles';
+import { collectionHeaderStyle, GEOMETRY, guidedScrollStyles, partition, rowGuideStyles, scrollGuide, scrollStyles } from './scroll-styles';
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { homeViewportClipping } from './viewport-clipping';
@@ -1169,7 +1169,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         connectPager={connectNativePager} onPagerScroll={nativePagerScroll} style={horizontal
         ? [outerStyle as ViewStyle, { width: '100%', height: nativePlan.height }]
         : [ROUTE_SCROLL, outerStyle as ViewStyle]}>
-        {horizontal ? undefined : <View style={contentStyle as ViewStyle}>{content}</View>}
+        {horizontal ? undefined : <View style={collectionHeaderStyle(contentStyle) as ViewStyle}>{content}</View>}
       </CollectionView>
     ) : (
       <AScroll ref={scrollRef as never} horizontal={horizontal} scrollEnabled={!pointerRow} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
