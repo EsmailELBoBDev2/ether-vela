@@ -31,8 +31,16 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val logos = GuideLogos(context, ::requestFrame)
   private val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
   private val clock = Choreographer.getInstance()
-  private val lineupDecoder = GuideDecoder(::decodeLineup, ::applyLineup)
-  private val dataDecoder = GuideDecoder(::decodeData, ::applyData)
+  private val lineupDelivery = GuideLineupDelivery<GuideLineup, GuideData>()
+  private val lineupDecoder = GuideDecoder(::decodeTouchLineup) { value ->
+    pendingLineup = null
+    lineupDelivery.lineup(value.generation, value.value)
+    applyPending()
+  }
+  private val dataDecoder = GuideDecoder(::decodeData) { value ->
+    lineupDelivery.frame(value.lineupGeneration, value)
+    applyPending()
+  }
   private val deliveries = GuideRowDelivery()
   private var lineup = GuideLineup(emptyList())
   private val rows = object : LinkedHashMap<String, GuideRow>(256, 0.75f, true) {
@@ -55,6 +63,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private val horizontal = GuideScroll()
   private val vertical = GuideScroll()
+  private val runwayGate = GuideRunwayGate()
   private var scheduled = false
   private var needsPrepare = true
   private var lastFrame = 0L
@@ -68,6 +77,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var lastDrive = ""
   private var lastWindow: GuideWindow? = null
   private var heldKey = KeyEvent.KEYCODE_UNKNOWN
+  private var heldAt = 0L
+  private var heldMeasured = false
   private var refocusPending = false
 
   var diagnostics = false
@@ -142,8 +153,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (active) dataDecoder.submit(json)
   }
 
+  private fun applyPending() {
+    val (replacement, frame) = lineupDelivery.take() ?: return
+    replacement?.let(::applyLineup)
+    applyData(frame)
+  }
+
   private fun applyLineup(value: GuideLineup) {
-    pendingLineup = null
     if (diagnostics && lineup.channels.size != value.channels.size) {
       Log.i("VelaGuide", "diagnostic lineup channels=${value.channels.size}")
     }
@@ -375,8 +391,15 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
       else -> {
         if (heldKey == KeyEvent.KEYCODE_UNKNOWN) windowGate.reset()
-        if (heldKey != keyCode) travelSpeed = 0.0
+        val began = heldKey != keyCode
         heldKey = keyCode
+        if (began) {
+          travelSpeed = 0.0
+          heldAt = SystemClock.uptimeMillis()
+          heldMeasured = false
+          runwayGate.reset(heldAt)
+          if (diagnostics) logTravel(current = data, elapsed = 0L)
+        }
         val current = data ?: return true
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP && selected == 0) {
           if (event.repeatCount == 0) {
@@ -386,6 +409,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
           if (event.repeatCount > 0) {
             if (travelSpeed == 0.0) {
+              runwayGate.reset(SystemClock.uptimeMillis())
               travelAnchor = (minute * current.scale - horizontal.position).coerceIn(0.0, timelineWidth(current))
               requestedEdge = null
             }
@@ -441,7 +465,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
     }
     selected = selected.coerceIn(0, lineup.channels.lastIndex)
-    if (repeat && selected != oldRow && !rowRunway(selected, current)) selected = oldRow
+    if (repeat && selected != oldRow && !allowRowTravel(selected, selected.compareTo(oldRow), current)) selected = oldRow
     if (selected != oldRow) requestedEdge = null
     if (selected != oldRow || minute != oldMinute) {
       positioned = true
@@ -450,20 +474,51 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     }
   }
 
-  private fun rowRunway(next: Int, current: GuideData): Boolean {
+  private fun allowRowTravel(next: Int, direction: Int, current: GuideData): Boolean {
     val height = bodyHeight(current)
-    val top = bandOffset(next * current.row.toDouble(), current.row.toDouble(), vertical.target,
-      height, lineup.channels.size * current.row.toDouble())
-    val first = (top / current.row).toInt().coerceIn(0, lineup.channels.size)
-    val end = ceil((top + height) / current.row).toInt().coerceIn(first, lineup.channels.size)
+    val rowSize = current.row.toDouble()
+    val count = lineup.channels.size
+    val top = bandOffset(next * rowSize, rowSize, vertical.target, height, count * rowSize)
+    val wanted = if (direction > 0) ceil((top + height) / rowSize).toInt().coerceIn(1, count) - 1
+      else floor(top / rowSize).toInt().coerceIn(0, count - 1)
+    val edge = if (direction > 0) ceil((vertical.position + height) / rowSize).toInt().coerceIn(1, count) - 1
+      else floor(vertical.position / rowSize).toInt().coerceIn(0, count - 1)
+    if ((wanted - edge) * direction < 0) return true
     val left = horizontal.position / current.scale
     val right = left + timelineWidth(current) / current.scale
-    return (first until end).all { position ->
-      val row = rows[lineup.channels[position].id] ?: return@all false
+    var position = edge
+    while (position in 0 until count && (position - edge) * direction <= 8) {
+      val row = rows[lineup.channels[position].id] ?: break
       val offset = row.originIn(current.startsAt)
       val cell = row.intervals.cells.getOrNull(row.intervals.firstEndingAfter(left - offset))
-      cell?.let { it.start + offset < right } ?: (row.unavailable || row.loaded && !row.listed && left >= row.from + offset && left < row.to + offset)
+      val confirmedEmpty = row.unavailable || row.loaded && !row.listed && left >= row.from + offset && left < row.to + offset
+      val filled = cell?.let { it.start + offset < right } ?: confirmedEmpty
+      if (!filled) break
+      position += direction
     }
+    val now = SystemClock.uptimeMillis()
+    val waiting = runwayGate.waiting(now, (position - direction).toDouble() * direction, position != edge)
+    if (position !in 0 until count || (position - wanted) * direction >= 2) return true
+    return !waiting && runwayGate.takeUncoveredRow(now)
+  }
+
+  private fun timeRunway(edge: Double, direction: Int, current: GuideData): Double {
+    var runway = minOf(180.0, guideTimeRunway(edge, direction.toDouble(), current.loadedRanges))
+    val first = floor(vertical.position / current.row).toInt().coerceIn(0, lineup.channels.size)
+    val end = ceil((vertical.position + bodyHeight(current)) / current.row).toInt().coerceIn(first, lineup.channels.size)
+    for (position in first until end) {
+      val row = rows[lineup.channels[position].id] ?: return 0.0
+      if (row.unavailable) continue
+      val localEdge = edge - row.originIn(current.startsAt)
+      if (row.loaded && !row.listed) {
+        val available = if (direction > 0) row.to - localEdge else localEdge - row.from
+        runway = minOf(runway, maxOf(0.0, available - 30.0))
+      } else {
+        runway = row.intervals.runway(localEdge, direction, runway)
+      }
+      if (runway <= 0) break
+    }
+    return runway
   }
 
   private fun pageRows(current: GuideData) = maxOf(1, floor(bodyHeight(current) / current.row).toInt())
@@ -594,10 +649,12 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val elapsed = if (lastFrame == 0L) 1.0 / 60 else ((frameTime - lastFrame) / 1e9).coerceIn(0.0, 0.05)
     lastFrame = frameTime
     if (travelSpeed != 0.0) {
-      val edge = (horizontal.position + if (travelSpeed > 0) timelineWidth(current) else 0.0) / current.scale
-      val runway = guideTimeRunway(edge, travelSpeed, current.loadedRanges)
-      val speed = kotlin.math.sign(travelSpeed) * minOf(kotlin.math.abs(travelSpeed), runway / 0.55)
-      val next = guideTravelMinute(minute, speed, elapsed, current.minutes)
+      val direction = if (travelSpeed > 0) 1 else -1
+      val edge = (horizontal.position + if (direction > 0) timelineWidth(current) else 0.0) / current.scale
+      val runway = timeRunway(edge, direction, current)
+      val waiting = runwayGate.waiting(SystemClock.uptimeMillis(), edge * direction + runway, runway > 0.0)
+      val step = guideRunwayStep(kotlin.math.abs(travelSpeed), runway, elapsed, waiting)
+      val next = guideTravelMinute(minute, step * direction, 1.0, current.minutes)
       if (next != minute) {
         minute = next
         horizontal.snap(guideTimeOffset(minute - travelAnchor / current.scale, current.scale,
@@ -606,6 +663,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
     } else horizontal.advance(elapsed)
     vertical.advance(elapsed)
+    if (diagnostics && heldKey != KeyEvent.KEYCODE_UNKNOWN && !heldMeasured) {
+      val sincePress = SystemClock.uptimeMillis() - heldAt
+      if (sincePress >= 5_000) {
+        heldMeasured = true
+        logTravel(current, sincePress)
+      }
+    }
     if (needsPrepare || movingBefore) {
       val shift = !needsPrepare && previousX == horizontal.position && renderer.shiftRows(vertical.position, lineup.channels.size)
       if (!shift) {
@@ -627,6 +691,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (!moving && !held) postDelayed(logoQuiet, 110)
     if (moving || travelSpeed != 0.0 || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
     else lastFrame = 0L
+  }
+
+  private fun logTravel(current: GuideData?, elapsed: Long) {
+    if (current == null) return
+    Log.i("VelaGuide", "diagnostic held distance key=$heldKey elapsed=$elapsed row=${vertical.position / current.row} left=${horizontal.position / current.scale}")
   }
 
   private fun reportWindow(current: GuideData, trailing: Boolean) {

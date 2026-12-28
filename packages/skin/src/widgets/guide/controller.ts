@@ -136,7 +136,7 @@ export class LiveController {
   private guideIds: string[] = [];
   private guideIdsKey = "";
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
-  private guideLookahead: GuideRange | undefined;
+  private guideLookahead: (GuideRange & { blockMinutes?: number }) | undefined;
   private guideOpenedAt: number | undefined;
   private lastLineupCheck: number | undefined;
   private openingTuneOrder: readonly string[] | undefined;
@@ -384,14 +384,14 @@ export class LiveController {
     this.rowMotion = undefined;
   }
 
-  setGuideRange(from: number, to: number, near?: GuideRange): void {
+  setGuideRange(from: number, to: number, near?: GuideRange & { blockMinutes?: number }): void {
     if (near) {
       if (this.guideLookahead?.from === from && this.guideLookahead.to === to) return;
       if (this.guideRange?.from === from && this.guideRange.to === to) {
         this.setRequestedGuideRange(from, to, true);
         return;
       }
-      this.guideLookahead = { from, to };
+      this.guideLookahead = { from, to, blockMinutes: near.blockMinutes };
       this.setRequestedGuideRange(near.from, near.to, true);
       // Advancing to the full range needs a completion even if the near
       // request fits inside the current three-hour query boundaries.
@@ -1047,12 +1047,19 @@ export class LiveController {
     }
   }
 
-  private advanceLookahead(lookahead: GuideRange | undefined, previousGuide: GuideModel | null): void {
+  private advanceLookahead(lookahead: typeof this.guideLookahead, previousGuide: GuideModel | null): void {
     const guide = this.guide;
     if (!lookahead || this.guideLookahead !== lookahead || !guide) return;
     const added = prependOffset(previousGuide?.dayStarts ?? {}, guide.dayStarts ?? {}, previousGuide?.startsAt, guide.startsAt);
-    this.guideLookahead = undefined;
-    this.setRequestedGuideRange(lookahead.from + added, lookahead.to + added, true);
+    const target = { from: lookahead.from + added, to: lookahead.to + added };
+    const block = lookahead.blockMinutes;
+    const current = this.guideRange;
+    const next = block && current ? {
+      from: Math.max(target.from, current.from - block),
+      to: Math.min(target.to, current.to + block),
+    } : target;
+    this.guideLookahead = next.from === target.from && next.to === target.to ? undefined : { ...target, blockMinutes: block };
+    this.setRequestedGuideRange(next.from, next.to, true);
   }
 
   private armUnavailableRows(): void {

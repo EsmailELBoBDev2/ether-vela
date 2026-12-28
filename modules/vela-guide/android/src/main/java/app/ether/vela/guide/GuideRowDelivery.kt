@@ -25,3 +25,33 @@ internal class GuideRowDelivery {
     return Decision.Apply
   }
 }
+
+/** Lineups and frames decode independently. A future frame must never be trimmed or acknowledged
+ * against an older lineup, and a staged lineup must not replace the visible one by itself. */
+internal class GuideLineupDelivery<L, F> {
+  private data class Versioned<T>(val generation: Long, val value: T)
+  private var applied = 0L
+  private var lineup: Versioned<L>? = null
+  private var frame: Versioned<F>? = null
+
+  fun lineup(generation: Long, value: L) {
+    if (generation > applied && generation >= (lineup?.generation ?: 0L)) lineup = Versioned(generation, value)
+  }
+
+  fun frame(generation: Long, value: F) {
+    if (generation >= applied && generation >= (frame?.generation ?: 0L)) frame = Versioned(generation, value)
+  }
+
+  fun take(): Pair<L?, F>? {
+    val next = frame ?: return null
+    if (next.generation == applied) {
+      frame = null
+      return null to next.value
+    }
+    val replacement = lineup?.takeIf { it.generation == next.generation } ?: return null
+    applied = replacement.generation
+    lineup = null
+    frame = null
+    return replacement.value to next.value
+  }
+}
