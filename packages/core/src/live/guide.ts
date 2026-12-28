@@ -778,7 +778,7 @@ function projectGuideProgramme(p: Programme, { from: a, until: b, labels }: Guid
             ? msg('live.startsTomorrow', { time: labels.startLabel }) : msg('live.startsOn', { day: weekday.format(a), time: labels.startLabel }));
       },
       replay: replay && (p.id || archiveRange) ? replay : '' as const,
-      archiveRange,
+      ...(archiveRange ? { archiveRange } : {}),
     };
   };
   return trackGuideProgramme({
