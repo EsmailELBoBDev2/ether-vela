@@ -70,6 +70,7 @@ import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { homeViewportClipping } from './viewport-clipping';
 import { moveWebRowFocus } from './web-row-navigation';
+import { listenForWebWheel } from './web-wheel';
 import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
 import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
@@ -831,6 +832,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   // header offscreen when native focus reveals the game's first action.
   const pluginFrame = !!route && env.route === 'screen' && node === host.doc.pluginPage;
   const routeScroll = !!route && !clipsModal && !pluginFrame;
+  const collectionPage = env.route === 'home' || env.route === 'library' || env.route === 'title' || env.route === 'search';
+  const wheelHorizontal = !route && !!fx.scrollX && !fx.scrollY;
+  const smoothWheel = web && !env.small && !env.still && collectionPage
+    && (routeScroll || !pluginFrame && (fx.scrollX || fx.scrollY));
+  useLayoutEffect(() => {
+    if (!smoothWheel) return;
+    const element = scrollRef.current?.getNativeScrollRef?.();
+    if (element instanceof HTMLElement) return listenForWebWheel(element, wheelHorizontal);
+  }, [smoothWheel, wheelHorizontal]);
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
   const pinAtTop = () => pinOpeningScroll(opened.current, Date.now(),
@@ -966,12 +976,16 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     if (web && typeof ResizeObserver !== 'undefined' && repeat?.kind === 'repeat' && repeat.over === 'library.items'
       && !repeat.when.length && (style.rowGap === undefined || typeof style.rowGap === 'number')) {
       const cards = env.library?.model?.items ?? [];
+      const loadNext = !env.small && env.route === 'library' && repeat.implicitLimit
+        && env.library?.model?.more && env.library.viewLoad === 'ready';
       const item = (i: number) => {
         const context = { ...ctx, card: cards[i]!, index: i };
         return <SkinNode key={vocabularyKey(context, repeat.over)} node={repeat.item} ctx={context} />;
       };
       content = <WindowedGrid grid={fx.grid} rowGap={style.rowGap ?? 0}
-        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} letters={env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode} />;
+        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item}
+        loadNext={loadNext ? () => host.loadMore('library', '') : undefined} pageKey={cards[0]?.id}
+        letters={env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode} />;
     } else {
       const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
