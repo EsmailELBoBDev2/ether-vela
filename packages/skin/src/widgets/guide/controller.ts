@@ -1247,7 +1247,8 @@ export class LiveController {
       this.openingLineupReady = true;
       this.scheduleFetch(0);
     } : undefined;
-    const openingRows = readingGuide && !this.guide ? this.rememberedOpening(openingChannel) : undefined;
+    // Android TV can activate the first native frame. Wait for the lineup page to verify its channels.
+    const openingRows = readingGuide && !this.guide && !this.options.nativeTvGuide ? this.rememberedOpening(openingChannel) : undefined;
     const previousGuide = this.guide;
     const lookahead = this.guideLookahead;
     const projectRequestedChannels = readingGuide && this.guideIds.length > 0;

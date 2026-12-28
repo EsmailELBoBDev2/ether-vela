@@ -1007,3 +1007,35 @@ test('Android TV sends its opening runway before requesting a second lineup page
     expect(windows.at(-1)?.channelIds).toEqual(early.slice(31, 44).map(row => row.id));
   } finally { release(); close(); controller.dispose(); }
 });
+
+test('Android TV verifies a saved opening channel against the current lineup', async () => {
+  const time = clock();
+  const scope = `guide-tv-saved-${++sequence}`;
+  const removed = { id: 'removed', name: 'Removed channel', kind: 'tv' as const, favorite: false, artwork: [] };
+  const current = { ...removed, id: 'current', name: 'Current channel' };
+  let finish!: () => void;
+  const loading = new Promise<void>(resolve => { finish = resolve; });
+  const requested: string[] = [];
+  const controller = new LiveController({
+    nativeTvGuide: true, timing: time.timing, scope,
+    memory: { get: () => removed.id, set: () => {} }, openWatch: () => {},
+    openingMemory: {
+      read: () => JSON.stringify({ scope, filter: 'all', anchor: removed.id, rows: [removed] }), write: () => {},
+    },
+    source: {
+      channels: async () => { await loading; return { items: [current], continuation: 'exhausted' }; },
+      guide: async q => { requested.push(...q.channelIds ?? []); return { ...q, items: [], continuation: 'exhausted' }; },
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(200);
+    expect(controller.view().guide).toBeNull();
+    expect(requested).toEqual([]);
+    finish();
+    await time.advance(500);
+    expect(guideClockRows(controller.view().guide!).map(row => row.id)).toEqual([current.id]);
+    expect(requested).not.toContain(removed.id);
+  } finally { finish(); close(); controller.dispose(); }
+});
