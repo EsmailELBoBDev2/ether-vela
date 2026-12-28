@@ -134,16 +134,16 @@ function lazyQuiet(homeSettled: boolean) {
 
 export const HomeShelf = createContext<{ cursor: ReturnType<typeof shelfLookahead>; slot: number } | null>(null);
 
-type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; restReach?: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean; reserveSpace?: boolean };
+type LazyRepeatBudget = { axis: 'x' | 'y'; first: number; batch: number; restReach?: number; laterShelf?: boolean; viewportOnly?: boolean; quietAfterScroll?: boolean; reserveSpace?: boolean; eagerFirst?: boolean };
 
 /** Items drawn as they come within reach, the rest held by a spacer of their estimated extent (the
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false, reserveSpace = true }: LazyRepeatBudget & {
+export function LazyRepeat<T>({ axis, first, batch, restReach, items, draw, children, wanted = 0, laterShelf = false, viewportOnly = false, quietAfterScroll = false, reserveSpace = true, eagerFirst = false }: LazyRepeatBudget & {
   items?: T[]; draw?: (item: T, slot: number) => ReactElement; children?: ReactElement[]; wanted?: number;
 }) {
-  const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
+  const [count, setCount] = useState(() => liteRender() && !eagerFirst ? lazyInitialCount(axis, true, laterShelf) : first);
   const length = items?.length ?? children?.length ?? 0;
   const guidedTV = guidedTvFocus();
   const spacer = useRef<HostInstance>(null);
