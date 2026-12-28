@@ -209,6 +209,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         // Use the monotonic clock shared with the key handler to measure elapsed motion.
         const auto now = monotonicNow();
         const auto changed = drawing_->engine.advance(now);
+        if (changed && diagnostics_) drawing_->traceAdvance(now, monotonicNow());
         if (diagnostics_ && traceFrames_ > 0) {
             --traceFrames_;
             const auto time = event->getTimeStamp().time;
@@ -258,8 +259,13 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         }
         if (!focused_ || !key) return fallback->dispatchKeyEvent(view, event, nullptr);
         const bool down = state->state() != KeyState::UP;
-        if (!drawing_->engine.key(*key, down, monotonicNow())) {
+        const auto delivery = monotonicNow();
+        if (!drawing_->engine.key(*key, down, delivery)) {
             return fallback->dispatchKeyEvent(view, event, nullptr);
+        }
+        if (diagnostics_ && down && held_ != key) {
+            const auto source = state->timestamp().time;
+            drawing_->traceInput(source.seconds * 1000000000LL + source.nanoseconds, delivery, monotonicNow());
         }
         if (down) held_ = key;
         else if (held_ == key) held_.reset();

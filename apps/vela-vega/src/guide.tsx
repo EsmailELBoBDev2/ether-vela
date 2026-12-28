@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type ComponentType, type RefAttributes } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ComponentType, type RefAttributes } from 'react';
 import type { NativeSyntheticEvent, View } from 'react-native';
 import type { NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
 import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/registerGeneratedViewConfig';
@@ -37,6 +37,13 @@ const NativeGuide = name as unknown as ComponentType<NativeProps & RefAttributes
 export const GuideSurface: NativeGuideSurface = ({ active, channels, data, command, onWindow, ...props }: NativeGuideProps) => {
   const ref = useRef<View>(null);
   const onArtwork = useSurfaceArtwork(ref);
+  const tracedListings = useRef(false);
+  useEffect(() => {
+    if (config.guideDiagnostics && !tracedListings.current && data.drawings.some(row => row.cells.length)) {
+      tracedListings.current = true;
+      console.info('VelaVega phase guideListingsReady');
+    }
+  }, [data.drawings]);
   const channelsJSON = useMemo(() => JSON.stringify(channels), [channels]);
   const dataJSON = useMemo(() => JSON.stringify(data), [data]);
   const commandJSON = useMemo(() => JSON.stringify(command), [command]);
