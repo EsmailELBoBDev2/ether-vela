@@ -1,97 +1,298 @@
-#include <apmf/apmf_base.h>
+#include "GuideDrawing.h"
+
 #include <apmf/component.h>
 #include <apmf/iface/com/amazon/apmf/InvalidArgumentError.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/Color.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/ICanvas.h>
+#include <apmf/iface/com/amazon/kepler/input/events/KeyCode.h>
+#include <apmf/iface/com/amazon/kepler/input/events/KeyStateEvent.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/IDrawableLayer.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/IDrawableLayerDelegate.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/IGraphicsModule.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/IPaint.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/ITextLayout.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/ITextLayoutBuilder.h>
-#include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/ITextStyleBuilder.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IContext.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IContextDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IEventEmitter.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/IFrame.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IJsObject.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IJsObjectBuilder.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/ILayout.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/ILayoutDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IPayloadDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IPropsDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IPropsRegistryBuilder.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/IViewManager.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/IViewManagerFactory.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IAccessibilityContext.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IAccessibilityDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IAccessibilityService.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IEventDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusChangeListener.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusManager.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusState.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFrameEvent.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFrameEventListener.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IUIKeyEvent.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IView.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewContext.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewLifecycleListener.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IViewModule.h>
 #include <apmf/process.h>
 
-#include <array>
+#include <chrono>
+#include <utility>
 
 namespace vela::guide::kepler {
 using apmf::ApmfBase;
 using apmf::Ptr;
 using apmf::StringView;
 using apmf::View;
-using namespace apmf::iface::com::amazon::kepler::uitoolkit::graphics;
+using namespace gfx;
 using namespace apmf::iface::com::amazon::kepler::uitoolkit::react;
 using namespace apmf::iface::com::amazon::kepler::uitoolkit::view;
+using apmf::iface::com::amazon::kepler::input::events::KeyCode;
+using apmf::iface::com::amazon::kepler::input::events::KeyState;
 
-struct GuideDrawing : ApmfBase<GuideDrawing, IDrawableLayerDelegate> {
-    explicit GuideDrawing(View<IGraphicsModule> graphics) : paint_(graphics->makePaint()) {
-        const auto style = graphics->makeTextStyleBuilder();
-        style->fontSize(22);
-        style->color(Color::WHITE);
-        const auto labelStyle = style->build();
-        constexpr std::array labels{
-            "01  Newsroom", "02  Natural History", "03  Match Centre",
-            "04  City Stories", "05  Science Lab", "06  Concert Hall",
-        };
-        for (size_t row = 0; row < labels.size(); ++row) {
-            const auto label = graphics->makeAttributedText(labels[row], {});
-            const auto builder = graphics->makeTextLayoutBuilder(380, label);
-            builder->textStyle(labelStyle);
-            rows_[row] = builder->build();
+namespace {
+StringView asApmf(std::string_view value) {
+    return {value.data(), value.size()};
+}
+
+std::string_view asStd(StringView value) {
+    return {value.data(), value.size()};
+}
+
+int64_t monotonicNow() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::optional<Key> remoteKey(StringView code) {
+    if (code == KeyCode::UP.value) return Key::Up;
+    if (code == KeyCode::DOWN.value) return Key::Down;
+    if (code == KeyCode::LEFT.value) return Key::Left;
+    if (code == KeyCode::RIGHT.value) return Key::Right;
+    if (code == KeyCode::ENTER.value || code == KeyCode::KPENTER.value ||
+        code == KeyCode::OK.value || code == KeyCode::SELECT.value ||
+        code == KeyCode::APP_SELECT.value || code == KeyCode::BUTTON_LEFT_MENU_SELECT.value) return Key::Select;
+    // Back belongs to the app's shared Back dispatcher.
+    return std::nullopt;
+}
+}
+
+struct GuidePayload : ApmfBase<GuidePayload, IPayloadDelegate> {
+    explicit GuidePayload(Event event) : event_(std::move(event)) {}
+
+    const char* name() const {
+        switch (event_.type) {
+        case Event::Type::Window: return "guideWindow";
+        case Event::Type::Programme: return "guideProgramme";
+        case Event::Type::Exit: return "guideExit";
         }
+        return "";
     }
 
-    void onDraw(View<ICanvas> canvas, View<IDrawableLayer> layer) {
-        const auto size = layer->getSize();
-        paint_->setColor({0.06f, 0.08f, 0.13f, 1.f});
-        canvas->drawRect({0, 0, size.width, size.height}, paint_);
-        const auto height = size.height / rows_.size();
-        for (size_t row = 0; row < rows_.size(); ++row) {
-            const auto y = height * row;
-            paint_->setColor(row % 2 ? Color{0.16f, 0.22f, 0.35f, 1.f}
-                                     : Color{0.13f, 0.19f, 0.30f, 1.f});
-            canvas->drawRect({0, y, size.width, y + height - 2}, paint_);
-            rows_[row]->draw(canvas, {24, y + (height - 22) / 2});
+    Ptr<IJsObject> getPayload(View<IJsObjectBuilder> out) {
+        switch (event_.type) {
+        case Event::Type::Window:
+            out->setDouble("first", event_.first);
+            out->setDouble("last", event_.last);
+            out->setDouble("from", event_.from);
+            out->setDouble("to", event_.to);
+            if (event_.requestedMinute) out->setDouble("requestedMinute", *event_.requestedMinute);
+            break;
+        case Event::Type::Programme:
+            out->setString("channel", asApmf(event_.channel));
+            if (!event_.id.empty()) out->setString("id", asApmf(event_.id));
+            out->setDouble("minute", event_.minute);
+            if (event_.startsAt != 0) out->setDouble("startsAt", event_.startsAt);
+            out->setBool("press", event_.press);
+            out->setBool("focused", event_.focused);
+            break;
+        case Event::Type::Exit:
+            out->setBool("toolbar", event_.toolbar);
+            out->setBool("navigation", event_.navigation);
+            break;
         }
+        return out->build();
     }
 
 private:
-    Ptr<IPaint> paint_;
-    std::array<Ptr<ITextLayout>, 6> rows_;
+    Event event_;
 };
 
-struct GuideView : ApmfBase<GuideView, IViewDelegate> {
-    explicit GuideView(View<IGraphicsModule> graphics)
-        : layer_(graphics->makeDrawableLayer(Ptr<GuideDrawing>::Make(graphics))) {}
+struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
+                           IFocusChangeListener, IFrameEventListener, IEventDelegate,
+                           IAccessibilityDelegate> {
+    GuideView(View<IGraphicsModule> graphics, View<IFocusManager> focus,
+              View<IAccessibilityService> accessibility, View<IEventEmitter> emitter)
+        : drawing_(Ptr<GuideDrawing>::Make(graphics)), layer_(graphics->makeDrawableLayer(drawing_)),
+          focus_(focus), accessibility_(accessibility), emitter_(emitter) {}
 
-    void onCreate(View<IView>, View<IViewContext> context) {
+    void onCreate(View<IView> view, View<IViewContext> context) {
+        view_ = view;
+        context_ = context;
         context->getAttachmentLayer()->addChild(layer_);
+        context->addFrameEventListener(*this);
+        view->addLifecycleListener(*this);
+        focus_->addFocusChangeListener(view, *this);
+        accessibility_->setDelegate(view, *this);
+    }
+
+    void onMount(View<IView>) {
+        mounted_ = true;
+        requestFocus();
+        invalidate();
+    }
+
+    void onUnmount(View<IView>) {
+        mounted_ = false;
+        frameRequested_ = false;
+        focused_ = false;
+        held_.reset();
+        drawing_->engine.focus(false);
     }
 
     void resize(Size size) {
         layer_->setSize(size);
-        layer_->invalidate();
+        // A Vega drawable layer uses the same coordinates as its Yoga content frame.
+        drawing_->engine.setSize(size.width, size.height, 1);
+        requestFocus();
+        invalidate();
+    }
+
+    void update(View<IJsObject> props) {
+        bool hasCommand = false;
+        for (const auto& key : props->getAllKeys()) {
+            if (key == "channelsJSON") {
+                const auto value = props->getString(key);
+                drawing_->engine.setChannels(asStd(value));
+            } else if (key == "dataJSON") {
+                const auto value = props->getString(key);
+                drawing_->engine.setData(asStd(value));
+            } else if (key == "commandJSON") {
+                hasCommand = true;
+            } else if (key == "focusRequest") {
+                wantsFocus_ = props->getInt(key) >= 0;
+            } else if (key == "guideActive") {
+                active_ = props->getBool(key);
+                focus_->getFocusState()->setFocusable(view_, active_);
+                if (!active_) onFocusChanged(view_, false);
+            }
+        }
+        // Apply commands after the data and active state regardless of prop order.
+        if (hasCommand) {
+            const auto value = props->getString("commandJSON");
+            drawing_->engine.setCommand(asStd(value));
+        }
+        requestFocus();
+        invalidate();
+    }
+
+    void onFocusChanged(View<IView>, bool focused) {
+        focused_ = focused && active_;
+        if (!focused_) held_.reset();
+        drawing_->engine.focus(focused_);
+        if (mounted_) invalidate();
+    }
+
+    bool onFrameEvent(View<IFrameEvent> event) {
+        frameRequested_ = false;
+        if (!mounted_) return true;
+        const auto time = event->getTimeStamp().time;
+        const auto changed = drawing_->engine.advance(time.seconds * 1000000000LL + time.nanoseconds);
+        if (changed) layer_->invalidate();
+        for (auto& event : drawing_->engine.takeEvents()) {
+            if (!emitter_) break;
+            if (event.type == Event::Type::Programme) accessibility_->invalidate(view_);
+            const auto payload = Ptr<GuidePayload>::Make(std::move(event));
+            emitter_->emitWithPayload(view_, payload->name(), payload);
+        }
+        if (changed || held_) requestFrame();
+        return true;
+    }
+
+    void build(View<IAccessibilityContext> context, View<IAccessibilityDelegate> fallback) {
+        fallback->build(context, fallback);
+        const auto label = drawing_->engine.accessibilityLabel();
+        if (!label.empty()) context->setDescription(asApmf(label));
+    }
+
+    void clear(View<IAccessibilityContext> context, View<IAccessibilityDelegate> fallback) {
+        fallback->clear(context, fallback);
+    }
+
+    bool dispatchKeyEvent(View<IView> view, View<IUIKeyEvent> event, View<IEventDelegate> fallback) {
+        const auto state = event->getKeyStateEvent();
+        const auto key = remoteKey(state->keyCode().value);
+        if (!focused_ || !key) return fallback->dispatchKeyEvent(view, event, nullptr);
+        const bool down = state->state() != KeyState::UP;
+        if (!drawing_->engine.key(*key, down, monotonicNow())) {
+            return fallback->dispatchKeyEvent(view, event, nullptr);
+        }
+        if (down) held_ = key;
+        else if (held_ == key) held_.reset();
+        requestFrame();
+        return true;
+    }
+
+    bool dispatchAxisEvent(View<IView> view, View<IUIAxisEvent> event, View<IEventDelegate> fallback) {
+        return fallback->dispatchAxisEvent(view, event, nullptr);
+    }
+
+    bool dispatchPointerEvent(View<IView> view, View<IUIPointerEvent> event, View<IEventDelegate> fallback) {
+        return fallback->dispatchPointerEvent(view, event, nullptr);
     }
 
 private:
+    void requestFrame() {
+        if (mounted_ && !frameRequested_) frameRequested_ = context_->requestFrame();
+    }
+
+    void invalidate() {
+        layer_->invalidate();
+        requestFrame();
+    }
+
+    void requestFocus() {
+        if (!mounted_ || !active_ || !wantsFocus_) return;
+        wantsFocus_ = !focus_->getFocusDelegate()->requestFocus(view_, nullptr, nullptr, nullptr);
+    }
+
+    Ptr<GuideDrawing> drawing_;
     Ptr<IDrawableLayer> layer_;
+    Ptr<IFocusManager> focus_;
+    Ptr<IAccessibilityService> accessibility_;
+    Ptr<IEventEmitter> emitter_;
+    View<IView> view_;
+    View<IViewContext> context_;
+    std::optional<Key> held_;
+    bool active_ = false;
+    bool mounted_ = false;
+    bool focused_ = false;
+    bool wantsFocus_ = false;
+    bool frameRequested_ = false;
 };
 
-struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate> {
+struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, IContextDelegate, IPropsDelegate> {
     GuideManager(View<IViewModule> view, View<IGraphicsModule> graphics)
-        : view_(view), graphics_(graphics) {}
+        : view_(view), graphics_(graphics), focus_(view->makeFocusManager()),
+          accessibility_(view->makeAccessibilityService()) {}
+
+    void updateContext(View<IContext> context) { emitter_ = context->getEventEmitter(); }
 
     Ptr<IView> makeView() {
-        return view_->makeViewWithDelegate(Ptr<GuideView>::Make(graphics_));
+        return view_->makeViewWithDelegate(Ptr<GuideView>::Make(graphics_, focus_, accessibility_, emitter_));
+    }
+
+    Ptr<IPropsRegistry> registerProps(View<IPropsRegistryBuilder> props) {
+        props->stringPropWithDefault("channelsJSON", "");
+        props->stringPropWithDefault("dataJSON", "");
+        props->stringPropWithDefault("commandJSON", "");
+        props->boolPropWithDefault("guideActive", false);
+        props->intPropWithDefault("focusRequest", -1);
+        return props->build();
+    }
+
+    void updateProps(View<IView> view, View<IJsObject> props) {
+        view->getViewDelegate().ImplCast<GuideView>()->update(props);
     }
 
     void updateLayout(View<IView> view, View<ILayout> layout) {
@@ -103,13 +304,14 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate> {
 private:
     Ptr<IViewModule> view_;
     Ptr<IGraphicsModule> graphics_;
+    Ptr<IFocusManager> focus_;
+    Ptr<IAccessibilityService> accessibility_;
+    Ptr<IEventEmitter> emitter_;
 };
 
 struct GuideFactory : ApmfBase<GuideFactory, IViewManagerFactory> {
     Ptr<IViewManager> makeViewManager(StringView name) {
-        if (name != "VelaGuide") {
-            throw apmf::InvalidArgumentError("Unknown Vela guide view");
-        }
+        if (name != "VelaGuide") throw apmf::InvalidArgumentError("Unknown Vela guide view");
         const auto process = apmf::GetProcessObject();
         const auto view = process->getComponent("/com.amazon.kepler.uitoolkit.view")
             .TryQueryInterface<IViewModule>();

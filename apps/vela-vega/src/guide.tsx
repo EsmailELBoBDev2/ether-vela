@@ -1,14 +1,49 @@
-import type { ComponentType } from 'react';
+import { useMemo, type ComponentType } from 'react';
 import type { NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
 import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/registerGeneratedViewConfig';
 
-const name = 'VelaGuide';
-register(name, { uiViewClassName: name, validAttributes: {} });
-const NativeGuide = name as unknown as ComponentType<Pick<NativeGuideProps, 'style' | 'onLayout'>>;
+type NativeProps = Pick<NativeGuideProps, 'style' | 'onLayout' | 'onWindow' | 'onProgramme' | 'onExit'> & {
+  guideActive: boolean;
+  focusRequest: number;
+  channelsJSON: string;
+  dataJSON: string;
+  commandJSON: string;
+};
 
-export const GuideSurface: NativeGuideSurface = ({ style, onLayout }: NativeGuideProps) => (
-  <NativeGuide style={style} onLayout={onLayout} />
-);
+const name = 'VelaGuide';
+const events = Object.fromEntries([
+  ['guideWindow', 'onWindow'],
+  ['guideProgramme', 'onProgramme'],
+  ['guideExit', 'onExit'],
+].flatMap(([event, prop]) => {
+  const registration = { phasedRegistrationNames: { bubbled: prop, captured: prop + 'Capture' } };
+  return [[event, registration], ['top' + event[0]!.toUpperCase() + event.slice(1), registration]];
+}));
+
+register(name, {
+  uiViewClassName: name,
+  validAttributes: { guideActive: true, focusRequest: true, channelsJSON: true, dataJSON: true, commandJSON: true },
+  bubblingEventTypes: events,
+});
+const NativeGuide = name as unknown as ComponentType<NativeProps>;
+
+export const GuideSurface: NativeGuideSurface = ({ active, channels, data, command, ...props }: NativeGuideProps) => {
+  const channelsJSON = useMemo(() => JSON.stringify(channels), [channels]);
+  const dataJSON = useMemo(() => JSON.stringify(data), [data]);
+  const commandJSON = useMemo(() => JSON.stringify(command), [command]);
+  return <NativeGuide
+    style={props.style}
+    onLayout={props.onLayout}
+    onWindow={props.onWindow}
+    onProgramme={props.onProgramme}
+    onExit={props.onExit}
+    guideActive={active}
+    focusRequest={command.focus ? command.serial : -1}
+    channelsJSON={channelsJSON}
+    dataJSON={dataJSON}
+    commandJSON={commandJSON}
+  />;
+};
 GuideSurface.selfDrawn = true;
 
 export const GuideRowDrawing = undefined;
