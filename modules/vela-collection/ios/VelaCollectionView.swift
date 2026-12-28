@@ -438,9 +438,16 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             guard let lane = rail.lane else { continue }
             let items = rail.indexPathsForVisibleItems.map(\.item)
             guard let first = items.min(), let last = items.max(), lane.total > 0 else { continue }
-            let start = max(0, first - 12), end = min(lane.total, last + 13)
+            #if os(tvOS)
+            let ahead = gliding === rail ? max(13, lane.columns * 5) : 13
+            #else
+            let ahead = 13
+            #endif
+            let start = max(0, first - 12), end = min(lane.total, last + ahead)
             let next = start..<end
-            if let old = ranges[lane.id], (old == next || (first >= old.lowerBound + 3 && last < old.upperBound - 3)) { continue }
+            if let old = ranges[lane.id], (old == next ||
+                (first >= old.lowerBound + 3 && last < old.upperBound - 3 &&
+                 (ahead == 13 || next.upperBound <= old.upperBound + 9))) { continue }
             ranges[lane.id] = next
             onRange(["generation": model.generation, "lane": lane.id, "start": start, "end": end,
                      "instance": instance, "sequence": sequence])
@@ -502,6 +509,7 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
         link.add(to: .main, forMode: .common)
         glideLink = link
+        scheduleRange()
     }
 
     @objc private func advanceGlide(_ link: CADisplayLink) {
@@ -513,11 +521,23 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         let now = link.timestamp
         let elapsed = min(0.04, max(0, now - glideTime))
         glideTime = now
-        let limit = max(0, scroll.contentSize.height - scroll.bounds.height)
         let offset = scroll.contentOffset
+        let limit = glideLimit(in: scroll)
         let nextY = min(limit, offset.y + scroll.bounds.height * 1.1 * elapsed)
         if nextY > offset.y { scroll.setContentOffset(CGPoint(x: offset.x, y: nextY), animated: false) }
         if now - lastGlideFocus >= 0.09 { advanceGlideFocus(scroll, at: now) }
+    }
+
+    private func glideLimit(in scroll: UICollectionView) -> CGFloat {
+        let limit = max(0, scroll.contentSize.height - scroll.bounds.height)
+        guard scroll === single, let lane = single.lane else { return limit }
+        let viewport = scroll.bounds
+        let lookahead = CGRect(x: viewport.minX, y: viewport.maxY - lane.cardHeight,
+                               width: viewport.width, height: lane.cardHeight + 100)
+        let delivered = cards[lane.id] ?? [:]
+        let missing = single.geometry.layoutAttributesForElements(in: lookahead)
+            .first { delivered[$0.indexPath.item] == nil }
+        return missing.map { max(viewport.minY, min(limit, $0.frame.minY - viewport.height)) } ?? limit
     }
 
     private func advanceGlideFocus(_ scroll: UICollectionView, at now: CFTimeInterval) {

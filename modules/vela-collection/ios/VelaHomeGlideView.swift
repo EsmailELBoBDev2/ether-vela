@@ -10,6 +10,7 @@ final class VelaHomeGlideView: ExpoView {
     }
     private weak var scrolling: UIScrollView?
     private var wasScrollEnabled = true
+    private var wasAnimatingFocus: Bool?
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
     private var lastFocusCheck: CFTimeInterval = 0
@@ -46,6 +47,13 @@ final class VelaHomeGlideView: ExpoView {
         scrolling = scroll
         wasScrollEnabled = scroll.isScrollEnabled
         scroll.isScrollEnabled = false
+        // RCTEnhancedScrollView separately controls focus-driven deceleration.
+        // Keep the handoff still while the display link moves the shelves.
+        if scroll.responds(to: NSSelectorFromString("setScrollAnimationEnabled:")),
+           scroll.responds(to: NSSelectorFromString("scrollAnimationEnabled")) {
+            wasAnimatingFocus = scroll.value(forKey: "scrollAnimationEnabled") as? Bool
+            scroll.setValue(false, forKey: "scrollAnimationEnabled")
+        }
         lastFrame = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(advance(_:)))
         link.add(to: .main, forMode: .common)
@@ -110,6 +118,8 @@ final class VelaHomeGlideView: ExpoView {
 
     private func endGlide() {
         displayLink?.invalidate(); displayLink = nil
+        if let wasAnimatingFocus { scrolling?.setValue(wasAnimatingFocus, forKey: "scrollAnimationEnabled") }
+        wasAnimatingFocus = nil
         scrolling?.isScrollEnabled = wasScrollEnabled
         scrolling = nil
     }
