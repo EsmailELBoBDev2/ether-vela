@@ -329,6 +329,10 @@ final class VelaGuideRowView: ExpoView {
         if !selected.isEmpty { select(selected, refresh: true) }
     }
 
+    func hasProgrammes(in viewport: CGRect) -> Bool {
+        cells.contains { $0.rect.maxX > viewport.minX && $0.rect.minX < viewport.maxX }
+    }
+
     private func positionLabels() {
         let left = (externalScrollX ?? scroll?.contentOffset.x ?? originX) - originX
         CATransaction.begin(); CATransaction.setDisableActions(true)

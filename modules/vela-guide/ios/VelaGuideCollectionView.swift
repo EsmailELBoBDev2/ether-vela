@@ -852,7 +852,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             let slot = GuidePaintSlot()
             slot.view.onPictureReady = { [weak self, weak slot] in
                 guard let self, let slot else { return }
-                if self.drawings[slot.channel] != nil, slot.watch.text == nil { slot.placeholder.isHidden = true }
+                if !slot.view.isHidden, slot.watch.text == nil { slot.placeholder.isHidden = true }
                 self.revealOpeningPage()
             }
             collection.layer.insertSublayer(slot.placeholder, at: 0)
@@ -872,7 +872,6 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row - collection.contentOffset.y, width: rail, height: layout.row)
             v.colours(chrome, focused: focusedPath?.section == index); v.show(channel)
             let drawing = drawings[id]
-            paint.view.isHidden = drawing == nil
             paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0
             paint.view.select(focusedPath.flatMap { $0.section == index ? layout.metadata(at: $0).id : nil } ?? "")
             if paint.channel != id || paint.version != paintVersion {
@@ -898,7 +897,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 }
             }
             let origin = paint.view.frame.origin
-            let missing = drawing == nil || !paint.view.hasPicture || paint.watch.text != nil
+            let viewport = CGRect(x: collection.contentOffset.x - origin.x, y: collection.contentOffset.y - origin.y,
+                width: collection.bounds.width, height: collection.bounds.height)
+            let showsProgrammes = drawing != nil && paint.view.hasProgrammes(in: viewport)
+            paint.view.isHidden = !showsProgrammes
+            let missing = !showsProgrammes || !paint.view.hasPicture || paint.watch.text != nil
             paint.placeholder.isHidden = !missing
             if missing {
                 paint.placeholder.backgroundColor = placeholderColor
@@ -911,10 +914,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 paint.watch.frame = CGRect(x: collection.contentOffset.x + 16, y: CGFloat(index) * layout.row,
                     width: max(0, collection.bounds.width - 32), height: layout.row)
             }
-            if drawing != nil {
-                paint.view.setVisibleOffset(collection.contentOffset.x, viewport: CGRect(
-                    x: collection.contentOffset.x - origin.x, y: collection.contentOffset.y - origin.y,
-                    width: collection.bounds.width, height: collection.bounds.height))
+            if showsProgrammes {
+                paint.view.setVisibleOffset(collection.contentOffset.x, viewport: viewport)
             }
         }
         for i in rails.indices where !used.contains(i) && !rails[i].isHidden {
@@ -958,7 +959,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         guard first < end, (first..<end).allSatisfy({ index in
             let slot = paints[index % paints.count]
             return slot.channel == channels[index]["id"] as? String
-                && (emptyRows[slot.channel] != nil || !slot.view.isHidden && slot.view.hasPicture)
+                && (emptyRows[slot.channel] != nil || drawings[slot.channel] != nil && slot.view.hasPicture)
         }) else { return }
         openingCover.isHidden = true
         if diagnostics { nativeDiagnostics.firstDraw(rows: end - first) }
