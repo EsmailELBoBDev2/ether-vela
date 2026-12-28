@@ -44,9 +44,11 @@ internal data class Lane(
   constructor(value: JSONObject) : this(value.getString("id"), value.getInt("total").coerceAtLeast(0),
     value.float("cardWidth"), value.float("cardHeight"), value.float("columnGap"), value.float("rowGap"),
     value.optInt("columns", 1).coerceAtLeast(1), value.float("leading"), value.float("trailing"),
-    value.optJSONObject("heading"), value.optJSONArray("tracks")?.mapEntries { index ->
-      val track = value.getJSONObject("tracks").getJSONObject(index)
-      Track(track.float("width"), track.float("height"))
+    value.optJSONObject("heading"), value.optJSONArray("tracks")?.let { tracks ->
+      tracks.mapEntries { index ->
+        val track = tracks.getJSONObject(index)
+        Track(track.float("width"), track.float("height"))
+      }
     }, value.optString("align"))
 }
 
