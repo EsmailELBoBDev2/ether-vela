@@ -474,14 +474,15 @@ function SharedGuideGrid(props: GridProps) {
     if (!waitingTime.current) return true;
     const request = waitingTime.current;
     const current = props.liveView();
-    const target = resolveTimeTarget(request, model.dayStarts ?? {}, model.nowMinute, visibleMinutes, model.minutes);
-    if (!target) return false;
     const live = request.kind === 'now' && request.offset === 0;
     if (live && (model.day !== current.day || model.startsAt !== current.guide?.startsAt ||
         model.minutes < (current.guide?.minutes ?? 0))) {
       // Wait for the new timeline geometry to be committed before placing the live viewport.
       return false;
     }
+    const minute = current.guide?.startsAt === model.startsAt ? current.guide?.nowMinute ?? model.nowMinute : model.nowMinute;
+    const target = resolveTimeTarget(request, model.dayStarts ?? {}, minute, visibleMinutes, model.minutes);
+    if (!target) return false;
     waitingTime.current = null;
     toolbarMinute.current = target.minute;
     followOpening.current = live;

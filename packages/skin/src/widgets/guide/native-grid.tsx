@@ -160,7 +160,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (live && (model.day !== current.day || model.startsAt !== current.guide?.startsAt ||
         model.minutes < (current.guide?.minutes ?? 0))) return false;
     const channel = waiting.current.channel;
-    const target = resolveTimeTarget(waiting.current, model.dayStarts ?? {}, model.nowMinute,
+    const minute = current.guide?.startsAt === model.startsAt ? current.guide?.nowMinute ?? model.nowMinute : model.nowMinute;
+    const target = resolveTimeTarget(waiting.current, model.dayStarts ?? {}, minute,
       Math.max(30, viewport.to - viewport.from), model.minutes);
     if (!target) return false;
     waiting.current = null;
