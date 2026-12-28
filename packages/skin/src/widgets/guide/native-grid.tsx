@@ -34,6 +34,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   /** Accepts stable programme geometry and applies the frame clock on the native canvas. */
   rowDeltas?: boolean;
   directRowDelivery?: boolean;
+  /** Budget background listing projection on this host's JS thread. */
+  rowBudgetMs?: number;
   /** This host frees the covered guide views while the full-screen live decoder is active. */
   releaseDuringPlayback?: boolean;
 };

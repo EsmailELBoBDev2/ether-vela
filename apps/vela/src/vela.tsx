@@ -300,7 +300,8 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useLibraryOrders(store);
   useLibraryViews(store);
   useGuideViews(store);
-  const { controller: live, pending: liveSettling } = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
+  const { controller: live, pending: liveSettling } = useLiveController(store, signedIn ? auth.revision : null,
+    state.home.value?.liveAvailable, GuideSurface?.rowBudgetMs);
   const livePending = liveSettling || auth.phase === 'starting' || auth.phase === 'redeeming';
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useRouteSession(state);

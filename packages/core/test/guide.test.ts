@@ -42,6 +42,45 @@ function fakeApi(channels: V.Channel[], programmes: V.Programme[], pageSize = 10
 let scopes = 0;
 const scope = () => `test-${++scopes}`;
 
+test('publishes visible listings before the runway and retains their projected rows', async () => {
+  const channels = Array.from({ length: 4 }, (_, index) => channel(index));
+  const { api, guideQueries } = fakeApi(channels, channels.map(({ id }) => programme(id, id, NOW, NOW + HOUR)));
+  const cache = scope();
+  let first: ReturnType<typeof guideClockRows> | undefined;
+  let yielded = 0;
+  const result = await loadGuide(api, 0, NOW, cache, undefined, undefined, channels.map(c => c.id), undefined, {
+    rowBudgetMs: 0, visibleRows: ['c2', 'c3'],
+    onVisible(model) { first = guideClockRows(model); },
+    async yieldRows() { yielded++; },
+  });
+  const rows = guideClockRows(result);
+  expect(first?.filter(row => row.listingsLoaded).map(row => row.id)).toEqual(['c2', 'c3']);
+  expect(rows.every(row => row.listingsLoaded)).toBe(true);
+  expect(rows[2]).toBe(first?.[2]);
+  expect(rows[3]).toBe(first?.[3]);
+  expect(yielded).toBeGreaterThanOrEqual(2);
+  const reads = guideQueries.length;
+  const repeated = await loadGuide(api, 0, NOW, cache, undefined, undefined, channels.map(c => c.id));
+  expect(guideClockRows(repeated).every((row, index) => row === rows[index])).toBe(true);
+  expect(guideQueries).toHaveLength(reads);
+});
+
+test('stops deferred runway projection when the caller closes the visible window', async () => {
+  const channels = Array.from({ length: 4 }, (_, index) => channel(index));
+  const { api } = fakeApi(channels, channels.map(({ id }) => programme(id, id, NOW, NOW + HOUR)));
+  let cancelled = false;
+  let visible = false;
+  await expect(loadGuide(api, 0, NOW, scope(), undefined, undefined, channels.map(c => c.id), undefined, {
+    rowBudgetMs: 8, visibleRows: ['c0'],
+    cancelled: () => cancelled,
+    onVisible(model) {
+      visible = guideClockRows(model).filter(row => row.listingsLoaded).length === 1;
+      cancelled = true;
+    },
+  })).rejects.toMatchObject({ status: 499 });
+  expect(visible).toBe(true);
+});
+
 test('a skipped Santiago midnight starts at the first instant of the selected date', async () => {
   const { api } = fakeApi([channel(1)], []);
   const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'America/Santiago', utcOffset: -180 });
