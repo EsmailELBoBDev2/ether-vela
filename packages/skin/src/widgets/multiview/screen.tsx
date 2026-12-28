@@ -224,6 +224,7 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cap
   const radius = fullscreen ? 0 : look.radiusTile;
   const overlayInset = look.px(TV ? 18 : 10);
   const overlayWidth = Math.max(0, rect.width - overlayInset * 2);
+  const overlayHeight = Math.max(0, rect.height - overlayInset * 2);
 
   return (
     <Animated.View pointerEvents="none" style={{
@@ -245,11 +246,10 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cap
           </Animated.View>
         ) : null}
         {tile.liveEvent && playing ? (
-          <Animated.View style={{ position: 'absolute', left: 0, top: 0 } as never}>
-            <View style={{ padding: overlayInset }}>
-              <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={fullscreen ? overlayWidth : Math.min(overlayWidth, 600)} />
-            </View>
-          </Animated.View>
+          <View style={{ position: 'absolute', left: overlayInset, top: overlayInset }}>
+            <TileOverlays key={`${tile.channelId}:${tile.liveEvent.id}`} channelId={tile.channelId} eventId={tile.liveEvent.id}
+              feed={tile.liveEvent.feed} width={fullscreen ? overlayWidth : Math.min(overlayWidth, 600)} height={overlayHeight} />
+          </View>
         ) : null}
         {tile.buffering ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
@@ -368,17 +368,20 @@ function Caption({ look, metrics, tile, channel, focused }: {
     Animated.timing(ring, { toValue: focused ? 1 : 0, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, [focused, ring]);
   const name = channel?.name ?? '';
+  const audioSize = look.px(TV ? 14 : 11);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: metrics.gap, padding: metrics.padding, borderRadius: look.radiusCell, overflow: 'hidden' }}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: look.live, borderRadius: look.radiusCell, borderWidth: look.px(1), borderColor: look.liveEdge, opacity: ring }]} />
-      <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={metrics.logoWidth} height={metrics.logoHeight} radius={look.px(TV ? 10 : 6)} size={look.px(TV ? 13 : 10)} />
+      <View>
+        <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={metrics.logoWidth} height={metrics.logoHeight} radius={look.px(TV ? 10 : 6)} size={look.px(TV ? 13 : 10)} />
+        {focused && !tile.muted ? <View style={{ position: 'absolute', right: 0, bottom: 0, padding: look.px(2), borderRadius: audioSize, backgroundColor: look.page }}>
+          <PlayerIcon name="speaker" size={audioSize} color={look.accent} />
+        </View> : null}
+      </View>
       <View style={{ flex: 1, minWidth: 0, gap: metrics.textGap }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.px(8) }}>
-          {focused && !tile.muted ? <PlayerIcon name="speaker" size={look.px(TV ? 20 : 14)} color={look.accent} /> : null}
-          <Line look={look} size={metrics.titleSize} weight={700} color={focused ? look.ink : look.inkSecondary} style={{ flexShrink: 1, lineHeight: metrics.titleLine }}>
-            {channel ? `${channel.number} · ${name}` : ''}
-          </Line>
-        </View>
+        <Line look={look} size={metrics.titleSize} weight={700} color={focused ? look.ink : look.inkSecondary} style={{ lineHeight: metrics.titleLine }}>
+          {channel ? `${channel.number} · ${name}` : ''}
+        </Line>
         {channel?.now ? <Line look={look} size={metrics.detailSize} color={look.inkQuiet} style={{ lineHeight: metrics.detailLine }}>{channel.now}</Line> : null}
       </View>
     </View>

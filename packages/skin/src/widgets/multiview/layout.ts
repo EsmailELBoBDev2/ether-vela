@@ -11,7 +11,7 @@ const ASPECT = 16 / 9;
 export function captionMetrics(layout: MultiviewLayout, tv: boolean, scale: number, fontScale: number, minimumHeight = tv ? 112 : 64) {
   const compact = layout === 'feature' || layout === 'grid';
   const px = (n: number) => n * scale;
-  const logoWidth = px(tv ? compact ? 58 : 112 : compact ? 44 : 60);
+  const logoWidth = px(tv ? compact ? 48 : 112 : compact ? 44 : 60);
   const logoHeight = px(tv ? compact ? 36 : 66 : compact ? 28 : 36);
   const padding = px(tv ? compact ? 9 : 14 : compact ? 6 : 8);
   const gap = px(tv ? compact ? 8 : 16 : compact ? 6 : 10);
