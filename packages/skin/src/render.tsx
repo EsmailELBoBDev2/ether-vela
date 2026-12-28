@@ -489,13 +489,13 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
       return <SkinNode key={key} node={item} ctx={context} hero={node.over === 'home.hero'} />;
     };
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
-    // Native shelves prepare their own cards. Keep the loaded shelf frames
-    // available to vertical focus even while an adjacent page is still arriving.
-    const nativeHomeRows = node.over === 'home.rows' && env.tv && !!nativeCollections;
-    const repeat = !nativeHomeRows && !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
     // Some native scrollers move during a held key before the next focus target mounts.
     const clampToDrawnShelves = homeShelf && nativeCollections?.clampHomeScroll === true;
+    // Keep native shelf frames available for vertical focus. Hosts that clamp
+    // to drawn shelves can bring in each shelf as it approaches the viewport.
+    const eagerNativeHome = node.over === 'home.rows' && env.tv && !!nativeCollections && !clampToDrawnShelves;
+    const repeat = !eagerNativeHome && !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     const lazy = repeat && {
       ...repeat,
       viewportOnly: homeShelf && liteRender() && !clampToDrawnShelves,
