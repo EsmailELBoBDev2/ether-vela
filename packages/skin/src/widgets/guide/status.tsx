@@ -24,7 +24,7 @@ export function GuideStatus({ look, text, busy, onRetry, action, sectionEntry }:
     <View
       ref={loadingEntry}
       focusable={loadingEntry ? true : undefined}
-      tabIndex={Platform.OS === 'web' && loadingEntry ? -1 : undefined}
+      tabIndex={Platform.OS === 'web' && loadingEntry ? 0 : undefined}
       accessibilityLabel={busy ? text : undefined}
       accessibilityRole={busy ? 'progressbar' : undefined}
       style={{

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideProgramme } from '@vela/core';
-import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, liveGuideLeft, railWidth, rowHeight, nowPillOffset, openingLeft, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible, visibleGuideRows } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, liveGuideLeft, railWidth, rowHeight, nowPillOffset, openingGuideTop, openingLeft, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible, visibleGuideRows } from '../src/widgets/guide/geometry';
 
 test('a remembered filter matching nothing falls back to all channels, and a matching one does not', () => {
   const channel = (id: string, extra: object = {}) => ({ id, programmes: [], guideIds: [], favorite: false, listed: true, ...extra }) as unknown as import('@vela/core').GuideChannel;
@@ -60,6 +60,13 @@ test('the first frame of a prepended day keeps the current programme inside the 
   const after = guideColumnMinute(36, 2520, 1440);
   expect(after - before).toBe(1440);
   expect(guideColumnMinute(guideColumn((1080 + 1440) * 6, 6), 2520, 0)).toBe(after);
+});
+
+test('the first measured viewport fills around channel 3 and at the end of a page', () => {
+  const row = 96, height = row * 5;
+  expect(openingGuideTop(2, row, 100, height)).toBe(row);
+  expect(openingGuideTop(99, row, 100, height)).toBe(95 * row);
+  expect(openingGuideTop(2, row, 3, height)).toBe(0);
 });
 
 test('live opens at the preceding half-hour and a prepend preserves its clock time', () => {

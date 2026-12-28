@@ -1356,7 +1356,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           const modifiers = event as unknown as KeyboardEvent;
-          if (key === 'ArrowDown' && sectionEntry && isTvFormFactor()
+          if (key === 'ArrowDown' && sectionEntry
             && !event.defaultPrevented && !modifiers.isComposing && !modifiers.shiftKey
             && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey
             && directionTargetEligible(sectionEntry as HTMLElement)) {

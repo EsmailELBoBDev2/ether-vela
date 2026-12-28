@@ -52,6 +52,11 @@ export function rebasedGuideLeft(left: number, added: number, visible: number, t
   return Math.max(0, Math.min(total - visible, left + added));
 }
 
+/** Keep a row above the opening channel when there is room and fill the viewport at the end. */
+export function openingGuideTop(index: number, row: number, count: number, viewport: number): number {
+  return Math.max(0, Math.min((index - 1) * row, count * row - viewport));
+}
+
 /** Quantize painting to half-hours without moving the scroll position. */
 export function guideColumn(offset: number, scale: number): number {
   'worklet';

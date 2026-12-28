@@ -102,6 +102,10 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
     }
     return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   }
+  if (view.guide.partialLineup && props.focus?.channelId
+    && guideRowIndex(guideClockRows(view.guide), props.focus.channelId) < 0) {
+    return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
+  }
   return <GuidePage look={look} model={view.guide} view={view} tile={current.tile} controller={live.controller} {...props} active={active} />;
 }
 

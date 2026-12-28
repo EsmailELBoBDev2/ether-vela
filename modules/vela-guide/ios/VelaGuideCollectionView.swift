@@ -162,9 +162,15 @@ private final class GuideProgrammeCell: UICollectionViewCell {
 
 private final class GuidePaintSlot {
     let view = VelaGuideRowView(appContext: nil)
+    let watch = UILabel()
     var channel = "", version = -1
     var drawing: NSDictionary?
-    init() { view.accessibilityElementsHidden = true }
+    init() {
+        view.accessibilityElementsHidden = true
+        watch.isAccessibilityElement = false
+        watch.isUserInteractionEnabled = false
+        watch.lineBreakMode = .byTruncatingTail
+    }
 }
 
 /// The rail is recycled separately from programme focus, and follows native scrolling per frame.
@@ -511,7 +517,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         guard bounds.width > 0, !channels.isEmpty, startsAt != 0 else { pendingCommand = command; return }
         if diagnostics { print("[vela-guide] navigate rows=\(channels.count) focus=\(command["focus"] as? Bool ?? false) bounds=\(bounds.size)") }
         let next = (command["serial"] as? NSNumber)?.intValue ?? 0
-        guard serial != next else { return }
+        guard next > serial else { return }
         if command["retainPosition"] as? Bool == true, hasPosition, target != nil {
             serial = next
             pendingFocus = next; focusAttempts = 0; fulfillFocus()
@@ -554,7 +560,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         cell.ring.isHidden = !cell.isFocused || !cell.drawsRing
         cell.programmeRect = CGRect(x: (item.minute - CGFloat(p.item)) * layout.scale + 2, y: 5, width: max(2, item.span * layout.scale - 4), height: layout.row - 11)
         cell.ring.frame = cell.programmeRect
-        let label = programmeDrawings[id]?[item.id]?["label"] as? String ?? channels[p.section]["name"] as? String
+        let name = channels[p.section]["name"] as? String ?? ""
+        let watch = emptyRows[id].map { "\(name), \($0)" }
+        let label = programmeDrawings[id]?[item.id]?["label"] as? String ?? watch ?? name
         if cell.accessibilityLabel != label { cell.accessibilityLabel = label }
     }
 
@@ -661,7 +669,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         while rails.count < count { let v = GuideRail(); railHost.addSubview(v); rails.append(v) }
         let first = max(0, min(channels.count, Int(collection.contentOffset.y / layout.row)))
         while paints.count < count {
-            let slot = GuidePaintSlot(); collection.layer.insertSublayer(slot.view.layer, at: 0); paints.append(slot)
+            let slot = GuidePaintSlot()
+            collection.layer.insertSublayer(slot.view.layer, at: 0)
+            collection.addSubview(slot.watch)
+            paints.append(slot)
         }
         let focusedPath = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
         var used = Set<Int>()
@@ -684,9 +695,14 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 palette["background"] = chrome["background"]
                 palette["surface"] = chrome["surface"]
                 raw["colours"] = palette
-                if (raw["cells"] as? [Any])?.isEmpty == true, let label = emptyRows[id] {
-                    raw["cells"] = [["id": "gap:\(id)", "x": 2, "width": max(2, (raw["width"] as? NSNumber)?.doubleValue ?? 1) - 4,
-                                      "title": label, "label": label]]
+                let empty = (raw["cells"] as? [Any])?.isEmpty == true ? emptyRows[id] : nil
+                paint.watch.text = empty
+                paint.watch.isHidden = empty == nil
+                if empty != nil {
+                    paint.watch.font = guideFont(raw["font"] as? String, size: (raw["titleSize"] as? NSNumber) ?? 18.2, weight: "600")
+                    paint.watch.textColor = guideColour(palette["ink"])
+                    raw["cells"] = [["id": "gap:\(id)", "x": 2,
+                        "width": max(2, ((raw["width"] as? NSNumber)?.doubleValue ?? 1) - 4)]]
                 }
                 let next = raw as NSDictionary
                 if paint.drawing != next {
@@ -698,6 +714,12 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 paint.view.frame = CGRect(x: x, y: CGFloat(index) * layout.row, width: width, height: layout.row)
             }
             let origin = paint.view.frame.origin
+            // This label belongs to the visible viewport even between listings windows.
+            if paint.watch.text != nil {
+                paint.watch.isHidden = false
+                paint.watch.frame = CGRect(x: collection.contentOffset.x + 16, y: CGFloat(index) * layout.row,
+                    width: max(0, collection.bounds.width - 32), height: layout.row)
+            }
             paint.view.setVisibleOffset(collection.contentOffset.x, viewport: CGRect(
                 x: collection.contentOffset.x - origin.x, y: collection.contentOffset.y - origin.y,
                 width: collection.bounds.width, height: collection.bounds.height))
@@ -705,7 +727,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         for i in rails.indices where !used.contains(i) && !rails[i].isHidden {
             rails[i].isHidden = true; rails[i].cancel()
         }
-        for i in paints.indices where !used.contains(i) { paints[i].view.isHidden = true }
+        for i in paints.indices where !used.contains(i) {
+            paints[i].view.isHidden = true; paints[i].watch.isHidden = true
+        }
         let tickCount = Int(ceil(collection.bounds.width / layout.scale / 30)) + 2
         while ticks.count < tickCount { let v = UILabel(); v.font = .systemFont(ofSize: 15, weight: .semibold); v.textColor = .lightGray; ruler.addSubview(v); ticks.append(v) }
         let start = floor(collection.contentOffset.x / layout.scale / 30) * 30

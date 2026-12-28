@@ -118,7 +118,7 @@ function retainedListings(scope: string, id: string, from: number, until: number
 function listings(api: GuideApi, scope: string, from: number, until: number, now: number, ids?: string[], read?: object, initialLineup = false, opening?: { channels: Channel[]; anchor?: string }): Promise<Listings> {
   const key = `${scope}|${from}|${until}|${ids?.join(",") ?? "*"}|${initialLineup}|${opening ? 'opening' : ''}`;
   const hit = cache.get(key);
-  if (ids === undefined && hit && (!read || hit.read === read)) return hit.value;
+  if (!opening && ids === undefined && hit && (!read || hit.read === read)) return hit.value;
   const value = (async () => {
     const channels = opening?.channels ?? await channelMetadata(api, scope, now, read);
     const lineup = guideLineup(channels);

@@ -12,7 +12,7 @@ import { memo, startTransition, useCallback, useContext, useDeferredValue, useEf
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { guideRowById, guideRowIndex, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
-import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuidePaintWindow, type Zoom } from './geometry';
+import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuidePaintWindow, type Zoom } from './geometry';
 import type { GuideLook } from './look';
 import { prependOffset } from './timeline';
 import { Press } from './parts';
@@ -400,8 +400,8 @@ function SharedGuideGrid(props: GridProps) {
   useLayoutEffect(() => {
     if (landed.current || !layout || body.width <= rail) return;
     landed.current = true;
-    if (Platform.isTV && focusRow > 1) {
-      position.current.y = (focusRow - 1) * row;
+    if (Platform.isTV) {
+      position.current.y = openingGuideTop(focusRow, row, rows.length, layout.height - RULER);
       rowFocus.setOffset(position.current.y);
     }
     if (!originShift) {
@@ -409,7 +409,7 @@ function SharedGuideGrid(props: GridProps) {
       // Placed at this scale already: the next effect must not convert it from the estimated one.
       lastScale.current = scale;
     }
-  }, [layout, body.width, rail, scale, openingMinute, originShift, scrollTo]);
+  }, [layout, body.width, rail, scale, openingMinute, originShift, scrollTo, focusRow, row, rows.length, rowFocus]);
 
   useLayoutEffect(() => {
     const added = originShift;
@@ -418,7 +418,7 @@ function SharedGuideGrid(props: GridProps) {
     previousStarts.current = model.dayStarts ?? {};
     previousOrigin.current = model.startsAt;
     if (!added && oldScale === scale) return;
-    const next = rebasedGuideLeft(currentX() / oldScale, added, visibleMinutes, model.minutes);
+    const next = rebasedGuideLeft(scrollX.value / oldScale, added, visibleMinutes, model.minutes);
     if (added) {
       if (focusMinute.current >= 0) focusMinute.current += added;
       if (cursor.current) cursor.current.minute += added;
@@ -434,7 +434,7 @@ function SharedGuideGrid(props: GridProps) {
       if (focused.minute >= 0) rowFocus.set({ ...focused, minute: focused.minute + added });
     }
     scrollTo(next, false);
-  }, [model.dayStarts, model.minutes, model.startsAt, originShift, scale, scrollTo, visibleMinutes]);
+  }, [model.dayStarts, model.minutes, model.startsAt, originShift, scale, scrollTo, scrollX, visibleMinutes]);
 
   const enterGrid = (channelId?: string) => {
     clearDirection();

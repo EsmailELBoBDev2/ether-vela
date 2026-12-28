@@ -153,9 +153,9 @@ function SectionsContent() {
         <ScreenActive.Provider value={focused}>
           <SkipToContent />
           <SectionBodyFocus.Provider value={bodyFocus}>
-          <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
-            <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
-          </SectionBodyEntry.Provider>
+            <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
+              <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+            </SectionBodyEntry.Provider>
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>
       </SectionShellHostContext.Provider>
