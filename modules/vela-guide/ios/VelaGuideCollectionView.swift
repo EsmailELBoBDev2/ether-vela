@@ -441,6 +441,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         dataWork?.cancel(); dataWork = nil
         let oldStart = startsAt, oldScale = layout.scale, oldMinutes = layout.minutes
+        let replacingLineup = lineupAnchor != nil
         let oldOffset = lineupAnchor?.offset ?? collection.contentOffset
         let focused = collection.indexPathsForVisibleItems.first { collection.cellForItem(at: $0)?.isFocused == true }
         let oldItem = focused.map { layout.metadata(at: $0) }
@@ -533,6 +534,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         setNeedsLayout()
         if !changed.isEmpty, let target, collection.cellForItem(at: target)?.isFocused == true { emit(target, press: false) }
+        if diagnostics, replacingLineup {
+            GuideNativeDiagnostics.trace("Vela native guide opening rebase channels=\(channels.count) ms=\((CACurrentMediaTime() - began) * 1000)")
+        }
         if diagnostics { print("[vela-guide-data] ms=\((CACurrentMediaTime() - began) * 1000) rows=\((data["rows"] as? [Any])?.count ?? 0) sections=\(changed.count)") }
     }
 
