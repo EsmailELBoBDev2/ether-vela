@@ -1,6 +1,5 @@
 import ExpoModulesCore
 import UIKit
-import VelaPlayer
 
 struct ControlsEnvelope: Decodable {
     let generation: Int

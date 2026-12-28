@@ -921,7 +921,15 @@ final class PlaybackSession {
             plan?.sessionId == session && plan?.sourceGeneration == source
     }
 
-    func readControls(session: String, source: Int) -> PlaybackControls.Clock? {
+    /// What native controls draw from, read on the UI thread. The Mac app compiles this file without the controls.
+    struct ControlsReading {
+        let position: Double, duration: Double
+        let bufferStart: Double, bufferEnd: Double
+        let liveStart: Double, liveEdge: Double
+        let running: Bool, speed: Double
+    }
+
+    func readControls(session: String, source: Int) -> ControlsReading? {
         guard ownsControls(session: session, source: source), let player,
               let time = player.controlsPosition, time.isFinite else { return nil }
         let position = reportedSeekTarget ?? timeline.titleTime(time)

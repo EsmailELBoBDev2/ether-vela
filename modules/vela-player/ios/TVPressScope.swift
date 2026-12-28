@@ -7,6 +7,7 @@
 #if os(tvOS)
 import ExpoModulesCore
 import UIKit
+import VelaControls
 
 /// One remote press's phase, as the scope's recognizer saw it. `id` is assigned when the press begins and
 /// is the same for its end; `origin` is the identifier of the view it began on; `at` is the press's own

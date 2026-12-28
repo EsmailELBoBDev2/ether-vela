@@ -115,7 +115,7 @@ private class GuideTouchButton: UIView {
 
 private final class GuideTouchChannel: GuideTouchButton {
     private let logo = GuideTouchLogo(), number = UILabel(), name = UILabel(), favourite = UIImageView()
-    private let subtitle = UILabel(), remaining = UILabel(), next = UILabel()
+    private let subtitle = UILabel(), remaining = UILabel(), upcoming = UILabel()
     private let track = UIView(), fill = UIView(), separator = UIView()
     private var style = GuideTouchStyle()
     private var channel: [String: Any] = [:]
@@ -124,7 +124,7 @@ private final class GuideTouchChannel: GuideTouchButton {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        [logo, number, name, favourite, subtitle, remaining, next, track, separator].forEach(addSubview)
+        [logo, number, name, favourite, subtitle, remaining, upcoming, track, separator].forEach(addSubview)
         track.addSubview(fill); track.clipsToBounds = true; track.layer.cornerRadius = 1
         favourite.image = UIImage(systemName: "star.fill"); favourite.contentMode = .scaleAspectFit
         clipsToBounds = true; isAccessibilityElement = true; accessibilityTraits = .button
@@ -152,12 +152,12 @@ private final class GuideTouchChannel: GuideTouchButton {
         subtitle.font = style.font(now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
         subtitle.textColor = style.colour(now && airing ? "ink" : "quiet"); subtitle.textAlignment = name.textAlignment
         remaining.text = facts?["remaining"] as? String
-        next.text = facts?["next"] as? String
-        for label in [remaining, next] { label.font = style.font(12); label.textColor = style.colour("quiet"); label.textAlignment = name.textAlignment }
+        upcoming.text = facts?["next"] as? String
+        for label in [remaining, upcoming] { label.font = style.font(12); label.textColor = style.colour("quiet"); label.textAlignment = name.textAlignment }
         favourite.tintColor = style.colour("accent")
         favourite.isHidden = facts?["favourite"] as? Bool != true || (!now && style.small)
         remaining.isHidden = !now || remaining.text?.isEmpty != false
-        next.isHidden = !now || next.text?.isEmpty != false
+        upcoming.isHidden = !now || upcoming.text?.isEmpty != false
         track.isHidden = remaining.text?.isEmpty != false || (!now && style.small)
         track.backgroundColor = style.colour("track"); fill.backgroundColor = style.colour("accent")
         progress = min(100, max(0, guideNumber(facts?["progress"], 0))) / 100
@@ -187,7 +187,7 @@ private final class GuideTouchChannel: GuideTouchButton {
             let header = max(number.font.lineHeight, name.font.lineHeight)
             let title = subtitle.font.lineHeight
             let tail = remaining.isHidden ? 0 : remaining.font.lineHeight + 4
-            let upNext = next.isHidden ? 0 : next.font.lineHeight + 4
+            let upNext = upcoming.isHidden ? 0 : upcoming.font.lineHeight + 4
             let y = max(4, (h - header - title - tail - upNext - 4) / 2)
             let numberWidth = min(width / 3, number.intrinsicContentSize.width)
             let nameWidth = min(name.intrinsicContentSize.width, max(0, width - numberWidth - 21))
@@ -198,7 +198,7 @@ private final class GuideTouchChannel: GuideTouchButton {
             let remainingWidth = min(width / 2, remaining.intrinsicContentSize.width)
             remaining.frame = box(x + width - remainingWidth, subtitle.frame.maxY + 4, remainingWidth, max(0, tail - 4))
             track.frame = box(x, subtitle.frame.maxY + 3 + tail / 2, width - remainingWidth - 8, 2)
-            next.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
+            upcoming.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
         } else if style.small {
             let logoHeight: CGFloat = style.phone ? 32 : 40
             let numberHeight = style.phone ? number.font.lineHeight : 0

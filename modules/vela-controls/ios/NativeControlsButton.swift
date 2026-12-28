@@ -1,6 +1,5 @@
 import ExpoModulesCore
 import UIKit
-import VelaPlayer
 
 final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     let onControlFocus = EventDispatcher()
