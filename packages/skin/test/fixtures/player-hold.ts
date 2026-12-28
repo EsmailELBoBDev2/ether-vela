@@ -1280,6 +1280,9 @@ test('live steps keep the last window when a bound changes before settlement', (
   }
 });
 
+/** Whether the host draws the transport clock itself (the native player controls). */
+let nativeWatch = false;
+
 // Keep the session mounted while the controls are removed. Render the real
 // session hook against a store that records the restart and view commands.
 function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
@@ -1322,7 +1325,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
     slots = sessionSlots;
     cleanups = sessionCleanups;
     cursor = 0;
-    const session = usePlaybackSession(route, undefined, undefined, false, undefined, focused);
+    const session = usePlaybackSession(route, undefined, undefined, false, undefined, focused, undefined, undefined, undefined, nativeWatch);
     ({ slots, cursor, cleanups } = saved);
     const command = session.view.command;
     if (command && !commandIds.has(command.id)) {
@@ -3119,3 +3122,22 @@ for (const host of tvHosts) {
     expect(w.back()).toEqual({ position: 280, paused: true });
   });
 }
+
+test('native controls: React sees the first picture move, so the slow-start card can end, then the clock stays native', () => {
+  let now = 1_000_000;
+  const clock = spyOn(Date, 'now').mockImplementation(() => now);
+  nativeWatch = true;
+  try {
+    const { report, renderSession } = watch(0, false);
+    const shown = () => renderSession().chrome.snapshot?.position;
+    const tick = (position: number) => { now += 1_100; report(position); return shown(); };
+    report(0, true);
+    expect(tick(0)).toBe(0);
+    expect(tick(1.1)).toBe(1.1);
+    expect(tick(2.2)).toBe(1.1);
+    expect(tick(3.3)).toBe(1.1);
+  } finally {
+    nativeWatch = false;
+    clock.mockRestore();
+  }
+});
