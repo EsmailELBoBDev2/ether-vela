@@ -6,7 +6,7 @@ export const requireNativeViewManager = () => () => null;
 export const GuideRowDrawing = undefined;
 export const NativePlayerControls = undefined;
 export const GuideSurface = undefined;
-export const NativeSearchView = () => null;
+export const NativeSearchView = undefined;
 export const resultsFocus = () => {};
 export const nativeAudioBridge = () => null;
 export const NativeControlsButton = undefined;
