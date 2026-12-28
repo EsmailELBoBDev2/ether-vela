@@ -1158,6 +1158,11 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     nativeActivity: () => idle.stir(),
     nativeSeek: (seconds: number) => {
       state.nativeSeekIntent?.(seconds);
+      if (state.nextEpisode) {
+        clearTimeout(seekTimer.current);
+        setSettlingSeek(true);
+        seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
+      }
       lastStep.current = { seconds, at: Date.now(), source: seekSource };
       upNext.activity();
     },

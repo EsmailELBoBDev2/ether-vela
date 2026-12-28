@@ -556,12 +556,21 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
   const labelHeight = Math.ceil(Math.max(look.size(18) * fontScale, reach.below));
   const [preview, setPreview] = useState('');
   const pending = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => pending.current?.(), [state.thumbnail, plan.sessionId, plan.sourceGeneration]);
+  const previewActive = useRef(false);
+  useEffect(() => () => {
+    pending.current?.();
+    pending.current = undefined;
+    if (previewActive.current) {
+      previewActive.current = false;
+      onActive(false);
+    }
+  }, [state.thumbnail, plan.sessionId, plan.sourceGeneration, onActive]);
   const showPreview = ({ nativeEvent: { request, session, source, seconds } }: Parameters<import('./native-controls-contract').NativePlayerControlsProps['onPreview']>[0]) => {
     if (!sameNativeControlsSource(plan, { session, source })) return;
     pending.current?.();
     pending.current = undefined;
-    onActive(seconds !== undefined);
+    previewActive.current = seconds !== undefined;
+    onActive(previewActive.current);
     if (seconds === undefined) { setPreview(''); return; }
     if (!state.thumbnail || live.live) return;
     const thumbnail = state.thumbnail;
