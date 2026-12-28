@@ -180,16 +180,17 @@ test('an opening guide replaces a confirmed gap with an airing row at the landin
     const guide = new GuideEngine();
     guide.setChannels(channels);
     guide.resize(1008, 404);
-    const second = raw('c1', [slot('on-air', minute)]);
-    guide.setData(payload([raw('c0', [], false), second], epoch, 1440, minute, minute + 30));
+    const airing = raw('c2', [slot('on-air', minute)]);
+    guide.setData(payload([raw('c0', [], false), raw('c1', []), airing], epoch, 1440, minute, minute + 30));
     guide.setCommand({ serial: 0, channel: 'c0', minute, focus: false, openOnAiring: true });
     expect(guide.waitingForOpening).toBe(true);
     expect(guide.channel?.id).toBe('c0');
 
-    guide.setData(payload([raw('c0', []), second], epoch, 1440, minute, minute + 30));
+    guide.setData(payload([raw('c0', []), raw('c1', []), airing], epoch, 1440, minute, minute + 30));
     expect(guide.waitingForOpening).toBe(false);
-    expect(guide.channel?.id).toBe('c1');
+    expect(guide.channel?.id).toBe('c2');
     expect(guide.cell()?.id).toBe('on-air');
+    expect(guide.y).toBe(0);
   }
 });
 

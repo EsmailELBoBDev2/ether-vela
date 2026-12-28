@@ -243,7 +243,10 @@ export class GuideEngine {
       const next = this.channels.findIndex((channel, index) => this.rows.has(channel.id) && this.cell(index));
       if (next >= 0) {
         this.index = next;
-        this.y = Math.max(0, next - 1) * this.rowHeight;
+        const rowTop = next * this.rowHeight;
+        if (rowTop < this.y || rowTop + this.rowHeight > this.y + this.body) {
+          this.y = Math.max(0, next - 1) * this.rowHeight;
+        }
       } else {
         const { first, last } = this.window();
         for (let i = first; i < last; i++) {
