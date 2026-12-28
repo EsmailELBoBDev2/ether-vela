@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace vela::collection {
@@ -13,11 +14,22 @@ using native::Event;
 using native::Key;
 
 struct ImageRequest {
-    // Borrowed until the next engine mutation. For authenticated art the
-    // surface resolves headers from the original drawing payload by this key.
+    // All fields are borrowed until the next engine mutation.
     std::string_view key;
     std::string_view uri;
     std::string_view fit;
+    const std::vector<std::pair<std::string, std::string>>* headers = nullptr;
+};
+
+// Optional richer drawing operations. All arguments are borrowed for the call.
+struct PaintExtras {
+    virtual ~PaintExtras() = default;
+    virtual void textBlock(float x, float y, float width, float height, native::TextStyle style,
+                           std::string_view text, int lines, float lineHeight) = 0;
+    virtual void icon(float x, float y, float width, float height, native::RGBA colour,
+                      std::string_view viewBox, std::string_view path, bool stroke, bool evenOdd) = 0;
+    virtual void gradient(float x, float y, float width, float height, float radius,
+                          std::string_view css, float opacity) = 0;
 };
 
 struct CollectionEngine {
@@ -40,6 +52,7 @@ struct CollectionEngine {
     void focus(bool focused) noexcept;
     bool advance(int64_t ns) noexcept;
     void draw(DrawSink& sink) noexcept;
+    void draw(DrawSink& sink, PaintExtras& extras) noexcept;
     std::vector<Event> takeEvents() noexcept;
     // Copies at most capacity borrowed views, with visible assets first.
     size_t imageRequests(ImageRequest* requests, size_t capacity) const noexcept;
