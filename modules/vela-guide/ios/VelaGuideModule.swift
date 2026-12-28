@@ -194,12 +194,14 @@ final class VelaGuideRowView: ExpoView {
             }
         } else { ring.isHidden = true; lifted.isHidden = true; liftedText.contents = nil }
         CATransaction.commit()
+        guard !accessibilityElementsHidden else { return }
         for case let element as ProgrammeElement in accessibilityElements ?? [] {
             element.accessibilityTraits = element.accessibilityIdentifier == id ? [.button, .selected] : .button
         }
     }
 
     private func refreshAccessibility() {
+        guard !accessibilityElementsHidden else { return }
         accessibilityElements = cells.map { cell -> ProgrammeElement in
             let element = ProgrammeElement(accessibilityContainer: self)
             element.accessibilityIdentifier = cell.id; element.accessibilityLabel = cell.label
