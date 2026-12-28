@@ -115,6 +115,7 @@ internal data class GuideData(
   val now: Double,
   val style: GuideStyle,
   val loadedRanges: List<GuideTimeRange>?,
+  val delivery: Int = 0,
 )
 
 internal fun decodeLineup(json: String): GuideLineup = decodeLineup(JSONArray(json))
@@ -134,7 +135,7 @@ internal fun decodeData(raw: JSONObject, touch: Boolean = false): GuideData {
   val chrome = raw.child("chrome")
   val options = raw.child("android")
   val extra = options.child("colours")
-  val sample = drawings.values.firstOrNull() ?: JSONObject()
+  val sample = raw.optJSONObject("drawingStyle") ?: drawings.values.firstOrNull() ?: JSONObject()
   val drawing = sample.child("colours")
   val colours = GuideColours(
     background = chrome.colour("background"), surface = chrome.colour("surface"),
@@ -183,7 +184,7 @@ internal fun decodeData(raw: JSONObject, touch: Boolean = false): GuideData {
     raw.dp("row", 96f).coerceAtLeast(1f), raw.dp("rail", 320f), options.dp("ruler", 44f),
     raw.optDouble("now", -1.0), style, raw.optJSONArray("loadedRanges")?.objects()?.map {
       GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
-    })
+    }, raw.optInt("delivery"))
 }
 
 private fun JSONArray?.objects(): List<JSONObject> =

@@ -128,9 +128,13 @@ internal class GuideCanvas(private val context: Context) {
       frame.cellCount = 0
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
       val previousWindow = row == null || row.to + rowOrigin <= from || row.from + rowOrigin >= to
-      frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed)
+      val selectedTimeAvailable = touch || !previousWindow && row != null &&
+        minute >= row.from + rowOrigin && minute < row.to + rowOrigin &&
+        guideTimeAvailable(minute, data.minutes, data.loadedRanges)
+      frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed && selectedTimeAvailable)
       frame.unavailable = row?.unavailable == true
-      frame.placeholder = previousWindow || row != null && !row.loaded && !row.unavailable
+      frame.placeholder = previousWindow || row != null && !row.unavailable &&
+        (!row.loaded || frame.selected && !selectedTimeAvailable)
       frame.gapLeft = 0f
       frame.gapRight = 0f
       val relativeMinute = minute - rowOrigin

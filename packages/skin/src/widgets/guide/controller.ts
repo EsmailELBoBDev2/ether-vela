@@ -14,7 +14,7 @@ import { guideFailure, navigationTiming } from './diagnostics';
 import { guideClockWork } from './clock-work';
 import { coversRange, timeWindow } from './navigation';
 import { guideDayOffset, prependOffset, pendingGuideDay, requestedDays, timeline, timelineClock, type GuideDayBounds } from './timeline';
-import { GUIDE_TIME_RESERVE, guideReadRows, guideVisibleMinutes } from './geometry';
+import { GUIDE_TIME_RESERVE, guideReadRows, guideVisibleMinutes, type GuideDrive } from './geometry';
 
 /** Where Live TV is on screen. Multiview reads the lineup and listings but never tunes the preview tile. */
 export type Surface = 'guide' | 'home' | 'watch' | 'multiview';
@@ -311,7 +311,12 @@ export class LiveController {
   }
 
   /** Measure the moving edge from actual viewport reports, regardless of the input device. */
-  setGuideViewport(rows: readonly GuideChannel[], first: number, visible: number): void {
+  setGuideViewport(rows: readonly GuideChannel[], first: number, visible: number, drive?: GuideDrive): void {
+    if (drive) {
+      const { start, end } = guideReadRows(first, rows.length, visible, 0, 0, drive);
+      this.setRequestedGuideChannels(rows.slice(start, end).map(row => row.id));
+      return;
+    }
     const now = this.timing.now();
     const previous = this.rowMotion;
     let speed = previous?.speed ?? 0;
