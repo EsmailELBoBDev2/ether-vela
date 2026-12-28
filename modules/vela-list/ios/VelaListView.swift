@@ -56,7 +56,7 @@ private final class DecodeRequest: @unchecked Sendable {
     }
 }
 
-final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate {
+final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     let onPick = EventDispatcher(), onRowFocus = EventDispatcher(), onRowMenu = EventDispatcher()
     let onClose = EventDispatcher(), onWindow = EventDispatcher(), onRowAction = EventDispatcher()
     private let listLayout = ListLayout()
@@ -95,6 +95,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     private var lastFocused: IndexPath?
     #if os(tvOS)
     private static let focusLog = Logger(subsystem: "app.ether.vela", category: "native-list")
+    private lazy var menuPress = UITapGestureRecognizer(target: self, action: #selector(handleMenuPress(_:)))
     #endif
     var selected = ""
     var initialFocus = ""
@@ -126,6 +127,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         #else
         collection.remembersLastFocusedIndexPath = true
         longPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        menuPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        menuPress.delegate = self
+        menuPress.require(toFail: longPress)
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
             name: UIFocusSystem.movementDidFailNotification, object: nil)
         #endif
@@ -143,6 +147,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        #if os(tvOS)
+        menuPress.view?.removeGestureRecognizer(menuPress)
+        #endif
         if window != nil {
             updateDiagnostics()
             acquireFocus()
@@ -282,6 +289,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     private func acquireFocus() {
         #if os(tvOS)
+        if autoFocus, dismissible, menuPress.view == nil { window?.addGestureRecognizer(menuPress) }
         guard autoFocus, active, !tookFocus, !focusQueued, window != nil, bounds.height > 0, preferred != nil else { return }
         focusQueued = true
         DispatchQueue.main.async { [weak self] in
@@ -354,7 +362,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
                   let system = UIFocusSystem(for: self) else { return }
             let end = step > 0 ? self.rows.count : -1
             guard let next = stride(from: path.item + step, to: end, by: step)
-                .first(where: { self.rows[$0].selectable }) else { return }
+                .first(where: { self.row(at: $0).selectable }) else { return }
             let target = IndexPath(item: next, section: 0)
             if self.collection.cellForItem(at: target) == nil {
                 self.collection.scrollToItem(at: target, at: step > 0 ? .bottom : .top, animated: false)
@@ -366,6 +374,23 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
                 Self.focusLog.notice("Vela native menu recover from=\(path.item, privacy: .public) to=\(next, privacy: .public) focused=\(nextCell.isFocused, privacy: .public)")
             }
         }
+    }
+
+    private var focusedMenuRow: IndexPath? {
+        guard active, autoFocus, dismissible,
+              let cell = UIFocusSystem(for: self)?.focusedItem as? DrawnCell else { return nil }
+        return collection.indexPath(for: cell)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+        guard gestureRecognizer === menuPress, focusedMenuRow != nil else { return false }
+        return press.type == .select
+    }
+
+    @objc private func handleMenuPress(_ recognizer: UITapGestureRecognizer) {
+        guard let path = focusedMenuRow, let event = fact(path) else { return }
+        if diagnostics { Self.focusLog.notice("Vela native menu activate row=\(path.item, privacy: .public)") }
+        onPick(event)
     }
     #endif
 
