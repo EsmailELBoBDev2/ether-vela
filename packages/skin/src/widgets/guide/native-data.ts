@@ -43,13 +43,27 @@ export function appleGuideDrawingWindow(viewport: { from: number; to: number }, 
   };
 }
 
-/** Prepare a bounded window in the direction requested by the native touch gesture. */
-export function nativeTouchDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null }, minutes: number) {
+/** Keep programme drawings on both sides, plus the native gesture's predicted edge. */
+export function nativeTouchDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null },
+  minutes: number, wide = false) {
   const { from, to, requestedMinute } = viewport;
   const ahead = Math.min(120, to - from);
   const first = requestedMinute == null ? from : Math.min(from, Math.max(from - ahead, requestedMinute));
   const last = requestedMinute == null ? to : Math.max(to, Math.min(to + ahead, requestedMinute));
-  return { from: Math.max(0, first - 60), to: Math.min(minutes, last + 60) };
+  const gutter = wide ? 120 : 60;
+  return { from: Math.max(0, first - gutter), to: Math.min(minutes, last + gutter) };
+}
+
+/**
+ * Query the same three-hour buckets while the finger and fling stay nearby.
+ * Extend beyond the predicted edge and keep a bucket behind for a reversal.
+ */
+export function nativeTouchTimeRead(viewport: { from: number; to: number; requestedMinute?: number | null },
+  drive: 'left' | 'right') {
+  const { from, to, requestedMinute } = viewport;
+  const left = Math.floor(Math.min(from, requestedMinute ?? from) / 180) * 180;
+  const right = Math.ceil(Math.max(to, requestedMinute ?? to) / 180) * 180;
+  return { from: left - (drive === 'left' ? 360 : 180), to: right + (drive === 'right' ? 360 : 180) };
 }
 
 type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite?: boolean };

@@ -157,6 +157,9 @@ internal class PlayerReport(
     // A new warm hint must reach the controller before the rendition's first network requests.
     if (force || firstBody || (warmRung != null && warmRung != lastWarmRung) || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
       now - lastSnapshot >= snapshotInterval) {
+      if (ambient && videoPresented && (phase != lastPhase || !lastVideoPresented)) {
+        plan?.playActionId?.let { PlayStartLog.mark(it, "preview_snapshot", now, "phase" to phase) }
+      }
       lastSnapshot = now
       lastWarmRung = warmRung
       lastAdaptiveBody = adaptiveBody

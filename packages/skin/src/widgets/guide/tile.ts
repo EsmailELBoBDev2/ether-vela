@@ -42,10 +42,10 @@ export function initialWatchMute(tile: TileView | null): boolean | undefined {
 
 /** What the tile is allowed to want right now, decided by the controller. */
 export interface TileInputs {
-  /** A surface that shows the tile is visible and its listings are loaded. */
+  /** A surface that can show the tile is visible and the channel lineup is known. */
   open: boolean;
   /** Channel ids in the server's order. */
-  order: string[];
+  order: readonly string[];
   remembered: string;
   /** Reduced motion or Save-Data: wait for the viewer to tune in. */
   quiet: boolean;

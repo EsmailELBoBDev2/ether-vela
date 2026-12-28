@@ -199,10 +199,17 @@ private val parser = Executors.newFixedThreadPool(2)
 private val main = Handler(Looper.getMainLooper())
 
 /** One running decode and one replaceable input per prop, independent of the bridge and UI. */
-internal class GuideDecoder<T>(private val decode: (String) -> T, private val apply: (T) -> Unit) {
+internal class GuideDecoder<T>(
+  private val decode: (String) -> T,
+  private val applyCompleted: Boolean,
+  private val apply: (T) -> Unit,
+) {
+  constructor(decode: (String) -> T, apply: (T) -> Unit) : this(decode, false, apply)
+
   private data class Input(val generation: Long, val json: String)
 
   private var generation = 0L // UI thread only.
+  private var cancelledThrough = 0L
   private val pending = AtomicReference<Input>()
   private val running = AtomicBoolean()
 
@@ -212,7 +219,7 @@ internal class GuideDecoder<T>(private val decode: (String) -> T, private val ap
   }
 
   fun cancel() {
-    generation++
+    cancelledThrough = ++generation
     pending.set(null)
   }
 
@@ -224,7 +231,9 @@ internal class GuideDecoder<T>(private val decode: (String) -> T, private val ap
           val input = pending.getAndSet(null) ?: break
           try {
             val value = decode(input.json)
-            main.post { if (generation == input.generation) apply(value) }
+            main.post {
+              if (guideDecodeCanApply(input.generation, generation, cancelledThrough, applyCompleted)) apply(value)
+            }
           } catch (error: Exception) {
             Log.w("VelaGuide", "Invalid guide JSON (${error.javaClass.simpleName})")
           }
