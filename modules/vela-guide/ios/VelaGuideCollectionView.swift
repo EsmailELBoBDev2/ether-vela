@@ -850,14 +850,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let first = max(0, min(channels.count, Int(collection.contentOffset.y / layout.row)))
         while paints.count < count {
             let slot = GuidePaintSlot()
-            slot.view.onPictureReady = { [weak self, weak slot] in
-                guard let self, let slot else { return }
-                if !slot.view.isHidden, slot.watch.text == nil { slot.placeholder.isHidden = true }
-                self.revealOpeningPage()
-            }
-            collection.layer.insertSublayer(slot.placeholder, at: 0)
+            if !openingCover.isHidden { slot.view.onPictureReady = { [weak self] in self?.revealOpeningPage() } }
             collection.layer.insertSublayer(slot.view.layer, at: 0)
-            slot.placeholder.zPosition = 0.5
+            collection.layer.insertSublayer(slot.placeholder, at: 0)
             collection.addSubview(slot.watch)
             paints.append(slot)
         }
@@ -901,13 +896,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 width: collection.bounds.width, height: collection.bounds.height)
             let showsProgrammes = drawing != nil && paint.view.hasProgrammes(in: viewport)
             paint.view.isHidden = !showsProgrammes
-            let missing = !showsProgrammes || !paint.view.hasPicture || paint.watch.text != nil
-            paint.placeholder.isHidden = !missing
-            if missing {
-                paint.placeholder.backgroundColor = placeholderColor
-                paint.placeholder.frame = CGRect(x: collection.contentOffset.x + 2, y: CGFloat(index) * layout.row + 5,
-                    width: max(2, collection.bounds.width - 4), height: max(1, layout.row - 11))
-            }
+            paint.placeholder.isHidden = false
+            paint.placeholder.backgroundColor = placeholderColor
+            paint.placeholder.frame = CGRect(x: collection.contentOffset.x + 2, y: CGFloat(index) * layout.row + 5,
+                width: max(2, collection.bounds.width - 4), height: max(1, layout.row - 11))
             // This label belongs to the visible viewport even between listings windows.
             if paint.watch.text != nil {
                 paint.watch.isHidden = false
@@ -962,6 +954,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 && (emptyRows[slot.channel] != nil || drawings[slot.channel] != nil && slot.view.hasPicture)
         }) else { return }
         openingCover.isHidden = true
+        for slot in paints { slot.view.onPictureReady = nil }
         if diagnostics { nativeDiagnostics.firstDraw(rows: end - first) }
     }
 }
