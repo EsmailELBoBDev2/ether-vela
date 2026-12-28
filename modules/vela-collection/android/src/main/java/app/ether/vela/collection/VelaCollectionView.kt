@@ -928,7 +928,10 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private fun restoreGridFocus(manager: LinearLayoutManager, index: Int, destination: Position, retries: Int = 12) {
     if (pendingGridReveal != destination || pendingFocus != destination || outer.layoutManager !== manager) return
     val view = manager.findViewByPosition(index) as? CollectionCardView
-    if (view?.position == destination && !outer.isComputingLayout && !outer.isLayoutRequested && view.requestFocus()) return
+    if (view?.position == destination && !outer.isComputingLayout) {
+      val inViewport = view.top >= outer.paddingTop && view.bottom <= outer.height - outer.paddingBottom
+      if ((inViewport || retries == 0) && view.requestFocus()) return
+    }
     if (retries > 0) outer.postOnAnimation { restoreGridFocus(manager, index, destination, retries - 1) }
   }
 
