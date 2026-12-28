@@ -34,6 +34,7 @@ public:
     std::vector<std::string> takeEvictions();
     void draw(apmf::View<gfx::ICanvas> canvas, float x, float y, float w, float h, float radius, std::string_view key);
     bool has(std::string_view key) const;
+    bool unavailable(std::string_view key) const;
 
 private:
     struct Entry {

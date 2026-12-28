@@ -141,9 +141,14 @@ void ArtworkCache::want(std::string_view key, std::string_view uri, std::string_
 void ArtworkCache::evict(Entries::iterator it) {
     if (it->second.image) {
         totalBytes_ -= it->second.bytes;
-        evicted_.push_back(it->first);
     }
+    if (it->second.image || it->second.failed) evicted_.push_back(it->first);
     entries_.erase(it);
+}
+
+bool ArtworkCache::unavailable(std::string_view key) const {
+    const auto it = entries_.find(key);
+    return it != entries_.end() && it->second.failed;
 }
 
 void ArtworkCache::emitRequests(View<ui::IView> view, View<IContext> react) {

@@ -67,6 +67,7 @@ struct CollectionEngine {
     // Copies at most capacity borrowed views, with visible assets first.
     size_t imageRequests(ImageRequest* requests, size_t capacity) const noexcept;
     void setImageReady(std::string_view key, bool ready) noexcept;
+    void setImageUnavailable(std::string_view key) noexcept;
     std::string_view accessibilityLabel() const noexcept;
     float headerOffset() const noexcept;
 

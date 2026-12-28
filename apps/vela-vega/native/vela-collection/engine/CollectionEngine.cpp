@@ -176,7 +176,7 @@ struct CollectionEngine::State {
     std::unordered_map<int, ListRow> updates;
     std::unordered_map<std::string, int> rowIds;
     std::vector<int> selectable;
-    ReadyImages ready;
+    ReadyImages ready, unavailable;
     ListLook look;
     std::vector<Event> actions;
     std::array<RangeNote, maxReports> pendingRanges{};
@@ -467,6 +467,41 @@ struct CollectionEngine::State {
         return {i, std::min(lane.count - 1, row * lane.columns + std::min(column, lane.columns - 1))};
     }
 
+    bool sceneReady(const std::vector<Node>& nodes, unsigned depth = 0) const {
+        if (depth >= 64) return true;
+        for (const auto& node : nodes) {
+            if (node.kind != Kind::Image || node.art.key.empty() || ready.find(node.art.key) != ready.end()) continue;
+            if (unavailable.find(node.art.key) == unavailable.end() || !sceneReady(node.fallback, depth + 1)) return false;
+        }
+        return true;
+    }
+
+    bool shelfReady(size_t index) const {
+        const auto& lane = lanes[index];
+        const auto span = visible(index, lane.top, lane.top + lane.height, lane.offset, lane.offset + width);
+        for (int i = span.start; i < span.end; ++i) {
+            const auto* card = lane.at(i);
+            if (!card || !sceneReady(card->rest.nodes) || !sceneReady(card->focused.nodes)) return false;
+        }
+        return true;
+    }
+
+    float shelfGlideOffset(float next, int step) const {
+        if (!shelves || horizontal || lanes.empty() || next == y) return next;
+        const auto first = std::min(laneAt(step > 0 ? y + height : y), lanes.size() - 1);
+        const auto last = std::min(laneAt(step > 0 ? next + height : next), lanes.size() - 1);
+        for (size_t i = first;; i = step > 0 ? i + 1 : i - 1) {
+            const auto& lane = lanes[i];
+            const auto edge = step > 0 ? lane.top + lane.headingHeight - height : lane.top + lane.height;
+            // Recheck the leading shelf while stopped so the held key can
+            // continue as soon as its artwork arrives.
+            if ((step > 0 ? next > edge : next < edge) && !shelfReady(i)) {
+                return step > 0 ? std::clamp(edge, y, next) : std::clamp(edge, next, y);
+            }
+            if (i == last) return next;
+        }
+    }
+
     void advanceGlide(int64_t ns) {
         if (!glide || ns <= glide->held.frame || !hasCursor()) return;
         const Key key = glide->held.key;
@@ -501,7 +536,9 @@ struct CollectionEngine::State {
         } else {
             const float before = glide->point;
             glide->point = std::clamp(before + step * vy() * seconds, 0.f, content);
-            const float next = std::clamp(y + glide->point - before, 0.f, maximumY());
+            const float wanted = std::clamp(y + glide->point - before, 0.f, maximumY());
+            const float next = shelfGlideOffset(wanted, step);
+            glide->point += next - wanted;
             dirty |= y != next;
             y = next;
             select(atVertical(glide->point, step));
@@ -569,7 +606,8 @@ struct CollectionEngine::State {
             queueScroll({y, 0, height, span.start, span.end - 1});
             return;
         }
-        const float dy = glide && !across(glide->held.key) ? direction(glide->held.key) * vy() * leadSeconds : 0;
+        const float dy = glide && !across(glide->held.key) ? direction(glide->held.key) * vy() * leadSeconds
+            : !glide && shelves && !horizontal ? vy() * leadSeconds : 0;
         const float aheadTop = std::max(0.f, y + std::min(0.f, dy));
         const float aheadBottom = y + height + std::max(0.f, dy);
         const auto first = horizontal ? 0 : laneAt(y);
@@ -749,9 +787,13 @@ struct CollectionEngine::State {
             if (list) {
                 if (look.imageWidth > 0) add(rowAt(pos.index).art);
             } else if (const auto* card = lanes[pos.lane].at(pos.index)) {
-                const bool chosen = focused && cursor == pos && !card->focused.nodes.empty();
-                const auto& scene = chosen ? card->focused : card->rest;
-                addScene(addScene, scene.nodes, 0);
+                if (shelves && !horizontal) {
+                    addScene(addScene, card->rest.nodes, 0);
+                    addScene(addScene, card->focused.nodes, 0);
+                } else {
+                    const bool chosen = focused && cursor == pos && !card->focused.nodes.empty();
+                    addScene(addScene, chosen ? card->focused.nodes : card->rest.nodes, 0);
+                }
             }
         };
         visitVisible(addAt);
@@ -760,7 +802,7 @@ struct CollectionEngine::State {
             const auto show = listVisible(y, y + height);
             for (int i = step > 0 ? show.end : show.start - 1, left = page;
                  i >= 0 && i < rowCount() && left > 0 && count < capacity; i += step, --left) addAt({0, i});
-        } else if (cursor.lane < lanes.size() && shelves && (horizontal || !glide || across(glide->held.key))) {
+        } else if (cursor.lane < lanes.size() && shelves && (horizontal || (glide && across(glide->held.key)))) {
             const auto& lane = lanes[cursor.lane];
             const int logical = step * (rtl && glide && across(glide->held.key) ? -1 : 1);
             const auto show = visible(cursor.lane, y, y + height, lane.offset, lane.offset + width);
@@ -769,8 +811,9 @@ struct CollectionEngine::State {
         } else {
             const auto shownFirst = laneAt(y);
             const auto shownEnd = laneAt(y + height);
-            const float leadTop = std::max(0.f, y - (step < 0 ? height : 0));
-            const float leadBottom = y + height + (step > 0 ? height : 0);
+            const float lead = shelves ? vy() * leadSeconds : height;
+            const float leadTop = std::max(0.f, y - (step < 0 ? lead : 0));
+            const float leadBottom = y + height + (step > 0 ? lead : 0);
             const auto start = laneAt(leadTop);
             const auto end = laneAt(leadBottom);
             for (size_t at = 0; at < maxReports && start + at <= end && count < capacity; ++at) {
@@ -1285,6 +1328,8 @@ void CollectionEngine::setImageReady(std::string_view key, bool ready) noexcept 
     try {
         auto& cache = state->ready;
         const auto found = cache.find(key);
+        const auto failed = state->unavailable.find(key);
+        if (failed != state->unavailable.end()) state->unavailable.erase(failed);
         if (ready && found == cache.end()) {
             cache.emplace(key);
             state->dirty = true;
@@ -1293,6 +1338,11 @@ void CollectionEngine::setImageReady(std::string_view key, bool ready) noexcept 
             state->dirty = true;
         }
     } catch (...) {}
+}
+
+void CollectionEngine::setImageUnavailable(std::string_view key) noexcept {
+    if (!state || key.empty()) return;
+    try { state->unavailable.emplace(key); } catch (...) {}
 }
 
 std::string_view CollectionEngine::accessibilityLabel() const noexcept {

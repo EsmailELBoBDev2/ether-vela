@@ -292,6 +292,7 @@ struct CollectionView : ApmfBase<CollectionView, IViewDelegate, IViewLifecycleLi
             const auto key = args->getString(0);
             const auto bytes = args->getString(1);
             if (drawing_->artwork.receive(asStd(key), asStd(bytes))) drawing_->engine.setImageReady(asStd(key), true);
+            else if (drawing_->artwork.unavailable(asStd(key))) drawing_->engine.setImageUnavailable(asStd(key));
             requestFrame();
         } else if (name == "activate") {
             drawing_->engine.activate();
