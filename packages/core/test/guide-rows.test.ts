@@ -84,6 +84,33 @@ test('a guide opens on the first page of its lineup while the rest is read', asy
   expect(guideClockRows(late!)).toHaveLength(15000);
 });
 
+test('the saved opening channel can appear before a paginated lineup is complete', async () => {
+  let complete!: () => void;
+  const tail = new Promise<void>(resolve => { complete = resolve; });
+  const source = {
+    ...api(), guideLineup: undefined,
+    channels: async (cursor?: string) => {
+      if (!cursor) return { items: channels.slice(0, 100), continuation: 'more' as const, nextCursor: 'second' };
+      if (cursor === 'second') return { items: channels.slice(100, 200), continuation: 'more' as const, nextCursor: 'tail' };
+      await tail;
+      return { items: channels.slice(200), continuation: 'exhausted' as const };
+    },
+  };
+  const open = (opening?: string[]) => loadGuide(source, 0, NOW, 'rows-later-page', undefined, undefined,
+    ['c150'], { from: 600, to: 780 }, { clock: () => NOW, opening });
+  try {
+    const opening = await open(['c150']);
+    const rows = guideClockRows(opening);
+    expect(opening.partialLineup).toBe(true);
+    expect(rows).toHaveLength(200);
+    for (const id of ['c148', 'c149', 'c150', 'c151', 'c152']) {
+      expect(guideRowById(rows, id)?.listingsLoaded).toBe(true);
+    }
+    complete();
+    expect(guideClockRows(await open())).toHaveLength(15_000);
+  } finally { complete(); }
+});
+
 
 test('two known channels do not gate or replace the first provider page', async () => {
   let finish!: () => void;

@@ -2,7 +2,8 @@ import { VelaError } from '../adapter/errors';
 import type { Page } from '../wire';
 import { guideModelTrace } from './diagnostics';
 
-async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void): Promise<T[]> {
+async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void,
+  prefix?: (items: readonly T[]) => void): Promise<T[]> {
   const items: T[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
@@ -15,6 +16,7 @@ async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>, first?:
     if (page.continuation === 'unknown') throw new Error('Guide pagination is incomplete');
     if (!page.nextCursor || cursors.has(page.nextCursor)) throw new Error('Invalid guide continuation');
     if (first) { first([...items]); first = undefined; }
+    prefix?.(items);
     cursor = page.nextCursor;
     cursors.add(cursor);
   } while (true);
@@ -30,9 +32,10 @@ export function guidePagesExpired(error: unknown): boolean {
 const RESTARTS = 3;
 
 /** Every page. `first` gets the first page as soon as it is here when more follow. */
-export async function readGuidePages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void): Promise<T[]> {
+export async function readGuidePages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void,
+  prefix?: (items: readonly T[]) => void): Promise<T[]> {
   for (let restart = 0; ; restart++) {
-    try { return await readPages(read, first); }
+    try { return await readPages(read, first, prefix); }
     catch (error) { if (restart === RESTARTS || !guidePagesExpired(error)) throw error; }
   }
 }

@@ -178,9 +178,9 @@ export class LiveController {
     this.surfaces.set(surface, entry);
     if (surface === 'guide' && entry.count === 1) this.guideOpenedAt = this.timing.now();
     if (surface === 'guide' && entry.count === 1 && this.active && this.timer !== undefined &&
-        this.load === 'failed' && !this.backoff.remaining(this.timing.now())) {
-      // Home can keep the controller active after its preview read fails.
-      // The first explicit visit to Live TV still needs its own read.
+        !this.guide && !this.backoff.remaining(this.timing.now())) {
+      // Home's read may be waiting for the complete lineup. Give the visible guide
+      // its own projection of the pages available so far.
       this.retry();
     } else this.sync();
     return () => {

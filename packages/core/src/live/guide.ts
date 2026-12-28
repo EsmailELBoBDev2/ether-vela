@@ -15,7 +15,7 @@ import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest
 export interface GuideApi {
   channels(cursor?: string, limit?: number): Promise<Page<Channel>>;
   /** The whole lineup in large pages; `first` gets the first of them while the rest are read. */
-  guideLineup?(first?: (channels: Channel[]) => void): Promise<Channel[] | null>;
+  guideLineup?(first?: (channels: Channel[]) => void, prefix?: (channels: readonly Channel[]) => void): Promise<Channel[] | null>;
   guide(query: GuideQuery): Promise<GuideResponse>;
   guideWindow?(query: GuideWindowRequest): Promise<GuideWindowResponse | null>;
 }
@@ -80,9 +80,10 @@ const DAYS = 7;
 /** Legacy validity for failed coverage; ready data only revalidates on open/resume. */
 const FRESH = 5 * MINUTE;
 
-export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>, first?: (channels: Channel[]) => void): Promise<Channel[]> {
-  const batch = api.guideLineup ? await api.guideLineup(first) : null;
-  return batch ?? readGuidePages(cursor => api.channels(cursor, 100), first);
+export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>, first?: (channels: Channel[]) => void,
+  prefix?: (channels: readonly Channel[]) => void): Promise<Channel[]> {
+  const batch = api.guideLineup ? await api.guideLineup(first, prefix) : null;
+  return batch ?? readGuidePages(cursor => api.channels(cursor, 100), first, prefix);
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
@@ -217,20 +218,51 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
   return value;
 }
 
-const channelCache = new Map<string, { at: number; value: Promise<Channel[]>; last?: Channel[]; first?: Promise<Channel[]>; read?: object; dirty?: boolean }>();
+class OpeningLineup {
+  private prefix: readonly Channel[] = [];
+  private readers = new Set<(prefix: readonly Channel[]) => void>();
+
+  update(prefix: readonly Channel[]) {
+    this.prefix = prefix;
+    for (const reader of this.readers) reader(prefix);
+  }
+
+  async read(whole: Promise<Channel[]>, needs: readonly string[]) {
+    let publish: ((prefix: readonly Channel[]) => void) | undefined;
+    const opening = new Promise<Channel[]>(resolve => {
+      publish = channels => {
+        if (channels.length < 8) return;
+        // Include neighbours past the opening row when it is near the end of a page.
+        if (needs.some(id => {
+          const index = channels.findIndex(channel => channel.id === id);
+          return index < 0 || index + 2 >= channels.length;
+        })) return;
+        this.readers.delete(publish!);
+        resolve([...channels]);
+      };
+      this.readers.add(publish);
+      publish(this.prefix);
+    });
+    try { return await Promise.race([opening, whole]); }
+    finally { if (publish) this.readers.delete(publish); }
+  }
+}
+
+type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object; dirty?: boolean };
+const channelCache = new Map<string, LineupEntry>();
 function channelMetadata(api: GuideApi, scope: string, now: number, read?: object): Promise<Channel[]> {
   const hit = channelCache.get(scope);
   if (hit && !hit.dirty && (!read || hit.read === read)) return hit.value;
   // Ether revalidates each page with If-None-Match. An unchanged list keeps its
   // identity, and a transient revalidation failure cannot erase a usable lineup.
-  let first: (channels: Channel[]) => void = () => {};
-  const entry = { at: now, last: hit?.last, read, value: Promise.resolve([] as Channel[]),
-    first: hit?.last ? undefined : new Promise<Channel[]>(resolve => { first = resolve; }) };
+  const opening = hit?.last ? undefined : new OpeningLineup();
+  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening };
   entry.value = readLineup(api, channels => {
     guideModelTrace('first lineup page', channels.length);
-    first(channels);
-  }).then(channels => {
+    opening?.update(channels);
+  }, opening ? channels => opening.update(channels) : undefined).then(channels => {
     guideModelTrace('whole lineup', channels.length);
+    entry.opening = undefined;
     const previous = hit?.last;
     entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
     return entry.last;
@@ -245,18 +277,10 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
   return entry.value;
 }
 
-/** The lineup a guide opens on: its first page while the rest is read, when everything the guide must show
- * at once (`needs`) is in it. A provider's 15,000 channels take seconds to read on a TV stick. */
+/** Open as soon as the pages read so far can show the requested channel and its neighbours. */
 async function openingLineup(api: GuideApi, scope: string, now: number, needs: string[], read?: object): Promise<Channel[]> {
   const whole = channelMetadata(api, scope, now, read);
-  const first = channelCache.get(scope)?.first;
-  if (!first) return whole;
-  whole.catch(() => {});
-  const channels = await Promise.race([first, whole]);
-  if (channels.length < 8) return whole;
-  if (!needs.length) return channels;
-  const ids = guideLineup(channels).index;
-  return needs.every(id => ids.has(id)) ? channels : whole;
+  return channelCache.get(scope)?.opening?.read(whole, needs) ?? whole;
 }
 
 const midnightCache = new Map<string, number>();
