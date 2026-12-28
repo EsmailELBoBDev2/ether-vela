@@ -56,7 +56,10 @@ struct GuideRunwayWait {
     mutating func reset() { started = nil; previous = nil }
 
     mutating func mayPass(edge: CGFloat?, now: TimeInterval) -> Bool {
-        if started == nil || edge != previous { started = now; previous = edge }
+        let changed: Bool
+        if let edge, let previous { changed = abs(edge - previous) > 1 }
+        else { changed = (edge == nil) != (previous == nil) }
+        if started == nil || changed { started = now; previous = edge }
         return now - (started ?? now) >= 0.6
     }
 }

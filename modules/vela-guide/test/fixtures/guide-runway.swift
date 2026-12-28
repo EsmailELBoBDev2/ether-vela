@@ -17,7 +17,7 @@ struct GuideRunwayProbe {
 
         var waiting = GuideRunwayWait()
         precondition(!waiting.mayPass(edge: 90, now: 0))
-        precondition(!waiting.mayPass(edge: 90, now: 0.59))
+        precondition(!waiting.mayPass(edge: 90.5, now: 0.59), "Subpixel changes do not move the loaded edge")
         precondition(!waiting.mayPass(edge: 150, now: 0.60), "Give new listings time to extend the runway")
         precondition(!waiting.mayPass(edge: 150, now: 1.19))
         precondition(waiting.mayPass(edge: 150, now: 1.21), "A dead server must not stop navigation indefinitely")

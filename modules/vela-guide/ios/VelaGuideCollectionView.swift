@@ -878,7 +878,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let top = CGFloat(next) * row
         let wanted = min(max(offset.y, top + row + margin - size.height), top - margin)
         let y = min(max(wanted, 0), max(0, layout.collectionViewContentSize.height - size.height))
-        if repeated && !hasVerticalRunway(y: y, left: left, size: size) {
+        if repeated && !hasVerticalRunway(y: y, left: left, size: size, step: step) {
             reportWindow()
             guard verticalWait.mayPass(edge: nil, now: CACurrentMediaTime()) else { return }
         } else { verticalWait.reset() }
@@ -890,9 +890,9 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         runVerticalFrames()
     }
 
-    private func hasVerticalRunway(y: CGFloat, left: CGFloat, size: CGSize) -> Bool {
-        let first = max(0, Int(floor(y / layout.row)))
-        let end = min(channels.count, Int(ceil((y + size.height) / layout.row)))
+    private func hasVerticalRunway(y: CGFloat, left: CGFloat, size: CGSize, step: Int) -> Bool {
+        let first = max(0, Int(floor(y / layout.row)) - (step < 0 ? 1 : 0))
+        let end = min(channels.count, Int(ceil((y + size.height) / layout.row)) + (step > 0 ? 1 : 0))
         return (first..<max(first, end)).allSatisfy { index in
             guard let id = channels[index]["id"] as? String else { return false }
             if emptyRows[id] != nil { return true }
