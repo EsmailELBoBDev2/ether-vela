@@ -64,7 +64,7 @@ const tvFacts: TvHostFacts = {
   recoverRouteFocus: androidTv ? nativeRouteFocus?.recoverRouteFocus : undefined,
   nativeFocusOutline: androidTv ? androidFocusOutline : undefined,
   focusAwareClipping: androidTv ? neighbours => ({
-    nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: true,
+    nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: false,
   }) : undefined,
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
