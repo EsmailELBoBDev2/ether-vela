@@ -5,12 +5,13 @@ import { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRows
 import type { Channel, GuideWindowRequest } from '../src/wire';
 
 const NOW = Date.parse('2026-03-10T12:00:00Z');
-const channels: Channel[] = Array.from({ length: 15000 }, (_, i) => ({
+const makeChannels = (length: number): Channel[] => Array.from({ length }, (_, i) => ({
   id: `c${i}`, number: String(i + 1), name: `Channel ${i}`, kind: 'tv', group: `Group ${i % 100}`, guides: [], artwork: [], favorite: i === 700,
 }));
-function api() {
+const channels = makeChannels(15_000);
+function api(rows = channels) {
   return {
-    channels: async () => ({ items: channels, continuation: 'exhausted' as const }), guideLineup: async () => channels,
+    channels: async () => ({ items: rows, continuation: 'exhausted' as const }), guideLineup: async () => rows,
     guide: async () => { throw new Error('The window request answers this'); },
     guideWindow: async (query: GuideWindowRequest) => ({
       from: query.from, until: query.until, revision: '1', validUntil: new Date(NOW + 3_600_000).toISOString(),
@@ -21,7 +22,7 @@ function api() {
     }),
   };
 }
-const load = (scope: string, ids: string[]) => loadGuide(api() as never, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 }, { clock: () => NOW });
+const load = (scope: string, ids: string[], rows?: Channel[]) => loadGuide(api(rows) as never, 0, NOW, scope, undefined, undefined, ids, { from: 600, to: 780 }, { clock: () => NOW });
 
 test('opening a 20,000-channel lineup resolves artwork only for rows read by the viewport', async () => {
   const lineup: Channel[] = Array.from({ length: 20_000 }, (_, i) => ({
@@ -49,17 +50,21 @@ test('opening a 20,000-channel lineup resolves artwork only for rows read by the
   expect(requestedLogos).toEqual([3, 4, 5, 6, 7, 400].map(i => `/logos/${i}`));
 });
 
-test('a listings answer replaces only its own rows of a 15,000-channel lineup', async () => {
-  const first = guideClockRows(await load('rows-a', ['c1', 'c2', 'c700']));
-  const next = guideClockRows(await load('rows-a', ['c1', 'c2', 'c700', 'c9000']));
-  expect(first).toHaveLength(15000);
+test('a listings answer replaces only its own rows of a 20,000-channel lineup', async () => {
+  const lineup = makeChannels(20_000);
+  const first = guideClockRows(await load('rows-a', ['c1', 'c2', 'c700'], lineup));
+  const requested = Array.from({ length: 30 }, (_, i) => `c${9000 + i}`);
+  const next = guideClockRows(await load('rows-a', ['c1', 'c2', 'c700', ...requested], lineup));
+  expect(first).toHaveLength(20_000);
   // Favourites lead the guide.
   expect(guideListedRows(first)).toEqual([0, 2, 3]);
-  expect([...guideRowsBetween(first, next)!].sort((a, b) => a - b)).toEqual([0, 2, 3, 9000]);
-  expect(next.filter((row, at) => row !== first[at]).map(row => row.id)).toEqual(['c9000']);
+  expect([...guideRowsBetween(first, next)!].sort((a, b) => a - b))
+    .toEqual([0, 2, 3, ...requested.map(id => Number(id.slice(1)))]);
+  expect(next.filter((row, at) => row !== first[at]).map(row => row.id)).toEqual(requested);
+  expect(guideRowsBasis(next)!.index).toBe(guideRowsBasis(first)!.index);
   expect(guideRowsBasis(next)!.base).toBe(guideRowsBasis(first)!.base);
   expect(next[9000]!.programmes.map(programme => programme.id)).toEqual(['c9000-now']);
-  expect(next[9001]).toMatchObject({ id: 'c9001', listingsLoaded: false, listed: false, programmes: [] });
+  expect(next[9030]).toMatchObject({ id: 'c9030', listingsLoaded: false, listed: false, programmes: [] });
 });
 
 test('a channel is found by its place in the lineup and in a filtered list', async () => {

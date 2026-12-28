@@ -17,8 +17,16 @@ export function nativeGuideRail(channel: GuideChannel, epoch?: number) {
     unavailable: Boolean(channel.listingsUnavailable), progress: clock.nowId ? clock.nowProgress : null };
 }
 
+const nativeIndices = new WeakMap<readonly { id: string }[], ReadonlyMap<string, number>>();
+
 export function nativeGuideIndex(lineup: readonly { id: string }[]): ReadonlyMap<string, number> {
-  return new Map(lineup.map((channel, index) => [channel.id, index]));
+  let index = nativeIndices.get(lineup);
+  if (!index) {
+    const byId = new Map<string, number>();
+    lineup.forEach((channel, position) => byId.set(channel.id, position));
+    nativeIndices.set(lineup, index = byId);
+  }
+  return index;
 }
 
 /** Keep the first payload after a lineup replacement around the channel the native view is showing. */
