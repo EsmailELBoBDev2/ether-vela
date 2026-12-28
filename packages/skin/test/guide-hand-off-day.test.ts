@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { VelaError } from '@vela/core';
 import { LiveController } from '../src/widgets/guide/controller';
-import { guideDayStart } from '../src/widgets/guide/timeline';
+import { guideDayStart, guidePageDay } from '../src/widgets/guide/timeline';
 
 const DAY = 86400000;
 let sequence = 0;
@@ -48,6 +48,16 @@ test('a hand-off to tomorrow waits for tomorrow instead of using today\'s start'
     await s.settle();
     expect(guideDayStart(s.controller.view().guide!, 1)).toBe(1440);
   } finally { s.controller.dispose(); }
+});
+
+test('a guide page opens on its own day, not on the one another page left behind', () => {
+  // Tomorrow was chosen, then the viewer went Home and opened Live TV again.
+  expect(guidePageDay(true, 1, undefined, false)).toBe(0);
+  // Search opens a page for tomorrow's programme; Back returns to the page that showed today.
+  expect(guidePageDay(true, 1, undefined, true)).toBe(1);
+  expect(guidePageDay(true, 1, 0, false)).toBe(0);
+  // While it's on screen the page follows the day the viewer picks.
+  expect(guidePageDay(false, 3, 1, true)).toBe(3);
 });
 
 test('a day that can\'t be read says so and can be tried again', async () => {

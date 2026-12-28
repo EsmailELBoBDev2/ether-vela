@@ -30,7 +30,7 @@ import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
 import { GuideStatus } from './status';
 import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
-import { guideDayStart } from './timeline';
+import { guideDayStart, guidePageDay } from './timeline';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 import { phonePreviewHeight } from './phone-layout';
@@ -220,6 +220,16 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // A hand-off shows its channel whatever the filter, on its own day.
   const handOff = focus && focus.channelId ? focus : undefined;
   const handOffOffset = handOff && handOff.minute >= 0 ? guideDayStart(model, view.day) : 0;
+  const pageDay = useRef<number>(undefined);
+  const wasActive = useRef(false);
+  useLayoutEffect(() => {
+    const entering = active && !wasActive.current;
+    wasActive.current = active;
+    if (!active) return;
+    const shown = entering ? controller.view().day : view.day;
+    const day = pageDay.current = guidePageDay(entering, shown, pageDay.current, !!handOff);
+    if (day !== shown) controller.chooseDay(day);
+  }, [active, view.day]);
   const gridKey = useRef('');
   if (handOff) gridKey.current = `${handOff.channelId}|${handOff.minute}`;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)

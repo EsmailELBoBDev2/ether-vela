@@ -53,6 +53,14 @@ export function guideDayStart(model: Pick<GuideModel, 'day' | 'dayStarts'>, day:
   return model.dayStarts ? model.dayStarts[day] : model.day === day ? 0 : undefined;
 }
 
+/**
+ * The day a guide page asks for as it comes on screen. Pages share the controller, and another one can have
+ * left it on its own day: a page keeps the day it last showed, and a new one opens at now.
+ */
+export function guidePageDay(entering: boolean, shown: number, kept: number | undefined, handOff: boolean): number {
+  return entering ? kept ?? (handOff ? shown : 0) : shown;
+}
+
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
 export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
   previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
