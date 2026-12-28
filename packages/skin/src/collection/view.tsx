@@ -256,7 +256,8 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
           const target = opener(nativeEvent);
           firstAnswered.current = true;
           routeFocus?.focused(target);
-          library?.focus(target);
+          // A canvas item can restore its selection by command. The card has no React view tag.
+          library?.focus(target, null);
           setRowFocused(true);
           if (selected) host.prefetch?.(selected.action, selected.arg);
         }}
