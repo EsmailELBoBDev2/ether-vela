@@ -2,6 +2,7 @@ package app.ether.vela.collection
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -85,6 +86,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private var rowStarts = IntArray(0)
   private var cursor: Position? = null
   private var pendingFocus: Position? = null
+  private var pendingGridReveal: Position? = null
   private var grid: Cards? = null
   private var rows: Rows? = null
   private var selectedDownTime = -1L
@@ -352,6 +354,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         serial = 0
         cursor = null
         pendingFocus = null
+        pendingGridReveal = null
         reported = null
         data.clear()
         outerOffset = 0
@@ -607,7 +610,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         val first = (manager.findFirstVisibleItemPosition() - 1).coerceIn(0, lane.total - 1)
         val last = (manager.findLastVisibleItemPosition() - 1).coerceIn(first, lane.total - 1)
         val index = ((first / lane.columns + hold.visibleRow) * lane.columns + hold.column).coerceIn(first, last)
-        move(Position(hold.lane, index), true)
+        move(Position(hold.lane, index), true, reveal = true)
       }
       scheduleVisible()
     }
@@ -619,6 +622,19 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     cursor = position
     data[position.lane]?.remembered = position.index
     if (pendingFocus == position) pendingFocus = null
+    if (pendingGridReveal == position) {
+      pendingGridReveal = null
+      view.postOnAnimation {
+        if (!view.isFocused || view.position != position || view.parent !== outer) return@postOnAnimation
+        val manager = outer.layoutManager ?: return@postOnAnimation
+        // The focused card can be larger than its layout bounds.
+        val bounds = Rect()
+        manager.getTransformedBoundingBox(view, false, bounds)
+        bounds.bottom += (view.layoutParams as RecyclerView.LayoutParams).bottomMargin
+        bounds.offset(-view.left, -view.top)
+        outer.requestChildRectangleOnScreen(view, bounds, true)
+      }
+    }
     queuedFocus = view
     val now = SystemClock.uptimeMillis()
     if (now - reportTime >= 100L) flushFocus()
@@ -744,11 +760,14 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     return target.requestFocus(FOCUS_UP)
   }
 
-  private fun move(position: Position, focus: Boolean) {
+  private fun move(position: Position, focus: Boolean, reveal: Boolean = false) {
     val layout = model ?: return
     val state = data[position.lane] ?: return
     if (position.index !in 0 until state.lane.total) return
-    if (focus) pendingFocus = position
+    if (focus) {
+      pendingFocus = position
+      pendingGridReveal = position.takeIf { reveal }
+    }
     if (layout.rows && !layout.horizontal) {
       val lane = state.ordinal + 1
       val holder = outer.findViewHolderForAdapterPosition(lane) as? RowHolder
@@ -867,6 +886,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     removeCallbacks(layoutChildren)
     selectedView = null
     queuedFocus = null
+    pendingGridReveal = null
     super.onDetachedFromWindow()
   }
 
