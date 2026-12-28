@@ -167,6 +167,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     return { first, last: first + 12, ...((!android || touch) && { channel: rows[first]?.id }), from: initialLeft ?? Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 };
   });
   const liveViewport = useRef(viewport);
+  const screenWindow = () => androidTouch ? liveViewport.current : viewport;
   const lastPaintRow = useRef<number | undefined>(undefined);
   const rowDirection = useRef(1);
   const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: props.active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
@@ -217,8 +218,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         model.minutes < (current.guide?.minutes ?? 0))) return false;
     const channel = waiting.current.channel;
     const minute = current.guide?.startsAt === model.startsAt ? current.guide?.nowMinute ?? model.nowMinute : model.nowMinute;
+    const { from, to } = screenWindow();
     const target = resolveTimeTarget(waiting.current, model.dayStarts ?? {}, minute,
-      Math.max(30, liveViewport.current.to - liveViewport.current.from), model.minutes);
+      Math.max(30, to - from), model.minutes);
     if (!target) return false;
     waiting.current = null;
     time.current = target.minute;
@@ -235,7 +237,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     props.onSelect(channel, now >= 0 ? programmeOverlapping(channel, now) ?? null : null);
     const current = props.liveView().guide;
     if (now < 0 || model.day !== props.liveView().day || model.startsAt !== current?.startsAt || model.minutes < (current?.minutes ?? 0)) {
-      if (touch) enter(channel.id, liveViewport.current.from, false, liveViewport.current.from);
+      if (touch) {
+        const { from } = screenWindow();
+        enter(channel.id, from, false, from);
+      }
       waiting.current = { kind: 'now', offset: 0, channel: channel.id };
       return;
     }
@@ -255,8 +260,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     jumpNow() { waiting.current = { kind: 'now', offset: 0 }; return applyTime(); },
     shift(hours) {
       if (waiting.current) { waiting.current.offset += hours * 60; applyTime(); return; }
-      const left = Math.max(0, Math.min(model.minutes - 1, liveViewport.current.from + hours * 60));
-      time.current = touch ? Math.min(model.minutes - 1, left + 60) : Math.max(0, Math.min(model.minutes - 1, liveViewport.current.from + hours * 60 + 60));
+      const { from } = screenWindow();
+      const left = Math.max(0, Math.min(model.minutes - 1, from + hours * 60));
+      time.current = touch ? Math.min(model.minutes - 1, left + 60) : Math.max(0, Math.min(model.minutes - 1, from + hours * 60 + 60));
       enter(undefined, time.current, false, left);
       return guideDayAtMinute(model.dayStarts ?? {}, time.current);
     },
@@ -360,7 +366,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   }, [controller, compatibleListings, prepareData, data]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
-    liveViewport.current = v;
+    if (androidTouch) liveViewport.current = v;
     const first = nativeGuideWindowStart(v, rowIndex.current);
     if (appleTV) {
       const previous = lastPaintRow.current;
