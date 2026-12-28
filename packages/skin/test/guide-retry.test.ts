@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
-import { VelaError } from '@vela/core';
+import { guideClockRows, localeContext, setLocale, VelaError } from '@vela/core';
 import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
+import { leftFor, liveGuideLeft, rebasedGuideLeft } from '../src/widgets/guide/geometry';
+import { guideTailPending } from '../src/widgets/guide/timeline';
 import { coversRange } from '../src/widgets/guide/navigation';
 
 const MINUTE = 60000;
@@ -447,4 +449,201 @@ test('held time navigation publishes nearby listings before requesting the dista
     close();
     controller.dispose();
   }
+});
+
+function listingsHarness(at: string, count: number, delay: (from: string) => number, emptyAfter = Infinity) {
+  const time = clock(Date.parse(at));
+  const channels = Array.from({ length: count }, (_, i) => ({
+    id: String(i), name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  const calls: { from: string; until: string; ids: string[] }[] = [];
+  let active = 0, peak = 0, landed = 0;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-behaviour-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {}, openCatchUp: () => {}, catchUp: { archive: true, maxDays: 3, timeshift: false },
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guide: async () => { throw new Error('Unexpected legacy request'); },
+      guideWindow: async ({ from, until, channelIds }) => {
+        calls.push({ from, until, ids: channelIds });
+        peak = Math.max(peak, ++active);
+        const wait = delay(from);
+        if (wait) await new Promise<void>(resolve => time.timing.set(resolve, wait));
+        active--;
+        landed++;
+        return { from, until, revision: 'window', validUntil: new Date(time.timing.now() + MINUTE).toISOString(),
+          channels: channelIds.map(channelId => ({ channelId, state: 'ready', programmes: Date.parse(from) >= emptyAfter ? [] : [
+            { id: `${channelId}:${from}`, name: 'Listing', summary: '', channelId, start: from, end: until, artwork: [] },
+          ] })),
+        };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); }, stop: async () => {},
+    },
+  });
+  return { controller, time, calls, peak: () => peak, landed: () => landed, rows: () => guideClockRows(controller.view().guide!) };
+}
+
+test.each([
+  ['18:47', 1127, 1080, false, false],
+  ['22:49', 1369, 1320, true, false],
+  ['23:55', 1435, 1380, true, true],
+  ['00:10', 10, 0, false, false],
+] as const)('opening at %s has the live geometry on the first page', async (wall, minute, left, nextDay, empty) => {
+  const midnight = Date.parse('2026-11-19T00:00:00Z');
+  const s = listingsHarness(`2026-11-18T${wall}:00Z`, 1, from => Date.parse(from) >= midnight ? 1500 : 0, empty ? midnight : Infinity);
+  const close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(0);
+    const first = s.controller.view().guide!;
+    expect(first.nowMinute).toBe(minute);
+    expect(first.dayStarts).toEqual(nextDay ? { 0: 0, 1: 1440 } : { 0: 0 });
+    expect(first.minutes).toBe(nextDay ? 2880 : 1440);
+    expect(rebasedGuideLeft(liveGuideLeft(first.nowMinute), 0, 180, first.minutes)).toBe(left);
+    expect(leftFor(first.nowMinute, 90, first.minutes)).toBe(Math.max(0, minute - 30));
+    expect(s.calls.some(call => Date.parse(call.from) >= midnight)).toBe(nextDay);
+    if (nextDay) {
+      expect(guideTailPending(first, left, left + 180)).toBe(true);
+      expect(s.rows()[0]!.programmes.every(programme => programme.at < 1440)).toBe(true);
+    }
+    await s.time.advance(1600);
+    const loaded = s.controller.view().guide!;
+    expect(loaded.startsAt).toBe(first.startsAt);
+    expect(loaded.minutes).toBe(first.minutes);
+    expect(loaded.nowMinute).toBe(first.nowMinute);
+    if (nextDay) {
+      expect(guideTailPending(loaded, left, left + 180)).toBe(false);
+      expect(s.rows()[0]!.programmes.some(programme => programme.at === 1440)).toBe(!empty);
+      s.controller.chooseDay(1);
+      expect(s.controller.view().guide!.day).toBe(1);
+      s.controller.chooseDay(0);
+      expect(s.controller.view().guide!.nowMinute).toBe(minute);
+    }
+  } finally { close(); s.controller.dispose(); }
+});
+
+test.each([
+  ['2026-03-09T03:55:00Z', '2026-03-09T04:00:00Z', 1380, 1440],
+  ['2026-11-02T04:55:00Z', '2026-11-02T05:00:00Z', 1500, 1440],
+  ['2026-03-08T04:55:00Z', '2026-03-08T05:00:00Z', 1440, 1380],
+  ['2026-11-01T03:55:00Z', '2026-11-01T04:00:00Z', 1440, 1500],
+] as const)('an opening at %s uses the real lengths of both DST days', async (at, midnight, today, tomorrow) => {
+  const previous = localeContext();
+  setLocale(JSON.stringify({ ...previous, timeZone: 'America/New_York' }));
+  const s = listingsHarness(at, 1, from => from >= midnight ? 1500 : 0);
+  const close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(0);
+    const first = s.controller.view().guide!;
+    expect(first.nowMinute).toBe(today - 5);
+    expect(first.dayStarts?.[1]).toBe(today);
+    expect(first.minutes).toBe(today + tomorrow);
+    expect(first.ticks.find(tick => tick.minute === today)?.id).toBe(String(Date.parse(midnight)));
+    expect(rebasedGuideLeft(liveGuideLeft(first.nowMinute), 0, 180, first.minutes)).toBe(today - 60);
+    await s.time.advance(1600);
+    expect(s.controller.view().guide!.minutes).toBe(first.minutes);
+    expect(s.rows()[0]!.programmes.some(programme => programme.at === today)).toBe(true);
+  } finally { close(); s.controller.dispose(); setLocale(JSON.stringify(previous)); }
+});
+
+test.each([[300, 31], [1500, 12]])('held Down at 18 rows/s over 320 rows with a %i ms source', async (latency, requests) => {
+  const s = listingsHarness('2026-11-18T12:00:00Z', 20_000, () => latency);
+  const visible = 8;
+  s.controller.setGuideRange(720, 750);
+  const close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(2 * latency + 200);
+    const before = s.calls.length;
+    const landed = s.landed();
+    const missing: number[] = [];
+    const interval = 1000 / 18;
+    s.controller.setGuideViewport(s.rows(), 0, visible);
+    let reported = { start: 0, end: visible };
+    for (let first = 1; first <= 320; first++) {
+      await s.time.advance(interval);
+      const rows = s.rows();
+      const entering = first + visible - 1;
+      if (!rows[entering]?.programmes.length) missing.push(entering);
+      // Fire TV reports four-row buckets while the painted viewport moves a row at a time.
+      const start = Math.floor(first / 4) * 4;
+      const end = Math.ceil((first + visible) / 4) * 4;
+      if (start !== reported.start || end !== reported.end) {
+        s.controller.setGuideViewport(rows, start, end - start);
+        reported = { start, end };
+      }
+    }
+    expect(s.landed() - landed).toBeGreaterThanOrEqual(8);
+    expect(missing).toEqual([]);
+    await s.time.advance(2 * latency + 400);
+    expect(s.calls.length - before).toBe(requests);
+    expect(s.peak()).toBeLessThanOrEqual(2);
+    const requested = s.calls.flatMap(({ from, until, ids }) => ids.map(id => `${from}/${until}/${id}`));
+    expect(new Set(requested).size).toBe(requested.length);
+    const resting = s.calls.length;
+    await s.time.advance(3000);
+    expect(s.calls).toHaveLength(resting);
+  } finally { close(); s.controller.dispose(); }
+});
+
+test('returning to Live from the archive reserves tomorrow before the new window can land', async () => {
+  const midnight = Date.parse('2026-11-19T00:00:00Z');
+  const s = listingsHarness('2026-11-18T18:47:00Z', 1, from => Date.parse(from) >= midnight ? 1500 : 0);
+  const close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(0);
+    s.controller.chooseDay(-1);
+    await s.time.advance(0);
+    expect(s.controller.view().guide?.day).toBe(-1);
+    await s.time.advance(242 * MINUTE);
+    expect(s.calls.every(call => Date.parse(call.from) < midnight)).toBe(true);
+    s.controller.chooseDay(0);
+    const live = s.controller.view().guide!;
+    expect(live.dayStarts).toEqual({ [-1]: 0, 0: 1440, 1: 2880 });
+    const left = liveGuideLeft(live.nowMinute);
+    expect(rebasedGuideLeft(left, 0, 180, live.minutes)).toBe(1440 + 1320);
+    expect(guideTailPending(live, left, left + 180)).toBe(true);
+    await s.time.advance(1600);
+    expect(s.controller.view().guide?.minutes).toBe(live.minutes);
+    expect(guideTailPending(s.controller.view().guide!, left, left + 180)).toBe(false);
+  } finally { close(); s.controller.dispose(); }
+});
+
+test('a completed read from the previous filter cannot publish, and the latest window fills next', async () => {
+  const s = listingsHarness('2026-11-18T12:00:00Z', 180, () => 300);
+  s.controller.setGuideRange(720, 750);
+  const close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(800);
+    s.controller.setGuideChannels(['100']);
+    await s.time.advance(100);
+    expect(s.calls.at(-1)?.ids).toEqual(['100']);
+    const old = s.controller.view().guide;
+    s.controller.setGuideView({ filter: 'favourites' });
+    s.controller.setGuideChannels(['150']);
+    await s.time.advance(300);
+    expect(s.controller.view().guide).toBe(old);
+    expect(s.calls.at(-1)?.ids).toEqual(['150']);
+    await s.time.advance(300);
+    expect(s.rows()[100]?.programmes).toEqual([]);
+    expect(s.rows()[150]?.programmes).toHaveLength(1);
+  } finally { close(); s.controller.dispose(); }
+});
+
+test('midnight keeps the same geometry when the reserved day is still loading', async () => {
+  const midnight = Date.parse('2026-11-19T00:00:00Z');
+  const s = listingsHarness('2026-11-18T23:59:50Z', 1, from => Date.parse(from) >= midnight ? 15000 : 0);
+  const close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(0);
+    const opening = s.controller.view().guide!;
+    expect(opening.dayStarts).toEqual({ 0: 0, 1: 1440 });
+    await s.time.advance(10100);
+    const pending = s.controller.view().guide!;
+    expect(pending.dayStarts).toEqual({ [-1]: 0, 0: 1440 });
+    expect(pending.minutes).toBe(opening.minutes);
+    expect(pending.nowMinute).toBeGreaterThanOrEqual(1440);
+    expect(pending.startsAt).toBe(opening.startsAt);
+    await s.time.advance(21000);
+    expect(s.controller.view().guide?.dayStarts).toEqual({ [-1]: 0, 0: 1440 });
+    expect(s.controller.view().guide?.nowMinute).toBeGreaterThanOrEqual(1440);
+  } finally { close(); s.controller.dispose(); }
 });

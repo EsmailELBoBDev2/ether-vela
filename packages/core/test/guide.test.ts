@@ -87,15 +87,16 @@ describe('loadGuide window', () => {
     await expect(loadGuide(api, day, NOW, scope())).rejects.toThrow('Invalid guide day');
   });
 
-  test('a spring-forward day is 23 hours; a fall-back day is capped at the 24-hour window', async () => {
+  test('local days keep 23 or 25 hours while every request fits the protocol window', async () => {
     const locale = JSON.stringify({ locale: 'en', formatLocale: 'en-US', resolvedLocale: 'en', timeZone: 'America/New_York', utcOffset: -300 });
     const { api, guideQueries } = fakeApi([channel(1)], []);
     const spring = await loadGuide(api, 0, Date.parse('2026-03-08T15:00:00Z'), scope(), undefined, locale);
     expect(spring.minutes).toBe(23 * 60);
     expect(guideQueries[0]).toMatchObject({ from: '2026-03-08T05:00:00.000Z', until: '2026-03-09T04:00:00.000Z' });
     const autumn = await loadGuide(api, 0, Date.parse('2026-11-01T15:00:00Z'), scope(), undefined, locale);
-    expect(autumn.minutes).toBe(24 * 60);
-    expect(autumn.ticks).toHaveLength(48);
+    expect(autumn.minutes).toBe(25 * 60);
+    expect(autumn.ticks).toHaveLength(50);
+    expect(guideQueries.at(-1)).toMatchObject({ from: '2026-11-02T04:00:00.000Z', until: '2026-11-02T05:00:00.000Z' });
   });
 });
 

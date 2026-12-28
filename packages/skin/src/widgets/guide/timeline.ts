@@ -1,33 +1,72 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
-import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
+import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, time, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
+  const start = guide.dayStarts?.[0];
+  const minute = guide.startsAt === undefined ? -1 : (now - guide.startsAt) / 60000;
+  const reservedNow = !today && start !== undefined && minute >= start && minute < guide.minutes ? minute : -1;
   return guideClockSnapshot(guide, now, {
     nowLabel: selected.nowLabel,
-    nowMinute: today && today.nowMinute >= 0 ? (guide.dayStarts?.[0] ?? 0) + today.nowMinute : -1,
+    nowMinute: today && today.nowMinute >= 0 ? (start ?? 0) + today.nowMinute : reservedNow,
     landing: (guide.dayStarts?.[selected.day] ?? 0) + selected.landing,
   });
 }
 
+import { coversRange } from './navigation';
+
+/** Tomorrow has geometry before its displayed time has an answer. Use the regular row placeholder. */
+export function guideTailPending(model: GuideModel, from: number, to: number): boolean {
+  const start = model.dayStarts?.[1] ?? (model.nowMinute >= 0 && model.day < 0 ? model.dayStarts?.[0] : undefined);
+  const end = Math.min(to, model.minutes);
+  return start !== undefined && end > Math.max(from, start) &&
+    !coversRange(model.loadedRanges ?? [], Math.max(from, start), end);
+}
+
+export interface GuideDayBounds { start: number; end: number; nextEnd: number }
+type PendingGuideDay = { start: number; end: number; ticks: GuideModel['ticks'] };
+
+export function pendingGuideDay(bounds: GuideDayBounds): PendingGuideDay {
+  const { end: start, nextEnd: end } = bounds;
+  return { start, end, ticks: Array.from({ length: Math.floor((end - start) / 1800000) }, (_, n) => {
+    const at = start + n * 1800000;
+    return { id: String(at), label: time(at), minute: n * 30, hour: n % 2 === 0 };
+  }) };
+}
+
 const rows = new WeakMap<GuideChannel, { parts: (GuideChannel | undefined)[]; offsets: number[]; value: GuideChannel }>();
 
-/** Contiguous local-day blocks, each expressed in its own minutes. */
-export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number): GuideModel & { dayStarts: Record<number, number> } {
+/** Local-day blocks can land independently. Position each one by its absolute origin. */
+export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
   const ordered = [...blocks.entries()].sort(([a], [b]) => a - b);
   if (!ordered.length) throw new Error('An empty guide has no timeline');
   const starts: Record<number, number> = {};
+  const origin = ordered[0]![1].startsAt;
   let minutes = 0;
-  for (const [day, block] of ordered) { starts[day] = minutes; minutes += block.minutes; }
+  for (const [day, block] of ordered) {
+    const start = origin !== undefined && block.startsAt !== undefined ? (block.startsAt - origin) / 60000 : minutes;
+    starts[day] = start;
+    minutes = start + block.minutes;
+  }
+  const last = ordered.at(-1)![0];
+  const pendingStart = pending && last <= 0 && origin !== undefined && pending.start === origin + minutes * 60000
+    ? minutes : undefined;
+  if (pendingStart !== undefined && pending) {
+    starts[last + 1] = pendingStart;
+    minutes += (pending.end - pending.start) / 60000;
+  }
   const base = blocks.get(selected) ?? ordered[0]![1];
   const baseRows = guideClockRows(base);
   const indexed = ordered.map(([day, block]) => ({ offset: starts[day]!, block }));
   const now = indexed.find(({ block }) => block.nowMinute >= 0);
   const guide = {
-    ...guideClockSource(base), day: selected, days: base.days, dayLabel: base.dayLabel, minutes, dayStarts: starts, startsAt: ordered[0]![1].startsAt,
+    ...guideClockSource(base), day: selected, days: base.days, dayLabel: base.dayLabel, minutes, dayStarts: starts, startsAt: origin,
     loadedRanges: indexed.flatMap(({ offset, block }) => (block.loadedRanges ?? [{ from: 0, to: block.minutes }]).map(range => ({ from: range.from + offset, to: range.to + offset }))),
     nowMinute: now ? now.offset + now.block.nowMinute : -1,
     landing: (starts[base.day] ?? 0) + base.landing,
-    ticks: indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
+    ticks: [
+      ...indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
+      ...(pendingStart === undefined || !pending ? [] : pending.ticks.map(t => ({ ...t, minute: t.minute + pendingStart }))),
+    ],
     channels: indexed.length === 1 && indexed[0]!.offset === 0 ? baseRows : joinDays(baseRows, indexed),
   };
   const epoch = guideClockEpoch(base);
@@ -40,10 +79,25 @@ function joinDays(baseRows: GuideChannel[], days: { offset: number; block: Guide
   const basis = guideRowsBasis(baseRows);
   const others = lists.map(guideRowsBasis);
   // Days of one lineup share its order: only the channels a day has listings for are joined.
-  if (basis && others.every(other => other?.base === basis.base)) {
-    const changed = new Set(others.flatMap(other => [...other!.changed]));
+  if (basis && others.every(other => other !== undefined)) {
+    const changed = new Set<number>();
+    for (const other of others) {
+      if (!other) continue;
+      for (const at of other.changed) {
+        const position = other.base === basis.base ? at : basis.index.get(other.base[at]!.id);
+        if (position !== undefined) changed.add(position);
+      }
+    }
     const joined = basis.base.slice();
-    for (const at of changed) joined[at] = joinChannel(baseRows[at]!, lists.map(list => list[at]), offsets);
+    for (const at of changed) {
+      const channel = baseRows[at]!;
+      const parts = lists.map((list, i) => {
+        const other = others[i]!;
+        const position = other.base === basis.base ? at : other.index.get(channel.id);
+        return position === undefined ? undefined : list[position];
+      });
+      joined[at] = joinChannel(channel, parts, offsets);
+    }
     setGuideRowsBasis(joined, { base: basis.base, changed, index: basis.index });
     return joined;
   }
