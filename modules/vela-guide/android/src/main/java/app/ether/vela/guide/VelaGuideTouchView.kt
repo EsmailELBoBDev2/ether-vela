@@ -54,6 +54,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var groupPanel: GuideTouchGroupPanel? = null
   private var openGroupsOnReady = false
   private val rows = Retained<GuideRow>()
+  private val clippedRows = Retained<GuideRow>()
   private val facts = Retained<GuideTouchFacts>()
   private var lineup = GuideTouchLineup(-1, GuideLineup(emptyList()))
   private var data: GuideTouchData? = null
@@ -244,19 +245,18 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     announceAccessibility = true
     contentDescription = next.guide
     val visible = GuideTimeRange(visibleFrom, visibleTo)
-    for (incomingRow in next.grid.rows) {
-      val row = confirmDrawing(incomingRow, visible, next.grid.loadedRanges)
-      val previous = rows[row.id]
-      val oldWindow = previous?.takeIf { it.loaded && it.startsAt != row.startsAt }?.let {
-        val shift = it.originIn(row.startsAt)
-        guideTouchKeepRebasedWindow(it.from + shift, it.to + shift, row.from, row.to, visibleFrom, visibleTo)
-      } == true
-      rows[row.id] = if (!row.unavailable && previous?.loaded == true &&
-        (oldWindow || !row.loaded && row.intervals.cells.isEmpty()))
-        previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
-      else retainDrawing(row, previous, visible)
+    val coverage = frameData.loadedRanges
+    for (row in frameData.rows) applyDrawing(row, visible, coverage)
+    if (coverage != old?.grid?.loadedRanges) {
+      // A packet can confirm more minutes without changing any programme.
+      // Reuse the already decoded drawings that were clipped at the old edge.
+      for (id in frameData.delta?.keep?.keys.orEmpty()) {
+        val row = clippedRows[id] ?: continue
+        if (row.startsAt == frameData.startsAt) applyDrawing(row, visible, coverage)
+      }
     }
     trimGuideRows(rows, frameData, lineup.value)
+    trimGuideRows(clippedRows, frameData, lineup.value)
     if (frameData.delivery > 0) onDataApplied(mapOf("delivery" to frameData.delivery))
     if (old?.list != next.list) facts.clear()
     facts.putAll(next.facts)
@@ -279,6 +279,20 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     } else move(x, y)
     applyCommand()
     requestFrame()
+  }
+
+  private fun applyDrawing(incoming: GuideRow, visible: GuideTimeRange, coverage: List<GuideTimeRange>?) {
+    val row = confirmDrawing(incoming, visible, coverage)
+    if (row === incoming) clippedRows.remove(row.id) else clippedRows[row.id] = incoming
+    val previous = rows[row.id]
+    val oldWindow = previous?.takeIf { it.loaded && it.startsAt != row.startsAt }?.let {
+      val shift = it.originIn(row.startsAt)
+      guideTouchKeepRebasedWindow(it.from + shift, it.to + shift, row.from, row.to, visible.from, visible.to)
+    } == true
+    rows[row.id] = if (!row.unavailable && previous?.loaded == true &&
+      (oldWindow || !row.loaded && row.intervals.cells.isEmpty()))
+      previous.copy(favourite = row.favourite, group = row.group, progress = row.progress)
+    else retainDrawing(row, previous, visible)
   }
 
   private fun confirmDrawing(row: GuideRow, visible: GuideTimeRange, ranges: List<GuideTimeRange>?): GuideRow {

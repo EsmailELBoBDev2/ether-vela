@@ -353,7 +353,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const current = readListings();
     return current?.startsAt === model.startsAt && current?.minutes === model.minutes ? current : null;
   }, [readListings, model.startsAt, model.minutes]);
-  const renderedListings = (deliverDirect ? compatibleListings() : listingModel) ?? model;
+  const renderedListings = useMemo(() => (deliverDirect ? compatibleListings() : listingModel) ?? model,
+    [prepareData, deliverDirect, compatibleListings, listingModel, model]);
   const data = useMemo(() => prepareData(renderedListings), [prepareData, renderedListings]);
   const subscribeData = useCallback((deliver: (payload: NativeGuideProps['data']) => void) => {
     let previous = compatibleListings();
