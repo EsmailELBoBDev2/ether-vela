@@ -217,7 +217,7 @@ final class VelaGuideRowView: ExpoView {
         }
     }
 
-    func drawRow(_ raw: [String: Any], scale: CGFloat? = nil) {
+    func drawRow(_ raw: [String: Any], scale: CGFloat? = nil, showsPendingFrame: Bool = false) {
         generation += 1
         let token = generation
         work?.cancel()
@@ -240,11 +240,11 @@ final class VelaGuideRowView: ExpoView {
         let detailFont = guideFont(raw["font"] as? String, size: detailSize, weight: "400")
         let displayScale = max(1, scale ?? window?.screen.scale ?? 2)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        backgroundColor = colors["background"] ?? guideInitialBackground
+        backgroundColor = showsPendingFrame ? .clear : colors["background"] ?? guideInitialBackground
         // withAlphaComponent(0.5) used to turn the skin's 4.5% white tint into
         // 50% white every time a bitmap was replaced. Placeholders are opaque surface.
         if !retainPicture { picture.contents = nil }
-        picture.backgroundColor = (colors["surface"] ?? guideInitialSurface).cgColor
+        picture.backgroundColor = (showsPendingFrame ? UIColor.clear : colors["surface"] ?? guideInitialSurface).cgColor
         picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
         if !retainPicture {
             for entry in labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
@@ -259,8 +259,10 @@ final class VelaGuideRowView: ExpoView {
         let job = DispatchWorkItem { [weak self] in
             let format = UIGraphicsImageRendererFormat(); format.scale = displayScale; format.opaque = false; format.preferredRange = .standard
             let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { ctx in
-                (colors["background"] ?? guideInitialBackground).setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                if !showsPendingFrame {
+                    (colors["background"] ?? guideInitialBackground).setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                }
                 (colors["edge"] ?? .clear).setFill()
                 ctx.fill(CGRect(x: 0, y: height - 1, width: width, height: 1))
                 for cell in nextCells {

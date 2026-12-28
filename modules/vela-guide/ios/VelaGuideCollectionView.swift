@@ -927,7 +927,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                     let next = drawing as NSDictionary
                     if paint.drawing != next {
                         paint.drawing = next
-                        paint.view.drawRow(drawing, scale: collection.traitCollection.displayScale)
+                        // Keep the native row frame visible behind holes in a partial listing window.
+                        paint.view.drawRow(drawing, scale: collection.traitCollection.displayScale, showsPendingFrame: true)
                     }
                     let x = (drawing["originX"] as? NSNumber)?.doubleValue ?? 0
                     let width = (drawing["width"] as? NSNumber)?.doubleValue ?? 1
