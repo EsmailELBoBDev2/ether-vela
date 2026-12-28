@@ -675,16 +675,50 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     ? new Set(channelIds) : undefined;
   const readAt = options?.clock?.() ?? now;
   const windowOrigin = prelude ? from : start;
-  const programmesForProjection = (window: Listings) =>
-    requested ? window.programmes.filter(programme => requested.has(programme.channelId)) : window.programmes;
   const readWindow = (from: number, until: number) =>
     listings(api, scope, from, until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening, false, options);
   const windows = range || splitDay ? await Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
     readWindow(window.from, window.until))) : [await readWindow(from, Math.max(from + MINUTE, until))];
   checkCancelled();
+  const budget = options?.rowBudgetMs;
+  let nextYield = budget === undefined ? Infinity : performance.now() + budget;
+  const yieldIndex = async () => {
+    await yieldGuideRows(options);
+    checkCancelled();
+    nextYield = performance.now() + budget!;
+  };
+  const collect = (parts: readonly Listings[]) => [...new Map(parts.flatMap(part => requested
+    ? part.programmes.filter(p => requested.has(p.channelId)) : part.programmes).map(p => [guideProgrammeKey(p), p])).values()];
+  const unique = async (parts: readonly Listings[]) => {
+    const deduped = new Map<string, Programme>();
+    let count = 0;
+    for (const part of parts) for (const programme of part.programmes) {
+      if (!requested || requested.has(programme.channelId)) deduped.set(guideProgrammeKey(programme), programme);
+      if (budget !== undefined && ++count % 32 === 0 && performance.now() >= nextYield) await yieldIndex();
+    }
+    return [...deduped.values()];
+  };
+  const byChannel = async (programmes: Programme[], limitToDay: boolean) => {
+    const result = new Map<string, Programme[]>();
+    let count = 0;
+    for (const p of programmes) {
+      const { from, until } = times(p);
+      if (Number.isFinite(from) && Number.isFinite(until) && from < until && (!limitToDay || from < end && until > start)) {
+        const entries = result.get(p.channelId);
+        if (entries) entries.push(p);
+        else result.set(p.channelId, [p]);
+      }
+      if (++count % 32 === 0 && performance.now() >= nextYield) await yieldIndex();
+    }
+    for (const entries of result.values()) {
+      entries.sort(byStart);
+      if (performance.now() >= nextYield) await yieldIndex();
+    }
+    return result;
+  };
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
     archiveDays: new Map(windows.flatMap(w => [...w.archiveDays])),
-    programmes: [...new Map(windows.flatMap(programmesForProjection).map(p => [guideProgrammeKey(p), p])).values()],
+    programmes: budget === undefined ? collect(windows) : await unique(windows),
     loaded: new Set([...windows[0]?.loaded ?? []].filter(id => (!requested || requested.has(id)) && windows.every(w => w.loaded.has(id)))),
     unavailable: new Set(windows.flatMap(w => [...w.unavailable])),
     retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)) };
@@ -701,11 +735,16 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     .filter(window => window.from < window.until);
   const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => readWindow(w.from, w.until)));
   checkCancelled();
+  if (budget !== undefined) nextYield = performance.now() + budget;
   const partialLineup = !!opening && window.channels !== scope.lineup?.last;
-  const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
+  const current = { retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
-  const grouped = group(window.programmes.filter(p => times(p).from < end && times(p).until > start));
-  const currentByChannel = group([...new Map([...window.programmes, ...current.programmes].map(p => [guideProgrammeKey(p), p])).values()]);
+  const grouped = budget === undefined
+    ? group(window.programmes.filter(p => times(p).from < end && times(p).until > start))
+    : await byChannel(window.programmes, true);
+  const currentByChannel = budget === undefined ? group(collect([window, ...currentParts]))
+    : await byChannel(await unique([window, ...currentParts]), false);
+  checkCancelled();
   const describe = (programme: Programme, locale: LocaleContext) => {
     const { from, until } = times(programme);
     const genre = programme.genres?.[0] ?? '';
@@ -955,7 +994,6 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     return snapshot(channels, changed);
   }
   const measure = guideTiming('project');
-  const budget = options?.rowBudgetMs;
   if (budget === undefined) {
     const model = project(now);
     measure?.();

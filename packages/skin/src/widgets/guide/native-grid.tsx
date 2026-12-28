@@ -171,6 +171,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const first = nowList ? 0 : Math.max(0, (index.get(props.landing.channelId) ?? 0) - 1);
     return { first, last: first + 12, ...((!android || touch) && { channel: rows[first]?.id }), from: initialLeft ?? Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 };
   });
+  const reportedViewport = useRef(viewport);
   const lastPaintRow = useRef<number | undefined>(undefined);
   const rowDirection = useRef(1);
   const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: props.active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
@@ -259,8 +260,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     jumpNow() { waiting.current = { kind: 'now', offset: 0 }; return applyTime(); },
     shift(hours) {
       if (waiting.current) { waiting.current.offset += hours * 60; applyTime(); return; }
-      const left = Math.max(0, Math.min(model.minutes - 1, viewport.from + hours * 60));
-      time.current = touch ? Math.min(model.minutes - 1, left + 60) : Math.max(0, Math.min(model.minutes - 1, viewport.from + hours * 60 + 60));
+      const from = reportedViewport.current.from;
+      const left = Math.max(0, Math.min(model.minutes - 1, from + hours * 60));
+      time.current = touch ? Math.min(model.minutes - 1, left + 60) : Math.max(0, Math.min(model.minutes - 1, from + hours * 60 + 60));
       enter(undefined, time.current, false, left);
       return guideDayAtMinute(model.dayStarts ?? {}, time.current);
     },
@@ -365,7 +367,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         const serial = ++generation;
         clearTimeout(timer);
         const frame = prepareData(current, true);
-        const pending = guideTailPending(current, viewport.from, viewport.to);
+        const visibleWindow = reportedViewport.current;
+        const pending = guideTailPending(current, visibleWindow.from, visibleWindow.to);
         const visibleEnd = first + visibleCount;
         const distance = (id: string) => {
           const at = index.get(id) ?? first;
@@ -415,6 +418,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
     if (!p.active) return;
+    reportedViewport.current = v;
     const first = nativeGuideWindowStart(v, rowIndex.current);
     if (appleTV) {
       const previous = lastPaintRow.current;
@@ -422,6 +426,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       lastPaintRow.current = first;
     }
     setViewport(old => {
+      if (rowBudget !== undefined && old.first === v.first && old.last === v.last && old.channel === v.channel) {
+        const before = tvGuideDrawingWindow(old, p.model.minutes, Surface.timePaintGutter);
+        const after = tvGuideDrawingWindow(v, p.model.minutes, Surface.timePaintGutter);
+        if (before.from === after.from && before.to === after.to) return old;
+      }
       if (old.first !== v.first || old.last !== v.last || old.from !== v.from || old.to !== v.to || old.channel !== v.channel) return v;
       if ((!touch && !web) || p.nowList || old.requestedMinute === v.requestedMinute) return old;
       const wide = android && touch && !web && !p.phone;
@@ -451,7 +460,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       } else p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
         Math.max(v.to, v.requestedMinute ?? v.to) + 120);
     }
-  }, [android, appleTV, controller, deliverDirect, rowBudget, touch, web]);
+  }, [android, appleTV, controller, deliverDirect, rowBudget, Surface.timePaintGutter, touch, web]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
     if (!p.active) return;
