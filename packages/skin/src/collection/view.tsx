@@ -37,7 +37,7 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
   const [patches, setPatches] = useState<CollectionPatch[]>([]);
   const sequence = useRef(0);
   const nativeInstance = useRef<string>(undefined);
-  const sent = useRef(new Map<string, { page: CollectionPage; bodies: string[] }>());
+  const sent = useRef(new Map<string, { lane: LanePlan; page: CollectionPage; bodies: string[] }>());
   const [command, setCommand] = useState<CollectionCommand>();
   const serial = useRef(0);
   const firstAsked = useRef(false);
@@ -129,12 +129,19 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
       for (const { start, end } of collectionPageBounds(lane.lane.total, range.start, range.end, pageSize)) {
         const key = pageKey(range.lane, start);
         wanted.add(key);
+        const cached = cache.get(key);
+        const loadedEnd = Math.min(end, lane.loaded);
+        if (cached?.lane === lane && cached.bodies.length === loadedEnd - start) {
+          cache.delete(key);
+          cache.set(key, cached);
+          continue;
+        }
         const cards = [];
-        for (let index = start; index < Math.min(end, lane.loaded); index++) cards.push(lane.bind(index));
+        for (let index = start; index < loadedEnd; index++) cards.push(lane.bind(index));
         if (!cards.length) continue;
         const page = { lane: range.lane, start, cards };
         const bodies = cards.map(card => JSON.stringify(card));
-        const previous = cache.get(key)?.bodies ?? [];
+        const previous = cached?.bodies ?? [];
         const length = Math.max(bodies.length, previous.length);
         let run: CollectionPage | undefined;
         for (let offset = 0; offset < length; offset++) {
@@ -149,7 +156,7 @@ export function CollectionView({ plan, children, style, connectPager, onPagerScr
           run.cards.push(cards[offset] ?? null);
         }
         cache.delete(key);
-        cache.set(key, { page, bodies });
+        cache.set(key, { lane, page, bodies });
       }
       if (lane.loadNext && collectionFetchEnd(range.end, range.speed) >= lane.loaded &&
           pendingRequests.current.get(range.lane) !== lane.loaded) {

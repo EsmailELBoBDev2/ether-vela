@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import os
 import React
 import UIKit
 
@@ -7,6 +8,9 @@ private final class ShelfCell: UICollectionViewCell {
     private let heading = CollectionCell(frame: .zero)
     private var headingHeight: CGFloat = 0
     private var cardHeight: CGFloat = 0
+    private var drawnHeading: CollectionLane.Heading?
+    private var headingPaint: CollectionPaint?
+    private var headingStill: Bool?
 
     func bind(_ lane: CollectionLane, to surface: VelaCollectionView, reset: Bool) {
         let rail = self.rail ?? CollectionRail(surface: surface)
@@ -22,28 +26,40 @@ private final class ShelfCell: UICollectionViewCell {
         headingHeight = lane.heading?.height ?? 0
         cardHeight = lane.cardHeight
         let hadWidth = rail.bounds.width > 0
-        setNeedsLayout()
-        layoutIfNeeded()
+        placeSubviews()
         rail.configure(lane: lane, horizontal: true, top: 0, bottom: 0, reset: reset)
-        if changed || !hadWidth { rail.restoreOffset() }
+        if !changed && !hadWidth { rail.restoreOffset() }
         heading.isHidden = lane.heading == nil
-        guard let value = lane.heading, let model = surface.model else { return }
+        guard let value = lane.heading, let model = surface.model else {
+            drawnHeading = nil
+            heading.releaseDrawing()
+            return
+        }
         heading.isUserInteractionEnabled = value.pressable == true
-        let draw = CollectionDraw(parent: -1, kind: "text", style: value.style, text: value.text, lines: 1)
-        let card = CollectionCard(id: lane.id, label: value.text, testId: nil, rest: [draw], focused: nil)
-        heading.bind(position: nil, label: value.text, testId: nil, style: [:],
-                     preparation: CollectionCellPaint(card: card, paint: CollectionPaint(size: heading.bounds.size,
-                         scale: max(1, traitCollection.displayScale), fontScale: model.fontScale ?? 1, rtl: model.rtl),
-                         priority: .high), still: model.reduceMotion, heading: true, pressable: value.pressable == true)
         heading.activate = { [weak surface] in
             guard value.pressable == true, let surface else { return false }
             surface.lanePress(lane.id)
             return true
         }
+        let paint = CollectionPaint(size: heading.bounds.size, scale: max(1, traitCollection.displayScale),
+                                    fontScale: model.fontScale ?? 1, rtl: model.rtl)
+        guard drawnHeading != value || headingPaint != paint || headingStill != model.reduceMotion else { return }
+        drawnHeading = value
+        headingPaint = paint
+        headingStill = model.reduceMotion
+        let draw = CollectionDraw(parent: -1, kind: "text", style: value.style, text: value.text, lines: 1)
+        let card = CollectionCard(id: lane.id, label: value.text, testId: nil, rest: [draw], focused: nil)
+        heading.bind(position: nil, label: value.text, testId: nil, style: [:],
+                     preparation: CollectionCellPaint(card: card, paint: paint, priority: .high),
+                     still: model.reduceMotion, heading: true, pressable: value.pressable == true)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        placeSubviews()
+    }
+
+    private func placeSubviews() {
         heading.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headingHeight)
         rail?.frame = CGRect(x: 0, y: headingHeight, width: bounds.width, height: cardHeight)
     }
@@ -116,6 +132,15 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private weak var lastHeaderTarget: UIView?
     private var focusRedirect = false
     private var edge: String?
+    private var glideLink: CADisplayLink?
+    private weak var glideView: UICollectionView?
+    private var glideHeading: UIFocusHeading = []
+    private var glideTime: CFTimeInterval = 0
+    private var glideReleased: CFTimeInterval?
+    private var glideLane: String?
+    private var glideScrollWasEnabled = true
+    private var glideOffset: CGPoint?
+    private var restoringGlideOffset = false
     #endif
     private lazy var frameMonitor = CollectionFrameMonitor()
     private var keyTimes: [TimeInterval] = []
@@ -132,6 +157,10 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         #if os(iOS)
         outer.scrollsToTop = false
         refresh.addTarget(self, action: #selector(pulled), for: .valueChanged)
+        #else
+        outer.indexDisplayMode = .alwaysHidden
+        NotificationCenter.default.addObserver(self, selector: #selector(remoteGlide(_:)),
+            name: Notification.Name("RCTTVNavigationEventNotification"), object: nil)
         #endif
         addSubview(outer)
         addSubview(single)
@@ -175,6 +204,9 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         updateDiagnostics()
         if window != nil { setNeedsLayout(); scheduleRange() }
         else {
+            #if os(tvOS)
+            stopGlide()
+            #endif
             focusReport?.cancel()
             focusReport = nil
             reportedFocus = nil
@@ -195,6 +227,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         submittedCommand = commandPayload
         guard layout != nil || patches != nil || command != nil else { return }
         parser.async { [weak self] in
+            let interval = collectionSignposts.beginInterval("Decode payload", id: collectionSignposts.makeSignpostID())
+            defer { collectionSignposts.endInterval("Decode payload", interval) }
             let decoder = JSONDecoder()
             do {
                 let next = try layout.map { try decoder.decode(CollectionLayoutModel.self, from: Data($0.utf8)) }
@@ -214,10 +248,16 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     }
 
     private func apply(_ model: CollectionLayoutModel) {
-        if let previous = self.model, model.generation < previous.generation || model == previous { return }
-        let reset = self.model?.generation != model.generation
-        let repaint = self.model?.rtl != model.rtl || self.model?.fontScale != model.fontScale
+        let previous = self.model
+        if let previous, model.generation < previous.generation || model == previous { return }
+        let reset = previous?.generation != model.generation
+        let repaint = previous?.rtl != model.rtl || previous?.fontScale != model.fontScale
+            || previous?.reduceMotion != model.reduceMotion || previous?.placeholder != model.placeholder
+        let oldIndices = laneIndices
         if reset {
+            #if os(tvOS)
+            stopGlide()
+            #endif
             cards.removeAll()
             offsets.removeAll()
             remembered.removeAll()
@@ -229,14 +269,20 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             pending = nil
             lastScroll = nil
         }
-        ranges.removeAll()
+        if reset { ranges.removeAll() }
         self.model = model
         laneIndices = Dictionary(model.lanes.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
-        for id in Array(cards.keys) {
-            if let index = laneIndices[id] {
+        for (id, oldIndex) in oldIndices {
+            if let index = laneIndices[id], let oldLane = previous?.lanes[oldIndex] {
                 let total = model.lanes[index].total
-                cards[id] = cards[id]?.filter { $0.key < total }
-            } else { cards[id] = nil }
+                if oldLane.total != total { ranges[id] = nil }
+                if oldLane.total > total {
+                    cards[id] = cards[id]?.filter { $0.key < total }
+                }
+            } else {
+                cards[id] = nil
+                ranges[id] = nil
+            }
         }
         configure(reset: reset || repaint)
         if reset, model.horizontal != true { scroller.setContentOffset(.zero, animated: false) }
@@ -245,6 +291,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
 
     private func configure(reset: Bool) {
         guard let model else { return }
+        let interval = collectionSignposts.beginInterval("Configure geometry", id: collectionSignposts.makeSignpostID())
+        defer { collectionSignposts.endInterval("Configure geometry", interval) }
         let wasLayered = layered
         layered = model.mode == "rows" && model.horizontal != true
         outer.isHidden = !layered
@@ -253,12 +301,41 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         let bottom = model.insetBottom ?? 0
         if let header, header.superview !== scroller { scroller.addSubview(header) }
         if layered {
-            if outerGeometry.shelves != model.lanes || outerGeometry.top != top || outerGeometry.bottom != bottom || reset {
-                outerGeometry.shelves = model.lanes
+            let old = outerGeometry.shelves
+            let next = model.lanes
+            if old != next || outerGeometry.top != top || outerGeometry.bottom != bottom || reset || !wasLayered {
                 outerGeometry.top = top
                 outerGeometry.bottom = bottom
-                outerGeometry.invalidateLayout()
-                outer.reloadData()
+                if reset || !wasLayered {
+                    outerGeometry.shelves = next
+                    outerGeometry.invalidateLayout()
+                    outer.reloadData()
+                } else {
+                    let difference = next.map(\.id).difference(from: old.map(\.id))
+                    if difference.isEmpty {
+                        outerGeometry.shelves = next
+                        outerGeometry.invalidateLayout()
+                    } else {
+                        UIView.performWithoutAnimation {
+                            outer.performBatchUpdates {
+                                self.outerGeometry.shelves = next
+                                self.outerGeometry.invalidateLayout()
+                                for change in difference {
+                                    switch change {
+                                    case .insert(let index, _, _): self.outer.insertItems(at: [IndexPath(item: index, section: 0)])
+                                    case .remove(let index, _, _): self.outer.deleteItems(at: [IndexPath(item: index, section: 0)])
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let oldLanes = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    for case let cell as ShelfCell in outer.visibleCells {
+                        guard let path = outer.indexPath(for: cell), next.indices.contains(path.item) else { continue }
+                        let lane = next[path.item]
+                        if oldLanes[lane.id] != lane { cell.bind(lane, to: self, reset: false) }
+                    }
+                }
             }
         } else if let lane = model.lanes.first {
             single.configure(lane: lane, horizontal: model.horizontal == true, top: top, bottom: bottom, reset: reset)
@@ -268,6 +345,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
 
     private func apply(_ patches: [CollectionPatch]) {
         guard let model else { return }
+        let interval = collectionSignposts.beginInterval("Apply pages", id: collectionSignposts.makeSignpostID())
+        defer { collectionSignposts.endInterval("Apply pages", interval) }
         var changed: [String: Set<Int>] = [:]
         var accepted = false
         for patch in patches where patch.generation == model.generation && patch.sequence > sequence {
@@ -403,16 +482,22 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        layered ? model?.lanes.count ?? 0 : 0
+        outerGeometry.shelves.count
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "shelf", for: path) as! ShelfCell
-        if let model, model.lanes.indices.contains(path.item) { cell.bind(model.lanes[path.item], to: self, reset: false) }
+        let lanes = outerGeometry.shelves
+        if lanes.indices.contains(path.item) { cell.bind(lanes[path.item], to: self, reset: false) }
         return cell
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { scheduleRange() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        #if os(tvOS)
+        if restoreHeldViewport(scrollView) { return }
+        #endif
+        scheduleRange()
+    }
 
     func scheduleRange() {
         guard !rangeQueued, window != nil else { return }
@@ -424,17 +509,38 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         rangeQueued = false
         guard let model, window != nil else { return }
         for rail in visibleRails() {
-            rail.trimPreparation()
             guard let lane = rail.lane else { continue }
+            #if os(tvOS)
+            let items = glideView === rail
+                ? rail.geometry.layoutAttributesForElements(in: rail.bounds).map { $0.indexPath.item }
+                : rail.indexPathsForVisibleItems.map(\.item)
+            #else
             let items = rail.indexPathsForVisibleItems.map(\.item)
+            #endif
             guard let first = items.min(), let last = items.max(), lane.total > 0 else { continue }
-            let start = max(0, first - 12), end = min(lane.total, last + 13)
-            let next = start..<end
-            if let old = ranges[lane.id], (old == next || (first >= old.lowerBound + 3 && last < old.upperBound - 3)) { continue }
-            ranges[lane.id] = next
-            onRange(["generation": model.generation, "lane": lane.id, "start": start, "end": end,
-                     "instance": instance, "sequence": sequence])
+            var speed = 0
+            #if os(tvOS)
+            if glideView === rail && glideReleased == nil {
+                if glideHeading == .down { speed = max(1, lane.columns) * 5 }
+                if glideHeading == .right { speed = model.rtl ? -4 : 4 }
+            }
+            #else
+            speed = rail.rangeLead
+            #endif
+            rail.prepareNearby(first: first, last: last, direction: speed)
+            requestCards(lane, first: first, last: last, speed: speed)
         }
+        #if os(tvOS)
+        if glideView === outer {
+            let front = outer.bounds.offsetBy(dx: 0, dy: outer.bounds.height)
+            for attributes in outerGeometry.layoutAttributesForElements(in: front) {
+                let lane = model.lanes[attributes.indexPath.item]
+                guard lane.total > 0 else { continue }
+                let first = firstCard(in: lane)
+                requestCards(lane, first: first, last: first + shelfCardCount(lane, width: outer.bounds.width) - 1)
+            }
+        }
+        #endif
         if model.horizontal == true, model.pager == true, let lane = single.lane {
             let offset = offsets[lane.id] ?? 0
             let index = single.indexPathsForVisibleItems.map(\.item).min() ?? 0
@@ -456,6 +562,17 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         }
     }
 
+    private func requestCards(_ lane: CollectionLane, first: Int, last: Int, speed: Int = 0) {
+        guard let model else { return }
+        let end = min(lane.total, last + 1 + max(12, speed))
+        let next = min(end, max(0, first - max(12, -speed)))..<end
+        if let old = ranges[lane.id], old == next ||
+            (first + min(0, speed) >= old.lowerBound + 3 && last + max(0, speed) < old.upperBound - 3) { return }
+        ranges[lane.id] = next
+        onRange(["generation": model.generation, "lane": lane.id, "start": next.lowerBound, "end": next.upperBound,
+                 "speed": max(0, speed), "instance": instance, "sequence": sequence])
+    }
+
     private func updatePull() {
         #if os(iOS)
         let enabled = pullEnabled && model?.horizontal != true
@@ -475,6 +592,164 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     #endif
 
     #if os(tvOS)
+    @objc private func remoteGlide(_ note: Notification) {
+        guard let event = note.object as? [String: Any], let type = event["eventType"] as? String,
+              let action = event["eventKeyAction"] as? Int else { return }
+        let heading: UIFocusHeading
+        switch type {
+        case "longDown": heading = .down
+        case "longRight": heading = .right
+        default: return
+        }
+        if action != 0 {
+            if glideHeading == heading { glideReleased = CACurrentMediaTime() }
+            return
+        }
+        guard glideLink == nil, let model, !model.reduceMotion, !UIAccessibility.isReduceMotionEnabled,
+              let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
+              focus.isDescendant(of: self), window != nil else { return }
+        let rail = (focus as? CollectionCell)?.position.flatMap { self.rail($0.lane) }
+        let scroll: UICollectionView
+        if heading == .right {
+            guard let rail, rail.geometry.rail else { return }
+            scroll = rail
+        } else {
+            guard model.horizontal != true else { return }
+            scroll = scroller
+        }
+        glideView = scroll
+        glideScrollWasEnabled = scroll.isScrollEnabled
+        scroll.setContentOffset(scroll.contentOffset, animated: false)
+        glideOffset = scroll.contentOffset
+        scroll.isScrollEnabled = false
+        glideLane = (scroll as? CollectionRail)?.lane?.id
+        glideHeading = heading
+        glideTime = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
+        glideLink = link
+        link.add(to: .main, forMode: .common)
+        scheduleRange()
+    }
+
+    func restoreHeldViewport(_ scroll: UIScrollView) -> Bool {
+        guard scroll === glideView, let glideOffset, scroll.contentOffset != glideOffset else { return false }
+        guard !restoringGlideOffset else { return true }
+        // UIKit can still bring a focused item into view while scrolling is disabled.
+        // Keep the display link's viewport while a held direction owns motion.
+        restoringGlideOffset = true
+        defer { restoringGlideOffset = false }
+        scroll.setContentOffset(glideOffset, animated: false)
+        return true
+    }
+
+    @objc private func advanceGlide(_ link: CADisplayLink) {
+        let interval = collectionSignposts.beginInterval("Advance held direction", id: collectionSignposts.makeSignpostID())
+        defer { collectionSignposts.endInterval("Advance held direction", interval) }
+        guard let scroll = glideView, let model, window != nil, !model.reduceMotion,
+              !UIAccessibility.isReduceMotionEnabled, scroll.isDescendant(of: self),
+              (scroll as? CollectionRail)?.lane?.id == glideLane,
+              let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
+              focus.isDescendant(of: scroll) else { stopGlide(); return }
+        let now = link.timestamp
+        let elapsed = min(0.040, max(0, now - glideTime))
+        glideTime = now
+        let throttle = glideReleased.map { max(0, 1 - (now - $0) / 0.12) } ?? 1
+        guard throttle > 0 else { stopGlide(); return }
+        let across = glideHeading == .right
+        let speed: CGFloat
+        if let rail = scroll as? CollectionRail, let lane = rail.lane {
+            speed = across ? (lane.cardWidth + lane.columnGap) * 4 : (lane.cardHeight + lane.rowGap) * 5
+        } else if let lane = (focus as? CollectionCell)?.position.flatMap({ laneIndices[$0.lane] }).map({ model.lanes[$0] }) {
+            speed = (lane.cardHeight + (lane.heading?.height ?? 0) + lane.rowGap) * 5
+        } else {
+            speed = scroll.bounds.height
+        }
+        let bounds = scroll.bounds
+        let origin = across ? bounds.minX : bounds.minY
+        let maximum = across ? scroll.contentSize.width - bounds.width : scroll.contentSize.height - bounds.height
+        let proposed = min(maximum, origin + speed * elapsed * throttle)
+        guard proposed > origin else { return }
+        let offset = loadedOffset(before: proposed, in: scroll, across: across)
+        guard offset > origin else { return }
+        let next = across ? bounds.offsetBy(dx: offset - origin, dy: 0) : bounds.offsetBy(dx: 0, dy: offset - origin)
+        let frame = scroll.convert(focus.bounds, from: focus)
+        if !next.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+            // Transfer before the focused card leaves the viewport. Use an already
+            // attached target, so the focus engine has no scroll of its own to run.
+            let cells = scroll === outer ? visibleRails().flatMap { $0.visibleCells } : scroll.visibleCells
+            var target: CollectionCell?
+            var bestDistance = CGFloat.infinity
+            for case let cell as CollectionCell in cells {
+                guard cell.canBecomeFocused, cell !== focus, let position = cell.position, card(position) != nil else { continue }
+                let rect = scroll.convert(cell.bounds, from: cell)
+                let center = CGPoint(x: rect.midX, y: rect.midY)
+                guard bounds.contains(center), next.contains(center) else { continue }
+                let distance = across ? abs(center.x - next.midX) + 2 * abs(center.y - frame.midY)
+                    : abs(center.y - next.midY) + 2 * abs(center.x - frame.midX)
+                if distance < bestDistance { target = cell; bestDistance = distance }
+            }
+            guard let candidate = target else { return }
+            requestFocus(candidate)
+            guard candidate.isFocused, scroll.bounds.origin == bounds.origin else { return }
+        }
+        glideOffset = next.origin
+        scroll.setContentOffset(next.origin, animated: false)
+    }
+
+    private func loadedOffset(before proposed: CGFloat, in scroll: UICollectionView, across: Bool) -> CGFloat {
+        let viewport = scroll.bounds
+        let far = across ? viewport.maxX : viewport.maxY
+        let span = across ? viewport.width : viewport.height
+        let near = across ? viewport.minX : viewport.minY
+        let distance = proposed - near
+        let incoming = across ? CGRect(x: far, y: viewport.minY, width: distance, height: viewport.height)
+            : CGRect(x: viewport.minX, y: far, width: viewport.width, height: distance)
+        if let rail = scroll as? CollectionRail {
+            let edge = rail.geometry.layoutAttributesForElements(in: incoming)
+                .filter { !rail.hasFinishedPicture(at: $0.indexPath.item) }
+                .map { across ? $0.frame.minX : $0.frame.minY }.min()
+            return edge.map { max(near, min(proposed, $0 - span)) } ?? proposed
+        }
+        guard let model else { return near }
+        for attributes in outerGeometry.layoutAttributesForElements(in: incoming) {
+            let lane = model.lanes[attributes.indexPath.item]
+            let first = firstCard(in: lane)
+            let end = min(lane.total, first + shelfCardCount(lane, width: viewport.width))
+            if (first..<end).contains(where: { cards[lane.id]?[$0] == nil }) {
+                return max(near, min(proposed, attributes.frame.minY - span))
+            }
+        }
+        return proposed
+    }
+
+    private func firstCard(in lane: CollectionLane) -> Int {
+        var offset = max(0, (offsets[lane.id] ?? 0) - (lane.leading ?? 0))
+        if let tracks = lane.tracks, tracks.count == lane.total {
+            for (index, track) in tracks.enumerated() {
+                offset -= track.width + lane.columnGap
+                if offset <= 0 { return index }
+            }
+            return lane.total
+        }
+        return min(lane.total, Int(offset / max(1, lane.cardWidth + lane.columnGap)))
+    }
+
+    private func shelfCardCount(_ lane: CollectionLane, width: CGFloat) -> Int {
+        let cardWidth = lane.tracks?.map(\.width).min() ?? lane.cardWidth
+        return Int(ceil(width / max(1, cardWidth + lane.columnGap))) + 1
+    }
+
+    private func stopGlide() {
+        glideLink?.invalidate()
+        glideLink = nil
+        glideOffset = nil
+        glideView?.isScrollEnabled = glideScrollWasEnabled
+        glideView = nil
+        glideLane = nil
+        glideHeading = []
+        glideReleased = nil
+    }
+
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [scroller] }
 
     private func requestFocus(_ view: UIView) {
@@ -538,6 +813,10 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         }
         if let target {
             edge = nil
+            if card(target) == nil, let targetLane = laneIndices[target.lane].map({ model.lanes[$0] }) {
+                requestCards(targetLane, first: target.index, last: target.index + max(1, targetLane.columns) - 1)
+                return false
+            }
             if diagnostics { keyTimes.append(CACurrentMediaTime()) }
             if (context.nextFocusedView as? CollectionCell)?.position == target { return true }
             redirect(target, generation: model.generation)
@@ -558,6 +837,16 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             return false
         }
         return !(rail.geometry.rail && physical != 0 || !rail.geometry.rail && model.letterExit == true && across > 0)
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        guard super.shouldUpdateFocus(in: context) else { return false }
+        let heading = context.focusHeading
+        if !focusRedirect, glideLink != nil, !heading.isEmpty {
+            if heading.contains(glideHeading) { return false }
+            stopGlide()
+        }
+        return true
     }
 
     private func redirect(_ position: CollectionPosition, generation: Int) {
@@ -607,6 +896,8 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         edge = nil
+        if presses.contains(where: { ($0.type == .downArrow && glideHeading == .down)
+            || ($0.type == .rightArrow && glideHeading == .right) }) { glideReleased = CACurrentMediaTime() }
         let unhandled = presses.filter { press in
             press.type != .playPause || !self.press(currentCard, menu: false)
         }
