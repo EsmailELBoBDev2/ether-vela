@@ -77,3 +77,39 @@ for (const minute of [30, 92]) {
     }
   });
 }
+
+for (const minute of [22 * 60 + 49, 23 * 60 + 55]) {
+  test(`the guide opens around now ${1440 - minute} minutes before midnight and stays there`, async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    const midnight = await page.evaluate(() => new Date(2026, 11, 4).getTime());
+    const setFixture = (epochMinute: number) => browser.evaluate(value => fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guideMidnightEpochMinute: value }),
+    }).then(response => response.ok), epochMinute);
+    expect(await setFixture(midnight / 60_000 + 1440)).toBe(true);
+    await page.clock.setFixedTime(midnight + minute * 60_000);
+    const tomorrow = page.getByTestId(`guide-programme-channel-1|${encodeURIComponent(`channel-1:${midnight + 1440 * 60_000}`)}`);
+    // The clock time at the left edge, whichever days are already in the timeline.
+    const leftEdge = () => tomorrow.evaluate(tile => {
+      let scroller = tile.parentElement;
+      while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
+        scroller = scroller.parentElement;
+      if (!scroller) return -1;
+      return Math.round(scroller.scrollLeft / (scroller.getBoundingClientRect().width / 180)) % 1440;
+    });
+    const expected = Math.floor((minute - 30) / 30) * 30;
+    try {
+      await app.open('/vela/live');
+      await expect.poll(leftEdge).toBe(expected);
+      // Yesterday and tomorrow arrive after the first page: neither may move it.
+      for (let i = 0; i < 6; i += 1) {
+        await page.waitForTimeout(500);
+        expect(await leftEdge()).toBe(expected);
+      }
+    } finally {
+      expect(await setFixture(0)).toBe(true);
+    }
+  });
+}
