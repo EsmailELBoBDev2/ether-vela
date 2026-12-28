@@ -12,7 +12,7 @@ import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure, navigationTiming } from './diagnostics';
 import { guideClockWork } from './clock-work';
-import { coversRange, guideRunwayHorizon, timeWindow } from './navigation';
+import { coversRange, guideRunwayHorizon, retainedGuideNearRange, timeWindow } from './navigation';
 import { guideDayOffset, prependOffset, pendingGuideDay, requestedDays, timeline, timelineClock, type GuideDayBounds } from './timeline';
 import { GUIDE_TIME_RESERVE, guideReadRows, guideVisibleMinutes, type GuideDrive } from './geometry';
 
@@ -461,6 +461,39 @@ export class LiveController {
     this.runwayTimer = undefined;
     this.cancelRunwayIdle?.();
     this.cancelRunwayIdle = undefined;
+  }
+
+  /** Legacy listings need the ordinary projection path. Give it a head start
+   * once the touch grid settles and keep the published range on the first drag. */
+  setLegacyAndroidTouchRange(near: GuideRange, horizon: GuideRange, drive?: GuideDrive): boolean {
+    if (this.options.source.guideWindowCapacity?.()?.maxWindowMinutes) return false;
+    this.cancelRunway();
+    if (drive === 'left' || drive === 'right') {
+      this.setGuideRange(horizon.from, horizon.to, {
+        ...retainedGuideNearRange(near, horizon, this.guideRange), blockMinutes: drive === 'right' ? 360 : 180,
+      });
+      return true;
+    }
+    if (drive !== 'rest' || !this.guide) return false;
+    const current = this.guideRange;
+    if (!current || current.from > near.from || current.to < near.to) this.setGuideRange(near.from, near.to);
+    const requested = this.guideLookahead ?? this.guideRange;
+    if (requested && requested.from <= horizon.from && requested.to >= horizon.to) return true;
+    const origin = this.guide.startsAt;
+    const warm = () => {
+      this.cancelRunwayIdle = undefined;
+      if (!this.active || !this.surfaces.has('guide') || this.disposed ||
+          this.guide?.startsAt !== origin || this.backoff.remaining(this.timing.now())) return;
+      this.setGuideRange(horizon.from, horizon.to, {
+        ...retainedGuideNearRange(near, horizon, this.guideRange), blockMinutes: 360,
+      });
+    };
+    this.runwayTimer = this.timing.set(() => {
+      this.runwayTimer = undefined;
+      if (this.timing.idle) this.cancelRunwayIdle = this.timing.idle(warm);
+      else warm();
+    }, RUNWAY_IDLE_MS);
+    return true;
   }
 
   private clearRowMotion(): void {

@@ -417,11 +417,15 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         p.onRange(from - (v.drive === 'left' ? 360 : 0), to + (v.drive === 'right' ? 360 : 0));
       } else if (android && touch && !web) {
         const { from, to } = androidTouchDrawingWindow(v, p.model.minutes);
+        const near = { from, to };
         if (v.drive === 'left' || v.drive === 'right') {
-          const horizon = nativeTouchTimeRead(v, v.drive);
-          p.onRange(Math.min(from, horizon.from), Math.max(to, horizon.to),
-            { from, to, blockMinutes: v.drive === 'right' ? 360 : 180 });
-        } else if (!retainRows) p.onRange(from, to);
+          const requested = nativeTouchTimeRead(v, v.drive);
+          const horizon = { from: Math.min(from, requested.from), to: Math.max(to, requested.to) };
+          if (!controller?.setLegacyAndroidTouchRange(near, horizon, v.drive))
+            p.onRange(horizon.from, horizon.to, { ...near, blockMinutes: v.drive === 'right' ? 360 : 180 });
+        } else if (!retainRows && !controller?.setLegacyAndroidTouchRange(near, { from, to: to + 360 }, v.drive)) {
+          p.onRange(from, to);
+        }
       } else if (touch && !web && (v.drive === 'left' || v.drive === 'right')) {
         const { from, to } = nativeTouchTimeRead(v, v.drive);
         p.onRange(from, to);
