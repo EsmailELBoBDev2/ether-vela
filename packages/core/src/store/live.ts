@@ -71,11 +71,15 @@ export class Live {
 
   /** The selected server's live TV, or null when it offers none. Read again after a session change. */
   async access(): Promise<LiveTvAccess | null> {
+    const epoch = this.session.epoch;
     const connection = await this.session.ready();
+    if (epoch !== this.session.epoch) return null;
     const adapter = connection.adapter;
     if (!hasLiveTv(adapter)) return null;
-    const features = this.session.features ?? (await adapter.viewerLiveFeatures?.()) ?? (await adapter.describe()).features;
-    if (features.liveTV?.available !== true) return null;
+    const viewerFeatures = this.session.features ?? await adapter.viewerLiveFeatures?.();
+    if (epoch !== this.session.epoch) return null;
+    const features = viewerFeatures ?? (await adapter.describe()).features;
+    if (epoch !== this.session.epoch || features.liveTV?.available !== true) return null;
     const previewMode = features.livePreview?.available === false ? 'off' : features.livePreview?.mode ?? 'auto';
     if (previewMode === 'auto' && hasClientDeclaration(adapter)) {
       // Let the first guide days and client declaration start independently.
@@ -85,6 +89,7 @@ export class Live {
     const [tokens, client, images] = await Promise.all([
       this.session.tokens(connection), this.session.declared('embedded'), connection.images(),
     ]);
+    if (epoch !== this.session.epoch) return null;
     const server = this.playback.server;
     const recordingFeature = features.liveRecording;
     const recordingV2 = (recordingFeature?.version ?? 0) >= 2;

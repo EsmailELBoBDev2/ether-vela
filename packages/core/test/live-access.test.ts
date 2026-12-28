@@ -133,3 +133,31 @@ test('a declaration waiting on media capabilities stops when the viewer changes'
   await expect(pending).rejects.toThrow('Session changed during negotiation');
   expect(declared).toBe(0);
 });
+
+test('late Live TV features cannot declare the outgoing server under the new session epoch', async () => {
+  let finish!: (value: { liveTV: { available: boolean } }) => void;
+  let readStarted!: () => void;
+  const started = new Promise<void>(resolve => { readStarted = resolve; });
+  const features = new Promise<{ liveTV: { available: boolean } }>(resolve => { finish = resolve; });
+  const adapter = {
+    channels() {}, guide() {}, declareClient() {},
+    viewerLiveFeatures() { readStarted(); return features; },
+  };
+  const connection = { record: { id: 'old-server' }, adapter, images: async () => ({}) };
+  let declarations = 0;
+  const session = new Session({
+    secrets: new MemoryStore(), device: { name: 'Desktop', platform: 'windows' }, appVersion: '1', artWidth: 1920,
+    media: { containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['webvtt'], hls: false, mse: true },
+  });
+  session.ready = async () => connection as never;
+  session.tokens = async () => null;
+  session.negotiate = async () => { declarations++; };
+  const state = new StateBox({ live: initialLive } as VelaState);
+  const live = new Live(state, session, {} as Playback);
+  const access = live.access();
+  await started;
+  session.epoch++;
+  finish({ liveTV: { available: true } });
+  expect(await access).toBeNull();
+  expect(declarations).toBe(0);
+});
