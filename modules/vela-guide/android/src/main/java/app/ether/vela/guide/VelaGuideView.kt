@@ -58,6 +58,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val logoQuiet = Runnable(::loadVisibleLogos)
 
   private val windowGate = GuideEventGate(150)
+  private var lastRequestedEdge: Double? = null
   private var lastWindow: GuideWindow? = null
   private var heldKey = KeyEvent.KEYCODE_UNKNOWN
   private var refocusPending = false
@@ -176,7 +177,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     }
     if (!applyCommand()) {
       val edge = requestedEdge
-      if (edge != null && edge >= 0 && edge < value.minutes) {
+      if (edge != null && guideTimeAvailable(edge, value.minutes, value.loadedRanges)) {
         minute = edge
         requestedEdge = null
         align(followTime = true)
@@ -373,8 +374,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         val row = rows[lineup.channels[selected].id]
         val offset = row?.originIn(current.startsAt) ?: 0.0
         val step = guideTimeStep(row?.intervals, minute - offset, direction) + offset
-        requestedEdge = step.takeUnless { it >= 0 && it < current.minutes }
-        minute = clampMinute(step, current.minutes)
+        val available = guideTimeAvailable(step, current.minutes, current.loadedRanges)
+        requestedEdge = step.takeUnless { available }
+        if (available) minute = step
       }
     }
     selected = selected.coerceIn(0, lineup.channels.lastIndex)
@@ -532,10 +534,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val x = horizontal.target
     val window = windowBucket(vertical.target, bodyHeight(current), current.row, lineup.channels.size,
       x / current.scale, (x + timelineWidth(current)) / current.scale)
-    if ((window != lastWindow || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
+    val edge = requestedEdge
+    if ((window != lastWindow || edge != lastRequestedEdge || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
       windowAtRest = false
       lastWindow = window
-      onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to))
+      lastRequestedEdge = edge
+      onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
+        "requestedMinute" to edge))
     }
   }
 

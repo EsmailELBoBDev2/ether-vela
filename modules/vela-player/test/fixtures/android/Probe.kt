@@ -225,6 +225,9 @@ fun main(args: Array<String>) {
   check(carriedTrack(listOf(english, commentary), null, null, "en") == null)
   check(carriedTrack(listOf(english, english), null, "English", "en") == null)
   check(playbackBuffering(true, true).maximumMs == 20000)
+  val livePreview = playbackBuffering(true, true, fastLivePreview = true)
+  check(livePreview.startMs == 500)
+  check(livePreview.resumeMs == 5000)
   check(playbackBuffering(true, false).maximumMs == 5000)
 
   // A subtitle downloaded mid-session is a new renderable sidecar: the prepared item is rebuilt with it.

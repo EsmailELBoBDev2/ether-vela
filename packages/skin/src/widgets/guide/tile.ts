@@ -280,6 +280,7 @@ export class Tile {
       return false;
     }
     this.playing = playing;
+    if (playing && surface === 'preview') previewTiming('playing', this.target);
     this.changed();
     return playing;
   }

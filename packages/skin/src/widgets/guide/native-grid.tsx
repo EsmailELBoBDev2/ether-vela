@@ -47,14 +47,15 @@ export interface NativeGuideProps {
     drawings: RowDrawing[];
     android?: { ruler: number; small: boolean; radius: number; logoRadius: number; font: string; mediumFont: string; boldFont: string; watch: string;
       colours: { ruler: string; cell: string; selected: string; track: string; hourLine: string; halfLine: string; nowLine: string; nowPill: string; nowInk: string; edge: string; edgeStrong: string } };
-    minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number };
+    minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number;
+    loadedRanges?: GridProps['model']['loadedRanges'] };
   foldProgress?: SharedValue<number>;
   groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
   command: { serial: number; channel: string; minute: number; focus: boolean; left?: number; startsAt?: number; retainPosition?: boolean };
   active: boolean;
   diagnostics: boolean;
-  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string } }): void;
+  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null } }): void;
   onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean } }): void;
@@ -223,8 +224,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       drawings: nowList ? [] : visible.map(c => rowDrawing(guideClockChannel(c, epoch),
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
         scale, row, window, now, look, small, marks, android, touch)),
-      minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current) };
-  }, [rows, index, viewport, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, scale, row, rail, look, small, marks, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
+      minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current),
+      ...(android && !touch && { loadedRanges: model.loadedRanges }) };
+  }, [rows, index, viewport, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, model.loadedRanges, scale, row, rail, look, small, marks, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const previous = reportedWindow.current;
     reportedWindow.current = v;
@@ -236,7 +238,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const range = prefetchRows(first, p.rows.length, v.last - v.first, rowDirection.current);
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
     p.onVisible(p.rows.slice(range.start, range.end).map(c => c.id));
-    if (!p.nowList) p.onRange(v.from - 120, v.to + 120);
+    if (!p.nowList) p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
+      Math.max(v.to, v.requestedMinute ?? v.to) + 120);
   }, []);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;

@@ -84,7 +84,7 @@ export interface LiveOptions {
 const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
-const GUIDE_ZAP_WAIT = 400;
+const GUIDE_ZAP_WAIT = 350;
 const GUIDE_HOLD_MS = 3000;
 type GuideRange = { from: number; to: number };
 

@@ -114,6 +114,7 @@ internal data class GuideData(
   val ruler: Float,
   val now: Double,
   val style: GuideStyle,
+  val loadedRanges: List<GuideTimeRange>?,
 )
 
 internal fun decodeLineup(json: String): GuideLineup = decodeLineup(JSONArray(json))
@@ -180,7 +181,9 @@ internal fun decodeData(raw: JSONObject, touch: Boolean = false): GuideData {
   }.sortedBy { it.minute }, raw.text("dayLabel").uppercase(Locale.getDefault()), raw.text("nowLabel"), startsAt,
     raw.getDouble("minutes").coerceAtLeast(1.0), scale,
     raw.dp("row", 96f).coerceAtLeast(1f), raw.dp("rail", 320f), options.dp("ruler", 44f),
-    raw.optDouble("now", -1.0), style)
+    raw.optDouble("now", -1.0), style, raw.optJSONArray("loadedRanges")?.objects()?.map {
+      GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
+    })
 }
 
 private fun JSONArray?.objects(): List<JSONObject> =

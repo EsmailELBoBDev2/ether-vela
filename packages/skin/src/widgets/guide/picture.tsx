@@ -23,7 +23,6 @@ function PreviewPictures({ silent }: { silent: boolean }) {
   const { env } = useHost();
   const sequence = useRef(0);
   const displayed = useRef<number | undefined>(undefined);
-  const [readyKey, setReadyKey] = useState<number>();
   const [pictures, setPictures] = useState<Picture[]>([]);
   const incoming = pictures.at(-1);
   if (tile.plan && incoming?.plan.sessionId !== tile.plan.sessionId) {
@@ -42,41 +41,43 @@ function PreviewPictures({ silent }: { silent: boolean }) {
       {pictures.map((picture, index) => {
         const active = picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
         const plan = active ? tile.plan! : picture.plan;
-        return <PictureLayer key={picture.key} ready={active && readyKey === picture.key} still={env.still}
+        return <PictureLayer key={picture.key} active={active} still={env.still}
           onRevealed={() => {
             if (sequence.current !== picture.key) return;
             displayed.current = picture.key;
             if (active) previewTiming('visible', tile.channelId);
             setPictures(old => old.at(-1)?.key === picture.key ? [old[old.length - 1]!] : old);
           }}>
-          <Player plan={plan} playActionId={picture.actionId} command={active ? command : freeze} ambient
+          {reveal => <Player plan={plan} playActionId={picture.actionId} command={active ? command : freeze} ambient
             onSnapshot={active ? snapshot => {
               if (snapshot.sessionId !== picture.plan.sessionId) return;
-              if (live.controller.tileSnapshot(snapshot, 'preview')) setReadyKey(picture.key);
+              if (live.controller.tileSnapshot(snapshot, 'preview')) reveal();
             } : undefined}
             onSessionRefresh={active ? event => live.controller.tileFailed(event.sessionId, event.refusedRevision) : undefined}
             onError={active ? () => live.controller.tileFailed(picture.plan.sessionId) : undefined}
-            style={StyleSheet.absoluteFill} />
+            style={StyleSheet.absoluteFill} />}
         </PictureLayer>;
       })}
     </View>
   );
 }
 
-function PictureLayer({ ready, still, onRevealed, children }: {
-  ready: boolean; still: boolean; onRevealed(): void; children: React.ReactNode;
+function PictureLayer({ active, still, onRevealed, children }: {
+  active: boolean; still: boolean; onRevealed(): void; children(reveal: () => void): React.ReactNode;
 }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const revealed = useRef(false);
+  const [ready, setReady] = useState(false);
   useEffect(() => () => opacity.stopAnimation(), [opacity]);
   const done = useRef(onRevealed); done.current = onRevealed;
-  useEffect(() => {
-    if (!ready || revealed.current) return;
+  const reveal = () => {
+    if (revealed.current) return;
     revealed.current = true;
     const animation = Animated.timing(opacity, { toValue: 1, duration: still ? 0 : 200, useNativeDriver: true });
     animation.start(({ finished }) => { if (finished) done.current(); });
-  }, [ready, still, opacity]);
-  return <Animated.View testID={ready ? 'live-preview-playing' : undefined} style={[StyleSheet.absoluteFill, { opacity }]}>{children}</Animated.View>;
+    setReady(true);
+  };
+  return <Animated.View testID={active && ready ? 'live-preview-playing' : undefined} style={[StyleSheet.absoluteFill, { opacity }]}>{children(reveal)}</Animated.View>;
 }
 
 const styles = StyleSheet.create({
