@@ -184,26 +184,83 @@ inline Lettering lettering(const Json& style, int lines = 1) {
             align == "center" ? TextAlign::Center : align == "right" ? TextAlign::Right : TextAlign::Left};
 }
 
+inline std::string_view trim(std::string_view value) {
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
+    return value;
+}
+
+inline std::vector<std::string_view> cssTerms(std::string_view input, bool commas) {
+    std::vector<std::string_view> result;
+    size_t start = 0;
+    int depth = 0;
+    for (size_t i = 0; i < input.size(); ++i) {
+        const char c = input[i];
+        if (c == '(') ++depth;
+        if (c == ')') --depth;
+        if (depth != 0 || (commas ? c != ',' : !std::isspace(static_cast<unsigned char>(c)))) continue;
+        const auto term = trim(input.substr(start, i - start));
+        if (!term.empty()) result.push_back(term);
+        start = i + 1;
+    }
+    const auto term = trim(input.substr(start));
+    if (!term.empty()) result.push_back(term);
+    return result;
+}
+
+inline float cssNumber(std::string_view term, float fallback = 0) {
+    const std::string copy(term);
+    char* end = nullptr;
+    const float value = std::strtof(copy.c_str(), &end);
+    return end != copy.data() && std::isfinite(value) ? value : fallback;
+}
+
+inline std::vector<Shadow> readShadows(std::string_view css) {
+    std::vector<Shadow> result;
+    for (const auto field : cssTerms(css, true)) {
+        Shadow shadow{0, 0, 0, 0, 0x000000ff, false};
+        float* sizes[] = {&shadow.dx, &shadow.dy, &shadow.blur, &shadow.spread};
+        size_t count = 0;
+        for (const auto term : cssTerms(field, false)) {
+            if (term == "inset") {
+                shadow.inset = true;
+            } else if (count < std::size(sizes) && (std::isdigit(static_cast<unsigned char>(term.front())) ||
+                       term.front() == '-' || term.front() == '+' || term.front() == '.')) {
+                *sizes[count++] = std::clamp(cssNumber(term), -256.f, 256.f);
+            } else {
+                Json ink;
+                ink.string = term;
+                shadow.rgba = colour(ink, shadow.rgba);
+            }
+        }
+        if (count >= 2 && result.size() < 8) result.push_back(shadow);
+    }
+    return result;
+}
+
 struct Node {
     Kind kind = Kind::Box;
     std::vector<int> children;
     std::vector<int> paintOrder;
     std::vector<Node> fallback;
     std::vector<std::string> paths;
+    std::vector<Shadow> shadows;
     std::string value, gradient, viewBox;
     Art art;
     Length width, height, minWidth, minHeight, maxWidth, maxHeight, basis, left, top, right, bottom, radius;
     Edges padding, margin;
     Box frame{};
     Lettering letters;
-    Flow justify = Flow::Start, align = Flow::Stretch;
+    Flow justify = Flow::Start, align = Flow::Stretch, alignContent = Flow::Start;
     std::optional<Flow> alignSelf;
     float aspect = 0, grow = 0, shrink = 0, gap = 0, inset = 0, border = 0, outline = 0, outlineOffset = 0;
+    float rotation = 0, crossGap = 0;
     float opacity = 1, scaleX = 1, scaleY = 1, translateX = 0, translateY = 0, z = 0, brightness = 1;
     RGBA fill = 0, borderInk = 0, outlineInk = 0;
     std::array<RGBA, 4> sideInk{};
     std::array<float, 4> sideWidth{};
     bool horizontal = false, reverse = false, absolute = false, clip = false, stroke = false, evenOdd = false;
+    bool wrap = false, wrapReverse = false;
 };
 
 struct Scene {
@@ -243,6 +300,10 @@ inline Scene sceneFrom(const Json& raw) {
         n.horizontal = direction == "row" || direction == "row-reverse";
         n.reverse = direction == "row-reverse" || direction == "column-reverse";
         n.gap = nonnegative(style, n.horizontal ? "columnGap" : "rowGap", nonnegative(style, "gap"));
+        n.crossGap = nonnegative(style, n.horizontal ? "rowGap" : "columnGap", nonnegative(style, "gap"));
+        n.wrapReverse = style.get("flexWrap").string == "wrap-reverse";
+        n.wrap = style.get("flexWrap").string == "wrap" || n.wrapReverse;
+        n.alignContent = flow(style.get("alignContent").string);
         n.justify = flow(style.get("justifyContent").string);
         n.align = flow(style.get("alignItems").string, Flow::Stretch);
         const auto& alignSelf = style.get("alignSelf").string;
@@ -258,11 +319,19 @@ inline Scene sceneFrom(const Json& raw) {
         n.outlineInk = colour(style.get("outlineColor"), 0);
         n.outlineOffset = number(style, "outlineOffset");
         n.gradient = style.get("backgroundImage").string;
+        n.shadows = readShadows(style.get("boxShadow").string);
         for (const auto& transform : style.get("transform").array) {
             n.scaleX *= number(transform, "scaleX", number(transform, "scale", 1));
             n.scaleY *= number(transform, "scaleY", number(transform, "scale", 1));
             n.translateX += number(transform, "translateX");
             n.translateY += number(transform, "translateY");
+            const auto angle = std::string_view(transform.get("rotate").string);
+            if (!angle.empty()) {
+                const auto unit = angle.find_first_of("dtr");
+                const auto suffix = unit == std::string_view::npos ? std::string_view{} : angle.substr(unit);
+                const float multiplier = suffix == "rad" ? 57.2957795f : suffix == "turn" ? 360.f : 1.f;
+                n.rotation += cssNumber(angle) * multiplier;
+            }
         }
         const auto filter = std::string_view(style.get("filter").string);
         if (filter.substr(0, 11) == "brightness(") {
@@ -324,18 +393,29 @@ inline Extent preferred(const std::vector<Node>& nodes, int index, Extent room, 
         if (!n.width.specified && n.height.specified) w = h * n.aspect;
     }
     if (n.kind == Kind::Box && (!n.width.specified || !n.height.specified)) {
-        float main = 0, cross = 0;
+        float main = 0, cross = 0, lineWidth = 0, lineHeight = 0;
         int count = 0;
+        const Extent available{std::max(0.f, (n.width.specified ? w : room.w) - px),
+                               std::max(0.f, (n.height.specified ? h : room.h) - py)};
+        const float limit = n.horizontal ? available.w : available.h;
         for (const int child : n.children) {
             const auto& c = nodes[child];
             if (c.absolute) continue;
-            auto size = preferred(nodes, child, {std::max(0.f, (n.width.specified ? w : room.w) - px),
-                                  std::max(0.f, (n.height.specified ? h : room.h) - py)}, fontScale, depth + 1);
+            auto size = preferred(nodes, child, available, fontScale, depth + 1);
             size.w += c.margin.left.at(room.w) + c.margin.right.at(room.w);
             size.h += c.margin.top.at(room.w) + c.margin.bottom.at(room.w);
-            main += (n.horizontal ? size.w : size.h) + (count++ ? n.gap : 0);
-            cross = std::max(cross, n.horizontal ? size.h : size.w);
+            const float itemMain = n.horizontal ? size.w : size.h;
+            if (n.wrap && count && lineWidth + n.gap + itemMain > limit) {
+                main = std::max(main, lineWidth);
+                cross += lineHeight + n.crossGap;
+                lineWidth = lineHeight = 0;
+                count = 0;
+            }
+            lineWidth += itemMain + (count++ ? n.gap : 0);
+            lineHeight = std::max(lineHeight, n.horizontal ? size.h : size.w);
         }
+        main = std::max(main, lineWidth);
+        cross += lineHeight;
         if (!n.width.specified && !(n.aspect > 0 && n.height.specified)) w = (n.horizontal ? main : cross) + px;
         if (!n.height.specified && !(n.aspect > 0 && n.width.specified)) h = (n.horizontal ? cross : main) + py;
     }
@@ -354,8 +434,6 @@ inline void layout(std::vector<Node>& nodes, int index, Box frame, bool rtl, flo
     struct Child { int index; Extent size; float before, after, crossBefore, crossAfter; bool autoBefore, autoAfter; };
     std::vector<Child> normal;
     normal.reserve(n.children.size());
-    float used = 0, grow = 0, shrink = 0;
-    int autoCount = 0;
     const bool reverse = n.reverse != (n.horizontal && rtl);
     for (const int child : n.children) {
         Node& c = nodes[child];
@@ -375,47 +453,86 @@ inline void layout(std::vector<Node>& nodes, int index, Box frame, bool rtl, flo
         if (reverse) { std::swap(entry.before, entry.after); std::swap(entry.autoBefore, entry.autoAfter); }
         float& main = n.horizontal ? entry.size.w : entry.size.h;
         main = std::max(0.f, c.basis.at(available, main));
-        used += main + entry.before + entry.after + (normal.empty() ? 0 : n.gap);
-        autoCount += entry.autoBefore + entry.autoAfter;
-        grow += c.grow;
-        shrink += c.shrink * main;
         normal.push_back(entry);
     }
-    const float free = available - used;
-    const float leftover = free > 0 && grow == 0 && autoCount == 0 ? free : 0;
-    float next = 0, spacing = n.gap;
-    if (n.justify == Flow::Center) next = leftover / 2;
-    if (n.justify == Flow::End) next = leftover;
-    if (n.justify == Flow::Between && normal.size() > 1) spacing += leftover / (normal.size() - 1);
-    if (n.justify == Flow::Around && !normal.empty()) { next = leftover / (2 * normal.size()); spacing += next * 2; }
-    if (n.justify == Flow::Evenly) { next = leftover / (normal.size() + 1); spacing += next; }
-    const float autoMargin = autoCount > 0 && grow == 0 ? std::max(0.f, free) / autoCount : 0;
-    for (const auto& child : normal) {
-        const auto& c = nodes[child.index];
-        auto size = child.size;
-        float& main = n.horizontal ? size.w : size.h;
-        float& cross = n.horizontal ? size.h : size.w;
-        if (free > 0 && grow > 0) main += free * c.grow / grow;
-        if (free < 0 && shrink > 0) main = std::max(0.f, main + free * c.shrink * main / shrink);
-        const float crossRoom = n.horizontal ? content.h : content.w;
-        Flow align = c.alignSelf.value_or(n.align);
-        if (!n.horizontal && rtl) {
-            if (align == Flow::Start) align = Flow::End;
-            else if (align == Flow::End) align = Flow::Start;
+    struct Line {
+        size_t first = 0, last = 0;
+        float used = 0, cross = 0, grow = 0, shrink = 0;
+        int autoCount = 0;
+    };
+    const float crossRoom = n.horizontal ? content.h : content.w;
+    std::vector<Line> lines;
+    Line line;
+    for (size_t i = 0; i < normal.size(); ++i) {
+        const auto& child = normal[i];
+        const auto& spec = nodes[child.index];
+        const float main = n.horizontal ? child.size.w : child.size.h;
+        const float span = main + child.before + child.after;
+        if (n.wrap && line.last > line.first && line.used + n.gap + span > available) {
+            lines.push_back(line);
+            line = {};
+            line.first = line.last = i;
         }
-        if (align == Flow::Stretch && !(n.horizontal ? c.height : c.width).specified && c.aspect <= 0) {
-            cross = std::max(0.f, crossRoom - child.crossBefore - child.crossAfter);
+        line.used += span + (line.last > line.first ? n.gap : 0);
+        line.last = i + 1;
+        line.cross = std::max(line.cross, (n.horizontal ? child.size.h : child.size.w) + child.crossBefore + child.crossAfter);
+        line.grow += spec.grow;
+        line.shrink += spec.shrink * main;
+        line.autoCount += child.autoBefore + child.autoAfter;
+    }
+    if (line.last > line.first) lines.push_back(line);
+    if (lines.empty()) return;
+    if (!n.wrap) lines.front().cross = crossRoom;
+
+    float crossUsed = (lines.size() - 1) * n.crossGap;
+    for (const auto& current : lines) crossUsed += current.cross;
+    const float crossFree = std::max(0.f, crossRoom - crossUsed);
+    const float stretch = n.alignContent == Flow::Stretch ? crossFree / lines.size() : 0;
+    const auto spacing = [](Flow mode, float spare, size_t count) -> std::pair<float, float> {
+        if (mode == Flow::Center) return {spare / 2, 0};
+        if (mode == Flow::End) return {spare, 0};
+        if (mode == Flow::Between && count > 1) return {0, spare / (count - 1)};
+        if (mode == Flow::Around) return {spare / (2 * count), spare / count};
+        if (mode == Flow::Evenly) return {spare / (count + 1), spare / (count + 1)};
+        return {0, 0};
+    };
+    auto [nextLine, lineGap] = spacing(n.alignContent, crossFree, lines.size());
+    const bool crossReverse = n.wrapReverse != (!n.horizontal && rtl);
+    for (const auto& current : lines) {
+        const float free = available - current.used;
+        const float spare = free > 0 && current.grow == 0 && current.autoCount == 0 ? free : 0;
+        auto [next, between] = spacing(n.justify, spare, current.last - current.first);
+        const float autoMargin = current.autoCount > 0 && current.grow == 0 ? std::max(0.f, free) / current.autoCount : 0;
+        const float crossSize = current.cross + stretch;
+        const float crossOrigin = crossReverse ? crossRoom - nextLine - crossSize : nextLine;
+        for (size_t i = current.first; i < current.last; ++i) {
+            const auto& child = normal[i];
+            const auto& c = nodes[child.index];
+            auto size = child.size;
+            float& main = n.horizontal ? size.w : size.h;
+            float& cross = n.horizontal ? size.h : size.w;
+            if (free > 0 && current.grow > 0) main += free * c.grow / current.grow;
+            if (free < 0 && current.shrink > 0) main = std::max(0.f, main + free * c.shrink * main / current.shrink);
+            Flow align = c.alignSelf.value_or(n.align);
+            if (crossReverse) {
+                if (align == Flow::Start) align = Flow::End;
+                else if (align == Flow::End) align = Flow::Start;
+            }
+            if (align == Flow::Stretch && !(n.horizontal ? c.height : c.width).specified && c.aspect <= 0) {
+                cross = std::max(0.f, crossSize - child.crossBefore - child.crossAfter);
+            }
+            const float crossSpare = crossSize - cross - child.crossBefore - child.crossAfter;
+            const float crossAt = crossOrigin + child.crossBefore + (align == Flow::Center ? crossSpare / 2 : align == Flow::End ? crossSpare : 0);
+            next += child.before + (child.autoBefore ? autoMargin : 0);
+            const float at = reverse ? available - next - main : next;
+            const float dx = c.left.at(frame.w, -c.right.at(frame.w));
+            const float dy = c.top.at(frame.h, -c.bottom.at(frame.h));
+            layout(nodes, child.index, {content.x + (n.horizontal ? at : crossAt) + dx,
+                                          content.y + (n.horizontal ? crossAt : at) + dy, size.w, size.h},
+                   rtl, fontScale, depth + 1);
+            next += main + child.after + (child.autoAfter ? autoMargin : 0) + n.gap + between;
         }
-        const float spareCross = crossRoom - cross - child.crossBefore - child.crossAfter;
-        const float crossAt = child.crossBefore + (align == Flow::Center ? spareCross / 2 : align == Flow::End ? spareCross : 0);
-        next += child.before + (child.autoBefore ? autoMargin : 0);
-        const float at = reverse ? available - next - main : next;
-        const float dx = c.left.at(frame.w, -c.right.at(frame.w));
-        const float dy = c.top.at(frame.h, -c.bottom.at(frame.h));
-        layout(nodes, child.index, {content.x + (n.horizontal ? at : crossAt) + dx,
-                                      content.y + (n.horizontal ? crossAt : at) + dy, size.w, size.h},
-               rtl, fontScale, depth + 1);
-        next += main + child.after + (child.autoAfter ? autoMargin : 0) + spacing;
+        nextLine += crossSize + n.crossGap + lineGap;
     }
 }
 
@@ -436,7 +553,13 @@ inline void paint(const Canvas& canvas, const std::vector<Node>& nodes, int inde
             n.frame.w * sx * scaleX, n.frame.h * sy * scaleY};
     sx *= scaleX;
     sy *= scaleY;
-    const float radius = n.radius.at(std::min(box.w, box.h), 0) * std::min(sx, sy);
+    const float radius = n.radius.percent ? n.radius.at(std::min(box.w, box.h))
+        : n.radius.at(0) * std::min(sx, sy);
+    const bool rotated = canvas.extras && n.rotation != 0;
+    if (rotated) canvas.extras->pushRotation((box.x + box.w / 2) * canvas.density,
+                                             (box.y + box.h / 2) * canvas.density, n.rotation);
+    if (canvas.extras && !n.shadows.empty()) canvas.extras->shadows(box.x * canvas.density, box.y * canvas.density,
+        box.w * canvas.density, box.h * canvas.density, radius * canvas.density, opacity, n.shadows.data(), n.shadows.size());
     canvas.round(box, radius, fade(n.fill, opacity));
     if (canvas.extras && !n.gradient.empty()) {
         canvas.extras->gradient(box.x * canvas.density, box.y * canvas.density, box.w * canvas.density,
@@ -476,6 +599,7 @@ inline void paint(const Canvas& canvas, const std::vector<Node>& nodes, int inde
         canvas.round(box.inset(-outset, -outset, -outset, -outset), radius + outset,
                      fade(n.outlineInk, opacity), n.outline);
     }
+    if (rotated) canvas.extras->popRotation();
 }
 
 } // namespace vela::collection::detail

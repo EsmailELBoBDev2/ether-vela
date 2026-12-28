@@ -21,9 +21,18 @@ struct ImageRequest {
     const std::vector<std::pair<std::string, std::string>>* headers = nullptr;
 };
 
+struct Shadow {
+    float dx, dy, blur, spread;
+    native::RGBA rgba;
+    bool inset;
+};
+
 // Optional richer drawing operations. All arguments are borrowed for the call.
 struct PaintExtras {
     virtual ~PaintExtras() = default;
+    virtual void pushRotation(float, float, float) {}
+    virtual void popRotation() {}
+    virtual void shadows(float, float, float, float, float, float, const Shadow*, size_t) {}
     virtual void textBlock(float x, float y, float width, float height, native::TextStyle style,
                            std::string_view text, int lines, float lineHeight) = 0;
     virtual void icon(float x, float y, float width, float height, native::RGBA colour,
