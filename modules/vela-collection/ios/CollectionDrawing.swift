@@ -143,7 +143,7 @@ struct CollectionPaint {
         default: break
         }
         return NSAttributedString(string: value, attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(font.fontName as CFString, size, nil),
+            .font: font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): Self.color(style.string("color"), default: UIColor.white.cgColor),
             NSAttributedString.Key(kCTKernAttributeName as String): style.number("letterSpacing"),
         ])

@@ -27,6 +27,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var minutes: CGFloat = 1440, scale: CGFloat = 6, row: CGFloat = 58, rail: CGFloat = 84
     private var startsAt: Double = 0, now: CGFloat = -1
     private var selected: GuideHit?, hovered: GuideHit?
+    private weak var menuSource: UIView?
+    private var menuIdentifier: NSUUID?
     private var oldWindow: Window?, lastWindowTime: CFTimeInterval = 0
     private var windowWork: DispatchWorkItem?, focusWork: DispatchWorkItem?, timesWork: DispatchWorkItem?
     private var rowOffsets = GuideRowOffsets()
@@ -548,10 +550,15 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard let hit = hit(at: scroll.convert(location, to: self)),
+        let point = scroll.convert(location, to: self)
+        guard let hit = hit(at: point),
               let id = channels[hit.row]["id"] as? String else { return nil }
+        let identifier = NSUUID()
+        menuIdentifier = identifier
+        menuSource = slots.first { $0.index == hit.row }?.menuSource(
+            programme: hit.id, inRail: railHost.frame.contains(point), now: style.nowList)
         let watch = style.label("watch"), details = style.label("details")
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+        return UIContextMenuConfiguration(identifier: identifier, previewProvider: nil) { [weak self] _ in
             let tune = UIAction(title: watch, image: UIImage(systemName: "play")) { [weak self] _ in
                 self?.onProgramme(["channel": id, "minute": hit.minute, "press": true, "action": "watch"])
             }
@@ -564,6 +571,27 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             }
             return UIMenu(children: [info, tune])
         }
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+                                highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+        menuPreview(for: configuration)
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+                                dismissalPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+        menuPreview(for: configuration)
+    }
+
+    private func menuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        guard let identifier = configuration.identifier as? NSUUID, identifier == menuIdentifier,
+              let source = menuSource, source.window != nil, let parent = source.superview else { return nil }
+        let visible = source.bounds.intersection(source.convert(parent.bounds, from: parent))
+        guard !visible.isEmpty else { return nil }
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = .clear
+        parameters.visiblePath = UIBezierPath(roundedRect: visible, cornerRadius: source.layer.cornerRadius)
+        return UITargetedPreview(view: source, parameters: parameters)
     }
 
     private func activate(_ hit: GuideHit) {

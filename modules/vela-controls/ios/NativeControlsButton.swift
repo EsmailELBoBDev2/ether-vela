@@ -45,6 +45,9 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
 
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
+        // Fabric can mount the glyph at subview index zero after these layers.
+        // Keep the opaque face behind that content in either mount order.
+        face.zPosition = -1
         layer.insertSublayer(face, at: 0)
         layer.insertSublayer(outline, above: face)
         isAccessibilityElement = true
@@ -163,7 +166,7 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
 
     func requestPlaybackFocus() { focusControl() }
 
-    @objc private func activate() {
+    @objc func activate() {
         guard let model, !model.disabled else { return }
         hideTooltip()
         if let toggle = model.toggle, let clock = PlaybackControls.read(session: toggle.session, source: toggle.source),
@@ -212,8 +215,9 @@ final class NativeControlsButton: ExpoView, PlaybackControlsFocusTarget {
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.first?.type == .select { activate() }
-        else { super.pressesEnded(presses, with: event) }
+        if presses.first?.type == .select {
+            if NativeControlsLayer.containing(self) == nil { activate() }
+        } else { super.pressesEnded(presses, with: event) }
     }
     #else
     func focusControl() {}

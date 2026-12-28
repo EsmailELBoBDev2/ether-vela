@@ -113,6 +113,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     var observeFocus = false
     var observeWindow = false
     var hasRowMenu = false
+    private var isMenu: Bool { autoFocus && (trap || dismissible) }
 
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
@@ -289,7 +290,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     private func acquireFocus() {
         #if os(tvOS)
-        if autoFocus, dismissible, menuPress.view == nil { window?.addGestureRecognizer(menuPress) }
+        if isMenu, menuPress.view == nil { window?.addGestureRecognizer(menuPress) }
         guard autoFocus, active, !tookFocus, !focusQueued, window != nil, bounds.height > 0, preferred != nil else { return }
         focusQueued = true
         DispatchQueue.main.async { [weak self] in
@@ -345,7 +346,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     @objc private func focusMovementFailed(_ notification: Notification) {
-        guard active, autoFocus, trap || dismissible, columns == 1,
+        guard active, isMenu, columns == 1,
               let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
               let cell = context.previouslyFocusedItem as? DrawnCell,
               collection.indexPath(for: cell) != nil else { return }
@@ -364,9 +365,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
             guard let next = stride(from: path.item + step, to: end, by: step)
                 .first(where: { self.row(at: $0).selectable }) else { return }
             let target = IndexPath(item: next, section: 0)
-            if self.collection.cellForItem(at: target) == nil {
-                self.collection.scrollToItem(at: target, at: step > 0 ? .bottom : .top, animated: false)
-                self.collection.layoutIfNeeded()
+            if let frame = self.listLayout.layoutAttributesForItem(at: target)?.frame,
+               !self.collection.bounds.contains(frame) {
+                self.reveal(target)
             }
             guard let nextCell = self.collection.cellForItem(at: target) else { return }
             self.requestFocus(nextCell, system)
@@ -377,7 +378,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     private var focusedMenuRow: IndexPath? {
-        guard active, autoFocus, dismissible,
+        guard active, isMenu,
               let cell = UIFocusSystem(for: self)?.focusedItem as? DrawnCell else { return nil }
         return collection.indexPath(for: cell)
     }
@@ -432,7 +433,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
 
     #if os(tvOS)
     func collectionView(_ collectionView: UICollectionView, shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext) -> Bool {
-        !active || !trap || context.previouslyFocusedIndexPath == nil || context.nextFocusedIndexPath != nil
+        !active || !(trap || isMenu) || context.previouslyFocusedIndexPath == nil || context.nextFocusedIndexPath != nil
             || context.focusHeading.isEmpty
     }
 
@@ -442,7 +443,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         guard let path = lastFocused else { focusWork?.cancel(); return }
         preferred = path
         (context.nextFocusedView as? DrawnCell)?.highlight(true)
-        if diagnostics, autoFocus, dismissible {
+        if diagnostics, isMenu {
             Self.focusLog.notice("Vela native menu focus row=\(path.item, privacy: .public)")
         }
         guard observeFocus else { return }
