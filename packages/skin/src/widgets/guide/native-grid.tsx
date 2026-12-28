@@ -208,11 +208,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       ? prefetchRows(first, rows.length, visibleCount, rowDirection.current)
       : rowWindow(first, rows.length, visibleCount);
     const window = { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
-    // The native viewport rounds out to half-hour slots. Its boundary labels can be
-    // partially outside the ruler, so render only ticks known to fit within that window.
-    const ticks = android ? model.ticks : nowList ? [] : model.ticks.filter(tick => touch
-      ? tick.minute >= window.from && tick.minute <= window.to
-      : tick.minute > viewport.from && tick.minute < viewport.to - 30);
+    // TV can place ruler labels ahead of the reported viewport while focus moves.
+    const ticks = android || !touch ? model.ticks : nowList ? []
+      : model.ticks.filter(tick => tick.minute >= window.from && tick.minute <= window.to);
     const visible = rows.slice(range.start, range.end);
     const touchStyle = touch ? nativeTouchData(visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets) : undefined;
@@ -228,7 +226,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
         scale, row, window, now, look, small, marks, android, touch)),
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current),
-      ...(android && !touch && { loadedRanges: model.loadedRanges }) };
+      ...(!touch && { loadedRanges: model.loadedRanges }) };
   }, [rows, index, viewport, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, model.loadedRanges, scale, row, rail, look, small, marks, touch, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const previous = reportedWindow.current;

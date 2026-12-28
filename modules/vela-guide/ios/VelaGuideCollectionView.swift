@@ -79,6 +79,13 @@ private final class GuideLayout: UICollectionViewLayout {
         if let i = entries.overlapping(minute, minute + 0.001).first { return entries[i] }
         return GuideItem(id: "", minute: minute, span: 1)
     }
+    func horizontalNeighbour(of path: IndexPath, step: Int) -> GuideItem? {
+        let items = entries(in: path.section)
+        let minute = CGFloat(path.item)
+        guard let at = items.overlapping(minute, minute + 0.001).first else { return nil }
+        let next = at + step
+        return items.indices.contains(next) ? items[next] : nil
+    }
     func isAnchor(_ path: IndexPath) -> Bool {
         guard contains(path.section), path.item >= 0, path.item < Int(ceil(minutes)) else { return false }
         if path.item == focusColumn { return true }
@@ -244,8 +251,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private let nowLine = UIView()
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat
+        let requestedMinute: CGFloat?
     }
     private var lastWindow: Window?, serial = -1
+    private var requestedMinute: CGFloat?
+    private var loadedTime: [Range<CGFloat>]?
     private var lastWindowTime: CFTimeInterval = 0
     private var windowWork: DispatchWorkItem?
     private struct LineupAnchor {
@@ -270,6 +280,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var enabled = true
     private var hasPosition = false
     private var lastMotion: CFTimeInterval = 0
+    private var lastHorizontalMotion: CFTimeInterval = 0
+    private var horizontalMoveQueued = false
     private var dataWork: DispatchWorkItem?
     private var motion: [(Double, CGPoint)] = []
     private var settleWork: DispatchWorkItem?
@@ -313,6 +325,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         collection.remembersLastFocusedIndexPath = false
         collection.contentInsetAdjustmentBehavior = .never
         collection.showsHorizontalScrollIndicator = false; collection.showsVerticalScrollIndicator = false
+        NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
+            name: UIFocusSystem.movementDidFailNotification, object: nil)
         addSubview(collection); addSubview(railHost); addSubview(ruler)
         dayLabel.font = .systemFont(ofSize: 14, weight: .semibold); addSubview(dayLabel)
         nowPill.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold); nowPill.textAlignment = .center
@@ -346,21 +360,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                   self.window != nil, let target = self.target else { return }
             self.collection.layoutIfNeeded()
             guard let cell = self.collection.cellForItem(at: target), let system = UIFocusSystem(for: self) else { return }
-            #if os(tvOS)
-            // react-native-tvos retains an explicit preferred target on its hosting root.
-            // Use its public root contract when crossing from an RN toolbar into UIKit.
-            var ancestor: UIView? = self
-            while let view = ancestor {
-                if let root = view as? RCTSurfaceHostingProxyRootView {
-                    root.reactPreferredFocusEnvironments = nil
-                    root.reactPreferredFocusedView = cell
-                    root.setNeedsFocusUpdate(); root.updateFocusIfNeeded()
-                    break
-                }
-                ancestor = view.superview
-            }
-            #endif
-            system.requestFocusUpdate(to: cell); system.updateFocusIfNeeded()
+            self.requestFocus(cell, system)
             self.focusAttempts += 1
             if cell.isFocused { self.pendingFocus = nil }
             else if self.focusAttempts < 12 {
@@ -368,6 +368,21 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             } else { self.pendingFocus = nil }
             if self.diagnostics { print("[vela-guide] requestedFocus row=\(target.section) attempt=\(self.focusAttempts) key=\(self.window?.isKeyWindow ?? false) focused=\(system.focusedItem.map { String(describing: type(of: $0)) } ?? "nil")") }
         }
+    }
+    private func requestFocus(_ cell: UICollectionViewCell, _ system: UIFocusSystem) {
+        // Use the React Native root's preference only for this focus update.
+        var ancestor: UIView? = self
+        while let view = ancestor {
+            if let root = view as? RCTSurfaceHostingProxyRootView {
+                root.reactPreferredFocusEnvironments = nil
+                root.reactPreferredFocusedView = cell
+                root.setNeedsFocusUpdate(); root.updateFocusIfNeeded()
+                if root.reactPreferredFocusedView === cell { root.reactPreferredFocusedView = nil }
+                break
+            }
+            ancestor = view.superview
+        }
+        system.requestFocusUpdate(to: cell); system.updateFocusIfNeeded()
     }
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [collection] }
     func setActive(_ active: Bool) {
@@ -413,7 +428,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         channels = lineup.channels; channelIndices = lineup.indices
         latestData = nil; dataWork?.cancel(); dataWork = nil
-        lastMotion = 0; lastWindow = nil; pendingProgramme = nil
+        lastMotion = 0; lastHorizontalMotion = 0; lastWindow = nil; pendingProgramme = nil; requestedMinute = nil
         previousCells.removeAll(); cacheOrder.removeAll()
         layout.rows.removeAll(); layout.rowCount = channels.count
         target = id.flatMap { channelIndices[$0] }.map { path(section: $0, minute: focusMinute) }
@@ -437,7 +452,8 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let nextRow = CGFloat((data["row"] as? NSNumber)?.doubleValue ?? 96)
         let nextStart = (data["startsAt"] as? NSNumber)?.doubleValue ?? 0
         let paintGeometryChanged = nextScale != layout.scale || nextRow != layout.row || nextStart != startsAt
-        if hasPosition, window != nil, lineupAnchor == nil, CACurrentMediaTime() - lastMotion < 0.35 {
+        let clock = CACurrentMediaTime()
+        if hasPosition, window != nil, lineupAnchor == nil, clock - lastMotion < 0.35, clock - lastHorizontalMotion > 0.35 {
             // Keep the row pictures current while UIKit settles its focus geometry.
             if !paintGeometryChanged {
                 storeDrawings(data)
@@ -463,6 +479,11 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         layout.minutes = CGFloat((data["minutes"] as? NSNumber)?.doubleValue ?? 1440)
         startsAt = nextStart
         now = CGFloat((data["now"] as? NSNumber)?.doubleValue ?? -1)
+        loadedTime = (data["loadedRanges"] as? [[String: NSNumber]])?.compactMap { range in
+            guard let from = range["from"], let to = range["to"], from.doubleValue < to.doubleValue else { return nil }
+            return CGFloat(from.doubleValue)..<CGFloat(to.doubleValue)
+        }
+        if let requestedMinute, timeLoaded(requestedMinute) { self.requestedMinute = nil }
         timeLabels = Dictionary((data["ticks"] as? [[String: Any]] ?? []).map { tick in
             (Int((tick["minute"] as? NSNumber)?.doubleValue ?? 0), (tick["label"] as? String ?? "", tick["hour"] as? Bool ?? false))
         }, uniquingKeysWith: { _, b in b })
@@ -642,6 +663,14 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     // destination, and this update is held so focus does not stop on the way.
     func collectionView(_ collectionView: UICollectionView, shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext) -> Bool {
         #if os(tvOS)
+        if let previous = context.previouslyFocusedIndexPath, let step = horizontalStep(context.focusHeading) {
+            lastHorizontalMotion = CACurrentMediaTime()
+            guard let next = context.nextFocusedIndexPath, next.section == previous.section,
+                  timeLoaded(CGFloat(next.item)) else {
+                queueHorizontalMove(from: previous, step: step)
+                return false
+            }
+        }
         if context.focusHeading.contains(.up), context.nextFocusedIndexPath == nil,
            let previous = context.previouslyFocusedIndexPath, previous.section == 0 {
             onExit(["toolbar": false, "navigation": true])
@@ -657,6 +686,14 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             lastMotion = CACurrentMediaTime(); target = p
             layout.focusRow = p.section; layout.focusColumn = p.item
             layout.invalidateGeometry(); collection.layoutIfNeeded()
+            if let step = horizontalStep(context.focusHeading) {
+                lastHorizontalMotion = lastMotion
+                followHorizontal(p, step: step)
+            }
+            if diagnostics, let previous = context.previouslyFocusedIndexPath,
+               previous.section == p.section, previous.item != p.item {
+                GuideNativeDiagnostics.trace("Vela native guide motion rightward=\(p.item > previous.item) row=\(p.section) minute=\(p.item) t=\(lastMotion)")
+            }
             updateChrome()
             emit(p, press: false)
         }
@@ -664,6 +701,64 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             flushProgramme()
             updateChrome(); onExit(["toolbar": false])
         }
+    }
+    private func horizontalStep(_ heading: UIFocusHeading) -> Int? {
+        if heading.contains(.right) { return 1 }
+        if heading.contains(.left) { return -1 }
+        return nil
+    }
+
+    private func timeLoaded(_ minute: CGFloat) -> Bool {
+        loadedTime?.contains { $0.contains(minute) } ?? true
+    }
+
+    @objc private func focusMovementFailed(_ notification: Notification) {
+        guard enabled, lineupAnchor == nil,
+              let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+              let step = horizontalStep(context.focusHeading),
+              let cell = context.previouslyFocusedItem as? GuideProgrammeCell,
+              let path = collection.indexPath(for: cell) else { return }
+        queueHorizontalMove(from: path, step: step)
+    }
+
+    private func queueHorizontalMove(from path: IndexPath, step: Int) {
+        guard !horizontalMoveQueued else { return }
+        lastHorizontalMotion = CACurrentMediaTime()
+        horizontalMoveQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.horizontalMoveQueued = false
+            guard self.enabled, self.lineupAnchor == nil,
+                  self.collection.cellForItem(at: path)?.isFocused == true,
+                  let item = self.layout.horizontalNeighbour(of: path, step: step) else { return }
+            let minute = Int(ceil(item.minute))
+            guard minute >= 0, minute < Int(ceil(self.layout.minutes)) else { return }
+            guard self.timeLoaded(CGFloat(minute)) else {
+                self.requestedMinute = CGFloat(minute)
+                self.reportWindow()
+                return
+            }
+            let next = IndexPath(item: minute, section: path.section)
+            self.followHorizontal(next, step: step)
+            self.collection.layoutIfNeeded()
+            guard let cell = self.collection.cellForItem(at: next),
+                  let system = UIFocusSystem.focusSystem(for: self) else { return }
+            self.requestFocus(cell, system)
+        }
+    }
+
+    private func followHorizontal(_ path: IndexPath, step: Int) {
+        let width = collection.bounds.width
+        let offset = collection.contentOffset
+        let x = CGFloat(path.item) * layout.scale
+        let margin = min(width / 4, 30 * layout.scale)
+        let wanted = step > 0 ? max(offset.x, x - width + margin) : min(offset.x, x - margin)
+        let limit = max(0, layout.collectionViewContentSize.width - width)
+        let next = min(limit, max(0, wanted))
+        if abs(next - offset.x) > 0.5 {
+            collection.setContentOffset(CGPoint(x: next, y: offset.y), animated: false)
+        }
+        reportWindow()
     }
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) { emit(indexPath, press: true) }
     private func emit(_ p: IndexPath, press: Bool) {
@@ -715,14 +810,16 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let last = min(channels.count, first + Int(ceil(collection.bounds.height / layout.row)) + 4)
         let from = max(0, floor(collection.contentOffset.x / layout.scale / 30) * 30)
         let to = min(layout.minutes, ceil((collection.contentOffset.x + collection.bounds.width) / layout.scale / 30) * 30)
-        let next = Window(first: first, last: last, from: from, to: to)
+        let next = Window(first: first, last: last, from: from, to: to, requestedMinute: requestedMinute)
         guard next != lastWindow else { return }
         let time = CACurrentMediaTime()
         if time - lastWindowTime >= 0.1 {
             windowWork?.cancel(); windowWork = nil
             lastWindow = next; lastWindowTime = time
             let channel = channels.indices.contains(first) ? channels[first]["id"] as? String ?? "" : ""
-            onWindow(["first": first, "last": last, "from": from, "to": to, "channel": channel])
+            var event: [String: Any] = ["first": first, "last": last, "from": from, "to": to, "channel": channel]
+            if let requestedMinute { event["requestedMinute"] = requestedMinute }
+            onWindow(event)
         } else if windowWork == nil {
             let work = DispatchWorkItem { [weak self] in self?.windowWork = nil; self?.reportWindow() }
             windowWork = work
@@ -815,8 +912,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         let tickCount = Int(ceil(collection.bounds.width / layout.scale / 30)) + 2
         while ticks.count < tickCount { let v = UILabel(); v.font = .systemFont(ofSize: 15, weight: .semibold); v.textColor = .lightGray; ruler.addSubview(v); ticks.append(v) }
         let start = floor(collection.contentOffset.x / layout.scale / 30) * 30
+        let end = ceil((collection.contentOffset.x + collection.bounds.width) / layout.scale / 30) * 30
         for (i, v) in ticks.enumerated() {
-            let minute = start + CGFloat(i) * 30; v.isHidden = i >= tickCount || minute >= layout.minutes
+            let minute = start + CGFloat(i) * 30
+            v.isHidden = i >= tickCount || minute <= start || minute >= min(end - 30, layout.minutes)
             v.frame = CGRect(x: minute * layout.scale - collection.contentOffset.x + 8, y: 0, width: 150, height: rulerHeight)
             v.textColor = guideColour(chrome["secondary"])
             v.text = timeLabels[Int(minute)]?.0
