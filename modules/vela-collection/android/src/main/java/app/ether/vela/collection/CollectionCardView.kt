@@ -106,7 +106,10 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   private fun cancelImages() {
     if (targets.isEmpty()) return
     val requests = Glide.with(context.applicationContext)
-    for (target in targets) requests.clear(target)
+    for (target in targets) {
+      collection.finishGridArtwork(target)
+      requests.clear(target)
+    }
     targets.clear()
     images.clear()
   }
@@ -130,15 +133,18 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     collect(focus)
     if (images.isEmpty()) return
     val requests = Glide.with(context.applicationContext)
+    val gridRow = collection.gridArtworkRow(position)
     for ((key, layers) in images) {
       val headers = layers.first().spec.headers
-      val source = if (headers != null && (key.uri.startsWith("https://") || key.uri.startsWith("http://"))) {
+      val uri = if (gridRow != null) gridArtworkURL(key.uri, key.width) else key.uri
+      val source = if (headers != null && (uri.startsWith("https://") || uri.startsWith("http://"))) {
         val builder = LazyHeaders.Builder()
         for (name in headers.keys()) builder.addHeader(name, headers.getString(name))
-        GlideUrl(key.uri, builder.build())
-      } else key.uri
+        GlideUrl(uri, builder.build())
+      } else uri
       val target = object : CustomTarget<Drawable>(key.width, key.height) {
         override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+          if (gridRow != null) collection.finishGridArtwork(this)
           val bitmap = when (resource) {
             is BitmapDrawable -> resource.bitmap
             is GifDrawable -> resource.firstFrame
@@ -168,6 +174,9 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
           }
           invalidate()
         }
+        override fun onLoadFailed(errorDrawable: Drawable?) {
+          if (gridRow != null) collection.finishGridArtwork(this)
+        }
         override fun onLoadCleared(placeholder: Drawable?) {
           for (layer in layers) {
             layer.bitmap = null
@@ -182,10 +191,13 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
       targets.add(target)
       // Expo Image registers SVG -> Drawable, not SVG -> Bitmap. That transcoder
       // rasterizes SVGs on Glide's decode worker and returns a sized BitmapDrawable.
-      requests.asDrawable().load(source).override(key.width, key.height)
-        .downsample(if (key.fit == "cover") com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.CENTER_OUTSIDE
-          else com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.FIT_CENTER)
-        .dontTransform().into(target)
+      val start: () -> Unit = {
+        requests.asDrawable().load(source).override(key.width, key.height)
+          .downsample(if (key.fit == "cover") com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.CENTER_OUTSIDE
+            else com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.FIT_CENTER)
+          .dontTransform().into(target)
+      }
+      if (gridRow == null) start() else collection.startGridArtwork(target, gridRow, start)
     }
   }
 

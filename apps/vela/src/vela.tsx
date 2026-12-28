@@ -341,7 +341,8 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   // every route under them (a watch route would start its session again).
   return (
     <NativeListContext.Provider value={NativeList}>
-      <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
+      <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView}
+        nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
         <MultiviewProvider value={multiview}>
           <ServersProvider value={signedIn ? serverSwitch : null}>
             <AppHost store={store} state={state} live={live}>
