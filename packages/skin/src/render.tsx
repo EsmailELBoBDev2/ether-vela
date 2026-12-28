@@ -161,7 +161,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   const leadLayout = useMemo(() => tvLead ? { height: leadHeight, viewportHeight: leadViewportHeight } : undefined, [tvLead, leadHeight, leadViewportHeight]);
   const leadPending = !!tvLead && leadHeight === null;
   useLayoutEffect(() => leadPending ? holdForDrawing() : undefined, [leadPending]);
-  const routeLead = tvLead ? <View style={leadPending ? { opacity: 0 } : undefined}
+  const routeLead = tvLead ? <View pointerEvents="none" style={{ zIndex: 1, opacity: leadPending ? 0 : undefined }}
     onLayout={({ nativeEvent: { layout: { height } } }) => {
       if (height > 0) setMeasuredLead(old => old?.node === tvLead && old.height === height ? old : { node: tvLead, height });
     }}>
