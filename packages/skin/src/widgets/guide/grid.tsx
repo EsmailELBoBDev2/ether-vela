@@ -148,8 +148,10 @@ function SharedGuideGrid(props: GridProps) {
   const nativeScroll = useSharedValue<ScrollRequest | null>(null);
   const scrollLayoutReady = scrollable && props.active && guideScrollLayoutReady(canvasWidth, width, timelineWidth);
   const visibleMinutes = Math.max(30, (body.width - rail) / scale);
+  // A phone shows too little time for the half-hour before now, so it keeps now a third of the way across.
+  const liveLeft = (minute: number) => phoneLayout ? leftFor(minute, visibleMinutes, model.minutes) : liveGuideLeft(minute);
   const openingMinute = landing.explicit ? leftFor(landing.minute, visibleMinutes, model.minutes)
-    : rebasedGuideLeft(liveGuideLeft(landing.minute), 0, visibleMinutes, model.minutes);
+    : rebasedGuideLeft(liveLeft(landing.minute), 0, visibleMinutes, model.minutes);
   const openingOffset = useRef<{ x: number; y: number } | undefined>(undefined);
   if (body.width > 0 && !openingOffset.current) openingOffset.current = { x: openingMinute * scale, y: 0 };
 
@@ -210,6 +212,8 @@ function SharedGuideGrid(props: GridProps) {
   const takeRailScroll = () => { scrollFromRail.value = true; };
   const takeListScroll = () => { scrollFromRail.value = false; };
   const landed = useRef(false);
+  /** The first layout came together with an earlier day: the grid still has to be placed. */
+  const unplaced = useRef(false);
   const followOpening = useRef(!landing.explicit);
   const lastScale = useRef(scale);
   const focusMinute = useRef(-1);
@@ -408,7 +412,7 @@ function SharedGuideGrid(props: GridProps) {
       scrollTo(openingMinute, false);
       // Placed at this scale already: the next effect must not convert it from the estimated one.
       lastScale.current = scale;
-    }
+    } else unplaced.current = true;
   }, [layout, body.width, rail, scale, openingMinute, originShift, scrollTo, focusRow, row, rows.length, rowFocus]);
 
   useLayoutEffect(() => {
@@ -418,7 +422,9 @@ function SharedGuideGrid(props: GridProps) {
     previousStarts.current = model.dayStarts ?? {};
     previousOrigin.current = model.startsAt;
     if (!added && oldScale === scale) return;
-    const next = rebasedGuideLeft(scrollX.value / oldScale, added, visibleMinutes, model.minutes);
+    // Read the requested place, not the painted one: a scroll still waiting for its layout must not be lost.
+    const next = unplaced.current ? openingMinute : rebasedGuideLeft(currentX() / oldScale, added, visibleMinutes, model.minutes);
+    unplaced.current = false;
     if (added) {
       if (focusMinute.current >= 0) focusMinute.current += added;
       if (cursor.current) cursor.current.minute += added;
@@ -434,7 +440,7 @@ function SharedGuideGrid(props: GridProps) {
       if (focused.minute >= 0) rowFocus.set({ ...focused, minute: focused.minute + added });
     }
     scrollTo(next, false);
-  }, [model.dayStarts, model.minutes, model.startsAt, originShift, scale, scrollTo, scrollX, visibleMinutes]);
+  }, [model.dayStarts, model.minutes, model.startsAt, originShift, scale, scrollTo, scrollX, visibleMinutes, openingMinute]);
 
   const enterGrid = (channelId?: string) => {
     clearDirection();
@@ -478,7 +484,7 @@ function SharedGuideGrid(props: GridProps) {
     waitingTime.current = null;
     toolbarMinute.current = target.minute;
     followOpening.current = live;
-    scrollTo(live ? liveGuideLeft(target.minute) : target.left, !live);
+    scrollTo(live ? liveLeft(target.minute) : target.left, !live);
     if (live) {
       const index = Math.max(0, guideRowIndex(rows, rewindChannel ?? selected.channel));
       if (!rewindChannel) revealAiring(index, target.minute, navigation?.inGrid() ?? false, false);

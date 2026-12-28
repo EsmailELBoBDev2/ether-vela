@@ -32,7 +32,8 @@ for (const minute of [30, 92]) {
       const width = scroller.getBoundingClientRect().width;
       const pixelsPerMinute = width / 180;
       if (scroller.scrollWidth + 1 < 2880 * pixelsPerMinute) return Infinity;
-      return Math.abs(scroller.scrollLeft - ((1440 + minute) * pixelsPerMinute - width / 3));
+      // Live opens with the half hour before now at the left edge.
+      return Math.abs(scroller.scrollLeft - (1440 + Math.floor((minute - 30) / 30) * 30) * pixelsPerMinute);
     }, minute);
     const onScreen = (row: number, requireFocus = false) => cell(row).evaluate((tile, requireFocus) => {
       let scroller = tile.parentElement;
