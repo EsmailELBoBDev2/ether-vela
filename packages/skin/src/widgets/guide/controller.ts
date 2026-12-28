@@ -87,6 +87,7 @@ const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
 const GUIDE_ZAP_WAIT = 350;
 const GUIDE_HOLD_MS = 3000;
+const ROW_REST_MS = 450;
 type GuideRange = { from: number; to: number };
 
 export class LiveController {
@@ -309,7 +310,7 @@ export class LiveController {
     const now = this.timing.now();
     const previous = this.rowMotion;
     let speed = previous?.speed ?? 0;
-    if (!previous || now - previous.at > 300) speed = 0;
+    if (!previous || now - previous.at > ROW_REST_MS) speed = 0;
     else if (first !== previous.first && now > previous.at) {
       const sample = (first - previous.first) * 1000 / (now - previous.at);
       speed = Math.sign(sample) === Math.sign(speed) ? 0.5 * (sample + speed) : sample;
@@ -325,7 +326,7 @@ export class LiveController {
     if (speed) this.rowRestTimer = this.timing.set(() => {
       this.clearRowMotion();
       read(0);
-    }, 300);
+    }, ROW_REST_MS);
   }
 
   private clearRowMotion(): void {
@@ -695,9 +696,10 @@ export class LiveController {
       // starts. Reopening or ticking within the same day must keep that request.
       if (shift !== 0) {
         this.firstDay = Math.min(...advanced.keys());
-        this.lastDay = Math.max(this.day, ...advanced.keys());
+        const pendingToday = this.pendingDay && this.pendingDay.start <= this.now;
+        this.lastDay = Math.max(this.day, ...advanced.keys(), pendingToday ? 0 : this.day);
         this.firstDay = Math.min(this.day, this.firstDay);
-        if (!advanced.has(this.day)) this.scheduleFetch();
+        if (!advanced.has(this.day) || pendingToday && !advanced.has(0)) this.scheduleFetch();
       }
       const selected = this.blocks.get(this.day);
       this.guide = retained && selected
@@ -733,7 +735,8 @@ export class LiveController {
     this.calendar = today;
     this.invalidateReads();
     this.todayBounds = undefined;
-    this.pendingDay = undefined;
+    // Keep reserved geometry across midnight while its listings are outstanding.
+    if (this.pendingDay && (now < this.pendingDay.start || now >= this.pendingDay.end)) this.pendingDay = undefined;
     this.prefetchedClock.clear();
     this.clockUntil = 0;
   }
@@ -745,7 +748,7 @@ export class LiveController {
   /** Reserve real calendar geometry while tomorrow's rows are still pending. */
   private reserveLiveDay(): boolean {
     const bounds = this.todayBounds;
-    if (!bounds || !this.surfaces.has('guide') || this.day !== 0 || this.pendingDay ||
+    if (!bounds || !this.surfaces.has('guide') || this.day !== 0 || this.pendingDay?.start === bounds.end ||
         this.now + this.liveWindow * MINUTE < bounds.end) return false;
     this.lastDay = Math.max(this.lastDay, 1);
     this.pendingDay = pendingGuideDay(bounds);
@@ -809,10 +812,11 @@ export class LiveController {
     for (const offset of days) {
       if (this.refusedDays.has(offset)) continue;
       const block = this.blocks.get(offset);
-      const reserved = offset === 1 ? this.pendingDay : undefined;
+      const pending = this.pendingDay;
+      const reserved = pending && offset === (this.now < pending.start ? 1 : 0) ? pending : undefined;
       const minutes = block?.minutes ?? (reserved ? (reserved.end - reserved.start) / MINUTE : 1440);
       const reported = readingGuide ? this.guideRange : undefined;
-      const dayStart = reported && (!reserved || this.guide?.dayStarts?.[1] !== undefined)
+      const dayStart = reported && (!reserved || this.guide?.dayStarts?.[offset] !== undefined)
         ? guideDayOffset(this.guide, offset) : undefined;
       const liveEnd = reserved ? Math.min(minutes, Math.max(180, Math.ceil(((this.now - reserved.start) / MINUTE + this.liveWindow) / 180) * 180)) : 0;
       const range = dayStart !== undefined && reported ? timeWindow(reported.from, reported.to, dayStart, minutes)
@@ -868,6 +872,7 @@ export class LiveController {
           this.now = Math.max(this.now, Math.floor(now / MINUTE) * MINUTE);
           const current = advanceGuideClock(model, this.now);
           this.blocks.set(current.day, current);
+          if (current.day === 0 && current.startsAt === this.pendingDay?.start) this.pendingDay = undefined;
           this.completed.set(offset, { key, read });
           // The first visible model must have the selected day, even if tomorrow finishes first.
           if (!this.blocks.has(this.day)) return;

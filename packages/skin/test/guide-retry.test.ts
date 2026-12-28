@@ -557,12 +557,19 @@ test.each([[300, 31], [1500, 12]])('held Down at 18 rows/s over 320 rows with a 
     const missing: number[] = [];
     const interval = 1000 / 18;
     s.controller.setGuideViewport(s.rows(), 0, visible);
+    let reported = { start: 0, end: visible };
     for (let first = 1; first <= 320; first++) {
       await s.time.advance(interval);
       const rows = s.rows();
       const entering = first + visible - 1;
       if (!rows[entering]?.programmes.length) missing.push(entering);
-      s.controller.setGuideViewport(rows, first, visible);
+      // Fire TV reports four-row buckets while the painted viewport moves a row at a time.
+      const start = Math.floor(first / 4) * 4;
+      const end = Math.ceil((first + visible) / 4) * 4;
+      if (start !== reported.start || end !== reported.end) {
+        s.controller.setGuideViewport(rows, start, end - start);
+        reported = { start, end };
+      }
     }
     expect(s.landed() - landed).toBeGreaterThanOrEqual(8);
     expect(missing).toEqual([]);
@@ -618,5 +625,25 @@ test('a completed read from the previous filter cannot publish, and the latest w
     await s.time.advance(300);
     expect(s.rows()[100]?.programmes).toEqual([]);
     expect(s.rows()[150]?.programmes).toHaveLength(1);
+  } finally { close(); s.controller.dispose(); }
+});
+
+test('midnight keeps the same geometry when the reserved day is still loading', async () => {
+  const midnight = Date.parse('2026-11-19T00:00:00Z');
+  const s = listingsHarness('2026-11-18T23:59:50Z', 1, from => Date.parse(from) >= midnight ? 15000 : 0);
+  const close = s.controller.open('guide', false);
+  try {
+    await s.time.advance(0);
+    const opening = s.controller.view().guide!;
+    expect(opening.dayStarts).toEqual({ 0: 0, 1: 1440 });
+    await s.time.advance(10100);
+    const pending = s.controller.view().guide!;
+    expect(pending.dayStarts).toEqual({ [-1]: 0, 0: 1440 });
+    expect(pending.minutes).toBe(opening.minutes);
+    expect(pending.nowMinute).toBeGreaterThanOrEqual(1440);
+    expect(pending.startsAt).toBe(opening.startsAt);
+    await s.time.advance(21000);
+    expect(s.controller.view().guide?.dayStarts).toEqual({ [-1]: 0, 0: 1440 });
+    expect(s.controller.view().guide?.nowMinute).toBeGreaterThanOrEqual(1440);
   } finally { close(); s.controller.dispose(); }
 });

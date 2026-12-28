@@ -2,9 +2,12 @@ import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
 import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, time, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
+  const start = guide.dayStarts?.[0];
+  const minute = guide.startsAt === undefined ? -1 : (now - guide.startsAt) / 60000;
+  const reservedNow = !today && start !== undefined && minute >= start && minute < guide.minutes ? minute : -1;
   return guideClockSnapshot(guide, now, {
     nowLabel: selected.nowLabel,
-    nowMinute: today && today.nowMinute >= 0 ? (guide.dayStarts?.[0] ?? 0) + today.nowMinute : -1,
+    nowMinute: today && today.nowMinute >= 0 ? (start ?? 0) + today.nowMinute : reservedNow,
     landing: (guide.dayStarts?.[selected.day] ?? 0) + selected.landing,
   });
 }
@@ -13,7 +16,7 @@ import { coversRange } from './navigation';
 
 /** Tomorrow has geometry before its displayed time has an answer. Use the regular row placeholder. */
 export function guideTailPending(model: GuideModel, from: number, to: number): boolean {
-  const start = model.dayStarts?.[1];
+  const start = model.dayStarts?.[1] ?? (model.nowMinute >= 0 && model.day < 0 ? model.dayStarts?.[0] : undefined);
   const end = Math.min(to, model.minutes);
   return start !== undefined && end > Math.max(from, start) &&
     !coversRange(model.loadedRanges ?? [], Math.max(from, start), end);
@@ -44,10 +47,11 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
     starts[day] = start;
     minutes = start + block.minutes;
   }
-  const pendingStart = pending && ordered.at(-1)?.[0] === 0 && origin !== undefined && pending.start === origin + minutes * 60000
+  const last = ordered.at(-1)![0];
+  const pendingStart = pending && last <= 0 && origin !== undefined && pending.start === origin + minutes * 60000
     ? minutes : undefined;
   if (pendingStart !== undefined && pending) {
-    starts[1] = pendingStart;
+    starts[last + 1] = pendingStart;
     minutes += (pending.end - pending.start) / 60000;
   }
   const base = blocks.get(selected) ?? ordered[0]![1];
