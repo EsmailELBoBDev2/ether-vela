@@ -39,7 +39,7 @@ export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): 
     async tune(channelId, signal) {
       const mark = process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? (event: string) => {
         if (event === 'http_dispatch') previewTiming('dispatched', channelId);
-        else if (previewStartGates.has(event)) console.info(`Vela preview gate ${event} ${channelId} ${Date.now()}`);
+        else if (previewStartGates.has(event)) previewTiming(`gate ${event}`, channelId);
       } : undefined;
       const answer = await adapter.startPlayback({ channelId, client, idempotencyKey: key('tune') }, signal, mark);
       if ('state' in answer && answer.state === 'preparing')
