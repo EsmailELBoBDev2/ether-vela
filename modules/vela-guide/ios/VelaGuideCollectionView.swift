@@ -147,6 +147,11 @@ private final class GuideProgrammeCell: UICollectionViewCell {
     var focusAllowed: (() -> Bool)?
     var onKey: ((TimeInterval) -> Void)?
     var onVerticalKey: ((UIPress.PressType, Bool) -> Bool)?
+    var listingLabel: (() -> String)?
+    override var accessibilityLabel: String? {
+        get { listingLabel?() ?? super.accessibilityLabel }
+        set { super.accessibilityLabel = newValue }
+    }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         for press in presses {
             switch press.type {
@@ -169,7 +174,10 @@ private final class GuideProgrammeCell: UICollectionViewCell {
     var drawsRing = true
     var programmeRect = CGRect.zero
     override func layoutSubviews() { super.layoutSubviews(); ring.frame = programmeRect }
-    override func prepareForReuse() { super.prepareForReuse(); ring.isHidden = true; layer.zPosition = 0; accessibilityLabel = nil }
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        ring.isHidden = true; layer.zPosition = 0; listingLabel = nil; accessibilityLabel = nil
+    }
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         ring.isHidden = !isFocused || !drawsRing
@@ -183,6 +191,7 @@ private final class GuidePaintSlot {
     let placeholder = CALayer()
     var channel = "", version = -1
     var drawing: NSDictionary?
+    var clockTime: Double?
     init() {
         view.accessibilityElementsHidden = true
         placeholder.cornerRadius = 8
@@ -240,11 +249,14 @@ private final class GuideRail: UIView {
 
 final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate {
     let onWindow = EventDispatcher(), onProgramme = EventDispatcher(), onExit = EventDispatcher()
+    let onDataApplied = EventDispatcher()
     private let layout = GuideLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private var channels: [[String: Any]] = []
     private lazy var bridge = GuideBridge(lineup: { [weak self] in self?.setChannels($0) },
-        data: { [weak self] in self?.setData($0) })
+        data: { [weak self] in self?.setData($0) }, acknowledge: { [weak self] delivery, needsFull in
+            self?.onDataApplied(["delivery": delivery, "needsFull": needsFull])
+        })
     private var emptyLabel = "", watchLabel = ""
     private var chrome: [String: String] = [:]
     private var colours: [String: UIColor] = [:]
@@ -271,6 +283,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var timeLabels: [Int: (String, Bool)] = [:]
     private var rail: CGFloat = 320, rulerHeight: CGFloat = 44
     private var startsAt: Double = 0, now: CGFloat = -1
+    private var listingClock: GuideListingClock?
     private let nowLine = UIView()
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat
@@ -513,6 +526,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         if hasPosition, window != nil, lineupAnchor == nil, clock - lastMotion < 0.35, clock - lastHorizontalMotion > 0.35 {
             // Keep the row pictures current while UIKit settles its focus geometry.
             if !paintGeometryChanged {
+                listingClock = GuideListingClock(data)
                 storeDrawings(data)
                 updateChrome()
             }
@@ -542,6 +556,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
             verticalLeft = min(limit, max(0, (anchoredLeft / oldScale + delta) * nextScale))
         }
         now = CGFloat((data["now"] as? NSNumber)?.doubleValue ?? -1)
+        listingClock = GuideListingClock(data)
         loadedTime = (data["loadedRanges"] as? [[String: NSNumber]])?.compactMap { range in
             guard let from = range["from"], let to = range["to"], from.doubleValue < to.doubleValue else { return nil }
             return CGFloat(from.doubleValue)..<CGFloat(to.doubleValue)
@@ -658,6 +673,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         }
         for drawing in data["drawings"] as? [[String: Any]] ?? [] {
             guard let id = drawing["channelId"] as? String else { continue }
+            if let revision = drawing["rowRevision"] as? Int, drawings[id]?["rowRevision"] as? Int == revision { continue }
             let cells = drawing["cells"] as? [[String: Any]] ?? []
             guard !cells.isEmpty || resolved.contains(id) || drawings[id] == nil else { continue }
             drawings[id] = drawing
@@ -730,9 +746,13 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         cell.ring.frame = cell.programmeRect
         let name = channels[p.section]["name"] as? String ?? ""
         let watch = emptyRows[id].map { "\(name), \($0)" }
-        let cells = drawings[id]?["cells"] as? [[String: Any]]
-        let label = cells?.first { $0["id"] as? String == item.id }?["label"] as? String ?? watch ?? name
-        if cell.accessibilityLabel != label { cell.accessibilityLabel = label }
+        cell.listingLabel = { [weak self] in
+            let cells = self?.drawings[id]?["cells"] as? [[String: Any]]
+            let programme = cells?.first { $0["id"] as? String == item.id }
+            let parts = programme?["clock"] as? [String: Any]
+            return GuideListingClock.accessibilityLabel(channel: name, name: parts?["name"] as? String ?? "",
+                start: parts?["startLabel"] as? String ?? "", legacy: programme?["label"] as? String ?? watch ?? name)
+        }
     }
 
     func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? { target }
@@ -1200,10 +1220,12 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
                 }
                 if let drawing {
                     let next = drawing as NSDictionary
-                    if paint.drawing != next {
+                    if paint.drawing != next || paint.clockTime != listingClock?.time {
                         paint.drawing = next
+                        paint.clockTime = listingClock?.time
                         // Keep the native row frame visible behind holes in a partial listing window.
-                        paint.view.drawRow(drawing, scale: collection.traitCollection.displayScale, showsPendingFrame: true)
+                        paint.view.drawRow(listingClock?.drawing(drawing, touch: false) ?? drawing,
+                            scale: collection.traitCollection.displayScale, showsPendingFrame: true)
                     }
                     let x = (drawing["originX"] as? NSNumber)?.doubleValue ?? 0
                     let width = (drawing["width"] as? NSNumber)?.doubleValue ?? 1

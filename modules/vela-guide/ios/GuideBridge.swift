@@ -25,14 +25,18 @@ final class GuideBridge {
     private let dataQueue = DispatchQueue(label: "vela.guide.data", qos: .userInitiated)
     private let applyLineup: (GuideLineup) -> Void
     private let applyData: ([String: Any]) -> Void
+    private let acknowledge: (Int, Bool) -> Void
     private var lineupRequest = 0, dataRequest = 0
     private var lineupWork: DispatchWorkItem?, dataWork: DispatchWorkItem?
     private var lineup: GuideLineup?, data: [String: Any]?
     private var appliedLineup = 0, appliedData = 0
+    private var rowDelivery = GuideRowDelivery()
 
-    init(lineup: @escaping (GuideLineup) -> Void, data: @escaping ([String: Any]) -> Void) {
+    init(lineup: @escaping (GuideLineup) -> Void, data: @escaping ([String: Any]) -> Void,
+         acknowledge: @escaping (Int, Bool) -> Void) {
         applyLineup = lineup
         applyData = data
+        self.acknowledge = acknowledge
     }
 
     deinit { lineupWork?.cancel(); dataWork?.cancel() }
@@ -78,11 +82,17 @@ final class GuideBridge {
     private func publish() {
         guard let lineup, let data, data["lineup"] as? Int == lineup.generation,
               let generation = data["generation"] as? Int, generation > appliedData else { return }
+        appliedData = generation
+        let delivery = data["delivery"] as? Int ?? generation
+        guard let frame = rowDelivery.resolve(data, delivery: delivery, lineup: lineup.generation) else {
+            acknowledge(delivery, true)
+            return
+        }
         if lineup.generation != appliedLineup {
             appliedLineup = lineup.generation
             applyLineup(lineup)
         }
-        appliedData = generation
-        applyData(data)
+        applyData(frame)
+        acknowledge(delivery, false)
     }
 }

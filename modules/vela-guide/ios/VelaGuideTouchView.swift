@@ -11,6 +11,7 @@ private struct GuideHit: Equatable {
 
 final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMenuInteractionDelegate, UIGestureRecognizerDelegate {
     let onWindow = EventDispatcher(), onProgramme = EventDispatcher(), onExit = EventDispatcher()
+    let onDataApplied = EventDispatcher()
     private let scroll = UIScrollView()
     private let timeline = UIView(), railHost = UIView(), ruler = UIView(), corner = UILabel()
     private let top = UIButton(type: .custom), clock = UILabel(), times = UILabel()
@@ -36,6 +37,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var style = GuideTouchStyle()
     private var minutes: CGFloat = 1440, scale: CGFloat = 6, row: CGFloat = 58, rail: CGFloat = 84
     private var startsAt: Double = 0, now: CGFloat = -1
+    private var listingClock: GuideListingClock?
     private var selected: GuideHit?, hovered: GuideHit?
     private weak var menuSource: UIView?
     private var menuIdentifier: NSUUID?
@@ -60,7 +62,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     var diagnostics = false
     private lazy var diagnosticsProbe = GuideNativeDiagnostics(surface: "guide")
     private lazy var bridge = GuideBridge(lineup: { [weak self] in self?.setChannels($0) },
-        data: { [weak self] in self?.apply($0) })
+        data: { [weak self] in self?.apply($0) }, acknowledge: { [weak self] delivery, needsFull in
+            self?.onDataApplied(["delivery": delivery, "needsFull": needsFull])
+        })
 
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat, folded: Bool
@@ -183,6 +187,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         minutes = max(1, guideNumber(data["minutes"], 1440))
         startsAt = (data["startsAt"] as? NSNumber)?.doubleValue ?? 0
         now = guideNumber(data["now"], -1)
+        listingClock = GuideListingClock(data)
         let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
         if oldScale != scale || oldRow != row || styleVersion != oldVersion {
             drawings.removeAll(keepingCapacity: true); coverage.removeAll(keepingCapacity: true)
@@ -205,13 +210,17 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         if lineupChanged || row != oldRow || oldMode != style.nowList || (style.nowList && oldStyle.appearance != style.appearance) {
             rowOffsets.reset(count: channels.count, base: row)
         }
-        for raw in touch["rows"] as? [[String: Any]] ?? [] {
+        let facts = listingClock.map { clock in
+            (data["rows"] as? [[String: Any]] ?? []).map(clock.touchFacts)
+        } ?? (touch["rows"] as? [[String: Any]] ?? [])
+        for raw in facts {
             guard let id = raw["id"] as? String else { continue }
             details[id] = raw; retainedRows[id] = revision
             if style.nowList, let index = indices[id] { rowOffsets.update(index, height: style.nowHeight(raw)) }
         }
         for raw in data["drawings"] as? [[String: Any]] ?? [] {
             guard let id = raw["channelId"] as? String else { continue }
+            if let revision = raw["rowRevision"] as? Int, drawings[id]?["rowRevision"] as? Int == revision { continue }
             let cells = raw["cells"] as? [[String: Any]] ?? []
             if cells.isEmpty, drawings[id] != nil,
                details[id]?["empty"] as? Bool != true, details[id]?["unavailable"] as? Bool != true { continue }
@@ -637,7 +646,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             } else {
                 slot.showGrid(index: index, channel: channel, facts: details[id], drawing: drawings[id], style: style, version: styleVersion, revision: revision,
                     railFrame: CGRect(x: 0, y: y, width: rail, height: height),
-                    frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: height),
+                    frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: height), clock: listingClock,
                     offset: offset.x, rtl: rtl,
                     selected: hit?.id ?? (selectedChannel == id ? selectedProgramme : ""),
                     channelSelected: hit != nil || selectedChannel == id,

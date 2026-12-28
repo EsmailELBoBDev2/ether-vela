@@ -8,6 +8,7 @@ private let recentOpeningScopes = "vela.guide.recent-opening-scopes"
 public final class VelaGuideModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaGuide")
+        Constant("supportsGuideRowDeltas") { true }
         Function("writeGuideTrace") { (line: String) in GuideNativeDiagnostics.trace(line) }
         Function("readOpeningLineup") { UserDefaults.standard.string(forKey: openingKey) }
         Function("writeOpeningLineup") { (value: String) in
@@ -34,7 +35,7 @@ public final class VelaGuideModule: Module {
             Prop("selected") { (view: VelaGuideRowView, id: String) in view.select(id) }
         }
         View(VelaGuideCollectionView.self) {
-            Events("onWindow", "onProgramme", "onExit")
+            Events("onWindow", "onProgramme", "onExit", "onDataApplied")
             // Keep the large, stable lineup opaque to Expo's recursive per-update prop conversion.
             Prop("lineup") { (view: VelaGuideCollectionView, json: String) in view.setLineupJSON(json) }
             Prop("data") { (view: VelaGuideCollectionView, json: String) in view.setDataJSON(json) }
