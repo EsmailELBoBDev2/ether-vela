@@ -1,4 +1,4 @@
-import { calendarDay } from '../i18n/date';
+import { calendarDay, dateText } from '../i18n/date';
 import { guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme } from './guide-clock';
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
@@ -346,6 +346,17 @@ function midnight(ms: number, days: number): number {
   midnightCache.set(key, result);
   if (midnightCache.size > 64) midnightCache.delete(midnightCache.keys().next().value!);
   return result;
+}
+
+/** The loaded and reserved rulers mark hours by the viewer's local clock. */
+export function guideTicks(start: number, end: number): GuideModel['ticks'] {
+  const { timeZone } = localeContext();
+  return Array.from({ length: Math.floor((end - start) / (30 * MINUTE)) }, (_, n) => {
+    const at = start + n * 30 * MINUTE;
+    const minutePart = dateText('en-US', { timeZone, minute: 'numeric' }, at, 'minute', 'parts')
+      ?.find(part => part.type === 'minute');
+    return { id: String(at), label: time(at), minute: n * 30, hour: minutePart ? Number(minutePart.value) === 0 : n % 2 === 0 };
+  });
 }
 
 const TONES = ['news', 'sport', 'movie', 'kid', 'documentar', 'drama', 'comedy', 'music', 'lifestyle'];
@@ -765,7 +776,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.
       landing: Math.max(0, Math.min(minutes, (now - today) / MINUTE)),
-      ticks: Array.from({ length: Math.floor(minutes / 30) }, (_, n) => ({ id: String(start + n * 1800000), label: time(start + n * 1800000), minute: n * 30, hour: n % 2 === 0 })),
+      ticks: guideTicks(start, end),
       days: visibleDays(now),
       groups: lineup.groups,
       guides: lineup.guides,

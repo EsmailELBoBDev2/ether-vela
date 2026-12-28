@@ -532,3 +532,12 @@ test('programme art keeps the fit of the image selected for the guide', async ()
   expect(projected?.art).toBe('/still');
   expect(projected?.artFit).toBe('contain');
 });
+
+test('whole-hour ticks follow local time after Lord Howe advances by half an hour', async () => {
+  const { api } = fakeApi([channel(1)], []);
+  const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'Australia/Lord_Howe', utcOffset: 660 });
+  const guide = await loadGuide(api, 0, Date.parse('2026-10-04T06:00:00Z'), scope(), undefined, locale);
+  const tick = (utc: string) => guide.ticks.find(value => value.id === String(Date.parse(utc)));
+  expect(tick('2026-10-03T15:30:00Z')).toMatchObject({ label: '2:30 AM', hour: false });
+  expect(tick('2026-10-03T16:00:00Z')).toMatchObject({ label: '3:00 AM', hour: true });
+});
