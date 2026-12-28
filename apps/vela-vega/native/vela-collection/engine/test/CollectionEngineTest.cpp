@@ -52,6 +52,8 @@ constexpr RGBA progress = 0x30c050ff;
 struct Sink final : DrawSink, PaintExtras {
     int clips = 0, placeholders = 0, cards = 0, outlines = 0, pictures = 0, badges = 0, headings = 0, icons = 0, gradients = 0;
     int chapter = 0, progressBars = 0, drawCalls = 0, favourite = 0, check = 0;
+    int rotations = 0, rotationDepth = 0, shadowsSeen = 0;
+    float tagA = 0, tagB = 0, angle = 0;
     float left = 1e6, top = 1e6, viewportWidth = 0, viewportHeight = 0;
     int visibleTiles = 0;
     std::string_view imageKey, label;
@@ -70,18 +72,26 @@ struct Sink final : DrawSink, PaintExtras {
     void rect(float x, float y, float w, float h, RGBA colour) override { shape(x, y, w, h, colour); }
     void roundRect(float x, float y, float w, float h, float, RGBA colour, float) override { shape(x, y, w, h, colour); }
     void line(float, float, float, float, RGBA, float) override { ++drawCalls; }
-    void text(float, float, float, TextStyle, std::string_view text) override {
+    void text(float, float y, float, TextStyle, std::string_view text) override {
         ++drawCalls;
         badges += text == "NEW";
         headings += text == "Featured" || text == "Continue watching";
         chapter += text == "Chapters";
         favourite += text == "★" || text == "♥";
         check += text == "✓";
+        if (text == "Tag A") tagA = y;
+        if (text == "Tag B") tagB = y;
         if (text.substr(0, 5) == "Title") label = text;
     }
     void textBlock(float x, float y, float w, float, TextStyle style, std::string_view label, int lines, float) override {
         CHECK(lines > 0);
         text(x, y, w, style, label);
+    }
+    void pushRotation(float, float, float degrees) override { ++rotations; ++rotationDepth; angle = degrees; }
+    void popRotation() override { --rotationDepth; }
+    void shadows(float, float, float, float, float, float, const Shadow* values, size_t count) override {
+        CHECK(count == 2 && values[0].blur == 5 && values[1].inset);
+        ++shadowsSeen;
     }
     void icon(float, float, float, float, RGBA, std::string_view box, std::string_view path, bool, bool) override {
         CHECK(box == "0 0 24 24" && !path.empty());
@@ -254,6 +264,24 @@ void menus() {
     std::puts("PASS list lineup, complete patches, focus, headings, disabled rows and menu events");
 }
 
+void wrappedCardPaint() {
+    CollectionEngine engine;
+    engine.setSize(400, 250, 1);
+    engine.setLayout(R"({"generation":1,"mode":"grid","lanes":[{"id":"grid","total":1,"cardWidth":100,"cardHeight":100}]})");
+    engine.setPatches(R"paint([{"generation":1,"sequence":1,"pages":[{"lane":"grid","start":0,"cards":[
+        {"id":"card","label":"Card","rest":[
+            {"kind":"box","parent":-1,"style":{"width":"100%","height":"100%","flexDirection":"row","flexWrap":"wrap",
+                "rowGap":4,"boxShadow":"1px 2px 5px #000, inset 2px 2px 3px #fff","transform":[{"rotate":"15deg"}]}},
+            {"kind":"text","parent":0,"text":"Tag A","style":{"width":70,"height":12}},
+            {"kind":"text","parent":0,"text":"Tag B","style":{"width":70,"height":12}}
+        ]}
+    ]}]}])paint");
+    const auto result = draw(engine, true);
+    CHECK(result.tagB - result.tagA == 16);
+    CHECK(result.shadowsSeen == 1 && result.rotations == 1 && result.rotationDepth == 0 && result.angle == 15);
+    std::puts("PASS card wrapping, rotation and batched shadow commands");
+}
+
 void patchBeforeLane() {
     CollectionEngine engine;
     engine.setSize(640, 300, 1);
@@ -358,6 +386,7 @@ void scale(Key key) {
 int main() {
     shelves();
     menus();
+    wrappedCardPaint();
     patchBeforeLane();
     scale(Key::Down);
     scale(Key::Right);

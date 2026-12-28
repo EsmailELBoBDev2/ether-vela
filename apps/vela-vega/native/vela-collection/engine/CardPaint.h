@@ -558,8 +558,6 @@ inline void paint(const Canvas& canvas, const std::vector<Node>& nodes, int inde
     const bool rotated = canvas.extras && n.rotation != 0;
     if (rotated) canvas.extras->pushRotation((box.x + box.w / 2) * canvas.density,
                                              (box.y + box.h / 2) * canvas.density, n.rotation);
-    if (canvas.extras && !n.shadows.empty()) canvas.extras->shadows(box.x * canvas.density, box.y * canvas.density,
-        box.w * canvas.density, box.h * canvas.density, radius * canvas.density, opacity, n.shadows.data(), n.shadows.size());
     canvas.round(box, radius, fade(n.fill, opacity));
     if (canvas.extras && !n.gradient.empty()) {
         canvas.extras->gradient(box.x * canvas.density, box.y * canvas.density, box.w * canvas.density,
@@ -588,6 +586,8 @@ inline void paint(const Canvas& canvas, const std::vector<Node>& nodes, int inde
     }
     for (const int child : n.paintOrder) paint(canvas, nodes, child, box, textScale, opacity, sx, sy, depth + 1);
     if (n.clip) canvas.sink.popClip();
+    if (canvas.extras && !n.shadows.empty()) canvas.extras->shadows(box.x * canvas.density, box.y * canvas.density,
+        box.w * canvas.density, box.h * canvas.density, radius * canvas.density, opacity, n.shadows.data(), n.shadows.size());
     if (n.border > 0) canvas.round(box, radius, fade(n.borderInk, opacity), n.border * std::min(sx, sy));
     const float t = n.sideWidth[0] * sy, r = n.sideWidth[1] * sx, b = n.sideWidth[2] * sy, l = n.sideWidth[3] * sx;
     canvas.round({box.x, box.y, box.w, t}, 0, fade(n.sideInk[0], opacity));

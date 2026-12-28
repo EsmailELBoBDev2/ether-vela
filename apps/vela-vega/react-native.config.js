@@ -3,6 +3,13 @@ module.exports = {
     platforms: {
       kepler: {
         autolink: {
+          VelaCollection: {
+            uiComponentName: '/org.vela.vega.collection',
+            linkDynamic: true,
+            provider: 'application',
+            components: ['VelaCollection', 'VelaList'],
+            turbomodules: [],
+          },
           VelaGuide: {
             uiComponentName: '/org.vela.vega.guide',
             linkDynamic: true,

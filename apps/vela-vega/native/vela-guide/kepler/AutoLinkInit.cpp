@@ -6,6 +6,8 @@
 #include <apmf/iface/com/amazon/kepler/input/events/KeyStateEvent.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/graphics/IDrawableLayer.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/IContext.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/ICommandDispatchDelegate.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/react/IJsArray.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/IContextDelegate.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/IEventEmitter.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/react/IFrame.h>
@@ -126,9 +128,10 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                            IFocusChangeListener, IFrameEventListener, IEventDelegate,
                            IAccessibilityDelegate> {
     GuideView(View<IGraphicsModule> graphics, View<IFocusManager> focus,
-              View<IAccessibilityService> accessibility, View<IEventEmitter> emitter)
+              View<IAccessibilityService> accessibility, View<IContext> react)
         : drawing_(Ptr<GuideDrawing>::Make(graphics)), layer_(graphics->makeDrawableLayer(drawing_)),
-          focus_(focus), accessibility_(accessibility), emitter_(emitter) {}
+          focus_(focus), accessibility_(accessibility), react_(react),
+          emitter_(react ? react->getEventEmitter() : nullptr) {}
 
     void onCreate(View<IView> view, View<IViewContext> context) {
         view_ = view;
@@ -214,6 +217,8 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                                            << " dirty=" << changed << " held=" << held_.has_value();
         }
         if (changed) layer_->invalidate();
+        drawing_->canvas.artwork.emitRequests(view_, react_);
+        drawing_->canvas.artwork.takeEvictions();
         for (auto& event : drawing_->engine.takeEvents()) {
             if (!emitter_) break;
             if (event.type == Event::Type::Programme) accessibility_->invalidate(view_);
@@ -222,6 +227,14 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         }
         if (changed || held_) requestFrame();
         return true;
+    }
+
+    void dispatchArtwork(View<IJsArray> args) {
+        if (args->getElementCount() != 2) return;
+        const auto key = args->getString(0);
+        const auto bytes = args->getString(1);
+        if (drawing_->canvas.artwork.receive(asStd(key), asStd(bytes))) invalidate();
+        else requestFrame();
     }
 
     void build(View<IAccessibilityContext> context, View<IAccessibilityDelegate> fallback) {
@@ -281,6 +294,7 @@ private:
     Ptr<IDrawableLayer> layer_;
     Ptr<IFocusManager> focus_;
     Ptr<IAccessibilityService> accessibility_;
+    Ptr<IContext> react_;
     Ptr<IEventEmitter> emitter_;
     View<IView> view_;
     View<IViewContext> context_;
@@ -294,15 +308,15 @@ private:
     unsigned traceFrames_ = 0;
 };
 
-struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, IContextDelegate, IPropsDelegate> {
+struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, IContextDelegate, IPropsDelegate, ICommandDispatchDelegate> {
     GuideManager(View<IViewModule> view, View<IGraphicsModule> graphics)
         : view_(view), graphics_(graphics), focus_(view->makeFocusManager()),
           accessibility_(view->makeAccessibilityService()) {}
 
-    void updateContext(View<IContext> context) { emitter_ = context->getEventEmitter(); }
+    void updateContext(View<IContext> context) { react_ = context; }
 
     Ptr<IView> makeView() {
-        return view_->makeViewWithDelegate(Ptr<GuideView>::Make(graphics_, focus_, accessibility_, emitter_));
+        return view_->makeViewWithDelegate(Ptr<GuideView>::Make(graphics_, focus_, accessibility_, react_));
     }
 
     Ptr<IPropsRegistry> registerProps(View<IPropsRegistryBuilder> props) {
@@ -319,6 +333,10 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
         view->getViewDelegate().ImplCast<GuideView>()->update(props);
     }
 
+    void dispatchCommand(View<IView> view, StringView name, View<IJsArray> args) {
+        if (name == "artwork") view->getViewDelegate().ImplCast<GuideView>()->dispatchArtwork(args);
+    }
+
     void updateLayout(View<IView> view, View<ILayout> layout) {
         const auto size = layout->getContentFrame()->getSize();
         view->setSize(size);
@@ -330,7 +348,7 @@ private:
     Ptr<IGraphicsModule> graphics_;
     Ptr<IFocusManager> focus_;
     Ptr<IAccessibilityService> accessibility_;
-    Ptr<IEventEmitter> emitter_;
+    Ptr<IContext> react_;
 };
 
 struct GuideFactory : ApmfBase<GuideFactory, IViewManagerFactory> {

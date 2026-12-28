@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { findNodeHandle, UIManager, type NativeSyntheticEvent, type View } from 'react-native';
-import { encode } from 'base-64';
 
 export interface ArtworkRequest {
   key: string;
@@ -15,7 +14,12 @@ function encodeBytes(bytes: Uint8Array): string {
   for (let at = 0; at < bytes.length; at += 8192) {
     binary += String.fromCharCode(...bytes.subarray(at, at + 8192));
   }
-  return encode(binary);
+  return btoa(binary);
+}
+
+export function sendSurfaceCommand(ref: RefObject<View | null>, command: string, args: string[] = []) {
+  const view = findNodeHandle(ref.current);
+  if (view != null) UIManager.dispatchViewManagerCommand(view, command, args);
 }
 
 /** Native owns request priority and decoded textures. JS supplies the same authenticated
@@ -34,6 +38,7 @@ export function useSurfaceArtwork(ref: RefObject<View | null>) {
     if (requests.has(key)) return;
     const controller = new AbortController();
     requests.set(key, controller);
+    const timeout = setTimeout(() => controller.abort(), 8000);
     void (async () => {
       let encoded = '';
       try {
@@ -51,11 +56,10 @@ export function useSurfaceArtwork(ref: RefObject<View | null>) {
       } catch {
         // An unavailable poster keeps its prepared artwork placeholder.
       } finally {
+        clearTimeout(timeout);
         if (requests.get(key) !== controller) return;
         requests.delete(key);
-        if (controller.signal.aborted) return;
-        const view = findNodeHandle(ref.current);
-        if (view != null) UIManager.dispatchViewManagerCommand(view, 'artwork', [key, encoded]);
+        sendSurfaceCommand(ref, 'artwork', [key, encoded]);
       }
     })();
   }, [ref]);

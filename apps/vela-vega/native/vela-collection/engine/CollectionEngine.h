@@ -59,6 +59,7 @@ struct CollectionEngine {
     void setHeaderHeight(float points) noexcept;
     bool key(Key key, bool down, int64_t ns) noexcept;
     void focus(bool focused) noexcept;
+    void activate() noexcept;
     bool advance(int64_t ns) noexcept;
     void draw(DrawSink& sink) noexcept;
     void draw(DrawSink& sink, PaintExtras& extras) noexcept;

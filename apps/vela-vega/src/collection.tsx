@@ -1,20 +1,22 @@
 import { memo, useMemo, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { I18nManager, PixelRatio, View, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { I18nManager, PixelRatio, View, useWindowDimensions, type NativeSyntheticEvent } from 'react-native';
 import register from '@amazon-devices/react-native-kepler/Libraries/Utilities/registerGeneratedViewConfig';
 import type { NativeCollectionProps, NativeCollections } from '@vela/skin/src/collection/contract';
 import type { ListEvent, ListWindow, NativeListProps } from '@vela/skin/src/native-list';
-import { useSurfaceArtwork, type ArtworkRequest } from './surface-artwork';
+import { sendSurfaceCommand, useSurfaceArtwork, type ArtworkRequest } from './surface-artwork';
 
 type WireEvent<T> = (event: NativeSyntheticEvent<T>) => void;
 type ArtworkEvents = { onVelaArtwork?: WireEvent<ArtworkRequest> };
-type CollectionWire = NativeCollectionProps & ArtworkEvents & {
+type CollectionWire = Omit<NativeCollectionProps, 'layout' | 'patches' | 'command' | 'diagnostics' | 'refreshing' | 'pullEnabled' | 'onPull'> & ArtworkEvents & {
   layoutJSON: string;
   patchesJSON: string;
   commandJSON: string;
   hostFocus: number;
   headerHeight: number;
 };
-type ListWire = ViewProps & ArtworkEvents & {
+type ListWire = Omit<NativeListProps, 'rows' | 'updates' | 'look' | 'selected' | 'initialFocus' | 'autoFocus' |
+  'trap' | 'columns' | 'active' | 'still' | 'bottomPadding' | 'statusBarTop' | 'toTop' | 'onPick' |
+  'onRowFocus' | 'onRowMenu' | 'onRowAction' | 'onClose' | 'onWindow'> & ArtworkEvents & {
   listDataJSON: string;
   listUpdatesJSON: string;
   listPaletteJSON: string;
@@ -33,7 +35,7 @@ const artwork = ['velaArtwork', 'onVelaArtwork'] as const;
 
 // Match the native guide’s static Fabric registration. The native registry is
 // available on production runtimes that can report missing component names.
-function surface<P extends ViewProps>(name: string, attrs: string[], eventNames: ReadonlyArray<readonly [string, string]>) {
+function surface<P extends object>(name: string, attrs: string[], eventNames: ReadonlyArray<readonly [string, string]>) {
   const available = (globalThis as typeof globalThis & {
     __nativeComponentRegistry__hasComponent?: (name: string) => boolean;
   }).__nativeComponentRegistry__hasComponent;
@@ -79,6 +81,8 @@ const CollectionSurface = memo(function CollectionSurface({
   return <Collection {...props} ref={ref}
     layoutJSON={layout} patchesJSON={patches ?? ''} commandJSON={command ?? ''}
     hostFocus={focusRequest} headerHeight={children ? headerHeight : 0}
+    accessible={props.accessible ?? true} accessibilityRole={props.accessibilityRole ?? 'button'}
+    onAccessibilityTap={props.onAccessibilityTap ?? (() => sendSurfaceCommand(ref, 'activate'))}
     onItemLongPress={onItemLongPress} onVelaArtwork={onArtwork}>
     {children && <View collapsable={false} style={{ position: 'absolute', top: 0, left: 0, right: 0 }}
       onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>{children}</View>}
@@ -112,6 +116,8 @@ export const NativeList: ComponentType<NativeListProps> | undefined = List && me
   if (!List) return null;
   return <List {...view} ref={ref} listDataJSON={data.json} listUpdatesJSON={patch} listPaletteJSON={palette}
     listOptionsJSON={options} surfaceActive={active} hostFocus={autoFocus && active ? data.base : -1}
+    accessible={view.accessible ?? active} accessibilityRole={view.accessibilityRole ?? 'button'}
+    onAccessibilityTap={view.onAccessibilityTap ?? (() => sendSurfaceCommand(ref, 'activate'))}
     onPick={event => onPick(event.nativeEvent)} onVelaArtwork={onArtwork}
     onRowFocus={onRowFocus && (event => onRowFocus(event.nativeEvent))}
     onRowMenu={onRowMenu && (event => onRowMenu(event.nativeEvent))}

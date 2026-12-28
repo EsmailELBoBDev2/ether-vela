@@ -1218,6 +1218,11 @@ void CollectionEngine::focus(bool focused) noexcept {
     } catch (...) {}
 }
 
+void CollectionEngine::activate() noexcept {
+    if (!state || !state->active || !state->measured()) return;
+    try { state->press(false); } catch (...) {}
+}
+
 bool CollectionEngine::advance(int64_t ns) noexcept {
     if (!state) return false;
     try { return state->step(ns); } catch (...) { return false; }
