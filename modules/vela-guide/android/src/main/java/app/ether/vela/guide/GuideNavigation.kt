@@ -74,7 +74,7 @@ internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>
 }
 
 internal fun guideTravelSpeed(repeatMs: Long): Double =
-  22_000.0 / repeatMs.coerceIn(45L, 100L)
+  14_000.0 / repeatMs.coerceIn(45L, 100L)
 
 internal fun guideTravelMinute(minute: Double, speed: Double, seconds: Double, total: Double): Double =
   (minute + speed * seconds).coerceIn(0.0, maxOf(0.0, total - 0.01))

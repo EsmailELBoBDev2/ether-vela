@@ -11,11 +11,11 @@ fun main() {
   check(merged.at(85.0) == -1)
 
   val speed = guideTravelSpeed(50)
-  check(speed == 440.0)
+  check(speed == 280.0)
   check(guideTravelSpeed(90) < speed)
   var minute = 60.0
   repeat(60) { minute = guideTravelMinute(minute, speed, 1.0 / 60, 1440.0) }
-  check(kotlin.math.abs(minute - 500.0) < 0.0001)
+  check(kotlin.math.abs(minute - 340.0) < 0.0001)
   check(guideTravelMinute(3.0, -speed, 1.0, 1440.0) == 0.0)
   check(guideTravelMinute(1430.0, speed, 1.0, 1440.0) in 1439.0..<1440.0)
 }
