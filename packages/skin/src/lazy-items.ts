@@ -115,6 +115,11 @@ export function gridDrawn(count: number, at: number, total: number, y: number, s
   return y < screenHeight * (1 + reach) || count < wanted ? count + batch : count;
 }
 
+/** Keep the first row cheap. Wide Android touch surfaces can then mount rows before a fling reaches them. */
+export function searchGridAhead(columns: number, wideAndroidTouch: boolean) {
+  return { reach: wideAndroidTouch ? 0.75 : 0, batch: columns * (wideAndroidTouch ? 2 : 1) };
+}
+
 /** Which scroll a scroll box's movement tells: the route's (its own scroll, and any vertical box
  * scrolling inside it, such as a title or person modal's body, whose grids and lazily drawn rows
  * draw ahead as it moves), a horizontal row's (its lazily drawn items), or none. */

@@ -172,11 +172,16 @@ export function Press(props: PressProps) {
   useEffect(() => {
     if (props.lift) lift.value = withSpring(still ? 1 : pressed ? 0.98 : focused ? 1.045 : 1, { damping: 22, stiffness: 280, mass: 0.8, reduceMotion: ReduceMotion.System });
   }, [focused, pressed, props.lift, lift, still]);
-  const frame = props.programmeFrame;
+  const { left, width, scrollX, viewportWidth, top, height, scrollY, rowTop, viewportHeight } = props.programmeFrame ?? {};
+  // The web scroll container already clips idle cells vertically. Only a
+  // raised cell needs its shadow and scale constrained to the viewport.
+  const verticalScroll = Platform.OS !== 'web' || focused || pressed ? scrollY : undefined;
   const elevation = useAnimatedStyle(() => {
-    if (!frame) return { transform: [{ scale: lift.value }] };
-    const box = programmeFocusFrame(frame.left, frame.width, frame.scrollX.value, frame.viewportWidth, lift.value);
-    const vertical = programmeFocusFrame(frame.top, frame.height, frame.scrollY.value - frame.rowTop, frame.viewportHeight, lift.value, 3);
+    if (!scrollX) return { transform: [{ scale: lift.value }] };
+    const box = programmeFocusFrame(left!, width!, scrollX.value, viewportWidth!, lift.value);
+    const vertical = verticalScroll
+      ? programmeFocusFrame(top!, height!, verticalScroll.value - rowTop!, viewportHeight!, lift.value, 3)
+      : { left: top, width: height, translateX: 0, scaleX: lift.value };
     return { left: box.left, width: box.width, top: vertical.left, height: vertical.width,
       transform: [{ translateX: box.translateX }, { translateY: vertical.translateX }, { scaleX: box.scaleX }, { scaleY: vertical.scaleX }] };
   });
