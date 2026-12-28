@@ -91,6 +91,8 @@ test('the guide grows its text rows with text-only zoom and keeps the rail hit t
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await page.setViewportSize({ width: 1280, height: 820 });
+  // Leave room to drag in either direction, regardless of the wall clock.
+  await page.clock.setFixedTime(await page.evaluate(() => new Date().setHours(12, 0, 0, 0)));
   await app.open('/vela/live');
   const grid = page.locator('.vela-guide-canvas-scroll');
   const rail = grid.getByTestId('guide-rail-channel-1');
