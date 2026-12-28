@@ -1,7 +1,17 @@
 import { expect, test } from 'bun:test';
-import { androidGuidePress, bandOffset, coversRange, gapStep, guideDayAtMinute, PreviewDebounce, rowWindow, prefetchRows } from '../src/widgets/guide/navigation';
+import { androidGuidePress, bandOffset, coversRange, gapStep, guideDayAtMinute, guideRunwayHorizon, PreviewDebounce, rowWindow, prefetchRows } from '../src/widgets/guide/navigation';
 import { programmeAt } from '../src/widgets/guide/geometry';
 import type { GuideChannel } from '@vela/core';
+
+test('the TV warms its first twelve hours once and tops up a six-hour block near its edge', () => {
+  const hour = 3_600_000;
+  const end = guideRunwayHorizon(0, undefined, 'rest');
+  expect(end).toBe(12 * hour);
+  expect(guideRunwayHorizon(hour, end, 'rest')).toBeUndefined();
+  expect(guideRunwayHorizon(9 * hour - 1, end, 'right')).toBeUndefined();
+  expect(guideRunwayHorizon(9 * hour, end, 'right')).toBe(18 * hour);
+  expect(guideRunwayHorizon(11 * hour, end, 'down')).toBeUndefined();
+});
 
 test('scroll band preserves position inside it and advances by a single row at the edge', () => {
   expect(bandOffset(192, 96, 0, 480, 960000)).toBe(0);

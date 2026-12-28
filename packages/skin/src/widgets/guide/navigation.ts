@@ -53,6 +53,15 @@ export function coversRange(ranges: readonly { from: number; to: number }[], fro
   return end >= to;
 }
 
+/** Prime 12 hours from rest, then extend in six-hour blocks at the halfway point. */
+export function guideRunwayHorizon(edge: number, end?: number, drive?: string): number | undefined {
+  const hour = 3_600_000;
+  if (drive === 'rest') return end === undefined ? edge + 12 * hour : undefined;
+  if (drive !== 'right') return undefined;
+  if (end === undefined) return edge + 6 * hour;
+  return end - edge <= 3 * hour ? end + 6 * hour : undefined;
+}
+
 /** Reuse native programme views without changing the slot of any programme still visible. */
 export class ProgrammeSlots {
   private readonly slots = new Map<string, number>();

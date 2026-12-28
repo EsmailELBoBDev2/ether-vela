@@ -5,14 +5,14 @@
 import type { Snapshot } from '@vela/player-api';
 import { calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis } from '@vela/core';
-import { advanceGuideClock, guideOpeningRows, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
+import { advanceGuideClock, guideOpeningRows, loadGuide, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
 import type { LiveSource } from './source';
 import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure, navigationTiming } from './diagnostics';
 import { guideClockWork } from './clock-work';
-import { coversRange, timeWindow } from './navigation';
+import { coversRange, guideRunwayHorizon, timeWindow } from './navigation';
 import { guideDayOffset, prependOffset, pendingGuideDay, requestedDays, timeline, timelineClock, type GuideDayBounds } from './timeline';
 import { GUIDE_TIME_RESERVE, guideReadRows, guideVisibleMinutes, type GuideDrive } from './geometry';
 
@@ -90,6 +90,7 @@ const HOME_ZAP_WAIT = 800;
 const GUIDE_ZAP_WAIT = 350;
 const GUIDE_HOLD_MS = 3000;
 const ROW_REST_MS = 450;
+const RUNWAY_IDLE_MS = 1500;
 const LINEUP_REFRESH_MS = 60_000;
 type GuideRange = { from: number; to: number };
 
@@ -137,6 +138,11 @@ export class LiveController {
   private guideIdsKey = "";
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: (GuideRange & { blockMinutes?: number }) | undefined;
+  private runway: { key: string; from: number; end: number } | undefined;
+  private horizontalGuideRows: string | undefined;
+  private runwayTimer: ReturnType<typeof setTimeout> | undefined;
+  private cancelRunwayIdle: (() => void) | undefined;
+  private warmingRunway = false;
   private guideOpenedAt: number | undefined;
   private lastLineupCheck: number | undefined;
   private openingTuneOrder: readonly string[] | undefined;
@@ -233,6 +239,9 @@ export class LiveController {
       if (surface === 'guide' && entry.count === 0) {
         this.guideOpenedAt = undefined;
         this.clearRowMotion();
+        this.cancelRunway();
+        this.runway = undefined;
+        this.horizontalGuideRows = undefined;
       }
       if (surface === 'home') this.homeZap.cancel();
       if (surface === 'watch') this.watchZap.cancel();
@@ -378,6 +387,68 @@ export class LiveController {
     }, ROW_REST_MS);
   }
 
+  /** Android TV can reserve the future in its listing cache while the guide is idle. */
+  setAndroidGuideRunway(rows: readonly GuideChannel[], first: number, visible: number, right: number, drive?: GuideDrive): boolean {
+    const capacity = this.options.source.guideWindowCapacity?.();
+    if (!capacity || !this.guide?.startsAt || !this.surfaces.has('guide')) return false;
+    this.cancelRunway();
+    const ids = rows.slice(Math.max(0, first - 10), first + visible + 10).map(row => row.id);
+    const key = JSON.stringify(ids);
+    if (drive === 'rest' && this.horizontalGuideRows === key) {
+      // Releasing Right doesn't change the channel viewport. Keep its cached
+      // narrow rows until a vertical move actually needs the wider batch.
+      return true;
+    }
+    this.horizontalGuideRows = drive === 'right' ? key : undefined;
+    // When a server would have to fan idle work out into several requests,
+    // wait for Right and spend the normal two transport slots on actual travel.
+    if (drive === 'rest' && capacity.maxWindowMinutes < 720) return false;
+    // Demand and lookahead must use the same channel IDs so the foreground
+    // can join an in-flight cache entry instead of splitting out a tail batch.
+    const ownsViewport = drive === 'right';
+    if (ownsViewport) this.setRequestedGuideChannels(ids);
+    const edge = this.guide.startsAt + right * MINUTE;
+    const previous = this.runway?.key === key && this.runway.from <= edge && this.runway.end >= edge
+      ? this.runway : undefined;
+    const horizon = guideRunwayHorizon(edge, previous?.end, drive);
+    if (!horizon || this.warmingRunway) return ownsViewport;
+    const warm = () => {
+      this.cancelRunwayIdle = undefined;
+      if (!this.active || !this.surfaces.has('guide') || this.disposed ||
+          this.backoff.remaining(this.timing.now())) return;
+      if (drive === 'rest' && (this.pendingRead || this.dayReads.size || this.transportReads)) {
+        // Let the foreground projection fill the cache before asking for any
+        // missing future windows. In particular, don't split its channel batch.
+        this.runwayTimer = this.timing.set(queueIdle, RUNWAY_IDLE_MS);
+        return;
+      }
+      this.warmingRunway = true;
+      const epoch = this.readEpoch;
+      void warmGuideListings(this.options.source, this.options.scope, this.timing.now(),
+        previous?.end ?? edge, horizon, ids, this.scheduleRequest, () => this.timing.now(), ownsViewport).then(() => {
+        if (this.readEpoch === epoch && this.surfaces.has('guide')) {
+          this.runway = { key, from: previous?.from ?? edge, end: horizon };
+          if (drive === 'right') this.scheduleFetch(0);
+        }
+      }, () => {}).finally(() => { this.warmingRunway = false; });
+    };
+    const queueIdle = () => {
+      this.runwayTimer = undefined;
+      if (this.timing.idle) this.cancelRunwayIdle = this.timing.idle(warm);
+      else warm();
+    };
+    if (drive === 'right') warm();
+    else this.runwayTimer = this.timing.set(queueIdle, RUNWAY_IDLE_MS);
+    return ownsViewport;
+  }
+
+  private cancelRunway(): void {
+    this.timing.clear(this.runwayTimer);
+    this.runwayTimer = undefined;
+    this.cancelRunwayIdle?.();
+    this.cancelRunwayIdle = undefined;
+  }
+
   private clearRowMotion(): void {
     this.timing.clear(this.rowRestTimer);
     this.rowRestTimer = undefined;
@@ -386,6 +457,13 @@ export class LiveController {
 
   setGuideRange(from: number, to: number, near?: GuideRange & { blockMinutes?: number }): void {
     if (near) {
+      const origin = this.guide?.startsAt;
+      if (origin !== undefined && this.runway && this.runway.key === this.horizontalGuideRows &&
+          this.runway.end >= origin + to * MINUTE) {
+        this.guideLookahead = undefined;
+        this.setRequestedGuideRange(from, to, true);
+        return;
+      }
       if (this.guideLookahead?.from === from && this.guideLookahead.to === to) return;
       if (this.guideRange?.from === from && this.guideRange.to === to) {
         this.setRequestedGuideRange(from, to, true);
@@ -825,6 +903,9 @@ export class LiveController {
   }
 
   private invalidateReads(): void {
+    this.cancelRunway();
+    this.runway = undefined;
+    this.horizontalGuideRows = undefined;
     this.readEpoch++;
     this.openingTuneOrder = undefined;
     this.completed.clear();

@@ -109,6 +109,7 @@ export class Live {
         guideLineup: lineup ? (...args) => current(() => lineup(...args)) : undefined,
         guide: query => current(() => adapter.guide(query)),
         guideWindow: window ? query => current(() => window(query)) : undefined,
+        guideWindowCapacity: () => epoch === this.session.epoch ? adapter.guideWindowCapacity?.() : undefined,
         startPlayback: (request, signal, mark) => server.startPlayback(request, signal, mark),
         command: (sessionId, command) => server.command(sessionId, command),
       },
