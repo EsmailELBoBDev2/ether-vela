@@ -125,10 +125,13 @@ export function guideClockSnapshot<T extends GuideModel>(model: T, now: number, 
   const source = guideClockSource(model);
   const rows = source.channels;
   let projected: GuideChannel[] | undefined;
-  const snapshot = {
-    ...source as T, ...labels,
-    get channels() { return projected ??= rows.map(row => guideClockChannel(row, now)); },
-  };
+  const snapshot = Object.defineProperty({ ...source as T, ...labels }, 'channels', {
+    // The native Babel preset lowers a spread with an inline getter to
+    // Object.assign, which would eagerly project the whole lineup each minute.
+    enumerable: true,
+    configurable: true,
+    get() { return projected ??= rows.map(row => guideClockChannel(row, now)); },
+  });
   snapshots.set(snapshot, { source, now });
   return snapshot;
 }

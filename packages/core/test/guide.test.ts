@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { setLocale } from '../src/i18n';
 import { VelaError } from '../src/adapter/errors';
 import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, sameGuideClockDay, type GuideApi } from '../src/live/guide';
-import { guideClockProgramme, guideClockRows, guideProgrammeAt } from '../src/live/guide-clock';
+import { guideClockProgramme, guideClockRows, guideClockSnapshot, guideProgrammeAt } from '../src/live/guide-clock';
 import type * as V from '../src/wire';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -522,6 +522,26 @@ test('a narrower time request reuses retained complete coverage without clipping
   const narrow = await loadGuide(api, 0, NOW, key, undefined, undefined, ['c1'], { from: 720, to: 900 });
   expect(guideQueries).toHaveLength(count);
   expect(narrow.channels[0]?.programmes[0]?.span).toBe(120);
+});
+
+test('a clock snapshot leaves the lineup lazy until a caller reads its channels', async () => {
+  const initial = await loadGuide(fakeApi([channel(1)], []).api, 0, NOW, scope());
+  let rowPasses = 0;
+  const rows = new Proxy(guideClockRows(initial), {
+    get(target, property, receiver) {
+      if (property === 'map') rowPasses++;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const model = { ...initial, channels: rows };
+  const snapshot = guideClockSnapshot(model, NOW + MINUTE, { nowMinute: model.nowMinute + 1, nowLabel: '', landing: 0 });
+  expect(guideClockRows(snapshot)).toBe(rows);
+  expect(Object.keys(snapshot)).toContain('channels');
+  expect(rowPasses).toBe(0);
+
+  const copied = { ...snapshot };
+  expect(copied.channels).toBe(snapshot.channels);
+  expect(rowPasses).toBe(1);
 });
 
 test('clock ticks reuse programme artwork while updating progress and labels', async () => {
