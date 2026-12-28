@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
+import { calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis } from '@vela/core';
 import { advanceGuideClock, guideOpeningRows, loadGuide, time, guideRetry, LiveRecordings, VelaError, type Images, type GuideChannel, type GuideModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
@@ -90,6 +90,7 @@ const HOME_ZAP_WAIT = 800;
 const GUIDE_ZAP_WAIT = 350;
 const GUIDE_HOLD_MS = 3000;
 const ROW_REST_MS = 450;
+const LINEUP_REFRESH_MS = 60_000;
 type GuideRange = { from: number; to: number };
 
 export class LiveController {
@@ -118,6 +119,7 @@ export class LiveController {
   private lastDay = 0;
   private readEpoch = 0;
   private calendar = 0;
+  private calendarZone: string | undefined;
   private todayBounds: GuideDayBounds | undefined;
   private guideWidth: number | undefined;
   private pendingDay: ReturnType<typeof pendingGuideDay> | undefined;
@@ -136,6 +138,7 @@ export class LiveController {
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: GuideRange | undefined;
   private guideOpenedAt: number | undefined;
+  private lastLineupCheck: number | undefined;
   private openingTuneOrder: readonly string[] | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
@@ -199,7 +202,13 @@ export class LiveController {
     this.surfaces.set(surface, entry);
     const openingGuide = surface === 'guide' && entry.count === 1;
     const runningClock = this.active && this.timer !== undefined;
-    if (openingGuide) this.guideOpenedAt = this.timing.now();
+    if (openingGuide) {
+      const now = this.guideOpenedAt = this.timing.now();
+      if (this.guide && !this.refreshOnStart && !this.pendingRead &&
+          this.lastLineupCheck !== undefined && now - this.lastLineupCheck >= LINEUP_REFRESH_MS &&
+          !this.backoff.remaining(now)) this.refreshLineup(now);
+      this.lastLineupCheck ??= now;
+    }
     if (openingGuide && runningClock &&
         !this.guide && !this.backoff.remaining(this.timing.now())) {
       // Home's read may be waiting for the complete lineup. Give the visible guide
@@ -749,7 +758,7 @@ export class LiveController {
     const now = this.timing.now();
     this.timer = this.timing.set(this.tick, MINUTE - (now % MINUTE) + 50);
     const selected = this.blocks.get(this.day);
-    if (!opening && selected && !sameGuideClockDay(selected, now)) this.clockWork.request();
+    if (!opening && selected && this.calendarZone === localeContext().timeZone && !sameGuideClockDay(selected, now)) this.clockWork.request();
     else this.projectClock();
   };
 
@@ -803,6 +812,19 @@ export class LiveController {
     measure?.();
   }
 
+  private refreshLineup(now: number): void {
+    this.lastLineupCheck = now;
+    void refreshGuideLineup(this.options.source, this.options.scope, () => this.timing.now(), this.scheduleRequest).then(changed => {
+      if (!changed || this.disposed) return;
+      this.invalidateReads();
+      this.blocks.clear();
+      this.guide = null;
+      this.load = 'loading';
+      this.fetch();
+      this.emit();
+    }, () => { if (!this.disposed) this.armRetry(); });
+  }
+
   private invalidateReads(): void {
     this.readEpoch++;
     this.openingTuneOrder = undefined;
@@ -811,8 +833,20 @@ export class LiveController {
   }
 
   private updateCalendar(now: number): void {
-    const today = calendarDay(now, localeContext().timeZone);
-    if (today === this.calendar) return;
+    const zone = localeContext().timeZone;
+    const today = calendarDay(now, zone);
+    if (today === this.calendar && zone === this.calendarZone) return;
+    if (this.calendarZone !== undefined && zone !== this.calendarZone) {
+      this.blocks.clear();
+      this.guide = null;
+      this.load = 'loading';
+      this.firstDay = this.lastDay = this.day;
+      this.guideRange = undefined;
+      this.guideLookahead = undefined;
+      this.pendingDay = undefined;
+      this.scheduleFetch(0);
+    }
+    this.calendarZone = zone;
     this.calendar = today;
     this.invalidateReads();
     this.todayBounds = undefined;
@@ -935,6 +969,7 @@ export class LiveController {
       this.dayReads.add(slot);
       const started = this.timing.now();
       const calendar = this.calendar;
+      const zone = this.calendarZone;
       const onDayBounds = offset === 0 ? (start: number, end: number, nextEnd: number, previousStart: number) => {
         this.todayBounds = { start, end, nextEnd, previousStart };
         if (this.reserveLiveDay()) {
@@ -963,7 +998,7 @@ export class LiveController {
       }).then(model => {
           if (epoch !== this.readEpoch || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
           const now = this.timing.now();
-          if (calendar !== calendarDay(now, localeContext().timeZone)) {
+          if (zone !== localeContext().timeZone || calendar !== calendarDay(now, localeContext().timeZone)) {
             if (this.active) { this.projectClock(); this.fetchQueued = true; }
             return;
           }

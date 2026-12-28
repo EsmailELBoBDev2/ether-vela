@@ -1,4 +1,4 @@
-import { calendarDay } from '../i18n/date';
+import { calendarDay, dateText } from '../i18n/date';
 import { guideClockRows, guideClockSnapshot, trackGuideChannel, trackGuideProgramme } from './guide-clock';
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
@@ -131,7 +131,7 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
       : [];
     const requested = opening
       ? [...new Set([...firstRows, ...(ids ?? []).filter(id => lineup.index.has(id))])]
-      : ids && [...new Set([...firstRows, ...ids])];
+      : ids && [...new Set([...firstRows, ...ids.filter(id => lineup.index.has(id))])];
     const windowKey = `${scope}|${from}|${until}`;
     let entries = channelListings.get(windowKey);
     if (!entries) {
@@ -295,6 +295,16 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
   return entry.value;
 }
 
+/** Revalidate metadata alone. An unchanged lineup leaves the programme windows intact. */
+export async function refreshGuideLineup(api: GuideApi, scope: string, clock: () => number,
+  schedule: GuideReadOptions['scheduleRequest']): Promise<boolean> {
+  const previous = channelCache.get(scope)?.last;
+  if (!previous) return false;
+  const current = await guideRetry(scope).run(api, clock,
+    guarded => channelMetadata(guarded, scope, clock(), {}), schedule);
+  return current !== previous && channelCache.get(scope)?.last === current;
+}
+
 /** Open as soon as the pages read so far can show the requested channel and its neighbours. */
 async function openingLineup(api: GuideApi, scope: string, now: number, needs: string[], read?: object): Promise<Channel[]> {
   const whole = channelMetadata(api, scope, now, read);
@@ -329,11 +339,34 @@ function midnight(ms: number, days: number): number {
     const p = Object.fromEntries(formatter.formatToParts(at).map(q => [q.type, Number(q.value)]));
     return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - at;
   };
-  const guess = wall - offset(wall);
-  const result = wall - offset(guess);
+  const before = wall - offset(wall - 36 * HOUR);
+  const after = wall - offset(wall + 36 * HOUR);
+  let first = Math.min(before, after), last = Math.max(before, after);
+  // At a repeated midnight both candidates match. Use the earlier one.
+  if (first + offset(first) < wall) {
+    // When midnight is skipped, find the first representable second of the date.
+    while (last - first > 1000) {
+      const middle = Math.floor((first + last) / 2000) * 1000;
+      if (middle + offset(middle) < wall) first = middle;
+      else last = middle;
+    }
+    first = last;
+  }
+  const result = first;
   midnightCache.set(key, result);
   if (midnightCache.size > 64) midnightCache.delete(midnightCache.keys().next().value!);
   return result;
+}
+
+/** The loaded and reserved rulers mark hours by the viewer's local clock. */
+export function guideTicks(start: number, end: number): GuideModel['ticks'] {
+  const { timeZone } = localeContext();
+  return Array.from({ length: Math.floor((end - start) / (30 * MINUTE)) }, (_, n) => {
+    const at = start + n * 30 * MINUTE;
+    const minutePart = dateText('en-US', { timeZone, minute: 'numeric' }, at, 'minute', 'parts')
+      ?.find(part => part.type === 'minute');
+    return { id: String(at), label: time(at), minute: n * 30, hour: minutePart ? Number(minutePart.value) === 0 : n % 2 === 0 };
+  });
 }
 
 const TONES = ['news', 'sport', 'movie', 'kid', 'documentar', 'drama', 'comedy', 'music', 'lifestyle'];
@@ -753,7 +786,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.
       landing: Math.max(0, Math.min(minutes, (now - today) / MINUTE)),
-      ticks: Array.from({ length: Math.floor(minutes / 30) }, (_, n) => ({ id: String(start + n * 1800000), label: time(start + n * 1800000), minute: n * 30, hour: n % 2 === 0 })),
+      ticks: guideTicks(start, end),
       days: visibleDays(now),
       groups: lineup.groups,
       guides: lineup.guides,
