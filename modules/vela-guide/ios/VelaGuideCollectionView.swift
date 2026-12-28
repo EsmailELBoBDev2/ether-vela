@@ -319,6 +319,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
     private var verticalLastFrame: CFTimeInterval = 0
     private var verticalNextStep: CFTimeInterval = 0
     private var verticalMoveQueued = false
+    private var tracedVerticalClamp = false
     private var dataWork: DispatchWorkItem?
     private var motion: [(Double, CGPoint)] = []
     private var settleWork: DispatchWorkItem?
@@ -923,6 +924,7 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         collection.isScrollEnabled = true
         if clearTime {
             verticalLeft = nil
+            tracedVerticalClamp = false
             verticalDestination = nil; verticalTarget = nil
             verticalLink?.invalidate(); verticalLink = nil
         }
@@ -1020,6 +1022,10 @@ final class VelaGuideCollectionView: ExpoView, UICollectionViewDataSource, UICol
         lastMotion = CACurrentMediaTime()
         let offset = scrollView.contentOffset
         if let left = verticalLeft, abs(offset.x - left) > 0.5 {
+            if diagnostics, !tracedVerticalClamp {
+                tracedVerticalClamp = true
+                GuideNativeDiagnostics.trace("Vela native guide motion vertical preservedTime=\(left / layout.scale) proposedTime=\(offset.x / layout.scale)")
+            }
             collection.setContentOffset(CGPoint(x: left, y: offset.y), animated: false)
             return
         }
