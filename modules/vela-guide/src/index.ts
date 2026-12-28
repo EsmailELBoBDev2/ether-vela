@@ -2,7 +2,7 @@ import { Platform, processColor, useWindowDimensions } from 'react-native';
 import Animated, { useEvent } from 'react-native-reanimated';
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
 import { useImage, type ImageRef } from 'expo-image';
-import { createElement, memo, useMemo, useRef, type ComponentType } from 'react';
+import { createElement, memo, useCallback, useMemo, useReducer, useRef, type ComponentType } from 'react';
 import type { GuideRowDrawingProps, RowDrawing } from '@vela/skin/src/widgets/guide/drawing';
 
 import type { PagePaintSurface as PagePaintComponent } from '@vela/skin/src/page-paint';
@@ -49,15 +49,17 @@ const AppleRow = memo(function AppleRow(props: GuideRowDrawingProps) {
 /** Drawing only. The host keeps all guide data, navigation and focus in shared TypeScript. */
 export const GuideRowDrawing: ComponentType<GuideRowDrawingProps> | undefined = Native ? AppleRow : undefined;
 
-import { nativeGuideRowUpdates } from '@vela/skin/src/widgets/guide/native-data';
+import { guideRowDelivery } from '@vela/skin/src/widgets/guide/native-data';
 import type { NativeGuideGroupStripProps, NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
 type WireProps = Omit<NativeGuideProps, 'channels' | 'data' | 'groups' | 'foldProgress'> & { lineup: string; data: string };
+type GuideDeliveryEvent = { nativeEvent: { delivery: number; needsFull?: boolean } };
 const AndroidSurface = Platform.OS === 'android' && Platform.isTV
-  ? requireNativeViewManager<WireProps & { onDataApplied(event: { nativeEvent: { delivery: number } }): void }>('VelaGuide') : undefined;
+  ? requireNativeViewManager<WireProps & { onDataApplied(event: GuideDeliveryEvent): void }>('VelaGuide') : undefined;
 const AndroidTouchSurface = Platform.OS === 'android' && !Platform.isTV
   ? Animated.createAnimatedComponent(requireNativeViewManager<Omit<WireProps, 'onExit'> & {
     groups?: string;
     onFoldProgress?: (event: { nativeEvent: { progress: number } }) => void;
+    onDataApplied(event: GuideDeliveryEvent): void;
   }>('VelaGuide', 'VelaGuideTouchView')) : undefined;
 const AndroidGroupStrip = AndroidTouchSurface
   ? requireNativeViewManager<{ tabs: string; selected: string; style: NativeGuideProps['style'];
@@ -75,37 +77,39 @@ function drawings(rows: NativeGuideProps['data']['drawings']) {
   }));
 }
 
-const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(props: NativeGuideProps) {
-  const lineup = useMemo(() => JSON.stringify(props.channels), [props.channels]);
-  const delivered = useRef({ serial: 0, confirmed: new Map<string, string>(),
-    pending: new Map<number, { rows: Map<string, string>; writes: ReadonlyMap<string, string> }>() });
+function useAndroidGuideData(props: NativeGuideProps, lineup?: number) {
+  const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
+  const scope = useRef<readonly unknown[]>([]);
+  const [recovery, recover] = useReducer((n: number) => n + 1, 0);
   const data = useMemo(() => {
-    const state = delivered.current;
-    if (state.pending.size >= 8) {
-      state.pending.clear();
-      state.confirmed.clear();
-    }
-    const { rows, drawings: paint, chrome, android, ...frame } = props.data;
-    const bodies = new Map(rows.map((row, i) => [row.id, JSON.stringify([row, paint[i]])]));
-    const writes = nativeGuideRowUpdates(bodies, state.confirmed, [...state.pending.values()].map(batch => batch.writes));
-    const delivery = ++state.serial;
-    state.pending.set(delivery, { rows: bodies, writes });
+    const { rows, drawings: paint, chrome, android, touch, ...frame } = props.data;
+    const identity = [props.channels, props.active, frame.startsAt, frame.scale, frame.row, Boolean(frame.androidClock), recovery];
+    const full = identity.some((value, i) => value !== scope.current[i]);
+    scope.current = identity;
+    const packet = sender.send(rows, full || !frame.androidClock);
+    const changed = new Set(packet.rows.map(row => row.id));
     const sample = paint[0];
-    return JSON.stringify({ ...frame, delivery, chrome: colours(chrome),
-      rows: rows.filter(row => writes.has(row.id)), drawings: drawings(paint.filter(row => writes.has(row.channelId))),
+    return JSON.stringify({ ...frame, delivery: packet.delivery,
+      ...(lineup !== undefined && { generation: packet.delivery, lineup }),
+      ...(frame.androidClock && { rowDelta: { base: packet.base, keep: packet.keep } }),
+      touch: touch && { ...touch, colours: colours(touch.colours) },
+      chrome: colours(chrome), rows: packet.rows, drawings: drawings(paint.filter(row => changed.has(row.channelId))),
       drawingStyle: sample && { colours: colours(sample.colours), font: sample.font, titleSize: sample.titleSize, detailSize: sample.detailSize },
       android: android && { ...android, colours: colours(android.colours) },
     });
-  }, [props.data]);
+  }, [props.data, props.channels, props.active, lineup, recovery, sender]);
+  const onDataApplied = useCallback(({ nativeEvent }: GuideDeliveryEvent) => {
+    if (sender.acknowledge(nativeEvent.delivery, Boolean(nativeEvent.needsFull))) recover();
+  }, [sender]);
+  return { data, onDataApplied };
+}
+
+const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(props: NativeGuideProps) {
+  const lineup = useMemo(() => JSON.stringify(props.channels), [props.channels]);
+  const payload = useAndroidGuideData(props);
   const { channels: _channels, foldProgress: _fold, groups: _groups, ...surface } = props;
-  return createElement(AndroidSurface, { ...surface, lineup, data, onDataApplied: ({ nativeEvent }) => {
-    const state = delivered.current;
-    const batch = state.pending.get(nativeEvent.delivery);
-    if (!batch) return;
-    state.confirmed = batch.rows;
-    for (const serial of state.pending.keys()) if (serial <= nativeEvent.delivery) state.pending.delete(serial);
-  } });
-}), { selfDrawn: true });
+  return createElement(AndroidSurface, { ...surface, lineup, ...payload });
+}), { selfDrawn: true, rowDeltas: true });
 
 let nextLineup = 0;
 let nextData = 0;
@@ -129,17 +133,13 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
     const generation = ++nextLineup;
     return { generation, json: JSON.stringify({ generation, channels }) };
   }, [channels]);
-  const data = useMemo(() => JSON.stringify({ ...props.data, generation: ++nextData, lineup: lineup.generation,
-    touch: props.data.touch && { ...props.data.touch, colours: colours(props.data.touch.colours) },
-    android: props.data.android && { ...props.data.android, colours: colours(props.data.android.colours) },
-    chrome: colours(props.data.chrome), drawings: drawings(props.data.drawings),
-  }), [props.data, lineup.generation]);
+  const payload = useAndroidGuideData(props, lineup.generation);
   const fold = useEvent<{ progress: number }>(event => {
     'worklet';
     if (foldProgress) foldProgress.value = event.progress;
   }, ['onFoldProgress'], true);
-  return createElement(AndroidTouchSurface, { ...surface, lineup: lineup.json, data, groups: groupsJson, onFoldProgress: fold as never });
-}), { selfDrawn: true, touch: true, nativeFold: true, nativeGroups: true, GroupStrip });
+  return createElement(AndroidTouchSurface, { ...surface, lineup: lineup.json, ...payload, groups: groupsJson, onFoldProgress: fold as never });
+}), { selfDrawn: true, touch: true, rowDeltas: true, nativeFold: true, nativeGroups: true, GroupStrip });
 
 const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => {

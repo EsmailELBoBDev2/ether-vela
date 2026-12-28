@@ -55,7 +55,7 @@ internal fun decodeTouchData(json: String): GuideTouchData {
       item.optString("remaining"), item.optString("watch"), item.optDouble("progress", 0.0).toFloat(),
       item.optBoolean("airing"), item.optBoolean("favourite"))
   }
-  val grid = decodeData(raw, touch = true)
+  val grid = decodeData(raw)
   return GuideTouchData(raw.getLong("generation"), raw.getLong("lineup"),
     grid.copy(loadedRanges = grid.loadedRanges?.let(::guideTouchListingRanges),
       row = if (list) grid.row + maxOf(0f, fontScale - 1f) * 52 else grid.row,

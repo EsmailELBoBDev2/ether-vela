@@ -15,6 +15,8 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.LruCache
 import com.facebook.react.common.assets.ReactFontManager
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -66,6 +68,16 @@ internal class GuideCanvas(private val context: Context) {
   private var now: Run? = null
   private var empty: Run? = null
   private var watch: Run? = null
+  private var clockCopy: GuideClockCopy? = null
+  private var clockNumbers: NumberFormat? = null
+  private val remainingLabels = LruCache<Int, String>(120)
+
+  private fun remaining(minutes: Int): String {
+    remainingLabels.get(minutes)?.let { return it }
+    val copy = clockCopy ?: return ""
+    val format = clockNumbers ?: NumberFormat.getIntegerInstance(Locale.forLanguageTag(copy.locale)).also { clockNumbers = it }
+    return copy.minutesLeft.replace("{minutes}", format.format(minutes)).also { remainingLabels.put(minutes, it) }
+  }
 
   /** Diagnostic builds: leave a part out to measure it. */
   var trial = ""
@@ -97,6 +109,13 @@ internal class GuideCanvas(private val context: Context) {
     focused: Boolean,
   ) {
     val currentStyle = data.style
+    if (clockCopy != data.clockCopy) {
+      clockCopy = data.clockCopy
+      clockNumbers = null
+      remainingLabels.evictAll()
+    }
+    val listingMinute = data.listingMinute
+    val listingTime = data.startsAt + listingMinute * 60_000.0
     if (faces == null || style != currentStyle) {
       style = currentStyle
       labels.evictAll()
@@ -136,13 +155,17 @@ internal class GuideCanvas(private val context: Context) {
       frame.number = text(channel.number, if (style.small) fonts.smallNumber else fonts.number, 42f)
       frame.name = if (touch && style.small) text(channel.name, fonts.name, rail - 10f)
         else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
-      val progress = row?.progress
+      val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
+      val progress = if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
+        intervals.cells.getOrNull(intervals.at(listingMinute - rowOrigin))?.let { cell ->
+          ((listingMinute - rowOrigin - cell.start) * 100 / (cell.end - cell.start)).toFloat()
+        }
+      }
       frame.progress = if (progress != null) (progress / 100f).coerceIn(0f, 1f) else -1f
       frame.bitmap = logos.bitmap(channel)
       frame.monogram = if (frame.bitmap == null) text(channel.monogram, fonts.monogram, 46f) else null
       frame.cellCount = 0
       frame.selectedDrawCell = -1
-      val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
       frame.origin = rowOrigin
       val previousWindow = row == null || row.to + rowOrigin <= from || row.from + rowOrigin >= to
       val selectedTimeAvailable = touch || !previousWindow && row != null &&
@@ -183,17 +206,26 @@ internal class GuideCanvas(private val context: Context) {
             val item = frame.cell()
             item.left = maxOf(rail, x(start, data.scale, scrollX) + 2f)
             item.right = minOf(width, maxOf(x(start, data.scale, scrollX) + 4f, x(end, data.scale, scrollX) - 2f))
-            item.elapsed = if (cell.airing) x(data.now.coerceIn(start, end), data.scale, scrollX) else item.left
-            item.airing = cell.airing
-            item.tone = cell.tone
+            val clock = cell.clock
+            val airing = if (clock == null) cell.airing else listingMinute >= start && listingMinute < end
+            val ended = clock != null && listingMinute >= end
+            val replay = if (clock == null) cell.replay else ended && clock.replayUntil?.let { listingTime <= it } == true
+            val opacity = if (ended && !replay) 0.5f else 0.9f
+            item.elapsed = if (airing) x(listingMinute.coerceIn(start, end), data.scale, scrollX) else item.left
+            item.airing = airing
+            item.tone = if (clock == null) cell.tone else (cell.tone and 0xffffff) or (((cell.tone ushr 24) * opacity).toInt() shl 24)
             item.selected = position == selectedCell
             if (item.selected) frame.selectedDrawCell = frame.cellCount - 1
-            item.replay = cell.replay && cell.title.isNotEmpty()
-            item.recording = if (cell.title.isEmpty()) "" else cell.recording
+            item.replay = replay && cell.title.isNotEmpty()
+            item.recording = if (cell.title.isEmpty() || ended) "" else cell.recording
             val badges = (if (item.replay) 17f else 0f) + (if (item.recording.isNotEmpty()) 13f else 0f)
             val available = item.right - item.left - 22f
-            item.title = text(cell.title, if (cell.airing) fonts.liveTitle else fonts.title, available - badges)
-            item.detail = text(cell.detail, if (cell.airing) fonts.liveDetail else fonts.detail, available)
+            val detail = if (clock?.details == true && airing) {
+              val left = remaining(ceil(end - listingMinute).toInt().coerceAtLeast(1))
+              if (clock.episode.isEmpty()) left else "$left · ${clock.episode}"
+            } else cell.detail
+            item.title = text(cell.title, if (airing) fonts.liveTitle else fonts.title, available - badges)
+            item.detail = text(detail, if (airing) fonts.liveDetail else fonts.detail, available)
           }
           position++
         }
@@ -217,7 +249,7 @@ internal class GuideCanvas(private val context: Context) {
       rows[i].listing = null
     }
 
-    val nextRulerKey = RulerKey(data.ticks, data.dayLabel, data.nowLabel, data.scale, data.now, scrollX,
+    val nextRulerKey = RulerKey(data.ticks, data.dayLabel, data.nowLabel, data.scale, data.now, listingMinute, scrollX,
       style, fonts, width, height, ruler, rail, density, rtl)
     if (rulerKey != nextRulerKey) rulerKey = nextRulerKey
 
@@ -630,7 +662,7 @@ internal class GuideCanvas(private val context: Context) {
   )
 
   private data class RulerKey(
-    val ticks: List<GuideTick>, val day: String, val clock: String, val scale: Float, val now: Double,
+    val ticks: List<GuideTick>, val day: String, val clock: String, val scale: Float, val now: Double, val listingMinute: Double,
     val scroll: Double, val style: GuideStyle, val fonts: Faces, val width: Float, val height: Float, val ruler: Float,
     val rail: Float, val density: Float, val rtl: Boolean,
   )

@@ -1,8 +1,8 @@
 import { guideTailPending } from './timeline';
-import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, msg } from '@vela/core';
+import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from './native-data';
+import { androidGuideRowCache, appleGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -27,6 +27,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   selfDrawn?: boolean;
   /** The canvas host uses the desktop grid's dimensions and DOM focus. */
   web?: boolean;
+  /** Accepts stable programme geometry and applies the frame clock on the native canvas. */
+  rowDeltas?: boolean;
   /** This host frees the covered guide views while the full-screen live decoder is active. */
   releaseDuringPlayback?: boolean;
 };
@@ -54,6 +56,8 @@ export interface NativeGuideProps {
   data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean };
     ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: ReturnType<typeof nativeGuideChannels>;
     drawings: RowDrawing[];
+    androidClock?: { locale: string; minutesLeft: string; watchChannel: string };
+    clockAt?: number;
     android?: { ruler: number; small: boolean; radius: number; logoRadius: number; font: string; mediumFont: string; boldFont: string; watch: string;
       colours: { ruler: string; cell: string; selected: string; track: string; hourLine: string; halfLine: string; nowLine: string; nowPill: string; nowInk: string; edge: string; edgeStrong: string } };
     minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number;
@@ -268,6 +272,16 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
   const { from: drawingFrom, to: drawingTo } = drawingWindow;
   const pendingTail = !nowList && guideTailPending(listingModel, viewport.from, viewport.to);
+  const locale = localeContext();
+  const startsAt = model.startsAt ?? fallbackStart.current;
+  const deltaRows = Surface.rowDeltas === true && !nowList;
+  const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt) : undefined,
+    [deltaRows, look, small, touch, scale, row, startsAt, locale]);
+  const androidClock = useMemo(() => deltaRows ? {
+    locale: locale.formatLocale,
+    minutesLeft: msg('live.minutesLeft', { minutes: '{minutes}' }),
+    watchChannel: msg('ui.watchChannel', { channel: '{channel}' }),
+  } : undefined, [deltaRows, locale]);
   const data = useMemo(() => {
     const window = { from: drawingFrom, to: drawingTo };
     // TV can place ruler labels ahead of the reported viewport while focus moves.
@@ -275,7 +289,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       : model.ticks.filter(tick => tick.minute >= window.from && tick.minute <= window.to);
     const payload = directListings ? nativeGuidePayloadRows(rows, listingRows, index, firstRow, endRow, android && !web)
       : rows.slice(firstRow, endRow);
-    const visible = payload.map(channel =>
+    const visible = prepared ? payload : payload.map(channel =>
       !web && pendingTail && channel.listingsLoaded ? { ...channel, listingsLoaded: false } : channel);
     if (!touch && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
       const current = props.liveView().guide;
@@ -290,22 +304,25 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
           painted.filter(channel => overlaps(channel)).length);
       }
     }
-    const touchStyle = touch ? nativeTouchData(visible, epoch, look, small, compact, nowList, phone, reserve,
+    const cached = prepared && payload.map(channel => prepared(channel, window.from, window.to, pendingTail, marks));
+    const touchStyle = touch ? nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets, androidTouch) : undefined;
     return { ...(web && { web: { look, still, small: small || compact } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
-      count: nativeTouchChannelCount(rows.length) } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'), rows: nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
+      count: nativeTouchChannelCount(rows.length) } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
+      ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
+      rows: cached ? cached.map(entry => entry.row) : nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
       ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,
         font: String(look.font(400).fontFamily ?? ''), mediumFont: String(look.font(620).fontFamily ?? ''),
         boldFont: String(look.font(680).fontFamily ?? ''), watch: msg('live.watch'),
         colours: { ruler: look.ruler, cell: look.cell, selected: look.cellHover, track: look.track,
           hourLine: look.hour, halfLine: look.half, nowLine: look.now, nowPill: look.now, nowInk: look.liveInk, edge: look.edge, edgeStrong: look.edgeStrong } } }),
-      drawings: nowList ? [] : (appleTV ? visible.filter(c => c.programmes.length > 0) : visible).map(c => rowDrawing(androidTouch ? c : guideClockChannel(c, epoch),
+      drawings: cached ? cached.map(entry => entry.drawing) : nowList ? [] : (appleTV ? visible.filter(c => c.programmes.length > 0) : visible).map(c => rowDrawing(androidTouch ? c : guideClockChannel(c, epoch),
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
         scale, row, window, now, look, small, marks, android, touch || web, !androidTouch)),
-      minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? (android ? Date.now() - model.nowMinute * 60000 : fallbackStart.current),
+      minutes: model.minutes, scale, row, rail, now, startsAt,
       ...((android || !touch) && { loadedRanges: listingModel.loadedRanges }) };
-  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, model.startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, androidTouch, appleTV, touch, web, directListings, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
+  }, [rows, listingRows, index, firstRow, endRow, drawingFrom, drawingTo, pendingTail, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, startsAt, listingModel.loadedRanges, scale, row, rail, look, small, marks, android, androidTouch, androidClock, prepared, appleTV, touch, web, directListings, nowList, fontScale, compact, phone, reserve, still, groups, insets?.bottom, insets?.left, insets?.right]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
     const first = nativeGuideWindowStart(v, rowIndex.current);

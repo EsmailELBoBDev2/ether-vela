@@ -1,5 +1,7 @@
 import * as core from '@vela/core';
-import type { GuideChannel } from '@vela/core';
+import type { GuideChannel, RecordingMark } from '@vela/core';
+import { androidGuideDrawing } from './drawing';
+import type { GuideLook } from './look';
 import { logoIdentity } from './logo';
 import { prefetchRows } from './navigation';
 
@@ -8,6 +10,87 @@ export function nativeGuideChannels(rows: GuideChannel[], from: number, to: numb
   return rows.map(c => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, logoKey: logoIdentity(c.id, c.logo), loaded: c.listingsLoaded, listed: c.listed, unavailable: Boolean(c.listingsUnavailable),
     ...(android && { android: nativeGuideRail(c, android.epoch) }),
     cells: c.programmes.filter(p => p.at + p.span > from && p.at < to).map(p => ({ id: p.id, at: p.at, span: p.span })) }));
+}
+
+export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number) {
+  const draw = androidGuideDrawing(look, small, touch, scale, height, startsAt);
+  const prepare = (channel: GuideChannel, from: number, to: number, pending: boolean,
+    programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[]) => ({
+    from, to, pending, programmes, recording,
+    row: { id: channel.id, name: channel.name, number: channel.number, logo: channel.logo,
+      logoKey: logoIdentity(channel.id, channel.logo), loaded: channel.listingsLoaded && !pending, listed: channel.listed,
+      unavailable: Boolean(channel.listingsUnavailable),
+      android: { favourite: channel.favorite, group: channel.group, listed: channel.listed,
+        unavailable: Boolean(channel.listingsUnavailable), progress: null },
+      cells: programmes.map(p => ({ id: p.id, at: p.at, span: p.span })) },
+    drawing: draw(channel, programmes, from, to, recording),
+  });
+  const cache = new WeakMap<GuideChannel, ReturnType<typeof prepare>[]>();
+  return (channel: GuideChannel, from: number, to: number, pendingTail: boolean, marks: ReadonlyMap<string, RecordingMark> | undefined) => {
+    const pending = pendingTail && channel.listingsLoaded;
+    const entries = cache.get(channel) ?? [];
+    const sameWindow = entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending);
+    if (sameWindow && sameWindow.programmes.every((p, i) => sameWindow.recording[i] === marks?.get(p.id))) return sameWindow;
+    const programmes = sameWindow?.programmes ?? channel.programmes.filter(p => p.at + p.span > from && p.at < to);
+    const entry = prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)));
+    cache.set(channel, [entry, ...entries.filter(item => item !== sameWindow).slice(0, 2)]);
+    return entry;
+  };
+}
+
+/** The native decoder keeps the last completed delivery and can skip superseded inputs. Omit a
+ * row only when it was acknowledged and no outstanding write could have replaced that version. */
+export function guideRowDelivery<T extends { id: string }>() {
+  type Version = { value: T; revision: number };
+  let confirmed = new Map<string, Version>();
+  let acknowledged = 0;
+  let delivery = 0;
+  const pending = new Map<number, { rows: Map<string, Version>; writes: Map<string, Version> }>();
+  return {
+    send(current: readonly T[], full = false) {
+      if (full || pending.size >= 8) {
+        confirmed.clear();
+        pending.clear();
+        acknowledged = 0;
+      }
+      const revision = ++delivery;
+      const dirty = new Set<string>();
+      for (const packet of pending.values()) {
+        for (const [id, write] of packet.writes) if (confirmed.get(id)?.revision !== write.revision) dirty.add(id);
+      }
+      const rows = new Map<string, Version>();
+      const writes = new Map<string, Version>();
+      const keep = new Map<string, number>();
+      for (const value of current) {
+        const previous = confirmed.get(value.id);
+        if (previous?.value === value && !dirty.has(value.id)) {
+          rows.set(value.id, previous);
+          keep.set(value.id, previous.revision);
+        } else {
+          const next = { value, revision };
+          rows.set(value.id, next);
+          writes.set(value.id, next);
+        }
+      }
+      pending.set(revision, { rows, writes });
+      return { delivery: revision, base: acknowledged, keep: Object.fromEntries(keep),
+        rows: [...writes.values()].map(write => write.value) };
+    },
+    acknowledge(serial: number, needsFull: boolean) {
+      const packet = pending.get(serial);
+      if (!packet) return false;
+      if (needsFull) {
+        confirmed.clear();
+        pending.clear();
+        acknowledged = 0;
+        return true;
+      }
+      confirmed = packet.rows;
+      acknowledged = serial;
+      for (const delivered of pending.keys()) if (delivered <= serial) pending.delete(delivered);
+      return false;
+    },
+  };
 }
 
 /** Keep clock-dependent rail facts out of the lineup, which is shared across listing updates. */
