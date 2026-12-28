@@ -51,7 +51,16 @@ export function sameGuideChrome(before: LiveView, after: LiveView, nativeClock =
     && (old === next || !!old && !!next && old.tuneOrder === next.tuneOrder && old.startsAt === next.startsAt
       && old.minutes === next.minutes && old.day === next.day && old.partialLineup === next.partialLineup
       && old.dayStarts?.[after.day] === next.dayStarts?.[after.day]
-      && (nativeClock ? old.days === next.days && (old.nowMinute < 0) === (next.nowMinute < 0) : old.nowMinute === next.nowMinute));
+      && (nativeClock ? sameGuideDays(old.days, next.days) && (old.nowMinute < 0) === (next.nowMinute < 0) : old.nowMinute === next.nowMinute));
+}
+
+function sameGuideDays(before: GuideModel['days'], after: GuideModel['days']): boolean {
+  // Listing projection rebuilds the small date strip even when its text and
+  // order are unchanged. That must not invalidate the whole native guide page.
+  return before === after || before.length === after.length && before.every((day, index) => {
+    const other = after[index]!;
+    return day.offset === other.offset && day.label === other.label && day.date === other.date;
+  });
 }
 
 interface GuideTiming {
