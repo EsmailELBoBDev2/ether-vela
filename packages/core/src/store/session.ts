@@ -2,6 +2,7 @@
 // record, the device identity, the client declaration (negotiation), stored-session validation
 // and the epoch every answer is tagged with. When the session or the selected server changes,
 // the epoch moves on and every slice drops what it read under the old one.
+import { dropGuideScopes } from '../live/guide';
 import type * as V from '../wire';
 import type { ServerAdapter } from '../adapter';
 import { advertise, capabilitiesOf } from '../adapter/advertise';
@@ -401,6 +402,7 @@ export class Session {
       try { listener(id); } catch (error) { if (!bestEffort) throw error; failed ??= { error }; }
     }
     this.connections.delete(id);
+    dropGuideScopes(id);
     new ViewerRoster(this.platform.secrets, id, true).clear();
     this.serverSessionChanged(id);
     return failed;
