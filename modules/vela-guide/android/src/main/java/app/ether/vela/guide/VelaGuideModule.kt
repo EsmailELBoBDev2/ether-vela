@@ -21,9 +21,16 @@ class VelaGuideModule : Module() {
       Prop("lineup") { view: VelaGuideTouchView, json: String -> view.setLineup(json) }
       Prop("data") { view: VelaGuideTouchView, json: String -> view.setData(json) }
       Prop("command") { view: VelaGuideTouchView, command: Map<String, Any?> -> view.navigate(command) }
+      Prop("groups") { view: VelaGuideTouchView, json: String -> view.setGroups(json) }
       Prop("selection") { view: VelaGuideTouchView, selection: Map<String, String> -> view.setSelection(selection) }
       Prop("active") { view: VelaGuideTouchView, active: Boolean -> view.setActive(active) }
       Prop("diagnostics") { view: VelaGuideTouchView, enabled: Boolean -> view.diagnostics = enabled }
+    }
+
+    View(GuideTouchGroupStrip::class) {
+      Events("onPick")
+      Prop("tabs") { view: GuideTouchGroupStrip, json: String -> view.setTabs(json) }
+      Prop("selected") { view: GuideTouchGroupStrip, id: String -> view.setSelected(id) }
     }
 
   }

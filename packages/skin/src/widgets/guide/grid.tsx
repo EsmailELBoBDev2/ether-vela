@@ -3,7 +3,7 @@
 // virtualized and each row draws only the programmes near the visible time, so a lineup of
 // hundreds over a whole day scrolls as smoothly as a dozen. On the web, arrow keys walk the grid
 // (Enter watches what is airing). TV uses one focus anchor so recycling cannot displace focus.
-import { NativeGuideGrid } from './native-grid';
+import { NativeGuideGrid, type NativeGuideGroups } from './native-grid';
 import { useLiveContext } from './live';
 import { useGuideLightweight, useGuideNavigation, useHeldGuideDirection } from './focus';
 import { bandOffset, deepInGuide, guideDayAtMinute, guideEscapeKey, ProgrammeSlots, programmeMinute, resolveTimeTarget, rowWindow, prefetchRows, type TimeTarget } from './navigation';
@@ -84,6 +84,7 @@ export interface GridProps {
   onVisible(ids: string[]): void;
   onTop?(): void;
   onGroups?(): void;
+  nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
   onRange(from: number, to: number, near?: { from: number; to: number }): void;
   handle: Ref<GridHandle>;
 }
@@ -102,7 +103,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch
-  && a.onTop === b.onTop && a.onGroups === b.onGroups && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
+  && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
 
 function GuideGridContent(props: GridProps) {

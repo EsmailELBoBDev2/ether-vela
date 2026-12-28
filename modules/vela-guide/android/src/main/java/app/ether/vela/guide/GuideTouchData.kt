@@ -37,7 +37,7 @@ internal data class GuideTouchData(
 
 internal fun decodeTouchLineup(json: String): GuideTouchLineup {
   val raw = JSONObject(json)
-  return GuideTouchLineup(raw.getLong("generation"), decodeLineup(raw.getJSONArray("channels").toString()))
+  return GuideTouchLineup(raw.getLong("generation"), decodeLineup(raw.getJSONArray("channels")))
 }
 
 internal fun decodeTouchData(json: String): GuideTouchData {
@@ -55,7 +55,7 @@ internal fun decodeTouchData(json: String): GuideTouchData {
       item.optString("remaining"), item.optString("watch"), item.optDouble("progress", 0.0).toFloat(),
       item.optBoolean("airing"), item.optBoolean("favourite"))
   }
-  val grid = decodeData(json)
+  val grid = decodeData(raw, touch = true)
   return GuideTouchData(raw.getLong("generation"), raw.getLong("lineup"),
     grid.copy(row = if (list) grid.row + maxOf(0f, fontScale - 1f) * 52 else grid.row,
       ruler = if (list) 0f else grid.ruler + maxOf(0f, fontScale - 1f) * 14),

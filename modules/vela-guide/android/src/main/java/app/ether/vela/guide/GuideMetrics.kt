@@ -3,7 +3,7 @@ package app.ether.vela.guide
 import android.util.Log
 
 /** Capture timestamps during canvas drawing and log them outside traversal. */
-internal class GuideMetrics {
+internal class GuideMetrics(private val prefix: String = "Vela guide") {
   private val keys = LongArray(64)
   private var keyCount = 0
   private var drawnCount = 0
@@ -34,14 +34,14 @@ internal class GuideMetrics {
   }
 
   fun flush() {
-    for (index in 0 until drawnCount) Log.i("VelaGuide", "Vela guide key ${keys[index]} drawn $drawnAt")
+    for (index in 0 until drawnCount) Log.i("VelaGuide", "$prefix key ${keys[index]} drawn $drawnAt")
     if (drawnCount != 0) {
       keys.copyInto(keys, 0, drawnCount, keyCount)
       keyCount -= drawnCount
       drawnCount = 0
     }
     if (drawnAt - startedAt >= 1000) {
-      Log.i("VelaGuide", "Vela guide frames $frames worst ${worst}ms")
+      Log.i("VelaGuide", "$prefix frames $frames worst ${worst}ms")
       startedAt = drawnAt
       frames = 0
       worst = 0

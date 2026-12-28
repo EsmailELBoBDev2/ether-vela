@@ -1,7 +1,7 @@
 import { guideClockChannel, guideClockProgramme, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { nativeGuideChannels, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart } from './native-data';
+import { nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -12,11 +12,34 @@ import { guideDayAtMinute, prefetchRows, programmeMinute, rowWindow, resolveTime
 import { startGuideFrames } from './diagnostics';
 import { useRecordingMarks } from './recording';
 import { useOptionalHost } from '../../host';
+import type { GuideLook } from './look';
 import { nativeTouchData, type TouchGuideStyle } from './native-touch-data';
 
-export type NativeGuideSurface = ComponentType<NativeGuideProps> & { touch?: boolean; nativeFold?: boolean;
+export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
+  touch?: boolean;
+  nativeFold?: boolean;
+  nativeGroups?: boolean;
+  GroupStrip?: ComponentType<NativeGuideGroupStripProps>;
   /** The view keeps its own ruler, focus and listings of the channels it has left, on the whole timeline. */
   selfDrawn?: boolean };
+
+export interface NativeGuideGroupStripProps {
+  choices: readonly { id: string; label: string }[];
+  label: string;
+  selected: string;
+  side: number;
+  small: boolean;
+  look: GuideLook;
+  onPick(id: string): void;
+}
+
+export interface NativeGuideGroups {
+  serial: number;
+  selected: string;
+  title: string;
+  close: string;
+  choices: readonly { id: string; label: string }[];
+}
 
 export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
@@ -26,12 +49,13 @@ export interface NativeGuideProps {
       colours: { ruler: string; cell: string; selected: string; track: string; hourLine: string; halfLine: string; nowLine: string; nowPill: string; nowInk: string; edge: string; edgeStrong: string } };
     minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number };
   foldProgress?: SharedValue<number>;
+  groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
   command: { serial: number; channel: string; minute: number; focus: boolean; left?: number; startsAt?: number };
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string } }): void;
-  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; action?: 'watch' | 'top' | 'details' | 'groups' } }): void;
+  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean } }): void;
   style?: StyleProp<ViewStyle>;
@@ -64,7 +88,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const touch = touchMetrics !== undefined, nowList = props.nowList === true, android = Surface.selfDrawn === true;
   const fontScale = touchMetrics?.fontScale ?? 1, insets = touchMetrics?.insets;
   const phone = touch && !!props.phone, reserve = touch ? props.phone?.nativePreviewHeight ?? 0 : 0;
-  const groups = touch && !!props.onGroups, compact = touch && props.compact, still = touch && props.still;
+  const groups = touch && (!!props.onGroups || !!props.nativeGroups), compact = touch && props.compact, still = touch && props.still;
   const dayLabel = touch && small ? model.days.find(d => d.offset === model.day)?.label ?? '' : model.dayLabel;
   const row = nowList ? 72
     : (compact ? 44 : rowHeight(small, !touch, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
@@ -114,9 +138,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const waiting = useRef<TimeTarget | null>(null);
   const enter = (channel?: string, minute?: number, focus = !touch, left?: number) => setCommand(old => ({
     serial: old.serial + 1, minute: minute ?? time.current, focus, left,
-    channel: android && !touch
-      ? channel || (rowIndex.current.has(nativeChannel.current) ? nativeChannel.current : latest.current.selected.channel)
-      : channel ?? (touch && !focus ? '' : latest.current.selected.channel),
+    channel: nativeGuideCommandChannel(channel, touch, android, focus,
+      nativeChannel.current, latest.current.selected.channel, rowIndex.current),
     startsAt: android ? latest.current.model.startsAt : undefined,
   }));
   useEffect(() => {
@@ -198,7 +221,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const touchStyle = touch ? nativeTouchData(visible, epoch, look, small, compact, nowList, phone, reserve,
       fontScale, still, groups, insets) : undefined;
     return { touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
-      count: msg('data.audioChannels', { count: rows.length.toLocaleString() }) } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), rows: nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android ? { epoch } : undefined),
+      labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
+      count: nativeTouchChannelCount(rows.length) } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), rows: nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android ? { epoch } : undefined),
       ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,
         font: String(look.font(400).fontFamily ?? ''), mediumFont: String(look.font(620).fontFamily ?? ''),
         boldFont: String(look.font(680).fontFamily ?? ''), watch: msg('live.watch'),
@@ -224,6 +248,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   }, []);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
+    if (e.action === 'filter') {
+      const choice = p.nativeGroups?.data.choices.find(choice => choice.id === e.filter);
+      if (choice) p.nativeGroups?.onPick(choice.id);
+      return;
+    }
     if (e.action === 'groups') { p.onGroups?.(); return; }
     if (e.action === 'top') { topRef.current(); return; }
     const channel = p.rows[rowIndex.current.get(e.channel) ?? -1]; if (!channel) return;
@@ -247,7 +276,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (!touch) navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection, touch]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
-    <Surface channels={channels} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={props.active}
+    <Surface channels={channels} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={props.active}
       onLayout={android && !touch ? onNativeLayout : undefined} onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
   </View>;
 }

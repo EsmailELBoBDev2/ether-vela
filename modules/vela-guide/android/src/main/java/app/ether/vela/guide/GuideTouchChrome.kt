@@ -20,10 +20,11 @@ internal class GuideTouchChrome(private val context: Context) {
   private var visible = 0
   private var density = 1f
   private var width = 0f
+  private var height = 0f
   private var ruler = 0f
   private var rowHeight = 0f
   private var rtl = false
-  private var style: GuideStyle? = null
+  private var guideStyle: GuideStyle? = null
   private var scale = 0f
   private var colours = GuideColours()
   private var popover = 0
@@ -34,9 +35,9 @@ internal class GuideTouchChrome(private val context: Context) {
   fun prepare(data: GuideTouchData, g: GuideTouchGeometry, channels: List<GuideChannel>,
     facts: Map<String, GuideTouchFacts>, logos: GuideLogos, y: Double, density: Float, selected: String) {
     val current = data.grid.style
-    if (style != current || scale != data.fontScale) {
+    if (guideStyle != current || scale != data.fontScale) {
       labels.evictAll()
-      style = current
+      guideStyle = current
       scale = data.fontScale
     }
     colours = current.colours
@@ -44,6 +45,7 @@ internal class GuideTouchChrome(private val context: Context) {
     radius = if (data.phone) 22f else data.controlRadius
     this.density = density
     width = g.width
+    height = g.height
     ruler = g.header
     rtl = g.rtl
     rowHeight = g.row
@@ -65,15 +67,18 @@ internal class GuideTouchChrome(private val context: Context) {
         val item = listRows[visible++]
         item.y = (g.rowTop(index) - y).toFloat() + ruler
         item.selected = selected == channel.id
-        item.name = label(channel.name, 13f, colours.ink, 99f, true)
-        item.number = label(channel.number, 11f, colours.secondary, 45f)
-        item.title = label(info?.now.orEmpty(), 14f, colours.ink, width - 162f, true)
-        item.remaining = label(info?.remaining.orEmpty(), 12f, colours.accent, width - 162f)
-        item.next = label(info?.next.orEmpty(), 11f, colours.secondary, width - 162f)
+        val textWidth = width - 122f
+        item.number = label(channel.number, 12f, colours.secondary, minOf(60f, textWidth / 3))
+        val favourite = info?.favourite ?: channel.favourite
+        item.name = label(channel.name, 12f, colours.secondary,
+          textWidth - (item.number?.width ?: 0f) - if (favourite) 24f else 6f, true)
+        item.title = label(info?.now.orEmpty(), 16f, colours.ink, textWidth, info?.airing == true)
+        item.remaining = label(info?.remaining.orEmpty(), 12f, colours.secondary, textWidth / 2)
+        item.next = label(info?.next.orEmpty(), 12f, colours.secondary, textWidth)
         item.progress = (info?.progress ?: 0f).coerceIn(0f, 100f) / 100f
         item.bitmap = logos.bitmap(channel)
         item.monogram = label(channel.monogram, 12f, colours.secondary, 40f, true)
-        item.favourite = label(if (info?.favourite ?: channel.favourite) "★" else "", 12f, colours.accent, 18f)
+        item.favourite = label(if (favourite) "★" else "", 12f, colours.accent, 18f)
       }
     }
     for (i in visible until listRows.size) listRows[i].bitmap = null
@@ -83,34 +88,40 @@ internal class GuideTouchChrome(private val context: Context) {
     canvas.drawColor(colours.background)
     val save = canvas.save()
     canvas.scale(density, density)
-    canvas.clipRect(0f, ruler, width, canvas.height / density)
+    canvas.clipRect(0f, ruler, width, height)
     var i = 0
     while (i < visible) {
       val item = listRows[i++]
       val y = item.y
       if (item.selected) block(canvas, 0f, y, width, y + rowHeight, 0f, colours.railOn)
-      block(canvas, 10f, y + 7, 62f, y + 39, 7f, colours.logo)
+      val centreY = y + rowHeight / 2
+      block(canvas, 16f, centreY - 24, 92f, centreY + 24, 7f, colours.logo)
       val bitmap = item.bitmap
       if (bitmap != null) {
-        val fit = minOf(46f / bitmap.width, 26f / bitmap.height)
+        val fit = minOf(64f / bitmap.width, 36f / bitmap.height)
         val halfW = bitmap.width * fit / 2
         val halfH = bitmap.height * fit / 2
-        val centre = if (rtl) width - 36f else 36f
-        image.set(centre - halfW, y + 23 - halfH, centre + halfW, y + 23 + halfH)
+        val centre = if (rtl) width - 54f else 54f
+        image.set(centre - halfW, centreY - halfH, centre + halfW, centreY + halfH)
         paint.color = -1
         canvas.drawBitmap(bitmap, null, image, paint)
-      } else draw(canvas, item.monogram, 18f, y + 23)
-      draw(canvas, item.number, 70f, y + 18)
-      draw(canvas, item.favourite, 99f, y + 18)
-      draw(canvas, item.name, 10f, y + rowHeight - 18)
-      draw(canvas, item.title, 126f, y + rowHeight * 0.24f)
-      draw(canvas, item.remaining, 126f, y + rowHeight * 0.52f)
-      draw(canvas, item.next, 126f, y + rowHeight * 0.80f)
-      if (item.progress > 0) {
-        block(canvas, 126f, y + rowHeight - 4, width - 12, y + rowHeight - 2, 1f, colours.track)
-        block(canvas, 126f, y + rowHeight - 4, 126f + (width - 138f) * item.progress,
-          y + rowHeight - 2, 1f, colours.accent)
+      } else item.monogram?.let { draw(canvas, it, 54f - it.width / 2, centreY) }
+      val nameX = 106f + (item.number?.let { it.width + 6f } ?: 0f)
+      val headerY = y + rowHeight * 0.17f
+      draw(canvas, item.number, 106f, headerY)
+      draw(canvas, item.name, nameX, headerY)
+      draw(canvas, item.favourite, nameX + (item.name?.width ?: 0f) + 6f, headerY)
+      draw(canvas, item.title, 106f, y + rowHeight * 0.40f)
+      val remaining = item.remaining
+      if (remaining != null) {
+        val trackY = y + rowHeight * 0.65f
+        val right = maxOf(106f, width - 24f - remaining.width)
+        block(canvas, 106f, trackY - 1f, right, trackY + 1f, 1f, colours.track)
+        block(canvas, 106f, trackY - 1f, 106f + (right - 106f) * item.progress,
+          trackY + 1f, 1f, colours.accent)
+        draw(canvas, remaining, width - 16f - remaining.width, trackY)
       }
+      draw(canvas, item.next, 106f, y + rowHeight * 0.86f)
       block(canvas, 0f, y + rowHeight - 1, width, y + rowHeight, 0f, colours.separator)
     }
     canvas.restoreToCount(save)
@@ -153,7 +164,7 @@ internal class GuideTouchChrome(private val context: Context) {
       color = ink
       textSize = size * scale
       typeface = ReactFontManager.getInstance().getTypeface(
-        (if (bold) style?.mediumFont else style?.font).orEmpty().ifEmpty { "sans-serif" },
+        (if (bold) guideStyle?.mediumFont else guideStyle?.font).orEmpty().ifEmpty { "sans-serif" },
         if (bold) 620 else 400, false, context.assets)
     }
     return Label(TextUtils.ellipsize(value, textPaint, maxWidth, TextUtils.TruncateAt.END).toString(), textPaint)

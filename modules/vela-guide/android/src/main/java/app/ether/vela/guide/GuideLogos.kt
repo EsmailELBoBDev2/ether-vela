@@ -30,9 +30,9 @@ internal class GuideLogos(private val context: Context, private val redraw: () -
     }
   }
 
-  fun load(channels: List<GuideChannel>, first: Int, last: Int, density: Float, small: Boolean) {
-    val width = ((if (small) 52 else 46) * density).roundToInt().coerceIn(1, 256)
-    val height = ((if (small) 28 else 24) * density).roundToInt().coerceIn(1, 256)
+  fun load(channels: List<GuideChannel>, first: Int, last: Int, density: Float, small: Boolean, nowList: Boolean = false) {
+    val width = ((if (nowList) 64 else if (small) 52 else 46) * density).roundToInt().coerceIn(1, 256)
+    val height = ((if (nowList) 36 else if (small) 28 else 24) * density).roundToInt().coerceIn(1, 256)
     for (index in first until minOf(last, first + 24)) {
       val channel = channels[index]
       if (channel.logo.isEmpty() || targets.containsKey(channel.id)) continue

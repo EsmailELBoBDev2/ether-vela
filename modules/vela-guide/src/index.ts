@@ -1,4 +1,4 @@
-import { Platform, processColor } from 'react-native';
+import { Platform, processColor, useWindowDimensions } from 'react-native';
 import Animated, { useEvent } from 'react-native-reanimated';
 import { requireNativeViewManager } from 'expo-modules-core';
 import { createElement, memo, useMemo, type ComponentType } from 'react';
@@ -22,14 +22,18 @@ const AppleRow = memo(function AppleRow(props: GuideRowDrawingProps) {
 /** Drawing only. The host keeps all guide data, navigation and focus in shared TypeScript. */
 export const GuideRowDrawing: ComponentType<GuideRowDrawingProps> | undefined = Native ? AppleRow : undefined;
 
-import type { NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
-type WireProps = Omit<NativeGuideProps, 'channels' | 'data'> & { lineup: string; data: string };
+import type { NativeGuideGroupStripProps, NativeGuideProps, NativeGuideSurface } from '@vela/skin/src/widgets/guide/native-grid';
+type WireProps = Omit<NativeGuideProps, 'channels' | 'data' | 'groups' | 'foldProgress'> & { lineup: string; data: string };
 const AndroidSurface = Platform.OS === 'android' && Platform.isTV
   ? requireNativeViewManager<WireProps>('VelaGuide') : undefined;
 const AndroidTouchSurface = Platform.OS === 'android' && !Platform.isTV
   ? Animated.createAnimatedComponent(requireNativeViewManager<WireProps & {
+    groups?: string;
     onFoldProgress?: (event: { nativeEvent: { progress: number } }) => void;
   }>('VelaGuide', 'VelaGuideTouchView')) : undefined;
+const AndroidGroupStrip = AndroidTouchSurface
+  ? requireNativeViewManager<{ tabs: string; selected: string; style: NativeGuideProps['style'];
+    onPick(event: { nativeEvent: { id: string } }): void }>('VelaGuide', 'GuideTouchGroupStrip') : undefined;
 const AppleSurface = Platform.OS === 'ios'
   ? requireNativeViewManager<WireProps>('VelaGuide', 'VelaGuideCollectionView') : undefined;
 
@@ -48,14 +52,28 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
   const data = useMemo(() => JSON.stringify({ ...props.data, chrome: colours(props.data.chrome), drawings: drawings(props.data),
     android: props.data.android && { ...props.data.android, colours: colours(props.data.android.colours) },
   }), [props.data]);
-  const { channels: _channels, ...surface } = props;
+  const { channels: _channels, foldProgress: _fold, groups: _groups, ...surface } = props;
   return createElement(AndroidSurface, { ...surface, lineup, data });
 }), { selfDrawn: true });
 
 let nextLineup = 0;
 let nextData = 0;
+const GroupStrip = AndroidGroupStrip && memo(function GroupStrip(props: NativeGuideGroupStripProps) {
+  const { choices, label, look, side, small } = props;
+  const { fontScale } = useWindowDimensions();
+  const tabs = useMemo(() => JSON.stringify({ choices, label, role: 'tab',
+    ink: processColor(look.ink), quiet: processColor(look.inkQuiet), accent: processColor(look.accent),
+    font: look.font(550).fontFamily ?? '', bold: look.font(650).fontFamily ?? '',
+    side: side + (small ? 0 : 6), gap: small ? 18 : 24,
+  }), [choices, label, look, side, small]);
+  return createElement(AndroidGroupStrip, { tabs, selected: props.selected,
+    style: { height: 44 + Math.max(0, fontScale - 1) * 20, marginBottom: small ? 8 : 10 },
+    onPick: ({ nativeEvent }) => props.onPick(nativeEvent.id) });
+});
+
 const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function AndroidTouchGuide(props: NativeGuideProps) {
-  const { channels, foldProgress, ...surface } = props;
+  const { channels, foldProgress, groups, onExit: _exit, ...surface } = props;
+  const groupsJson = useMemo(() => groups && JSON.stringify(groups), [groups]);
   const lineup = useMemo(() => {
     const generation = ++nextLineup;
     return { generation, json: JSON.stringify({ generation, channels }) };
@@ -68,9 +86,9 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
   const fold = useEvent<{ progress: number }>(event => {
     'worklet';
     if (foldProgress) foldProgress.value = event.progress;
-  }, ['onFoldProgress']);
-  return createElement(AndroidTouchSurface, { ...surface, lineup: lineup.json, data, onFoldProgress: fold as never });
-}), { selfDrawn: true, touch: true, nativeFold: true });
+  }, ['onFoldProgress'], true);
+  return createElement(AndroidTouchSurface, { ...surface, lineup: lineup.json, data, groups: groupsJson, onFoldProgress: fold as never });
+}), { selfDrawn: true, touch: true, nativeFold: true, nativeGroups: true, GroupStrip });
 
 const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => {
@@ -81,7 +99,7 @@ const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props:
     touch: props.data.touch && { ...props.data.touch, colours: colours(props.data.touch.colours) },
     chrome: colours(props.data.chrome), drawings: drawings(props.data),
   }), [props.data, lineup.generation]);
-  const { channels: _channels, ...surface } = props;
+  const { channels: _channels, foldProgress: _fold, groups: _groups, ...surface } = props;
   return createElement(AppleSurface, { ...surface, lineup: lineup.json, data });
 }), { touch: !Platform.isTV });
 

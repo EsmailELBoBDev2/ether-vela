@@ -116,14 +116,17 @@ internal data class GuideData(
   val style: GuideStyle,
 )
 
-internal fun decodeLineup(json: String): GuideLineup = GuideLineup(JSONArray(json).objects().map {
+internal fun decodeLineup(json: String): GuideLineup = decodeLineup(JSONArray(json))
+
+internal fun decodeLineup(raw: JSONArray): GuideLineup = GuideLineup(raw.objects().map {
   val name = it.text("name")
   GuideChannel(it.getString("id"), name, it.text("number"), it.text("logo"),
     it.text("group"), it.optBoolean("favourite"), name.take(2).uppercase(Locale.getDefault()))
 })
 
-internal fun decodeData(json: String): GuideData {
-  val raw = JSONObject(json)
+internal fun decodeData(json: String): GuideData = decodeData(JSONObject(json))
+
+internal fun decodeData(raw: JSONObject, touch: Boolean = false): GuideData {
   val startsAt = raw.getLong("startsAt")
   val scale = raw.dp("scale", 4f).coerceAtLeast(0.01f)
   val drawings = raw.optJSONArray("drawings").objects().associateBy { it.getString("channelId") }
@@ -166,7 +169,7 @@ internal fun decodeData(json: String): GuideData {
       val opacity = if (flags.optBoolean("dimTone")) 0.5f else 0.9f
       val dimmedTone = (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24)
       GuideCell(at, at + span, flags.text("title"), label.text("detail"), flags.text("label"),
-        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), cell.getString("id"))
+        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), if (touch) cell.getString("id") else "")
     }.sortedBy { it.start }
     GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
       rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),

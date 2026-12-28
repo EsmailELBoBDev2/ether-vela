@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { nativeGuideChannels, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart } from '../src/widgets/guide/native-data';
+import { nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideWindowStart, nativeTouchChannelCount } from '../src/widgets/guide/native-data';
 import { logoIdentity } from '../src/widgets/guide/logo';
 
 test('native and RN logo identities agree when a recycled row changes channel or URL', () => {
@@ -108,4 +108,17 @@ test('an expanded lineup includes the previous viewport channel at its new posit
   expect(nativeGuideWindowStart(window, complete)).toBe(2);
   expect(nativeGuideWindowStart(window, nativeGuideIndex([{ id: 'sports' }]))).toBe(1);
   expect(nativeGuideWindowStart({ first: 1 }, complete)).toBe(1);
+});
+
+test('native touch time commands keep the viewport row while channel commands still target a row', () => {
+  const index = new Map([['visible', 18000], ['selected', 12]]);
+  expect(nativeGuideCommandChannel(undefined, true, true, false, 'visible', 'selected', index)).toBe('');
+  expect(nativeGuideCommandChannel('visible', true, true, false, '', 'selected', index)).toBe('visible');
+  expect(nativeGuideCommandChannel(undefined, false, true, true, 'visible', 'selected', index)).toBe('visible');
+  expect(nativeGuideCommandChannel(undefined, false, true, true, 'filtered-out', 'selected', index)).toBe('selected');
+});
+
+test('the touch guide count uses the singular label and formats large lineups', () => {
+  expect(nativeTouchChannelCount(1)).toBe('1 channel');
+  expect(nativeTouchChannelCount(20000)).toBe('20,000 channels');
 });

@@ -54,3 +54,14 @@ export function nativeGuideLineup(rows: readonly GuideChannel[], previous: Nativ
   return rows.map(c => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, logoKey: logoIdentity(c.id, c.logo),
     ...(android && { group: c.group, favourite: c.favorite }) }));
 }
+
+/** Remote navigation retains its selected row. Touch time commands leave the scrolled row in place. */
+export function nativeGuideCommandChannel(channel: string | undefined, touch: boolean, selfDrawn: boolean, focus: boolean,
+  current: string, selected: string, index: ReadonlyMap<string, number>): string {
+  if (selfDrawn && !touch) return channel || (index.has(current) ? current : selected);
+  return channel ?? (touch && !focus ? '' : selected);
+}
+
+export function nativeTouchChannelCount(count: number): string {
+  return core.msg(`data.audioChannels.${core.plural(count)}`, { count: core.number(count) });
+}

@@ -17,7 +17,7 @@ import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@v
 import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
-import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, filterLabel } from './controls-bar';
+import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, channelFilterOptions, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis } from '@vela/core';
@@ -117,6 +117,7 @@ const PHONE_PREVIEW_HEIGHT = 92;
 
 const GuidePage = memo(function GuidePage({ look, model, view, tile, controller, focus, layout, active, onGridBack }: PageProps) {
   const host = useHost();
+  const Surface = useLiveContext()?.GuideSurface;
   const { viewport, env, doc } = host;
   const barBottom = usePageTop(host);
   const small = viewport.width < 640;
@@ -167,7 +168,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const visible = active && !tile.fullscreen;
   // Always leave a strip of guide to tap for closing.
   const groupWidth = Math.min(420, viewport.width - 56);
-  const groupPanel = useGuideGroupPanel(phone && visible, groupWidth, still);
+  const [groupSerial, setGroupSerial] = useState(0);
+  const groupChoices = useMemo(() => Surface?.nativeGroups ? channelFilterOptions(model.groups)
+    .map(({ value, label }) => ({ id: value, label })) : [], [Surface?.nativeGroups, model.groups]);
+  const guideChoices = useMemo(() => [{ id: '', label: msg('live.allChannels') },
+    ...model.guides.map(guide => ({ id: guide.id, label: guide.name }))], [model.guides]);
   const wasVisible = useRef(visible);
   const returnFromPlayback = useRef<GuidePlaybackPlace | null>(null);
   useEffect(() => {
@@ -216,6 +221,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       rows: fallsBack ? listingRows : pinned ? listingRows.filter(c => keeps(c, filter, tabOn) || c.id === pinned) : kept,
     };
   }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched]);
+  const nativeGroupControls = Surface?.nativeGroups === true && rows.length > 0;
+  const groupPanel = useGuideGroupPanel(phone && visible && !nativeGroupControls, groupWidth, still);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
   const shownTab = fallsBack ? '' : tabOn;
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
@@ -236,7 +243,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   useLayoutEffect(() => setFolded(false), [gridInstance, showGrid]);
   const [previewHeight, setPreviewHeight] = useState(0);
   const fold = useSharedValue(0);
-  const nativeFold = useLiveContext()?.GuideSurface?.nativeFold === true;
+  const nativeFold = Surface?.nativeFold === true;
   useLayoutEffect(() => { if (nativeFold) fold.value = 0; }, [nativeFold, fold, gridInstance, showGrid, phone]);
   const picked = guideHeroSelection(rows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
@@ -333,7 +340,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     grid.current?.toTop();
     nowList.current?.toTop();
   }, [controller]);
-  const openGroups = useCallback(() => groupPanel.settle(true), [groupPanel.settle]);
+  const openGroups = useCallback(() => {
+    if (nativeGroupControls) setGroupSerial(serial => serial + 1);
+    else groupPanel.settle(true);
+  }, [nativeGroupControls, groupPanel.settle]);
+  const nativeGroups = useMemo<GridProps['nativeGroups']>(() => nativeGroupControls ? {
+    data: { serial: groupSerial, selected: shownFilter, title: msg('live.filter'), close: msg('ui.close'), choices: groupChoices },
+    onPick: id => setFilter(id as ChannelFilter),
+  } : undefined, [nativeGroupControls, groupSerial, shownFilter, groupChoices, setFilter]);
   const toNavigation = () => { focusShellNavigation(liveLibraries); };
   const escape = onGridBack ?? toNavigation;
   useGuideTopRequest(visible, rewind);
@@ -465,7 +479,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />
           <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`} glyph="sliders"
             nativeID={GUIDE_GROUP_TRIGGER} color={shownFilter === 'listed' || shownFilter.startsWith('group:') ? look.accent : look.inkSecondary}
-            onPress={() => groupPanel.settle(true)} phone />
+            onPress={openGroups} phone />
           {showGrid ? <>
             <DayMenu look={look} model={model} onPick={pickDay} covered={groupPanel.open} />
             <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now}
@@ -507,8 +521,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               onPress={toggleFavourites}
               compact
             />
-            <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} compact
-              maxWidth={Math.min(320, viewport.width - 2 * side - 82)} />
+            {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
+              glyph="sliders" onPress={openGroups} compact /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups}
+                onPick={setFilter} compact maxWidth={Math.min(320, viewport.width - 2 * side - 82)} />}
             {showGrid ? <NowChip look={look} still={still} onPress={jumpNow} compact /> : null}
           </View>
           {showGrid ? (
@@ -560,12 +575,15 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               color={favourites ? look.accent : look.inkSecondary}
               onPress={toggleFavourites}
             />
-            <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} />
+            {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
+              glyph="sliders" onPress={openGroups} /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} />}
           </View>
         </View>
       )}
       {model.guides.length > 0 ? (
-        <GuideTabs look={look} model={model} tab={shownTab} onPick={setTab} side={side} small={small} />
+        Surface?.GroupStrip ? <Surface.GroupStrip look={look} choices={guideChoices} label={msg('live.guides')}
+          selected={shownTab} onPick={setTab} side={side} small={small} />
+          : <GuideTabs look={look} model={model} tab={shownTab} onPick={setTab} side={side} small={small} />
       ) : null}
       </GuideToolbar>
       <View style={{ flex: 1, minHeight: 0, flexDirection: landscape ? 'row' : 'column' }}>
@@ -595,14 +613,15 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onPress={press}
           onWatch={watch}
           onTop={rewind}
-          onGroups={phone ? openGroups : undefined}
+          onGroups={phone && !nativeGroups ? openGroups : undefined}
+          nativeGroups={nativeGroups}
           onRange={onRange}
           onVisible={onVisible}
           onAll={() => { setFilter('all'); setTab(''); }}
         />
       </View>
     </View>
-    {phone && visible ? <GuideGroupPanel look={look} filter={shownFilter} groups={model.groups} onPick={setFilter}
+    {phone && visible && !nativeGroups ? <GuideGroupPanel look={look} filter={shownFilter} groups={model.groups} onPick={setFilter}
       panel={groupPanel} width={groupWidth} top={Math.max(top, viewport.insets.top)} bottom={viewport.insets.bottom}
       left={viewport.insets.left} /> : null}
     </View>
@@ -639,6 +658,7 @@ interface BodyProps {
   onVisible(ids: string[]): void;
   onTop(): void;
   onGroups?(): void;
+  nativeGroups?: GridProps['nativeGroups'];
   onAll(): void;
 }
 
@@ -691,6 +711,7 @@ function GuideBody(props: BodyProps) {
         onWatch={props.onWatch}
         onTop={props.onTop}
         onGroups={props.onGroups}
+        nativeGroups={props.nativeGroups}
         onRange={props.onRange}
         onVisible={props.onVisible}
       />

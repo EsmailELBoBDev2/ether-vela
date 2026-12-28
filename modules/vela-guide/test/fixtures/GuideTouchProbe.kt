@@ -1,0 +1,40 @@
+package app.ether.vela.guide
+
+fun main() {
+  check(guideTouchAxis(4f, 5f, 8f, false, false) == GuideTouchAxis.Pending)
+  check(guideTouchAxis(16f, 4f, 8f, false, false) == GuideTouchAxis.Horizontal)
+  check(guideTouchAxis(12f, 12f, 8f, true, false) == GuideTouchAxis.Vertical)
+  check(guideTouchAxis(16f, 4f, 8f, true, false) == GuideTouchAxis.Groups)
+  check(guideTouchAxis(-16f, 4f, 8f, true, false) == GuideTouchAxis.Horizontal)
+  check(guideTouchAxis(16f, 4f, 8f, false, true) == GuideTouchAxis.Vertical)
+  check(guideTouchGroupsOpen(150f, 0f, 350f))
+  check(!guideTouchGroupsOpen(150f, -500f, 350f))
+  check(guideTouchGroupsOpen(12f, 500f, 350f))
+  check(!guideTouchGroupsOpen(11f, 500f, 350f))
+
+  val layout = GuideTouchGeometry().apply {
+    width = 360f
+    height = 540f
+    rail = 84f
+    header = 40f
+    row = 58f
+    count = 20_000
+    minutes = 1440.0
+    scale = 4f
+    footer = 60f
+  }
+  check(layout.timeline == 276f)
+  check(layout.maxX == 5484.0)
+  check(layout.rowAt(layout.rowTop(19_998) + 1) == 19_998)
+  val nearEnd = layout.window(layout.maxX, layout.maxY)
+  check(nearEnd == GuideWindow(19_992, 20_000, 1350, 1440))
+  val minute = layout.minute(124f, 120.0)
+  layout.rtl = true
+  check(layout.minute(236f, 120.0) == minute)
+
+  layout.list = true
+  layout.rail = 0f
+  layout.header = 0f
+  check(layout.maxX == 0.0)
+  check(layout.window(0.0, 0.0) == GuideWindow(0, 12, 0, 0))
+}
