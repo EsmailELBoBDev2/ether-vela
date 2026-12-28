@@ -766,3 +766,21 @@ test('cold open at 00:23 reserves yesterday before its listings arrive without a
     expect(guideClockRows(loaded)[0]!.programmes.some(p => p.at === 1410 && !p.replay)).toBe(true);
   } finally { close(); controller.dispose(); }
 });
+
+test('a same-date time-zone change reloads Today’s bounds while the guide is open', async () => {
+  const before = localeContext();
+  const s = setup(); s.fail(false);
+  try {
+    setLocale(JSON.stringify({ ...before, timeZone: 'UTC' }));
+    s.open();
+    await s.time.advance(5 * MINUTE);
+    expect(s.controller.view().guide?.startsAt).toBe(Date.parse('2026-11-18T00:00:00Z'));
+    setLocale(JSON.stringify({ ...before, timeZone: 'America/Los_Angeles' }));
+    await s.time.advance(MINUTE + 200);
+    expect(s.controller.view().guide?.startsAt).toBe(Date.parse('2026-11-18T08:00:00Z'));
+    expect(s.controller.view().day).toBe(0);
+  } finally {
+    s.controller.dispose();
+    setLocale(JSON.stringify(before));
+  }
+});

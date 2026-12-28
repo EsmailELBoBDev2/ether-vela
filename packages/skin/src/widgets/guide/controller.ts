@@ -118,6 +118,7 @@ export class LiveController {
   private lastDay = 0;
   private readEpoch = 0;
   private calendar = 0;
+  private calendarZone: string | undefined;
   private todayBounds: GuideDayBounds | undefined;
   private guideWidth: number | undefined;
   private pendingDay: ReturnType<typeof pendingGuideDay> | undefined;
@@ -749,7 +750,7 @@ export class LiveController {
     const now = this.timing.now();
     this.timer = this.timing.set(this.tick, MINUTE - (now % MINUTE) + 50);
     const selected = this.blocks.get(this.day);
-    if (!opening && selected && !sameGuideClockDay(selected, now)) this.clockWork.request();
+    if (!opening && selected && this.calendarZone === localeContext().timeZone && !sameGuideClockDay(selected, now)) this.clockWork.request();
     else this.projectClock();
   };
 
@@ -811,8 +812,20 @@ export class LiveController {
   }
 
   private updateCalendar(now: number): void {
-    const today = calendarDay(now, localeContext().timeZone);
-    if (today === this.calendar) return;
+    const zone = localeContext().timeZone;
+    const today = calendarDay(now, zone);
+    if (today === this.calendar && zone === this.calendarZone) return;
+    if (this.calendarZone !== undefined && zone !== this.calendarZone) {
+      this.blocks.clear();
+      this.guide = null;
+      this.load = 'loading';
+      this.firstDay = this.lastDay = this.day;
+      this.guideRange = undefined;
+      this.guideLookahead = undefined;
+      this.pendingDay = undefined;
+      this.scheduleFetch(0);
+    }
+    this.calendarZone = zone;
     this.calendar = today;
     this.invalidateReads();
     this.todayBounds = undefined;
@@ -935,6 +948,7 @@ export class LiveController {
       this.dayReads.add(slot);
       const started = this.timing.now();
       const calendar = this.calendar;
+      const zone = this.calendarZone;
       const onDayBounds = offset === 0 ? (start: number, end: number, nextEnd: number, previousStart: number) => {
         this.todayBounds = { start, end, nextEnd, previousStart };
         if (this.reserveLiveDay()) {
@@ -963,7 +977,7 @@ export class LiveController {
       }).then(model => {
           if (epoch !== this.readEpoch || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
           const now = this.timing.now();
-          if (calendar !== calendarDay(now, localeContext().timeZone)) {
+          if (zone !== localeContext().timeZone || calendar !== calendarDay(now, localeContext().timeZone)) {
             if (this.active) { this.projectClock(); this.fetchQueued = true; }
             return;
           }
