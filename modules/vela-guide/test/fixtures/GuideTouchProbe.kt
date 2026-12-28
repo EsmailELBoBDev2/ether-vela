@@ -53,6 +53,13 @@ fun main() {
   check(guideTouchListingOffset(265.0, 320.0, 90.0, ranges) == 300.0)
   check(guideTouchListingOffset(190.0, 250.0, 60.0, null) == 250.0)
   check(guideTouchListingOffset(90.0, 110.0, 60.0, emptyList()) == 90.0)
+  check(guideTouchDrawingCoverage(GuideTimeRange(140.0, 330.0), GuideTimeRange(160.0, 220.0), ranges) ==
+    GuideTimeRange(140.0, 180.0))
+  check(guideTouchDrawingCoverage(GuideTimeRange(140.0, 330.0), GuideTimeRange(280.0, 350.0), ranges) ==
+    GuideTimeRange(300.0, 330.0))
+  check(guideTouchDrawingCoverage(GuideTimeRange(190.0, 285.0), GuideTimeRange(200.0, 260.0), ranges) == null)
+  check(guideTouchDrawingCoverage(GuideTimeRange(140.0, 330.0), GuideTimeRange(230.0, 270.0), null) ==
+    GuideTimeRange(140.0, 330.0))
   check(guideTouchHorizontalFlight(1200, 400) == GuideTouchFlight(500, 720))
   check(guideTouchHorizontalFlight(-1200, 400) == GuideTouchFlight(-500, 720))
   check(guideTouchHorizontalFlight(250, 400) == GuideTouchFlight(250, 360))

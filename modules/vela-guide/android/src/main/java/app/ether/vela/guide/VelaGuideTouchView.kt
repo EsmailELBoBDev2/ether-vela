@@ -223,7 +223,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     if (openGroupsOnReady) openGroups()
     announceAccessibility = true
     contentDescription = next.guide
-    for (row in next.grid.rows) {
+    val visible = GuideTimeRange(visibleFrom, visibleTo)
+    for (incomingRow in next.grid.rows) {
+      val row = confirmDrawing(incomingRow, visible, next.grid.loadedRanges)
       val previous = rows[row.id]
       val oldWindow = previous?.takeIf { it.loaded && it.startsAt != row.startsAt }?.let {
         val shift = it.originIn(row.startsAt)
@@ -239,7 +241,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     updateGeometry()
     val target = anchor?.let(lineup.value.index::get) ?: oldIndex
     val opening = pendingOpeningLeft?.plus(delta)
-    val prepared = next.grid.rows.firstOrNull { it.loaded && it.listed }
+    val prepared = next.grid.rows.firstNotNullOfOrNull { rows[it.id]?.takeIf { row ->
+      row.loaded && row.listed && row.startsAt == next.grid.startsAt
+    } }
     val visibleMinutes = g.timeline.toDouble() / g.scale
     val openingReady = opening != null && opening >= 0 && prepared != null &&
       opening >= prepared.from && opening + visibleMinutes <= prepared.to &&
@@ -253,6 +257,16 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     } else move(x, y)
     applyCommand()
     requestFrame()
+  }
+
+  private fun confirmDrawing(row: GuideRow, visible: GuideTimeRange, ranges: List<GuideTimeRange>?): GuideRow {
+    if (ranges == null || !row.loaded || row.unavailable) return row
+    val drawing = GuideTimeRange(row.from, row.to)
+    val coverage = guideTouchDrawingCoverage(drawing, visible, ranges)
+    if (coverage == drawing) return row
+    if (coverage == null) return row.copy(loaded = false, intervals = GuideIntervals(emptyList()))
+    return row.copy(from = coverage.from, to = coverage.to, intervals = GuideIntervals(
+      row.intervals.cells.filter { it.end > coverage.from && it.start < coverage.to }))
   }
 
   private fun retainDrawing(row: GuideRow, previous: GuideRow?): GuideRow {

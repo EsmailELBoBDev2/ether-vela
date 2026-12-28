@@ -44,6 +44,28 @@ internal fun guideTouchListingRanges(ranges: List<GuideTimeRange>): List<GuideTi
   return merged
 }
 
+/** A drawing can be wider than the listing answer used to build it. Cache only the confirmed part. */
+internal fun guideTouchDrawingCoverage(drawing: GuideTimeRange, visible: GuideTimeRange,
+  ranges: List<GuideTimeRange>?): GuideTimeRange? {
+  if (ranges == null) return drawing
+  var best: GuideTimeRange? = null
+  var bestVisible = -1.0
+  var bestExtent = 0.0
+  for (range in ranges) {
+    val from = maxOf(range.from, drawing.from)
+    val to = minOf(range.to, drawing.to)
+    if (to <= from) continue
+    val overlap = maxOf(0.0, minOf(to, visible.to) - maxOf(from, visible.from))
+    val extent = to - from
+    if (overlap > bestVisible || overlap == bestVisible && extent > bestExtent) {
+      best = GuideTimeRange(from, to)
+      bestVisible = overlap
+      bestExtent = extent
+    }
+  }
+  return best
+}
+
 /** Keep the visible part of a confirmed listings window on screen while the next part loads. */
 internal fun guideTouchListingOffset(current: Double, target: Double, width: Double,
   ranges: List<GuideTimeRange>?): Double {
