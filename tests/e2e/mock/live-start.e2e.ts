@@ -46,7 +46,7 @@ test('the browser\'s own HLS player joins a rewindable channel near live, no fur
     Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
       ...clock, set(this: HTMLMediaElement, value: number) {
         const { seekable } = this;
-        if (!seekable.length || value > seekable.end(seekable.length - 1)) past.push(value);
+        if (!Number.isFinite(value) || !seekable.length || value > seekable.end(seekable.length - 1)) past.push(value);
         clock.set!.call(this, value);
       },
     });

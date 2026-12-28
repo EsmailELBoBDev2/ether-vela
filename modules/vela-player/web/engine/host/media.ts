@@ -246,6 +246,8 @@ export async function activateSource(
       if (context.media.backend === 'file') context.media.nativeFileStartedAt = performance.now();
       context.surface.video.src = attached;
     }
+    const joinAt = (seekable: TimeRanges) => nativeLiveEdgeStart(seekable, context.live.targetSeconds,
+      context.session.current?.liveEdge === undefined ? undefined : nativeSeekTime(position, context.media.nativeOrigin));
     await Promise.all([metadata(context, token), initialPosition]);
     cancelled(token.signal);
     if (context.media.backend === 'native-hls' && context.session.current?.live) {
@@ -261,7 +263,7 @@ export async function activateSource(
         // Its range can still be a point then. Starting a long window at its far end is worse than a short wait.
         const patience = performance.now() + 3000;
         while (joinsLive && !video.error
-            && nativeLiveEdgeStart(video.seekable, context.live.targetSeconds) === null && performance.now() < patience)
+            && joinAt(video.seekable) === null && performance.now() < patience)
           await delay(50, token.signal);
         if (video.error) return; // The native error listener owns recovery.
       }
@@ -287,7 +289,7 @@ export async function activateSource(
       const video = context.surface.video;
       const target = nativeSeekTime(position, context.media.nativeOrigin);
       const at = joinsLive && context.media.backend === 'native-hls'
-        ? nativeLiveEdgeStart(video.seekable, context.live.targetSeconds)
+        ? joinAt(video.seekable)
         : context.media.backend === 'native-hls' && !context.session.current?.live && Number.isFinite(video.duration)
           ? finiteTailTarget(target, 0, video.duration)
           : target;
